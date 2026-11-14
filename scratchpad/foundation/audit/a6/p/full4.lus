@@ -1,0 +1,8 @@
+g1 = function (T: Type, x: T, h: Filled(x)) -> Full(Content(T).Initialized(x)) { _ };
+g2 = function (T: Type, x: T, h: Solid(T)) -> Full(Content(T).Initialized(x)) { _ };
+g3 = function (a: Array(u64, 3)) -> Full(Content(Array(u64, 3)).Initialized(a)) { _ };
+g4 = function (n: Natural, x: u64) -> Full(Content(Array(u64, n)).Initialized([.Initialized(x); n])) { _ };
+g5 = function (n: Natural, a: ghost Array(u64, n), all: Filled(a), i: Natural) -> Full(Content(Array(u64, n)).Initialized(update(a, i, .Initialized(5)))) { _ };
+g6 = function (l: List(u64)) -> Full(Content(Array(u64, length(l))).Initialized(contents(l))) { _ };
+g7 = function (T: Type, x: T) -> Full(Content(T).Initialized(x)) { _ }; //~ ERROR LUS4005
+g8 = function (items: List(u64), i: Natural, p: i < length(items)) -> Full(Content(u64).Initialized(nth(items, i, p))) { _ };

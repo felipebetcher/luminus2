@@ -1,0 +1,9 @@
+Count = free type { None, More(less: Self) };
+// A call of a loop inside a lambda in code that runs is LUS5002.
+in_lambda = function (n: Count) -> Count {
+    m = n;
+    loop again {
+        f = function () -> Count { again() }; //~ ERROR LUS5002
+        m
+    }
+};

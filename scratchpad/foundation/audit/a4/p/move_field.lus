@@ -1,0 +1,19 @@
+(Pointer, Access) = std.memory;
+Coin = linear type { Heads, Tails };
+Purse = linear type { (coin: Coin, n: u64) };
+Wallet = type { (coin: u64, n: u64) };
+Handle = linear type { (fd: u64) };
+Holder = linear type { (handle: Handle, n: u64) };
+// A whole Coin moved out of its cell.
+whole_coin = function (at: Pointer(Coin), v: ghost Coin, held: Access(at, v)) -> (held: Access(at, .Uninitialized), got: Coin) {
+    (got = at.dereference, held = _)
+};
+// A linear record field of one constructor moved out.
+handle = function (at: Pointer(Holder), v: ghost Holder, held: Access(at, v)) -> (held: Access(at, _), got: Handle) {
+    c = at.handle;
+    (held = _, got = c)
+};
+// A free field of a linear record read.
+count = function (at: Pointer(Purse), v: ghost Purse, held: Access(at, v, part = _)) -> (held = _, got: u64) {
+    (held = _, got = at.n)
+};

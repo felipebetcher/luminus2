@@ -1,0 +1,5 @@
+Counted = type (n: Natural) { (value: u64) };
+Listed = type (T: linear Type = _, items: List(T)) { (count: u64) };
+in_option = function (p: Option(Counted)) -> Option(Counted) { p };
+in_option_named = function (p: Option(Listed(T = u64))) -> Option(Listed(T = u64)) { p };
+in_tuple = function (p: (x: Counted, y: u8)) -> Counted { p.x };

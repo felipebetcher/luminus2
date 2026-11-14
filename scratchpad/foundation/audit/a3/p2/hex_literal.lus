@@ -1,0 +1,5 @@
+// A number is decimal digits, or `0x` followed by hexadecimal digits and `_`.
+a: u32 = 0x4000_1000;
+same: Equal(natural(a), 1073745920) = .Reflexivity;
+b: u8 = 0xff;
+too_big: u8 = 0x100; //~ ERROR LUS2015

@@ -1,0 +1,5 @@
+// Two tuple types are one with the same marks (syntax.md, Tuple types,
+// Equality is structural).
+Same = type (T: Type, U: Type) { Shown(equal: T == U) };
+names: Same((a: u64, b: u64), (x: u64, y: u64)) = .Shown(.Reflexivity);
+marks: Same((a: u64, b: u64), (a: u64, b: ghost u64)) = .Shown(.Reflexivity); //~ ERROR LUS2001

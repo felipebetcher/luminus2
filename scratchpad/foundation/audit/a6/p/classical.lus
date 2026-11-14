@@ -1,0 +1,16 @@
+Nonempty = proposition type (T: Type, objective: Objective(T) = _) { (value: T) };
+external choice: ghost function (T: Type = _, objective: Objective(T) = _, nonempty: Nonempty(T)) -> T;
+// Two calls at one T are one value.
+one = function (T: Type, objective: Objective(T), a: Nonempty(T), b: Nonempty(T)) -> Equal(choice(nonempty = a), choice(nonempty = b)) { .Reflexivity };
+// A match on it in code that runs is LUS4003.
+Color = free type { Red, Blue };
+runs = function (has: Nonempty(Color)) -> u8 {
+    match choice(nonempty = has) { //~ ERROR LUS4003
+        .Red { 1 }
+        .Blue { 2 }
+    }
+};
+// Stuck under constant: LUS2029.
+some_color: Color = .Red;
+nonempty_color: Nonempty(Color) = .(some_color);
+picked = function () -> Color { constant choice(nonempty = nonempty_color) }; //~ ERROR LUS2029

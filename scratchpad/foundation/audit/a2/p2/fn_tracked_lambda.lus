@@ -1,0 +1,11 @@
+// A lambda for a tracked function type: its tokens are its binders, no
+// outer token is used, and its result is found where its body ends
+// (syntax.md, Functions, Lambdas).
+external Token: tracked Type;
+external Other: tracked Type;
+external swap: tracked function (t: Token) -> Other;
+step = function (f: tracked function (t: Token) -> (o: Other), t: Token) -> Other { (o) = f(t); o };
+found = function (t: Token) -> Other { step(function (t) { swap(t); }, t) };
+valued = function (t: Token) -> Other { step(function (t) { (o = swap(t)) }, t) };
+same = function (f: tracked function (t: Token) -> (t: Token), t: Token) -> Token { (t) = f(t); t };
+identity = function (t: Token) -> Token { same(function (t) { }, t) };

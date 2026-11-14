@@ -1,0 +1,6 @@
+Option2 = type { None, Some(x: u64) };
+// A loop with no exit has any type.
+forever = function () -> u64 {
+    loop spin unbounded { spin() }
+};
+

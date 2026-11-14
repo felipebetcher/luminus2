@@ -1,0 +1,6 @@
+// errors.md, What a run reports: an entry of a pattern on a module that is
+// refused still binds its name, to nothing, so what mentions it is not
+// checked.
+(Nope, Pointer) = std.memory; //~ ERROR LUS2011
+uses = function () -> Nope { 0 };
+fine = function (p: Pointer(u8)) -> Pointer(u8) { p };

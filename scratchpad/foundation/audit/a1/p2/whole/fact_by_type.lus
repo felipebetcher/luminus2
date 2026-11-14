@@ -1,0 +1,5 @@
+// A binder left out whose type is a fact is answered by a fact in scope of that type.
+Natural = type { Zero, Successor(predecessor: Self) };
+external Holds: function (n: Natural) -> ghost Type;
+needs = function (n: Natural, proof: Holds(n) = _) -> Natural { n };
+found = function (n: Natural, h: Holds(n)) -> Natural { needs(n) };

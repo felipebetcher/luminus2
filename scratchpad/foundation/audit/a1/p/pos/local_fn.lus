@@ -1,0 +1,7 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+Unit2 = type { () };
+Tuple = function (n: Natural, T: ghost Type) -> ghost Type {
+    pair = function (A: ghost Type) -> ghost Type { (first: A, second: T) };
+    match n { .Zero { Unit2 } .Successor(k) { pair(self(k, T)) } }
+};
+Bush = ghost type { Bush(count: Natural, children: Tuple(count, Self)) };

@@ -1,0 +1,12 @@
+// A binder whose branch is Unit is left out: an unsigned sum owes Fits only.
+add = function (a: u32, b: u32, fits: Fits(.Sum, a, b)) -> u32 {
+    (sum = s, same = e) = fixed_integer_sum(a = a, b = b, fits = fits);
+    s
+};
+// at a signed type Under is owed
+add_signed = function (a: i32, b: i32, fits: Fits(.Sum, a, b), under: Under(.Sum, a, b)) -> i32 {
+    (sum = s, same = e) = fixed_integer_sum(a = a, b = b, fits = fits, under = under);
+    s
+};
+// At a call the former is one branch: a fact about Natural.
+is_natural = function (a: u32, b: u32, fits: natural(a) + natural(b) < power_of_two(32)) -> u32 { a + b };

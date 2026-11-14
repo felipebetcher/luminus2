@@ -1,0 +1,10 @@
+// tokens.md: "A request for part 1 that finds less is LUS4019, with where
+// each part went: "`data` needs part 1: 1/2 is here, 1/2 went to
+// `keep_half` at line 8"." The message names no part and no place.
+(Pointer, Access) = std.memory;
+external keep_half: function (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v, part = 1/2) = _);
+went = function (at: Pointer(u64), v: ghost u64, h: Access(at, v)) -> u64 {
+    keep_half(at = at);
+    mutable at.dereference = 3; // LUS4019
+    0
+};

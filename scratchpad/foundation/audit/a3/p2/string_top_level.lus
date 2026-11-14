@@ -1,0 +1,3 @@
+(Pointer, Text) = std.memory;
+// A string is a value form: a top-level constant may be one.
+greeting: Pointer(Text) = "hello";

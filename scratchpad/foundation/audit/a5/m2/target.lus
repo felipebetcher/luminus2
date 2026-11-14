@@ -1,0 +1,8 @@
+// library.md, **The target**: the compiler writes the module `std.target`.
+(Target, target) = std.target;
+which = function (x: u64) -> u64 {
+    match target {
+        .Arm64Apple { x }
+        .X86_64Linux { x }
+    }
+};

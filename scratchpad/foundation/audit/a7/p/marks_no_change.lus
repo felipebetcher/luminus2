@@ -1,0 +1,5 @@
+// The marks the spec lists as changing nothing (theory.md, Where marks are written).
+no_change_option = function (o: Option(ghost Natural), n: u64) -> u64 { n };
+no_change_result = function (n: u64) -> free u64 { n };
+no_change_tracked = function (n: u64, h: tracked Unit) -> u64 { n };
+no_change_ghost_natural = function (m: ghost Natural, n: u64) -> u64 { n };

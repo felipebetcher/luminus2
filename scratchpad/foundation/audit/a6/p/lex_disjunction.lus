@@ -1,0 +1,6 @@
+// The goal holds in every case of the hypotheses, but neither case alone follows:
+// with a <= c and b < d, either a < c, or a == c and b < d.
+either = function (a: Natural, b: Natural, c: Natural, d: Natural, at_most: a <= c, less: b < d)
+    -> Lexicographic(function (x: Natural, y: Natural) -> ghost Type { x < y }, function (x: Natural, y: Natural) -> ghost Type { x < y }, (first = a, second = b), (first = c, second = d)) {
+    _
+};

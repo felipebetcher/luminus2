@@ -1,0 +1,4 @@
+g = function (a: u64) -> Equal(10 - 3 - 2, 5) { .Reflexivity };
+h = function (a: u64) -> Equal(12 / 3 / 2, 2) { .Reflexivity };
+k = function (a: u64) -> Equal(2 + 3 * 4, 14) { .Reflexivity };
+m = function (a: u64) -> Equal(7 % 4 * 2, 6) { .Reflexivity };

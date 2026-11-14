@@ -1,0 +1,42 @@
+(Part, size, align) = std.memory;
+// natural_operation at a closed operation is the function it names.
+op_sum = function (a: Natural, b: Natural) -> natural_operation(.Sum, a, b) == a + b { _ };
+op_diff = function (a: Natural, b: Natural) -> natural_operation(.Difference, a, b) <= a { _ };
+op_int = function (x: Integer, y: Integer) -> integer_operation(.Difference, x, y) + y == x { _ };
+// size and align at a closed type.
+sizes = function () -> size(u32) + align(u64) == 12 { _ };
+size_tuple = function () -> size((a: u8, b: u32)) == 8 { _ };
+// size(Array(T, n)) = size(T) * n.
+size_array_closed_T = function (n: Natural) -> size(Array(u32, n)) == 4 * n { _ };
+size_array_open = function (T: linear Type, n: Natural, m: Natural, le: n <= m) -> size(Array(T, n)) <= size(Array(T, m)) { _ };
+// A size of a type that names a local is an atom.
+size_local = function (n: Natural) -> size(Array(u8, n)) == n { _ };
+// Head as written: NaturalLess(a,b) is <= of successor.
+as_written = function (a: Natural, b: Natural, h: Natural.Successor(a) <= b) -> a < b { _ };
+// A name that computes to a goal form.
+Below = function (a: Natural, b: Natural) -> ghost Type { a < b };
+computed_head = function (a: Natural, b: Natural, h: Below(a, b)) -> Below(a, b + 1) { _ };
+// Two-step computation of the head.
+Below2 = function (a: Natural, b: Natural) -> ghost Type { Below(a, b) };
+computed_twice = function (a: Natural, b: Natural, h: Below2(a, b)) -> Below2(a, b + 1) { _ };
+// Less and LessOrEqual at Natural with instance unfilled.
+generic_less = function (a: Natural, b: Natural, h: Less(a, b)) -> LessOrEqual(a, b) { _ };
+generic_less_int = function (a: Integer, b: Integer, h: Less(a, b)) -> LessOrEqual(a, b) { _ };
+generic_less_part = function (a: Part, b: Part, h: Less(a, b)) -> LessOrEqual(a, b) { _ };
+// A goal that computes to Unit holds by .()
+Trivial = function (n: Natural) -> ghost Type { Unit };
+trivial = function (n: Natural) -> Trivial(n) { _ };
+// A goal not proved holds where a hypothesis computes to Empty.
+Never = function (n: Natural) -> ghost Type { Empty };
+from_never = function (n: Natural, m: Natural, h: Never(n)) -> n < m { _ };
+from_never_eq = function (x: Option(Natural), y: Option(Natural), h: Never(0)) -> Equal(x, y) { _ };
+// 0 < 1 as order, 4 < 4 fails.
+zero_one = function () -> 0 < 1 { _ };
+four = function () -> 4 < 4 { _ }; //~ ERROR LUS3001
+// Not(P) goal: P read after every other hypothesis.
+not_goal = function (a: Natural, b: Natural, h: a < b) -> Not(b <= a) { _ };
+// Lexicographic with Integer orders.
+lex_int = function (a: Integer, b: Natural, c: Integer, d: Natural, less: a < c)
+    -> Lexicographic(function (x: Integer, y: Integer) -> ghost Type { x < y }, function (x: Natural, y: Natural) -> ghost Type { x < y }, (first = a, second = b), (first = c, second = d)) {
+    _
+};

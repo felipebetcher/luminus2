@@ -1,0 +1,1 @@
+f = function (T: Type, x: T) -> T { T.Make };

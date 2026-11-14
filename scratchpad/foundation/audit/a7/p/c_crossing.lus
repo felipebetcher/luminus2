@@ -1,0 +1,11 @@
+// compilation.md, Declared functions: what does not cross to C.
+external takes_array: function (a: Array(u8, 4)) -> u8; //~ LUS6010
+external takes_code: function (f: function (x: u8) -> u8) -> u8; //~ LUS6011
+external open_a: function (flags: u32) -> u32 = "open";
+external open_b: function (flags: u64) -> u32 = "open"; //~ LUS6006
+external puts: function (x: u8) -> u8;
+as_value = function () -> function (x: u8) -> u8 { puts }; //~ LUS6014
+// A call whose type arguments erase a binder the body reads: LUS6008.
+external hand: function (x: u64) -> u64;
+reads = function (T: Type, x: T) -> T { x };
+erases = function (n: Natural) -> Natural { reads(Natural, n) };

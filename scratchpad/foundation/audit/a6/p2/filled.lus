@@ -1,0 +1,22 @@
+// proofs.md, Contents, `Filled` and `Solid`: a hole decided by looking at
+// the type, then at the value.
+replicated = function (n: Natural, x: u64) -> Natural { a: ghost Array(u64, n) = [.Initialized(x); n]; f: Filled(a) = _; 0 };
+updated = function (n: Natural, a: ghost Array(u64, n), all: Filled(a), i: Natural) -> Natural {
+    b: ghost Array(u64, n) = update(a, i, .Initialized(5));
+    f: Filled(b) = _;
+    0
+};
+taken = function (n: Natural, a: ghost Array(u64, n), all: Filled(a), k: Natural, within: k <= n) -> Natural {
+    t: ghost Array(u64, k) = take(k, a);
+    f: Filled(t) = _;
+    0
+};
+of_contents = function (l: List(u64), long: length(l) == 3) -> Natural { a: ghost Array(u64, 3) = contents(l); f: Filled(a) = _; 0 };
+in_hand = function (a: Array(u64, 3)) -> Filled(a) { _ };
+by_fact = function (T: Type, x: T, h: Filled(x)) -> Filled(x) { _ };
+by_solid = function (T: Type, x: T, h: Solid(T)) -> Filled(x) { _ };
+empty_cell = function () -> Natural { a: ghost Array(u64, 2) = [.Uninitialized, 2]; f: Filled(a) = _; 0 }; //~ ERROR LUS4005
+unknown_layout = function (T: Type, x: ghost T) -> Filled(x) { _ }; //~ ERROR LUS4005
+Coin = linear type { Heads, Tails };
+solid_linear = function () -> Solid(Coin) { _ };
+solid_array = function () -> Solid(Array(u8, 2)) { _ }; //~ ERROR LUS4005

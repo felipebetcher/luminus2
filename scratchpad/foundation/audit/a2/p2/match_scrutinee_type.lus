@@ -1,0 +1,7 @@
+// The type of a scrutinee is a `type`, a tuple type or an address of one;
+// a declared type, a sort, a function type or a variable has no
+// constructors to look at (syntax.md, `match`).
+external Word: free Type;
+declared = function (w: Word) -> u64 { match w { .Some { 1 } } }; //~ ERROR LUS2013
+variable = function (T: Type, t: T) -> u64 { match t { .Some { 1 } } }; //~ ERROR LUS2013
+of_function = function (f: function (n: u64) -> u64) -> u64 { match f { .Some { 1 } } }; //~ ERROR LUS2013

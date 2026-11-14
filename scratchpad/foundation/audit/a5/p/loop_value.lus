@@ -1,0 +1,22 @@
+// tokens.md, Candidates: "A token in the value of a loop,
+// `done = loop name { ... };`, is a field of `done`."
+external Key: tracked Type;
+external make: function () -> (key: Key, n: u64);
+external give: function (key: Key = _);
+from_loop = function (x: u64) -> u64 {
+    done = loop walk unbounded { walk.break(make()) };
+    give(); // LUS4018 reported
+    x
+};
+// The same value bound by a call: found.
+from_call = function (x: u64) -> u64 {
+    done = make();
+    give();
+    x
+};
+// Named through the field: accepted?
+named = function (x: u64) -> u64 {
+    done = loop walk unbounded { walk.break(make()) };
+    give(key = done.key);
+    x
+};

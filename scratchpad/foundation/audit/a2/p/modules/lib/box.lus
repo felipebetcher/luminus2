@@ -1,0 +1,3 @@
+public Natural = type { public Zero, public Successor(predecessor: Self) };
+public Secret = type { (value: Natural) };
+public seal = function (value: Natural) -> Secret { .(value = value) };

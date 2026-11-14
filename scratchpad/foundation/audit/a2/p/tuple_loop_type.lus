@@ -1,0 +1,26 @@
+// A loop's type with no expected type: made by the first exit whose type names
+// nothing bound inside the loop.
+external Count: function (n: Natural) -> tracked Type;
+Flag = free type { Yes, No };
+first_exit = function (start: Natural, flag: Flag) -> Natural {
+    n = start;
+    got = loop walk {
+        match flag {
+            .Yes { walk.break((at = n)) }
+            .No { walk.break((at = n)) }
+        }
+    };
+    got.at
+};
+// The first exit names a local of the body; the second does not: the second makes the type.
+inner_first = function (start: Natural, flag: Flag) -> Natural {
+    n = start;
+    got = loop walk {
+        inner = n;
+        match flag {
+            .Yes { walk.break((at = inner)) }
+            .No { walk.break((at = n)) }
+        }
+    };
+    got.at
+};

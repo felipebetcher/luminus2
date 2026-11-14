@@ -1,0 +1,23 @@
+// A token in scope at a meeting leaves as a token of the scope outside,
+// whether a local named it or not (syntax.md, Blocks, Where paths meet).
+external Plain: tracked Type;
+external touch: function (p: Plain = _) -> (p: Plain);
+in_binding = function (p: Plain) -> Plain {
+    inner: u64 = { kept = p; 1 };
+    _
+};
+by_call = function (p: Plain) -> Plain {
+    inner: u64 = { touch(); 1 };
+    _
+};
+Choice = free type { Left, Right };
+in_branch = function (c: Choice, p: Plain) -> Plain {
+    match c { .Left { kept = p; } .Right { } };
+    _
+};
+// A token in the result of an action at the head of a path stays in scope.
+external read: function (p: Plain = _) -> (value: u64, p: Plain);
+head_of_path = function (p: Plain) -> (n: u64, p: Plain) {
+    n = read().value;
+    (n = n, p = _)
+};

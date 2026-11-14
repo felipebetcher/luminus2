@@ -1,0 +1,4 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+Never = type { };
+needs = function (n: Natural, proof: Never = _) -> Natural { n };
+a = function (n: Natural, nope: Never) -> Natural { needs(n) };

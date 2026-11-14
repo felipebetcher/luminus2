@@ -1,0 +1,3 @@
+// proofs.md, Decided equality: two sides that convert are proved by `.Reflexivity`.
+literal = function (a: u64) -> Equal(T = List(u64), [a], .Prepend(a, .Nil)) { _ };
+contents_literal = function (a: u64, b: u64) -> Equal(T = List(Content(u64)), contents([a, b]), [.Initialized(a), .Initialized(b)]) { _ };

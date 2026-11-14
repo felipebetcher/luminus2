@@ -1,0 +1,32 @@
+// A binding with exits leaves early; every exit has the same type.
+Count = free type { None, More(less: Self) };
+early = function (n: Count) -> Count {
+    m = n;
+    loop walk {
+        .More(less) = m else { .None { m } };
+        mutable m = less;
+        walk()
+    }
+};
+// The value's type is the expected type, same at every exit; with none an unknown made outside: two exits of two types.
+mixed = function (n: Count) -> Count {
+    m = n;
+    loop walk {
+        match m {
+            .None { walk.break(.None) }
+            .More(less) { 3 }  // LUS2001
+        }
+    }
+};
+// An exit whose value holds an Exited gives nothing beside it: skip
+// Locals of the body are new at every turn.
+fresh = function (n: Count) -> Count {
+    m = n;
+    loop walk {
+        local = m;
+        match m {
+            .None { local }
+            .More(less) { mutable m = less; walk() }
+        }
+    }
+};

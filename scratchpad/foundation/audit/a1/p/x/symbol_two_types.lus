@@ -1,0 +1,2 @@
+external a: function (x: u64) -> u64 = "same";
+external b: function (x: u32) -> u64 = "same";

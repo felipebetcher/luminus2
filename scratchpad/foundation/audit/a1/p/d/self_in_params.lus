@@ -1,0 +1,2 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+f = function (n: Natural, g: function (m: Natural) -> Natural = self) -> Natural { n };

@@ -1,0 +1,3 @@
+external Word: free Type;
+missing = nope;
+user = function (w: Word) -> Word { missing };

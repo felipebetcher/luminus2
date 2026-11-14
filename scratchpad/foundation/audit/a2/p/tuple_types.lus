@@ -1,0 +1,46 @@
+// Tuple types.
+(Pointer, Access) = std.memory;
+external Token: tracked Type;
+Same = type (T: Type, U: Type) { Shown(equal: T == U) };
+// A later binder mentions an earlier one bare, and hides a name outside from that point on.
+n: u64 = 3;
+Hiding = (n: Natural, m: Natural = n);
+hiding: Hiding = (n = 5);
+hiding_is: Equal(hiding.m, 5) = .Reflexivity;
+// No self name.
+// Values: a field is implicit iff it writes `= _` or `= e`; by name where not ghost.
+WithDefault = (a: u64, b: u64 = 7);
+defaulted: WithDefault = (a = 1);
+default_is: Equal(defaulted.b, 7) = .Reflexivity;
+// Ghost tuple by position.
+GhostPair = (left: Natural, right: Natural);
+ghost_pair: GhostPair = (1, 2);
+// A non-ghost tuple by position is read as if written by name (Application).
+FreePair = (left: u64, right: u64);
+by_position: FreePair = (1, 2);
+// Equality is structural, up to names; a default is no part of the type.
+names: Same((a: u64, b: u64), (x: u64, y: u64)) = .Shown(.Reflexivity);
+defaults: Same((a: u64, b: u64 = 7), (a: u64, b: u64)) = .Shown(.Reflexivity);
+order: Same((a: u64, b: Natural), (b: Natural, a: u64)) = .Shown(.Reflexivity); //~ ERROR LUS2001
+marks: Same((a: u64, b: u64), (a: u64, b: ghost u64)) = .Shown(.Reflexivity); //~ ERROR LUS2001
+// One field is not its type.
+one: (x: u64) = (x = 1);
+not_t: u64 = one; //~ ERROR LUS2001
+// A tuple type where a value is expected: LUS2023; a tuple value where a type is expected: LUS2036.
+value_of_type: u64 = (a: u64, b: u64); //~ ERROR LUS2023
+type_of_value: (u64, u64) = 1; //~ ERROR LUS2036
+// A bare entry of a result that names no parameter: LUS2036.
+bare_wrong = function (t: Token) -> (n: u64, s) { (n = 1) }; //~ ERROR LUS2036
+// A bare entry nowhere else.
+bare_elsewhere = function (t: Token, u: (t)) -> u64 { 1 }; //~ ERROR
+// One entry: `(name)` binds that field of a tuple of any length; a field that does not exist is LUS2011.
+three: (a: u64, b: u64, c: u64) = (a = 1, b = 2, c = 3);
+taken = function (x: ghost u64) -> u64 { (b) = three; b };
+absent = function (x: ghost u64) -> u64 { (d) = three; 0 }; //~ ERROR LUS2011
+// A tuple value of one entry: `(name = e)`, or `(name)` where a type with a field `name` is expected.
+one_value = function (x: u64) -> (x: u64) { (x) };
+// Any other `(e)` is the grouping error.
+grouped = function (x: u64) -> u64 { (x) }; //~ ERROR LUS0001
+// Class: the class its fields give; a mark at the head of a binder's type holds it at another class.
+Made = (at: Pointer(u64), access: Access(at, .Uninitialized));
+marked = function (made: tracked (at: Pointer(u64), access: Access(at, .Uninitialized))) -> u64 { 1 }; //~ ERROR LUS4001

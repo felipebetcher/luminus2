@@ -1,0 +1,30 @@
+// concurrency.md, checked with `--root std=/Users/me/dev/luminus2/library`.
+(Pointer, Access) = std.memory;
+(Name) = std.logical;
+(Opened, Mask, Kind, Bound, ThreadId) = std.invariant;
+(load, MemoryOrder) = std.atomic;
+// **An atomic invariant**: while an `Opened` of `.Atomic` is held, a read
+// of a cell is LUS4024.
+external work: function (n: u64) -> u64;
+read_inside = function (name: Name, t: ThreadId, b: Bound, o: Opened(name, .Atomic, t, b),
+                        at: Pointer(u64), v: ghost u64, h: Access(at, v))
+    -> (o: Opened(name, .Atomic, t, b), h: Access(at, v), x: u64) {
+    x = at.dereference; // LUS4024 expected
+    y = work(x);        // LUS4024 expected: a call that runs
+    (o = _, h = _, x = y)
+};
+// A function that runs and takes an `Opened`: LUS4024 at its declaration.
+passes = function (name: Name, t: ThreadId, b: Bound, o: Opened(name, .Atomic, t, b), x: u64)
+    -> (o: Opened(name, .Atomic, t, b), x: u64) { (o = o, x = x) }; // LUS4024 expected
+// **Masks**: a field of a `type` that mentions a `Mask`: LUS4025.
+Stored = type (t: ThreadId) { (mask: Mask(t, .Top), n: u64) }; // LUS4025 expected
+// `NoMask(S)` of the prelude, decided by looking.
+no_mask = function (n: u64) -> u64 {
+    fact: NoMask(u64) = _;
+    n
+};
+// **Orders**: `load` admits `.Relaxed`, `.Acquire`, `.Sequential`; `.Release` is LUS4026.
+loaded = function (at: Pointer(u64), x: u64) -> u64 {
+    got = load(at = at, order = .Release).got; // LUS4026 expected
+    got
+};

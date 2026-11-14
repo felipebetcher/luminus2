@@ -1,0 +1,23 @@
+(Pointer, Access) = std.memory;
+// Rule 1: a mark is looked at where a value must exist.
+compare = function (item: ghost u64, x: u64) -> Decision(item < x) { item < x }; //~ LUS4001 at item
+// Rule 1: in an erased position a local with an address is the content
+// of its cell.
+cell_content = function () -> u64 {
+    x: u64 = 5;
+    p = x.pointer;
+    proof: Equal(x, 5) = .Reflexivity;
+    x
+};
+// Rule 1: a value used once appears in a type after its use.
+external Token: tracked Type;
+external Holds: function (t: Token) -> ghost Type;
+external give: function (t: Token) -> Token;
+external see: function (t: ghost Token) -> Holds(t);
+after_use = function (t: Token) -> (t: Token, h: Holds(t)) {
+    u = give(t);
+    h: Holds(t) = see(t);
+    (t = u, h = see(u))
+};
+// Rule 3: no match on a Type.
+on_type = function (T: Type) -> u64 { match T { } }; //~ refused

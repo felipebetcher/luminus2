@@ -1,0 +1,19 @@
+Option2 = type { None, Some(x: u64) };
+// Nested loops: a call may jump to or leave any loop around it.
+nested = function (height: u64, width: u64) -> Option2 {
+    row: u64 = 0;
+    found = loop rows {
+        .Yes = row < height else { .No { .None } };
+        column: u64 = 0;
+        loop columns {
+            .Yes = column < width else { .No { } };
+            match column == 3 {
+                .Yes { rows.break(.Some(column)) }
+                .No { mutable column = column + 1; columns() }
+            }
+        };
+        mutable row = row + 1;
+        rows()
+    };
+    found
+};

@@ -1,0 +1,5 @@
+external Tok: tracked Type;
+List = ghost type (T: Type) { Nil, Prepend(head: T, rest: Self(T)) };
+f = function (l: tracked List(Tok)) -> (out: tracked List(Tok)) { (out = l) };
+Box = linear type { (t: Tok) };
+g = function (b: tracked Box) -> (out: tracked Box) { (out = b) };

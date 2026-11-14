@@ -1,0 +1,45 @@
+// tokens.md, **What a request takes**.
+(Pointer, Access, Part, part_half) = std.memory;
+external keep: function (at: Pointer(u64), v: ghost u64 = _, p: Part, h: Access(at, v, part = p) = _);
+external look: function (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v, part = _) = _) -> (h);
+// The difference of two literals: 3/4 held, 1/2 taken, 1/4 left.
+literals = function (at: Pointer(u64), v: ghost u64, h: Access(at, v, part = 3/4)) -> (left: Access(at, v, part = 1/4), x: u64) {
+    keep(at = at, p = 1/2);
+    (left = _, x = 0)
+};
+// The other part where `part_sum` is held.
+summed = function (at: Pointer(u64), v: ghost u64, p: Part, q: Part, h: Access(at, v, part = p + q))
+    -> (left: Access(at, v, part = q), x: u64) {
+    keep(at = at, p = p);
+    (left = _, x = 0)
+};
+// `part_half(p)` asked of `p`.
+halved = function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p))
+    -> (left: Access(at, v, part = part_half(p)), x: u64) {
+    keep(at = at, p = part_half(p));
+    (left = _, x = 0)
+};
+// Three open requests on one access: 1/2, 1/4, 1/4, all back.
+external three: function (a: Pointer(u64), b: Pointer(u64), c: Pointer(u64), x: ghost u64 = _, y: ghost u64 = _, z: ghost u64 = _,
+                          l: Access(a, x, part = _) = _, m: Access(b, y, part = _) = _, r: Access(c, z, part = _) = _) -> (l, m, r);
+thrice = function (at: Pointer(u64), v: ghost u64, h: Access(at, v)) -> (h: Access(at, v), x: u64) {
+    three(a = at, b = at, c = at);
+    (h = _, x = 0)
+};
+// An open request at a field and one at the whole record: a half each.
+Pair = type { (left: u64, right: u64) };
+external both: function (r: Pointer(Pair), f: Pointer(u64), x: ghost Pair = _, y: ghost u64 = _,
+                         whole: Access(r, x, part = _) = _, field: Access(f, y, part = _) = _) -> (whole, field);
+// LUS4001 reported: the record request takes `h` whole.
+record_and_field = function (at: Pointer(Pair), v: ghost Pair, h: Access(at, v)) -> (h: Access(at, v), x: u64) {
+    both(r = at, f = at.left.pointer);
+    (h = _, x = 0)
+};
+// A split of an access whose content holds a token with no part: LUS4019.
+external Key: tracked Type;
+Locked = type { (n: u64, key: Key) };
+external keep_locked: function (at: Pointer(Locked), v: ghost Locked = _, h: Access(at, v, part = 1/2) = _);
+unsplit = function (at: Pointer(Locked), v: ghost Locked, h: Access(at, v)) -> u64 {
+    keep_locked(at = at); // LUS4019
+    0
+};

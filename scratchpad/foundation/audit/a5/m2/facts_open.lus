@@ -1,0 +1,7 @@
+// tokens.md, Facts: a fact is found by the arguments its request fixes,
+// the address first, and those it leaves open are unified.
+(Pointer, Frozen) = std.memory;
+external needs_frozen: function (at: Pointer(u64), v: ghost u64 = _, f: Frozen(at, v) = _) -> u64;
+Pinned = ghost type (at: Pointer(u64)) { (v: u64, frozen: Frozen(at, v)) };
+in_field = function (at: Pointer(u64), p: ghost Pinned(at)) -> u64 { needs_frozen(at = at) };
+named = function (at: Pointer(u64), v: ghost u64, f: Frozen(at, v)) -> u64 { needs_frozen(at = at) };

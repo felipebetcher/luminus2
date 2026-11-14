@@ -1,0 +1,8 @@
+external lemma: ghost function (x: u64) -> u64;
+external leak: tracked function (x: u64) -> u64;
+Box = free type { (f: function (x: u64) -> u64) };
+F = function (x: u64) -> u64;
+apply = function (f: F, x: u64) -> u64 { f(x) };
+a = function (x: u64) -> u64 { apply(lemma, x) };
+b = function (x: u64) -> u64 { apply(leak, x) };
+c = function (x: u64) -> u64 { g = lemma; 1 };

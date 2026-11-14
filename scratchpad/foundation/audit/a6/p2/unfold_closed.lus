@@ -1,0 +1,6 @@
+// proofs.md, Decided arithmetic, Terms: a definition written #[unfold_closed]
+// is unfolded on closed arguments, an atom on open ones.
+#[unfold_closed]
+twice = function (n: Natural) -> Natural { n + n };
+closed = function () -> twice(3) == 6 { _ };
+open = function (n: Natural, h: twice(n) < 4) -> twice(n) <= 3 { _ };

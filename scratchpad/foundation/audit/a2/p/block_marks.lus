@@ -1,0 +1,15 @@
+// A mark at the head of the declared type of a binding is the binder's.
+twice = function (a: u64) -> u64 { x: linear u64 = a; x / 2 + x / 2 }; //~ ERROR LUS4001
+// A binding written ghost whose value may not end still runs; a value used once it returns is dropped.
+external Resource: linear Type;
+external make: function (n: u64) -> Resource;
+Count = free type { None, More(less: Self) };
+forever = function (n: u64) -> u64 {
+    loop spin unbounded { spin() }
+};
+// No LUS5003: the binding runs.
+ghost_runs = function (n: u64) -> u64 { g: ghost u64 = forever(n); n };
+// absurd() stands in a type and in an erased function.
+Is = ghost type (n: Natural) { Shown };
+in_type = function (e: Empty) -> Is(absurd()) { absurd() };
+in_erased = ghost function (e: Empty) -> Natural { absurd() };

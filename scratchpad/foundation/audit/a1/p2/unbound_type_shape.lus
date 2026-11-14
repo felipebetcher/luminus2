@@ -1,0 +1,5 @@
+// A `type` that nothing binds, as the type of a field, is a former over what it mentions;
+// two written alike are one type, whatever their labels.
+Holder = type { (inner: type { A, B }) };
+Other = type { (inner: type Named { A, B }) };
+same = function (h: Holder) -> Other { .(inner = h.inner) };

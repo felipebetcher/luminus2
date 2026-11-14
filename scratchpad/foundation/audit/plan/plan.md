@@ -1,0 +1,1718 @@
+# The work left on the compiler, cut into units
+
+This plan cuts what is left into 61 units, in the order they are built.
+When the last is done, the compiler builds every rule of `language/` and
+fast checking stands as `scratchpad/foundation/cache.md` asks. Every one
+of the 298 rows of the seven maps is closed by exactly one unit. Where a
+row is cut in two, each half is named with the unit that closes it.
+
+**How rows are cited.** `a3.17` is the 17th row of the table of
+`a3/map2.md`, counted from the top. A program is cited by its path under
+`scratchpad/foundation/audit/`, for example `a3/p2/loop_telescope.lus`. A finding of a
+review is cited as `s2 f3`, and a decision as `1.10`. "phases 24d" is the
+owed list of that phase in `scratchpad/foundation/audit/owed.md`.
+
+**How the cut was made.**
+- Every program runs with `--root std=tests/std`, as the runner does. A
+  unit that needs a declaration of `library/` writes it in `library/` and
+  copies it into `tests/std`. A program the map runs with the library
+  root runs with `tests/std` once the unit has done this. Unit 51 makes
+  `library/` the root.
+- **Defects first.** Wrong programs accepted and crashes come first.
+  Three wrong acceptances need a mechanism: a `Mask` stored (LUS4025), a
+  read under an atomic `Opened` (LUS4024), a captured fact of a thread
+  (LUS4028). Their mechanisms are units 19 to 21, placed right after the
+  roles they need. Each check could be written alone by the name of the
+  former, ahead of its mechanism. That would be a second copy of the rule
+  that the mechanism then deletes.
+- **"Not built yet" is a code, not a defect.** Unit 2 gives every "does
+  not read this yet" its own code, LUS9004 (1.17). The LUS9003 that
+  remain are then faults of the compiler alone. Each fault is fixed in
+  the stage of defects except one: `a6/p2/defect_full_term.lus`, a term
+  the checker writes for `Full`. It refuses a valid program and accepts
+  nothing wrong. It lives in the table of `contents.rs` that unit 31
+  replaces, and unit 32 fixes it over the rules that replace it.
+- **Structures before the mechanisms that would pay for them.** Some
+  structures make every later mechanism cheaper: the walk of a type,
+  elaboration split by lifetime, the place, the roles, the driver of
+  deciders, the printer. Each comes before the first unit that would
+  otherwise add a case to the old structure.
+- **Sizes.** Three phases were built by one session each. Phase 24
+  changed 3,476 lines in `compiler/crates`, 24b 3,346 and 24c 2,246. The
+  scale below follows them:
+  - **S**: up to 2,000 lines, about 2 hours;
+  - **M**: 2,000 to 3,000 lines, about 2.5 hours;
+  - **L**: 3,000 to 4,000 lines, about 3 hours;
+  - **L+**: at the edge of one session, about 3.5 hours.
+
+  A review that measured its change gives the lines. Otherwise the
+  estimate rests on the count of rows and the nearest phase.
+
+---
+
+## 1. The units, in order
+
+### Stage 1: defects, and the structures their fixes need
+
+#### 1. Attributes and the grammar
+
+- **Subject.** What the parser reads, and one table of attributes: each
+  attribute's arguments and where it may stand.
+- **Compiler.**
+  - `luminus_syntax`:
+    - an attribute argument by name;
+    - `0x` literals with `_`;
+    - `.break` only after a loop's name (LUS0001);
+    - the "expected" list of a syntax error is never empty.
+  - `attributes.rs` becomes one table: name, places, argument shape.
+    LUS1015 for a wrong place or a wrong argument.
+  - The run reads every file a syntax error leaves reachable.
+- **Rows.**
+  - a1.1: `a1/p2/attribute_polarity.lus` parses; its meaning is unit 3's.
+  - a1.2: `a1/p2/break_not_loop.lus`.
+  - a1.5: a test of `luminus_syntax`.
+  - a1.6, a3.2: `a1/p2/hex_literal.lus`.
+  - a1.10: `a1/p2/attribute_arguments.lus`.
+  - a1.11: `a1/p2/attribute_misplaced.lus`.
+  - a1.12, its argument half (`budget(0)` and `budget` are LUS1015):
+    `a1/p2/attribute_arguments.lus`.
+  - a7.36: `a7/m2/syntax_reached/`.
+  - Defects a1 4, 5 and 7.
+- **Library and model.** None.
+- **Needs.** Nothing.
+- **Size.** S, about 1,500 lines. Nine rows of the parser and one table
+  that `attributes.rs` already half holds (it reads `tagged`).
+
+#### 2. Limits and the codes of what is not built
+
+- **Subject.** 1.17 and `s2 f6`. Every budget is a setting of the run,
+  and passing one is LUS9002. A form not built is LUS9004. LUS9003 is a
+  fault alone.
+- **Compiler.**
+  - LUS9004 in `luminus_diagnostics`.
+  - Every `not_read` site (`expression.rs:89`, `meetings.rs:1071` and
+    the rest) raises LUS9004 with its section.
+  - The budget of facts raises LUS9002.
+  - Options of the command for every budget, including the pivots of
+    decided arithmetic and the merges of the closure.
+  - `#[budget(n)]` multiplies the budgets of its definition, read by the
+    checker and the kernel.
+  - The test of meetings keeps counting LUS9003 as a fault.
+  - The cost a7 measured: at `c = 16`, the bound of steps takes 34 s;
+    at `c = 22`, 4 s. The time to reach the bound does not follow the
+    work asked. Find the cause.
+- **Rows.**
+  - a1.12, its effect half: a definition that passes a budget of the run
+    and checks under `#[budget(n)]`.
+  - a7.38: a test of the command.
+  - a7.39: `a7/m2/budget.lus`.
+  - a7.40: one probe of a form still not built, marked LUS9004. The
+    unit that builds the form turns the mark.
+  - The "not read yet" LUS9003s of a3, a4 and a6 become LUS9004. This
+    closes no row: each row stays with its mechanism.
+- **Library and model.** None.
+- **Needs.** Unit 1.
+- **Size.** S, about 1,200 lines: one code at some thirty sites, options
+  in `arguments.rs`, and the factor where budgets are read.
+
+#### 3. The walk of a type, and polarity
+
+- **Subject.** 1.2 as a structure (`s1 f1`): one decomposition of a type
+  and one driver. Positivity becomes a property of the walk, and a
+  declared former's argument follows its `#[polarity]`, mixed by
+  default.
+- **Compiler.**
+  - A new module: the parts of a type at its weak head, and a driver
+    that holds the memo, the stack and the fixed point. The fixed point
+    is least for the class and greatest for the judgments.
+  - These leave their own walks for it:
+    - the class (`class.rs`);
+    - `holds_code` (`action.rs`);
+    - `Objective`, `Splits`, `Capturable` and depth (`judgment.rs`);
+    - one value, whose two walks disagree (`convert.rs:1600` and
+      `typing.rs:2359`);
+    - `holds_frame` (`known.rs`);
+    - `needs_tag` (`matching.rs`);
+    - the walk of `layout.rs`;
+    - positivity (`positive.rs`).
+  - The flags `class_*` and `codes_inside` of `Check` go. The memos
+    `classes`, `codes` and `tags` become one memo.
+  - The class of a field marked `tracked` over a `ghost type` (a7.9) is
+    read on the walk.
+- **Rows.**
+  - a7.6.
+  - a7.7: `a7/m2/polarity.lus`, `a7/m2/positivity_declared.lus`.
+  - a1.17: `a1/p2/attribute_polarity.lus`.
+  - a1.37: `a1/p2/positivity_undeclared.lus`.
+  - a1.36: `a1/p2/tracked_ghost_list.lus`.
+  - a7.9: `a7/m2/tracked_ghost_field.lus`.
+  - Defects: a1 1 and a7 1, the soundness hole `Bad = ghost type {
+    Make(n: Neg(Self)) }`; a7 3, the token lost.
+- **Library and model.** `#[polarity]` on the formers that need it, in
+  `library/` and `tests/std`: `Pointer`, `Box`, `Array`, the sides of
+  `Trade`, `Give`, and the left side of a wand. No `external` is added.
+- **Needs.** Unit 1, for arguments by name.
+- **Size.** L, about 3,500 lines. `s1 f1` measures it: about 600 new
+  lines and 1,500 fewer where the walks were. Polarity and the programs
+  come on top.
+- **Risk.** Seven walks with three cycle rules become one. Tests of
+  nested types (`Nest(T)`) may change answer.
+
+#### 4. Rule 5: what can be built
+
+- **Subject.** 1.12 on the walk. A constructor with a field of a type
+  that cannot be built is never built. A path holding such a value has
+  ended. A type with one buildable constructor has that one value, for
+  erased values too. A runtime `match` on a value with no tag is allowed
+  only where at most one constructor fits.
+- **Compiler.**
+  - The property "can be built" on the walk of unit 3.
+  - `rows.rs` and `matching.rs` (LUS4003) read it.
+  - The end of a path in `paths.rs`.
+  - The layout lays out only buildable constructors, at any depth.
+  - The search opens and builds a `tracked` value whose indices leave
+    one constructor.
+- **Rows.**
+  - a7.3: `a7/m2/rule5_one_buildable.lus`.
+  - a7.4: `a7/m2/rule5_path_ended.lus`.
+  - a7.5, a defect: `a7/m2/rule5_tagless.lus`.
+  - a7.19: `a7/m2/never_built_nested.lus`.
+  - a2.10: `a2/p2/match_ended.lus`.
+  - a5.1: `a5/m2/candidates_indexed.lus`.
+  - a5.3: `a5/m2/build_indexed.lus`.
+- **Library and model.** `exit` and `Exited` of `effects.lus` copied into
+  `tests/std`.
+- **Needs.** Unit 3.
+- **Size.** M, about 2,500 lines: seven rows over a property the walk
+  makes cheap.
+
+#### 5. Marks and the lowest sort
+
+- **Subject.** What a mark changes, and where:
+  - a mark that changes nothing changes no class;
+  - tuple and function types compare their marks;
+  - the `free` result of a tracked function is held at `ghost`;
+  - `lowest tracked Type` holds no type at any depth (1.16).
+- **Compiler.**
+  - The marks of `TypeClass` and LUS2018 in the kernel.
+  - The comparison of tuple and function types in `convert.rs`.
+  - `lowest` in the parser and the levels.
+  - "Holds a type" as a property of the walk (LUS2006).
+- **Rows.**
+  - a2.29, a defect: `a2/p2/tuple_marks.lus`.
+  - a7.1: `a7/m2/marks_no_change.lus`.
+  - a7.2: `a7/m2/tracked_result.lus`.
+  - a7.10: `a7/m2/lowest_sort.lus`.
+  - a5.27, a defect: `a5/m2/invariant_level.lus`.
+- **Library and model.** `lowest` on `Invariant`'s `P` and on the kept
+  part of `Trade`, in `library/` and `tests/std`.
+- **Needs.** Unit 3.
+- **Size.** M, about 2,000 lines.
+
+#### 6. Names and definitions
+
+- **Subject.** What a name refers to, and what a definition may be:
+  - labels;
+  - `self` and `Self` where they are unknown;
+  - a forward declaration completed with its type;
+  - a `type` nothing binds, which is a former over what it mentions,
+    one per shape;
+  - the root clash (LUS1013);
+  - a write to a name nothing binds (LUS1004);
+  - `external stop: Empty` accepted;
+  - `main` (LUS6005, LUS2041).
+- **Compiler.**
+  - `names.rs`, `resolve.rs` and `definition.rs`.
+  - A `type` nothing binds is elaborated as a former over the names of
+    its scope, and two written alike are equal by shape.
+  - `main` is checked in `luminus_cli` and the elaborator.
+- **Rows.**
+  - a1.7, a1.34: `a1/p2/type_label.lus`.
+  - a1.8, a defect: `a1/p2/self_in_default.lus`.
+  - a1.9: `a1/p2/forward_typed.lus`.
+  - a1.22: `a1/p2/declared_empty_value.lus`.
+  - a1.35, a defect: `a1/p2/unbound_type_shape.lus`,
+    `a1/p2/unbound_type_label.lus`.
+  - a2.14: `a2/p2/block_write_unbound.lus`.
+  - a2.25, a defect: `a2/p2/modules_root_clash`.
+  - a2.27, a defect: `a2/p2/modules_self_outside.lus`.
+  - a5.41, a defect: `a5/m2/main_wrong.lus`, `a5/m2/main_none.lus`.
+  - a5.42, a defect: `a5/m2/main_wrong.lus`.
+- **Library and model.** None.
+- **Needs.** Nothing.
+- **Size.** M, about 2,500 lines. Eleven rows. The `type` nothing binds
+  is the one of substance.
+
+#### 7. The C boundary in the checker
+
+- **Subject.** What a declaration of C must be before any code exists:
+  - its symbol;
+  - `...`, and LUS6013 for a binder that C promotes;
+  - LUS6010 for an array passed by value;
+  - LUS6006 for one symbol with two C types.
+- **Compiler.**
+  - The symbol check in `luminus_syntax`.
+  - The binder after `...`.
+  - A table of symbols across the run, in `luminus_cli`, for LUS6006.
+- **Rows.**
+  - a1.21, a defect: `a1/p2/symbol_bad.lus`.
+  - a1.4, a defect: `a1/p2/variadic.lus`.
+  - a7.31: `a7/m2/variadic.lus`.
+  - a7.30, the LUS6010 and LUS6006 half, defects:
+    `a7/m2/c_crossing.lus`. LUS6015 is unit 49's.
+- **Library and model.** None.
+- **Needs.** Nothing.
+- **Size.** S, about 1,500 lines.
+
+#### 8. Entries of calls, tuples and patterns
+
+- **Subject.** One reading of entries at every callee (`call.rs`):
+  - a bare name fills the written binder of its name;
+  - one entry `(name)` names a field, else LUS2011;
+  - LUS2023 and LUS2036;
+  - a tuple's holders;
+  - a proposition left out (an unmarked `ghost` type with an index,
+    `type { }`, a type with an unknown answered innermost first).
+- **Compiler.** `call.rs` reads names the same way at an erased callee.
+  `unify.rs` takes hypotheses for a proposition with an unknown.
+- **Rows.**
+  - a1.23, a defect: `a1/p2/bare_names_one_reading.lus`.
+  - a2.31, a defect: `a2/p2/tuple_one_entry.lus`.
+  - a2.32: `a2/p2/tuple_codes.lus`.
+  - a2.30: `a2/p2/tuple_holders.lus`.
+  - a1.24: `a1/p2/prop_unmarked.lus`.
+  - a1.25: `a1/p2/prop_unknown.lus`.
+- **Library and model.** Library proofs that rely on the positional
+  reading at a `ghost` callee get labels. They can be labeled ahead
+  (section 3).
+- **Needs.** Nothing.
+- **Size.** M, about 2,000 lines, plus the labels.
+- **Risk.** Weak: how many library proofs read positionally is unknown
+  (decisions 2.2).
+
+#### 9. Constants and keys
+
+- **Subject.** What the checker computes and refuses at compile time:
+  - LUS2034, LUS2018 and one LUS2029;
+  - names a pattern binds out of a key;
+  - a string at the top level;
+  - `checked_convert` on literals;
+  - the bytes of a string without the zero the lowering adds (decisions
+    2.2, last row).
+- **Compiler.**
+  - `constant.rs` and the checker functions: a call on an undecided
+    path; a local naming the scope; a function type with a key in a
+    binder.
+  - `literals.rs` stops appending the zero.
+  - `text_address` gets an equation.
+- **Rows.**
+  - a3.53, a defect: `a3/p2/checker_function_branch.lus`.
+  - a3.54, a defect: `a3/p2/checker_function_local.lus`.
+  - a3.49, a defect: `a3/p2/key_function_type.lus`.
+  - a3.46: `a3/p2/const_stuck_one_error.lus`.
+  - a3.44: `a3/p2/const_pattern_of_key.lus`.
+  - a3.40: `a3/p2/string_top_level.lus`.
+  - a3.56: `a3/p2/checked_convert_literal.lus`.
+  - a3.7: a program reading `text_of` of a string with no zero.
+- **Library and model.**
+  - `text_of` and `text_frozen` over the bytes as written, in
+    `library/memory.lus` and `tests/std`.
+  - The model's row and lemma of `text_frozen`, proved with no premise.
+    It can be prepared ahead (section 3).
+- **Needs.** Nothing.
+- **Size.** M, about 2,500 lines with the lemma.
+
+#### 10. Copies of keyed definitions
+
+- **Subject.** The set of copies a program makes, and what each owes,
+  checked before any code is made:
+  - a key stuck at a copy is LUS2029 there;
+  - an argument that grows around a cycle is LUS6004, and a local
+    function that calls itself is a cycle of one;
+  - LUS6008;
+  - LUS6002 for a binder, or a call needing a size, whose type has no
+    layout;
+  - an array count that is a key is accepted.
+- **Compiler.** A pass over the reachable copies, keyed by the member and
+  the value forms of its keys and `Type` binders (`architecture.md`,
+  Constants and keys). Unit 56 lowers the same set, so this is its
+  first half. The layout is asked at each copy.
+- **Rows.**
+  - a3.48, a defect: `a3/p2/key_per_copy.lus`.
+  - a3.50, a defect: `a3/p2/key_cycle.lus:5,10`.
+  - a3.51, a wrong code: `a3/p2/key_cycle.lus:19`.
+  - a7.24, a defect: `a7/m2/instance_erases.lus`.
+  - a7.22, a defect: `a7/m2/no_layout.lus`.
+  - a4.37: `a4/m2/arrays.lus` (lines 4, 8).
+- **Library and model.** None.
+- **Needs.** Unit 9.
+- **Size.** L, about 3,000 lines. No precedent: it is a new pass.
+
+#### 11. Elaboration by lifetime
+
+- **Subject.** `s2 f4`, with `s2 f7`. The 90 fields of `Elaboration` are
+  split by how long they live:
+  - one `Context` of frames (block, function, loop, label, branch,
+    match) in place of twelve parallel stacks;
+  - the unknowns with their trail;
+  - a `Logs` value with an exhaustive `absorb` and `truncate`;
+  - the results of the block.
+
+  An attempt saves and restores `Logs` and the unknowns together.
+  `luminus_elaborator/CLAUDE.md` gives one line per module.
+- **Why here.** Units 12 to 16 and most of stage 2 each add state:
+  cells, loops, meetings, the search. On today's struct, each would add
+  a stack aligned by hand and a field the rollback forgets.
+- **Rows.** None of the maps. Its proof is the suite, unchanged, and one
+  program per kind of attempt that is given up and appended outside the
+  trail before.
+- **Library and model.** None.
+- **Needs.** Nothing.
+- **Size.** M, about 2,500 lines, mostly mechanical over many files.
+
+#### 12. Loops and what may not end
+
+- **Subject.** The rules of `values.md`, `loop`, that are not about
+  tokens:
+  - written variables at any depth (a crash);
+  - a call inside a lambda (LUS5002);
+  - LUS2027;
+  - a loop's name as no value (LUS2011);
+  - `name()` where nothing runs;
+  - a `match` holding a call, bound in front (LUS5006 goes);
+  - the telescope of written variables;
+  - a written fuel;
+  - a mention bound to a local counts as may not end.
+- **Compiler.**
+  - `loops.rs`: writes and calls.
+  - `evaluate.rs:1467`, the cause of the crash.
+  - `front.rs`, for the binding in front.
+  - The replay of what may not end in `count.rs`.
+- **Rows.**
+  - a3.16, a crash, and a3.38: `a3/p2/inner_loop_write.lus`.
+  - a3.21, a fault: `a3/p2/call_in_lambda.lus`.
+  - a3.19, a defect: `a3/p2/break_value_in_statement.lus`.
+  - a3.22: `a3/p2/loop_name_value.lus`.
+  - a3.20: `a3/p2/call_in_expression.lus`.
+  - a3.23: `a3/p2/loop_comes_back.lus`.
+  - a3.17: `a3/p2/loop_telescope.lus`.
+  - a3.37: `a3/p2/written_fuel.lus`.
+  - a2.23, a defect: `a2/p2/term_mention.lus`.
+- **Library and model.** None.
+- **Needs.** Unit 11.
+- **Size.** L, about 3,000 lines. The telescope is the larger part.
+
+#### 13. Places
+
+- **Subject.** 1.11 as the structure of `s2 f2` and `s3 f1`:
+  - a path is read once into `Place { root, steps }`, with a read, a
+    write and an address consuming it;
+  - whether a binder has a cell is decided once, for every kind of
+    binder;
+  - `expression.rs` is split by subject (`s2 f5`).
+- **Compiler.**
+  - A new `places.rs`.
+  - The path part of `operand` in `expression.rs` (about 600 lines)
+    goes.
+  - `loops::write` and `written_through` go.
+  - `cells::address_taken` becomes a property of the binder.
+- **Rows.**
+  - a4.8, a4.9, a4.10, a4.11, a4.12: `a4/m2/paths.lus`.
+  - a4.13: `a4/m2/binder_cells.lus`.
+  - a4.14, a fault (LUS7001): `a4/m2/paths.lus:34`.
+  - a4.4, the `move_field` half, a fault: `a4/m2/move_field.lus`.
+  - a4.31: `a4/m2/paths.lus:10`.
+  - Also: `a6/p2/defect_after_operand.lus`, and the message of
+    `s3/probes/param_ptr.lus`.
+- **Library and model.** None.
+- **Needs.** Unit 11.
+- **Size.** L, about 3,500 lines. `s3 f1` measures the core: about 750
+  lines leave, and `places.rs` is about 500.
+
+#### 14. The rest of paths
+
+- **Subject.** Paths through what unit 13 left to its consumers:
+  - addresses of a constant's fields and elements;
+  - a `tracked` field read as a projection;
+  - a field read while the others stand;
+  - `outer`;
+  - a packed record's fields;
+  - two reads of one cell are one value.
+- **Compiler.** New roots and step consumers of the place: a constant, a
+  packed record. `outer` is typed as the record's address, with LUS2011.
+  A read is the content by conversion.
+- **Rows.**
+  - a3.41: `a3/p2/const_field_address.lus`.
+  - a3.42, a3.43: `a3/p2/const_index.lus`.
+  - a4.19, a4.20: `a4/m2/record_cell.lus`.
+  - a4.45, a defect: `a4/m2/outer.lus`.
+  - a4.48: `a4/m2/packed.lus`.
+  - a4.3: `a4/m2/reading_is_knowing.lus`.
+  - Also: `answer.pointer.dereference` of a constant, from a5 (its
+    `p/frozen.lus:30`).
+- **Library and model.** None.
+- **Needs.** Unit 13.
+- **Size.** M, about 2,500 lines.
+
+#### 15. Where paths meet in blocks and matches
+
+- **Subject.** 1.10 for the ends of a block and of a `match`, with the
+  destination of a block passed explicitly (`s3 f8`):
+  - a token leaves whether a local named it or not;
+  - parts that differ are opened, in any order, cycles included;
+  - an action at the head of a path;
+  - a `match` read back by a later `match`.
+- **Compiler.**
+  - `meetings.rs`.
+  - `equation.rs:126`, the cause of the crash.
+  - `paths::leave` reads the destination from the walk, in place of
+    `ends_of`'s identity of types.
+  - The LUS9003 in `meetings.rs`, `give` (phases 24g, last item), is
+    fixed here.
+- **Rows.**
+  - a2.16: `a2/p2/meet_tokens_leave.lus`.
+  - a2.17, a crash: `a2/p2/meet_parts.lus`.
+  - a2.15: `a2/p2/meet_tokens_leave.lus`, `head_of_path`.
+  - a2.12: `a2/p2/match_read_back.lus`.
+- **Library and model.** None.
+- **Needs.** Unit 11.
+- **Size.** M, about 2,500 lines. Phase 24c, the same mechanism, was
+  2,246.
+
+#### 16. The search for tokens
+
+- **Subject.** What a request takes and which candidate answers:
+  - facts found by their type with open arguments unified (1.4);
+  - each fixed argument compared by conversion, then by decided
+    equality (1.5, the search's part);
+  - unit propagation to a fixpoint;
+  - a fixed part taken where `q <= p` is proved;
+  - a field and its record a half each;
+  - a mend takes the token the shell names.
+- **Compiler.**
+  - `tokens.rs` `read`, `content_taken` and the order of requests.
+  - The search support of `rules/count.rs` moves to `writer/` (`s1`,
+    smaller points).
+  - The defect of `s3` (end): a token a call gives back is found when
+    the call takes none.
+- **Rows.**
+  - a5.4: `a5/m2/facts_open.lus`.
+  - a5.5: `a5/m2/facts_two.lus`.
+  - a5.6: `a5/m2/search_equal.lus`.
+  - a5.7: `a5/m2/content_equal.lus`.
+  - a5.8: `a5/m2/order_unique.lus`.
+  - a5.9: `a5/m2/part_inequality.lus`.
+  - a5.10: `a5/m2/record_and_field.lus`.
+  - a4.29, a defect: `a4/m2/mend_named.lus`.
+  - Also: `s3/probes/made4.lus`, and the program of a call that takes no
+    token.
+- **Library and model.** None.
+- **Needs.**
+  - Unit 11.
+  - Two fixes of the text, from section 3: what a fixed part leaves
+    (`p - q`, for which a `Part` has no `-`), and the code of the
+    mend's second rule.
+- **Size.** L, about 3,000 lines. Phase 24, the search's core, was 3,476.
+
+### Stage 2: the checker whole
+
+#### 17. Roles
+
+- **Subject.** 1.1, the elaborator's half of `s2 f1`:
+  - one attribute `#[role(name)]`, only under `std`;
+  - one registry from role to member, filled as blocks are admitted;
+  - the role's shape checked where it is declared: the kernel's `Known`
+    as today, any other role against its expected type. A wrong shape
+    is an error there;
+  - two declarations of a role are an error, and a missing role is
+    LUS1004 naming the form;
+  - every module that declares a role is in every run.
+- **Compiler.**
+  - `library.rs` loses its spellings and keeps its variants. About 790
+    uses of `Name::` move to one lookup.
+  - `state_known` (about 420 lines) becomes the reading of one
+    attribute, and `definition.rs:1259` stops dropping in silence.
+  - The nine lookups, `writes_cells`, `BARE`, `MEMORY` and `BYTES` go.
+  - `Header::knows` goes.
+- **Rows.**
+  - a1.14: `a1/p2/attribute_role.lus`.
+  - a5.39: `a5/m2/role_outside.lus`.
+  - a5.40: `a5/m2/role_module_unread.lus`, which is `s2/probe/alias2.lus`.
+  - a2.26: the declarations of `std`, with one program per form.
+  - a2.28: `a2/p2/modules_no_roles`.
+  - a2.9: `#[role]` on `Equal` and `Empty`, with a branch's hypotheses.
+  - a2.22: `#[role]` on `Accessible`, with a written fuel.
+  - a3.1: the roles of literals, read by `tests/literals`.
+  - Also two programs of `s2 f1`: a private helper named like a role
+    in a `std` file, and a lemma role of a wrong shape refused at its
+    line.
+- **Library and model.** About 295 `#[role]` attributes in `library/` and
+  `tests/std`. No `external` is added.
+- **Needs.** Unit 1.
+- **Size.** L+, about 4,000 lines, about a quarter of them mechanical
+  (`s2 f1`: "medium-large, mostly mechanical").
+- **Risk.** If its plan finds it over one session, the cut is: (a) the
+  attribute, the registry, the checks and the forms' roles; (b) the
+  lemmas and functions the elaborator writes, each with its expected
+  type.
+
+#### 18. Deciders
+
+- **Subject.** `s2 f3` and the first rules of 1.9.
+  - One interface, `decide → Proved | Fails | NotMine | Waits`, and one
+    driver that does once, for every decider:
+    - the refinement;
+    - the wait;
+    - the pass at the end of the definition;
+    - the function type around a goal.
+  - Then the first rules of 1.9:
+    - one constructor, its index equations decided;
+    - any contradiction decides any hole;
+    - a branch that contradicts is a value of every type;
+    - `Solid` at a `linear` type.
+- **Compiler.**
+  - `unify.rs` `settle` (about 170 lines, to about 60).
+  - The entry of `decided.rs`.
+  - Adapters in `contents.rs`, `valid.rs`, `judgment.rs` and
+    `equality.rs`.
+  - The three result enums become one.
+- **Rows.**
+  - a6.1: `a6/p2/one_constructor.lus`.
+  - a6.2: `a6/p2/contradiction.lus`.
+  - a2.8: `a2/p2/match_contradiction.lus`.
+  - a6.13: `a6/p2/filled.lus`, `solid_linear` and `solid_array`.
+- **Library and model.** None.
+- **Needs.** Unit 17: deciders are chosen by the role of a goal's head.
+- **Size.** L, about 3,000 lines.
+
+#### 19. Declared judgments, part one: `Objective`, depth, capture
+
+- **Subject.** The leaves of 1.2 for the judgments of tokens:
+  - `#[property(objective)]` and `#[reaches(binder)]`;
+  - `judged_former` goes (`s2 f1.5`);
+  - LUS3006 for a bound inside the type;
+  - LUS4028: what no lambda captures, judged by `Objective` and
+    `Capturable`.
+- **Compiler.**
+  - Leaves of the walk read the declarations.
+  - `definition.rs:778` goes.
+  - `count.rs` emits `CaptureOfFactNotObjective`.
+- **Rows.**
+  - a1.18: `a1/p2/attribute_property.lus`.
+  - a1.19: `a1/p2/attribute_reaches.lus`.
+  - a7.8: `a7/m2/property.lus`.
+  - a6.37: `a6/p2/objective.lus`.
+  - a6.32, a6.33: `a6/p2/depth.lus`.
+  - a2.6, a defect, and a2.7: `a2/p2/fn_capture_fact.lus`.
+- **Library and model.**
+  - `#[property(objective)]` on `Stake`, `At`, `Invariant`,
+    `Permanent`, `Own`, `Allocation`, `Cell`, `SequentialCell`, `Wrote`
+    and `Prophecy`.
+  - `#[reaches]` on `Mask` and `Trade`.
+- **Needs.** Units 3, 17 and 18.
+- **Size.** M, about 2,500 lines.
+
+#### 20. Declared judgments, part two: `NoSize`, `Plain`, of its thread
+
+- **Subject.**
+  - `NoSize` as a judgment of the walk (LUS3003).
+  - `Plain` decided off the type.
+  - "Of its thread, never stored" (1.13): LUS4025, and `NoMask` decided
+    by the walk.
+  - The frame mark's flags of `Check` go into this property (`s1 f5`)
+    if the property covers LUS4031. The unit's plan settles that.
+- **Compiler.** Three properties on the walk, each a decider of unit 18.
+- **Rows.**
+  - a6.22: `a6/p2/nosize.lus`.
+  - a6.30: `a6/p2/plain.lus`.
+  - a5.30, a defect: `a5/m2/masks.lus`.
+  - a5.26: `library/memory.lus:1503`, the `NoMask` hole of `malloc`'s
+    law `plain`.
+- **Library and model.**
+  - `#[property(plain)]` on the integer types and `Byte`.
+  - `#[property(of_thread)]` on `Mask` and `Opened`.
+  - The declaration of `NoMask`.
+  - `Obligations` takes the property in unit 44.
+- **Needs.** Unit 19.
+- **Size.** M, about 2,500 lines.
+
+#### 21. Atomic regions
+
+- **Subject.** `s1 f6` with what it was for:
+  - the replay of the log as one engine over the paths, with analyses
+    that each own their state;
+  - while an atomic `Opened` is held, one instruction and one count
+    (LUS4024);
+  - a sequential invariant's instructions (LUS4029);
+  - memory orders as a proposition on each instruction's type, so that
+    LUS4026 goes.
+- **Compiler.** `count.rs` `replay` (about 1,000 lines rearranged) and
+  one new analysis for the atomic region.
+- **Rows.**
+  - a5.28, a defect: `a5/m2/atomic_invariant.lus`.
+  - a5.29: a `.Sequential(cells)` invariant using the wrong
+    instruction.
+  - a5.35: `a5/m2/orders_hole.lus`.
+- **Library and model.**
+  - The roles of the atomic and sequential instructions in `atomic.lus`.
+  - `LoadOrder` and the other order propositions.
+  - The model rows of the instructions whose types change.
+- **Needs.**
+  - Unit 17.
+  - From section 3, the text: which code a failed order is.
+- **Size.** L, about 3,000 lines.
+
+#### 22. The printer and the messages
+
+- **Subject.** `errors.md`:
+  - one printer of a core term, written to resolve where the error
+    stands, with its module;
+  - `luminus dump core`;
+  - each error shows what its section says, as `data` a test can read.
+- **Compiler.**
+  - A printer in `luminus_diagnostics` or the elaborator.
+  - The messages of LUS2001, LUS2015, LUS2021, LUS2024, LUS2029,
+    LUS3002, LUS3006, LUS3007, LUS3008 and LUS4019, and of the failed
+    hole by what asked for it.
+  - The runner gains a mark that reads a field of `data`. Without it,
+    no row of a message can stand in `tests/` (section 2).
+  - From phases 33:
+    - the class a declaration owes, blamed on its own member;
+    - LUS2025 against LUS2024;
+    - LUS2053 asked of a default on a constructor's field.
+- **Rows.**
+  - a7.32: `a7/p/report/main.lus`, `a7/p/big_number.lus`.
+  - a7.33: `a7/p/holes.lus`.
+  - a7.34.
+  - a7.35: the command.
+  - a1.31: `a1/p/c/hole_runtime_msg.lus`.
+  - a1.32: `a1/p/c/mismatch_msg.lus`.
+  - a1.33: `a1/p/c/ctor_match_former.lus`, `a1/p/i/nameless_message.lus`.
+  - a3.45: `a3/p/const_computing.lus`.
+  - a5.11: `a5/p/part_went.lus`.
+  - a6.8: `a6/p/outcome*.lus`.
+  - a6.19.
+  - a6.34, a6.36 and a6.38: each a program refused by its code, with
+    its `data` marked.
+- **Library and model.** None.
+- **Needs.** Nothing structural. It sits here so that every unit after it
+  writes messages through the printer.
+- **Size.** L, about 3,000 lines.
+
+#### 23. Numbers
+
+- **Subject.** 1.7's core and `s1 f3`, with `s1 f4`:
+  - one role "an operation of a number system", in place of `Computed`,
+    `Interpreted` and `FractionFunction`;
+  - one reader of a number's heads, with the product as its parameter;
+  - the kernel's `Stated`: six maps and seven hooks become one key and
+    one hook.
+
+  `Integer`, `Part` and `Rational` convert as one linear form.
+- **Compiler.**
+  - `form.rs` (the three enums).
+  - `known.rs` and `reading.rs`.
+  - `arithmetic.rs` `linear` and `reading.rs` `read_number`.
+  - `numbers.rs` `operate`.
+  - `admit.rs` `Stated` and `run.rs`.
+  - The rules of numbers and lists leave `typing.rs` for `numbers.rs`
+    and `cells.rs` (`s1`, smaller points).
+- **Rows.**
+  - a7.14: `a7/m2/number_systems.lus`.
+  - a3.9 and a6.5: the roles of the operations, each read by
+    `a7/m2/number_systems.lus` and `s1`'s `integer_sum`.
+- **Library and model.** `#[role]` on the operations of `Natural`,
+  `Integer`, `Part` and `Rational` (prelude, `memory.lus`,
+  `rationals.lus`).
+- **Needs.** Unit 17.
+- **Size.** M+, about 2,500 lines (`s1 f3`: one to two thousand touched,
+  `s1 f4`: about 300 fewer).
+
+#### 24. Cases and disjunction
+
+- **Subject.** 1.9:
+  - a goal splits on a `match` stuck on a variable, an equality goal
+    too, and an indexed type by the unification of `match`;
+  - a goal whose constructors hold only goals is decided with every case
+    negated together.
+
+  The number of splits is a budget.
+- **Compiler.** Two deciders in the driver of unit 18.
+- **Rows.**
+  - a6.3: `a6/p2/cases.lus`.
+  - a6.4: `a6/p2/disjunction.lus`.
+- **Library and model.** None.
+- **Needs.** Unit 18.
+- **Size.** M, about 2,500 lines.
+- **Risk.** The cost of a general `Or` needs measuring (1.9, medium).
+
+#### 25. Instances and operators
+
+- **Subject.** 1.6:
+  - `#[instance]` fills one table by head;
+  - two declarations of one trait at one former in one module are an
+    error;
+  - a binder whose head is still open is filled at the end of the
+    definition;
+  - an operator is the field of an instance, and stands only where the
+    operation is erased or an instruction (LUS2016, whose fix writes the
+    call);
+  - `decide(P)`.
+- **Compiler.** `operators.rs` loses the tables `row`, `instance` and
+  `decision`, and reads the instance's field.
+- **Rows.**
+  - a1.15: `a1/p2/attribute_instance.lus`.
+  - a5.21: `a5/m2/shown_instance.lus`.
+  - a5.22: `a5/m2/table_later.lus`.
+  - a5.23: `a5/m2/instance_twice.lus`, marked once the text gives the
+    code.
+  - a5.24: `a5/m2/operator_hidden.lus`.
+  - a3.10: `a3/p2/equal_outside_table.lus`.
+  - a3.11: `a3/p2/operator_own_instance.lus`.
+  - a3.13, a3.14: `a3/p2/decide.lus`.
+- **Library and model.** One `#[instance]` per pair of trait and former,
+  in the prelude, `fixed_integers.lus`, `memory.lus`, `floats.lus` and
+  `rationals.lus`.
+- **Needs.**
+  - Units 17 and 23.
+  - From section 3, the code of coherence.
+- **Size.** L, about 3,000 lines.
+
+#### 26. Moves through traits
+
+- **Subject.** 1.3 and `s3 f3`:
+  - `Fractional`, `Forgettable`, `Freezable` and the cut by field are
+    traits of `memory.lus`;
+  - the search writes `instance.split(…)`;
+  - `Splits` holds where the former has a `Fractional` instance;
+  - "holds no more than its type" holds where the former declares one
+    value;
+  - forgetting is stated once, the equation form included.
+
+  With `s3 f7`, the elaborator asks the kernel's `Known` of memory
+  formers.
+- **Compiler.**
+  - `tokens.rs`: `halved`, `part_taken`, `joined`, `emptied`,
+    `content_taken` and `thawed` are each written once over an
+    instance.
+  - One `forgotten`.
+  - The move names leave `library.rs`.
+- **Rows.**
+  - a5.12: `a5/m2/allocation_split.lus`.
+  - a5.13: a `Lease(at, part)` with its `Fractional` instance.
+  - a5.14: a program over a former with one value.
+  - a5.16: `Device`'s cut with no shell.
+  - a5.19: `a5/m2/frozen_field.lus`.
+  - a4.6, a4.7: `a4/m2/forgetting_at_index.lus`.
+    `tests/memory/cells.lus:91` changes with them.
+  - a4.27: `peeked` of `tests/memory/fields.lus`, now read through the
+    trait.
+  - a4.28: a mend over `Shell`, `Open` and `Stake`.
+  - a6.35: the `Splits` of each former.
+- **Library and model.**
+  - The three traits and the cut by field in `memory.lus`.
+  - Instances for `Access`, `Allocation`, `Stake`, `Device`, `Seen`
+    and `A.Owned`.
+  - `#[property(one_value)]` on `Access`, `Allocation`, `Shell`, `Stake`
+    and `Open`.
+  - The model's row and lemma for each new `external` (a split or join
+    of a former that has none today).
+- **Needs.** Units 20 and 25.
+- **Size.** L, about 3,000 lines (`s3 f3`: small to medium, about 300
+  lines of `tokens.rs`; the library's instances come on top).
+
+#### 27. Casts
+
+- **Subject.** 1.5:
+  - a cast along any function, a variable or a stuck call included;
+  - a cast along a decided equation, in code that runs;
+  - a later argument cast along a differing position;
+  - `.Reflexivity` accepted by the hole;
+  - an equation at `List(Content(T))` proves nothing at `Array(T, n)`.
+- **Compiler.** `expression.rs`'s casts (`transport`, `cast_over`,
+  `family_of`) and `equality.rs`.
+- **Rows.**
+  - a6.23, a6.24: `a6/p2/casts.lus`.
+  - a6.15: `a6/p2/dependent.lus`.
+  - a6.14: `a6/p2/reflexive.lus`.
+  - a6.18: `a6/p2/arrays_as_lists.lus`.
+- **Library and model.** `equal_contents_give_equal_arrays` in
+  `tests/std`.
+- **Needs.** Unit 18.
+- **Size.** M, about 2,500 lines.
+
+#### 28. Shared equalities and inversion
+
+- **Subject.** 1.5:
+  - the two procedures share every equality after purification
+    (Nelson–Oppen);
+  - a definition whose branches give distinct constructor heads is
+    inverted, by unification and by the closure;
+  - `contents(items)` where a `List(Content(T))` is expected;
+  - an unknown applied to distinct bound variables is solved.
+- **Compiler.** `luminus_decide` (the closure and the exchange), and
+  `unify.rs` (inversion, the pattern under a binder).
+- **Rows.**
+  - a6.16: `a6/p2/shared.lus`.
+  - a6.17: `a6/p2/inversion.lus`.
+  - a1.30: `a1/p2/inversion.lus`.
+  - a4.38: `a4/m2/arrays.lus:12`.
+  - a1.29: `a1/p2/unify_pattern.lus`.
+- **Library and model.** None.
+- **Needs.** Units 18 and 23.
+- **Size.** L, about 3,000 lines.
+
+#### 29. Views and unfolding on demand
+
+- **Subject.** 1.7:
+  - a declared view into a number system, with its injectivity and
+    range;
+  - `#[unfold_closed]`;
+  - `Not(Not(Q))` of words;
+  - `Aligned` deciding the low bits of an address.
+- **Compiler.**
+  - The views in decided arithmetic and decided equality.
+  - The attribute in conversion.
+  - `natural` and `integer` lose their names in `decided.rs`.
+- **Rows.**
+  - a6.6: `a6/p2/views.lus`.
+  - a7.13: a `Wrapping` with its own view.
+  - a6.7: `a6/p2/unfold_closed.lus`.
+  - a7.12: `a7/m2/unfold_closed.lus`.
+  - a1.16: `a1/p2/attribute_unfold_closed.lus`.
+  - a3.15: `a3/p2/not_not_word.lus`.
+  - a4.46: `a4/m2/aligned.lus`.
+- **Library and model.**
+  - The views `natural` and `integer`, with `integer_injective` and the
+    range laws, in `fixed_integers.lus`.
+  - The `not_differing_*` lemmas in `tests/std`.
+  - `#[unfold_closed]` on `bitwise` and `to_bytes`.
+- **Needs.** Unit 23.
+- **Size.** M, about 2,500 lines.
+
+#### 30. Literals at keys and where nothing runs
+
+- **Subject.** 1.7 with 1.9:
+  - the fit of a literal is a hole, decided at the definition, by cases
+    where the key's type is finite;
+  - a contradiction decides it;
+  - a float at a keyed precision;
+  - an untyped literal in a comparison where nothing runs;
+  - arguments meeting in one open binder meet by the rule of numbers.
+- **Compiler.** `literals.rs` and `unify.rs` (the meeting of numbers).
+- **Rows.**
+  - a3.3, a3.47: `a3/p2/literal_keyed_width.lus`.
+  - a3.4: `a3/p2/literal_contradiction.lus`.
+  - a3.6: `a3/p2/float_keyed_precision.lus`.
+  - a4.43: `a4/m2/floats.lus`.
+  - a3.5: `a3/p2/literal_comparison_nothing_runs.lus`.
+  - a3.12: `a3/p2/meet_open_binder.lus`.
+- **Library and model.** None.
+- **Needs.** Units 23 and 24.
+- **Size.** M, about 2,500 lines.
+
+#### 31. Rules with conditions
+
+- **Subject.** 1.8 and `s3 f4`:
+  - a rule of computation may take conditions, read only by the decided
+    procedures, checked under each case where undecided;
+  - the steps of lists are lemmas the library marks, matched by head in
+    the discrimination tree of `rules_in_force.rs`;
+  - a list in a rule's left side.
+- **Compiler.**
+  - `computation.rs` and `rules_in_force.rs`.
+  - `contents.rs`: about 450 lines of tables become a matcher of about
+    150.
+  - About 45 names leave `library.rs`.
+- **Rows.**
+  - a7.16: `a7/m2/conditional_rule.lus`.
+  - a7.15: `a7/m2/rule_list_lhs.lus`.
+  - a6.9: the list lemmas as rules, read by `tests/memory`.
+  - a6.10: `a6/p2/contents.lus`.
+  - a4.40: the length laws as rules.
+  - a4.41: the three laws of addresses as rules.
+- **Library and model.** The length laws and the conditional rules of
+  `content_at` as rules in the prelude. The laws of addresses as rules in
+  `memory.lus`.
+- **Needs.** Units 17 and 24.
+- **Size.** L, about 3,000 lines (`s3 f4`: medium).
+
+#### 32. `Full` and `Filled`
+
+- **Subject.** 1.8 and 1.9 for contents:
+  - a hole of `Full` is the constructor at `v` with `Filled(v)`;
+  - `Full` of a cell of filled cells;
+  - `Filled` by the type, then the value, then the rules;
+  - a value in hand has its cells full.
+- **Compiler.** The deciders of `Full` and `Filled` over the rules of
+  unit 31.
+- **Rows.**
+  - a6.11: `a6/p2/full.lus`.
+  - a6.12: `a6/p2/filled.lus`.
+  - a4.39: `a4/m2/in_hand.lus`.
+  - Also the fault `a6/p2/defect_full_term.lus`.
+- **Library and model.** The `Full` and `Filled` lemmas as rules.
+- **Needs.** Unit 31.
+- **Size.** M, about 2,500 lines.
+
+#### 33. Steps of an address
+
+- **Subject.** `s3 f2` with `s1 f7`:
+  - each kind of step gives its relation (`Same | Inside | Covers |
+    Apart | Overlap | Doubt`), its cut and its mend;
+  - the class of an address is read from the congruence closure;
+  - `Field`, `Cut`, `Mend`, `Sized` and `Array` become one form of an
+    operation the checker writes.
+- **Compiler.**
+  - `addresses.rs` (`Step`, `relation`, `class`).
+  - `tokens.rs` `cut_down`, `mended_at` and `piece_at` become loops
+    over steps.
+  - `form.rs` and its matches in the kernel.
+- **Rows.**
+  - a6.20: `at_cell` and `at_offset` with the laws of a range of a
+    range, as rules, read by a program over two cells.
+  - Also phases 24d: an equation of two addresses with no local links
+    their roots.
+- **Library and model.** `at_cell` and `at_offset` and the range laws in
+  `tests/std/memory.lus`.
+- **Needs.** Units 26 and 31.
+- **Size.** M, about 2,500 lines (`s3 f2`: `addresses.rs` doubles from
+  200 lines, about 250 generalized in `tokens.rs`; `s1 f7` small to
+  medium).
+
+#### 34. Arrays by range and by cell
+
+- **Subject.** Phases 24d's moves:
+  - an access to an array is cut where a cell or a range is asked, and
+    any number of pieces are mended in order of address;
+  - the contents of the pieces are spelled as `memory.md` says;
+  - tokens in the contents of accesses at any depth;
+  - a content that is no constructor of `Content` is opened.
+- **Compiler.** The range and cell steps of unit 33, with their moves as
+  instances (`cut`, `mend`, `as_cell`, `as_array`, `spread`,
+  `gather`).
+- **Rows.**
+  - a4.42: `a4/m2/array_cut.lus`.
+  - a5.15: the range moves read by a program that cuts and mends.
+  - a5.2: `a5/m2/candidates_deep_cell.lus`.
+- **Library and model.** The range moves as instances in `memory.lus`
+  and `tests/std`. A model row and lemma for each new `external`.
+- **Needs.** Unit 33.
+- **Size.** L, about 3,500 lines (phases 24d).
+
+#### 35. The facts of tokens and apartness
+
+- **Subject.** What the checker knows of its tokens:
+  - the five facts are hypotheses of every hole;
+  - `bounded`, `apart`, `agree`, `below_frozen` and `placed` are stated
+    where their token comes in;
+  - two addresses are apart by the laws of `memory.lus`;
+  - a `Pointer` in hand is bounded.
+- **Compiler.** The facts stated at the binding that brings a token in,
+  read as hypotheses where a hole speaks of what they speak of.
+- **Rows.**
+  - a5.18: `a5/m2/checker_facts.lus`.
+  - a6.21: two cells of one array apart.
+  - a4.1: `a4/m2/address_bound.lus`.
+- **Library and model.**
+  - The roles of the facts.
+  - The laws of apartness in `memory.lus`, proved in `model/`. They can
+    be prepared ahead (section 3).
+- **Needs.** Unit 34.
+- **Size.** M, about 2,500 lines.
+
+#### 36. Some-types
+
+- **Subject.** A some-type in memory and in types:
+  - `Pointer` over a some-type;
+  - a cell of a some-type and its access;
+  - `x.pointer` with the positional parameters left out;
+  - the cut through a some-type;
+  - views and their two moves;
+  - the erased address of a full type;
+  - the layout of a some-type.
+- **Compiler.** `some.rs`, `cells.rs`, the views, and the layout's
+  reading of a bare former as its some-type.
+- **Rows.**
+  - a1.27, a1.28: `a1/p2/some_pointer.lus`.
+  - a4.5, a4.15, a4.21, a4.25: `a4/m2/some_type_cell.lus`.
+  - a4.22, a4.23, a4.24: `a4/m2/views.lus`.
+  - a7.21: `a7/m2/some_type_layout.lus`.
+- **Library and model.** None.
+- **Needs.** Units 13 and 33.
+- **Size.** L, about 3,000 lines.
+
+#### 37. Records by their branch
+
+- **Subject.** A value of several constructors:
+  - in the branch `.C` of a `match` on `v`, `v.f` names a field of `.C`;
+  - its paths are counted in that branch;
+  - a use as a whole replaces dependent fields one after another;
+  - a record whose one constructor refines an index is cut and mended.
+- **Compiler.** `records.rs` and the refinement in `rows.rs`.
+- **Rows.**
+  - a4.16, a4.17: `a4/m2/records_branch.lus`.
+  - a4.18: `a4/m2/records_dependent.lus`.
+  - a4.30: `a4/m2/index_record.lus`.
+- **Library and model.** None.
+- **Needs.** Unit 13.
+- **Size.** M, about 2,000 lines.
+
+#### 38. A variant in a cell
+
+- **Subject.** Phases 24e:
+  - where an access states `.C`, the cell is the record of `.C`, cut
+    and mended with a shell that keeps the tag;
+  - a `match` on an address;
+  - a write with `.Uninitialized` fields starts `.D`;
+  - a variant is shown full and moved out whole.
+- **Compiler.** A cut at a constructor, as a step of unit 33. The tag
+  through the walk. `rows.rs` for a scrutinee that is an address.
+- **Rows.**
+  - a4.26, a4.32, a4.33, a4.34, a4.35, a4.36: `a4/m2/variants.lus`.
+  - a2.11: `a2/p2/match_address.lus`.
+  - a5.17: `a5/m2/match_address.lus`.
+  - a4.2 and the `whole_coin` half of a4.4: `a4/m2/full_variant.lus`.
+- **Library and model.** None.
+- **Needs.** Units 32, 33 and 37.
+- **Size.** L, about 3,500 lines (phases 24e).
+
+#### 39. Niches
+
+- **Subject.** Layout:
+  - one decoder of a layout node (`s3 f6`);
+  - the niche of a field read by decided arithmetic from its ghost
+    fields (`f != 0`, `f == c`, two bounds);
+  - a tuple takes niches as a record does.
+- **Compiler.** `layout.rs`, `rep.rs` and `valid.rs` read one decoder.
+- **Rows.** a7.18: `a7/m2/niche.lus`.
+- **Library and model.** None.
+- **Needs.** Unit 4.
+- **Size.** S, about 1,500 lines.
+
+#### 40. Functions and lambdas
+
+- **Subject.**
+  - A function with no value takes the kind of the expected type.
+  - `function () { }` with nothing expected has no value.
+  - A lambda may mention a key.
+  - A lambda for a tracked function type: its tokens are its binders,
+    and its result is found at its end.
+  - A lambda's environment `Kept` (1.15).
+- **Compiler.** The lambda in `expression.rs`, its captures in
+  `count.rs`, and the search inside a lambda.
+- **Rows.**
+  - a1.3: `a1/p2/function_no_value.lus`.
+  - a2.1: `a2/p2/fn_no_binders.lus`.
+  - a2.2: `a2/p2/fn_expected_kind.lus`.
+  - a2.3: `a2/p2/fn_key_capture.lus`.
+  - a2.4: `a2/p2/fn_tracked_lambda.lus`.
+  - a2.5: `a2/p2/fn_environment.lus`.
+  - a5.31: `a5/m2/kept.lus`.
+- **Library and model.** `make` of `trade.lus` and `create` of
+  `invariant.lus` take the shape of 1.15. `spawn` takes it in unit 44.
+- **Needs.** Units 16 and 19.
+- **Size.** L, about 3,000 lines.
+
+#### 41. Loops carry types
+
+- **Subject.** 1.10 at a loop's head, by `s3 f5`:
+  - the body is walked once with the parts as unknowns;
+  - `meetings::differing` decides them over the summary;
+  - a part a step waits on and that waits on that step is opened;
+  - a token invariant found at the entry and each call;
+  - a loop's exit where a field is a token whose index the loop opened.
+
+  `loops.rs` splits into writes, labels and loops (`s3 f9`). The other
+  items of phases 24g come with it: a token given back in a label's
+  entry, and a token in a field of a carried local.
+- **Compiler.** `loops.rs` `signature` and `join_in`, one reserved erased
+  binder per part, and `meetings.rs` as it is.
+- **Rows.**
+  - a3.24, a3.25, a3.26, a3.27: `a3/p2/loop_tally.lus`.
+  - a3.18: `a3/p2/token_invariant.lus`.
+  - a2.13: `a2/p2/meet_loop_exit.lus`.
+  - a3.29: `a3/p2/fill.lus`.
+- **Library and model.** None.
+- **Needs.** Units 15, 16 and 28 (for `fill`).
+- **Size.** L+, about 4,000 lines (`s3 f5`: "large, but it replaces the
+  rounds").
+
+#### 42. Logs and the trace
+
+- **Subject.** 1.10's logs:
+  - `#[log(index, operation, grows, unit = …, associative = …)]` with
+    its lemmas checked;
+  - a log carried at a meeting by taking the entry off its end;
+  - the `did` of `Effects(append(did, done))` found;
+  - a function writing a log stands where its entries are asked.
+- **Compiler.** The log rule in `meetings.rs`, used by unit 15's
+  meetings and unit 41's loops.
+- **Rows.**
+  - a1.20: `a1/p2/attribute_log.lus`.
+  - a1.26: `a1/p2/written_log.lus`.
+  - a2.18: `a2/p2/meet_log.lus`.
+  - a2.19: `Effects` with its log.
+  - a3.28: a loop over the `Effects`.
+  - a5.44: `a5/m2/trace.lus`.
+- **Library and model.** `effects.lus` readable and copied into
+  `tests/std`. `#[log]` on `Effects` and `ArrayList`.
+- **Needs.** Unit 41.
+- **Size.** M, about 2,500 lines.
+
+#### 43. Measures for every definition
+
+- **Subject.** 1.18:
+  - every definition that calls itself, at the top level, erased, or in
+    a cycle, gets an inferred measure where no list goes down;
+  - the finished body is rewritten once to a fuel function;
+  - LUS5005, with LUS5001 kept only for a name used other than as a
+    call;
+  - more candidates: a literal bound, a side that leaves by `.break()`,
+    an untyped literal;
+  - a measured loop on words computes where its measure is closed.
+- **Compiler.** `termination.rs` tries the lists, then `measure.rs`
+  reads the recorded calls of any definition. Cycles get one shared
+  order.
+- **Rows.**
+  - a2.21: `a2/p2/term_measure.lus`.
+  - a3.30: `a3/p2/top_level_measure.lus`.
+  - a3.31: `a3/p2/measure_candidates.lus`.
+  - a3.32: `a3/p2/measure_cycle.lus`.
+  - a3.36, a3.57: `a3/p2/measured_word_loop_computes.lus`.
+- **Library and model.** None.
+- **Needs.** Unit 29 (words read through their view).
+- **Size.** L, about 3,000 lines.
+- **Risk.** Cycles (1.18: "the part Lean found hardest").
+
+#### 44. Waits, part one: obligations, signals, the wait
+
+- **Subject.** 1.14, rules 1 to 4:
+  - `Obligations` and its split by `spawn`;
+  - signals with levels;
+  - a wait only on a signal below every level owed;
+  - a turn that waits needs no measure;
+  - `unbounded` entered only while owing nothing.
+- **Compiler.** A new `Measure` in `termination.rs`. `Below` is decided
+  by the arithmetic. `Obligations` is of its thread (unit 20).
+- **Rows.**
+  - a2.20, a2.24, a3.33, a3.34, a5.32, a5.33, a5.34: programs over the
+    new declarations: a lock, a join, a spin, a wait out of order.
+- **Library and model.**
+  - `threads.lus`:
+    - `Signal`, `SignalState`, `make_signal`, `set_signal` and `Below`
+      are added;
+    - `spawn` and `join` take `Obligations`;
+    - `lock` is a fair lock by tickets, and `try_lock` is added;
+    - `Blocking`, `May` and `Forever` go.
+  - The model's rows and lemmas of each new `external`, and the
+    `external` of the visibility of stores.
+- **Needs.**
+  - Units 20, 40 (`spawn`'s environment) and 43.
+  - Rule 3 proved in the model, or its fallback chosen (section 3).
+- **Size.** L+, about 3,500 lines with the library.
+- **Risk.** Weak: if the model's proof of rule 3 fails, the rule
+  becomes a degree on each function that waits, and the rows change.
+
+#### 45. Waits, part two: server loops and `main`
+
+- **Subject.**
+  - A loop with no measure is accepted where each turn's `did` holds an
+    observable event, or makes a limit go down.
+  - `Observable` is a role.
+  - The tokens in scope in `main` from its first statement, and what it
+    may leave at `}`.
+- **Compiler.** The measure of observable events in `termination.rs`.
+  `main` gets its tokens in the elaborator.
+- **Rows.**
+  - a3.35: a server loop, and a poll that only meets `.WouldBlock`.
+  - a5.45: `Observable` declared.
+  - a5.43: a `main` that uses its tokens and leaves owing.
+- **Library and model.** The role `Observable` in `effects.lus`.
+  `device.lus` and `effects.lus` check.
+- **Needs.** Units 42 and 44.
+- **Size.** M, about 2,000 lines.
+
+#### 46. Static memory and the levels of the program
+
+- **Subject.** `memory.static`:
+  - a cell whose name is its address;
+  - its access in scope in `main`;
+  - `mutable name.dereference = e` of a top-level name;
+  - the levels of a static cell's type are levels of the program, one
+    table of the run, LUS2006 over the whole program.
+
+  These are the static memory of phases 25 and the levels of phases 31.
+- **Compiler.**
+  - A static root of the place (unit 13).
+  - The table of program levels in the run. The proposer raises the
+    ranks, and the kernel checks each fact by lookup.
+- **Rows.**
+  - a3.55: `#[role(static)]`, with a program that writes a static cell.
+  - a7.11: a static `List(Type)` cell read at two levels.
+- **Library and model.** `#[role(static)]` on `static` in `memory.lus`
+  and `tests/std`.
+- **Needs.** Units 13, 17 and 45.
+- **Size.** M, about 2,500 lines.
+
+#### 47. Bytes
+
+- **Subject.** Phases 24f's moves:
+  - between a cell and its bytes (`as_bytes`, `as_full_bytes`,
+    `as_value`, `as_uninitialized`);
+  - a narrower cell by `retype`;
+  - `copy_bytes` and `freeze_bytes`;
+  - the checker's memory read through them;
+  - no import for them.
+- **Compiler.** The bytes step of unit 33, with its moves as instances.
+- **Rows.**
+  - a5.20, a4.47, a3.52, a6.28, a6.29: programs over the moves of
+    `bytes.lus` once `tests/std/bytes.lus` holds them.
+- **Library and model.** The moves over cells in `tests/std/bytes.lus`.
+  A model row and lemma for each new `external`.
+- **Needs.** Units 26, 31 and 33.
+- **Size.** L, about 3,000 lines.
+
+#### 48. The rest of `Valid`
+
+- **Subject.**
+  - A tag byte read from a `u8` of the scope, or one byte at a time.
+  - An array in hand is a value.
+  - `address_as` keeps the bound.
+  - Bytes written out before a stretch of numbers are read at their
+    place.
+  - Also phases 24f: `rep` at `Unaligned(T)`, and
+    `array_of_plain_is_plain`.
+- **Compiler.** `valid.rs` and `rep.rs`.
+- **Rows.**
+  - a6.25, a6.26, a6.27, a6.31: `a6/p2/valid.lus`.
+- **Library and model.** None.
+- **Needs.** Units 20, 32 and 47.
+- **Size.** M, about 2,500 lines.
+
+#### 49. Vectors
+
+- **Subject.**
+  - A list literal of `count(lanes)` items is a vector.
+  - `[e; n]` with `n` the count is `splat(e)`.
+  - A literal of closed items is one constant vector.
+  - `Vector` has its row in the layout table.
+  - LUS6015.
+- **Compiler.** `literals.rs`, the layout table and the crossing check of
+  unit 7.
+- **Rows.**
+  - a3.8, a3.39, a4.44: `a4/m2/vectors.lus`.
+  - a7.20: the layout of a `Vector`.
+  - a7.30, its LUS6015 half: a vector of another size given to C.
+- **Library and model.** `simd.lus` readable, and copied into `tests/std`
+  with `Aligned`.
+- **Needs.** Units 25 and 39.
+- **Size.** M, about 2,000 lines.
+
+#### 50. The command
+
+- **Subject.**
+  - `luminus check --fix` in rounds.
+  - `--target` and `std.target`.
+  - A run has no root that `--root` does not give.
+  - The net of phases 33: the kernel runs on each block the elaborator
+    refuses for a rule, and the run fails where the kernel accepts.
+- **Compiler.** `luminus_cli`.
+- **Rows.**
+  - a7.37: the command.
+  - a5.37, its checker half: `a5/m2/target.lus`.
+- **Library and model.** `std.target`, written per target.
+- **Needs.** Nothing structural.
+- **Size.** S to M, about 2,000 lines with the net.
+
+#### 51. The library is the root
+
+- **Subject.** `library/` and `examples/` check, `tests/std` goes, and
+  the runner's root is `library/`. Block 8 of phases is done.
+- **Compiler.** What the library shows. Block 8 already names some:
+  - `lexicographic_accessible` at `prelude.lus:1766`;
+  - a decimal numeral read in the square of its digits;
+  - the class of a `type` that holds itself at other value arguments;
+  - a default the result of a constructor leaves out;
+  - `read_after` off the syntax;
+  - the brand of a value against a rollback.
+- **Rows.** a5.38: `luminus check --root std=library` on every file.
+- **Library and model.** Whatever the library is found to owe.
+- **Needs.** Every unit of stage 2.
+- **Size.** M to L, unknown, about 3 hours. Weak: it is what is left
+  when everything else passes.
+
+### Stage 3: fast checking with the cache
+
+These units close no row of the maps. `cache.md` is the user's ask, and
+phases 31 and 32 hold what was measured. The design stays a hypothesis
+each unit researches before it builds.
+
+#### 52. Conversion as one run of the machine
+
+- **Subject.** Phases 32, last items:
+  - conversion is not a work list, so a value nested through a field
+    that is not its last costs a frame of the thread per level;
+  - a recursion opened one call at a time keeps each argument until the
+    check ends. Halving 2 to the 4,000 holds more than a megabyte.
+- **Rows.**
+  - A value nested 100,000 deep through its first field, compared with
+    itself.
+  - The halving, in bounded memory.
+- **Needs.** Nothing.
+- **Size.** M, about 2,500 lines. No review measured it.
+
+#### 53. The order of work of a run
+
+- **Subject.** Phases 31, first items:
+  - a queue of the blocks whose mentions are ready and of the modules
+    whose imports are done, in place of a wave per height;
+  - a module's place in the run is not its number;
+  - a checked module stands beside the programs of a test run
+    (`Kernel::beside`), so `tests/std` is checked once and not 3,500
+    times.
+- **Rows.** The suite runs with each module of `std` checked once per
+  run, and a chain of modules pays no start of threads per link.
+- **Needs.** Nothing.
+- **Size.** L, about 3,000 lines.
+
+#### 54. The records of a block, and the store
+
+- **Subject.** Phases 31, the rest:
+  - a record holds what a block read (`Elaborated::reads`,
+    `names_read`, the rules on the heads read, its levels) and the
+    kernel's verdict, each kept by what was read;
+  - blocks written to disk as their words;
+  - early cutoff;
+  - a record taken in place of `elaborate`.
+- **Rows.** A warm run of an unchanged program reads records and
+  elaborates nothing. A change of one line redoes its block and its
+  readers.
+- **Needs.** Unit 53.
+- **Size.** L, about 3,500 lines. The store may use SQLite, which is
+  settled.
+
+#### 55. Records of costly questions
+
+- **Subject.** `cache.md`:
+  - a question written with no names, keyed by a hash that ignores
+    names;
+  - a decided hole keyed by its goal, holding the facts its proof used;
+  - the rule of cost, with counters per kind of question;
+  - constants keyed by the structure of their closed term (phases 32).
+- **Rows.** A hole decided once serves a later hole with one hypothesis
+  less. A renamed program redoes only its names.
+- **Needs.** Unit 54.
+- **Size.** L, about 3,500 lines. Weak: the design is still a hypothesis.
+
+### Stage 4: code generation
+
+`luminus_backend` is 24 lines. These units build it.
+- How code is emitted is unit 56's decision, made by research. The
+  choice is LLVM IR given to the system's tools, or an encoder of the
+  compiler's own.
+- The trusted list already names LLVM, for the re-reads of a spin loop.
+
+#### 56. The slice of code
+
+- **Subject.** From a checked program to a running one, for straight
+  code:
+  - erasure at each copy;
+  - the copies of unit 10 lowered;
+  - two copies that differ in a variable of the program are one;
+  - two lambdas of one source lambda are one code;
+  - `luminus build` and `run` with `--target`;
+  - a runner of tests that run and print;
+  - the backend's layout checked against the checker's (`s3 f6`).
+
+  It also closes phases 27's last owed item: a field bound out of a
+  value held `ghost` is known to be held so where code runs.
+- **Rows.**
+  - a7.17, a7.23.
+  - a5.37, its build half.
+  - A `main` that returns a status, run on both targets.
+- **Needs.** Stages 1 and 2.
+- **Size.** L+, about 4,000 lines. Weak: no precedent here.
+
+#### 57. Control
+
+- **Subject.** `compilation.md`, Control:
+  - a `match` as a jump on the tag;
+  - a statement that takes a value apart;
+  - a call of a loop as a jump, with join points;
+  - the order of a call that is no term.
+- **Rows.** a7.25, with programs that run.
+- **Needs.** Unit 56.
+- **Size.** L, about 3,000 lines.
+
+#### 58. Values and symbols
+
+- **Subject.** `compilation.md`, Values and Symbols:
+  - the value form of a `constant`;
+  - a function value as a code address in the C convention;
+  - the symbols of the program.
+- **Rows.** a7.26, a7.27.
+- **Needs.** Unit 57.
+- **Size.** M, about 2,500 lines.
+
+#### 59. The C boundary in code
+
+- **Subject.**
+  - The C calls.
+  - The C prototype and the C types of declared types.
+  - A function value as a C function pointer.
+  - Variadic calls.
+  - The linker.
+  - The `external`s of a program as C symbols.
+- **Rows.** a7.29 and a5.36, with programs that call `qsort` with a
+  comparator, and `printf`.
+- **Needs.** Unit 58.
+- **Size.** L, about 3,000 lines.
+
+#### 60. Instructions, the copies of traits, and the attributes of code
+
+- **Subject.**
+  - The backend's table of instructions, through which an operator
+    stands as one instruction.
+  - One copy per instance of a trait's function, with direct calls.
+    `minimum` is one `min`.
+  - What `inline`, `noinline` and `cold` do.
+- **Rows.** a5.25, a1.13, each seen in the code `luminus build` makes.
+- **Needs.** Unit 59.
+- **Size.** M, about 2,500 lines.
+
+#### 61. Atomics, threads and the stack
+
+- **Subject.**
+  - The atomics of `compilation.md`: the C11 order of each instruction,
+    and the fences.
+  - `spawn` and `join` over the target's threads.
+  - `alloca`, declared with its role and lowered.
+- **Rows.**
+  - a7.28.
+  - a5.46: `alloca` declared in `memory.lus`, and a program that uses
+    it.
+- **Library and model.** `alloca` in `memory.lus` and `tests/std`, with
+  its model row and lemma.
+- **Needs.** Unit 60.
+- **Size.** L, about 3,000 lines.
+
+---
+
+## 2. Rows that fit no unit, or that need a word
+
+Every row of the maps is placed. Four groups need a word.
+
+- **Rows with no program a test can read.** There are fourteen rows of a
+  message:
+  - a1.5, a1.31, a1.32, a1.33;
+  - a3.45;
+  - a5.11;
+  - a6.8, a6.19, a6.34, a6.36, a6.38;
+  - a7.32, a7.33, a7.34.
+
+  `tests/CLAUDE.md` says tests read no message, so none can stand in
+  `tests/` as the brief asks. Unit 22 gives the runner a mark on a field
+  of a report's `data`. That is the one mechanism that makes them
+  testable, and `errors.md` already says what each error shows as data.
+  a1.5 is a test of `luminus_syntax` instead.
+- **Rows whose program is a declaration of the library.** About forty,
+  among them:
+  - a2.9, a2.19, a2.22, a2.26;
+  - a3.1, a3.9, a3.28, a3.33 to a3.35, a3.52, a3.55;
+  - a4.27, a4.28, a4.40, a4.41;
+  - a5.12 to a5.16, a5.18, a5.20, a5.29, a5.32 to a5.34, a5.45;
+  - a6.5, a6.9, a6.20, a6.21, a6.28, a6.29, a6.35;
+  - a7.11, a7.13.
+
+  The unit that closes each one writes a program that reads the
+  declaration. Section 1 names it where the map did not.
+- **Rows of code generation.** a1.13, a5.25, a5.36, a7.17, a7.23 and
+  a7.25 to a7.29. Their programs are tests that run, which exist only
+  once unit 56 builds a runner of them.
+- **a7.40.** Its program, `a7/m2/variadic.lus`, is built by unit 7. So
+  unit 2 marks LUS9004 on a probe of a form still unbuilt, and that
+  probe moves as forms are built. The last form built retires it. After
+  that, LUS9004 has no program, which is right: nothing is left unbuilt.
+
+**Items that no map names but that are owed.** Each is placed:
+- **From the reviews:**
+  - `s3`'s two defects: units 13 and 16;
+  - `s1 f5`: unit 20;
+  - `s1 f7`: unit 33;
+  - `s2 f5`: unit 13;
+  - `s2 f7`: unit 11;
+  - `s3 f6`: unit 39;
+  - `s3 f7`: unit 26;
+  - `s3 f9`: unit 41.
+- **From phases.md:**
+  - 24d's items: units 33 to 35;
+  - 24e: unit 38;
+  - 24f: units 47 and 48;
+  - 24g: units 15 and 41;
+  - 25: units 3, 4, 42, 46 and 50;
+  - 27: units 9, 10 and 56;
+  - 31 and 32: units 46 and 52 to 55;
+  - 33: units 22 and 50;
+  - block 8: unit 51.
+- **One placement that could move.** The net of unit 50 finds valid
+  programs the elaborator refuses. It is placed where phases.md had it.
+  If stage 1 shows such refusals, it is worth more early.
+
+**What the text does not settle**, raised by a5 and a4. Section 3 lists
+these fixes. Each must land before the unit named:
+- what a fixed part leaves, `p - q`, where a `Part` has no `-` (unit 16);
+- the code of the mend's second rule, a4.29 (unit 16);
+- the code of coherence, a5.23 (unit 25);
+- which code a failed memory order is, LUS3001 or decided equality's
+  (unit 21).
+
+---
+
+## 3. What may be built beside the main line
+
+These touch the model, the library or the text, not `compiler/`. A
+session may build them while the main line runs. The cores are shared,
+but none of these builds the compiler.
+
+- **The text (`language/`).**
+  - The four points above, each before its unit.
+  - The import line of the `fill` example in `values.md`: `(Pointer,
+    Access) = std.memory;` (a3, defects).
+  - None of these needs a program; each is a sentence and its argument.
+- **The library.**
+  - Label the proofs that pass entries to a `ghost` callee by position,
+    before unit 8. Labels are read the same today, so this is safe
+    ahead, and it removes unit 8's weakest estimate.
+  - Find what keeps `logical.lus`, `memory.lus`, `atomic.lus`,
+    `threads.lus` and `device.lus` from checking with the library root,
+    and fix what is a defect of the library (a5.38). What is a defect of
+    the compiler stays with its unit.
+  - Write `threads.lus` in the shape of 1.14 (signals, the lock by
+    tickets) before unit 44. It cannot check until unit 44, but its
+    text and its model rows can be ready.
+- **The model.**
+  - **Rule 3 of the waits** (1.14), by route A in the copy of gpfsl.
+    This must finish before unit 44. If it fails, the fallback (a degree
+    on each function that waits) changes unit 44's rows, so the result
+    is needed first.
+  - The lemma of `text_frozen` with no premise, for unit 9.
+  - The laws of apartness of `memory.lus`, for unit 35.
+  - The lemmas of the signals and of the visibility of stores, for
+    unit 44.
+  - The lemma of `alloca`, for unit 61.
+  - Each lemma lands in the commit of its unit, since the hook refuses a
+    new `external` without its row. It can be proved ahead and held on a
+    branch.
+
+---
+
+## 4. The total, and where the estimate is weakest
+
+| Stage | Units | Hours |
+|---|---|---|
+| 1. Defects | 16 (1 to 16) | about 41 |
+| 2. The checker whole | 35 (17 to 51) | about 96 |
+| 3. The cache | 4 (52 to 55) | about 12 |
+| 4. Code generation | 6 (56 to 61) | about 18 |
+| **Total** | **61** | **about 167** |
+
+The hours are session time on the main line, a third of it in builds and
+tests. They do not count the coordinator's reading of plans and reports.
+At one session at a time, that is about 21 working days of 8 hours, or
+about 7 days around the clock.
+
+**Where the estimate is weakest, most uncertain first.**
+1. **Code generation (units 56 to 61).** Nothing exists, no session has
+   built a backend here, and the choice of how code is emitted is still
+   open. Each size is a guess at the scale of a phase.
+2. **The cache (units 52 to 55).** The design is a hypothesis to be
+   researched. Units 54 and 55 could each turn out to be two.
+3. **The library as the root (unit 51).** It is whatever remains, which
+   is unknown until stage 2 is done.
+4. **Waits (unit 44).** It rests on a proof the model owes. The library's
+   threads change with it.
+5. **The three L+ units: roles (17), loops carry types (41), the slice
+   of code (56).** Each is at the edge of a session. Roles has a cut
+   ready if its plan finds it over.
+6. **Rows judged by reading.** Some maps judged a row "whole by reading".
+   Some of these may prove `part` once a neighbor is built. a6's map
+   notes that the leaves of judgments are refused by the text and
+   accepted by the compiler only because the library lags. Such a row
+   joins the unit of its mechanism and makes it grow.
+
+---
+
+## 5. For the user: the plan in a page
+
+The compiler checks about two thirds of the language today. What is left
+comes in 61 pieces of work. Each is about one session of two to three
+and a half hours, and has a fixed list of rules it must make true.
+
+**Stage 1: fix what is wrong (16 pieces, about 41 hours).**
+- First the compiler stops accepting wrong programs, and stops crashing.
+- The worst defect is a soundness hole: an `external` type former counts
+  as positive, so `Bad = ghost type { Make(n: Neg(Self)) }` proves
+  `Empty` from nothing.
+- Some fixes also bring the structure they need:
+  - one walk over a type, in place of seven;
+  - one notion of a path in memory;
+  - the elaborator's state split by how long it lives.
+- **When done:** no known wrong program passes and no known program
+  crashes. "Not built yet" gets its own code, LUS9004, so any LUS9003
+  left is a real bug.
+
+**Stage 2: check the whole language (35 pieces, about 96 hours).**
+- The library declares what the compiler reads, in place of the compiler
+  knowing names:
+  - roles;
+  - instances;
+  - the moves of tokens;
+  - the properties of formers;
+  - rules with conditions.
+- Then the rest of the language:
+  - proofs closing with `_` by cases and contradiction;
+  - casts along any function;
+  - arrays cut by range;
+  - variants in a cell;
+  - loops that carry history;
+  - measures inferred for every recursion;
+  - waits proved to end;
+  - bytes and vectors;
+  - error messages that print the terms.
+- Three wrong acceptances wait here for the mechanism that owns them,
+  placed first in the stage: a `Mask` stored, a read inside an atomic
+  region, and a lambda capturing a fact of a thread.
+- **When done:** every rule of `language/` is checked. The library
+  itself is the root of the tests, and `tests/std` is gone.
+
+**Stage 3: check fast (4 pieces, about 12 hours, the least certain
+estimate after stage 4).**
+- Work is done in the order its inputs are ready.
+- A checked module is shared across the test run.
+- What a block computed is kept, keyed by its shape, not its names.
+- **When done:** a warm run of an unchanged program does almost
+  nothing, and a one-line change redoes only what read it.
+
+**Stage 4: make code (6 pieces, about 18 hours, the least certain
+estimate).**
+- First a slice from a checked program to a running one. Then:
+  - control flow;
+  - values;
+  - the C boundary;
+  - the instructions;
+  - atomics and threads.
+- **When done:** `luminus build` and `run` work on arm64 and x86-64, and
+  the tests run programs, not only check them.
+
+**Beside the main line**, with no compiler work:
+- **The model.** Prove rule 3 of the waits, needed before piece 44; if
+  it fails, that rule changes. Also prove the lemmas of the `external`s
+  the pieces add.
+- **The library.** Label proofs that pass arguments by position, before
+  piece 8, and find why five library files do not check.
+- **The text.** Settle four small points it leaves open, each before
+  the piece that needs it.
+
+**Total:** about 167 hours of sessions, about a week around the clock
+with one session at a time.

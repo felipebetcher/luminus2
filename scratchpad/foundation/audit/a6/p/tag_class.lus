@@ -1,0 +1,5 @@
+external Token: tracked Type;
+Maybe = type { None, Some(t: Token) };
+twice = function (m: Maybe) -> (a: Maybe, b: Maybe) { (a = m, b = m) }; //~ ERROR LUS4001
+One = type { Only(t: Token) };
+erased = function (o: One) -> Natural { 0 }; //~ tracked: dropped is LUS4001 too

@@ -1,0 +1,9 @@
+under_bad = function (a: Natural, b: Natural) -> { ghost function (h: a <= b) -> a < b } { function (h) { _ } };
+bare_bad = function (a: Natural, b: Natural) -> { ghost function (h: a <= b) -> a < b } { _ };
+empty_bad = function (a: Natural) -> { ghost function (h: a <= a) -> Empty } { _ };
+use_decision_bad = function (a: Natural, b: Natural, d: Decision(a < b)) -> Natural {
+    match d {
+        .Yes { a }
+        .No { q: b < a = _; b }
+    }
+};

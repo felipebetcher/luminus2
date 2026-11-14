@@ -1,0 +1,9 @@
+// A proposition whose type holds an unknown is answered by the hypotheses that unify, innermost first,
+// the next tried where a later proposition of the statement is left with no answer.
+Natural = type { Zero, Successor(predecessor: Self) };
+external Holds: function (n: Natural) -> proposition Type;
+external Other: function (n: Natural) -> proposition Type;
+needs = function (n: Natural = _, proof: Holds(n) = _) -> Natural { n };
+a = function (m: Natural, h: Holds(m)) -> Equal(needs(), m) { .Reflexivity };
+both = function (n: Natural = _, p: Holds(n) = _, q: Other(n) = _) -> Natural { n };
+b = function (m: Natural, k: Natural, hm: Holds(m), om: Other(m), hk: Holds(k)) -> Equal(both(), m) { .Reflexivity };

@@ -1,0 +1,11 @@
+// Where the hypotheses in scope contradict, a body left empty is a value of
+// every type (syntax.md, `match`, A branch that contradicts; Blocks).
+Two = type { A, B };
+by_arithmetic = function (n: Natural, h: n < 0) -> Two { };
+by_empty = function (e: Empty) -> Two { };
+in_branch = function (n: Natural, h: n < 2) -> Two {
+    match n {
+        .Zero { .A }
+        .Successor(m) { match m { .Zero { .B } .Successor(k) { } } }
+    }
+};

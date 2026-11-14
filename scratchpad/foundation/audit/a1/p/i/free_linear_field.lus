@@ -1,0 +1,2 @@
+external Res: linear Type;
+F = free type { (r: Res) };

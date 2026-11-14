@@ -1,0 +1,17 @@
+(u32x4, Vector, lane, splat, insert, wrapping_sum) = std.simd;
+(size, align) = std.memory;
+// A list literal of exactly count(lanes) items builds a vector.
+four: u32x4 = [1, 2, 3, 4];
+// Another count is LUS2001.
+three: u32x4 = [1, 2, 3]; //~ ERROR LUS2001
+// [e; n] builds none.
+repeated: u32x4 = [0; 4]; //~ ERROR LUS2001
+// lane computes on the literal.
+second: Equal(lane(v = four, i = 1), 2) = .Reflexivity;
+// A vector's size and alignment.
+sized: Equal(size(u32x4), 16) = .Reflexivity;
+aligned: Equal(align(u32x4), 16) = .Reflexivity;
+// An operation in code that runs.
+summed = function (a: u32x4, b: u32x4) -> u32x4 { wrapping_sum(a = a, b = b).sum };
+// Built from items in hand.
+built = function (x: u32) -> u32x4 { [x, x, x, x] };

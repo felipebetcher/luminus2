@@ -1,0 +1,59 @@
+Count = free type { None, More(less: Self) };
+Tree = free type { Leaf, Node(left: Self, right: Self) };
+drop_one = function (l: List(Natural)) -> List(Natural) { match l { .Nil { .Nil } .Prepend(h, t) { t } } };
+pick = function (a: Tree, b: Tree) -> Tree { a };
+// natural(x) of an unsigned written variable going down.
+down = function (n: u64) -> u64 {
+    i = n;
+    loop walk {
+        .Yes = 0 < i else { .No { i } };
+        mutable i = i - 1;
+        walk()
+    }
+};
+// x of a Natural one
+down_natural = ghost function (n: Natural) -> Natural {
+    i = n;
+    loop walk {
+        match i {
+            .Zero { i }
+            .Successor(p) { mutable i = half(i); walk() }
+        }
+    }
+};
+// length(x) of a List one
+by_length = ghost function (items: List(Natural)) -> Natural {
+    rest = items;
+    loop walk {
+        match rest {
+            .Nil { 0 }
+            .Prepend(head, tail) { mutable rest = drop_one(tail); walk() }
+        }
+    }
+};
+// nodes(x) of another inductive type
+by_nodes = ghost function (t: Tree) -> Natural {
+    rest = t;
+    loop walk {
+        match rest {
+            .Leaf { 0 }
+            .Node(l, r) { mutable rest = pick(l, r); walk() }
+        }
+    }
+};
+// An order: the first counting most.
+pairs = ghost function (m: Natural, n: Natural) -> Natural {
+    a = m;
+    b = n;
+    loop walk {
+        match b {
+            .Successor(q) { mutable b = q; walk() }
+            .Zero {
+                match a {
+                    .Zero { 0 }
+                    .Successor(p) { mutable a = p; mutable b = 10; walk() }
+                }
+            }
+        }
+    }
+};

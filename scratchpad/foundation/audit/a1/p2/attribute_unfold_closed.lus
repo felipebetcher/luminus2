@@ -1,0 +1,3 @@
+// `unfold_closed` is an attribute: it stands before a definition of a `function`.
+Natural = type { Zero, Successor(predecessor: Self) };
+#[unfold_closed] double = function (n: Natural) -> Natural { n };

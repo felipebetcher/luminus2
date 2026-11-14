@@ -1,0 +1,4 @@
+// A C symbol is letters, digits and `_`, not first a digit, else LUS0001.
+external a: function (x: u64) -> u64 = "9abc"; //~ ERROR LUS0001
+external b: function (x: u64) -> u64 = "a-b"; //~ ERROR LUS0001
+external c: function (x: u64) -> u64 = ""; //~ ERROR LUS0001

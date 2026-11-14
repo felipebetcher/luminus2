@@ -1,0 +1,26 @@
+(Pointer, Access) = std.memory;
+Coin = linear type { Heads, Tails };
+Purse = linear type { (coin: Coin, n: u64) };
+// The field used once moved out; the free field forgotten field by field at the end of the cell.
+moved = function () -> Coin {
+    p: Purse = .(coin = .Heads, n = 3);
+    q = p.pointer;
+    c = p.coin;
+    c
+};
+// Not moved out: the end of the cell refuses.
+kept = function () -> u64 { //~ ERROR LUS4006
+    p: Purse = .(coin = .Heads, n = 3);
+    q = p.pointer;
+    p.n
+};
+// Through an address: a write of the whole over a record whose linear field was moved out and free field stands.
+rewritten = function (at: Pointer(Purse), v: ghost Purse, held: Access(at, v), fresh: Purse) -> (held: Access(at, fresh), old: Coin) {
+    c = at.coin;
+    mutable at.dereference = fresh;
+    (held = _, old = c)
+};
+// An array whose cells are known one by one, forgotten cell by cell.
+cells = function (at: Pointer(Array(u64, 2)), held: Access(at, [1, 2])) -> (held: Access(at, [.Uninitialized; 2])) {
+    (held = _)
+};

@@ -1,0 +1,13 @@
+
+
+acc = function (m: Natural) -> Type { Accessible(Less, m) };
+// a name of a function where a function is expected
+apply = function (f: function (a: Natural, b: Natural) -> Natural, x: Natural) -> Natural { f(x, x) };
+twice = function (a: Natural, b: Natural) -> Natural { a + b };
+used: Natural = apply(twice, 3);
+// A proposition among the binders that nothing fills is LUS2001: sum at u64 owes Fits
+apply_word = function (f: function (a: u64, b: u64) -> u64, x: u64) -> u64 { f(x, x) };
+summed = function (x: u64) -> u64 { apply_word(sum, x) }; // LUS2001
+acc_is = function (m: Natural, a: Accessible(Less, m)) -> Type { Unit };
+less_at_u8 = function (f: function (a: u8, b: u8) -> Type, x: u8) -> Type { f(x, x) };
+used_less: Type = less_at_u8(Less, 3);

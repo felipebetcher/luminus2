@@ -1,0 +1,2 @@
+// The length of set_nth is that of the items (proofs.md, Contents).
+kept = function (items: List(u64), i: Natural, v: u64) -> length(set_nth(items, i, v)) == length(items) { _ };

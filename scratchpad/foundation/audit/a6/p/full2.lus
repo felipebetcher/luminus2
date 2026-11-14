@@ -1,0 +1,5 @@
+a1 = function (n: Natural, cells: ghost Array(u64, n), all: Filled(cells), i: Natural, below: i < n) -> Full(content_at(cells, i)) { _ };
+a2 = function (n: Natural, cells: ghost Array(u64, n), all: FilledCells(cells), i: Natural, below: i < length(cells)) -> Full(content_at(cells, i)) { _ };
+a3 = function (cells: List(Content(u64)), all: FilledCells(cells), i: Natural, below: i < length(cells)) -> Full(content_at(cells, i)) { _ };
+a4 = function (cells: ghost Array(u64, 3), all: FilledCells(cells)) -> Full(content_at(cells, 1)) { _ };
+a5 = function (x: u64, y: u64) -> Full(content_at([x, y], 1)) { _ };

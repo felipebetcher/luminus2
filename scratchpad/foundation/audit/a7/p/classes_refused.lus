@@ -1,0 +1,19 @@
+external Word: free Type;
+external Token: tracked Type;
+Kind = free type { Small, Large };
+Maybe = type (T: Type) { Nothing, Just(value: T) };
+// A match where a sort is expected is checked branch by branch: LUS2019.
+Mail = function (k: Kind) -> free Type {
+    match k {
+        .Small { Word }
+        .Large { Token } //~ LUS2019
+    }
+};
+// A match that does not reduce, whose branches differ, counts as linear.
+Mixed = function (k: Kind) -> Type {
+    match k {
+        .Small { Word }
+        .Large { Token }
+    }
+};
+copy = function (k: Kind, x: Mixed(k)) -> (a: Mixed(k), b: Mixed(k)) { (a = x, b = x) }; //~ LUS4001

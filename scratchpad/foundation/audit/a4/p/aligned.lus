@@ -1,0 +1,11 @@
+(Pointer, Access, Aligned, placed, address, align, with_address) = std.memory;
+// placed gives the alignment of an access's address.
+aligned = function (at: Pointer(u64), v: ghost u64, held: Access(at, v)) -> (fact: Aligned(u64, at), held: Access(at, v)) {
+    (access, aligned, not_null, inside) = placed(at = at);
+    (fact = aligned, held = access)
+};
+// Aligned lets decided arithmetic decide that the low bits are zero.
+low_bit = function (at: Pointer(u64), fact: Aligned(u64, at)) -> natural_total_remainder(natural(address(at)), 2) == 0 { _ };
+// And that a bit kept there by + is read back by %.
+tagged = function (at: Pointer(u64), fact: Aligned(u64, at)) -> natural_total_remainder(natural(address(at)) + 1, 8) == 1 { _ };
+// The address of an access is not null, by placed: the bound of the Pointer, with no access.

@@ -1,0 +1,35 @@
+// The operations called by name and their equations.
+bits = function (a: u32, b: u32, c: u32) -> u32 {
+    x = and(a = a, b = b).result;
+    y = or(a = x, b = c).result;
+    z = xor(a = y, b = a).result;
+    n = not(a = z).result;
+    o = count_ones(a = n).count;
+    l = count_leading_zeros(a = o).count;
+    t = count_trailing_zeros(a = l).count;
+    s = swap_bytes(a = t).result;
+    r = reverse_bits(a = s).result;
+    q = rotate_left(a = r, b = 3).result;
+    rotate_right(a = q, b = 5).result
+};
+mm = function (a: i16, b: i16) -> i16 {
+    m = minimum(a, b);
+    maximum(m, b)
+};
+wide = function (a: u64, b: u64) -> u64 {
+    (low = lo, high = hi, same = e) = wide_product(a = a, b = b);
+    hi
+};
+carry = function (a: u64, b: u64) -> u64 {
+    (sum = s, carry_out = c, same = e) = sum_with_carry(a = a, b = b, carry = 1);
+    s
+};
+shifts = function (a: u32, b: u32, shifts: Shifts(b)) -> u32 { shift_left(a = a, b = b).result };
+wraps = function (a: u8, b: u8) -> u8 { wrapping_sum(a = a, b = b).sum };
+checks = function (a: u8, b: u8) -> u8 {
+    match checked_sum(a = a, b = b) {
+        .Ok(r) { r.sum }
+        .Error(e) { 0 }
+    }
+};
+on_literals: Equal(not(sign = .Unsigned, width = .Bits8, a = 0).result, 255) = .Reflexivity;

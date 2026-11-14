@@ -1,0 +1,53 @@
+// The three kinds of function (theory.md, Where marks are written).
+external Word: free Type;
+external Token: tracked Type;
+external Resource: linear Type;
+external join: function (a: Token, b: Token) -> Token;
+external split: tracked function (t: Token) -> (a: Token, b: Token);
+Count = type { Zero, More(less: Self) };
+Pick = free type { Left, Right };
+
+// A tracked function admits any match, even on a value of several
+// constructors (rule 5), and holds a `free` binder at `ghost`.
+tracked_match = tracked function (n: Count, p: Pick, t: Token, u: Token) -> Token {
+    match p {
+        .Left { join(t, u) }
+        .Right { join(u, t) }
+    }
+};
+// A free binder of a tracked function is held at ghost: used twice or
+// not at all.
+tracked_free = tracked function (w: Word, t: Token) -> (t: Token, a: Word, b: Word) {
+    (t = t, a = w, b = w)
+};
+// In a tracked function a call of a function that runs and is no action
+// is a term.
+plain = function (w: Word) -> Word { w };
+tracked_calls_term = tracked function (w: Word, t: Token) -> (t: Token, v: Word) {
+    (t = t, v = plain(w))
+};
+// A call of a tracked function from a function that runs.
+uses_tracked = function (t: Token) -> Token {
+    (a, b) = split(t);
+    join(a, b)
+};
+
+// Result of class ghost, a token binder: the function runs.
+runs_with_token = function (t: Token) -> (t: Token, n: Count) { (t = t, n = .Zero) };
+
+// Result of class not known: runs; `ghost function` erases it.
+generic_runs = function (T: Type, x: T) -> T { x };
+generic_erased = ghost function (T: Type, x: T) -> T { x };
+uses_erased = function (w: Word) -> Word { w };
+in_type = function (w: Word, proof: Equal(generic_erased(Word, w), w)) -> Word { w };
+
+// A definition that may not end runs, whatever its result: its result
+// here is ghost, and a call stands where code runs.
+spin = function (n: Count) -> Count {
+    m = n;
+    loop again unbounded { again() }
+};
+calls_spin = function (w: Word, n: Count) -> Word {
+    m = spin(n);
+    w
+};

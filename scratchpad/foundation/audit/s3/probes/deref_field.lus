@@ -1,0 +1,5 @@
+(Pointer, Access) = std.memory;
+Pair = type { (left: u64, right: u64) };
+f = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value, part = _)) -> (got: u64, held = _) {
+    (got = at.dereference.left)
+};

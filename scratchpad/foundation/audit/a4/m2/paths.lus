@@ -1,0 +1,46 @@
+// memory.md, Paths: every path that types is read, written, and gives .pointer.
+// Run with library/ as the root std, for `index`.
+(Pointer, Access, at_cell) = std.memory;
+Pair = type { (left: u64, right: u64) };
+Holder = type { (count: u64, buffer: Pointer(Array(u64, 4))) };
+// An index after a field, through a Pointer held in memory.
+through = function (h: Pointer(Holder), v: ghost Holder, held: Access(h, v, part = _),
+                    cells: ghost Array(u64, 4), all: FilledCells(cells), buffer_held: Access(v.buffer, cells, part = _))
+    -> (got: u64, held = _, buffer_held = _) {
+    (got = h.buffer[2])
+};
+// p.dereference.x is p.x.
+deref_field = function (p: Pointer(Pair), v: ghost Pair, held: Access(p, v, part = _)) -> (got: u64, held = _) {
+    (got = p.dereference.left)
+};
+// A write through an index of an address.
+write_index = function (at: Pointer(Array(u64, 3)), cells: ghost Array(u64, 3), held: Access(at, cells)) -> (held: Access(at, _)) {
+    mutable at[1] = 9;
+    (held = _)
+};
+// A write through a field then an index.
+deep_write = function (h: Pointer(Holder), v: ghost Holder, held: Access(h, v, part = _),
+                       cells: ghost Array(u64, 4), buffer_held: Access(v.buffer, cells))
+    -> (held = _, buffer_held: Access(v.buffer, _)) {
+    mutable h.buffer[1] = 3;
+    (held = _, buffer_held = _)
+};
+// A write of an element of a local array, and a whole write of it.
+element_written = function () -> u64 {
+    a: Array(u64, 2) = [1, 2];
+    mutable a[0] = 7;
+    a[0]
+};
+rewritten = function () -> u64 {
+    a: Array(u64, 2) = [1, 2];
+    p = a.pointer;
+    mutable a = [3, 4];
+    a[0]
+};
+// An index of a value in no place binds it to a local for its statement.
+make = function () -> Array(u64, 2) { [1, 2] };
+direct = function () -> u64 { make()[0] };
+// .pointer of a value in no place stays LUS2038.
+nowhere = function () -> Pointer(Array(u64, 2)) { make().pointer }; //~ ERROR LUS2038
+// In an erased position x[i].pointer is at_cell(x.pointer, natural(i)), in a result type too.
+erased_cell = function (at: Pointer(Array(u64, 3)), i: u64, inside: i < 3) -> Equal(at[i].pointer, at_cell(at, natural(i))) { .Reflexivity };

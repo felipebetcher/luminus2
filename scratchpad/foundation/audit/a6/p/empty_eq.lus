@@ -1,0 +1,4 @@
+// A hypothesis Empty in scope, a goal of decided equality.
+direct = function (x: Option(Natural), y: Option(Natural), h: Empty) -> Equal(x, y) { _ };
+// A hypothesis a < a in scope, a goal of decided equality.
+arith = function (a: Natural, x: Option(Natural), y: Option(Natural), h: a < a) -> Equal(x, y) { _ };

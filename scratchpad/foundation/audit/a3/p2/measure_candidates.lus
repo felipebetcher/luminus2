@@ -1,0 +1,28 @@
+// `truncated_difference(natural(b), natural(a))` for each test `a < b` with a side that leaves.
+upto_literal = function () -> u64 {
+    j: u64 = 0;
+    loop walk {
+        .Yes = j < 10 else { .No { j } };
+        mutable j = j + 1;
+        walk()
+    }
+};
+// A side that leaves by `name.break()`.
+leaves_by_break = function (n: u64) -> u64 {
+    i: u64 = 0;
+    loop walk {
+        .Yes = i < n else { .No { walk.break() } };
+        mutable i = i + 1;
+        walk()
+    };
+    i
+};
+// A written variable bound to an untyped literal, typed by its uses.
+literal_variable = function (n: u64) -> u64 {
+    i = 0;
+    loop walk {
+        .Yes = i < n else { .No { i } };
+        mutable i = i + 1;
+        walk()
+    }
+};

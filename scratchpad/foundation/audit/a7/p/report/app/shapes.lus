@@ -1,0 +1,3 @@
+public Shape = type { Circle, Square };
+external Word: free Type;
+held_here = function (word: tracked Word, w: Word) -> Word { w };

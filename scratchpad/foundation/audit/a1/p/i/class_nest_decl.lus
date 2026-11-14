@@ -1,0 +1,1 @@
+Nest = type (T: Type) { Flat(value: T), Deeper(inner: Self((first: T, second: T))) };

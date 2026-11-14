@@ -1,0 +1,9 @@
+(Pointer, Access) = std.memory;
+public external Key: tracked Type;
+public Res = tracked type { (count: u64) };
+public Sealed = type { (key: Key) };
+public make = function () -> Res { .(count = 0) };
+// Inside its module, the search does not build a value of a type whose
+// constructor is not exported (tokens.md, Building: "in any file").
+take = function (r: Res = _) -> Res { r };
+inside = function () -> Res { take() };

@@ -1,0 +1,9 @@
+// theory.md, Where marks are written: `tracked` stands on a `ghost type`
+// whose fields may be used once (`nodes: tracked List(Entry)`): the
+// binder owns the value, counted.
+external Q: tracked Type;
+external sink: tracked function (l: tracked List(Q)) -> Unit;
+one_field = function (l: tracked List(Q)) -> (l: tracked List(Q)) { (l = l) };
+two_fields = function (l: tracked List(Q), n: u8) -> (l: tracked List(Q), n: u8) { (l = l, n = n) };
+given = function (l: tracked List(Q)) { sink(l) };
+twice = function (l: tracked List(Q)) -> (a: tracked List(Q), b: tracked List(Q)) { (a = l, b = l) }; //~ LUS4001

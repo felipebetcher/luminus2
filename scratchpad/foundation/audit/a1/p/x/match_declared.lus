@@ -1,0 +1,2 @@
+external Byte: free Type;
+f = function (b: Byte) -> u64 { match b { } };

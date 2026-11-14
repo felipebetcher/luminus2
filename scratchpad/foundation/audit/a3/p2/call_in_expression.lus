@@ -1,0 +1,14 @@
+// A `match` that holds a call of a loop, inside an expression, is bound in front of its statement.
+Count = free type { None, More(less: Self) };
+wrap = function (n: Count) -> Count { .More(n) };
+in_an_argument = function (n: Count) -> Count {
+    m = n;
+    loop again {
+        wrapped = wrap(match m {
+            .None { again.break(m) }
+            .More(less) { less }
+        });
+        mutable m = wrapped;
+        again()
+    }
+};

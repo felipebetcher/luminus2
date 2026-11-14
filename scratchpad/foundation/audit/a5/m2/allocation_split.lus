@@ -1,0 +1,11 @@
+// tokens.md, The moves, `Fractional`: an `Allocation` splits and joins by
+// part as an access does.
+(Pointer, Allocation, Part) = std.memory;
+external keep: function (at: Pointer(u64), a: Allocation(at, part = 1/2) = _);
+split = function (at: Pointer(u64), a: Allocation(at)) -> (a: Allocation(at, part = 1/2), x: u64) {
+    keep(at = at);
+    (a = _, x = 0)
+};
+joined = function (at: Pointer(u64), l: Allocation(at, part = 1/2), r: Allocation(at, part = 1/2)) -> (a: Allocation(at), x: u64) {
+    (a = _, x = 0)
+};

@@ -1,0 +1,63 @@
+// The forms of a pattern.
+external Token: tracked Type;
+external Resource: linear Type;
+external Word: free Type;
+external use_token: function (t: Token = _) -> Word;
+external release: function (r: Resource);
+// Not ghost: by name, an implicit field, a tracked field.
+Held = type { Held(word: Word, size: ghost u64 = _, token: Token, bound: size < 10) };
+by_name = function (h: Held) -> Word {
+    .Held(word = w, size = s, token = t, bound = b) = h;
+    use_token(t = t)
+};
+bare_names = function (h: Held) -> Word {
+    .Held(word, token = t) = h;
+    use_token(t = t)
+};
+// A tracked field left out comes into scope with no name.
+token_left_out = function (h: Held) -> Word {
+    .Held(word) = h;
+    use_token()
+};
+// `(name)` alone binds the field of that name, whatever its class.
+alone = function (h: Held) -> Word {
+    .Held(token) = h;
+    use_token(t = token)
+};
+// `name = _` leaves the field out.
+ignored = function (h: Held) -> Word {
+    .Held(word = _, token = t) = h;
+    use_token(t = t)
+};
+// An entry that names no field: LUS2009; a name bound twice: LUS1007.
+no_field = function (h: Held) -> Word {
+    .Held(colour = c, token = t) = h; //~ ERROR LUS2009
+    use_token(t = t)
+};
+twice = function (h: Held) -> Word {
+    .Held(word = t, token = t) = h; //~ ERROR LUS1007
+    use_token(t = t)
+};
+// An erased field left out whose type has a goal form is a hypothesis.
+hypothesis = function (h: Held) -> Word {
+    .Held(word, size = s, token = t) = h;
+    fact: s < 11 = _;
+    use_token(t = t)
+};
+// Ghost: positional fields, `_` discards.
+Pair = ghost type { Pair(left: Natural, right: Natural) };
+positional = function (p: Pair) -> Natural { .Pair(a, _) = p; a };
+// A pattern with every entry left out is bare.
+Answer = free type { Yes(why: ghost Natural = _), No };
+bare = function (a: Answer) -> u64 { match a { .Yes { 1 } .No { 0 } } };
+Unnamed = free type { (count: u64) };
+unnamed = function (u: Unnamed) -> u64 { .(count) = u; count };
+// A field left out stays in the value, reached by path.
+by_path = function (h: Held) -> Word {
+    .Held(token = t) = h;
+    k = h.word;
+    use_token(t = t)
+};
+// `_` as a whole branch needs the scrutinee held at ghost or free.
+Owned = linear type { One(r: Resource), Two(r: Resource) };
+dropped = function (o: Owned) { match o { .One(r) { release(r); } _ { } } }; //~ ERROR LUS4001

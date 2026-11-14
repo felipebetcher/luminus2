@@ -1,0 +1,27 @@
+// A token in a tuple a call gave, bound to a local: tokens.md, Candidates,
+// "the `tracked` values in scope, named or not, and the `tracked` fields
+// that opening lets out: those of a local that holds a record, at any
+// depth, where ... it is a tuple".
+external Key: tracked Type;
+external make: function () -> (key: Key, n: u64);
+external give: function (key: Key = _);
+searched = function (x: u64) -> u64 {
+    done = make();
+    give(); // LUS4018 reported
+    x
+};
+named = function (x: u64) -> u64 {
+    done = make();
+    give(key = done.key); // LUS4021 reported
+    x
+};
+opened = function (x: u64) -> u64 {
+    (key, n) = make();
+    give();
+    x
+};
+unnamed = function (x: u64) -> u64 {
+    make();
+    give();
+    x
+};

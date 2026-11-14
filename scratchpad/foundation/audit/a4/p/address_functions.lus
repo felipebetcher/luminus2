@@ -1,0 +1,32 @@
+(Pointer, Access, retype, retype_same, size, address, with_address, expose, from_exposed, Exposed, outer, Aligned) = std.memory;
+Node = type { (value: u64, link: u64) };
+
+// retype to a type no larger, its fits decided.
+narrow = function (at: Pointer(u64)) -> Pointer(u32) { retype(U = u32, at = at) };
+wide = function (at: Pointer(u32)) -> Pointer(u64) { retype(U = u64, at = at) }; //~ ERROR LUS3001
+// Its law retype_same.
+same = function (at: Pointer(u64)) -> Equal(retype(U = u64, at = at), at) { retype_same() };
+// outer: typed as a Pointer of the record, the address of the record by conversion.
+container = function (node: ghost Pointer(Node), at: Pointer(u64), is: Equal(at, node.link.pointer)) -> Pointer(Node) {
+    outer(at = at, field = node.link.pointer)
+};
+back = function (node: ghost Pointer(Node), at: Pointer(u64), is: Equal(at, node.link.pointer)) -> Equal(outer(at = at, field = node.link.pointer), node) {
+    .Reflexivity
+};
+// The field must be the address of a field.
+not_field = function (at: Pointer(u64)) -> Pointer(u64) { outer(at = at, field = at) }; //~ ERROR LUS2011
+// with_address owes its bound.
+moved = function (at: Pointer(u64), a: u64, not_null: natural(a) != 0, fits: a + 8 < power_of_two(64)) -> Pointer(u64) {
+    (to, same) = with_address(at = at, a = a);
+    to
+};
+// expose and from_exposed through the access.
+round_trip = function (at: Pointer(u64), v: ghost u64, held: Access(at, v)) -> (back: Pointer(u64), held: Access(at, v)) {
+    (number, same, exposed) = expose(at = at);
+    (back, is) = from_exposed(a = number, at = at);
+    (back = back, held = _)
+};
+// Aligned from placed: the low bits of the number are zero.
+aligned = function (at: Pointer(u64), v: ghost u64, held: Access(at, v)) -> (fact: Aligned(u64, at), held: Access(at, v)) {
+    (fact = _, held = _)
+};

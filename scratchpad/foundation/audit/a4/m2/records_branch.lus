@@ -1,0 +1,16 @@
+// memory.md, Records: in the branch .C of a match on v, v.f names a field of
+// .C, and v's paths are counted in that branch.
+Coin = linear type { Heads, Tails };
+Bag = linear type { Empty, Full(one: Coin, two: Coin) };
+in_branch = function (b: Bag) -> (a: Coin, c: Coin) {
+    match b {
+        .Empty { (a = .Heads, c = .Tails) }
+        .Full(_, _) { (a = b.one, c = b.two) }
+    }
+};
+once = function (b: Bag) -> Coin {
+    match b {
+        .Empty { .Heads }
+        .Full(_, _) { b.one } //~ ERROR LUS4001
+    }
+};

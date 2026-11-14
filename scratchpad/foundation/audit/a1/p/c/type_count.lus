@@ -1,0 +1,2 @@
+Pair = type (A: Type, B: Type) { (first: A, second: B) };
+P = Pair(u64, u64, u64);

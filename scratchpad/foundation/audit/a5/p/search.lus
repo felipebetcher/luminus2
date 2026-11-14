@@ -1,0 +1,37 @@
+// tokens.md, **The search**: a candidate answers where each argument the
+// request fixes is proved the same, by conversion and, for a `Natural`,
+// an `Integer` or a `Part`, by decided equality and arithmetic.
+external Count: function (n: Natural) -> tracked Type;
+external IntCount: function (n: Integer) -> tracked Type;
+external take: function (n: Natural, c: Count(n) = _) -> (c: Count(n));
+external take_int: function (n: Integer, c: IntCount(n) = _) -> (c: IntCount(n));
+// Equal by arithmetic, not by conversion.
+commuted = function (a: Natural, b: Natural, c: Count(a + b), x: u64) -> (c: Count(b + a), x: u64) {
+    take(n = b + a);
+    (c = _, x = x)
+};
+// Equal by a hypothesis in scope: LUS4018 reported.
+by_hypothesis = function (a: Natural, b: Natural, same: a == b, c: Count(a), x: u64) -> (c: Count(b), x: u64) {
+    take(n = b);
+    (c = _, x = x)
+};
+integers = function (a: Integer, c: IntCount(a - 1), x: u64) -> (c: IntCount(a - 1), x: u64) {
+    take_int(n = a + -1);
+    (c = _, x = x)
+};
+// The token went somewhere: the message says where.
+external eat: function (n: Natural = _, c: Count(n) = _) -> u64;
+went = function (c: Count(0), x: u64) -> (c: Count(0), x: u64) {
+    y = eat();
+    (c = _, x = x) // LUS4018, with a note at the call of `eat`
+};
+// A binder written as a constructor: the value it builds, whose
+// `tracked` fields are requests.
+external Key: tracked Type;
+external Lock: tracked Type;
+Keys = tracked type { Two(first: Key, second: Lock) };
+external use_keys: function (keys: Keys = _) -> (keys: Keys);
+constructed = function (a: Key, b: Lock, x: u64) -> (keys: Keys, x: u64) {
+    use_keys(keys = .Two);
+    (keys = _, x = x)
+};

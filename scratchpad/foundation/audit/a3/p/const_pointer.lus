@@ -1,0 +1,25 @@
+(Pointer, read, Frozen) = std.memory;
+table: Array(u64, 4) = [10, 20, 30, 40];
+// .pointer of a top-level constant: the address of its value in read-only static data.
+whole = function () -> Pointer(Array(u64, 4)) { table.pointer };
+// .pointer of a key.
+keyed = function (k: constant u64) -> u64 {
+    at = k.pointer;
+    (got, same, access) = read(at = at);
+    got
+};
+// .pointer of a local constant.
+local = function () -> u64 {
+    c: constant u64 = 9;
+    at = c.pointer;
+    (got, same, access) = read(at = at);
+    got
+};
+// An element table[i] is read in place through that Frozen, owing i < n.
+element = function (i: u64, inside: i < 4) -> u64 { table[i] };
+element_out = function (i: u64) -> u64 { table[i] }; // LUS3001
+// The address of an element at a closed index.
+third = function () -> Pointer(u64) { table[3].pointer };
+// A constant Pointer(T) may stand in a constant: a table of addresses.
+counter: u64 = 0;
+places: Array(Pointer(u64), 2) = [counter.pointer, table[3].pointer];

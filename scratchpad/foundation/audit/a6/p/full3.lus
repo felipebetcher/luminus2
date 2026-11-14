@@ -1,0 +1,4 @@
+b1 = function (cells: List(Content(u64)), all: FilledCells(cells)) -> FilledCells(cells) { _ };
+b2 = function (cells: List(Content(u64)), all: FilledCells(cells), i: Natural, below: i < length(cells)) -> Full(content_at(cells, i)) {
+    content_of_filled_cells_is_full(cells, i, all, below)
+};

@@ -1,0 +1,10 @@
+// With a local declared at a some-type, a write of a value at another index fits:
+// the rule "the type of the local it hides" (syntax.md, Writes) with some-types covers
+// what memory.md's "whatever type" was for.
+Counted = type (n: Natural) { (value: u64) };
+grown = function (a: Counted(3), b: Counted(4)) -> Counted {
+    x: Counted = a;
+    mutable x = b;
+    x
+};
+// A write in a loop at another index, carried at the some-type.

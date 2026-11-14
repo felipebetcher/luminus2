@@ -1,0 +1,8 @@
+(Pointer, Access, slice) = std.memory;
+count = function (n: Natural = _, at: Pointer(Array(u64, n)), cells: ghost Array(u64, n) = _, read: Access(at, cells, part = _) = _) -> (read) { (read) };
+k = function () -> u64 {
+    a: Array(u64, 4) = [7; 4];
+    (piece) = slice(at = a.pointer, from = 1, count = 2);
+    count(at = piece);
+    0
+};

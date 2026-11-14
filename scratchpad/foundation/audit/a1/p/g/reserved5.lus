@@ -1,0 +1,1 @@
+f = function (unbounded: u64) -> u64 { unbounded };

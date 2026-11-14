@@ -1,0 +1,17 @@
+// A measure is inferred for a function written in a body, not for a
+// top-level one: the same recursion by a half (`syntax.md`, Termination).
+top = function (m: Natural) -> Natural {
+    match m {
+        .Zero { 0 }
+        .Successor(p) { self(half(m)) + 1 } //~ ERROR LUS5001
+    }
+};
+local = function (start: Natural) -> Natural {
+    halves = function (m: Natural) -> Natural {
+        match m {
+            .Zero { 0 }
+            .Successor(p) { self(half(m)) + 1 }
+        }
+    };
+    halves(start)
+};

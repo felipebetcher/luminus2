@@ -1,0 +1,4 @@
+// proofs.md, Decided equality: an equation of two erased arrays at
+// `List(Content(T))` is written, and proves nothing at `Array(T, n)`.
+as_lists = function (n: Natural, a: ghost Array(u64, n), b: ghost Array(u64, n), same: Equal(T = List(Content(u64)), a, b)) -> Natural { 0 };
+at_arrays = function (n: Natural, a: ghost Array(u64, n), b: ghost Array(u64, n), same: Equal(T = List(Content(u64)), a, b)) -> Equal(a, b) { _ }; //~ ERROR LUS3002

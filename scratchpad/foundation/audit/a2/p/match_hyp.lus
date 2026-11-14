@@ -1,0 +1,31 @@
+// Hypotheses: a field matched by `_`, and a write in the branch.
+Shape = type { Point, Circle(radius: Natural) };
+external measure: function (s: Shape) -> Shape;
+// The field matched by `_` has a name the program cannot write; the hypothesis
+// mentions it, and decided equality reads it.
+hidden = function (s: Shape) -> Natural {
+    match measure(s) {
+        .Circle(_) { no: Not(Equal(measure(s), Shape.Point)) = _; 1 }
+        .Point { 0 }
+    }
+};
+// The hypothesis is about the value before the branch: a write does not change it.
+external Word: free Type;
+Box = free type { Empty0, Full(value: u64) };
+written = function (b: Box) -> u64 {
+    c = b;
+    match c {
+        .Full(v) { mutable c = Box.Empty0; v }
+        .Empty0 { 0 }
+    }
+};
+// The hypothesis of a name the branch refines stays about the value before.
+kept = function (b: Box, w: Word) -> u64 {
+    c = b;
+    match c {
+        .Full(v) { mutable c = Box.Empty0; seen: Equal(b, Box.Full(v)) = _; v }
+        .Empty0 { 0 }
+    }
+};
+// A write to a name nothing binds.
+unbound = function (b: Box) -> u64 { mutable d = b; 0 }; //~ ERROR LUS1004

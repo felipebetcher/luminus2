@@ -1,0 +1,13 @@
+// A mention of what may not end is enough: no call is needed.
+Count = free type { None, More(less: Self) };
+wait = function (start: Count) -> Count {
+    n = start;
+    loop spin unbounded { spin() }
+};
+kept_aside = ghost function (forge: function (start: Count) -> Count) -> Count { .None };
+// passed, not called
+passes = function (start: Count) -> Count { kept_aside(wait) };
+erased_passes = ghost function (start: Count) -> Count { passes(start) }; //~ ERROR LUS5003
+// bound, not called
+binds = function (start: Count) -> Count { f = wait; start };
+erased_binds = ghost function (start: Count) -> Count { binds(start) }; //~ ERROR LUS5003

@@ -1,0 +1,6 @@
+// A hole whose type is a record of goals.
+both = function (a: Natural, b: Natural, h: a == b) -> (low: a <= b, high: b <= a) { _ };
+Facts = type (a: Natural, b: Natural) { public (low: a <= b, high: b <= a) };
+named = function (a: Natural, b: Natural, h: a == b) -> Facts(a, b) { _ };
+// Each field a hole, written out.
+written = function (a: Natural, b: Natural, h: a == b) -> (low: a <= b, high: b <= a) { (low = _, high = _) };

@@ -1,0 +1,19 @@
+// In a cycle, an instance argument that grows from the binder it reaches again is LUS6004.
+Count = free type { None, More(less: Self) };
+f: function (n: constant u8, c: Count) -> u8;
+f = function (n: constant u8, c: Count) -> u8 {
+    match c { .None { n } .More(less) { f(n = wrapping_sum(a = n, b = 1).sum, c = less) } } // LUS6004
+};
+Pair = type (A: Type, B: Type) { Both(a: A, b: B) };
+g: function (T: free Type, x: T, c: Count) -> T;
+g = function (T: free Type, x: T, c: Count) -> T {
+    match c { .None { x } .More(less) { g(T = Pair(T, T), x = .Both(a = x, b = x), c = less).a } } // LUS6004
+};
+h: function (A: free Type, B: free Type, x: A, y: B, c: Count) -> A;
+h = function (A: free Type, B: free Type, x: A, y: B, c: Count) -> A {
+    match c { .None { x } .More(less) { h(A = B, B = A, x = y, y = x, c = less); x } } // allowed
+};
+k: function (n: constant u8, c: Count) -> u8;
+k = function (n: constant u8, c: Count) -> u8 {
+    match c { .None { n } .More(less) { k(n = 3, c = less) } } // allowed: mentions none
+};

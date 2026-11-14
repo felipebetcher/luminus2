@@ -1,0 +1,3 @@
+// Defect: the checker writes a term its own rules refuse (LUS9003).
+// proofs.md, `Full`: a cell of filled cells below their length is full.
+cell = function (n: Natural, cells: ghost Array(u64, n), all: FilledCells(cells), i: Natural, below: i < length(cells)) -> Full(content_at(cells, i)) { _ };

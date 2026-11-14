@@ -1,0 +1,5 @@
+g = function (n: u64, small: n < 10) -> u64 {
+    Bounded = ghost type { (ok: n + 1 < 11 = _) };
+    b: Bounded = .();
+    n
+};

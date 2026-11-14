@@ -1,0 +1,18 @@
+// A type of sort `tracked Type` is read as known to be used once where a
+// binder decides an action (theory.md, rule 2 and rule 6).
+external Word: free Type;
+external Token: tracked Type;
+Same = ghost type (left: Word, right: Word) { Refl };
+external reflexive: function (word: ghost Word) -> Same(word, word);
+
+by_sort = function (T: tracked Type, x: T, w: Word) -> (x: T, w: Word) { (x = x, w = w) };
+by_type = function (x: Token, w: Word) -> (x: Token, w: Word) { (x = x, w = w) };
+
+sort_in_type = function (t: ghost Token, w: Word) -> Word {
+    proof: Same(by_sort(Token, t, w).w, by_sort(Token, t, w).w) = reflexive(by_sort(Token, t, w).w); //~ LUS4021 expected
+    w
+};
+type_in_type = function (t: ghost Token, w: Word) -> Word {
+    proof: Same(by_type(t, w).w, by_type(t, w).w) = reflexive(by_type(t, w).w); //~ LUS4021 expected
+    w
+};

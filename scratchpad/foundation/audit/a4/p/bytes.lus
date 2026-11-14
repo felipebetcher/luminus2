@@ -1,0 +1,26 @@
+(Pointer, Access, size, read) = std.memory;
+(bytes_of, value_at, content_bytes, Unaligned, pack, unpack, number, value) = std.bytes;
+
+// The access to a cell is an access at bytes_of with content content_bytes.
+as_bytes = function (at: Pointer(u32), v: ghost u32, held: Access(at, v))
+    -> (held: Access(bytes_of(at), content_bytes(.Initialized(v)))) {
+    (held = _)
+};
+// And back: an access at raw with valid bytes is an access to a cell of T.
+as_value = function (at: Pointer(u32), v: ghost u32, held: Access(bytes_of(at), content_bytes(.Initialized(v))))
+    -> (held: Access(at, v)) {
+    (held = _)
+};
+// All-.Uninitialized bytes are an empty cell and owe no Valid.
+empty = function (at: Pointer(u32), held: Access(bytes_of(at), [.Uninitialized; 4])) -> (held: Access(at, .Uninitialized)) {
+    (held = _)
+};
+// A packed record is read by its fields at alignment 1.
+Pair = type { (a: u8, b: u32) };
+packed = function (at: Pointer(Unaligned(Pair)), v: ghost Unaligned(Pair), held: Access(at, v, part = _)) -> (got: u32, held = _) {
+    (got = at.b)
+};
+// pack and unpack.
+round = function (p: Pair) -> Pair { unpack(item = pack(item = p)) };
+// bytes.value of a number.
+byte_value = function (n: u8) -> u8 { value(b = number(n)) };

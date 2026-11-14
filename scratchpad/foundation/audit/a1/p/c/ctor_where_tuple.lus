@@ -1,0 +1,4 @@
+Option = type (T: Type) { None, Some(value: T) };
+T = (a: u64, b: u64);
+x: T = .None;
+y: T = .(a = 1, b = 2);

@@ -1,0 +1,7 @@
+(Res, Sealed, Key) = lib.res;
+// Writing the constructor of another module's private type.
+forged = function () -> Res { .(count = 1) };
+sealed = function (key: Key) -> Sealed { .(key = key) };
+// The search builds none.
+take = function (r: Res = _) -> Res { r };
+searched = function () -> Res { take() };

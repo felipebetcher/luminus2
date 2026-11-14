@@ -1,0 +1,3 @@
+external Word: free Type;
+T = (a: Word, b: Word);
+f = function (w: Word) -> T { (w, w, w) };

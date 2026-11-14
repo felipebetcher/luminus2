@@ -1,0 +1,8 @@
+// theory.md, Arithmetic: two values of one number system convert where
+// they are one linear form, at Integer, Part and Rational as at Natural.
+(Part) = std.memory;
+(Rational) = std.rationals;
+naturals = function (a: Natural, b: Natural) -> Equal(a + b, b + a) { .Reflexivity };
+integers = function (a: Integer, b: Integer) -> Equal(a + b, b + a) { .Reflexivity };
+parts = function (a: Part, b: Part) -> Equal(a + b, b + a) { .Reflexivity };
+rationals = function (a: Rational, b: Rational) -> Equal(a + b, b + a) { .Reflexivity };

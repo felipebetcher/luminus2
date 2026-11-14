@@ -1,0 +1,8 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+Le = proposition type (a: Natural, b: Natural) { Refl: Self(a, a) };
+F = function (x: Natural, y: Natural = _, le: Le(x, y) = _) -> Natural;
+f: F = function (x, le = proof) { x };
+g: F = function (x) { x };
+external Tok: tracked Type;
+G = tracked function (t: Tok = _) -> (t: Tok);
+h: G = function () { (t = t) };

@@ -1,0 +1,6 @@
+// A declared function that runs whose result is `Empty` never returns.
+external halt: function (code: u64) -> Empty;
+f = function (x: u64) -> u64 {
+    stop = halt(1);
+    absurd(e = stop)
+};

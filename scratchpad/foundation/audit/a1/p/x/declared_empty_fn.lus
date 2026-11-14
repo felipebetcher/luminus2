@@ -1,0 +1,3 @@
+external A: tracked Type;
+external B: tracked Type;
+external exclusive: tracked function (a: A, b: B) -> Empty;

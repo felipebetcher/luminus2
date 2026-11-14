@@ -1,0 +1,9 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+Is = ghost type (n: Natural) { Proof };
+g = function (n: Natural, T: ghost Type, t: T) -> Natural {
+    Box = ghost type { (value: T, proof: Is(n)) };
+    b: Box = .(value = t, proof = .Proof);
+    Again = ghost type (m: Natural) { Wrap(inner: Self(m)), End };
+    e: Again(.Zero) = .End;
+    n
+};

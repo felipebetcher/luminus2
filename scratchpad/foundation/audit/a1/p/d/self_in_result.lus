@@ -1,0 +1,2 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+f = function go(n: Natural) -> Equal(go(n), go(n)) { .Reflexivity };

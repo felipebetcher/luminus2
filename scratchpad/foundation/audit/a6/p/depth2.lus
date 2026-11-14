@@ -1,0 +1,4 @@
+(ThreadId, Bound, Mask, Kind, Invariant) = std.invariant;
+Far = type (thread: ThreadId, n: Natural) { Stop(m: ghost Mask(thread, .At(n))), Step(other: Self(thread, 9)) };
+far = function (thread: ThreadId) -> depth(Far(thread, 3)) < 10 { _ };
+far_low = function (thread: ThreadId) -> depth(Far(thread, 3)) < 9 { _ }; //~ ERROR LUS3006

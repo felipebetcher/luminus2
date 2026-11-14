@@ -1,0 +1,25 @@
+// `self` in a lambda, a path captured, a local recursive function.
+external Word: free Type;
+Count = free type { None, More(less: Self) };
+Box = type { (get: function (n: Count) -> Count) };
+// self in a lambda is the enclosing function
+by_self = function (n: Count) -> Box {
+    match n {
+        .None { .(function (m) { m }) }
+        .More(k) { .(function (m) { self(k).get(m) }) } //~ ERROR LUS4004
+    }
+};
+external keep: function (w: Word) -> Count;
+// a local function that calls itself is closed over erased variables only
+closed = function (start: Count, w: Word) -> Count {
+    walk = function (n: Count) -> Count {
+        match n { .None { keep(w) } .More(less) { self(less) } } //~ ERROR LUS4004
+    };
+    walk(start)
+};
+// a path is captured: an erased field of a variable that runs
+apply = function (f: function (x: u64) -> u64) -> u64 { f(1) };
+Pair = free type { (n: ghost u64, w: Word) };
+path = function (pair: Pair) -> u64 {
+    apply(function (x) { h: ghost u64 = pair.n; x })
+};

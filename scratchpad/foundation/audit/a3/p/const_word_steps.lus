@@ -1,0 +1,19 @@
+Count = free type { None, More(less: Self) };
+// A structural loop that adds to a word each turn, computed where nothing runs.
+size = function (c: Count) -> u64 {
+    m = c;
+    total: u64 = 0;
+    loop walk {
+        match m {
+            .None { total }
+            .More(less) { mutable m = less; mutable total = wrapping_sum(a = total, b = 1).sum; walk() }
+        }
+    }
+};
+two: Equal(size(.More(.More(.None))), 2) = .Reflexivity;
+// A decision of a word test inside a function, computed.
+test = function (i: u64, n: u64) -> u64 {
+    .Yes = i < n else { .No { 0 } };
+    1
+};
+one: Equal(test(1, 2), 1) = .Reflexivity;

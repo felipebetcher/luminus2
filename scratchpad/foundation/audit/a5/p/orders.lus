@@ -1,0 +1,6 @@
+// tokens.md, **A function of a trait**: "`orders` and `decidable_orders`
+// of `std` build instances from instances ...; what they give at a key is
+// a value form, usable as an instance". Checked with `--root
+// std=/Users/me/dev/luminus2/library`.
+(reversed) = std.orders;
+flipped = function (a: Natural, b: Natural, below: Less(a, b, order = reversed(order_of_natural))) -> b < a { below };

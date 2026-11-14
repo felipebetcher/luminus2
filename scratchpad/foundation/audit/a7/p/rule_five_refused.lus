@@ -1,0 +1,15 @@
+external Word: free Type;
+Count = type { Zero, More(less: Self) };
+Vec = type (T: Type, n: Count) {
+    Nil: Self(T, .Zero),
+    Cons(k: Count, head: T, tail: Self(T, k)): Self(T, .More(k)),
+};
+// A value in the program with no tag, whose indices leave two: LUS4003.
+length = function (n: ghost Count, v: Vec(u64, n)) -> u64 {
+    match v { //~ LUS4003
+        .Nil { 0 }
+        .Cons(k, head, tail) { head }
+    }
+};
+// A field of a proposition that is not objective: LUS2047.
+Squash = proposition type (T: Type) { In(x: T) }; //~ LUS2047

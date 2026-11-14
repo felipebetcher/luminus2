@@ -1,0 +1,5 @@
+// compilation.md: a layout once the keys are known; memory.md: the count is a closed term.
+keyed = function (n: constant Natural) -> u8 {
+    a: Array(u8, n) = [0; n];
+    0
+};

@@ -1,0 +1,30 @@
+// `as`, and a linear field left out of a scrutinee that is not a name.
+external Resource: linear Type;
+external release: function (r: Resource);
+Held = linear type { (r: Resource, n: u64) };
+external make: function (n: u64) -> Held;
+// Using the name of `as` is one use of every field: a field used once cannot also be used alone.
+as_twice = function (h: Held) -> Held {
+    .(r, n) as whole = h;
+    release(r);
+    whole //~ ERROR LUS4001
+};
+// `as` nests, and works in a binding.
+Outer = linear type { (inner: Held, k: u64) };
+nested = function (o: Outer) -> Held {
+    .(.(r, n) as inner, k) = o;
+    inner
+};
+// A linear field left out of a scrutinee that is no name: a usage error.
+left_out = function (n: u64) -> u64 {
+    .(n = m) = make(n); //~ ERROR LUS4001
+    m
+};
+// A type former is usable in types only.
+Former = function (T: Type) -> Type { (left: T, right: T) };
+external Word: free Type;
+at_runtime = function (w: Word) -> Word { f = Former; w }; //~ ERROR
+spec = ghost function (w: Word) -> Word { w };
+erased_bound = function (w: Word) -> Word { g = spec; w }; //~ ERROR LUS4002
+erased_called = function (w: Word) -> Word { g = spec; g(w) }; //~ ERROR LUS4002
+former_called = function (w: Word) -> Word { f = Former; t = f(Word); w }; //~ ERROR

@@ -1,0 +1,26 @@
+(Pointer, size) = std.memory;
+// Types of no size.
+Tok = linear type { Tok };
+n1 = function () -> NoSize(Tok) { _ };
+n2 = function () -> NoSize(Unit) { _ };
+n3 = function () -> NoSize(Array(u64, 0)) { _ };
+n4 = function () -> NoSize(Array(Tok, 5)) { _ };
+n5 = function () -> NoSize((a: Tok, b: Unit)) { _ };
+n6 = function (P: ghost Type) -> NoSize(P) { _ };
+n7 = function (P: tracked Type) -> NoSize(P) { _ };
+n8 = function () -> NoSize((a: Tok, b: ghost u64)) { _ };
+// A type whose constructors but one are never built.
+Never = type { };
+Res = type { Ok(t: Tok), Err(e: Never) };
+n9 = function () -> NoSize(Res) { _ };
+// Indexed type: indices leave one constructor at each instance: no tag.
+Vec = type (n: Natural) { Nil: Self(.Zero), Cons(m: Natural, t: Tok, rest: Self(m)): Self(.Successor(m)) };
+// Has size.
+s1 = function () -> NoSize(u8) { _ }; //~ ERROR LUS3003
+s2 = function () -> NoSize(Option(Tok)) { _ }; //~ ERROR LUS3003
+s3 = function (T: Type) -> NoSize(T) { _ }; //~ ERROR LUS3003
+s4 = function () -> NoSize(function (x: u8) -> u8) { _ }; //~ ERROR LUS3003
+// A fact in scope, matched first-order.
+f1 = function (T: Type, h: NoSize(T)) -> NoSize((a: T, b: Tok)) { _ };
+f2 = function (F: function (n: Natural) -> Type, h: function (n: Natural) -> NoSize(F(n)), k: Natural) -> NoSize(F(k)) { _ };
+f3 = function (F: function (n: Natural) -> Type, h: function (n: Natural) -> NoSize(F(n)), k: Natural) -> NoSize((a: F(k), b: Tok)) { _ };

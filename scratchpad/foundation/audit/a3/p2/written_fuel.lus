@@ -1,0 +1,15 @@
+// A written fuel: a written variable bound to every_natural_is_accessible(n = measure).
+walk_list = ghost function (items: List(Natural)) -> Natural {
+    rest = items;
+    fuel = every_natural_is_accessible(n = length(rest));
+    loop walk {
+        match rest {
+            .Nil { 0 }
+            .Prepend(head, tail) {
+                mutable rest = tail;
+                mutable fuel = fuel.below(y = length(tail));
+                walk()
+            }
+        }
+    }
+};

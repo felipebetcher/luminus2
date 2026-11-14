@@ -1,0 +1,9 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+Is = type (n: Natural) { Proof };
+// default read under the binders before it, at the call's arguments
+after = function (n: Natural, next: Natural = .Successor(n)) -> Is(next) { .Proof };
+a: Is(.Successor(.Zero)) = after(.Zero);
+// default taken where nothing fixes the binder: later statements never change it
+mk = function (n: Natural = .Zero) -> Is(n) { .Proof };
+b = function (x: Natural) -> Is(.Zero) { w = mk(); w };
+c = function (x: Natural) -> Is(.Successor(.Zero)) { w = mk(); w };

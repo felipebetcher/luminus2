@@ -1,0 +1,11 @@
+// tokens.md, **Cutting and mending**, By part: "An `Allocation`, a
+// `Stake`, a `Device` and a `Seen` split and join the same way."
+(Pointer, Allocation, Part) = std.memory;
+external keep: function (at: Pointer(u64), a: Allocation(at, part = 1/2) = _);
+split = function (at: Pointer(u64), a: Allocation(at)) -> (a: Allocation(at, part = 1/2), x: u64) {
+    keep(at = at); // LUS4018 reported: no `split_allocation`
+    (a = _, x = 0)
+};
+joined = function (at: Pointer(u64), l: Allocation(at, part = 1/2), r: Allocation(at, part = 1/2)) -> (a: Allocation(at), x: u64) {
+    (a = _, x = 0) // reported?
+};

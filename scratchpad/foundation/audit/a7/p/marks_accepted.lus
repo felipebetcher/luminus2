@@ -1,0 +1,38 @@
+// Forms of `Where marks are written` the spec allows: each should pass.
+external Word: free Type;
+external Token: tracked Type;
+external Resource: linear Type;
+Count = type { Zero, More(less: Self) };
+Maybe = type (T: Type) { Nothing, Just(value: T) };
+
+// 1. A field in the program of the result tuple counts 1: `v` used once.
+out_once = function (v: linear u64) -> (out: u64) { (out = v) };
+
+// 2. Marks that change nothing.
+no_change_option = function (o: Maybe(ghost Count), w: Word) -> Word { w };
+no_change_result = function (w: Word) -> free Word { w };
+no_change_linear = function (T: linear Type, x: linear T) -> T { x };
+no_change_ghost_constant = function (n: ghost constant u64) -> u64 { n };
+
+// 3. `tracked` at an instance of class `free` holds at `ghost`: `x` is
+// not counted by the call, and is used once by the result.
+owned = function (T: Type, value: tracked T) -> (value: tracked T) { (value = value) };
+at_free = function (x: linear u64) -> u64 {
+    kept = owned(u64, x);
+    x
+};
+
+// 4. A binder whose type is `Unit` at the instance is left out of the call.
+takes_unit = function (T: Type, h: tracked T, w: Word) -> (w: Word, h: tracked T) { (w = w, h = h) };
+unit_left_out = function (w: Word) -> Word { r = takes_unit(Unit, w); r.w };
+unit_result_left_out = function (w: Word) -> Word { (w = v) = takes_unit(Unit, w); v };
+
+// 5. A result field of type `Unit` is not given.
+gives_unit = function (w: Word) -> (w: Word, u: Unit) { (w = w) };
+
+// 6. `proposition` before a proposition has no effect.
+with_proof = function (a: Count, b: Count, p: proposition Equal(a, b), w: Word) -> Word { w };
+
+// 7. `linear` at an instance of class `free` is fine.
+once = function (T: Type, value: linear T) -> T { value };
+once_free = function (w: Word) -> Word { once(Word, w) };

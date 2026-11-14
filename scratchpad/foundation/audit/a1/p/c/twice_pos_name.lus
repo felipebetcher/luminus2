@@ -1,0 +1,3 @@
+external Word: free Type;
+pair = function (left: Word, right: Word) -> Word { left };
+f = function (w: Word) -> Word { pair(w, left = w) };

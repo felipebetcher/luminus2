@@ -1,0 +1,7 @@
+e1 = function (T: Type, h: NoSize(T)) -> NoSize(T) { _ };
+e2 = function (T: Type, h: NoSize(T)) -> NoSize(Array(T, 3)) { _ };
+Tok = linear type { Tok };
+Vec = type (n: Natural) { Nil: Self(.Zero), Cons(m: Natural, t: Tok, rest: Self(m)): Self(.Successor(m)) };
+e3 = function () -> NoSize(Vec(2)) { _ };
+Wrap = type (T: Type) { public (value: T) };
+e4 = function (T: ghost Type) -> NoSize(Wrap(T)) { _ };

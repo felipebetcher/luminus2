@@ -1,0 +1,25 @@
+external Map: free Type;
+external at: function (m: Map, k: Natural) -> Option(Natural);
+external fetch: function (m: Map, k: Natural, h: k < 10) -> Natural;
+// An argument whose binder is a proposition is skipped.
+skip_proof = function (m: Map, i: Natural, j: Natural, h: i < 10, g: j < 10, same: Equal(i, j)) -> Equal(fetch(m, i, h), fetch(m, j, g)) { _ };
+// Natural arguments equal by arithmetic.
+by_arith = function (m: Map, i: Natural, j: Natural, h: i + 2 == j + 2) -> Equal(at(m, i), at(m, j)) { _ };
+// A later parameter's type mentions a differing position: cast.
+Sized = type (n: Natural) { public (value: Natural) };
+external sized: function (n: Natural, s: Sized(n)) -> Map;
+dependent = function (n: Natural, k: Natural, same: Equal(n, k), s: Sized(n), t: Sized(k), st: Equal(s.value, t.value)) -> Equal(sized(n, s), sized(k, t)) { _ };
+// Field of a tuple equal to tuple.
+fields = function (e: (a: Map, b: Natural), x: Map, h: Equal(e, (a = x, b = 3))) -> Equal(e.a, x) { _ };
+fields_num = function (e: (a: Map, b: Natural), x: Map, h: Equal(e, (a = x, b = 3))) -> e.b + 1 == 4 { _ };
+// Injective through a side that computes to the constructor.
+wrap = function (n: Natural) -> Option(Natural) { .Some(n) };
+computes = function (a: Natural, b: Natural, h: Equal(wrap(a), Option.Some(b))) -> a == b { _ };
+// A field written with a constructor, taken apart again.
+nested = function (a: Natural, b: Natural, h: Equal(Option(Option(Natural)).Some(.Some(a)), .Some(.Some(b)))) -> a == b { _ };
+// Disjoint, in a nested field.
+nested_disjoint = function (a: Natural, m: Map, n: Map, h: Equal(Option(Option(Natural)).Some(.Some(a)), .Some(.None))) -> Equal(m, n) { _ };
+// Contradiction decides an arithmetic goal.
+contra_arith = function (a: Natural, x: Option(Natural), h1: Equal(x, .None), h2: Equal(x, .Some(a))) -> a < 1 { _ };
+// A goal Not(Equal) at a non-number type: with the equation added, a difference meets.
+not_eq = function (x: Option(Map), y: Option(Map), h: Equal(x, .None), m0: Map, g: Equal(y, .Some(m0))) -> Not(Equal(x, y)) { _ };

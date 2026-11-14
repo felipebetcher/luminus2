@@ -1,0 +1,14 @@
+// tokens.md, What a request takes: a fixed part `q` is taken of a held `p`
+// where decided arithmetic proves `q <= p`.
+(Pointer, Access, Part, part_half) = std.memory;
+external keep: function (at: Pointer(u64), v: ghost u64 = _, p: Part, h: Access(at, v, part = p) = _);
+third = function (at: Pointer(u64), v: ghost u64, p: Part, big: 1/2 <= p, h: Access(at, v, part = p))
+    -> (left: Access(at, v, part = _), x: u64) {
+    keep(at = at, p = 1/3);
+    (left = _, x = 0)
+};
+halved = function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p))
+    -> (left: Access(at, v, part = part_half(p)), x: u64) {
+    keep(at = at, p = part_half(p));
+    (left = _, x = 0)
+};

@@ -1,0 +1,16 @@
+// proofs.md, `Valid`.
+(Pointer) = std.memory;
+(number, Valid, to_bytes, numbers, address_as) = std.bytes;
+Choice = type { First(a: u8), Second(b: u8) };
+// A tag byte a `u8` of the scope.
+tag_of_scope = function (t: u8, small: t < 2, x: u8) -> Valid(Choice, [.Initialized(number(t)), .Initialized(number(x))]) { _ };
+// A tag of several bytes, one byte at a time.
+#[tagged(u16)]
+Wide = type { A(x: u8), B(y: u8) };
+tag_of_bytes = function (low: u8, high: u8, top: high == 0, below: low < 2, x: u8) -> Valid(Wide, [.Initialized(number(low)), .Initialized(number(high)), .Initialized(number(x)), .Uninitialized]) { _ };
+// An array in hand at its own type.
+own_array = function (cells: Array(u8, 4)) -> Valid(Array(u8, 4), to_bytes(cells)) { _ };
+// `address_as` at a type no larger keeps the bound.
+narrower = function (at: Pointer(u64)) -> Valid(Pointer(u32), to_bytes(address_as(T = u32, of = at))) { _ };
+// Bytes written out before a stretch of numbers.
+prefixed = function (values: List(u8), long: length(numbers(values)) == 3) -> Valid(u32, append([Content(Byte).Initialized(number(7))], contents(numbers(values)))) { _ };

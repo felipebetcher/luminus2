@@ -1,0 +1,4 @@
+// errors.md, What a run reports: every syntax error of every file. This
+// file has one, and reaches app/broken.lus, which has another.
+(broken) = app.broken;
+x: u8 = 0 0; //~ ERROR LUS0001

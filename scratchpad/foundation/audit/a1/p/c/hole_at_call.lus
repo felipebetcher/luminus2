@@ -1,0 +1,5 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+Sized = type (size: Natural) { Make };
+size_of = function (size: Natural, sized: Sized(size)) -> Natural { size };
+a = function (s: Sized(.Zero)) -> Natural { size_of(_, s) };
+b = function (s: Sized(.Zero)) -> Natural { size_of(size = _, sized = s) };

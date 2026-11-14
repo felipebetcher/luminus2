@@ -1,0 +1,7 @@
+// compilation.md: a runtime binder whose type has no layout is LUS6002.
+(Pointer, Text) = std.memory;
+Chain = type (T: Type) { End, Link(value: T, rest: Self(T)) };
+by_value = function (c: Chain(u8)) -> u64 { 0 }; //~ LUS6002
+open_array = function (n: Natural, a: Array(u64, n)) -> u64 { 0 }; //~ LUS6002
+text = function (t: Text) -> u64 { 0 }; //~ LUS6002
+huge = function (a: Array(u64, 4611686018427387904)) -> u64 { 0 }; //~ LUS6002

@@ -1,0 +1,3 @@
+// A re-export, and `public` before an entry of a pattern.
+public Secret = lib.box.Secret;
+(public seal, Natural) = lib.box;

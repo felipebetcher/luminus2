@@ -1,0 +1,17 @@
+// memory.md, A record in a cell: a field is read or written while the others
+// stand; a tracked field's path is a projection of the content.
+(Pointer, Access) = std.memory;
+Pair = type { (left: u64, right: u64) };
+external Key: tracked Type;
+external turned: function (key: Key) -> (key: Key);
+Locked = type { (count: u64, key: Key) };
+swap = function (at: Pointer(Pair), v: ghost Pair, held: Access(at, v)) -> (held: Access(at, .(left = v.right, right = v.left))) {
+    l = at.left;
+    mutable at.left = at.right;
+    mutable at.right = l;
+    (held = _)
+};
+tracked_path = function (at: Pointer(Locked), v: ghost Locked, held: Access(at, v)) -> (held: Access(at, _)) {
+    turned(key = at.key);
+    (held = _)
+};

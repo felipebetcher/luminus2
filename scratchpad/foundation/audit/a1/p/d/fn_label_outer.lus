@@ -1,0 +1,11 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+g = function outer(n: Natural) -> Natural {
+    inner = function (m: Natural) -> Natural { m };
+    match n { .Zero { .Zero } .Successor(predecessor) { inner(outer(predecessor)) } }
+};
+h = function outer(n: Natural) -> Natural {
+    match n { .Zero { .Zero } .Successor(predecessor) {
+        inner = function (m: Natural) -> Natural { outer(predecessor) };
+        inner(n)
+    } }
+};

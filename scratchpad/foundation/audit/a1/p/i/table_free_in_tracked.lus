@@ -1,0 +1,4 @@
+// a free field of a value held tracked is held ghost
+external Tok: tracked Type;
+Pair = linear type { (n: u64, t: Tok) };
+f = function (p: tracked Pair) -> u64 { .(n, t) = p; n };

@@ -1,0 +1,19 @@
+// Modules: forms the tests of `tests/modules` do not write.
+//~ ROOT lib=lib
+//~ ROOT absurd=absurd
+(Secret, seal) = lib.again;
+(Natural) = lib.box;
+// A re-export is the same type, opaque where it is opaque.
+kept: lib.box.Secret = seal(.Zero);
+opened: Secret = .(value = .Zero); //~ ERROR LUS1005
+// An entry that is refused still binds its name, to nothing: what mentions it is not checked.
+(missing) = lib.box; //~ ERROR LUS2011
+uses_missing = missing;
+// A root name that is a prelude name: the root at the head of a path, the prelude's elsewhere.
+from_root: u64 = absurd.thing.one;
+from_prelude = function (e: Empty) -> u64 { absurd(e = e) };
+// A name a top-level statement writes hides a root from the statement after it, whether or not the statement stands.
+lib = function (x: u64) -> u64 { y }; //~ ERROR LUS1004
+after = lib.box.seal; //~ ERROR
+// Errors print a definition with its module.
+wrong: u64 = kept; //~ ERROR LUS2001

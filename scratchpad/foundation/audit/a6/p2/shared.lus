@@ -1,0 +1,4 @@
+// proofs.md, Decided equality, Two procedures: equalities shared after
+// naming the numbers inside terms.
+taken_apart = function (a: Natural, b: Natural, h: Equal(Option.Some(a), Option.Some(b + 1))) -> b < a { _ };
+of_a_tuple = function (a: Natural, b: Natural, c: Natural, h: Equal((x = a, y = c), (x = b + 1, y = c))) -> b < a { _ };

@@ -1,0 +1,24 @@
+// memory.md, At an index: an access to an array is cut where a cell or a range
+// is asked, and mended by the tables. Run with library/ as the root std.
+(Pointer, Access, write, index, slice) = std.memory;
+one_cell = function (at: Pointer(Array(u64, 3)), held: Access(at, [.Uninitialized; 3])) -> (held: Access(at, update([.Uninitialized; 3], 1, 5))) {
+    (cell, same) = index(at = at, i = 1);
+    (access) = write(at = cell, value = 5);
+    (held = _)
+};
+external fill: function (n: Natural = _, at: Pointer(Array(u64, n)), held: Access(at, [.Uninitialized; n]) = _) -> (held: Access(at, [0; n]));
+ranged = function (at: Pointer(Array(u64, 4)), held: Access(at, [.Uninitialized; 4]))
+    -> (held: Access(at, append(take(1, [.Uninitialized; 4]), append([0; 2], drop(3, [.Uninitialized; 4]))))) {
+    (piece, same) = slice(at = at, from = 1, count = 2);
+    fill(at = piece);
+    (held = _)
+};
+// Two cells changed, mended as two updates in order of address.
+two_cells = function (at: Pointer(Array(u64, 3)), held: Access(at, [.Uninitialized; 3]))
+    -> (held: Access(at, update(update([.Uninitialized; 3], 0, 5), 2, 6))) {
+    (first, same_first) = index(at = at, i = 0);
+    (second, same_second) = index(at = at, i = 2);
+    write(at = first, value = 5);
+    write(at = second, value = 6);
+    (held = _)
+};

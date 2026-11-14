@@ -1,0 +1,4 @@
+// compilation.md: a declaration written with `...` is a variadic C function.
+(Pointer, Text) = std.memory;
+external printf: function (format: Pointer(Text), ..., value: u64) -> i32;
+external printf_byte: function (format: Pointer(Text), ..., value: u8) -> i32 = "printf"; //~ LUS6013

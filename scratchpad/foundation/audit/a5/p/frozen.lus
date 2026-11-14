@@ -1,0 +1,35 @@
+// tokens.md, **`Frozen`**.
+(Pointer, Access, Frozen, freeze, Text) = std.memory;
+// `freeze` by name: the part never comes back, the fact is copied.
+pinned = function (at: Pointer(u64), v: ghost u64, h: Access(at, v, part = 1/2)) -> (one: Frozen(at, v), two: Frozen(at, v)) {
+    f = freeze(at = at);
+    (one = f, two = f)
+};
+// A request that changes what it takes is not answered by a `Frozen`: LUS4018.
+external bump: function (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v) = _) -> (h: Access(at, 0));
+changed = function (at: Pointer(u64), v: ghost u64, f: Frozen(at, v)) -> u64 {
+    bump(at = at); // LUS4018
+    0
+};
+// A write through a `Frozen`: LUS4018.
+written = function (at: Pointer(u64), v: ghost u64, f: Frozen(at, v)) -> u64 {
+    mutable at.dereference = 3; // LUS4018
+    0
+};
+// `thaw` asks `Splits(T)`: a `Frozen` of a cell holding a token with no
+// part does not read.
+external Key: tracked Type;
+Locked = type { (n: u64, key: Key) };
+locked = function (at: Pointer(Locked), v: ghost Locked, f: Frozen(at, v)) -> u64 {
+    at.n // LUS4019
+};
+// A string literal has its `Frozen`, and so has `.pointer` of a constant.
+external strlen: function (s: Pointer(Text), v: ghost Text = _, h: Access(s, v, part = _) = _) -> (n: u64, h);
+literal = function (x: u64) -> u64 { strlen(s = "abc").n };
+answer: u64 = 42;
+of_constant = function (x: u64) -> u64 { answer.pointer.dereference };
+// A field read through a `Frozen` of a record whose fields are free.
+Pair = type { (left: u64, right: u64) };
+field = function (at: Pointer(Pair), v: ghost Pair, f: Frozen(at, v)) -> u64 {
+    at.left
+};

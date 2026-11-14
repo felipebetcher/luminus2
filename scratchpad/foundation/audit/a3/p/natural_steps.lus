@@ -1,0 +1,11 @@
+// On closed values the functions of Natural compute in binary.
+big_and: Equal(bitwise(.And, 64, 18446744073709551615, 12345), 12345) = .Reflexivity;
+wide_and: Equal(bitwise(.And, 20000, 1, 1), 1) = .Reflexivity;
+ones_of: Equal(ones(64, 18446744073709551615), 64) = .Reflexivity;
+lead: Equal(leading_zeros(64, 1), 63) = .Reflexivity;
+rev: Equal(reverse_digits(8, 2, 258), 513) = .Reflexivity;
+rot: Equal(rotation(8, 1, 128), 1) = .Reflexivity;
+order: 4095 < 4096 = .();
+// k + x <= j + y is x <= (j - k) + y: one step, no proof
+peel = function (x: Natural, y: Natural, h: x <= y + 3) -> 1000000 + x <= 1000003 + y { h };
+peel_other = function (x: Natural, y: Natural, h: 5 + x <= y) -> 1000005 + x <= 1000000 + y { h };

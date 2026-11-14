@@ -1,0 +1,73 @@
+(Pointer, Access) = std.memory;
+Pair = type { (left: u64, right: u64) };
+Nested = type { (head: u64, pair: Pair) };
+external Key: tracked Type;
+external use_key: function (key: Key) -> Unit;
+Locked = linear type { (count: u64, key: Key) };
+Coin = linear type { Heads, Tails };
+Purse = linear type { (one: Coin, two: Coin) };
+
+// A field at any depth.
+deep = function (n: Nested) -> u64 { n.pair.right };
+// A tuple's field.
+of_tuple = function (t: (a: u64, b: (c: u64, d: u8))) -> u8 { t.b.d };
+// A value of several constructors has no path.
+Choice = type { One(x: u64), Two(x: u64) };
+no_path = function (c: Choice) -> u64 { c.x }; //~ ERROR LUS2011
+// A linear path used exactly once, each field on its own.
+apart = function (p: Purse) -> (a: Coin, b: Coin) { (a = p.one, b = p.two) };
+twice = function (p: Purse) -> (a: Coin, b: Coin) { (a = p.one, b = p.one) }; //~ ERROR LUS4001
+// A free field read any number of times beside a linear one moved out.
+mixed = function (l: Locked) -> (n: u64, m: u64) {
+    use_key(key = l.key);
+    (n = l.count, m = l.count)
+};
+// Branches agree path by path.
+branches = function (p: Purse, b: Bool) -> (a: Coin, b: Coin) {
+    match b {
+        .Yes { (a = p.one, b = p.two) }
+        .No { (a = p.two, b = p.one) }
+    }
+};
+disagree = function (p: Purse, b: Bool) -> Coin {
+    match b {
+        .Yes { p.one } //~ ERROR LUS4001
+        .No { p.two }
+    }
+};
+// A match on the scrutinee: paths counted in that branch.
+Bag = linear type { Empty, Full(one: Coin, two: Coin) };
+in_branch = function (b: Bag) -> (a: Coin, c: Coin) {
+    match b {
+        .Empty { (a = .Heads, c = .Tails) }
+        .Full(_, _) { (a = b.one, c = b.two) }
+    }
+};
+// mutable v.field = e writes that path only; v as a whole is the constructor of its fields as they are.
+written = function (p: Pair) -> Pair {
+    mutable p.left = 3;
+    p
+};
+// Dependent fields replaced one after the other, checked at the whole use.
+Bounded = type { (limit: u64, value: u64, within: value <= limit) };
+raised = function (b: Bounded) -> Bounded {
+    mutable b.limit = 100;
+    mutable b.value = 50;
+    b
+};
+too_far = function (b: Bounded) -> Bounded {
+    mutable b.value = 50;
+    b //~ ERROR LUS3001
+};
+// A lambda that mentions v.count in a type captures that field.
+Counted = linear type { (count: u64, coin: Coin) };
+captured = function (v: Counted) -> (f: function (x: u64, small: x < v.count) -> u64, c: Coin) {
+    (f = function (x, small) { x }, c = v.coin)
+};
+// The type of a field reads no index: a path gives no equation of an index.
+// Eta for one constructor and no index.
+eta = function (p: Pair) -> Equal(p, Pair.(left = p.left, right = p.right)) { .Reflexivity };
+// A some-type: a path goes through to the value and names a parameter left out.
+Listed = type (T: linear Type = _, items: List(T)) { (count: u64) };
+through = function (l: Listed(T = u64)) -> u64 { l.count };
+parameter = function (l: Listed(T = u64)) -> List(u64) { l.items };

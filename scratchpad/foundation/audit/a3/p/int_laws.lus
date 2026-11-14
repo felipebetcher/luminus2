@@ -1,0 +1,4 @@
+// The laws exist and are usable; the width of a word is found by unification (FixedInteger injective).
+below = function (x: u8) -> natural(x) < power_of_two(bits(.Bits8)) { unsigned_value_is_below_power_of_two(x = x) };
+nat_int = function (x: u16) -> Equal(integer(x), Integer.NonNegative(natural(x))) { integer_natural(x = x) };
+bits_of_width: Equal(bits(.Bits32), 32) = .Reflexivity;

@@ -1,0 +1,25 @@
+(Pointer, Access) = std.memory;
+Pair = type { (left: u64, right: u64) };
+external Key: tracked Type;
+external make_key: function () -> (key: Key);
+external drop_key: function (key: Key) -> Unit;
+Locked = type { (count: u64, key: Key) };
+// One field read into a local, then the other written from it.
+copy_over = function (at: Pointer(Pair), v: ghost Pair, held: Access(at, v)) -> (held: Access(at, .(left = v.right, right = v.right))) {
+    mutable at.left = at.right;
+    (held = _)
+};
+// Two writes, each reading the other field.
+swap = function (at: Pointer(Pair), v: ghost Pair, held: Access(at, v)) -> (held: Access(at, .(left = v.right, right = v.left))) {
+    l = at.left;
+    r = at.right;
+    mutable at.left = r;
+    mutable at.right = l;
+    (held = _)
+};
+// A tracked field: given another token where the whole is asked at part 1.
+replaced = function (at: Pointer(Locked), v: ghost Locked, held: Access(at, v)) -> (held: Access(at, _)) {
+    (key) = make_key();
+    mutable at.key = key; //~ ?
+    (held = _)
+};

@@ -1,0 +1,9 @@
+// The result of a tracked tuple is found where the body ends.
+external Token: tracked Type;
+external Other: tracked Type;
+external swap: tracked function (t: Token) -> Other;
+named = tracked function (t: Token) -> (o: Other) { o = swap(t); };
+unnamed = tracked function (t: Token) -> (o: Other) { swap(t); };
+step = function (f: tracked function (t: Token) -> (o: Other), t: Token) -> Other { (o) = f(t); o };
+by_lambda = function (t: Token) -> Other { step(function (t) { swap(t); }, t) };
+by_name = function (t: Token) -> Other { step(named, t) };

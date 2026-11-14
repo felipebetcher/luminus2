@@ -1,0 +1,8 @@
+// proofs.md, Equal types: a cast along any function, and along an equation
+// the procedures decide, for a value of code that runs.
+stuck_top = ghost function (G: function (n: Natural) -> Type, n: Natural, m: Natural, same: n == m, b: G(n)) -> G(m) { b };
+Box = type (T: Type) { public (value: T) };
+stuck_inner = ghost function (G: function (n: Natural) -> Type, n: Natural, m: Natural, same: n == m, b: Box(G(n))) -> Box(G(m)) { b };
+Grid = free type (w: Natural) { public (cells: u8) };
+decided_cast = function (n: Natural, m: Natural, same: n + 1 == m + 1, g: Grid(n)) -> Grid(m) { g };
+closure_cast = function (n: Natural, m: Natural, same: Equal(Option(Natural).Some(n), .Some(m)), g: Grid(n)) -> Grid(m) { g };

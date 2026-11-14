@@ -1,0 +1,2 @@
+Natural = free type { Zero, Successor(predecessor: Self) };
+a = Natural.Successor(.Zero);

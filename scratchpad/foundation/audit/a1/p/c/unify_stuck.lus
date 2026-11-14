@@ -1,0 +1,5 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+plus = function (a: Natural, b: Natural) -> Natural { match a { .Zero { b } .Successor(predecessor) { .Successor(self(predecessor, b)) } } };
+Is = type (n: Natural) { Proof };
+take = function (a: Natural = _, b: Natural = _, p: Is(plus(a, b))) -> Natural { a };
+f = function (x: Natural, y: Natural, p: Is(plus(x, y))) -> Natural { take(p) };

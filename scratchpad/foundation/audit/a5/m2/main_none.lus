@@ -1,0 +1,2 @@
+// library.md, main: a root module built with no `main` is LUS6005, at the start of the file. //~ ERROR LUS6005
+f = function (x: u64) -> u64 { x };

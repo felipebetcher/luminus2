@@ -1,0 +1,24 @@
+// A block with no value where a tuple of found fields is expected.
+Facts = function (a: Natural, b: Natural) -> ghost Type { (low: a <= b = _, high: b <= a = _) };
+direct = function (a: Natural) -> Facts(a, a) { };
+in_branch = function (a: Natural, c: Decision(a == a)) -> Facts(a, a) { match c { .Yes { } .No { } } };
+in_loop = function (n: Natural) -> Facts(n, n) {
+    m = n;
+    loop walk {
+        .Successor(p) = m else {
+            .Zero { }
+        };
+        mutable m = p;
+        walk()
+    }
+};
+in_loop_break = function (n: Natural) -> Facts(n, n) {
+    m = n;
+    loop walk {
+        .Successor(p) = m else {
+            .Zero { walk.break() }
+        };
+        mutable m = p;
+        walk()
+    }
+};

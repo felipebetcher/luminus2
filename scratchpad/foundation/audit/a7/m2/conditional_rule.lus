@@ -1,0 +1,8 @@
+// theory.md, Rules of computation: a rule may take a condition. It is read
+// by the decided procedures, never by conversion.
+Count = type { Zero, More(less: Self) };
+external size: function (n: Natural) -> Natural;
+external size_big_proved: function (n: Natural, big: 10 <= n) -> Equal(size(n), n + 1);
+size_big = function (n: Natural, big: 10 <= n) -> Computes(size(n), n + 1) { size_big_proved(n, big) };
+used = function (n: Natural, big: 10 <= n) -> n < size(n) { _ };
+not_by_conversion = function (n: Natural, big: 10 <= n) -> Equal(size(n), n + 1) { .Reflexivity }; //~ ERROR LUS2001

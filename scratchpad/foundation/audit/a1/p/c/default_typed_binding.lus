@@ -1,0 +1,5 @@
+// the written type of a binding is a statement of its own
+Natural = type { Zero, Successor(predecessor: Self) };
+Is = type (n: Natural) { Proof };
+mk = function (n: Natural = .Zero) -> Type { Is(n) };
+f = function (x: Natural) -> Natural { w: mk() = Is(.Zero).Proof; x };

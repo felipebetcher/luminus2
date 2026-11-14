@@ -1,0 +1,24 @@
+// What `Where marks are written` refuses.
+external Word: free Type;
+external Token: tracked Type;
+Count = type { Zero, More(less: Self) };
+Maybe = type (T: Type) { Nothing, Just(value: T) };
+
+// A free field of a value built in the body: `v` is copied. LUS4001.
+copied = function (v: linear u64) -> Maybe(u64) { .Just(value = v) }; //~ LUS4001
+
+// `-> ghost T` at the head of a result. LUS2018.
+ghost_result = function (T: Type, x: T) -> ghost T { x }; //~ LUS2018
+
+// A mark inside a function type inside a larger type. LUS2018.
+inner = function (f: Maybe(function (a: ghost Word) -> Word), w: Word) -> Word { w }; //~ ? the mark heads a binder of a function type: allowed
+
+// `proposition` on a type of a class not known. LUS2018.
+prop_var = function (T: Type, x: proposition T) -> Word; //~ LUS2018
+
+// `linear` at an instance of class `ghost`. LUS2019.
+once = function (T: Type, value: linear T) -> T { value };
+once_ghost = function (n: Count) -> Count { once(Count, n) }; //~ LUS2019
+
+// `linear` on a type of class `ghost`. LUS2018.
+lin_ghost = function (n: linear Count, w: Word) -> Word { w }; //~ LUS2018

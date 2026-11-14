@@ -1,0 +1,3 @@
+r1 = function (a: u64, b: u64) -> Equal(contents([a, b]), [Content(u64).Initialized(a), .Initialized(b)]) { .Reflexivity };
+r2 = function (a: u64, b: u64) -> Equal(T = List(Content(u64)), contents([a, b]), [.Initialized(a), .Initialized(b)]) { _ };
+r3 = function (a: u64, b: u64) -> Equal(T = List(Content(u64)), contents(List(u64).Prepend(a, .Prepend(b, .Nil))), .Prepend(.Initialized(a), .Prepend(.Initialized(b), .Nil))) { _ };

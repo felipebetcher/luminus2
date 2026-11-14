@@ -1,0 +1,3 @@
+external Text: free Type;
+external Pointer: function (T: Type) -> free Type;
+external printf: ghost function (format: Pointer(Text), ...) -> i32;

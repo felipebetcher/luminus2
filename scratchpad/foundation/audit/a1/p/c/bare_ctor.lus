@@ -1,0 +1,6 @@
+Bool = free type { No, Yes };
+Tagged = type { Tag(n: ghost u64 = 0) };
+Unit2 = type { () };
+a: Bool = .Yes;
+b: Tagged = .Tag;
+c: Unit2 = .();

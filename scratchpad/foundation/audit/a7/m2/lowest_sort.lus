@@ -1,0 +1,7 @@
+// theory.md, Universes: a sort marked `lowest` holds no type at any depth.
+external Token: tracked Type;
+Holder = tracked type { (T: Type, t: Token) };
+Plain = tracked type { (t: Token) };
+external Keep: function (P: lowest tracked Type) -> ghost Type;
+fine = function (k: Keep(Plain)) -> u64 { 0 };
+wrong = function (k: Keep(Holder)) -> u64 { 0 }; //~ ERROR LUS2006

@@ -1,0 +1,4 @@
+public a: u64;
+a = 2;
+b: u64;
+public b = 3;

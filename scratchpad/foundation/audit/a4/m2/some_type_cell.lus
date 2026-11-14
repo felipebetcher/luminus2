@@ -1,0 +1,18 @@
+// memory.md, Access: a cell of a some-type takes any value of it, and the
+// access says which; A local with an address: x.pointer leaves out the
+// positional value parameters. Needs a some-type as the argument of Pointer
+// (syntax.md, Some value of a type).
+(Pointer, Access) = std.memory;
+Counted = type (n: Natural) { (value: u64) };
+written = function (p: Pointer(Counted), held: Access(p, .Uninitialized), c: Counted(4)) -> (held: Access(p, c)) {
+    mutable p.dereference = c;
+    (held = _)
+};
+local = function (c: Counted(3)) -> Pointer(Counted) {
+    x: Counted(3) = c;
+    x.pointer
+};
+// The cut of a cell of a some-type goes through to the fields of its value.
+field = function (p: Pointer(Counted), v: ghost Counted, held: Access(p, v, part = _)) -> (got: u64, held = _) {
+    (got = p.value)
+};

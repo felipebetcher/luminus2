@@ -1,0 +1,5 @@
+pick = ghost function (T: Type = _, a: T, b: T) -> Unit { .() };
+meet = ghost function (c: u8, n: Natural) -> Unit { pick(c, n) };     // T solved Natural from both
+meet_rev = ghost function (c: u8, n: Natural) -> Unit { pick(n, c) };
+meet_int = ghost function (c: i8, n: Natural) -> Unit { pick(n, c) }; // T solved Integer
+meet_two_words = ghost function (c: u8, d: u16) -> Unit { pick(c, d) }; // Natural

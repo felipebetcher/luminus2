@@ -1,0 +1,4 @@
+// `self` outside a `function`, and `Self` outside a `type`, are unknown
+// names (syntax.md, Modules and visibility).
+outside_self = self; //~ ERROR LUS1004
+outside_Self: Self = 1; //~ ERROR LUS1004

@@ -1,0 +1,18 @@
+Option2 = type { None, Some(x: u64) };
+// A written variable written inside an inner loop.
+inner_write = function (n: u64) -> u64 {
+    total: u64 = 0;
+    i: u64 = 0;
+    loop outer {
+        .Yes = i < n else { .No { total } };
+        j: u64 = 0;
+        loop inner {
+            .Yes = j < 2 else { .No { } };
+            mutable total = wrapping_sum(a = total, b = 1).sum;
+            mutable j = j + 1;
+            inner()
+        };
+        mutable i = i + 1;
+        outer()
+    }
+};

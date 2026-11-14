@@ -1,0 +1,13 @@
+// memory.md, Forgetting: a cell asked empty by `content_at(cells, i) == .Uninitialized`
+// holding a free content is forgotten first. tests/memory/cells.lus:91 marks the
+// refusal of this as expected, and changes with it.
+(Pointer, Access, write_at) = std.memory;
+over = function (at: Pointer(Array(u64, 3)), held: Access(at, [1, 2, 3])) -> (held: Access(at, update([1, 2, 3], 1, 9))) {
+    (access) = write_at(at = at, i = 1, value = 9);
+    (held = access)
+};
+open_cells = function (at: Pointer(Array(u64, 3)), cells: ghost Array(u64, 3), all: FilledCells(cells), held: Access(at, cells))
+    -> (held: Access(at, update(cells, 1, 9))) {
+    (access) = write_at(at = at, i = 1, value = 9);
+    (held = access)
+};

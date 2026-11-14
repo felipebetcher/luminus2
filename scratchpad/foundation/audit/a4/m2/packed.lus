@@ -1,0 +1,12 @@
+// memory.md, Bytes: a packed record is read and written by its fields at
+// alignment 1. Run with library/ as the root std.
+(Pointer, Access) = std.memory;
+(Unaligned) = std.bytes;
+Pair = type { (a: u8, b: u32) };
+read_b = function (at: Pointer(Unaligned(Pair)), v: ghost Unaligned(Pair), held: Access(at, v, part = _)) -> (got: u32, held = _) {
+    (got = at.b)
+};
+write_b = function (at: Pointer(Unaligned(Pair)), v: ghost Unaligned(Pair), held: Access(at, v)) -> (held: Access(at, _)) {
+    mutable at.b = 7;
+    (held = _)
+};

@@ -1,0 +1,2 @@
+Unit2 = type { () };
+a: Unit2 = _;

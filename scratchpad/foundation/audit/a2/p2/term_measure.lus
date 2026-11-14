@@ -1,0 +1,24 @@
+// Where no list goes down, every definition that calls itself gets an
+// inferred measure: at the top level, erased or not (syntax.md, Termination,
+// A measure; values.md, How it ends).
+top = function (m: Natural) -> Natural {
+    match m {
+        .Zero { 0 }
+        .Successor(p) { self(half(m)) + 1 }
+    }
+};
+lemma = ghost function (m: Natural) -> Natural {
+    match m {
+        .Zero { 0 }
+        .Successor(p) { self(half(m)) + 1 }
+    }
+};
+// No measure the checker reads shows a descent by the sum of two lengths: LUS5005.
+merge = function (left: List(Natural), right: List(Natural)) -> List(Natural) {
+    match left {
+        .Nil { right }
+        .Prepend(head, rest) { .Prepend(head, self(right, rest)) } //~ ERROR LUS5005
+    }
+};
+// A name of its own cycle used other than as a call is LUS5001.
+again = function (n: Natural) -> Natural { f = self; n }; //~ ERROR LUS5001

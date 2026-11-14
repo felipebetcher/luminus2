@@ -1,0 +1,6 @@
+external Byte: free Type;
+external Res: linear Type;
+external Tok: tracked Type;
+external Fact: ghost Type;
+external Pointer2: function (T: Type) -> free Type;
+f = function (b: Byte) -> Byte { b };

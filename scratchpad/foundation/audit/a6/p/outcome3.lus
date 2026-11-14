@@ -1,0 +1,5 @@
+(Part) = std.memory;
+(Rational, RationalLess) = std.rationals;
+ints = function (x: Integer, y: Integer) -> x <= y { _ };
+rats = function (p: Part, q: Part) -> p < q { _ };
+atoms = function (items: List(Natural)) -> length(items) < 3 { _ };

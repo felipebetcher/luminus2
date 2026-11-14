@@ -1,0 +1,32 @@
+(Part) = std.memory;
+nat = ghost function (a: Natural, b: Natural) -> Decision(a < b) { decide(a < b) };
+nat_eq = ghost function (a: Natural, b: Natural) -> Decision(Equal(a, b)) { decide(Equal(a, b)) };
+int_le = ghost function (a: Integer, b: Integer) -> Decision(a <= b) { decide(a <= b) };
+fixed = function (a: u8, b: u8) -> Decision(a < b) { decide(a < b) };
+fixed_ne = function (a: u8, b: u8) -> Decision(Not(Equal(a, b))) { decide(Not(Equal(a, b))) };
+not_less = ghost function (a: Natural, b: Natural) -> Decision(Not(a < b)) { decide(Not(a < b)) };
+part = ghost function (a: Part, b: Part) -> Decision(a < b) { decide(a < b) };
+// decide reads its head before each step of computing: a definition that unfolds to a row
+Small = function (n: Natural) -> Type { n < 10 };
+unfolds = ghost function (n: Natural) -> Decision(Small(n)) { decide(Small(n)) };
+// A proposition that reaches no entry is LUS2001
+Colour = type { Red, Green };
+no_entry = ghost function (a: Colour, b: Colour) -> Decision(Equal(a, b)) { decide(Equal(a, b)) }; // LUS2001
+// A definition named decide in scope is called as it is
+local = function (n: Natural) -> Natural {
+    decide = function (m: Natural) -> Natural { m };
+    decide(n)
+};
+// Not(Not(Q)) in scope is read as Q: the .No of a != b keeps its fact
+neq = function (a: u8, b: u8) -> u8 {
+    match a != b {
+        .Yes(_) { 0 }
+        .No(no) { same: Equal(a, b) = _; 1 }
+    }
+};
+neq_nat = ghost function (a: Natural, b: Natural) -> Natural {
+    match a != b {
+        .Yes(_) { 0 }
+        .No(no) { same: Equal(a, b) = _; 1 }
+    }
+};

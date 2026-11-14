@@ -1,0 +1,11 @@
+// memory.md, A cell and its content: a content is full when it is
+// .Initialized(v) and no array in v has a cell not full, whatever v's type.
+(Pointer, Access) = std.memory;
+Coin = linear type { Heads, Tails };
+Choice = type { Neither, One(value: u64) };
+coin = function (c: ghost Coin) -> Full(.Initialized(c)) { _ };
+choice = function (c: ghost Choice) -> Full(.Initialized(c)) { _ };
+// A linear variant moved out of its cell.
+whole_coin = function (at: Pointer(Coin), v: ghost Coin, held: Access(at, v)) -> (held: Access(at, .Uninitialized), got: Coin) {
+    (got = at.dereference, held = _)
+};

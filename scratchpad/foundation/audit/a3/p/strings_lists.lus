@@ -1,0 +1,8 @@
+(Pointer, Text, Frozen, Array) = std.memory;
+greeting: Pointer(Text) = "hello";
+frozen = function () -> Pointer(Text) { s = "hi"; s };
+erased_text = function (t: Text) -> Type { Unit };
+as_text: Type = erased_text("abc");
+arr: Array(u8, 3) = [1, 2, 3];
+arr_wrong: Array(u8, 3) = [1, 2]; // LUS2001 expected
+repeat: Array(u64, 4) = [0; 4];

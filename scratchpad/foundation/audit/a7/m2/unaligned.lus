@@ -1,0 +1,8 @@
+// compilation.md, Layout: `Unaligned(T)` is `T` at alignment 1, and
+// `Thread(R)` is one word.
+(size, align) = std.memory;
+(Unaligned) = std.bytes;
+packed: Equal(align(Unaligned(u32)), 1) = .Reflexivity;
+packed_size: Equal(size(Unaligned(u32)), 4) = .Reflexivity;
+(Thread) = std.threads;
+thread: Equal(size(Thread(u64)), 8) = .Reflexivity;

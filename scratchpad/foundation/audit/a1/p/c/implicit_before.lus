@@ -1,0 +1,3 @@
+external Word: free Type;
+identity = function (T: Type = _, value: T) -> T { value };
+f = function (w: Word) -> Word { identity(T = Word, w) };

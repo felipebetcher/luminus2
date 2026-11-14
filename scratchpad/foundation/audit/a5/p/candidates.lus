@@ -1,0 +1,45 @@
+// tokens.md, The search for tokens, **Candidates**: "the `tracked` fields
+// that opening lets out: those of a local that holds a record, at any
+// depth, ...; those of a `tracked` value whose type leaves one
+// constructor; and those of the contents of the accesses in scope."
+(Pointer, Access) = std.memory;
+external Key: tracked Type;
+external turn: function (key: Key = _) -> (key: Key);
+external give: function (key: Key = _);
+Inner = type { (key: Key, n: u64) };
+Outer = type { (inner: Inner, m: u64) };
+// A field of a local that holds a record, two records deep: found.
+deep = function (o: Outer) -> Unit {
+    turn();
+    give();
+    .()
+};
+// A field of a tuple: found.
+tupled = function (t: (key: Key, n: u64)) -> Unit {
+    give();
+    .()
+};
+// A field of a `tracked` value whose type leaves one constructor by its
+// indices.
+Flag = free type { On, Off };
+Maybe = tracked type (f: Flag) { Has(key: Key): Self(.On), Lacks: Self(.Off) };
+indexed = function (m: Maybe(.On)) -> Unit {
+    give(); // LUS4018 reported; the spec finds `key`
+    .()
+};
+// The same with one constructor only: found?
+Only = tracked type { Holds(key: Key) };
+single = function (m: Only) -> Unit {
+    give();
+    .()
+};
+// A token in the content of an access, one record deep: found.
+in_cell = function (at: Pointer(Inner), v: ghost Inner, held: Access(at, v)) -> (held: Access(at, v)) {
+    turn();
+    (held = _)
+};
+// Two records deep.
+in_cell_deep = function (at: Pointer(Outer), v: ghost Outer, held: Access(at, v)) -> (held: Access(at, v)) {
+    turn(); // LUS4018 reported
+    (held = _)
+};

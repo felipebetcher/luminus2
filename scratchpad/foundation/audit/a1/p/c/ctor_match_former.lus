@@ -1,0 +1,5 @@
+Bool = type { No, Yes };
+Point = type { (x: u64, y: u64) };
+Pick = function (b: Bool) -> Type { match b { .No { Point } .Yes { Point } } };
+f = function (b: Bool) -> u64 { p = Pick(b).(x = 1, y = 2); 1 };
+g = Pick(.No).(x = 1, y = 2);

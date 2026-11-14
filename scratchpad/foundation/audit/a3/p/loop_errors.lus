@@ -1,0 +1,36 @@
+Count = free type { None, More(less: Self) };
+// A loop's name is no value, and break is its only field (LUS2011).
+field = function (n: Count) -> Count {
+    m = n;
+    loop again { again.other() } //~ LUS2011
+};
+// A call inside a lambda in code that runs: LUS5002.
+in_lambda = function (n: Count) -> Count {
+    m = n;
+    loop again {
+        f = function () -> Count { again() }; //~ LUS5002
+        m
+    }
+};
+// The name of a loop as a value.
+as_value = function (n: Count) -> Count {
+    m = n;
+    loop again {
+        g = again; //~ LUS5002 or LUS2011
+        m
+    }
+};
+// break with a value where none is expected / without where one is: LUS2027, LUS2012
+wrong_break = function (n: Count) -> Count {
+    m = n;
+    loop again { again.break() } //~ LUS2012
+};
+wrong_break2 = function (n: Count) -> Count {
+    m = n;
+    loop again { again.break(m) };  //~ LUS2027
+    m
+};
+// self names the function, never a loop
+self_fn = function (n: Count) -> Count {
+    match n { .None { n } .More(less) { self(less) } }
+};

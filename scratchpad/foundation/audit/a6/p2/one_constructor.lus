@@ -1,0 +1,3 @@
+// proofs.md, Decided holes, One constructor: the index equations decided.
+IsZero = type (n: Natural) { Yes: Self(.Zero) };
+indexed = function (m: Natural, h: m == 0) -> IsZero(m) { _ };

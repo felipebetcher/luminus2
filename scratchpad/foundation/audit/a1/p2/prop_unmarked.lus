@@ -1,0 +1,8 @@
+// A proposition of its call: a `ghost` type stated of values, marked `proposition` or not.
+Natural = type { Zero, Successor(predecessor: Self) };
+IsZero = type (n: Natural) { Yes: Self(.Zero) };
+needs = function (n: Natural, proof: IsZero(n) = _) -> Natural { n };
+a = function (n: Natural, z: IsZero(n)) -> Natural { needs(n) };
+Never = type { };
+needs_never = function (n: Natural, proof: Never = _) -> Natural { n };
+b = function (n: Natural, nope: Never) -> Natural { needs_never(n) };

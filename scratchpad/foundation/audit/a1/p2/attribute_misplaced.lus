@@ -1,0 +1,5 @@
+// An attribute anywhere but where its entry says is LUS1015.
+#[inline] T = type { A, B }; //~ ERROR LUS1015
+#[noinline] v: u64 = 1; //~ ERROR LUS1015
+#[inline] external f: function (x: u64) -> u64; //~ ERROR LUS1015
+#[budget(2)] external g: function (x: u64) -> u64; //~ ERROR LUS1015

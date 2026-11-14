@@ -1,0 +1,9 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+external Holds: function (n: Natural) -> proposition Type;
+external Other: function (n: Natural) -> proposition Type;
+// the proposition holds an unknown: the hypotheses that unify answer, innermost first
+needs = function (n: Natural = _, proof: Holds(n) = _) -> Natural { .Zero };
+a = function (m: Natural, h: Holds(m)) -> Natural { needs() };
+// backtracking: the innermost choice fails a later proposition, the next is tried
+both = function (n: Natural = _, p: Holds(n) = _, q: Other(n) = _) -> Natural { .Zero };
+b = function (m: Natural, k: Natural, hm: Holds(m), om: Other(m), hk: Holds(k)) -> Natural { both() };

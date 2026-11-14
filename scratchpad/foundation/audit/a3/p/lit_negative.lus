@@ -1,0 +1,5 @@
+// `-` right before a number where an operand starts is part of the literal.
+a: Integer = 0 - -3;
+b: i8 = -128;
+c: Equal(a, 3) = .Reflexivity;
+runs = function (x: i32, fits: Fits(.Difference, 0, x), under: Under(.Difference, 0, x)) -> i32 { 0 - x };

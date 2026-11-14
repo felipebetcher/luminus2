@@ -1,0 +1,5 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+g = function (n: Natural) -> Natural {
+    inner = function (m: Natural) -> Natural { match m { .Zero { .Zero } .Successor(predecessor) { self(predecessor) } } };
+    inner(n)
+};

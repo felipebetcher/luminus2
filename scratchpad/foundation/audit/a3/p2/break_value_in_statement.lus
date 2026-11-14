@@ -1,0 +1,7 @@
+Count = free type { None, More(less: Self) };
+// `name.break(e)` where the loop is a statement and gives no value is LUS2027.
+wrong_break = function (n: Count) -> Count {
+    m = n;
+    loop again { again.break(m) }; //~ ERROR LUS2027
+    m
+};

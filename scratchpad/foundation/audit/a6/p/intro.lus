@@ -1,0 +1,42 @@
+// proofs.md intro: sources of proofs.
+
+// A hole of function type to a goal, written `function (h) { _ }`.
+under = function (a: Natural, b: Natural) -> { ghost function (h: a < b) -> a <= b } { function (h) { _ } };
+
+// A bare hole at a function type to a goal.
+under_bare = function (a: Natural, b: Natural) -> { ghost function (h: a < b) -> a <= b } { _ };
+
+// A function type to Empty decided as it stands.
+as_it_stands = function (a: Natural) -> { ghost function (h: a < a) -> Empty } { _ };
+
+// A function type to Not(P) as it stands.
+not_as_it_stands = function (a: Natural, b: Natural) -> { ghost function (h: a < b) -> Not(a == b) } { _ };
+
+// A name that computes to Not(..).
+Apart = function (a: Natural, b: Natural) -> proposition Type { Not(a == b) };
+named_not = function (a: Natural, b: Natural, h: a < b) -> Apart(a, b) { _ };
+
+// A function type of two parameters.
+two_params = function (a: Natural, b: Natural, c: Natural) -> { ghost function (h: a < b, k: b < c) -> a < c } { function (h, k) { _ } };
+
+// A function type to Equal at another type, under its parameter.
+Box = type (T: Type) { Make(value: T) };
+eq_under = function (m: Box(Natural), n: Box(Natural)) -> { ghost function (h: Equal(m, n)) -> Equal(n, m) } { function (h) { _ } };
+
+// A decision that runs: .Yes brings P in scope.
+use_decision = function (a: Natural, b: Natural, d: Decision(a < b)) -> Natural {
+    match d {
+        .Yes { q: a <= b = _; a }
+        .No { b }
+    }
+};
+use_decision_no = function (a: Natural, b: Natural, d: Decision(a < b)) -> Natural {
+    match d {
+        .Yes { a }
+        .No { q: b <= a = _; b }
+    }
+};
+
+// A declaration whose type is a proposition: an assumption.
+external machine_fact: function (n: Natural) -> n < 1000;
+assumed = function (n: Natural) -> n < 2000 { fact = machine_fact(n); _ };

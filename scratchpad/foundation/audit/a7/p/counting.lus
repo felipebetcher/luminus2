@@ -1,0 +1,23 @@
+// theory.md, Counting: forms the tests do not write.
+external Token: tracked Type;
+external take: function (t: Token) -> u64;
+external both: function (a: u64, b: u64) -> u64;
+// The argument of a call counts by its own binder: the token is used
+// once, and `y` is copied.
+copied = function (t: Token) -> u64 {
+    y: u64 = take(t);
+    both(y, y)
+};
+// The value a block ends in flows into its position: a block that ends
+// in a token given to a tracked binder uses it once.
+external keep: tracked function (t: Token) -> Token;
+block_value = function (t: Token) -> Token { keep({ u = t; u }) };
+// A ghost binding is an erased position: a token mentioned there is not
+// used, and every binder a term there brings is held ghost.
+external Holds: function (t: Token) -> ghost Type;
+external see: function (t: ghost Token) -> Holds(t);
+in_ghost = function (t: Token) -> Token {
+    seen: ghost Holds(t) = see(t);
+    f: ghost function (x: Token) -> Holds(x) = function (x) { see(x) };
+    t
+};

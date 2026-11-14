@@ -1,0 +1,14 @@
+// tokens.md, Lambdas: "no lambda captures a fact that is not objective"
+// (LUS4028, syntax.md, Functions). `In(v)` is not objective, as the hole
+// in `not_objective` shows (LUS3007); the lambda in `captured` captures it
+// and is accepted.
+(View, In) = std.atomic;
+not_objective = function (v: ghost View, x: u64) -> u64 {
+    o: Objective(In(v)) = _; // LUS3007, as expected
+    x
+};
+apply = function (f: ghost function (x: u64) -> ghost Type, x: u64) -> u64 { x };
+captured = function (v: ghost View, seen: In(v), x: u64) -> u64 {
+    g: ghost function (y: u64) -> In(v) = function (y) { seen }; // LUS4028 expected, nothing reported
+    x
+};

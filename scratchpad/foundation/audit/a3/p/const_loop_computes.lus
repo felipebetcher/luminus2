@@ -1,0 +1,11 @@
+// Passing a budget cuts it short: LUS9005 naming the budget.
+count = function (n: u64) -> u64 {
+    i: u64 = 0;
+    loop walk {
+        .Yes = i < n else { .No { i } };
+        mutable i = i + 1;
+        walk()
+    }
+};
+big: u64 = count(10);
+ten: Equal(big, 10) = .Reflexivity;

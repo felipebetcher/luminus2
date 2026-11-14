@@ -1,0 +1,6 @@
+// Where nothing runs, arguments that meet in one open binder meet by the rule of numbers, whichever comes first.
+pick = ghost function (T: Type = _, a: T, b: T) -> Unit { .() };
+meet = ghost function (c: u8, n: Natural) -> Unit { pick(c, n) };
+meet_rev = ghost function (c: u8, n: Natural) -> Unit { pick(n, c) };
+meet_int = ghost function (c: i8, n: Natural) -> Unit { pick(n, c) };
+meet_two_words = ghost function (c: u8, d: u16) -> Unit { pick(c, d) };

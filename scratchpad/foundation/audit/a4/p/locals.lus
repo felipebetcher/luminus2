@@ -1,0 +1,84 @@
+(Pointer, Access) = std.memory;
+Pair = type { (left: u64, right: u64) };
+Boxed = type { (count: u64, cells: Array(u64, 2)) };
+GhostCells = type { (count: u64, cells: ghost Array(u64, 2)) };
+
+// `.pointer` taken anywhere in scope, after a read and a write.
+later = function () -> u64 {
+    x: u64 = 5;
+    mutable x = 6;
+    y = x;
+    p = x.pointer;
+    y
+};
+// A type that holds an array in a record field: a cell.
+in_record = function () -> u64 {
+    b: Boxed = .(count = 1, cells = [1, 2]);
+    b.cells[1]
+};
+// A tuple holding an array.
+in_tuple = function () -> u64 {
+    t: (n: u64, cells: Array(u64, 2)) = (n = 1, cells = [3, 4]);
+    t.n
+};
+// An array in a ghost field: no cell, so `mutable` rebinds at another type.
+ghost_field = function () -> u64 {
+    g: GhostCells = .(count = 1, cells = [1, 2]);
+    g.count
+};
+// A write of a whole local array.
+rewritten = function () -> u64 {
+    a: Array(u64, 2) = [1, 2];
+    mutable a = [3, 4];
+    a[0]
+};
+// A write of an element of a local array.
+element_written = function () -> u64 {
+    a: Array(u64, 2) = [1, 2];
+    mutable a[0] = 7;
+    a[0]
+};
+// The address of an element of a local array.
+element_address = function () -> Pointer(u64) {
+    a: Array(u64, 2) = [1, 2];
+    a[1].pointer
+};
+small = function () -> u8 { 3 };
+// A local with no address is rebound at the type of its new value.
+retyped = function () -> u8 {
+    x: u64 = 5;
+    mutable x = small();
+    x
+};
+// A local with an address keeps its type: a value of another is a type error.
+kept_type = function () -> u64 {
+    x: u64 = 5;
+    p = x.pointer;
+    mutable x = small(); //~ ERROR LUS2001
+    x
+};
+// In an erased position a local with an address is the content of its access.
+erased_content = function () -> u64 {
+    x: u64 = 5;
+    p = x.pointer;
+    known: Equal(x, 5) = .Reflexivity;
+    x
+};
+// The access cannot leave: returning it is LUS4018.
+escaping = function () -> (at: Pointer(u64), held: Access(at, 5)) {
+    x: u64 = 5;
+    (at = x.pointer, held = _) //~ ERROR LUS4018
+};
+// The mark cannot be named.
+// A record local with a field address.
+field_address = function () -> u64 {
+    x: Pair = .(left = 1, right = 2);
+    q = x.right.pointer;
+    x.left
+};
+// A local of a some-type: its pointer is of its type with positional value parameters left out.
+Counted = type (n: Natural) { (value: u64) };
+some_local = function (c: Counted(3)) -> Pointer(Counted) {
+    x: Counted(3) = c;
+    x.pointer
+};

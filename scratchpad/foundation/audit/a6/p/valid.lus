@@ -1,0 +1,31 @@
+(Pointer) = std.memory;
+(number, piece, Valid, Kept, to_bytes, Plain, numbers, address_as) = std.bytes;
+Choice = type { First(a: u8), Second(b: u8) };
+// A tag byte from a u8 of the scope: a match on t == i per constructor.
+tag_var = function (t: u8, small: t < 2, x: u8) -> Valid(Choice, [.Initialized(number(t)), .Initialized(number(x))]) { _ };
+// A tag of several bytes.
+#[tagged(u16)]
+Wide = type { A(x: u8), B(y: u8) };
+tag_wide = function (low: u8, high: u8, top: high == 0, below: low < 2, x: u8) -> Valid(Wide, [.Initialized(number(low)), .Initialized(number(high)), .Initialized(number(x)), .Uninitialized]) { _ };
+// A scalar from a variable byte.
+var_byte = function (a: u8, b: u8) -> Valid(u16, [.Initialized(number(a)), .Initialized(number(b))]) { _ };
+// Bytes of a value at another type: a record with padding read as an array of bytes.
+Padded = type { (a: u8, b: u16) };
+to_arr = function (p: Padded) -> Valid(Array(Byte, 4), to_bytes(p)) { _ }; //~ ERROR LUS3005 padding uninitialized
+// A tuple value at another type.
+tup = function (a: u16, b: u16) -> Valid(u32, to_bytes((x = a, y = b))) { _ };
+// Bytes of an array of u8 cells read at u32: values in hand.
+arr = function (cells: Array(u8, 4)) -> Valid(u32, to_bytes(cells)) { _ };
+arr_ghost = function (cells: ghost Array(u8, 4)) -> Valid(u32, to_bytes(cells)) { _ }; //~ ERROR LUS3005
+// Kept: .Alone where the part is 1.
+alone_var = function (x: u32) -> Kept(u32, to_bytes(x), 1) { _ };
+// Plain.
+p1 = function () -> Plain(u32) { _ };
+p2 = function () -> Plain((a: u8, b: u32)) { _ };
+p3 = function () -> Plain(Array(u16, 3)) { _ };
+p4 = function () -> Plain(Pointer(u8)) { _ }; //~ ERROR LUS3005
+p5 = function () -> Plain(Choice) { _ }; //~ ERROR LUS3005
+p6 = function (T: Type, h: Plain(T)) -> Plain(T) { _ };
+p7 = function () -> Plain(Byte) { _ };
+// Bounded: address_as at a smaller type keeps the bound.
+narrow = function (at: Pointer(u64)) -> Valid(Pointer(u32), to_bytes(address_as(T = u32, of = at))) { _ };

@@ -1,0 +1,3 @@
+a: i64 = -1;
+b = function (x: i64, ok: 0 < x = _) -> i64 { x -1 };
+c = function (x: i64) -> Equal(10 -1, 9) { .Reflexivity };

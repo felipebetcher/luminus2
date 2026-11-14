@@ -1,0 +1,2 @@
+f = function (a: u64, p: Equal(a, a)) -> u64 { a };
+g = function (y: u64, eq: Equal(y, y)) -> u64 { f(_, eq) };

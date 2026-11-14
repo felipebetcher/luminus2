@@ -1,0 +1,13 @@
+small = function () -> u8 { 3 };
+wide = function () -> u64 { 3 };
+// A local with no address is rebound at the type of its new value.
+retyped = function () -> u8 {
+    x = wide();
+    mutable x = small();
+    x
+};
+annotated = function () -> u8 {
+    x: u64 = wide();
+    mutable x = small();
+    x
+};

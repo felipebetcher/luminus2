@@ -1,0 +1,2 @@
+// A number right after a `.` is never a fraction: pair.0.1 is a path.
+f = function (pair: ghost ((a: Natural, b: Natural), c: Natural)) -> Natural { pair.0.1 };

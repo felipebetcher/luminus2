@@ -1,0 +1,5 @@
+Flag = free type { Yes, No };
+// A binder in the program of a type that holds a function type with a key, at any depth, is LUS2018.
+takes = function (f: function (k: constant Flag) -> Flag) -> Flag { .Yes }; //~ ERROR LUS2018
+inside = function (p: (f: function (k: constant Flag) -> Flag)) -> Flag { .Yes }; //~ ERROR LUS2018
+takes_ghost = function (f: ghost function (k: constant Flag) -> Flag) -> Flag { .Yes };

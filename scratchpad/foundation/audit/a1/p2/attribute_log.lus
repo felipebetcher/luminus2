@@ -1,0 +1,9 @@
+// `log(binder, operation, grows, unit = lemma, associative = lemma)` stands before a former of class `tracked`.
+List = ghost type (T: Type) { Nil, Prepend(head: T, rest: Self(T)) };
+append = function (T: Type = _, a: List(T), b: List(T)) -> List(T) {
+    match a { .Nil { b } .Prepend(head, rest) { .Prepend(head, self(rest, b)) } }
+};
+unit = function (T: Type = _, b: List(T)) -> Equal(append(.Nil, b), b) { .Reflexivity };
+external associative: function (T: Type = _, a: List(T), b: List(T), c: List(T)) -> Equal(append(append(a, b), c), append(a, append(b, c)));
+#[log(done, append, front, unit = unit, associative = associative)]
+external Trace: function (done: List(u64)) -> tracked Type;

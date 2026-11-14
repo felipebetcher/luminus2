@@ -1,0 +1,4 @@
+Single = type { Only };
+Record = type { () };
+a: Single = _;
+b: Record = _;

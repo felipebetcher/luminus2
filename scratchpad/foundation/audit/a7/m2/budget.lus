@@ -1,0 +1,9 @@
+// errors.md, Limits: `#[budget(n)]` raises a definition's budgets, so a
+// comparison that passes the default budget (LUS9002 today, after 34 s)
+// finishes and is refused for what it is.
+Count = type { Zero, More(less: Self) };
+double = function (n: Count) -> Count { match n { .Zero { .Zero } .More(m) { .More(.More(self(m))) } } };
+grow = function (n: Count) -> Count { match n { .Zero { .More(.Zero) } .More(m) { double(self(m)) } } };
+c: Count = .More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.Zero))))))))))))))));
+#[budget(1000)]
+differ: Equal(grow(c), double(grow(c))) = .Reflexivity; //~ ERROR LUS2001

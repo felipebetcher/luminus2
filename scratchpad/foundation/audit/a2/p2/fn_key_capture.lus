@@ -1,0 +1,4 @@
+// A key is no variable of the program: a lambda that runs may mention one
+// (syntax.md, Functions, Lambdas).
+apply = function (f: function (left: u64, right: u64) -> u64) -> u64 { f(right = 2, left = 1) };
+keyed = function (k: constant u64) -> u64 { apply(function (a, b) { k }) };

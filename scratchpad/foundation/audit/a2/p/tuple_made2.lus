@@ -1,0 +1,19 @@
+// A tuple with no type to take: a proof field, and several fields holding one local.
+one_holder = function (i: u64, n: u64, h: i < n) -> u64 {
+    made = (a = i, proof = h);
+    made.a
+};
+two_holders = function (i: u64, n: u64, h: i < n) -> u64 {
+    made = (a = i, b = i, proof = h);
+    made.a
+};
+declared = function (i: u64, n: u64, h: i < n) -> u64 {
+    made = (a = i, b = i, proof = h);
+    typed: (a: u64, b: u64, same: Equal(b, a), proof: a < n) = made;
+    1
+};
+// A later type that names a value held as another expression: LUS2002.
+expression = function (i: u64, n: u64, h: i + 1 < n, small: i < 10) -> u64 {
+    made = (a = i + 1, proof = h); //~ ERROR LUS2002
+    made.a
+};

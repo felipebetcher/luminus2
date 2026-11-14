@@ -1,0 +1,5 @@
+(Pointer, static) = std.memory;
+// memory.static stands only as the whole value of a definition at the top level.
+cell = static(T = u64, value = 5);
+inside = function () -> Pointer(u64) { static(T = u64, value = 5) }; // LUS2029 stuck at static
+nested: (p: Pointer(u64)) = (p = static(T = u64, value = 5)); // LUS2029

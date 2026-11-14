@@ -1,0 +1,20 @@
+// tokens.md, Lambdas.
+(View, In) = std.atomic;
+external Key: tracked Type;
+external turn: function (key: Key = _) -> (key: Key);
+apply = function (f: function (x: u64) -> u64, x: u64) -> u64 { f(x) };
+// A lambda that runs captures a variable that runs: refused.
+runs = function (y: u64) -> u64 { apply(function (x) { y }, 1) }; // expect LUS4004
+// It captures an erased one: accepted.
+erased = function (n: ghost Natural, y: u64) -> u64 { apply(function (x) { kept: ghost Natural = n; x }, y) };
+// A token it needs is a binder of its type.
+step = function (f: function (key: Key) -> (key: Key), key: Key) -> (key: Key) { f(key) };
+handed = function (key: Key) -> (key: Key) { step(function (key) { turn(key = key) }, key) };
+// It captures a token: refused.
+token = function (key: Key) -> (key: Key) { step(function (other) { turn(key = key) }, key) }; // expect refusal
+// No lambda captures a fact that is not objective (LUS4028).
+Fact = function (v: View) -> ghost Type { In(v) };
+fact = function (v: ghost View, seen: In(v)) -> Unit {
+    g: ghost function (x: Unit) -> In(v) = function (x) { seen }; // expect LUS4028
+    .()
+};

@@ -1,0 +1,6 @@
+Tok = linear type { Tok };
+Two = type (b: Bool) { Off(t: Tok): Self(.No), On(t: Tok): Self(.Yes) };
+e5 = function () -> NoSize(Two(.Yes)) { _ };
+e6 = function (b: Bool) -> NoSize(Two(b)) { _ };
+Opt = type { None, Some(t: Tok) };
+e7 = function () -> NoSize(Opt) { _ }; //~ ERROR needs a tag

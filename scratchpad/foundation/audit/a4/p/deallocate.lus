@@ -1,0 +1,12 @@
+(Pointer, Access, Allocation, Heap, deallocate) = std.memory;
+Resource = linear type { (handle: u64) };
+// A cell ends at a deallocate: a free content is forgotten first.
+freed = function (heap: Heap, at: Pointer(u64), held: Access(at, 5), allocation: Allocation(at)) -> (heap: Heap) {
+    deallocate(at = at);
+    (heap = _)
+};
+// A full linear content cannot end.
+leaked = function (heap: Heap, at: Pointer(Resource), v: ghost Resource, held: Access(at, v), allocation: Allocation(at)) -> (heap: Heap) {
+    deallocate(at = at); //~ ERROR LUS4006
+    (heap = _)
+};

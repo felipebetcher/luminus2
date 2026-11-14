@@ -1,0 +1,2 @@
+Option = type (T: Type) { None, Some(value: T) };
+a: Option(u64) = .Somme(value = 1);

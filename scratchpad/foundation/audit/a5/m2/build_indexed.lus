@@ -1,0 +1,10 @@
+// tokens.md, Building: a request is built where its type leaves one
+// constructor by its indices and that constructor is visible.
+external Key: tracked Type;
+Flag = free type { On, Off };
+Maybe = tracked type (f: Flag) { Has(key: Key): Self(.On), Lacks: Self(.Off) };
+external take: function (m: Maybe(.On) = _) -> (m: Maybe(.On));
+built = function (key: Key, x: u64) -> (m: Maybe(.On), x: u64) {
+    take();
+    (m = _, x = x)
+};

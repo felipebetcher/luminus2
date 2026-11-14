@@ -1,0 +1,23 @@
+(Access) = std.memory;
+powers = function () -> constant Array(u64, 8) {
+    cells: Array(u64, 8) = [0; 8];
+    i: u64 = 0;
+    done: (items: ghost Array(u64, 8) = _, filled: Filled(items) = _, access: Access(cells.pointer, items) = _) = loop fill (
+        items: ghost Array(u64, 8) = [0; 8],
+        filled: Filled(items) = _,
+        access: Access(cells.pointer, items),
+    ) {
+        .Yes = i < 8 else {
+            .No { }
+        };
+        (result = bit) = shift_left(a = 1, b = i);
+        mutable cells[i] = bit;
+        mutable i = i + 1;
+        fill()
+    };
+    cells
+};
+
+table = powers();
+
+// The power of two at `index`: one load.

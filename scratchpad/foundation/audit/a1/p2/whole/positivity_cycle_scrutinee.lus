@@ -1,0 +1,5 @@
+// Under a `match` that does not reduce, `Self` may not stand in a branch whose scrutinee holds a type of the cycle.
+A: ghost Type;
+B = ghost type { X(a: A), Y };
+Of = function (b: B) -> ghost Type { match b { .X(a) { A } .Y { B } } };
+A = ghost type { (b: B, payload: Of(b)) }; //~ ERROR LUS5004

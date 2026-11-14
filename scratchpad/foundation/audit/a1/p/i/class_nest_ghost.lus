@@ -1,0 +1,3 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+Nest = type (T: Type) { Flat(value: T), Deeper(inner: Self((first: T, second: T))) };
+f = function (n: Nest(Natural)) -> Natural { match n { .Flat(value) { value } .Deeper(inner) { .Zero } } };

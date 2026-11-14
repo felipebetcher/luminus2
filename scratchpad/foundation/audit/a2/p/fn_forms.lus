@@ -1,0 +1,29 @@
+// Functions: the forms of `function`.
+Natural2 = type { Zero, Successor(predecessor: Self) };
+
+// self names the function in its body.
+count = function (n: Natural2) -> Natural2 {
+    match n { .Zero { .Zero } .Successor(p) { self(p) } }
+};
+// a label
+labelled = function walk(n: Natural2) -> Natural2 {
+    match n { .Zero { .Zero } .Successor(p) { walk(p) } }
+};
+// no ->: gives a Unit, runs
+nothing = function (n: u64) { };
+use_nothing = function (n: u64) -> u64 { nothing(n); n };
+bound_nothing = function (n: u64) -> Unit { u = nothing(n); u };
+// lambda from expected type
+apply = function (f: function (x: u64) -> u64, y: u64) -> u64 { f(y) };
+lam = function (y: u64) -> u64 { apply(function (z) { z }, y) };
+// function type
+F = function (x: u64) -> u64;
+use_type: F = function (x) { x };
+// ghost and tracked function
+g = ghost function (n: Natural2) -> Natural2 { n };
+// body goes to the nearest function
+curried = function (x: u64) -> function (y: u64) -> u64 { y };
+outer_body = function (x: u64) -> { function (y: u64) -> u64 } { function (y) { x } };
+// type former
+Former = function (T: Type) -> Type { (left: T, right: T) };
+pair: Former(u64) = (left = 1, right = 2);

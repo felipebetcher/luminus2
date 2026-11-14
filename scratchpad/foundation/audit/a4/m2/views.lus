@@ -1,0 +1,15 @@
+// memory.md, Views: a field's address at the values the access states; an empty
+// cell of a some-type taken at its full type.
+(Pointer, Access) = std.memory;
+Ref = type { (n: ghost Natural, data: Pointer(Array(u64, n))) };
+viewed_address = function (at: Pointer(Ref), v: ghost Ref, held: Access(at, v, part = _)) -> (cell: Pointer(Pointer(Array(u64, v.n))), held = _) {
+    (cell = at.data.pointer)
+};
+Buffer = type { (capacity: u64, data: Pointer(Array(u64, natural(capacity)))) };
+external store: function (n: Natural = _, at: Pointer(Pointer(Array(u64, n))), held: Access(at, .Uninitialized) = _, value: Pointer(Array(u64, n)))
+    -> (held: Access(at, value));
+empty_view = function (at: Pointer(Buffer), held: Access(at, .Uninitialized), more: Pointer(Array(u64, 5))) -> (held: Access(at, _)) {
+    mutable at.capacity = 5;
+    store(at = at.data.pointer, value = more);
+    (held = _)
+};

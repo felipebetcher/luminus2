@@ -1,0 +1,10 @@
+Option2 = type { None, Some(x: u64) };
+// An invariant written by name at a call.
+by_name = function (n: u64) -> u64 {
+    i: u64 = 0;
+    loop walk (ok: i <= n) {
+        .Yes = i < n else { .No { i } };
+        mutable i = i + 1;
+        walk(ok = _)
+    }
+};

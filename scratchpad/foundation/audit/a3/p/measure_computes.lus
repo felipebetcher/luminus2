@@ -1,0 +1,16 @@
+// A loop whose measure the checker infers computes at closed arguments (the fuel is made from a closed number).
+halves = function (n: Natural) -> Natural {
+    m = n;
+    count: Natural = 0;
+    loop again {
+        match m {
+            .Zero { count }
+            .Successor(p) {
+                mutable m = half(m);
+                mutable count = count + 1;
+                again()
+            }
+        }
+    }
+};
+four: Equal(halves(8), 4) = .Reflexivity;

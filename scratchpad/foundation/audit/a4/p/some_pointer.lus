@@ -1,0 +1,14 @@
+// A `type` with erased value parameters is written in Pointer without them.
+(Pointer, Access) = std.memory;
+Counted = type (n: Natural) { (value: u64) };
+bare = function (p: Pointer(Counted)) -> Pointer(Counted) { p };
+Listed = type (T: linear Type = _, items: List(T)) { (count: u64) };
+named = function (p: Pointer(Listed(T = u64))) -> Pointer(Listed(T = u64)) { p };
+// A read through such a Pointer goes through to the value.
+read_count = function (p: Pointer(Listed(T = u64)), v: ghost Listed(T = u64), held: Access(p, v, part = _)) -> (got: u64, held = _) {
+    (got = p.count)
+};
+// Where an access states .Initialized(value), the address is also a Pointer of the full type.
+full = function (items: ghost List(u64), p: Pointer(Listed(T = u64)), v: ghost Listed(T = u64, items), held: Access(p, v)) -> (got: u64, held = _) {
+    (got = p.count)
+};

@@ -1,0 +1,3 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+ignore = function (n: Natural, m: Natural = _) -> Natural { n };
+a = function (n: Natural) -> Natural { ignore(n) };

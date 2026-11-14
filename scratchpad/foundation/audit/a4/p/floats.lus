@@ -1,0 +1,27 @@
+(f32, f64, bits_of, to_bits, is_nan, is_negative, absolute, from_bits, square_root, to_integer, from_integer, to_precision) = std.floats;
+side = function (P: proposition Type = _, decision: Decision(P)) -> Natural {
+    match decision { .Yes { 1 } .No { 0 } }
+};
+half: f64 = 0.5;
+// A test computes on a literal to .Yes or .No.
+negative_half: f64 = -0.5;
+is_negative_holds: Equal(side(is_negative(x = negative_half)), 1) = .Reflexivity;
+// to_bits on a literal.
+// square_root on a literal computes.
+quarter: f64 = 0.25;
+root = square_root(x = quarter).result;
+root_bits: Equal(bits_of(root), bits_of(half)) = .Reflexivity;
+// A NaN outcome in a constant is stuck: LUS2029.
+zero: f64 = 0.0;
+nan_constant = square_root(x = negative_half).result; //~ ERROR LUS2029
+// to_precision.
+single = to_precision(x = half).result;
+// A float in a cell, read and written as any free value.
+(Pointer, Access) = std.memory;
+stored = function (at: Pointer(f64), held: Access(at, .Uninitialized)) -> (held: Access(at, 0.5)) {
+    mutable at.dereference = 0.5;
+    (held = _)
+};
+// from_integer on a literal.
+three_word: u32 = 3;
+three = from_integer(precision = .Double, n = three_word);

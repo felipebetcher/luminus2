@@ -1,0 +1,21 @@
+(Part, part_half) = std.memory;
+external Map: free Type;
+external count: function (m: Map) -> Natural;
+// A call read through its definition where conversion reduces it.
+double = function (n: Natural) -> Natural { n + n };
+through_def = function (n: Natural) -> double(n) == 2 * n { _ };
+// Stuck match is an atom.
+pick = function (o: Option(Natural)) -> Natural { match o { .None { 0 } .Some(v) { v } } };
+stuck_atom = function (o: Option(Natural), h: pick(o) < 3) -> pick(o) <= 2 { _ };
+// Two atoms that convert are one unknown.
+conv_atoms = function (m: Map, h: count(m) < 3) -> count(m) + 0 < 4 { _ };
+// Two calls of an interpreted function on args that convert.
+interp = function (a: Natural, h: half(double(a)) < 3) -> half(a + a) < 3 { _ };
+// bitwise not computed while a number is not closed.
+bw = function (a: Natural, h: bitwise(.And, 8, a, 3) < 2) -> bitwise(.And, 8, a, 3) < 3 { _ };
+bw_closed = function () -> bitwise(.And, 8, 6, 3) == 2 { _ };
+// Rationals: atom of either sign.
+(Rational, RationalLess, RationalLessOrEqual) = std.rationals;
+rat_atom = function (x: Rational, y: Rational, h: RationalLess(x, y)) -> RationalLessOrEqual(x, y) { _ };
+rat_zero = function (x: Rational, h: RationalLess(.Zero, x)) -> RationalLess(.Negative(1), x) { _ };
+part_prod_closed = function (p: Part) -> p * { 1/2 } == part_half(p) { _ };

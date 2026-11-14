@@ -1,0 +1,5 @@
+Token = linear type { Made };
+many = function (t: Token) -> List(Token) { [t; 3] }; // LUS4001: a linear value used 3 times
+uninit_value = function () -> List(Natural) { [.Uninitialized; 2] }; // .Uninitialized is not a value: LUS2024
+big: Equal(length([0; 1000000000]), 1000000000) = .Reflexivity;
+deep: Equal(content_at_test, 0) = .Reflexivity;

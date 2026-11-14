@@ -1,0 +1,4 @@
+// library.md, **`main`**: "A root module built with no `main` is LUS6005
+// too, at the start of the file." (`luminus check` builds nothing; the
+// CLI has no `build`.)
+f = function (x: u64) -> u64 { x };

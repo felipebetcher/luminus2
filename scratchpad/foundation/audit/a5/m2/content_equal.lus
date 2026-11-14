@@ -1,0 +1,12 @@
+// tokens.md, The search: a fixed content is compared by conversion, then
+// by decided equality; a failure is LUS3002.
+(Pointer, Access) = std.memory;
+external needs_five: function (at: Pointer(u64), h: Access(at, 5) = _) -> (r: u64, h);
+by_hypothesis = function (at: Pointer(u64), v: ghost u64, five: Equal(v, 5), h: Access(at, v)) -> (r: u64, h: Access(at, 5)) {
+    (r) = needs_five(at = at);
+    (r = r, h = _)
+};
+unknown = function (at: Pointer(u64), v: ghost u64, h: Access(at, v)) -> (r: u64, h: Access(at, v)) {
+    (r) = needs_five(at = at); //~ ERROR LUS3002
+    (r = r, h = _)
+};

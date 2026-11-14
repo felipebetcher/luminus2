@@ -1,0 +1,9 @@
+// tokens.md, The table of instances: a definition declared `#[instance]`,
+// in the module of its trait or of its former, fills a binder of that
+// trait at that former, left out. Here the program declares both.
+Fixed = free type { (raw: u32) };
+Shown = type (T: Type) { public (show: function (item: T) -> u32) };
+#[instance]
+shown_fixed: Shown(Fixed) = .(show = function (item) { item.raw });
+display = function (T: Type = _, shown: constant Shown(T) = _, item: T) -> u32 { shown.show(item) };
+shows = function (f: Fixed) -> u32 { display(f) };

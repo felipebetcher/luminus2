@@ -1,0 +1,5 @@
+// A definition after its forward declaration may write its type, which must convert with it.
+a: u64;
+a: u64 = 2;
+b: u64;
+b: u32 = 3; //~ ERROR LUS2001

@@ -1,0 +1,2 @@
+// `()` does not exist: a list of none is `Unit`.
+empty: () = .(); //~ ERROR LUS0001

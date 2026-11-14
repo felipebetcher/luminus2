@@ -1,0 +1,29 @@
+(Pointer, Access, Allocation, Shell, Frozen) = std.memory;
+(ThreadId, Bound, Mask, Invariant, first) = std.invariant;
+(Trade) = std.trade;
+(View, In, At) = std.atomic;
+s1 = function (at: Pointer(u64), v: ghost u64) -> Splits(Access(at, v)) { _ };
+s2 = function (at: Pointer(u64)) -> Splits(Allocation(at)) { _ };
+s3 = function (thread: ThreadId) -> Splits(Mask(thread, .At(2))) { _ }; //~ ERROR LUS4019
+s4 = function (thread: ThreadId) -> Splits(Trade(Mask(thread, .At(1)), Mask(thread, .At(2)))) { _ }; //~ ERROR LUS4019
+// An access to a cell of U splits when U does.
+Box = type { (m: ghost Mask(first, .At(1))) };
+s5 = function (at: Pointer(Box), v: ghost Box) -> Splits(Access(at, v)) { _ }; //~ ERROR LUS4019
+// A match that does not reduce: each branch.
+Pick = function (b: Bool) -> Type { match b { .Yes { Natural } .No { u8 } } };
+s6 = function (b: Bool) -> Splits(Pick(b)) { _ };
+// An application of a variable whose type ends in free Type.
+s7 = function (F: function (n: Natural) -> free Type, k: Natural) -> Splits(F(k)) { _ };
+// A fact of function type at a part.
+s8 = function (F: function (n: Natural) -> Type, h: function (n: Natural) -> Splits(F(n)), k: Natural) -> Splits((a: F(k), b: Natural)) { _ };
+// Objective.
+o1 = function (at: Pointer(u64)) -> Objective(Allocation(at)) { _ };
+o2 = function (at: Pointer(u64), v: ghost u64) -> Objective(Access(at, v)) { _ }; //~ ERROR LUS3007
+o3 = function (thread: ThreadId) -> Objective(Trade(Mask(thread, .At(1)), Mask(thread, .At(2)))) { _ }; //~ ERROR LUS3007
+o4 = function (at: Pointer(u64), v: ghost u64) -> Objective(Frozen(at, v)) { _ }; //~ ERROR LUS3007
+// Capturable: a tracked token counts.
+c1 = function (at: Pointer(u64), v: ghost u64) -> Capturable(Access(at, v)) { _ };
+c2 = function (T: Type, h: Capturable(T)) -> Capturable((a: T, b: Natural)) { _ };
+// Objective: an index of a type names a non-objective: does not count.
+Indexed = type (P: Type) { public (n: Natural) };
+o5 = function (v: View) -> Objective(Indexed(In(v))) { _ };

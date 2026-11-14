@@ -1,0 +1,15 @@
+// The parts of a token's type that differ between paths are opened:
+// `Count(n + 1)` on one path and `Count(n + 2)` on another comes out a
+// `Count` of an erased count (syntax.md, Blocks, Where paths meet). Today
+// this crashes the kernel (equation.rs:126, index out of bounds).
+external Count: function (n: Natural) -> tracked Type;
+external step: function (n: Natural = _, count: Count(n) = _) -> (count: Count(n + 1));
+external done: function (n: Natural = _, count: Count(n) = _);
+Choice = free type { Left, Right };
+plus = function (choice: Choice, n: ghost Natural, count: Count(n)) {
+    match choice {
+        .Left { step(); }
+        .Right { step(); step(); }
+    };
+    done();
+};

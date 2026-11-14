@@ -1,0 +1,4 @@
+external Word: free Type;
+identity = function (T: Type = _, value: T) -> T { value };
+// a bare name never fills an implicit binder: T here is by position -> value
+f = function (T: Word) -> Word { identity(T) };

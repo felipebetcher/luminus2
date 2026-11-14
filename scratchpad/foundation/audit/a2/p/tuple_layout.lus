@@ -1,0 +1,5 @@
+// The layout of a tuple: the fields in the program, in order; one field is the layout of the field.
+(Pointer, Access, size) = std.memory;
+one_field: Equal(layout((x: u64)), layout(u64)) = .Reflexivity;
+one_register: Equal(size((got: u64, same: got == 1, seen: ghost u64)), 8) = .Reflexivity;
+one_register_layout: Equal(layout((got: u64, same: got == 1)), layout(u64)) = .Reflexivity;

@@ -1,0 +1,4 @@
+F = function (x: u64) -> u64;
+id = function (x: u64) -> u64 { x };
+pick = function (f: F) -> F { f };
+a = function (x: u64) -> u64 { pick(id)(x) };

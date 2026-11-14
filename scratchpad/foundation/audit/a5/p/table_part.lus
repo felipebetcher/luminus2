@@ -1,0 +1,14 @@
+// tokens.md, The table: at `Part`, `Order`, `Addition`, `Multiplication`
+// of memory.lus; at `f32`, `f64`, the four of floats.lus.
+(Part) = std.memory;
+(f32, f64) = std.floats;
+part_less = function (p: Part, q: Part, below: Less(p, q)) -> p < q { below };
+float_sum = function (a: f64, b: f64) -> f64 { sum(a, b) };
+float_quotient = function (a: f32, b: f32) -> f32 { quotient(a, b) };
+// "where the number is still open, at the end of the definition": the
+// type of the operands is fixed by a later statement.
+later = function (x: u8) -> u8 {
+    m = maximum(3, 4);
+    r: u8 = m;
+    r
+};

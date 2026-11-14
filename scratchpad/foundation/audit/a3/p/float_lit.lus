@@ -1,0 +1,8 @@
+(f32, f64, Float, Precision, bits_of, from_bits) = std.floats;
+// A float literal at Float(precision) with the precision a key: one literal per value of the key.
+keyed = function (precision: constant Precision) -> Float(precision) { 1.5 };
+used: f64 = keyed(precision = .Double);
+keyed_integer = function (precision: constant Precision) -> Float(precision) { 3 };
+// exponent with a sign
+small: f64 = 1e-3;
+cap: f64 = 2E+2;

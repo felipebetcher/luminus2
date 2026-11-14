@@ -1,0 +1,24 @@
+// theory.md rule 6, second exception: what a binder called through by
+// its function's type is given must stand in a type.
+external Word: free Type;
+Count = type { Zero, More(less: Self) };
+Same = ghost type (left: Word, right: Word) { Refl };
+external reflexive: function (word: ghost Word) -> Same(word, word);
+apply = function (k: function (x: Word) -> Word, x: Word) -> (value: Word, same: Same(value, k(x))) {
+    value = k(x);
+    (value = value, same = reflexive(value))
+};
+// One that may not end: LUS5003.
+spin = function (x: Word) -> Word {
+    y = x;
+    loop again unbounded { again() }
+};
+given_spin = function (x: Word) -> Word { apply(spin, x).value }; //~ LUS5003
+// A ghost function value: allowed.
+given_ghost = function (k: ghost function (x: Word) -> Word, x: Word) -> Word { apply(k, x).value };
+// A call of another function given the binder is no call through it.
+other = function (k: function (x: Word) -> Word, x: Word) -> Word { k(x) };
+hands = function (k: function (x: Word) -> Word, x: Word) -> (value: Word, same: Same(value, other(k, x))) {
+    value = other(k, x);
+    (value = value, same = reflexive(value)) //~ LUS2001: other(k, x) is a new value
+};

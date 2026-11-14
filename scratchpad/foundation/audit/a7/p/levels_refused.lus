@@ -1,0 +1,7 @@
+// No sort is impredicative: a polymorphic function cannot be applied to
+// its own type.
+Poly = function (T: Type, x: T) -> T;
+self_apply = function (f: Poly) -> Poly { f(Poly, f) }; //~ LUS2006
+// The same at proposition Type.
+PolyP = function (P: proposition Type, p: P) -> P;
+self_apply_p = function (f: PolyP) -> PolyP { f(PolyP, f) }; //~ LUS2006

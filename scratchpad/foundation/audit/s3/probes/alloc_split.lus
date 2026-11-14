@@ -1,0 +1,6 @@
+(Pointer, Allocation) = std.memory;
+half = function (at: Pointer(u64), a: Allocation(at, part = 1/2) = _) -> (a) { (a) };
+both = function (at: Pointer(u64), whole: Allocation(at)) -> (whole: Allocation(at, part = 1/2), more: Allocation(at, part = 1/2)) {
+    half(at = at);
+    (whole = _, more = _)
+};

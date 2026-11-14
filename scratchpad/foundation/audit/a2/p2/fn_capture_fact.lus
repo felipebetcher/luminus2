@@ -1,0 +1,19 @@
+// No lambda captures a fact that `Objective` refutes: an `In` (LUS4028),
+// in a lambda that runs and in an erased one (syntax.md, Functions, What no
+// lambda captures).
+(View, In) = std.atomic;
+Holds = type (f: function (n: u64) -> u64) { Held };
+keep = function (v: ghost View, seen: In(v)) { };
+use_fact = function (v: ghost View, seen: In(v), f: function (n: u64) -> u64) -> u64 { f(1) };
+runs = function (v: ghost View, seen: In(v)) -> u64 {
+    use_fact(v, seen, function (n) { keep(v, seen); n }) //~ ERROR LUS4028
+};
+erased = function (v: ghost View, seen: In(v)) -> u64 {
+    g: ghost Holds(function (n) { keep(v, seen); n }) = Holds(function (n) { keep(v, seen); n }).Held; //~ ERROR LUS4028
+    1
+};
+// A refutation is objective: an erased lambda giving `Not(P)` captures freely.
+external P: proposition Type;
+refutes = function (v: ghost View, seen: In(v), no: Not(P)) -> Not(P) {
+    function (p) { held: In(v) = seen; no(p) }
+};

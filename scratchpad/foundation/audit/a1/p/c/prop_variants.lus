@@ -1,0 +1,9 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+IsZero = proposition type (n: Natural) { Yes: Self(.Zero) };
+needs = function (n: Natural, proof: IsZero(n) = _) -> Natural { n };
+a = function (n: Natural, z: IsZero(n)) -> Natural { needs(n) };
+needs_empty = function (n: Natural, proof: Empty = _) -> Natural { n };
+b = function (n: Natural, nope: Empty) -> Natural { needs_empty(n) };
+Le = type (a: Natural, b: Natural) { Refl: Self(a, a) };
+needs_le = function (n: Natural, proof: Le(n, n) = _) -> Natural { n };
+c = function (n: Natural, le: Le(n, n)) -> Natural { needs_le(n) };

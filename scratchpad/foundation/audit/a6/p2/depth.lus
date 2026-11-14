@@ -1,0 +1,7 @@
+// proofs.md, Depth: a declared former reaches what its declaration states,
+// and a bound that names a binder inside the type is never below a level.
+(ThreadId, Mask) = std.invariant;
+#[reaches(level)]
+external Lease: function (level: Natural) -> tracked Type;
+declared = function () -> depth(Lease(3)) < 4 { _ };
+inner = function (thread: ThreadId) -> depth((make: ghost function (n: Natural) -> Mask(thread, .At(n)))) < 100 { _ }; //~ ERROR LUS3006

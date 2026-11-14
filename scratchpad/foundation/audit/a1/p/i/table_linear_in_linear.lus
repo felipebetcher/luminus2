@@ -1,0 +1,5 @@
+external Res: linear Type;
+external drop: function (r: Res) -> u64;
+Pair = linear type { (n: u64, r: Res) };
+f = function (p: Pair) -> u64 { .(n, r) = p; a = drop(r); n };
+g = function (p: Pair) -> u64 { .(n, r) = p; n };

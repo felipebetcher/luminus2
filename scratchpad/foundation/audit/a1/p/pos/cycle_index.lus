@@ -1,0 +1,5 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+external count: function (T: ghost Type) -> Natural;
+B: ghost Type;
+A = ghost type (n: Natural) { Make: Self(count(B)) };
+B = ghost type { Wrap(a: A(.Zero)) };

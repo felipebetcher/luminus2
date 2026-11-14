@@ -1,0 +1,20 @@
+// Addresses: bounds as facts, Option(Pointer) one word, no `+` on a Pointer.
+(Pointer, address, size, Access) = std.memory;
+
+// Every Pointer has 0 < a and a + size(T) < 2^64, with or without an access.
+positive = function (p: Pointer(u64)) -> 0 < natural(address(at = p)) { _ };
+bounded = function (p: Pointer(u64)) -> natural(address(at = p)) + 8 < power_of_two(64) { _ };
+
+// Option(Pointer(T)) is one word.
+one_word: Equal(size(Option(Pointer(u64))), 8) = .Reflexivity;
+
+// A type with erased value parameters is written in Pointer without them.
+Counted = type (n: ghost Natural) { (value: u64) };
+counted_at = function (p: Pointer(Counted)) -> Pointer(Counted) { p };
+Sized = type (T: Type, n: Natural) { (cells: Array(T, n)) };
+
+// No + on a Pointer.
+plus = function (p: Pointer(u64)) -> Pointer(u64) { p + 1 }; //~ ERROR
+
+// A Pointer where a T is expected is a type error.
+coerced = function (p: Pointer(u64)) -> u64 { p }; //~ ERROR LUS2001

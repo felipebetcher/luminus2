@@ -1,0 +1,3 @@
+// `property(p, ...)` stands before an `external` that gives a sort.
+Natural = type { Zero, Successor(predecessor: Self) };
+#[property(objective)] external Fact: function (n: Natural) -> ghost Type;

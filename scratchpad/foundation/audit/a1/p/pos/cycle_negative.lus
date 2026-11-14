@@ -1,0 +1,4 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+B: ghost Type;
+A = ghost type { Make(f: ghost function (b: B) -> Natural) };
+B = ghost type { Wrap(a: A) };

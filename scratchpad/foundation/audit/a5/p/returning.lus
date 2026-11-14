@@ -1,0 +1,19 @@
+// tokens.md, Returning a token with a result.
+external Count: function (n: Natural) -> tracked Type;
+external bump: function (n: Natural = _, c: Count(n) = _) -> (r: u64, c: Count(n + 1));
+external same: function (n: Natural = _, c: Count(n) = _) -> (r: u64, c);
+external eat: function (n: Natural = _, c: Count(n) = _) -> u64;
+use = function (c: Count(0)) -> Count(2) {
+    x = bump();
+    y = same();
+    z = bump();
+    _
+};
+gone = function (c: Count(0)) -> Count(0) {
+    x = eat();
+    _ // expect LUS4018
+};
+// A body giving a bare parameter back as it took it.
+given = function (n: Natural, c: Count(n)) -> (r: u64, c) { (r = 1, c = c) };
+// A body that tries to give back a changed token under a bare name.
+changed = function (n: Natural, c: Count(n)) -> (r: u64, c) { bump() }; // expect LUS2001

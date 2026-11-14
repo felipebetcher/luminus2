@@ -1,0 +1,16 @@
+// Written variables form a telescope: a type that names another written variable reads its current value.
+Is = type (n: Natural) { Shown };
+count = ghost function (n: Natural) -> Natural {
+    i = n;
+    witness: Is(i) = .Shown;
+    loop walk {
+        match i {
+            .Zero { 0 }
+            .Successor(p) {
+                mutable i = p;
+                mutable witness = Is.Shown;   // of type Is(p): the current value of i
+                walk()
+            }
+        }
+    }
+};

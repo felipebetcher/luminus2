@@ -1,0 +1,11 @@
+(Pointer, Access, write_at) = std.memory;
+// A write at an index over a free content forgets the cell first; the two updates are one.
+over = function (at: Pointer(Array(u64, 3)), held: Access(at, [1, 2, 3])) -> (held: Access(at, update([1, 2, 3], 1, 9))) {
+    (access) = write_at(at = at, i = 1, value = 9);
+    (held = access)
+};
+// Over cells not known one by one.
+open_cells = function (at: Pointer(Array(u64, 3)), cells: ghost Array(u64, 3), all: FilledCells(cells), held: Access(at, cells)) -> (held: Access(at, update(cells, 1, 9))) {
+    (access) = write_at(at = at, i = 1, value = 9);
+    (held = access)
+};

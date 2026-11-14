@@ -1,0 +1,8 @@
+(size) = std.memory;
+Never = type { };
+FreeNever = free type { };
+never: Equal(size(Never), 0) = .Reflexivity;
+// A type of no constructor is .Record(.End, 0, 1).
+never_layout: Equal(layout(Never), Layout.Record(.End, 0, 1)) = .Reflexivity;
+never_erased: Equal(layout(Never), Layout.Record(.Erased(.End), 0, 1)) = .Reflexivity;
+free_never: Equal(layout(FreeNever), Layout.Record(.End, 0, 1)) = .Reflexivity;

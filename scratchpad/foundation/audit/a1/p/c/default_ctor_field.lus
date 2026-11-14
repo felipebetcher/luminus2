@@ -1,0 +1,5 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+Tagged = type (T: Type) { Tag(n: Natural = .Zero, value: T) };
+a: Tagged(Natural) = .Tag(value = .Zero);
+T2 = (n: Natural = .Zero, value: Natural);
+b: T2 = (value = .Zero);

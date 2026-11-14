@@ -1,0 +1,28 @@
+// An access left with different contents ends with the `match` of the
+// scrutinee over them, where the scrutinee is a variable: a later `match`
+// on the same variable reads it back.
+(Pointer, Access) = std.memory;
+Choice = free type { Left, Right };
+read_back = function (choice: Choice, at: Pointer(u64), value: ghost u64, held: Access(at, value))
+    -> (got: u64, held: Access(at, _)) {
+    match choice {
+        .Left { mutable at.dereference = 1; }
+        .Right { mutable at.dereference = 2; }
+    };
+    match choice {
+        .Left { known: Access(at, 1) = held; (got = 1, held = known) }
+        .Right { known: Access(at, 2) = held; (got = 2, held = known) }
+    }
+};
+// A local the branches rebind to different values: the match over them.
+local_back = function (choice: Choice, x: u64) -> u64 {
+    y = x;
+    match choice {
+        .Left { mutable y = 1; }
+        .Right { mutable y = 2; }
+    };
+    match choice {
+        .Left { same: y == 1 = _; y }
+        .Right { same: y == 2 = _; y }
+    }
+};

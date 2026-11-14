@@ -1,0 +1,6 @@
+// compilation.md, Layout: a some-type is laid out as a tuple of the
+// parameters left out, erased, and the value.
+(size) = std.memory;
+Count = type { Zero, More(less: Self) };
+Counted = type (count: Count) { (first: u32, second: u8) };
+bare: Equal(size(Counted), 8) = .Reflexivity;

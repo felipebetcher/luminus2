@@ -1,0 +1,7 @@
+// theory.md, Rules of computation: a list written in a left side is a
+// pattern of constructors.
+Count = type { Zero, More(less: Self) };
+external size: function (l: List(Count)) -> Count;
+external size_one_proved: function (a: Count) -> Equal(size([a]), Count.More(.Zero));
+size_one = function (a: Count) -> Computes(size([a]), Count.More(.Zero)) { size_one_proved(a) };
+read = function (b: Count) -> Equal(size([b]), Count.More(.Zero)) { .Reflexivity };

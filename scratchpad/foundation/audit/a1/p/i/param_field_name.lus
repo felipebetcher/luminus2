@@ -1,0 +1,2 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+Counted = type (count: Natural) { (count: Natural) };

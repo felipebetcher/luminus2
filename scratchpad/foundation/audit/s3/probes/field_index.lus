@@ -1,0 +1,5 @@
+(Pointer, Access) = std.memory;
+Box = type { (data: Pointer(Array(u64, 4))) };
+h = function (b: Pointer(Box), v: ghost Box, held: Access(b, v, part = _), cells: ghost Array(u64, 4), inner: Access(v.data, cells, part = _), full: FilledCells(cells) = _) -> (got: u64, held = _, inner = _) {
+    (got = b.data[1])
+};

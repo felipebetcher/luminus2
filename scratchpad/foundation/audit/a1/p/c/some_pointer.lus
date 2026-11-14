@@ -1,0 +1,5 @@
+(Pointer) = std.memory;
+Natural = type { Zero, Successor(predecessor: Self) };
+Counted = free type (count: ghost Natural) { (first: u64) };
+f = function (q: Pointer(Counted(.Zero))) -> u64 { 1 };
+g = function (p: Pointer(Counted)) -> u64 { 1 };

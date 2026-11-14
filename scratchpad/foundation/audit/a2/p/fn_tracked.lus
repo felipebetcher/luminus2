@@ -1,0 +1,18 @@
+// Tracked functions: take and give tokens, emit no code.
+external Token: tracked Type;
+external Other: tracked Type;
+external swap: tracked function (t: Token) -> Other;
+external act: function (t: Token) -> Token;
+external pure: function (n: u64) -> u64;
+// a call uses the token it takes and brings what it gives into scope
+moved = tracked function (t: Token) -> Other { swap(t) };
+// called from a function that runs
+from_running = function (t: Token) -> Other { moved(t) };
+// called from a tracked function
+from_tracked = tracked function (t: Token) -> Other { moved(t) };
+// not from an erased function
+from_ghost = ghost function (t: ghost Token) -> Other { moved(t) }; //~ ERROR LUS4021
+// calls no action that runs
+runs_inside = tracked function (t: Token) -> Token { act(t) }; //~ ERROR LUS4021
+// a call of a function that runs and is no action is a term there
+term_inside = tracked function (t: Token, n: ghost u64) -> Token { m: ghost u64 = pure(n); t };

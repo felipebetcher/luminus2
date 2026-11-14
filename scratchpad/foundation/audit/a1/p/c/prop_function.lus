@@ -1,0 +1,4 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+external Holds: function (n: Natural) -> proposition Type;
+needs = function (n: Natural, proof: function (m: Natural) -> Holds(m) = _) -> Natural { n };
+a = function (n: Natural, all: function (m: Natural) -> Holds(m)) -> Natural { needs(n) };

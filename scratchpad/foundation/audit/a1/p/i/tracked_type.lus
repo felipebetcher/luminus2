@@ -1,0 +1,2 @@
+T = tracked type { Make };
+f = function (t: T) -> T { t };

@@ -1,0 +1,1 @@
+#[fast] f = function (x: u64) -> u64 { x };

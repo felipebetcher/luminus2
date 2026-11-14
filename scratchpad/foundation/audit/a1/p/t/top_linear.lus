@@ -1,0 +1,4 @@
+R = linear type { (v: u64) };
+a: R = .(v = 1);
+Opt = type (T: Type) { None, Some(value: T) };
+b: Opt(R) = .None;

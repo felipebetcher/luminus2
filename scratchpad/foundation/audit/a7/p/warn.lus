@@ -1,0 +1,2 @@
+external Word: free Type;
+held = function (word: tracked Word, w: Word) -> Word { w };

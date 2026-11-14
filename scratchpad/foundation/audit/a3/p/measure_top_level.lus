@@ -1,0 +1,18 @@
+// A definition of the top level has no inferred measure: LUS5001.
+halves = function (n: Natural) -> Natural {
+    match n {
+        .Zero { 0 }
+        .Successor(p) { self(half(n)) }
+    }
+};
+// A function written in a body that calls itself has one.
+outer = function (n: Natural) -> Natural {
+    // a local function that calls itself by its name
+    halving = function (m: Natural) -> Natural {
+        match m {
+            .Zero { 0 }
+            .Successor(p) { self(half(m)) }
+        }
+    };
+    halving(n)
+};

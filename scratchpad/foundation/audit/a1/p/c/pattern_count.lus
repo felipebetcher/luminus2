@@ -1,0 +1,2 @@
+Pair = free type { (first: u64, second: u64) };
+f = function (p: Pair) -> u64 { .(a, b, c) = p; a };

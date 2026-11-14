@@ -1,0 +1,80 @@
+# Units
+
+What is left of the compiler is built a unit at a time. `audit/plan/plan.md`
+lists the units in order: for each, its subject, the rows it closes with
+their programs, what it changes in the library and the model, and what it
+needs built first. `audit/` holds what the plan cites:
+
+- `a1` to `a7`: the maps of the specification against the compiler, each
+  `map2.md` with its programs, and the judgement of each rule
+  (`rules.md`);
+- `decisions/decisions.md`: the decisions the specification was rewritten
+  from, with what each asks of the compiler;
+- `s1` to `s3`: the reviews of the compiler's structure;
+- `owed.md`: what the phases before the plan owed.
+
+Session #494 coordinates: it starts the sessions, reads their plans, and
+lands what they build.
+
+## How a unit runs
+
+You are the session of one unit; the first message names it. `README.md`
+says what the language is for and what comes first, and `CLAUDE.md` how a
+design is judged. `language/` is the specification.
+`compiler/architecture.md` and the `CLAUDE.md` of each crate say what
+exists: read what your unit touches. `README.md`, `cache.md` and
+`levels.md` beside this file hold what was measured and what the user
+asked, as hypotheses to weigh.
+
+A unit closes the rows the plan gives it, all of them. It is done when
+the program of each row passes and stands in `tests/`, in the folder of
+what it is about (`tests/CLAUDE.md`), and the run that closes a phase
+passes. Where a row needs what a later unit builds, the cut of the plan
+is wrong: say so in your plan, before anything is built, and the
+coordinator moves the row. The size of the work is no reason to leave a
+row. What you meet that no row names, a defect or a rule the text leaves
+open, goes in your report with its program.
+
+Research the best known way to do each part before you design it, and
+design for every program that can be written, not for the library.
+
+`library/` was written before any compiler checked it, so an error the
+compiler gives there is a defect of either side. Weigh which one against
+`language/`: when the library is wrong, fix the library; when the rule
+is wrong, change the rule with the argument.
+
+What a unit changes in `library/` it copies into `tests/std`, the root
+of the tests until the library checks whole. An `external` it adds gets
+its row and its lemma in `model/` in the same commit, which the commit
+hook refuses without them (`model/CLAUDE.md`).
+
+Send your plan to the coordinator (#494) before you build, and end that
+turn: it reads the plan, and writes only where something in it is
+unclear or seems off course; it does not decide for you. The decisions
+are yours, including which programs the language accepts: research,
+decide, and write the decision and its reason where it belongs. Ask the
+user, through the coordinator, only where what you would decide
+contradicts what the user said.
+
+`unit-N.md` beside this file holds your plan while the unit runs. When
+the unit closes, what is still true moves next to the code or the rule
+it is about, and the file is deleted. Every file here says what is true
+now: what was done, moved or tried is in git.
+
+Units run side by side, each on its own branch, `unit/N`, cut from
+`main`. Commit there as you go. When the unit is done, rebase the branch
+on `origin/main`, run `compiler/check.sh` and the closing run on the
+result, push the branch, and report. The coordinator then moves `main`
+to it and marks the unit done in the plan. A conflict in the rebase is
+yours to resolve: read what the other unit did before you choose, since
+both changes have to stand.
+
+The report is read by someone who saw none of your work: what exists
+now, what you decided and why, what the plan has to change, and the
+defects you met with what in the structure let them be written.
+
+- In the cloud the machine is yours. On the Mac other work runs beside
+  you, so run one build or test at a time there. `cargo` is in
+  `~/.cargo/bin`.
+- Research goes to in-process agents, not to other sessions: a session
+  that starts sessions of its own pays two hand-offs for one question.

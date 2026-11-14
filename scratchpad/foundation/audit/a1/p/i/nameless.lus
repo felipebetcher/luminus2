@@ -1,0 +1,9 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+Point = free type { public (x: u64, y: u64) };
+origin: Point = .(x = 0, y = 0);
+same = Point.(x = 0, y = 0);
+f = function (p: Point) -> u64 { .(x, y) = p; x };
+Unit2 = type { () };
+u: Unit2 = .();
+Zeroed = ghost type (n: Natural) { (count: Natural): Self(.Zero) };
+z: Zeroed(.Zero) = .(count = .Zero);

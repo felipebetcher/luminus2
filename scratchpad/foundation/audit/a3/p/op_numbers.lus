@@ -1,0 +1,15 @@
+(Pointer) = std.memory;
+// A word where a Natural is expected is read by natural, wherever it stands.
+arg = function (n: Natural) -> Natural { n };
+in_arg = function (c: u64) -> Natural { arg(c) };
+in_array = function (capacity: u64, at: Pointer(Array(u64, capacity))) -> Pointer(Array(u64, natural(capacity))) { at };
+repeat = function (n: u64) -> List(Natural) { [0; n] };
+int_arg = function (x: Integer) -> Integer { x };
+in_int = function (c: i16) -> Integer { int_arg(c) };
+// - on Natural owes b <= a kept in the term natural_difference(a, b, fits)
+kept = function (a: Natural, b: Natural, fits: b <= a) -> Equal(a - b, truncated_difference(a, b)) { .Reflexivity };
+// Integer / and % owe a divisor not zero
+idiv = function (x: Integer, y: Integer) -> Integer { x / y }; // LUS3001
+idiv_ok = function (x: Integer, y: Integer, nz: y != 0) -> Integer { x / y % y };
+// Numbers are erased: no value of Natural in the program
+runs = function (n: Natural) -> u8 { 0 }; 

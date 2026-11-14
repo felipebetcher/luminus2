@@ -1,0 +1,3 @@
+L = linear type { (v: u64) };
+f = function (l: L) -> u64 { .(v) = l; v };
+g = function (l: L) -> u64 { a = f(l); b = f(l); a };

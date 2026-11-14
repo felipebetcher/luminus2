@@ -1,0 +1,4 @@
+// theory.md, Where marks are written: a mark that changes nothing changes
+// no class, wherever it stands.
+no_change_option = function (o: Option(ghost Natural), n: u64) -> u64 { n };
+no_change_result = function (n: u64) -> free u64 { n };

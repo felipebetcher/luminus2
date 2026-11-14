@@ -1,0 +1,25 @@
+// A tuple with no type to take makes its own.
+(Pointer, Access) = std.memory;
+external Count: function (n: u64) -> tracked Type;
+// A later field's type that names a local held bare by an earlier field names that field.
+after = function (now: ghost u64, a: Count(now)) -> u64 {
+    pair = (after = now, access = a);
+    kept: (after: ghost u64, access: Count(after)) = pair;
+    1
+}; //~ ERROR LUS4001
+// Several earlier fields hold it: the first, and an erased field stating the others equal.
+several = function (i: u64, n: u64, h: i < n) -> u64 {
+    made = (a = i, b = i, proof = h);
+    declared: (a: u64, b: u64, same: Equal(b, a), proof: a < n) = made;
+    made.a
+};
+// A field that is `_`: LUS2002.
+underscore = function (i: u64, n: u64, h: i < n) -> u64 {
+    made = (a = i, proof = _); //~ ERROR LUS2002
+    1
+};
+// A later type that names a value held as another expression: LUS2002.
+expression = function (i: u64, n: u64, h: i + 0 < n) -> u64 {
+    made = (a = i + 0, proof = h); //~ ERROR LUS2002
+    1
+};

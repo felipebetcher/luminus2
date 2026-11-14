@@ -1,0 +1,2 @@
+external Mystery: free Type;
+f = function (m: Mystery) -> u64 { 1 };

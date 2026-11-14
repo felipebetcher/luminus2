@@ -1,0 +1,7 @@
+external Map: free Type;
+Sized = type (n: Natural) { public (value: Natural) };
+external sized: function (n: Natural, s: Sized(n)) -> Map;
+written = function (n: Natural, k: Natural, v: Natural, same: Equal(n, k)) -> Equal(sized(n, Sized(n).(v)), sized(k, Sized(k).(v))) { _ };
+Vec = type (n: Natural) { public Make(items: List(Natural), long: length(items) == n) };
+external vec: function (n: Natural, s: Vec(n)) -> Map;
+indexed = function (n: Natural, k: Natural, items: List(Natural), p: length(items) == n, q: length(items) == k, same: Equal(n, k)) -> Equal(vec(n, Vec(n).Make(items, p)), vec(k, Vec(k).Make(items, q))) { _ };

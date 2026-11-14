@@ -1,0 +1,2 @@
+F = function (_: u64) -> u64;
+G = function (x: u64) -> (_: u64, y: u64);

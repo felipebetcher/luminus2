@@ -1,0 +1,19 @@
+// An action with no token in its result, as an argument, a head of a path, a scrutinee.
+external Resource: linear Type;
+external spend: function (r: Resource) -> u64;
+external split: function (r: Resource) -> (a: u64, b: u64);
+Choice = free type { Left, Right };
+external choose: function (r: Resource) -> Choice;
+argument = function (r: Resource) -> u64 { spend(r) / 2 };
+head = function (r: Resource) -> u64 { split(r).a };
+scrutinee = function (r: Resource) -> u64 { match choose(r) { .Left { 1 } .Right { 2 } } };
+// A token given back in the result of a call at the head of a path.
+external Token: tracked Type;
+external read: function (t: Token = _) -> (value: u64, t: Token);
+head_token = function (t: Token) -> (n: u64, t: Token) { n = read().value; (n = n, t = _) };
+two_reads = function (t: Token) -> (n: u64, t: Token) { (value = a) = read(); (value = b) = read(); (n = a / 2 + b / 2, t = _) };
+// The token the call gives back is dropped with no error.
+dropped_token = function (t: Token) -> u64 { read().value }; //~ ERROR LUS4001
+dropped_named = function (t: Token) -> u64 { got = read(); got.value }; //~ ERROR LUS4001
+// The search for a token in a field of a named local.
+named_found = function (t: Token) -> (n: u64, t: Token) { got = read(); (n = got.value, t = _) };

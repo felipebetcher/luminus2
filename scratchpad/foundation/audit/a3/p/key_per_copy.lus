@@ -1,0 +1,12 @@
+Flag = free type { Yes, No };
+// A constant stuck only at keys of the definition is computed in each copy, LUS2029 at a copy where it stays stuck.
+external input: function () -> Flag;
+pick = function (flag: constant Flag) -> Flag { flag };
+per_copy = function (k: constant Flag) -> Flag {
+    pick(match k { .Yes { .No } .No { input() } })
+};
+call_yes = function () -> Flag { per_copy(.Yes) };
+call_no = function () -> Flag { per_copy(.No) }; // LUS2029 at this copy
+// A default on a key is allowed.
+defaulted = function (k: constant Flag = .Yes, x: Flag) -> Flag { k };
+use_default = function (x: Flag) -> Flag { defaulted(x = x) };

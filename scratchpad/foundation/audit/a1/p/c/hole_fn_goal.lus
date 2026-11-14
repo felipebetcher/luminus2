@@ -1,0 +1,2 @@
+needs = function (p: function (x: u64) -> x <= x + 0) -> u64 { 1 };
+a: u64 = needs(_);

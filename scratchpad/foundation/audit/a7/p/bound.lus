@@ -1,0 +1,13 @@
+// theory.md, A bound / errors.md, Limits: a comparison that reaches the
+// bound of the compiler is refused, LUS9002, never accepted.
+Count = type { Zero, More(less: Self) };
+double = function (n: Count) -> Count { match n { .Zero { .Zero } .More(m) { .More(.More(self(m))) } } };
+grow = function (n: Count) -> Count {
+    match n {
+        .Zero { .More(.Zero) }
+        .More(m) { double(self(m)) }
+    }
+};
+c30: Count = .More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.Zero))))))))))))))))))))))))))))));
+same: Equal(grow(c30), grow(c30)) = .Reflexivity;
+differ: Equal(grow(c30), double(grow(c30))) = .Reflexivity; //~ LUS9002 or LUS2001

@@ -1,0 +1,8 @@
+// rule 2: a tuple type has the class its fields give, each as its mark
+// holds it. A tuple of one field marked `tracked` is tracked.
+external Q: tracked Type;
+Hold = type { (l: tracked List(Q)) };
+keep = function (h: Hold) -> Hold { h };
+drop = function (h: Hold) -> u8 { 0 }; //~ LUS4001 expected: h is used once
+tuple_drop = function (h: (l: tracked List(Q))) -> u8 { 0 }; //~ LUS4001 expected
+binder_drop = function (l: tracked List(Q)) -> u8 { 0 }; //~ LUS4001 expected

@@ -1,0 +1,4 @@
+// a type that takes no value is data and never searched
+Natural = type { Zero, Successor(predecessor: Self) };
+needs = function (n: Natural, k: ghost Natural = _) -> Natural { n };
+a = function (n: Natural, m: ghost Natural) -> Natural { needs(n) };

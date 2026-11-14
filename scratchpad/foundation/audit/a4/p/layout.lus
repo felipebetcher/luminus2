@@ -1,0 +1,25 @@
+(Pointer, size, align) = std.memory;
+// A record is laid out for every T where each field's layout is known.
+Listed = type (T: linear Type) { (count: u64, at: Pointer(T)) };
+for_every = function (T: linear Type) -> Equal(size(Listed(T)), 16) { .Reflexivity };
+// A field whose layout reads a variable leaves it stuck.
+Holder = type (T: Type) { (value: T) };
+stuck = function (T: Type) -> Equal(size(Holder(T)), 8) { .Reflexivity }; //~ ERROR LUS2001
+// Several constructors laid out where the three answers do not depend on the variables.
+Either = type (T: Type) { Left(at: Pointer(T)), Right(n: u64) };
+either = function (T: Type) -> Equal(size(Either(T)), 16) { .Reflexivity };
+// A Thread is an address.
+// Unaligned: alignment 1.
+// Floats are their bits.
+// size(Array(T, n)) above zero exactly when n and size(T) are.
+above = function (T: linear Type, n: Natural, some: 0 < n, sized: 0 < size(T)) -> 0 < size(Array(T, n)) { _ };
+nothing = function (T: linear Type, n: Natural, none: size(Array(T, n)) == 0, some: 0 < n) -> size(T) == 0 { _ };
+// Array(Byte, size(u64)) and Array(Byte, 8) are one type.
+one_type = function (a: Array(Byte, size(u64))) -> Array(Byte, 8) { a };
+// layout of a type of no constructor.
+Never = type { };
+never: Equal(layout(Never), Layout.Record(.End, 0, 1)) = .Reflexivity;
+// A tuple type.
+tuple: Equal(size((a: u8, b: u64, c: u8)), 24) = .Reflexivity;
+// An integer of open width is stuck.
+open_width = function (w: Width) -> Equal(size(FixedInteger(.Unsigned, w)), 8) { .Reflexivity }; //~ ERROR LUS2001

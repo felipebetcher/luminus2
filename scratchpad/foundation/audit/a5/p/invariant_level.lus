@@ -1,0 +1,9 @@
+// concurrency.md, **Invariants**: "a content that holds a type, at any
+// depth, is LUS2006."
+(Name) = std.logical;
+(Invariant) = std.invariant;
+external Key: tracked Type;
+Holds = tracked type { (key: Key, T: Type) };
+Deeper = tracked type { (inner: Holds) };
+direct = function (name: Name, i: Invariant(name, Holds, .Atomic, 0), x: u64) -> u64 { x }; // LUS2006 expected
+deep = function (name: Name, i: Invariant(name, Deeper, .Atomic, 0), x: u64) -> u64 { x }; // LUS2006 expected

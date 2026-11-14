@@ -1,0 +1,1 @@
+Two = type { Other, (x: u64) };

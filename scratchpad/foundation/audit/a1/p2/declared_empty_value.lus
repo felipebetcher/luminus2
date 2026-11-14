@@ -1,0 +1,2 @@
+// A declared value of class `ghost` is an erased constant, `Empty` included.
+external stop: Empty;

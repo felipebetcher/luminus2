@@ -1,0 +1,6 @@
+// theory.md, Three kinds: a tracked function holds the `free` fields of its
+// result at `ghost`, and nothing counts what is given there.
+external Word: free Type;
+external Token: tracked Type;
+pass = tracked function (w: Word, t: Token) -> (t: Token, a: Word, b: Word) { (t = t, a = w, b = w) };
+bare = tracked function (w: Word) -> Word { w };

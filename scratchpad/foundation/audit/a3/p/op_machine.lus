@@ -1,0 +1,19 @@
+Choice = type { Left, Right };
+// An operand with no type of its own, a match or block whose value is a literal, takes the other's type.
+blk = function (a: u8, fits: Fits(.Sum, a, 1)) -> u8 { a + { 1 } };
+m = function (a: u8, c: Choice, fits: Fits(.Sum, a, 1)) -> u8 { a + match c { .Left { 1 } .Right { 1 } } };
+// the type expected of an arithmetic operator reaches its operands: literals both sides.
+lits = function () -> u16 { 300 + 400 };
+// signed division owes Divides
+sdiv = function (a: i8, b: i8, nz: NotZero(b)) -> i8 { a / b }; // LUS3001 expected: Divides owed
+sdiv_ok = function (a: i8, b: i8, nz: NotZero(b), d: Divides(a, b)) -> i8 { a / b };
+// a product of two variables is an atom: needs a fact that bounds it
+prod = function (a: u8, b: u8, small_a: a < 16, small_b: b < 16) -> u8 { a * b }; // atom: fails without a fact on the product
+prod_fact = function (a: u8, b: u8, bound: natural(a) * natural(b) < 256) -> u8 { a * b };
+// sum proved from hypotheses on each side
+sum_ok = function (a: u8, b: u8, small_a: a < 100, small_b: b < 100) -> u8 { a + b };
+// > and >= swap
+gt = function (a: u32, b: u32) -> Decision(b < a) { a > b };
+ge = function (a: u32, b: u32) -> Decision(b <= a) { a >= b };
+// a match whose value is a literal against a typed operand in a comparison
+cmp = function (a: u8, c: Choice) -> Decision(a < 3) { a < match c { .Left { 3 } .Right { 3 } } };

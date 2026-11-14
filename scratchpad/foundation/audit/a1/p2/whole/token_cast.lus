@@ -1,0 +1,5 @@
+// A token the call names for a `= _` binder, at an index proved the same, is cast along that proof.
+Natural = type { Zero, Successor(predecessor: Self) };
+external Tok: function (n: Natural) -> tracked Type;
+external use: tracked function (n: Natural, t: Tok(n) = _) -> (t: Tok(n));
+f = tracked function (n: Natural, m: Natural, same: Equal(m, n), t: Tok(m)) -> (t: Tok(n)) { use(n, t = t) };

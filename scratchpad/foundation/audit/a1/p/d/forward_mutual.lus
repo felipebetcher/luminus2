@@ -1,0 +1,5 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+Bool = type { No, Yes };
+odd: function (n: Natural) -> Bool;
+even = function (n: Natural) -> Bool { match n { .Zero { .Yes } .Successor(predecessor) { odd(predecessor) } } };
+odd = function (n: Natural) -> Bool { match n { .Zero { .No } .Successor(predecessor) { even(predecessor) } } };

@@ -1,0 +1,3 @@
+f = function (n: constant u64) -> u64 { n };
+a: u64 = f(3);
+b = function (x: u64) -> u64 { f(x) };

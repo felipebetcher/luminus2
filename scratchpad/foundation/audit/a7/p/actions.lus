@@ -1,0 +1,42 @@
+// Rule 6 of theory.md: an action is not a term. Forms the tests do not use.
+(Pointer, Access) = std.memory;
+external Word: free Type;
+external Token: tracked Type;
+external Resource: linear Type;
+external make: function (word: Word) -> Resource;
+external eat: function (resource: Resource) -> Word;
+external add: function (left: Word, right: Word) -> Word;
+Same = ghost type (left: Word, right: Word) { Refl };
+external reflexive: function (word: ghost Word) -> Same(word, word);
+Count = type { Zero, More(less: Self) };
+
+// 1. A function that calls through a function value reduces when given
+// a known one: `twice(f = successor, n = 1)` is 3 in a type.
+twice = function (f: function (n: Count) -> Count, n: Count) -> Count { f(f(n)) };
+successor = function (n: Count) -> Count { .More(n) };
+three: Equal(twice(f = successor, n = .More(.Zero)), Count.More(.More(.More(.Zero)))) = .Reflexivity;
+
+// 2. A call through a `ghost` field of any value is a term.
+Box = type { (run: ghost function (w: Word) -> Word, w: Word) };
+through_field = function (b: Box, w: Word) -> Word {
+    proof: Same(b.run(w), b.run(w)) = reflexive(b.run(w));
+    w
+};
+
+// 3. A former applied to an action only mentions it.
+fresh = function (word: Word) -> Word { eat(make(word)) };
+Kept = ghost type (f: function (w: Word) -> Word) { Shown };
+kept: Kept(fresh) = .Shown;
+
+// 4. A declared function that runs and neither takes nor gives a value
+// used once is a function of its arguments: its call stands in a type.
+in_type = function (w: Word) -> Word {
+    proof: Same(add(w, w), add(w, w)) = reflexive(add(w, w));
+    w
+};
+
+// 5. A binder of a type not known to be used once makes no action:
+// `cast` and `absurd` stand in types.
+Family = function (n: Count) -> Type { Word };
+casted = function (a: Count, b: Count, e: Equal(a, b), x: Family(a), s: Equal(cast(Family = Family, value = x, equal = e), cast(Family = Family, value = x, equal = e))) -> Family(a) { x };
+refuted = function (e: Empty, w: Word, s: Equal(absurd(T = Word, e = e), absurd(T = Word, e = e))) -> Word { w };

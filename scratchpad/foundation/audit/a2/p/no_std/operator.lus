@@ -1,0 +1,3 @@
+// A run with no root `std`: an operator on literals needs the externals of `fixed_integers.lus`.
+external Word: free Type;
+summed = function (w: Word) -> Word { x = 1 + 2; w }; //~ ERROR LUS1004

@@ -1,0 +1,13 @@
+Flag = free type { Yes, No };
+pick = function (flag: constant Flag) -> Flag { flag };
+pick8 = function (n: constant u8) -> u8 { n };
+external puts: function (x: u8) -> Flag;
+spin = function (x: u8) -> Flag {
+    loop forever unbounded { forever() }
+};
+// the error names the head that stopped it
+external_stuck = function () -> Flag { pick(puts(1)) }; // LUS2029, stuck at puts
+may_not_end = function () -> Flag { pick(spin(1)) }; // LUS2029, stuck at spin
+does_not_fit = function () -> u8 { pick8(200 + 100) }; // LUS2029, stuck at fixed_integer_sum: the one error, no LUS3001 beside
+// an array literal is a value form of the array type when its length is that of the type
+arr = function () -> u8 { a: constant Array(u8, 2) = [1, 2]; 0 };

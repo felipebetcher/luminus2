@@ -1,0 +1,3 @@
+Natural = type { Zero, Successor(predecessor: Self) };
+// once one is an index the rest are: `b` follows the index `a`
+Two = ghost type (a: Natural, b: Natural) { Make: Self(.Zero, b) };
