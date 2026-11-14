@@ -109,12 +109,12 @@ pub(crate) fn leave<'s>(
             // A part that ends the block ends the part in work at its own
             // ends, which leave what this one does and more.
             if let Some(value) = value
-                && hands_on(check, value, ends)
+                && hands_on(check, value)
             {
                 return crate::expression::check_against(check, value, expected);
             }
-            if let Some(meeting) = check.run().ends[ends].meeting() {
-                return crate::meetings::end(check, node, (meeting, value), depth, expected);
+            if check.run().ends[ends].meeting().is_some() {
+                return crate::meetings::end(check, node, (ends, value), depth, expected);
             }
             let asked = check.run().ends[ends].value();
             let named = name(check, value, Some(asked))?;
@@ -141,14 +141,14 @@ pub(crate) fn leave<'s>(
 }
 
 /// Whether a value is a part whose own ends end the part in work it
-/// stands at the end of: a block or a `match`, and a loop where that
-/// part's ends do not meet as a `match`'s, whose result is known only
-/// once all are walked and which the loop's join point would write
-/// before.
-fn hands_on(check: &Ck<'_>, value: Node, ends: usize) -> bool {
+/// stands at the end of: a block, a `match`, and a loop that jumps to a
+/// loop around it, whose exits stand where its jumps do. Any other loop
+/// is a value there, so that what it leaves of the block around it ends
+/// after it.
+fn hands_on(check: &Ck<'_>, value: Node) -> bool {
     match check.run().statement.expression(value) {
         Expression::Block { .. } | Expression::Match { .. } => true,
-        Expression::Loop { .. } => check.run().ends[ends].meeting().is_none(),
+        Expression::Loop { body, .. } => crate::loops::calls_a_loop(check, body),
         _ => false,
     }
 }

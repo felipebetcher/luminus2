@@ -1906,12 +1906,6 @@ impl Rows {
                         .collect();
                     let mut bindings = Vec::new();
                     stand_at(check, at_node(self.blamed(place, pattern)));
-                    // The statement states the type of its sequence before
-                    // the rest is walked: a meeting of its ends is decided
-                    // first.
-                    if let Some(expected) = writing.sequence.expected() {
-                        crate::meetings::decided_before(check, self.node, expected)?;
-                    }
                     let taking = check.take_statement(
                         &mut writing.sequence,
                         typed,

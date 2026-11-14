@@ -1163,7 +1163,7 @@ pub(crate) fn live_held(check: &mut Ck<'_>) -> Elab<Vec<(usize, crate::tokens::H
         {
             continue;
         }
-        if check.spent(token.local, &token.path).is_some() {
+        if spent_whole(check, token.local, &token.path, token.type_)?.is_some() {
             continue;
         }
         live.push((
@@ -1177,6 +1177,57 @@ pub(crate) fn live_held(check: &mut Ck<'_>) -> Elab<Vec<(usize, crate::tokens::H
     }
     live.retain(|(_, held)| !(held.path.is_empty() && by_path.contains(&held.local)));
     Ok(live)
+}
+
+/// Where the path to here used a token: a use of it, or of a field read
+/// of it on the way; of a record, a use of each field used once, or a
+/// statement that opened it into names, which hold its fields.
+/// O(the uses of the local, and the fields of a record).
+pub(crate) fn spent_whole(
+    check: &mut Ck<'_>,
+    local: luminus_kernel::Local<Unknown>,
+    path: &[u32],
+    type_: Value<Unknown>,
+) -> Elab<Option<Option<crate::names::Place>>> {
+    if let Some(place) = check.spent(local, path) {
+        return Ok(Some(place));
+    }
+    // A record a statement opened into names holds its fields there.
+    if path.is_empty() && check.opened_into_names(local) {
+        return Ok(Some(None));
+    }
+    let Some(fields) = check.fields(type_)? else {
+        return Ok(None);
+    };
+    let Some(mut telescope) = fields.telescope else {
+        return Ok(None);
+    };
+    let mut value = Value::Local(local);
+    for &field in path {
+        value = check.field_of(value, field)?;
+    }
+    let mut last = None;
+    for field in 0..fields.count as u32 {
+        if telescope.given() >= telescope.count() {
+            break;
+        }
+        let field_type = check.parameter(&telescope)?;
+        let held = check.held(None, field_type, luminus_kernel::Held::Linear);
+        if matches!(
+            held,
+            Ok(luminus_kernel::Held::Linear | luminus_kernel::Held::Tracked)
+        ) {
+            let mut deeper = path.to_vec();
+            deeper.push(field);
+            match check.nested(|check| spent_whole(check, local, &deeper, field_type))? {
+                Some(place) => last = Some(place),
+                None => return Ok(None),
+            }
+        }
+        let field_value = check.field_of(value, field)?;
+        check.give(&mut telescope, field_value)?;
+    }
+    Ok(last)
 }
 
 /// The name a statement gave the field at `path` of a record it opened:

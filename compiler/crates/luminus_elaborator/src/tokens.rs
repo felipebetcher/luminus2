@@ -568,7 +568,7 @@ fn sorted(check: &mut Ck<'_>, tokens: Vec<crate::unify::Token>) -> Elab<(Vec<Hel
             path: token.path,
             type_: token.type_,
         };
-        match check.spent(held.local, &held.path) {
+        match crate::unify::spent_whole(check, held.local, &held.path, held.type_)? {
             Some(place) => spent.push((held, place)),
             None => live.push(held),
         }

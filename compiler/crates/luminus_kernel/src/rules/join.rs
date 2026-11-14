@@ -291,7 +291,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.give(&mut telescope, variable).map_err(refusal)?;
         }
         let gives = self.result(&telescope).map_err(refusal)?;
-        self.fits(gives, result)?;
+        self.fits_kept(gives, result)?;
         let entry = self.entry();
         self.room(sequence, 1 + parameters as usize);
         let name_value = self.state.region.local(type_);

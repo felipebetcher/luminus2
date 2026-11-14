@@ -1868,7 +1868,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let stated = stated?;
         self.is_sort(stated.type_())?;
         let stated_type = self.value(&stated).map_err(refusal)?;
-        self.fits(expected, stated_type)?;
+        self.fits_kept(expected, stated_type)?;
         let type_term = self
             .statement_part(sequence.next_at(), 0, &stated)
             .map_err(refusal)?;

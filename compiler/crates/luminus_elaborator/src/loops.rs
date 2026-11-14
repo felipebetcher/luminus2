@@ -351,6 +351,7 @@ pub(crate) fn local_of(check: &Ck<'_>, name: &str) -> Option<(Value<Unknown>, us
 /// of a join point's types, so that none is written over a local its
 /// binder rebinds: the body of a loop reads the binder, and a type over
 /// the local outside would be another type.
+#[derive(Clone)]
 pub(crate) struct Rebinding {
     locals: Vec<Option<luminus_kernel::Local<Unknown>>>,
 }
@@ -725,7 +726,12 @@ pub(crate) fn jumped<'s>(
         at = outer;
     }
     if jump.breaks {
-        return exit(check, node, gives, value, expected);
+        return match check.run().ends[gives].meeting {
+            Some(meeting) => {
+                crate::meetings::broken(check, node, (gives, meeting), value, expected)
+            }
+            None => exit(check, node, gives, value, expected),
+        };
     }
     let typed = call_loop(check, node, jump.of, Some(jump.entries))?;
     crate::expression::checked(check, node, typed, expected)
@@ -791,12 +797,20 @@ pub(crate) fn loop_<'s>(
         read_after(check, node, &written),
         handed_out(check, node, &carried)?,
     );
-    // At an end of another part the loop gives that part's result, which
-    // its join point's type writes before its body is walked. The ends of
-    // a `match` meet once all are walked, so a loop at one is a value
+    // At an end of another part a loop that jumps to a loop around it
+    // gives that part's result, as its jumps do; any other is a value
     // there, with a result of its own (`paths.rs`, `hands_on`).
-    let inherited =
-        ends_of(check, expected).filter(|&ends| check.run().ends[ends].meeting.is_none());
+    let inherited = ends_of(check, expected).filter(|_| calls_a_loop(check, body));
+    // Its exits meet as the ends of a `match` do (`meetings.rs`): what
+    // comes back of the tokens it carries, and of those its body makes, is
+    // decided once its body is walked. A value used once read after it by
+    // a name, no token, comes back by that name.
+    let named: Vec<Handed<'s>> = handed
+        .1
+        .iter()
+        .copied()
+        .filter(|handed| !handed.token && !handed.cell)
+        .collect();
     let (ends, own) = match inherited {
         Some(ends) => (ends, None),
         None => {
@@ -807,20 +821,20 @@ pub(crate) fn loop_<'s>(
                     check.as_expected(&typed)?
                 }
             };
-            let result = result_type(check, &handed.0, &handed.1, value.type_())?;
-            let result = check.as_expected(&result)?;
+            let (meeting, result) =
+                crate::meetings::begin(check, node, (handed.0.clone(), named.clone()), value)?;
             let depth = check.run().scope.len();
             let run = check.run_mut();
             run.ends.push(Ends {
                 result,
                 written: handed.0.clone(),
-                carried: handed.1.clone(),
+                carried: named.clone(),
                 value: value.type_(),
                 label: None,
                 depth,
-                meeting: None,
+                meeting: Some(meeting),
             });
-            (run.ends.len() - 1, Some(value))
+            (run.ends.len() - 1, Some((value, meeting)))
         }
     };
     let walked = join_point(
@@ -833,21 +847,29 @@ pub(crate) fn loop_<'s>(
         body,
     );
     let walked = walked.and_then(|join| {
+        // What its exits give is decided before the entry calls it.
+        let tuple = match own {
+            Some((_, meeting)) => crate::meetings::decide(check, node, meeting)?,
+            None => false,
+        };
         let call = call_loop_at_entry(check, node, join, &written, &carried)?;
-        Ok(call)
+        Ok((call, tuple))
     });
     if own.is_some() {
         check.run_mut().ends.pop();
     }
-    let call = walked?;
-    let Some(value) = own else {
+    let (call, tuple) = walked?;
+    let Some((value, meeting)) = own else {
         // The call is the end itself.
         return match expected {
             Some(expected) => crate::expression::checked(check, node, call, expected),
             None => Ok(call),
         };
     };
-    let after: Vec<Option<Handed<'s>>> = handed.1.iter().copied().map(Some).collect();
+    if !tuple {
+        return crate::expression::checked(check, node, call, value);
+    }
+    let after = crate::meetings::opened_fields(check, meeting);
     let opened = opened(check, node, &subject, call, &handed.0, &after)?;
     // The value comes out at the type its field states, which fits the
     // one expected, waiting where an unknown does.
@@ -908,6 +930,11 @@ fn join_in<'s>(
     let fuel_at = given + invariants.len();
     let count = fuel_at + usize::from(fueled);
     let result = check.run().ends[ends].result;
+    // Where its exits meet and what crosses is not decided yet, its result
+    // is decided with the meeting, and read under its binders.
+    let meeting = check.run().ends[ends]
+        .meeting
+        .filter(|&meeting| !crate::meetings::is_decided(check, meeting));
     writing.reserve(check, 1);
     let interned = check.run_mut().writer.name(name);
     // A join point is code of the function around it, and of its kind
@@ -929,11 +956,22 @@ fn join_in<'s>(
                 parts,
                 (written, carried),
                 &invariants,
-                result.type_(),
+                (result.type_(), meeting),
                 fuel,
             )
         },
     )?;
+    // A loop none of whose binders takes a value used once carries no
+    // token, and a call of it reads whether it gives one from its result:
+    // nothing crosses its exits, which is decided before its body.
+    if check.run().ends[ends].meeting.is_some()
+        && !matches!(
+            check.takes_or_gives_used_once(binding.expected().type_()),
+            Ok(true)
+        )
+    {
+        crate::meetings::decided_before(check, node, check.run().ends[ends].result)?;
+    }
     // The join point is a name of the sequence with no name of the
     // source: the loop's name is in scope in its body alone.
     check.run_mut().enter(None, binding.name());
@@ -1066,7 +1104,7 @@ fn signature<'s>(
     (kind, node): (luminus_terms::Kind, Node),
     (written, carried): (&[&'s str], &[Handed<'s>]),
     invariants: &[Item],
-    result: Value<Unknown>,
+    (result, meeting): (Value<Unknown>, Option<usize>),
     mut fuel: Option<&mut Option<crate::measure::Made>>,
 ) -> Elab<Typed<Unknown>> {
     let mut given: Vec<(
@@ -1161,7 +1199,25 @@ fn signature<'s>(
             None if position == fuel_at => check.run_mut().enter_marked(None, local, None),
             None => source.bound(check, position - given.len(), local),
         },
-        |check, _| rebinding.written(check, result, depth, given.len()),
+        |check, _| match meeting {
+            // The result is an unknown under the binders, which the
+            // meeting solves to what it decides, read over them.
+            Some(meeting) => {
+                let typed = crate::expression::unknown_type(check, at_node(node))?;
+                let value = check.value(&typed)?;
+                let inner = check
+                    .waits_on(value)?
+                    .ok_or(luminus_kernel::Wrong::Malformed)?;
+                crate::meetings::read_under(
+                    check,
+                    meeting,
+                    (inner, rebinding.clone()),
+                    (depth, given.len()),
+                );
+                Ok(typed)
+            }
+            None => rebinding.written(check, result, depth, given.len()),
+        },
     );
     check.run_mut().leave(depth);
     Ok(typed?.0)
@@ -1947,7 +2003,8 @@ pub(crate) fn writing_part<'s>(
     // walked, and its result waits until then (`meetings.rs`).
     let (asked, meeting) = match meets {
         true => {
-            let (meeting, result) = crate::meetings::begin(check, node, written.clone(), value)?;
+            let (meeting, result) =
+                crate::meetings::begin(check, node, (written.clone(), Vec::new()), value)?;
             (result, Some(meeting))
         }
         false => {

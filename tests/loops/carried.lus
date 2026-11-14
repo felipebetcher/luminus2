@@ -74,3 +74,18 @@ shown = function (T: Type, x: T) -> Proof(T, x) { .Shown };
 through = function (T: Type, x: T) -> Proof(T, x) {
     loop again { again.break(shown(T, x)) }
 };
+
+// A token the loop carries comes back after it, where the search finds
+// it, whether the body spent it and was given another or not.
+external Plain: tracked Type;
+external touch: function (plain: Plain = _) -> (plain: Plain);
+touched = function (count: u64, plain: Plain) -> Plain {
+    i: u64 = 0;
+    loop walk {
+        .Yes = i < count else { .No { } };
+        touch();
+        mutable i = i + 1;
+        walk()
+    };
+    _
+};

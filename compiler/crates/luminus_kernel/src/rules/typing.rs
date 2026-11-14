@@ -938,6 +938,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// `fits` in a rule that states a type and asks that what is expected
+    /// fits it: where the comparison meets an unknown, it is kept to be
+    /// asked again, as `checked` keeps one, so no run that can wait
+    /// refuses there (`Run::comparison_stuck`).
+    ///
+    /// # Errors
+    ///
+    /// As `fits`, but where it meets an unknown.
+    pub fn fits_kept(
+        &mut self,
+        found: Value<R::Unknown>,
+        expected: Value<R::Unknown>,
+    ) -> Rule<'s, (), R> {
+        match self.fits(found, expected) {
+            Err(Refusal::Stuck(on)) => R::comparison_stuck(self, found, expected, on),
+            answer => answer,
+        }
+    }
+
     /// Refuses unless a type found fits the type expected: it is that
     /// type at levels as low or lower, a function type by its result
     /// (`language/theory.md`, Universes).
@@ -1581,9 +1600,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<(), E> {
         self.take(part).map_err(refusal)?;
         if part.type_() != expected.type_() {
-            self.has_type(part.type_(), expected.type_(), |check| {
-                check.value(part).map_err(refusal::<R::Unknown, E>)
-            })?;
+            // A comparison that meets an unknown is kept to be asked
+            // again, as `checked` keeps one.
+            let compared = self.has_type(part.type_(), expected.type_(), |check| {
+                check.value(part).map_err(Refusal::from)
+            });
+            match compared {
+                Err(Refusal::Stuck(on)) => {
+                    R::comparison_stuck(self, part.type_(), expected.type_(), on)
+                        .map_err(E::from)?;
+                }
+                other => other.map_err(E::from)?,
+            }
         }
         Ok(())
     }
