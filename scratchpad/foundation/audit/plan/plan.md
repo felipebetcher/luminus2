@@ -1365,20 +1365,24 @@ each unit researches before it builds.
 #### 53. The order of work of a run
 
 - **Subject.** Phases 31, first items:
-  - a queue of the blocks whose mentions are ready and of the modules
-    whose imports are done, in place of a wave per height;
+  - a queue of the modules whose imports are done, in place of a wave
+    per height;
   - a module's place in the run is not its number;
   - a checked module stands beside the programs of a test run
-    (`Kernel::beside`), so `tests/std` is checked once and not 3,500
-    times.
+    (`Kernel::beside`), so `tests/std` is checked once for each set of
+    limits and not 3,500 times.
 - **Rows.** The suite runs with each module of `std` checked once per
-  run, and a chain of modules pays no start of threads per link.
+  set of limits in a run, and a chain of modules pays no start of
+  threads per link.
 - **Needs.** Nothing.
-- **Size.** L, about 3,000 lines.
+- **Size.** S, about 1,000 lines.
 
 #### 54. The records of a block, and the store
 
 - **Subject.** Phases 31, the rest:
+  - a queue of the blocks whose mentions are ready: a block waits on
+    what it read, which its record states, and not on every block
+    before it in its file;
   - a record holds what a block read (`Elaborated::reads`,
     `names_read`, the rules on the heads read, its levels) and the
     kernel's verdict, each kept by what was read;
