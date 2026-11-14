@@ -165,7 +165,15 @@ the scope (`Hypotheses`), then a comparison of addresses.
   the content of the access found at its address.
 - **`x.pointer`** is its address; `x.f.pointer` and a field read through
   the cell ask the cut of phase 24 and stay LUS9003.
-- **A loop** whose body writes such a local is LUS9003 (`phases.md`).
+- **A loop** whose body writes such a local carries its cell: the
+  content as an erased written variable of the loop and the access over
+  it, found by D at the entry and at each call of the loop, so a
+  counter, an accumulator or a buffer filled in place is written as a
+  plain loop. Where the content was full at the entry, the loop states
+  it full of the current value (`memory.md`): for an array, `Filled` of
+  the carried list, a hole decided at each call. A carried access whose
+  type a call changes otherwise than through its content stays phase
+  24's ("a token a loop carries keeps its type at the entry").
 
 ## F. A `match` on an address
 
@@ -190,9 +198,10 @@ LUS2029, "stuck at `static`". The access comes into scope in `main`
   which the search reads: the same reason strings went there.
 - **To phase 31, the levels of the program.** They need one rank for
   each level across the blocks of a run, given and checked when the run
-  ends: a table of the run, which the order of work of phase 31 owns. A
-  cell of static memory whose type names a level is LUS9003 until then;
-  none in `library/` or `examples/` does.
+  ends: a table of the run, which the order of work of phase 31 owns
+  (its owes in `phases.md` state what the table checks). A cell of
+  static memory whose type names a level is LUS9003 until then; none in
+  `library/` or `examples/` does.
 
 ## Tests
 

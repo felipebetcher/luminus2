@@ -147,19 +147,18 @@ by the kernel and the elaborator, and how a test runs.
 
     - A local with an address makes its definition an action: one call of
       `Check::reason` where the local is bound (`action.rs`; `theory.md`,
-      Rules, rule 6). A local with an address that a loop writes is
-      LUS9003.
+      Rules, rule 6). A loop whose body writes a local with an address
+      carries its cell: its content as an erased written variable of the
+      loop and its access over it (`memory.md`, A local with an address).
     - An array and a vector are values of `memory.lus`: an array is one
       more case of `Check::list`, whose node holds its type already, with
       the rows of `Equal` at arrays. Today `prelude.lus` 2311
       (`array_length`) is LUS2001. A list written in the left side of a
       rule of computation is no pattern yet (`rules.rs`; kernel
       `CLAUDE.md`).
-    - The levels of the program (`levels.md`): a cell of static memory is
-      the first term that names one, and each needs one rank across the
-      blocks of a run, where a level of a block has a rank for each block
-      that reads it. `memory.static` and `.pointer` of a constant come
-      with it.
+    - `memory.static`: a cell of static memory, whose name is an address.
+      Its levels are phase 31's, and `.pointer` of a constant phase 24's
+      (`phase-23.md`).
     - A path is not refined as it stands (`syntax.md`, Refinement): `match
       pair.first` learns of `pair.first` only in the type expected, and
       `F(pair.first)` stays stuck in the branch. Owed: where the value a
@@ -186,6 +185,11 @@ by the kernel and the elaborator, and how a test runs.
       `loops.rs`, `written_through`): the search finds it, forgets a
       content of class `free` before a write, and takes the equation
       `same` of a read apart where its value is bound.
+    - Moved from phase 23: `.pointer` of a constant (`values.md`, The
+      address of a constant), the address of its value in read-only
+      static data, a value form that comes with
+      `Frozen(table.pointer, .Initialized(table))`, which the search
+      reads, as a string's bytes are.
 
     - A token a call leaves out is an unknown of role `Token`, which no
       comparison solves; its stage of `settle_statement` has no filler and
@@ -296,6 +300,21 @@ by the kernel and the elaborator, and how a test runs.
       minutes. Standing a frozen module beside
       (`Kernel::beside`) needs the number of a file not to be the place of
       its module in a run.
+    - The levels of the program (`theory.md`, Universes; `levels.md`),
+      moved from phase 23: the levels the type of a cell of static memory
+      names are one at every mention, never instantiated, and the facts of
+      the whole program about them go up a level around no cycle. A
+      block's ranks cannot show that: a block that mentions the cell after
+      the one that defines it may need a program level above a level of
+      its own. So the run holds one table: a rank for each program level,
+      and every fact a block's walk kept that has a program level at an
+      end, with the path of the block's level at the other. The proposer
+      raises the ranks as the facts come, in the order of the run, and
+      the fact that closes a cycle is LUS2006 at the place it was written;
+      when the run ends the kernel checks each fact of the table against
+      the ranks, by lookup, as `check_table` does for a block. A block's
+      record holds the facts it added. Until then a cell of static memory
+      whose type names a level is LUS9003.
     - A block exports its `Levels`; a path is a list of sites, numbered by
       first appearance. What a block read of another's levels is the ranks
       and the edges of that block, for a path it raised. A record holds
