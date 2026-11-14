@@ -594,6 +594,21 @@ impl Parser {
         );
     }
 
+    /// The string at the parser names a C symbol: the bytes it stands for
+    /// are at least one, and none is zero, as an object file and LLVM name
+    /// a symbol (`language/syntax.md`, Top-level statements). Else LUS0001,
+    /// and the statement is whole.
+    fn symbol(&mut self) {
+        let range = self
+            .tree
+            .bytes_of_tokens(self.position, self.position + 1);
+        let bytes =
+            crate::lexer::string_bytes(&self.tree.text()[range.start as usize..range.end as usize]);
+        if bytes.is_empty() || bytes.contains(&0) {
+            self.report_here(SyntaxErrorKind::SymbolNotC);
+        }
+    }
+
     fn unexpected(&mut self, expected: &'static [Expectation]) {
         self.report_here(SyntaxErrorKind::Unexpected {
             found: self.at(),
@@ -859,6 +874,7 @@ impl Parser {
                 if symbol {
                     self.advance();
                     if self.at() == TokenKind::String {
+                        self.symbol();
                         self.advance();
                         flags |= flag::SYMBOL;
                     }

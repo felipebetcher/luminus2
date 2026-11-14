@@ -1,0 +1,6 @@
+// The C symbol of an `external`: any bytes but zero, at least one.
+external a: function (x: u64) -> u64 = "fstat$INODE64";
+external b: function (x: u64) -> u64 = "9abc";
+external c: function (x: u64) -> u64 = ""; //~ ERROR LUS0001
+external d: function (x: u64) -> u64 = "a\0b"; //~ ERROR LUS0001
+external e: function (x: u64) -> u64 = "a\x00"; //~ ERROR LUS0001

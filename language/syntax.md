@@ -243,8 +243,9 @@ LUS1015.
 
 **Declarations.** `external name: T;` declares a name with a type and no
 body, which the checker assumes. `external name: T = "symbol";` names its C
-symbol, letters, digits and `_` and not first a digit (else LUS0001);
-without it the symbol is the name ([Declared functions](compilation.md#declared-functions)).
+symbol: the bytes the string stands for, at least one and none of them
+zero (else LUS0001), since an object file ends a name at a zero byte and
+holds any other, as `fstat$INODE64` on `arm64-apple`; without it the symbol is the name ([Declared functions](compilation.md#declared-functions)).
 
 **Declared functions** have the kind their type gives
 ([Three kinds of function](theory.md#where-marks-are-written)).

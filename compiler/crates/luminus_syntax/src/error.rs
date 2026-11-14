@@ -61,6 +61,8 @@ pub enum SyntaxErrorKind {
     StringNotClosed,
     /// An unknown escape in a string.
     UnknownEscape,
+    /// The C symbol of an `external` with no byte, or with a zero byte.
+    SymbolNotC,
     /// A statement that is not allowed where it stands.
     NotAllowedHere(Misplaced),
 }
@@ -132,6 +134,7 @@ impl SyntaxErrorKind {
                 "a constructor with no name is the only one of its type: name each"
             }
             Self::PublicBeforePattern => "`public` goes before each name",
+            Self::SymbolNotC => "a C symbol is at least one byte, and no zero byte",
             Self::CharacterStartsNoToken | Self::StringNotClosed | Self::UnknownEscape => "",
             Self::NotAllowedHere(Misplaced::TopLevelOnly) => {
                 "`public`, `external`, an attribute and a forward declaration stand at the top \
