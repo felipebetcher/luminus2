@@ -793,8 +793,10 @@ fn rows_behind_name(tree: &SyntaxTree) -> Vec<Site> {
 /// Whether a stated type is read by what is expected where it stands,
 /// or by how it is written: a comparison, which is a proposition where a
 /// sort is expected; a former given fewer entries than it has
-/// parameters, which is some value of the type there; and the statement
-/// of a rule of computation, which is one by its `Computes`.
+/// parameters, or none and written bare, which is some value of the type
+/// there or the type at the defaults of its parameters, and the former
+/// itself where no type is expected; and the statement of a rule of
+/// computation, which is one by its `Computes`.
 fn reads_what_is_expected(
     tree: &SyntaxTree,
     statement: Statement<'_>,
@@ -822,6 +824,14 @@ fn reads_what_is_expected(
             }
         })
     };
+    // A bare name bound from a module may be such a former: what it is
+    // is read in the other file, so it is not written again.
+    if let Expression::Name(name) = statement.expression(stated)
+        && (parameters(statement.token_text(name)).is_some()
+            || imported(tree, statement.token_text(name)))
+    {
+        return true;
+    }
     nodes_in(statement, bytes).any(|node| match statement.expression(node) {
         Expression::Operation {
             level: luminus_syntax::Level::Comparison,
@@ -841,6 +851,24 @@ fn reads_what_is_expected(
             parameters(statement.token_text(name)).is_some_and(|count| entries < count)
         }
         _ => false,
+    })
+}
+
+/// Whether a top-level pattern binds a name from a module.
+fn imported(tree: &SyntaxTree, name: &str) -> bool {
+    tree.statements().any(|statement| {
+        let StatementForm::Binding { pattern, .. } = statement.statement(statement.root()) else {
+            return false;
+        };
+        let luminus_syntax::Pattern::Tuple { fields } = statement.pattern(pattern) else {
+            return false;
+        };
+        fields.into_iter().any(|field| {
+            matches!(
+                statement.pattern(statement.entry(field).value),
+                luminus_syntax::Pattern::Name(bound) if statement.token_text(bound) == name
+            )
+        })
     })
 }
 
