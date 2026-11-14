@@ -541,7 +541,6 @@ pub(crate) fn field_address(
         return Err(no_such_field(check));
     };
     let cell = match check.field_cell(of, position as u32)? {
-        luminus_kernel::FieldCell::Type(type_) => type_,
         luminus_kernel::FieldCell::None => {
             return Err(check.run_mut().error(
                 Code::NotAPlace,
@@ -549,14 +548,9 @@ pub(crate) fn field_address(
                 Message::new("an erased or `tracked` field has no cell, and so no address"),
             ));
         }
-        luminus_kernel::FieldCell::Mentions => {
-            return Err(crate::expression::not_read(
-                check,
-                node,
-                "the address of a field whose type names another field",
-            ));
-        }
+        cell => cell_type(check, of, position as u32, cell)?,
     };
+    let _ = node;
     let Some(pointer) = crate::tokens::memory_value(check, Name::Pointer, &[cell])? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -582,4 +576,60 @@ pub(crate) fn has_field(check: &mut Ck<'_>, type_: Value<Unknown>, name: Token) 
                 .any(|field| field.name.as_deref() == Some(written))
         }),
     )
+}
+
+/// The cell type of a field of the record of the frame of the cell type
+/// `of`: its type where it mentions nothing, and otherwise the some-type
+/// of what it mentions, each erased, then the field, written through the
+/// rule of a tuple type (`luminus_kernel`, `cells.rs`).
+pub(crate) fn cell_type(
+    check: &mut Ck<'_>,
+    of: Value<Unknown>,
+    field: u32,
+    cell: luminus_kernel::FieldCell<Unknown>,
+) -> Elab<Value<Unknown>> {
+    let luminus_kernel::FieldCell::Mentions = cell else {
+        return match cell {
+            luminus_kernel::FieldCell::Type(type_) => Ok(type_),
+            _ => Err(luminus_kernel::Wrong::Malformed.into()),
+        };
+    };
+    let count = check.cell_binder_types(of, field, &[])?.len();
+    let depth = check.run().scope.len();
+    let bound = std::sync::Mutex::new(Vec::with_capacity(count));
+    let typed = check.tuple_type(
+        Fresh::NEW,
+        count,
+        |check, position, _| {
+            let given = bound
+                .lock()
+                .map_err(|_| luminus_kernel::Wrong::Malformed)?
+                .clone();
+            let types = check.cell_binder_types(of, field, &given)?;
+            let type_ = *types
+                .get(position)
+                .ok_or(luminus_kernel::Wrong::Malformed)?;
+            let last = position + 1 == count;
+            let mark = (!last).then_some(luminus_terms::Class::Ghost);
+            // The value of a some-type is named `self` (`some.rs`).
+            let name = last.then(|| check.run_mut().writer.name("self"));
+            Ok::<_, Stop>(luminus_kernel::BinderPart {
+                name,
+                mark,
+                constant: false,
+                type_: check.written_typed(type_)?,
+            })
+        },
+        |_, _, _, _| Ok(luminus_kernel::DefaultPart::Written),
+        |check, position, variable| {
+            // Each binder is in scope for the types of those after it.
+            let mark = (position + 1 < count).then_some(luminus_terms::Class::Ghost);
+            check.run_mut().enter_marked(None, variable, mark);
+            if let Ok(mut variables) = bound.lock() {
+                variables.push(variable);
+            }
+        },
+    );
+    check.run_mut().leave(depth);
+    Ok(check.value(&typed?)?)
 }

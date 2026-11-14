@@ -88,6 +88,46 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(self.record(of)?.map(|_| of))
     }
 
+    /// The types of the cell of a field that mentions others, a some-type:
+    /// of each binder of the frame it mentions, in order, then of the
+    /// field, the first of them given the values of `given` and the rest
+    /// new variables. O(the frame up to the field).
+    ///
+    /// # Errors
+    ///
+    /// `NotARecord`, `FieldCount`, and the unknown a type waits on.
+    pub fn cell_binder_types(
+        &mut self,
+        of: Value<R::Unknown>,
+        field: u32,
+        given: &[Value<R::Unknown>],
+    ) -> Rule<'s, Vec<Value<R::Unknown>>, R> {
+        let Some(fresh) = self.frame(of)? else {
+            return Err(Wrong::NotARecord.into());
+        };
+        let position = fresh.parameters + field as usize;
+        if position >= fresh.binders.len() {
+            return Err(Wrong::FieldCount.into());
+        }
+        let mentioned = self.mentioned_before(&fresh, position)?;
+        // A value of the frame: the values given at the binders the field
+        // mentions, new variables elsewhere.
+        let mut values: Vec<Value<R::Unknown>> =
+            fresh.binders.iter().map(|binder| binder.local).collect();
+        for (&before, &value) in mentioned.iter().zip(given) {
+            values[before] = value;
+        }
+        values.truncate(position);
+        let Some(frame) = self.frame_from(of, None, &values)? else {
+            return Err(Wrong::NotARecord.into());
+        };
+        Ok(mentioned
+            .iter()
+            .chain(std::iter::once(&position))
+            .map(|&at| frame.binders[at].type_)
+            .collect())
+    }
+
     /// The cell of a field of the record of the frame of a cell type.
     ///
     /// # Errors
@@ -149,6 +189,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         of: Value<R::Unknown>,
         value: Option<Value<R::Unknown>>,
     ) -> Rule<'s, Option<Frame<R::Unknown>>, R> {
+        self.frame_from(of, value, &[])
+    }
+
+    /// The frame of a cell type, each binder given the field of `value`,
+    /// or else the value at its place in `each`, or else a new variable.
+    fn frame_from(
+        &mut self,
+        of: Value<R::Unknown>,
+        value: Option<Value<R::Unknown>>,
+        each: &[Value<R::Unknown>],
+    ) -> Rule<'s, Option<Frame<R::Unknown>>, R> {
         let mut binders = Vec::new();
         let mut record_type = of;
         let mut record_value = value;
@@ -163,7 +214,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     break;
                 }
                 let type_ = self.parameter(&telescope)?;
-                let local = self.give_field(&mut telescope, value)?;
+                let local = match each.get(binders.len()) {
+                    Some(&given) if value.is_none() => {
+                        self.give(&mut telescope, given)?;
+                        given
+                    }
+                    _ => self.give_field(&mut telescope, value)?,
+                };
                 binders.push(FrameBinder { type_, mark, local });
             }
             if erased {
@@ -195,14 +252,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         while telescope.given() < telescope.count() {
             let mark = self.next_binder(&telescope)?.mark;
             let type_ = self.parameter(&telescope)?;
-            let local = match record_value {
-                Some(record) => {
+            let local = match (record_value, each.get(binders.len())) {
+                (Some(record), _) => {
                     let field = telescope.given() - first;
                     let projected = self.state.project(&self.run, record, field)?;
                     self.give(&mut telescope, projected)?;
                     projected
                 }
-                None => self.bind(&mut telescope)?,
+                (None, Some(&given)) => {
+                    self.give(&mut telescope, given)?;
+                    given
+                }
+                (None, None) => self.bind(&mut telescope)?,
             };
             binders.push(FrameBinder { type_, mark, local });
         }
@@ -365,11 +426,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 /// in order of declaration (`language/memory.md`, The cut).
 #[derive(Clone, Copy, Debug)]
 pub enum Piece<U> {
-    /// The access to the cell of a field: its number, its cell type, and
-    /// its value in the content cut, none where the cell is empty.
+    /// The access to the cell of a field: its number, its cell, and its
+    /// value in the content cut, packed with what it mentions where it
+    /// mentions any, none where the cell is empty.
     Cell {
         field: u32,
-        cell: Value<U>,
+        cell: FieldCell<U>,
         value: Option<Value<U>>,
     },
     /// A `tracked` field out of the content: its number, its type at the
@@ -516,13 +578,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let binder = frame.binders[position];
             let field = (position - frame.parameters) as u32;
             if self.has_cell(binder)? {
-                if !self.mentioned_before(&fresh, position)?.is_empty() {
-                    return Err(Wrong::CellType.into());
-                }
+                let mentioned = self.mentioned_before(&fresh, position)?;
+                let (cell, packed) = if mentioned.is_empty() {
+                    (FieldCell::Type(binder.type_), binder.local)
+                } else {
+                    let given = self.state.region.reserve(mentioned.len() + 1);
+                    for (at, &before) in mentioned.iter().enumerate() {
+                        self.state
+                            .region
+                            .give(given.start + at as u32, frame.binders[before].local);
+                    }
+                    self.state
+                        .region
+                        .give(given.start + mentioned.len() as u32, binder.local);
+                    (FieldCell::Mentions, self.state.region.tuple(given))
+                };
                 pieces.push(Piece::Cell {
                     field,
-                    cell: binder.type_,
-                    value: value.map(|_| binder.local),
+                    cell,
+                    value: value.map(|_| packed),
                 });
                 continue;
             }
@@ -554,15 +628,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         stated: Value<R::Unknown>,
         piece: Piece<R::Unknown>,
-        at: Value<R::Unknown>,
-        part: Value<R::Unknown>,
+        [of, at, part]: [Value<R::Unknown>; 3],
     ) -> Rule<'s, (), R> {
         match piece {
             Piece::Cell { field, cell, value } => {
                 let Some([cell_type, address, content, held]) = self.access_parts(stated)? else {
                     return Err(Wrong::Cut.into());
                 };
-                self.fits(cell, cell_type)?;
+                match cell {
+                    FieldCell::Type(cell) => self.fits(cell, cell_type)?,
+                    FieldCell::Mentions => self.cell_stands(of, field, cell_type)?,
+                    FieldCell::None => return Err(Wrong::Cut.into()),
+                }
                 let Some((of, number)) = self.address_of_field(address)? else {
                     return Err(Wrong::Cut.into());
                 };
@@ -702,7 +779,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut named = Vec::new();
         for piece in derived {
             let binder = self.parameter(&telescope).map_err(refusal)?;
-            self.piece_stands(binder, piece, at, part)?;
+            self.piece_stands(binder, piece, [of, at, part])?;
             let local = self.bind(&mut telescope).map_err(refusal)?;
             if let Piece::Token {
                 type_,
@@ -830,7 +907,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut parts = Vec::with_capacity(count);
         for (position, &expected) in derived.iter().enumerate() {
             let given = self.token_given(access, |check| piece(check, position))?;
-            self.piece_stands(given.type_(), expected, at, part)?;
+            self.piece_stands(given.type_(), expected, [of, at, part])?;
             if let Piece::Token {
                 field,
                 value,

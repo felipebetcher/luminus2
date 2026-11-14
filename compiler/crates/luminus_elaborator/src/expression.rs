@@ -1549,8 +1549,18 @@ fn operand<'s>(
             // The address is a value of the program, read again where the
             // call that reads the cell takes it.
             let value = check.value(&address)?;
+            let some = match check.pointed(address.type_())? {
+                Some(cell) => crate::some::fields(check, cell)?,
+                None => None,
+            };
             let at = crate::tokens::value_operand(check, node, value)?;
             typed = read_at(check, node, &subject.began(), at)?;
+            // A field whose cell is a some-type is read packed, and the
+            // path goes through to its value.
+            if let Some(count) = some {
+                let through = check.subject();
+                typed = check.projection(Fresh::NEW, typed, &through, count as u32 - 1)?;
+            }
             place = false;
             continue;
         }

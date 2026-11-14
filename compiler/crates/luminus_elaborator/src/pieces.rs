@@ -104,12 +104,14 @@ pub(crate) fn field_address(
 /// `part`.
 fn piece_type(
     check: &mut Ck<'_>,
+    of: Value<Unknown>,
     at: Value<Unknown>,
     part: Value<Unknown>,
     piece: Piece<Unknown>,
 ) -> Elab<Value<Unknown>> {
     match piece {
         Piece::Cell { field, cell, value } => {
+            let cell = crate::cells::cell_type(check, of, field, cell)?;
             let address = field_address(check, at, field, cell)?;
             let content = content(check, cell, value)?;
             library_at(check, Name::Access, &[cell, address, content, part])
@@ -147,15 +149,16 @@ fn pieces_type(
     access: [Value<Unknown>; 4],
     pieces: &[Piece<Unknown>],
 ) -> Elab<Typed<Unknown>> {
-    let [_, at, _, part] = access;
+    let [of, at, _, part] = access;
     let bound = std::sync::Mutex::new(Vec::with_capacity(pieces.len()));
     let count = pieces.len() + 1;
-    check.tuple_type(
+    let depth = check.run().scope.len();
+    let typed = check.tuple_type(
         Fresh::NEW,
         count,
         |check, position, _| {
             let type_ = match pieces.get(position) {
-                Some(&piece) => piece_type(check, at, part, piece)?,
+                Some(&piece) => piece_type(check, of, at, part, piece)?,
                 None => {
                     let variables = bound.lock().map_err(|_| luminus_kernel::Wrong::Malformed)?;
                     let named: Vec<(Value<Unknown>, Value<Unknown>)> = pieces
@@ -182,12 +185,16 @@ fn pieces_type(
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |_, _, variable| {
+        |check, _, variable| {
+            // Each piece is in scope for the shell, which names it.
+            check.run_mut().enter_marked(None, variable, None);
             if let Ok(mut variables) = bound.lock() {
                 variables.push(variable);
             }
         },
-    )
+    );
+    check.run_mut().leave(depth);
+    typed
 }
 
 /// A cut of a token, written in front of the statement in work: the

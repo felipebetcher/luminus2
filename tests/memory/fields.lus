@@ -78,3 +78,23 @@ shared = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value,
     mutable at.left = 5; //~ ERROR LUS4019
     (held = _)
 };
+
+// The cell of a field whose type names another field is a some-type of
+// what it names and the field: it takes a buffer of any capacity, read
+// through to the value, and the mend checks the fields against each
+// other.
+Buffer = type { (capacity: u64, data: Pointer(Array(u64, natural(capacity)))) };
+data_of = function (at: Pointer(Buffer), value: ghost Buffer, held: Access(at, value, part = _))
+    -> (data: Pointer(Array(u64, natural(value.capacity))), held = _) {
+    (data = at.data)
+};
+data_address = function (at: Pointer(Buffer)) -> u64 {
+    cell = at.data.pointer;
+    0
+};
+grown = function (at: Pointer(Buffer), value: ghost Buffer, held: Access(at, value),
+                  size: u64, more: Pointer(Array(u64, natural(size)))) -> (held: Access(at, _)) {
+    mutable at.capacity = size;
+    mutable at.data = more;
+    (held = _)
+};

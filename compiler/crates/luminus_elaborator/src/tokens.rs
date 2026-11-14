@@ -823,7 +823,7 @@ fn mended_at(
     let mut same_content = true;
     for piece in &old {
         match *piece {
-            luminus_kernel::Piece::Cell { field, value, .. } => {
+            luminus_kernel::Piece::Cell { field, value, cell } => {
                 let mut below = target.clone();
                 below.steps.push(crate::addresses::Step::Field(field));
                 let Some(held) = piece_at(check, node, &below)? else {
@@ -838,6 +838,16 @@ fn mended_at(
                     (Some(Some(now)), Some(was)) if check.converts_as_it_stands(now, was)? => {}
                     (Some(Some(now)), _) => {
                         same_content = false;
+                        // A cell of a some-type holds the field packed
+                        // with what it mentions: the record takes its
+                        // value.
+                        let now = match cell {
+                            luminus_kernel::FieldCell::Mentions => {
+                                let count = check.cell_binder_types(of, field, &[])?.len();
+                                check.field_of(now, count as u32 - 1)?
+                            }
+                            _ => now,
+                        };
                         changed.push((field, now));
                     }
                     _ => same_content = false,
