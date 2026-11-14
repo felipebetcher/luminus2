@@ -1156,7 +1156,8 @@ fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknow
             if let Some(cell) = crate::cells::cell_of(check, local) {
                 return crate::cells::read(check, node, local, cell);
             }
-            return Ok(check.variable(Fresh::NEW, local)?);
+            // A record whose fields were written, used whole.
+            return crate::records::used_whole(check, node, written, local);
         }
         Resolved::Own(Some(member)) => return own(check, member),
         Resolved::Own(None) => return Err(untyped(run, written)),
@@ -1396,6 +1397,35 @@ fn operand<'s>(
         }
         _ => None,
     };
+    // A field of a local whose fields were written reads the one written,
+    // or the field of the local as it was (`records.rs`).
+    if let Expression::Name(name) = statement.expression(primary)
+        && let Some(Postfix::Field(field)) = postfixes.peek().copied()
+        && let Some((Value::Local(local), _)) =
+            crate::loops::local_of(check, statement.token_text(name))
+        && crate::records::any_written(check, local)
+        && let Some((number, _)) = field_number(check, local, field)?
+    {
+        postfixes.next();
+        let subject = subjects.pop().expect("one subject for each postfix");
+        let mut typed = match crate::records::field_read(check, local, number) {
+            Some(held) => check.variable(Fresh::NEW, held)?,
+            None => {
+                let whole = check.variable(Fresh::NEW, local)?;
+                check.projection(Fresh::NEW, whole, &subject, number)?
+            }
+        };
+        for postfix in postfixes.by_ref() {
+            let subject = subjects.pop().expect("one subject for each postfix");
+            typed = named(check, node, &subject.began(), typed)?;
+            match postfix {
+                Postfix::Field(name) => typed = project(check, typed, subject, name)?,
+                Postfix::Call(entries) => typed = call(check, node, typed, subject, entries)?,
+                _ => return Err(not_read(check, node, "this after a field written")),
+            }
+        }
+        return Ok(typed);
+    }
     // `.pointer` of a constant is the address of its value in read-only
     // static data (`language/values.md`, The address of a constant).
     if let Expression::Name(name) = statement.expression(primary)
@@ -2082,7 +2112,66 @@ struct Constructing {
     parameters: Option<luminus_kernel::Arguments>,
 }
 
-/// Finds the constructor of a name among those of the type expected. It
+/// The number of a field of the record a local holds, by its name.
+fn field_number(
+    check: &mut Ck<'_>,
+    local: luminus_kernel::Local<Unknown>,
+    name: Token,
+) -> Elab<Option<(u32, ())>> {
+    let type_ = check.local_type(local);
+    let Some((_, signs)) = field_signs(check, type_)? else {
+        return Ok(None);
+    };
+    let written = check.run().statement.token_text(name);
+    Ok(signs
+        .iter()
+        .position(|sign| sign.name.as_deref() == Some(written))
+        .map(|number| (number as u32, ())))
+}
+
+/// A record of a type from its fields, each a part walked apart: the
+/// tuple, or the one constructor of the `type` at the parameters the type
+/// gives, checked in one go (`records.rs`).
+pub(crate) fn record_of(
+    check: &mut Ck<'_>,
+    node: Node,
+    type_: Value<Unknown>,
+    parts: Vec<Operand>,
+) -> Elab<Typed<Unknown>> {
+    let written = check.written_typed(type_)?;
+    let expected = check.as_expected(&written)?;
+    if matches!(check.weak_head(type_)?, Value::TupleType(_)) {
+        let mut parts: Vec<Option<Operand>> = parts.into_iter().map(Some).collect();
+        let count = parts.len();
+        return check.tuple(Fresh::NEW, expected, count, |check, parameter| {
+            let Some(Operand::Walked { node: at, part }) = parts[parameter.position].take() else {
+                return Err(Stop::from(luminus_kernel::Wrong::Malformed));
+            };
+            stand_at(check, at_node(at));
+            checked(check, at, part.part(), parameter.expected)
+        });
+    }
+    let Constructing {
+        head,
+        count,
+        parameters,
+    } = constructing(check, node, type_, Which::Only)?;
+    let mut operands: Vec<(Option<&str>, Operand)> = Vec::with_capacity(count + parts.len());
+    for position in 0..count {
+        let Some(parameters) = parameters else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        let value = check.argument_at(parameters, position)?;
+        let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
+        operands.push((None, Operand::Walked { node, part }));
+    }
+    operands.extend(parts.into_iter().map(|part| (None, part)));
+    let subject = check.subject();
+    let built = call_with(check, node, head, subject, operands)?;
+    checked(check, node, built, expected)
+}
+
+/// Finds the constructor of a name among those of the type expected. It/// Finds the constructor of a name among those of the type expected. It
 /// stands apart from `construct`, which nests once for each level of a
 /// value written with constructors, so that the frame of that walk holds
 /// none of this.

@@ -327,10 +327,16 @@ impl Rebinding {
 
 /// The value a name has where the walk stands, typed apart, for a rule
 /// that places it.
-pub(crate) fn current<'s>(check: &mut Ck<'s>, name: &str) -> Elab<luminus_kernel::Walked<Unknown>> {
+pub(crate) fn current<'s>(
+    check: &mut Ck<'s>,
+    name: &'s str,
+) -> Elab<luminus_kernel::Walked<Unknown>> {
     let Some((Value::Local(local), _)) = local_of(check, name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
+    // A record whose fields were written is the record of them now.
+    let node = check.run().statement.root();
+    let local = crate::records::whole(check, node, name, local)?.unwrap_or(local);
     Ok(check.walked_apart(|check| check.variable(Fresh::NEW, local))?)
 }
 
@@ -1744,6 +1750,19 @@ pub(crate) fn write<'s>(
         [] => {}
         // `mutable p.dereference = e;` is `write(at = p, value = e)`.
         [Postfix::Dereference] => return written_through(check, item, name, value),
+        // A field of a local with no address (`records.rs`).
+        [Postfix::Field(field)] => {
+            if let Some((Value::Local(local), _)) = local_of(check, text)
+                && crate::cells::cell_of(check, local).is_none()
+            {
+                return crate::records::field_written(check, item, local, field, value);
+            }
+            return Err(crate::expression::not_read(
+                check,
+                item,
+                "a write through a field of a local with an address",
+            ));
+        }
         _ => {
             return Err(crate::expression::not_read(
                 check,

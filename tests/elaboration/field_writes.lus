@@ -1,0 +1,47 @@
+// `mutable v.field = e;` of a local with no address writes that field
+// alone; a use of `v` whole is the constructor over its fields as they
+// are then, checked in one go (`language/memory.md`, Records).
+
+Point = free type { (x: u64, y: u64) };
+Choice = free type { Left, Right };
+
+moved = function (point: Point) -> Point {
+    mutable point.x = 3;
+    point
+};
+
+// A field read after it is written reads what was written.
+read_back = function (point: Point) -> u64 {
+    mutable point.y = 5;
+    point.y
+};
+
+// A field whose type names another is written after it.
+Counted = free type { (count: Natural, size: u64, same: Equal(count, natural(size))) };
+both = function (counted: Counted) -> Counted {
+    mutable counted.size = 7;
+    mutable counted.count = 7;
+    mutable counted.same = .Reflexivity;
+    counted
+};
+
+// The error is at the use whole.
+wrong = function (counted: Counted) -> Counted {
+    mutable counted.size = 7;
+    counted //~ ERROR LUS2001
+};
+
+// A part that writes a field gives the record on its way out.
+in_branch = function (point: Point, choice: Choice) -> Point {
+    match choice {
+        .Left { mutable point.x = 1; }
+        .Right { }
+    };
+    point
+};
+
+// A record has fields of those names alone.
+no_field = function (point: Point) -> Point {
+    mutable point.z = 1; //~ ERROR LUS2011
+    point
+};

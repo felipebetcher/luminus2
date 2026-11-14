@@ -329,6 +329,37 @@ pub(crate) fn taken_apart(
     Ok(true)
 }
 
+/// Binds a part in front of the statement in work under a name of the
+/// source, which stands for it from there, and answers its local: none
+/// where no sequence stands to take the statement.
+pub(crate) fn bound_named<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    began: &Began,
+    typed: Typed<Unknown>,
+    name: &'s str,
+) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+    let mark = began.raised();
+    let verdict = check.verdict_since(mark);
+    let members = check.undecided_since(mark).to_vec();
+    let Some(mut writing) = take(check) else {
+        return Ok(None);
+    };
+    let bound = bind(
+        check,
+        &mut writing,
+        (node, began, Some(name)),
+        typed,
+        (verdict, false),
+        &members,
+    );
+    put(check, writing);
+    let local = bound?;
+    check.bound_since(mark);
+    stand_at(check, at_node(node));
+    Ok(Some(local))
+}
+
 /// Binds a part in front of the statement in work whatever it gives,
 /// and answers its name: an operator of the machine is bound so, and its
 /// equation is then a field of a name in scope
