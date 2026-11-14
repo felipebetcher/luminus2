@@ -154,21 +154,40 @@ of `lang.v` has no step for `Ghost`, so its logic and the erasure of
 prophecies stand as they are, for every program.
 
 **What the rule of waits asks of the code the compiler emits.** A program of
-`waits/machine.v` ([`program`](theories/waits/machine.v)):
+`waits/machine.v` ([`program`](theories/waits/machine.v)) applies a closure,
+makes a thread, leaves a function, and makes, sets and observes a signal only
+by a ghost operation. An `App` applies only a function written where it is,
+as `let` does. Each ghost operation has its rule in `waits/logic.v`, and what
+the rule asks is what the code must make true where it emits the operation.
+A rank and a level are lists of naturals that the program computes, compared
+by `shortlex`. Each operation but a return names `rest`, the rank the turn of
+the current frame goes on with, and `rest` is below the rank of that frame.
 
-- applies a closure only by a ghost call, a call of a function that names
-  the rank of the callee and the signals of the loop it enters, or by a ghost
-  turn of a loop, which goes down or waits. An `App` applies only a function
-  written where it is, as `let` does;
-- makes a thread only by a ghost spawn, which names the signals the parent
-  gives;
-- leaves a function by a ghost return;
-- makes and sets signals by ghost operations, a set in the same step as the
-  store it pairs with;
-- waits on a signal only after an observation of it: a load of the signal's
-  flag that read the value that says the signal is unset.
-
-Ranks and levels are lists of naturals that the program computes.
+- A call, `wp_call`, names the rank `r` of the callee and the signals of the
+  loop it enters, each of them made. `r` is below the rank of the caller.
+  The callee's frame starts an activation whose ceiling is the caller's
+  rank.
+- A turn of a loop that goes down, `wp_self_call`, names a rank `r` below
+  the rank of its frame.
+- A turn that waits, `wp_wait`, names a signal of the activation of its
+  loop and spends an observation of it. The level of the signal is below
+  the level of every signal the thread owes. Its rank `r` is below the
+  ceiling of the activation: the rank of the frame that entered the loop,
+  not that of the turn.
+- A return, `wp_return`: the last frame of a thread returns only when the
+  thread owes no signal.
+- A spawn, `wp_spawn`, names signals the parent owes and gives them to the
+  child, which starts with one frame of a rank `r` below the parent's and
+  ends with no frame.
+- A make, `wp_make`, names the level of the new signal, which the thread
+  then owes, unset.
+- A set, `wp_set`, carries one atomic instruction of memory, the store that
+  sets the flag of the signal, so that the store and the set are one step.
+  The thread owes the signal, which is unset, and owes it no more.
+- An observation, `wp_observe`, carries one atomic instruction of memory,
+  the load of the flag, and the value that says the signal is unset. Where
+  the load gives that value, the code proves the signal unset, and gets an
+  observation for one wait. A load that gives another value gets nothing.
 
 **What the model does not cover.**
 
@@ -177,8 +196,7 @@ Ranks and levels are lists of naturals that the program computes.
   stands between it and `waits_end` is not proved: that a run of a program
   of `lang.v` is a run of `waits/machine.v` with its ghost operations taken
   out. The logic of `waits/logic.v` is that of the machine's base steps, with
-  views written out; it has the rule of the ghost return, and not yet those
-  of the other ghost operations.
+  views written out.
   An observation must read the flag of an unset signal only while it is
   unset, which a load at `.Sequential` gives; a load at `.Acquire` may read a
   stale value, and gives it only where stores become visible.
