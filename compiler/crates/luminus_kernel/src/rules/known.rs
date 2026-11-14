@@ -142,6 +142,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 table,
             } => self.is_judged_former(global, [objective, splits], depth, table)?,
             Known::Layout => self.is_layout(global)?,
+            Known::Allocates => self.is_allocator(global)?,
             Known::FromBits { bits_of } => {
                 let bits_of = self.companion(global, bits_of)?;
                 self.is_known(bits_of, |known| {
@@ -1366,6 +1367,51 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         };
         Ok(self.is_float_type(types[1])? && self.known_head(result)? == Some(Known::Natural))
+    }
+
+    /// An allocator: a declared function whose result is a tuple whose
+    /// last field is of a `type` of no binder but one, of two
+    /// constructors, the first of no field and the second of one.
+    fn is_allocator(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let mut type_ = self.state.type_by_rule(&self.run, global)?;
+        if matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
+            let mut telescope = self.telescope(type_)?;
+            while telescope.given() < telescope.count() {
+                self.bind(&mut telescope)?;
+            }
+            type_ = self.result(&telescope)?;
+        }
+        let Value::TupleType(closure) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        if telescope.count() == 0 {
+            return Ok(false);
+        }
+        while telescope.given() + 1 < telescope.count() {
+            self.bind(&mut telescope)?;
+        }
+        let made = self.parameter(&telescope)?;
+        let Value::Rigid(rigid) = self.weak_head(made)? else {
+            return Ok(false);
+        };
+        let former = self.state.region.rigids[rigid.0].global();
+        let Some((_, 1)) = self.former_type(former)? else {
+            return Ok(false);
+        };
+        let constructors = self.constructor_types(former)?;
+        let [none, some] = constructors[..] else {
+            return Ok(false);
+        };
+        // Each constructor is read with the parameter: `None` of it
+        // alone, `Some` of it and of one field.
+        Ok(self.opened_binders(none, 1)?.is_some() && self.opened_binders(some, 2)?.is_some())
     }
 }
 

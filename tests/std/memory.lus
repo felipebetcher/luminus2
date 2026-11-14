@@ -3,6 +3,8 @@
 // decisions and the instances of `+` and `*`. A phase adds here what it
 // makes readable.
 
+(Name) = std.logical;
+
 public Above = ghost type {
     Last(n: Natural),
     More(n: Natural, rest: Self),
@@ -648,3 +650,42 @@ public external move_out: function (
 // A write over .Uninitialized. Nothing is dropped: there was nothing in the cell.
 public external write: function (T: linear Type = _, at: Pointer(T), access: Access(at, .Uninitialized) = _, value: T)
     -> (access: Access(at, value));
+
+// The heap of malloc, an allocation and its end, and the heap of the
+// checker's memory (lang.md 2.10, 2.15).
+public Region = ghost type {
+    Malloc,
+    Libc,
+};
+
+public heap: Region = .Malloc;
+
+public external heap_instance: Name;
+
+public Heap = tracked type (instance: Name = heap_instance) {
+    public (),
+};
+
+public external Allocation: function (T: Type = _, at: Pointer(T), by: Region = heap, part: Part = 1)
+    -> tracked Type;
+
+public external allocate: function (T: linear Type, instance: Name = _, state: Heap(instance = instance) = _, fits: Unit = _)
+    -> (state, made: Option((at: Pointer(T), access: Access(at, .Uninitialized), allocation: Allocation(at))));
+
+public external deallocate: function (
+    T: linear Type = _,
+    instance: Name = _,
+    state: Heap(instance = instance) = _,
+    at: Pointer(T),
+    access: Access(at, .Uninitialized) = _,
+    allocation: Allocation(at) = _,
+) -> (state);
+
+public checker_heap = function () -> constant Heap {
+    .()
+};
+
+public close_checker_heap = function (heap: Heap = _) -> constant Unit {
+    .() = heap;
+    .()
+};

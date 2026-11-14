@@ -175,7 +175,7 @@ const DECIDERS: &[Decider] = &[
                 "what a name before a dot builds: a declaration, not a value",
             ),
             (
-                "luminus_kernel/src/rules/constant.rs method stuck_at",
+                "luminus_kernel/src/rules/constant.rs method stuck_in_checker",
                 "a normal form is a value form: a constructor at its head",
             ),
             (
@@ -227,7 +227,7 @@ const DECIDERS: &[Decider] = &[
         ],
     ),
     (
-        "<< 2 |",
+        "<< 3 |",
         "luminus_terms/",
         &[(
             "luminus_terms/src/store.rs free head_word",
@@ -235,7 +235,7 @@ const DECIDERS: &[Decider] = &[
         )],
     ),
     (
-        ">> 2",
+        ">> 3",
         "luminus_terms/",
         &[(
             "luminus_terms/src/store.rs free head_count",
@@ -243,7 +243,7 @@ const DECIDERS: &[Decider] = &[
         )],
     ),
     (
-        "& 3",
+        "& 0b111",
         "luminus_terms/",
         &[(
             "luminus_terms/src/store.rs free head_kind",

@@ -123,6 +123,9 @@ pub(crate) struct State<'s, U> {
     /// the equations that define such a function turns it off, so that
     /// the definition alone answers (`known.rs`, `stated_computed`).
     pub(crate) computing: bool,
+    /// Whether the rules run what the checker computes, with its memory:
+    /// there an allocation never fails (`equation.rs`, `allocated_call`).
+    pub(crate) checker: bool,
     /// The shortcuts the rules take.
     pub(crate) shortcuts: Shortcuts,
     collection: Collection,
@@ -366,6 +369,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             space: limits.space,
             unfoldings: limits.unfoldings,
             computing: true,
+            checker: false,
             shortcuts: limits.tuning.shortcuts,
             collection: limits.tuning.collection,
             alive: 0,
@@ -423,6 +427,25 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 block.acts(global.member).is_action()
             }
         }
+    }
+
+    /// Whether a definition is a function the checker runs: its type, read
+    /// under the mention, is a function type of that kind. O(1).
+    pub(crate) fn runs_in_checker<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        mention: crate::rules::value::Mention,
+    ) -> bool {
+        let Some(declaration) = self.declaration(run, mention.global(), Part::Type) else {
+            return false;
+        };
+        matches!(
+            self.form(run, mention.reading(), declaration.type_()),
+            Form::FunctionType {
+                kind: luminus_terms::Kinded::Is(luminus_terms::Kind::Checked),
+                ..
+            }
+        )
     }
 
     /// Whether a member is stated to give a proof at any arguments. O(1).
@@ -2399,6 +2422,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             // A call of an action never reduces.
             (None, Head::Definition(mention)) if self.is_action(run, mention.global()) => {
+                Control::Kept(neutral)
+            }
+            // A function the checker runs opens by a rule that compares,
+            // which runs it with the checker's memory to a value form
+            // (`constant.rs`, `checked_call`).
+            (None, Head::Definition(mention)) if self.runs_in_checker(run, mention) => {
                 Control::Kept(neutral)
             }
             // Nor does a definition that may not end.

@@ -1360,3 +1360,7 @@ public full_content_is_initialized_filled_value = function (T: Type = _, content
     }
 };
 
+public Option = type (T: Type) {
+    public None,
+    public Some(value: T),
+};

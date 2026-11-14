@@ -884,6 +884,7 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::Unaligned
         | Name::Float => Some(judged_former(name)),
         Name::LayoutOf => Some(Known::Layout),
+        Name::Allocate => Some(Known::Allocates),
         Name::BitsOf => computed(&|natural| Computed::BitsOf { natural }),
         Name::FromBits => companion(Name::BitsOf).map(|bits_of| Known::FromBits { bits_of }),
         Name::Natural => Some(Known::Natural),

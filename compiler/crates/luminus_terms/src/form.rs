@@ -149,12 +149,17 @@ pub enum Class {
     Proposition,
 }
 
-/// The kind of a function and of its type.
+/// The kind of a function and of its type: where its body runs.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Kind {
     Runs,
     Erased,
     Tracked,
+    /// A function the checker runs, whose result is written `constant
+    /// U` (`language/values.md`, Functions the checker runs): its body
+    /// runs in the checker at each call, with the checker's memory, and
+    /// is no code of the program.
+    Checked,
 }
 
 /// The kind of a function or of its type as a term holds it. A builder
@@ -416,6 +421,13 @@ pub enum Known {
         depth: Reach,
         table: Option<Table>,
     },
+    /// An allocator of `memory.lus`, a declared function whose result is a
+    /// tuple whose last field is of a `type` of two constructors, the
+    /// first of no field and the second of one, as `Option`: in a run of
+    /// the checker it never fails, and gives the second at a new address
+    /// and new tokens of the checker's memory (`luminus_kernel`,
+    /// `equation.rs`, `allocated_call`).
+    Allocates,
     /// `from_bits(precision, bits)` of `floats.lus`: a declared function
     /// of a precision and an unsigned word to the tuple of a float and a
     /// proof, whose bits `bits_of` (`Computed::BitsOf`) reads. A call of it at a closed word, projected to
@@ -623,6 +635,7 @@ impl Known {
             | Self::Capturable
             | Self::Former { .. }
             | Self::Layout
+            | Self::Allocates
             | Self::Natural
             | Self::List
             | Self::Sign

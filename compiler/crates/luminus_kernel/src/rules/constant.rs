@@ -64,6 +64,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Value<R::Unknown>,
         type_: Option<Value<R::Unknown>>,
     ) -> Rule<'s, Option<StuckAt<R::Unknown>>, R> {
+        // What the checker computes runs with its memory.
+        let outer = std::mem::replace(&mut self.state.checker, true);
+        let stuck = self.stuck_in_checker(value, type_);
+        self.state.checker = outer;
+        stuck
+    }
+
+    fn stuck_in_checker(
+        &mut self,
+        value: Value<R::Unknown>,
+        type_: Option<Value<R::Unknown>>,
+    ) -> Rule<'s, Option<StuckAt<R::Unknown>>, R> {
         let mut work = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {
             let value = self.weak_head(value)?;
@@ -125,6 +137,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Value::Local(local) => match self.state.opened_local(local) {
                     Some(bound) => work.push((bound, type_)),
                     None => {
+                        // An address of the checker's memory is no value
+                        // form: it never reaches the program.
+                        if matches!(
+                            self.state.region.locals[local.0].origin,
+                            crate::rules::value::Origin::Allocated
+                        ) {
+                            return Ok(Some(StuckAt::Allocated));
+                        }
                         if !self.is_constant(local) {
                             return Ok(Some(StuckAt::Local(local)));
                         }
@@ -181,6 +201,118 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         Ok(None)
+    }
+
+    /// A call of a function the checker runs, at every argument, opened
+    /// with the checker's memory (`language/values.md`, Functions the
+    /// checker runs): its body, applied to the arguments, read to a value
+    /// form part by part while the checker runs, so that what its body
+    /// runs (an allocation, a read) is computed there and nowhere else.
+    /// What waits on the call is eliminated again. None where the neutral
+    /// is no such call. The value is one neutral's cell, so a check
+    /// computes it once. O(the steps of the run, and the nodes of the
+    /// value).
+    pub(crate) fn checked_call(
+        &mut self,
+        neutral: crate::rules::value::Neutral<R::Unknown>,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let mut eliminations = Vec::new();
+        let mut at = neutral;
+        let (mention, arguments) = loop {
+            let node = self.state.region.neutrals[at.0];
+            match (node.of, node.elimination) {
+                (Some(of), Some(Elimination::Apply(arguments))) => {
+                    let below = self.state.region.neutrals[of.0];
+                    match (below.head, below.of, below.elimination) {
+                        (Head::Definition(mention), None, None)
+                            if self.state.runs_in_checker(&self.run, mention) =>
+                        {
+                            break (mention, arguments);
+                        }
+                        _ => {
+                            eliminations.push(Elimination::Apply(arguments));
+                            at = of;
+                        }
+                    }
+                }
+                (Some(of), Some(elimination)) => {
+                    eliminations.push(elimination);
+                    at = of;
+                }
+                _ => return Ok(None),
+            }
+        };
+        let Some(Declaration::Definition { body, .. }) =
+            self.state
+                .declaration(&self.run, mention.global(), crate::rules::run::Part::Body)
+        else {
+            return Ok(None);
+        };
+        let outer = std::mem::replace(&mut self.state.checker, true);
+        let ran = (|| {
+            let function = self.state.evaluate(
+                &self.run,
+                mention.reading(),
+                body,
+                crate::rules::value::Environment::EMPTY,
+            )?;
+            let value =
+                self.state
+                    .eliminate_value(&self.run, function, Elimination::Apply(arguments))?;
+            self.value_form(value)
+        })();
+        self.state.checker = outer;
+        let mut value = ran?;
+        while let Some(elimination) = eliminations.pop() {
+            value = self.state.eliminate_value(&self.run, value, elimination)?;
+        }
+        Ok(Some(value))
+    }
+
+    /// A value read to its weak head and each part it holds again, while
+    /// the checker runs: a constructor, a tuple and a list of value
+    /// forms. What stops stays as it is, for whoever reads it to say
+    /// where. O(the nodes of the value), nesting with it.
+    fn value_form(&mut self, value: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
+        self.nested(|check| check.value_form_here(value))
+    }
+
+    fn value_form_here(&mut self, value: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
+        self.state.step()?;
+        let value = self.weak_head(value)?;
+        let parts = |check: &mut Self, given: crate::rules::value::Arguments| {
+            let mut parts = Vec::with_capacity(given.count as usize);
+            for position in 0..given.count {
+                let part = check
+                    .state
+                    .region
+                    .value(given.start + position)
+                    .ok_or(Wrong::Malformed)?;
+                parts.push(check.value_form(part)?);
+            }
+            Ok::<_, Wrong>(check.state.run_of(&parts))
+        };
+        Ok(match value {
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                match node.arguments {
+                    Some(given) => {
+                        let arguments = parts(self, given)?;
+                        self.state.region.rigid(crate::rules::value::RigidNode {
+                            mention: node.mention,
+                            arguments: Some(arguments),
+                        })
+                    }
+                    None => value,
+                }
+            }
+            Value::Tuple(tuple) => {
+                let fields = self.state.region.tuples[tuple.0].fields;
+                let fields = parts(self, fields)?;
+                self.state.region.tuple(fields)
+            }
+            _ => value,
+        })
     }
 
     /// Pushes the parts a value holds in the program: each argument

@@ -129,20 +129,20 @@ impl Tag {
 }
 
 /// The first word of a statement of a sequence and of a node that
-/// binds names: a count above two bits that say what it is, the kind of
-/// a statement (`BIND`, `OPEN`, `TAKE`, `JOIN`) or of a function type. These are
+/// binds names: a count above three bits that say what it is, the kind
+/// of a statement (`BIND`, `OPEN`, `TAKE`, `JOIN`) or of a function type. These are
 /// the one encoder and the one decoder of that word.
 pub(crate) fn head_word(count: u32, kind: u32) -> u32 {
-    debug_assert!(kind < 4, "two bits say what the node is");
-    count << 2 | kind
+    debug_assert!(kind < 8, "three bits say what the node is");
+    count << 3 | kind
 }
 
 pub(crate) fn head_count(word: u32) -> u32 {
-    word >> 2
+    word >> 3
 }
 
 pub(crate) fn head_kind(word: u32) -> u32 {
-    word & 3
+    word & 0b111
 }
 
 /// The low two bits of the first word of a statement of a sequence.
@@ -296,13 +296,14 @@ pub(crate) fn unpack_class(word: u32) -> Option<Class> {
 
 /// The word of a kind that is not found yet: the unknown that stands
 /// for it is the word after the binders. No frozen block holds it.
-pub(crate) const WAITS: u32 = 3;
+pub(crate) const WAITS: u32 = 4;
 
 pub(crate) fn pack_kind(kind: Kind) -> u32 {
     match kind {
         Kind::Runs => 0,
         Kind::Erased => 1,
         Kind::Tracked => 2,
+        Kind::Checked => 3,
     }
 }
 
@@ -310,7 +311,8 @@ fn unpack_kind(word: u32) -> Kind {
     match word {
         0 => Kind::Runs,
         1 => Kind::Erased,
-        _ => Kind::Tracked,
+        2 => Kind::Tracked,
+        _ => Kind::Checked,
     }
 }
 

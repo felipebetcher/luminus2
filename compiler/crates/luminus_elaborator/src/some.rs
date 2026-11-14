@@ -143,6 +143,11 @@ pub(crate) fn formed<'s>(
         check.bind(&mut probe)?;
     }
     if left.is_empty() {
+        // A bare former whose parameters each have a default is the type
+        // at them: with no parameter left out it is the type itself.
+        if entries.is_none() && !signs.is_empty() {
+            return crate::expression::call_with(check, node, head, subject, Vec::new()).map(Some);
+        }
         return Ok(None);
     }
 

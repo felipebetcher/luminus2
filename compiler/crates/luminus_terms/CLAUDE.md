@@ -56,7 +56,8 @@ only way to make one, and the block a finished one is frozen into.
   (`Former`), `Computes` with its
   `Equal`, the types of numbers (`Natural`, `Integer`, `List`, `Sign`,
   `Width`, `FixedInteger`), the functions the kernel computes in
-  binary (`Computed`), the functions of numbers decided arithmetic
+  binary (`Computed`, `bits_of` among them), `layout` (`Layout`), an
+  allocator (`Allocates`), `from_bits` (`FromBits`), the functions of numbers decided arithmetic
   reads by their rule (`Interpreted`), `Part`, and a fraction type with
   its laws, functions and orders (`Fraction`, `FractionLaw`,
   `FractionFunction`, `FractionOrder`). A member states whether
@@ -123,7 +124,10 @@ only way to make one, and the block a finished one is frozen into.
   block writes the table after freezing and before sharing the block; the
   kernel checks it.
 
-- A function type and a function hold their kind (`Kinded`). In a
+- A function type and a function hold their kind (`Kinded`): where the
+  body runs, in the program, nowhere, as a token, or in the checker
+  (`Kind::Checked`, a result `constant U`), packed in the three bits of
+  the head word. In a
   builder the kind may be an unknown that stands for one not found yet
   (`TermBuilder::kind_unknown`, `find_kind`); freezing writes the kind
   found in its place and refuses one with none, so a block states

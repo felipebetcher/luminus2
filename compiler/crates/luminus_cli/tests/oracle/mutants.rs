@@ -316,7 +316,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         } => {
             let other = match kind {
                 Kind::Runs => Kind::Erased,
-                Kind::Erased | Kind::Tracked => Kind::Runs,
+                Kind::Erased | Kind::Tracked | Kind::Checked => Kind::Runs,
             };
             term(found, Operator::Kind, at, Edit::Kind(other));
             for binder in 0..binders.len() {

@@ -192,6 +192,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // An erased function runs nothing: its call is what it
             // computes.
             Kind::Erased => return Ok((Verdict::Term, false)),
+            // A function the checker runs gives a value the checker
+            // computes at each call, whatever its body runs.
+            Kind::Checked => return Ok((Verdict::Term, false)),
             Kind::Tracked => return Ok((Verdict::NoTerm, false)),
             Kind::Runs => {}
         }
@@ -357,7 +360,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }));
             }
             // A constant is known: each copy is given its value.
-            Origin::Made | Origin::Constant => Holding::Erased,
+            Origin::Made | Origin::Constant | Origin::Allocated => Holding::Erased,
             Origin::Bound(holding) | Origin::Field { holding, .. } => holding,
         };
         let mut ghost = match holding {

@@ -1042,10 +1042,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 }
 
 /// The class of a function type of a kind: one that runs is a value of
-/// the program held `free`, an erased or tracked one is `ghost`.
+/// the program held `free`; an erased or tracked one, and one the
+/// checker runs, which has no code, is `ghost`.
 fn kind_class(kind: Kind) -> TypeClass {
     match kind {
         Kind::Runs => TypeClass::FREE,
-        Kind::Erased | Kind::Tracked => TypeClass::GHOST,
+        Kind::Erased | Kind::Tracked | Kind::Checked => TypeClass::GHOST,
     }
 }

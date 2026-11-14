@@ -552,6 +552,10 @@ pub(crate) enum Origin<U> {
     /// A variable a rule made on the way: the binder of a function type,
     /// which only its own type mentions.
     Made,
+    /// An address, or a token, of the checker's memory, which an
+    /// allocation gave in a run of the checker (`equation.rs`): it stands
+    /// only in what the checker runs.
+    Allocated,
     /// A binder a rule bound, held as its binder says.
     Bound(Holding),
     /// A value the checker computes: a key, a binder whose type is a sort
@@ -586,7 +590,9 @@ impl<U: Copy> Origin<U> {
     pub(crate) fn taken_from(self) -> Option<Value<U>> {
         match self {
             Self::Field { from, .. } => Some(from),
-            Self::Made | Self::Bound(_) | Self::Constant | Self::Join { .. } => None,
+            Self::Made | Self::Bound(_) | Self::Constant | Self::Allocated | Self::Join { .. } => {
+                None
+            }
         }
     }
 }
@@ -1410,6 +1416,19 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             type_,
             value,
             origin: Origin::Made,
+            called_through: false,
+            provisional: None,
+            refined: false,
+            holding: None,
+        })))
+    }
+
+    /// An address or a token of the checker's memory, of a type.
+    pub(crate) fn allocated(&mut self, type_: Value<U>) -> Value<U> {
+        Value::Local(Local(self.locals.push(LocalNode {
+            type_,
+            value: None,
+            origin: Origin::Allocated,
             called_through: false,
             provisional: None,
             refined: false,

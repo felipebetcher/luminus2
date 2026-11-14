@@ -166,6 +166,10 @@ pub enum FaultKind {
     /// A part the checker computes does not come to a value form
     /// (`language/values.md`, Computing); `stuck` says what stopped it.
     Stuck,
+    /// A value the checker computes holds an address or a token of its
+    /// memory, which stands only in what the checker runs
+    /// (`language/values.md`, The checker's memory).
+    CheckerMemoryEscapes,
     /// A constant written on a path the checker does not decide: in a
     /// branch on a value of the program, or in the body of a loop that
     /// runs (`language/values.md`, Constants that change).
@@ -219,6 +223,8 @@ pub enum StuckAt<U> {
     /// A branch on a value of the program: the value of the constant
     /// was written on a path the checker does not decide (LUS2034).
     Path(Local<U>),
+    /// An address or a token of the checker's memory (LUS2035).
+    Allocated,
 }
 
 /// A part a rule is given after its driver walked it. The driver asks for
@@ -676,6 +682,9 @@ pub(crate) struct Count<U, P> {
     pub(crate) acted: u32,
     /// How many tracked functions stand around what is typed now.
     pub(crate) tracked: u32,
+    /// How many bodies of functions the checker runs are open around the
+    /// position: nothing there is compiled.
+    pub(crate) checked: u32,
 
     /// Where the log stood when a part given to a constructor or to a
     /// tuple started.
@@ -728,6 +737,7 @@ impl<U, P: Default> Count<U, P> {
             leans: Vec::new(),
             acted: 0,
             tracked: 0,
+            checked: 0,
             built_at: None,
             whole_around: Vec::new(),
             reasons: Vec::new(),
@@ -830,6 +840,9 @@ struct Slot<U, P> {
 
 struct FunctionFrame {
     tracked: bool,
+    /// Whether the checker runs it: what its body runs makes nothing
+    /// around it an action.
+    checked: bool,
     /// Whether it is the function of a join point, which closes over
     /// nothing: its body reads what is around it where it runs.
     join: bool,
@@ -1029,6 +1042,10 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
 
     fn tracked(&self) -> bool {
         self.functions.last().is_some_and(|frame| frame.tracked)
+    }
+
+    fn checked(&self) -> bool {
+        self.functions.last().is_some_and(|frame| frame.checked)
     }
 
     fn node(&mut self, slot: u32, parent: Option<u32>, field: u32) -> u32 {
@@ -1904,6 +1921,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if kind == Kinded::Is(Kind::Tracked) {
             self.count.tracked += 1;
         }
+        if kind == Kinded::Is(Kind::Checked) {
+            self.count.checked += 1;
+        }
         FunctionMark {
             surely: self.count.acted,
             leans: self.count.leans.len() as u32,
@@ -1919,6 +1939,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.log(Event::EndFunction { place });
         if kind == Kinded::Is(Kind::Tracked) {
             self.count.tracked -= 1;
+        }
+        if kind == Kinded::Is(Kind::Checked) {
+            self.count.checked -= 1;
         }
         self.bound_since(begun.raised);
         if self.count.acted > begun.surely {
@@ -1941,6 +1964,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.log(Event::EndFunction { place });
         if kind == Kinded::Is(Kind::Tracked) {
             self.count.tracked -= 1;
+        }
+        if kind == Kinded::Is(Kind::Checked) {
+            self.count.checked -= 1;
         }
     }
 
@@ -2631,6 +2657,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     || match origin {
                         Origin::Made
                         | Origin::Constant
+                        | Origin::Allocated
                         | Origin::Bound(Holding::Erased)
                         | Origin::Field {
                             holding: Holding::Erased,
@@ -2712,7 +2739,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             }
             Event::Reason(reason) => {
-                if !replay.erased() && !replay.tracked() {
+                if !replay.erased() && !replay.tracked() && !replay.checked() {
                     let member = replay.members.last().copied();
                     self.count.reasons.push((member, reason));
                 }
@@ -2758,6 +2785,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 replay.functions.push(FunctionFrame {
                     tracked: kind == Kind::Tracked,
+                    checked: kind == Kind::Checked,
                     join,
                     constant: replay.constant.take(),
                     bound: replay.bound.len(),
@@ -2894,6 +2922,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let (local, kind) = match stuck {
                 StuckAt::Local(local) => (Some(local), FaultKind::Stuck),
                 StuckAt::Path(local) => (Some(local), FaultKind::UndecidedPath),
+                StuckAt::Allocated => (None, FaultKind::CheckerMemoryEscapes),
                 StuckAt::Member { .. } | StuckAt::Unknown => (None, FaultKind::Stuck),
             };
             self.count.faults.push(Fault {

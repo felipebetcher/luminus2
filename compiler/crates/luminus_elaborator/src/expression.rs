@@ -1610,7 +1610,7 @@ pub(crate) fn call<'s>(
     signs.drain(..telescope.given() as usize);
     let callee = match check.telescope_kind(&telescope)? {
         Kind::Erased => Callee::Erased,
-        Kind::Runs | Kind::Tracked => Callee::Counted,
+        Kind::Runs | Kind::Tracked | Kind::Checked => Callee::Counted,
     };
     let filled = read_entries(check, node, entries, &signs, callee, Entries::Values, false)?;
     stand_at(check, at_node(node));
@@ -3514,8 +3514,29 @@ fn function_with<'s>(
     else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
+    // A result written `constant U` makes a function the checker runs,
+    // of result `U` (`language/values.md`, Functions the checker runs).
+    let (result, checked) = match result {
+        Some(result) => match marking(statement, result) {
+            Marking::Constant(operand) => (Some(operand), true),
+            _ => (Some(result), false),
+        },
+        None => (None, false),
+    };
+    if checked && kind.is_some_and(|kind| kind != Kind::Checked) {
+        return Err(check.run_mut().error(
+            Code::MarkDoesNotFit,
+            at_node(node),
+            Message::new(
+                "a function the checker runs, of a result `constant U`, states no other kind",
+            ),
+        ));
+    }
     // A function with no `->` states that it runs.
-    let stated = kind.or(result.is_none().then_some(Kind::Runs));
+    let stated = match checked {
+        true => Some(Kind::Checked),
+        false => kind.or(result.is_none().then_some(Kind::Runs)),
+    };
     let binders: Vec<Node> = binders.collect();
     let mut binders_of = closed;
     binders_of.extend(of_signature(check, &binders));

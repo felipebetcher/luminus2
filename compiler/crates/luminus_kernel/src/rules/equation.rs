@@ -146,6 +146,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         match self.known_name(member.global()) {
             Some(Known::Layout) => return self.layout_call(member, runs),
+            // In a run of the checker an allocation never fails.
+            Some(Known::Allocates) if self.state.checker => {
+                return self.allocated_call(member, runs);
+            }
             // Its result is the float literal itself.
             Some(Known::FromBits { .. }) => return Ok(None),
             _ => {}
@@ -187,7 +191,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let mut telescope = self.telescope_of(closure)?;
         if telescope.count() != 2 {
-            return Ok(None);
+            return self.named_by_constructor(closure);
         }
         let word_type = self.parameter(&telescope)?;
         let (signed, bits) = match self.numeric(word_type) {
@@ -205,7 +209,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(None);
             }
             Err(crate::rules::run::Refusal::Wrong(wrong)) => return Err(wrong),
-            Ok(_) => return Ok(None),
+            Ok(_) => return self.named_by_constructor(closure),
         };
         let variable = self.bind(&mut telescope)?;
         let equation = self.parameter(&telescope)?;
@@ -258,6 +262,158 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let proof_type = self.parameter(&at_value)?;
         let proof = self.state.region.local(proof_type);
         let fields = self.state.run_of(&[word, proof]);
+        Ok(Some(self.state.region.tuple(fields)))
+    }
+
+    /// A call of an allocator in a run of the checker
+    /// (`language/values.md`, The checker's memory): it never fails, and
+    /// gives its last field the second constructor at a new address and
+    /// new tokens, of origin `Allocated`, and its other fields new tokens.
+    /// No store is kept: what a cell holds is the content of its access,
+    /// which each read and write takes as an argument, so a read names
+    /// its value from it (`named_by_constructor`). Two allocations are
+    /// two variables, never one value, whatever order they run in.
+    fn allocated_call(
+        &mut self,
+        member: crate::rules::value::RigidNode,
+        runs: &[crate::rules::value::Arguments],
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let type_ = self.state.declared_type(&self.run, member.mention)?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        let given: u32 = runs.iter().map(|run| run.count).sum();
+        if given != telescope.count() {
+            return Ok(None);
+        }
+        for run in runs {
+            for position in 0..run.count {
+                let argument = self
+                    .state
+                    .region
+                    .value(run.start + position)
+                    .ok_or(Wrong::Malformed)?;
+                self.give(&mut telescope, argument)?;
+            }
+        }
+        let result = self.result(&telescope)?;
+        let Value::TupleType(closure) = self.weak_head(result)? else {
+            return Ok(None);
+        };
+        let mut fields = self.telescope_of(closure)?;
+        let mut values = Vec::with_capacity(fields.count() as usize);
+        while fields.given() + 1 < fields.count() {
+            let type_ = self.parameter(&fields)?;
+            let token = self.state.region.allocated(type_);
+            self.give(&mut fields, token)?;
+            values.push(token);
+        }
+        let made = self.parameter(&fields)?;
+        let Value::Rigid(of) = self.weak_head(made)? else {
+            return Ok(None);
+        };
+        let parameters = self.state.region.rigids[of.0]
+            .arguments
+            .unwrap_or(crate::rules::value::Arguments::NONE);
+        if parameters.count != 1 {
+            return Ok(None);
+        }
+        let held = self
+            .state
+            .region
+            .value(parameters.start)
+            .ok_or(Wrong::Malformed)?;
+        let inside = match self.weak_head(held)? {
+            Value::TupleType(closure) => {
+                let mut parts = self.telescope_of(closure)?;
+                let mut inside = Vec::with_capacity(parts.count() as usize);
+                while parts.given() < parts.count() {
+                    let type_ = self.parameter(&parts)?;
+                    let part = self.state.region.allocated(type_);
+                    self.give(&mut parts, part)?;
+                    inside.push(part);
+                }
+                let inside = self.state.run_of(&inside);
+                self.state.region.tuple(inside)
+            }
+            _ => self.state.region.allocated(held),
+        };
+        let arguments = self.state.run_of(&[held, inside]);
+        let some = self.state.constructed(&self.run, of, 1, arguments)?;
+        values.push(some);
+        let values = self.state.run_of(&values);
+        Ok(Some(self.state.region.tuple(values)))
+    }
+
+    /// The value of a result type `(r: T, same: P(r), ...)` whose
+    /// equation names `r` through a constructor: `P(r)` comes to
+    /// `Equal(C(.., r, ..), C(.., v, ..))`, one constructor on both sides,
+    /// so `r` is `v` by its injectivity, as `read` names the value it
+    /// gives by its content (`language/memory.md`, `Access`: reading is
+    /// knowing). Each field after the first is a new variable of its
+    /// type, a proof or a token, which nothing reads. None for any other
+    /// result. O(the fields, and the weak heads of the two sides).
+    fn named_by_constructor(
+        &mut self,
+        closure: crate::rules::value::Closure,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let mut telescope = self.telescope_of(closure)?;
+        if telescope.count() < 2 {
+            return Ok(None);
+        }
+        let variable = self.bind(&mut telescope)?;
+        let equation = self.parameter(&telescope)?;
+        let Some(equal) = self.equality(equation)? else {
+            return Ok(None);
+        };
+        let side = |check: &mut Self, value| -> Result<Option<Written<R::Unknown>>, Wrong> {
+            let head = check.weak_head(value)?;
+            let Some((rigid, _)) = check.state.constructor_of(&check.run, head)? else {
+                return Ok(None);
+            };
+            let given = rigid
+                .arguments
+                .unwrap_or(crate::rules::value::Arguments::NONE);
+            let mut fields = Vec::with_capacity(given.count as usize);
+            for position in 0..given.count {
+                fields.push(
+                    check
+                        .state
+                        .region
+                        .value(given.start + position)
+                        .ok_or(Wrong::Malformed)?,
+                );
+            }
+            Ok(Some((rigid, fields)))
+        };
+        let (Some((left, written)), Some((right, values))) =
+            (side(self, equal.left)?, side(self, equal.right)?)
+        else {
+            return Ok(None);
+        };
+        if !self.state.same_global(left.global(), right.global()) || written.len() != values.len() {
+            return Ok(None);
+        }
+        let mut named = None;
+        for (field, value) in written.iter().zip(&values) {
+            if self.state.force(&self.run, *field)? == variable {
+                named = Some(*value);
+            }
+        }
+        let Some(value) = named else {
+            return Ok(None);
+        };
+        let mut at_value = self.telescope_of(closure)?;
+        self.give(&mut at_value, value)?;
+        let mut fields = vec![value];
+        while at_value.given() < at_value.count() {
+            let type_ = self.parameter(&at_value)?;
+            let field = self.state.region.local(type_);
+            self.give(&mut at_value, field)?;
+            fields.push(field);
+        }
+        let fields = self.state.run_of(&fields);
         Ok(Some(self.state.region.tuple(fields)))
     }
 
@@ -629,6 +785,9 @@ fn fits(signed: bool, bits: u32, negative: bool, magnitude: &[u32]) -> bool {
         (true, true) => natural::compare(magnitude, &limit).is_le(),
     }
 }
+
+/// A value written with a constructor, and its arguments.
+type Written<U> = (crate::rules::value::RigidNode, Vec<Value<U>>);
 
 /// How an equation reads the number of the value it names.
 #[derive(Clone, Copy, PartialEq, Eq)]

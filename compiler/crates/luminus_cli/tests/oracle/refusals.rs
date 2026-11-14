@@ -152,6 +152,13 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
                 Owed("the name of a join point given as an argument where code runs"),
             ),
             FaultKind::UndecidedPath => (68, Mutant),
+            FaultKind::CheckerMemoryEscapes => (
+                2035,
+                Owed(
+                    "a constant whose value holds an address an allocation gave in the \
+                     checker's memory: no operator writes a call of an allocator",
+                ),
+            ),
             FaultKind::Stuck => (
                 63,
                 Owed(

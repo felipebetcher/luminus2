@@ -1439,11 +1439,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // it stands where code runs, which the position around says: a
         // value held `ghost` by the class of its type alone is no
         // position where nothing is compiled.
-        let compiled = !erased && to == Given::Binder && self.count.erased == 0;
+        // Nothing in the body of a function the checker runs is
+        // compiled: what runs there runs in the checker.
+        let compiled =
+            !erased && to == Given::Binder && self.count.erased == 0 && self.count.checked == 0;
+        // Each argument in the program of a function the checker runs is
+        // a value it computes (`language/values.md`, Functions the
+        // checker runs).
+        let checked = telescope.kind() == Some(Kind::Checked)
+            && !matches!(mark, Some(Class::Ghost | Class::Tracked));
         let mut computed = None;
         if erased {
             self.enter_erased();
-        } else if compiled && (binder.constant || self.chosen_at_compile_time(expected)?) {
+        } else if compiled
+            && (binder.constant || checked || self.chosen_at_compile_time(expected)?)
+        {
             computed = Some(self.enter_constant(expected, Computes::Always));
         } else {
             self.enter_held(expected, mark, to)?;
@@ -2957,7 +2967,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 written.push((self.run.writing().bind(node), written_binder));
                 self.state.region.give(start + position as u32, local);
+                // A binder of a function the checker runs is a constant.
                 let constant = expected.constant
+                    || kind == Kinded::Is(Kind::Checked)
                     || (kind != Kinded::Is(Kind::Erased)
                         && self.chosen_at_compile_time(asked).map_err(refusal)?);
                 if constant {

@@ -208,6 +208,20 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   that is not the whole value of a definition (`at_value_of_definition`),
   on a field, or whose type names a binder before it that runs. The
   kernel is shown the part as written and computes it again.
+- A function the checker runs (`Kind::Checked`, a result `constant U`)
+  gives a value the checker computes at each call (`callee_verdict`):
+  each argument in the program stands where a constant does, unless the
+  call is itself in such a body, where nothing is compiled
+  (`count.checked`); each binder is a constant, and what its body runs
+  makes no definition an action. Evaluation does not open a call of
+  one: a rule that compares runs it with the checker's memory to a
+  value form (`constant.rs`, `checked_call`). That memory keeps no
+  store: what a cell holds is the content in the type of its access,
+  which each read and write takes as an argument, so a read names its
+  value through `.Initialized` (`equation.rs`, `named_by_constructor`);
+  an allocator (`Known::Allocates`) never fails while the checker runs
+  (`State::checker`) and gives new variables of origin `Allocated`,
+  which no value form holds (LUS2035, `StuckAt::Allocated`).
 - `equation.rs` is a declared function computed by the equation of its
   result: where the result is an integer of a fixed type and an
   equation of its number, or of that number modulo the size of the
@@ -705,8 +719,8 @@ pieces read by value, cycles of definitions, and when a definition
 unfolds inside its block.
 Keys, constants of a sequence and the values of the top level are
 there: closed, computed to a value form, a key called through, a key
-out of its place. Not there yet, of rule 6: a function the checker runs
-(`-> constant U`); a local with an address. What a binder its type
+out of its place. Not there yet, of rule 6: a local with an address; LUS2034 for a call
+of a function the checker runs on a path it does not decide. What a binder its type
 calls through is given ends (`CalledThroughMayNotEnd`). Of
 levels: the
 levels of the program, which need a cell of static memory to name one;

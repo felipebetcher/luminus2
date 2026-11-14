@@ -948,6 +948,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some(stepped) = self.nested(|check| check.equation_step(neutral))? {
             return Ok(Some(stepped));
         }
+        if let Some(stepped) = self.nested(|check| check.checked_call(neutral))? {
+            return Ok(Some(stepped));
+        }
         self.nested(|check| check.operands_step(neutral))
     }
 

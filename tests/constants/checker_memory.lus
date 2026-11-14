@@ -1,0 +1,54 @@
+// A function whose result is `constant U` runs in the checker at each
+// call, with the checker's memory: an allocation never fails there, and a
+// read gives what the access to its cell says the cell holds.
+
+(Pointer, Access, read, move_out, write, Heap, Allocation, allocate, deallocate, checker_heap, close_checker_heap) = std.memory;
+
+half = function (seed: constant u64) -> constant u64 { seed / 2 };
+two = half(seed = 4);
+two_is: Equal(two, 2) = .Reflexivity;
+in_code = function (x: u64) -> u64 { half(seed = 6) };
+
+// Each write leaves the content in the type of the access, and each read
+// takes it from there: the type does not grow with the writes.
+stored = function (first: constant u64, second: constant u64) -> constant u64 {
+    heap = checker_heap();
+    (state, made) = allocate(T = u64, state = heap);
+    match made {
+        .None {
+            close_checker_heap(heap = state);
+            0
+        }
+        .Some(cell) {
+            (at, access, allocation) = cell;
+            (access) = write(at = at, access = access, value = first);
+            (old, same, access) = move_out(at = at, access = access);
+            (access) = write(at = at, access = access, value = second);
+            (got, same, access) = move_out(at = at, access = access);
+            (state) = deallocate(at = at, access = access, allocation = allocation, state = state);
+            close_checker_heap(heap = state);
+            got
+        }
+    }
+};
+seven = stored(first = 5, second = 7);
+seven_is: Equal(seven, 7) = .Reflexivity;
+
+// An address of the checker's memory never reaches the program.
+leaked = function () -> constant Option(Pointer(u64)) {
+    heap = checker_heap();
+    (state, made) = allocate(T = u64, state = heap);
+    match made {
+        .None {
+            close_checker_heap(heap = state);
+            .None
+        }
+        .Some(cell) {
+            (at, access, allocation) = cell;
+            (state) = deallocate(at = at, access = access, allocation = allocation, state = state);
+            close_checker_heap(heap = state);
+            .Some(at)
+        }
+    }
+};
+address = leaked(); //~ ERROR LUS2035

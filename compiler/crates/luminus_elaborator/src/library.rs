@@ -120,6 +120,7 @@ names! {
     Float = "Float",
     LayoutOf = "layout",
     // A read and a write of a cell (`language/memory.md`).
+    Allocate = "allocate",
     Read = "read",
     MoveOut = "move_out",
     Write = "write",

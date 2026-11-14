@@ -256,3 +256,10 @@ its tests. A needs the reads of E.
   computes to a value (a type with no array). Not yet: a fact `Solid(T)`
   or `Filled(v)` in scope answering for a type whose layout waits. The
   oracle's `Ghost` operator marked a binder already `ghost`; fixed.
+- **A built.** `Kind::Checked` for a result `constant U`; the checker's
+  memory keeps no store; a constant that allocates, writes, reads and
+  frees computes, and an address that leaves is LUS2035. A bare former
+  whose parameters all have defaults was no type (`Heap` in
+  `-> constant Heap`); `some.rs` now applies it to its defaults. Not yet:
+  LUS2034 for a call on a path the checker does not decide; `static`'s
+  cell (phase 23, static memory).
