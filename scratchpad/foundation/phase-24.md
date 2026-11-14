@@ -16,24 +16,22 @@ before it built.
   writes its moves, and asks those binders again after. So a move that
   gives a new value (`thaw`'s part) is in scope of the request's open
   arguments, and no statement is walked twice.
-- C: the count of a record used whole or by fields is built. Left: `mutable
-  v.f = e;` of a local with no address, the address of a field and the
-  cut and mend by field, `x.f` of a cell, a variant in a cell and a
-  `match` on an address.
-- D to H: not started.
-
-## Where things stand
-
-`luminus check --root std=library library`: 101 errors, 52 s. 15 are
-LUS9003, of which 13 are "the compiler does not search for the token"
-(`access`, `allocation`, `effects`, `rest`, `own`, `mask`, `left`); 9 are
-the old `loop` form (README, to do 1). The rest are mostly what such a
-failure leaves after it, so the count says little until tokens are found.
-
-What exists: the base of the search (`tokens.rs`), which takes the
-innermost local, or field of one, that is an `Access` at an address that
-converts; `forget` before a write; the cell of a local; `read`,
-`move_out`, `write` and the index functions; `Sized`.
+- C: the count of a record used whole or by fields, and `mutable v.f =
+  e;` of a local with no address (`records.rs`), are built. Left: the
+  address of a field, the cut and mend by field with the shell, `x.f` of
+  a cell, a variant in a cell and a `match` on an address.
+- G is built: strings and `.pointer` of a constant are checker-written
+  externals of `memory.lus` (`text_address`, `constant_address`), each
+  with its `Frozen`, which the search reads.
+- H: the hole of `Kept` is built. Left: `Plain`, a tag read from a `u8`
+  of the scope, bytes before a stretch of numbers, the moves over bytes
+  and over cells of `bytes.lus`, `rep` at `Unaligned`, and
+  `array_of_plain_is_plain`.
+- E: a part that writes a local around it is walked as the value of the
+  name it is bound to (the `MatchOnErased` LUS7001). Left: a jump out of
+  a block that holds a cell, the loop that carries a cell, the rounds of
+  a carried type, the tokens where paths of a `match` meet.
+- D and F: not started.
 
 ## What the research found
 
