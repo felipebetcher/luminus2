@@ -28,7 +28,7 @@ Rules that moved out of this part belong to the maps of their new chapters. They
 | Attributes: `log(binder, operation, grows, unit = lemma, associative = lemma)` before a former of class `tracked`, each lemma checked by its type | none | LUS0001 (arguments by name), then LUS1014. | p2/attribute_log.lus | 1.10 |
 | Declarations: a C symbol is letters, digits and `_`, not first a digit, else LUS0001 | none | Nothing checks the symbol. | p2/symbol_bad.lus | own |
 | Declared values: a declared value of class `ghost` is an erased constant, assumed as every declaration is, `Empty` included | part | `external stop: Empty;` is LUS2031. Every other false ghost declaration is accepted. | p2/declared_empty_value.lus | own |
-| Application, Written and implicit; A name in the place of another: every entry not written `name = e` is by position, at every callee, in a pattern and in a lambda's parameters; a bare name of a binder of the callee other than the one it fills is LUS2058, with both readings and no fix | none | LUS2058 does not exist. A callee that runs reads a bare name as the binder of its name, `Counted.(b, a).a` is `a`; an erased callee reads it by position, `Erased.(b, a).a` is `b`; both are accepted, as are the same names in a pattern and in a lambda's parameters. | p2/bare_names_one_reading.lus | own |
+| Application, One order; Names at a callee that runs: entries stand in the order of the declaration at every callee and in patterns, a name never moves an entry, and one before an entry declared earlier is LUS2058; at a counted callee each written binder is named, `name = e` or the bare `name` of a variable of that name, and an unnamed entry is LUS2059 (no fix where it is the bare name of another binder); at an erased callee entries are read by place and may be named in place; a pattern follows its constructor; a lambda names its binders freely, in order | part | An erased callee reads by place, a lambda names freely, and entries by name are accepted. Neither code exists: at a counted callee, entries by name in any order, entries with no name, and a bare name of another binder (read as that binder) are all accepted, in a pattern too. | p2/bare_names_one_reading.lus | own |
 | Application, A proposition left out: no key, class `ghost`, stated of values (a `type` or declared former with a value parameter or index, a `type` with no constructor, a function type to one) | part | A `proposition` type and a declared former of sort `ghost Type` are answered. A `ghost` `type` with an index that is not marked `proposition`, and `type { }`, are LUS2002 with LUS2053. | p2/prop_unmarked.lus | own |
 | Application, A proposition left out: one whose type holds an unknown is answered by the hypotheses that unify, innermost first, the next tried | none | LUS2002 on the unknown. | p2/prop_unknown.lus | own |
 | Application, A written log where one is found: a function whose result writes known entries of a log stands where the entries are asked to be found, wrapped in a lambda | none | No wrapping: LUS2008. No former declares a log yet. | p2/written_log.lus. Needs `#[log(done, append, front, unit = …, associative = …)]` on `Effects` in `effects.lus`, and `effects.lus` in `tests/std`. | 1.10 |
@@ -46,7 +46,7 @@ Rules that moved out of this part belong to the maps of their new chapters. They
 
 ## Count
 
-Of 111 rules: 74 whole, 17 part, 20 none.
+Of 111 rules: 74 whole, 18 part, 19 none.
 
 Some rules changed, moved in or are new, and are whole by a program run now:
 - a running function declared to `Empty` never returns: `p2/whole/empty_never_returns.lus`;
@@ -75,7 +75,7 @@ One rule is whole by reading, not by a program: "an unknown of a program value i
 Each is a program the compiler accepts and the text refuses, or one that gets LUS9003. These are fixed before anything else is built.
 
 1. **A declared former is taken as positive in every argument.** `Bad = ghost type { Make(n: Neg(Self)) }` is accepted (`p2/positivity_undeclared.lus`), and with an intro and an elimination it proves `Empty` from no hypothesis (`p/r/positivity_declared.lus`).
-2. **A bare name of another binder is accepted.** `Counted.(b, a)` (read by name today), `Erased.(b, a)` (read by position today), `.(b, a) = c` and `function (b, a) { a }` at `function (a: u64, b: u64)` are all accepted, where the text says LUS2058 (`p2/bare_names_one_reading.lus`, lines 17, 18, 21, 23).
+2. **Entries at a counted callee are neither ordered nor named.** `Counted.(x, y)`, `Counted.(b, a)` (read today as `a = a, b = b`), the pattern `.(b, a) = c` at a type that runs, and `Counted.(b = y, a = x)` are all accepted, where the text says LUS2059 for the first three and LUS2058 for the last (`p2/bare_names_one_reading.lus`, lines 14, 15, 23, 16).
 3. **A bad C symbol is accepted.** `"9abc"`, `"a-b"` and `""` pass where the text says LUS0001 (`p2/symbol_bad.lus`).
 4. **Attributes with wrong arguments are accepted.** `#[inline(1)]`, `#[inline, noinline]`, `#[budget(0)]` and `#[budget]` pass where the text says LUS1015 (`p2/attribute_arguments.lus`).
 5. **Misplaced attributes are accepted.** `#[inline]` before a `type`, a value or an `external`, and `#[budget]` before an `external`, pass where the text says LUS1015 (`p2/attribute_misplaced.lus`).

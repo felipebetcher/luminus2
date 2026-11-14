@@ -1,23 +1,28 @@
-// Every entry not written `name = e` is read by position, at every callee, in a
-// pattern and in a lambda's parameters. An entry by position that is a bare name
-// of a binder of the callee other than the one it fills is LUS2058
-// (syntax.md, Application, "A name in the place of another").
+// Entries stand in the order of the declaration at every callee and in patterns,
+// and a name never moves an entry (LUS2058). At a counted callee each written
+// binder is named, `name = e` or the bare `name` of a variable of that name
+// (LUS2059). At an erased callee entries are read by place, and may be named in
+// place. A lambda names its binders freely, in order (syntax.md, Application,
+// "One order" and "Names at a callee that runs").
 Natural = type { Zero, Successor(predecessor: Self) };
 Counted = free type { (a: u64, b: u64) };
 Erased = type { (a: Natural, b: Natural) };
 
-// The names in order, or names of no binder: read by position, no error.
-in_order_counted = function (a: u64, b: u64) -> Equal(Counted.(a, b).a, a) { .Reflexivity };
-in_order_erased = function (a: Natural, b: Natural) -> Equal(Erased.(a, b).a, a) { .Reflexivity };
-other_counted = function (x: u64, y: u64) -> Equal(Counted.(x, y).a, x) { .Reflexivity };
-other_erased = function (x: Natural, y: Natural) -> Equal(Erased.(x, y).a, x) { .Reflexivity };
-by_name = function (a: Natural, b: Natural) -> Equal(Erased.(a = b, b = a).a, b) { .Reflexivity };
+// A counted callee: named in order, by `name = e` or by the bare name.
+bare_in_order = function (a: u64, b: u64) -> Equal(Counted.(a, b).a, a) { .Reflexivity };
+named_in_order = function (x: u64, y: u64) -> Equal(Counted.(a = x, b = y).a, x) { .Reflexivity };
+unnamed = function (x: u64, y: u64) -> u64 { Counted.(x, y).a }; //~ ERROR LUS2059
+other_binder = function (a: u64, b: u64) -> u64 { Counted.(b, a).a }; //~ ERROR LUS2059
+out_of_order = function (x: u64, y: u64) -> u64 { Counted.(b = y, a = x).a }; //~ ERROR LUS2058
 
-// A bare name of another binder, at a callee that runs and at an erased one.
-swapped_counted = function (a: u64, b: u64) -> u64 { Counted.(b, a).a }; //~ ERROR LUS2058
-swapped_erased = function (a: Natural, b: Natural) -> Natural { Erased.(b, a).a }; //~ ERROR LUS2058
+// An erased callee: read by place, whatever the names.
+by_place = function (a: Natural, b: Natural) -> Equal(Erased.(b, a).a, b) { .Reflexivity };
+named_in_place = function (a: Natural, b: Natural) -> Equal(Erased.(a = b, b = a).a, b) { .Reflexivity };
 
-// In a pattern and in a lambda's parameters.
-pattern = function (c: Counted) -> u64 { .(b, a) = c; a }; //~ ERROR LUS2058
+// A pattern follows the class of its constructor.
+pattern_counted = function (c: Counted) -> u64 { .(b, a) = c; a }; //~ ERROR LUS2059
+pattern_erased = function (e: Erased) -> Equal(e.a, e.a) { .(b, a) = e; .Reflexivity };
+
+// A lambda names its binders freely, in order: `b` names the first binder.
 Join = function (a: u64, b: u64) -> u64;
-lambda: Join = function (b, a) { a }; //~ ERROR LUS2058
+first: Join = function (b, a) { b };
