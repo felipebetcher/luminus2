@@ -430,10 +430,12 @@ follows. A recursive call takes defaults as any call does
 fields, lambda binders and the invariants of a loop.
 
 `= _` on a binder of a function whose result is no type, where no later binder
-and no result mentions the binder, the binder is no key, and its type has
-more than one value and is no proposition, token or fact, no trait the table
-fills, and no call or field of a variable, is a warning (LUS2053): no call
-can find it. A type whose head is a variable is what each call makes it:
+and no result mentions the binder, the binder is no key, and no stage of
+**What is left out** can answer it from its type, is a warning (LUS2053): no
+call can find it. Those stages answer a type of one value, a proposition, a
+token, a fact, a goal or a judgment a hole decides ([Proofs](proofs.md#decided-holes)),
+such as `full: Full(content) = _`, a trait the table fills, and a call or a
+field of a variable. A type whose head is a variable is what each call makes it:
 `owes: Owes(a, b) = _` in a trait has one value at one instance and is a fact
 at another. The fix takes `= _` off.
 
@@ -478,7 +480,11 @@ type at the parameters `value` packs ([Views](memory.md#views)).
 It lists the binders its type writes, and binds an implicit one by name when it
 needs it, `function (smaller, y = pair) { ... }`; the others are in scope with
 no name. So a lambda for a tracked function type whose binders are all implicit
-is `function () { ... }`.
+is `function () { ... }`. A lambda given as an entry whose type names an
+unknown of its statement, one a token found at the end of the statement
+fixes included, waits for it, as any step waits on an unknown, and is
+checked once it is fixed, so its patterns may take apart a type only a token
+of the statement fixes.
 
 **Constructors.** A constructor `.name` takes its type from where it stands,
 the expected type or the matched type, with no look-through: `.None` where a
@@ -1133,7 +1139,9 @@ statement, left to right, under a name the program cannot write (as an operator
 is, [Operators](values.md#operators)). Its requests are answered where it
 stands and asked for the last time right after it
 ([The search for tokens](tokens.md#the-search-for-tokens)). So an action may be
-an argument, the head of a path or a scrutinee.
+an argument, the head of a path or a scrutinee. A path on it, `give().made`,
+takes that field, and its other `tracked` and erased fields come into scope
+with no name, as from a pattern that leaves them out.
 
 A block, `match` or `loop` inside an expression that changes an outside
 local, uses an outside token, gives a new value, or holds a call of a loop is

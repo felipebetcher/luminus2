@@ -648,7 +648,9 @@ its fields with bytes, `(head, tail)` to `Unit`; of several constructors,
 last, which stands alone; of a scalar, `ScalarRep(kind)`, its bytes as a
 `List(Byte)`, but an address, which is `(number: Natural, reach: Natural, word:
 List(Byte))`. The checker computes `rep` where `layout` computes and the value
-is a constructor (at an array, `rep_cells`; at `pack(x)`, `rep(x)`; an integer,
+is a constructor (at an array, `rep_cells`; at `pack(x)`, `rep(x)` whatever
+`T` is, since `layout(Unaligned(T))` is `.Unaligned(layout(T))` at every `T`;
+an integer,
 `bytes.fixed_integer_bytes`; a `Byte` `b`, `[b]`; an address,
 `bytes.address_rep`, whose word is its eight `bytes.piece`s); it is stuck at a
 `Thread`, a function, and an integer or address where `bytes.lus` is not

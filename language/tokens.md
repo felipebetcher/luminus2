@@ -61,12 +61,19 @@ held at `ghost` is no candidate: it has no token to give.
 A proposition of a call is answered by a hypothesis in scope
 ([Application](syntax.md#application)).
 
-**The search.** A candidate **answers** a request when it has its type former
-and each argument the request fixes is proved the same as its own: by
-conversion, then by [Decided equality](proofs.md#decided-equality), whatever
-the type of the argument. The arguments the request leaves **open**, a binder
-the same call leaves out or a `_` of the signature, are then found by
-unification. Then:
+**The search.** The **head** of a request is what its type reduces to at its
+head: a declared former, the former of a `type`, a type variable such as
+`inner: P`, or a projection that does not reduce, such as `A.Owned` of an
+allocator `A` that is a key; two heads are one where they convert. A type
+whose head is a `match` that waits has no head, and no candidate answers it:
+the program names the token. A candidate **answers** a request when it has
+the request's head and each argument the request fixes is proved the same as
+its own: by conversion, then by [Decided equality](proofs.md#decided-equality),
+whatever the type of the argument. The arguments the request leaves **open**,
+a binder the same call leaves out or a `_` of the signature, wholly or in
+part, as `.Prepend(item, _)`, are then found by unifying the request with the
+candidate argument by argument, in order, so an argument whose type names an
+earlier one is unified after it. Then:
 
 - exactly one candidate answers, or pieces that together cover what is
   asked, which the checker mends (below);
