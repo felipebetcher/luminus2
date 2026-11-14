@@ -62,6 +62,8 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 
 #### 1. Attributes and the grammar (done)
 
+- **Done**, on `main`. What it left is placed in units 2, 17, 19, 25,
+  29 and 42.
 - **Subject.** What the parser reads, and one table of attributes: each
   attribute's arguments and where it may stand.
 - **Compiler.**
@@ -116,6 +118,13 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
     unit that builds the form turns the mark.
   - The "not read yet" LUS9003s of a3, a4 and a6 become LUS9004. This
     closes no row: each row stays with its mechanism.
+- **From unit 1.**
+  - The effect of `budget(n)` reads `n` with
+    `luminus_syntax::number_value`.
+  - `role`, `instance`, `unfold_closed`, `property`, `reaches` and `log`
+    stop with LUS9003 in `attributes::read` after their check. They are
+    "not built yet", so they become LUS9004 here, until the unit that
+    gives each its meaning replaces it.
 - **Library and model.** None.
 - **Needs.** Unit 1.
 - **Size.** S, about 1,200 lines: one code at some thirty sites, options
@@ -742,6 +751,9 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - Also two programs of `s2 f1`: a private helper named like a role
     in a `std` file, and a lemma role of a wrong shape refused at its
     line.
+- **From unit 1.** `attributes::read` checks `role`'s place and arguments, then
+  stops with LUS9004 (unit 2). This unit replaces that with the meaning,
+  and checks the semantic half of the place: a declaration under `std` whose shape fits the role.
 - **Library and model.** About 295 `#[role]` attributes in `library/` and
   `tests/std`. No `external` is added.
 - **Needs.** Unit 1.
@@ -812,6 +824,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a6.37: `a6/p2/objective.lus`.
   - a6.32, a6.33: `a6/p2/depth.lus`.
   - a2.6, a defect, and a2.7: `a2/p2/fn_capture_fact.lus`.
+- **From unit 1.** `attributes::read` checks `property` and `reaches`'s place and arguments, then
+  stops with LUS9004 (unit 2). This unit replaces that with the meaning,
+  and checks the semantic half of the place: an `external` that gives a sort.
+  `Declared::Sort { class, .. }` already carries it.
 - **Library and model.**
   - `#[property(objective)]` on `Stake`, `At`, `Invariant`,
     `Permanent`, `Own`, `Allocation`, `Cell`, `SequentialCell`, `Wrote`
@@ -947,6 +963,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a3.10: `a3/p2/equal_outside_table.lus`.
   - a3.11: `a3/p2/operator_own_instance.lus`.
   - a3.13, a3.14: `a3/p2/decide.lus`.
+- **From unit 1.** `attributes::read` checks `instance`'s place and arguments, then
+  stops with LUS9004 (unit 2). This unit replaces that with the meaning,
+  and checks the semantic half of the place: an instance of a trait at a former, in the module of the trait or of
+  the former.
 - **Library and model.** One `#[instance]` per pair of trait and former,
   in the prelude, `fixed_integers.lus`, `memory.lus`, `floats.lus` and
   `rationals.lus`.
@@ -1075,6 +1095,9 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
     atom first met as `pattern(x)` states its range;
   - `library/programs/constant_operation_number.lus` (examples/bits 156):
     `natural(s)` of a constant operation's result is computed, not an atom.
+- **From unit 1.** `attributes::read` checks `unfold_closed`'s place and arguments, then
+  stops with LUS9004 (unit 2). This unit replaces that with the meaning,
+  and checks the semantic half of the place: a definition of a `function`.
 - **Library and model.**
   - The views `natural` and `integer`, with `integer_injective` and the
     range laws, in `fixed_integers.lus`.
@@ -1376,6 +1399,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a2.19: `Effects` with its log.
   - a3.28: a loop over the `Effects`.
   - a5.44: `a5/m2/trace.lus`.
+- **From unit 1.** `attributes::read` checks `log`'s place and arguments, then
+  stops with LUS9004 (unit 2). This unit replaces that with the meaning,
+  and checks the semantic half of the place: a former of class `tracked`.
+  `Declared::Sort { class, .. }` already carries it.
 - **Library and model.** `effects.lus` readable and copied into
   `tests/std`. `#[log]` on `Effects` and `ArrayList`.
 - **Needs.** Unit 41.
