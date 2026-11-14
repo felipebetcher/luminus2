@@ -119,8 +119,7 @@ LUS1004, naming the form.
 ## Tests
 
 A test of what the compiler says of a program is a program of
-`tests/elaboration/`, or of one of the folders below, each a folder of
-several files:
+`tests/elaboration/`, or of one of the folders below:
 
 - `tests/usage/`: the classes, the marks and the count of uses.
 - `tests/actions/`: rule 6 of Rules.
@@ -147,7 +146,7 @@ several files:
 - `tests/termination/`: recursion, cycles, a fuel and when a definition
   unfolds inside its block.
 - `tests/modules/`: paths, visibility, the prelude, roots, cycles of
-  modules and rules across modules.
+  modules and rules across modules, each a folder of several files.
 
 `tests/elaborator.rs` holds what no program shows: the grouping, the
 reads, the site of a value written back, a sequence written back, a body
