@@ -956,24 +956,14 @@ pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
     Ok(())
 }
 
-/// Ends a definition: the comparisons that still wait are asked at last,
-/// and an unknown made since `first` that has no solution cannot be
-/// inferred.
-pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
-    settle_statement(check, Since::WHOLE)?;
-    // The literals are decided first: a number that still waits on its
-    // type is of the numbers the checker reasons with, where nothing
-    // runs.
-    for kept in 0..check.run().waiting.len() {
-        let waiting = &check.run().waiting[kept];
-        if let Waits::Walk(walk) = &waiting.what
-            && walk.step().is_number(check)
-        {
-            take_up(check, kept as u32, true)?;
-            drain(check)?;
-        }
-    }
-    for kept in 0..check.run().waiting.len() {
+/// Asks at last the comparisons kept at these places that still wait:
+/// two calls of one definition whose opened forms wait on an unknown are
+/// compared by their arguments, which may solve it. The end of a
+/// definition asks every one, and a difference is refused there
+/// (`blames`); a binding by a pattern asks those its value's type waits
+/// on (`pattern_asks`) and leaves a difference to the end.
+fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
+    for kept in kept {
         let waiting = &check.run().waiting[kept];
         let Waits::Comparison { found, expected } = &waiting.what else {
             continue;
@@ -1001,7 +991,7 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
                 // either; two such calls are one where a comparison
                 // meets them, which is why a comparison is kept.
                 let run = check.run_mut();
-                if run.late.iter().any(|late| late.unknown() == on) {
+                if blames && run.late.iter().any(|late| late.unknown() == on) {
                     let refined = run.waiting[kept].refined;
                     run.settle(kept as u32);
                     run.late_comparisons
@@ -1013,6 +1003,7 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
                         });
                 }
             }
+            Ok(Conversion::Different) if !blames => give_up(check, trial),
             Ok(Conversion::Different) => {
                 give_up(check, trial);
                 return Err(blame(check, Wrong::Mismatch.into(), place.at));
@@ -1023,6 +1014,49 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
             }
         }
     }
+    Ok(())
+}
+
+/// A binding by a pattern takes its value apart where it stands, so its
+/// rows read the type of the value there: what the walk of the value woke
+/// is asked again, and the comparisons that still wait on an unknown the
+/// type holds are asked at last, as the end of the definition asks them.
+pub(crate) fn pattern_asks(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<()> {
+    drain(check)?;
+    let mut kept = Vec::new();
+    for unknown in check.unknowns_held(type_)? {
+        let mut next = check.run().unknowns[unknown.index()].waiting;
+        while let Some(at) = next {
+            let waiting = &check.run().waiting[at as usize];
+            if matches!(waiting.what, Waits::Comparison { .. }) && !kept.contains(&(at as usize)) {
+                kept.push(at as usize);
+            }
+            next = waiting.next;
+        }
+    }
+    kept.sort_unstable();
+    ask_at_last(check, kept, false)
+}
+
+/// Ends a definition: the comparisons that still wait are asked at last,
+/// and an unknown made since `first` that has no solution cannot be
+/// inferred.
+pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
+    settle_statement(check, Since::WHOLE)?;
+    // The literals are decided first: a number that still waits on its
+    // type is of the numbers the checker reasons with, where nothing
+    // runs.
+    for kept in 0..check.run().waiting.len() {
+        let waiting = &check.run().waiting[kept];
+        if let Waits::Walk(walk) = &waiting.what
+            && walk.step().is_number(check)
+        {
+            take_up(check, kept as u32, true)?;
+            drain(check)?;
+        }
+    }
+    let every = (0..check.run().waiting.len()).collect();
+    ask_at_last(check, every, true)?;
     // A type that an unknown fixed since may have one value.
     for index in first..check.run().unknowns.len() {
         settle(check, index, true)?;

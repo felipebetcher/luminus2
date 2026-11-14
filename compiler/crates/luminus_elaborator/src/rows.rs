@@ -271,6 +271,8 @@ pub(crate) fn bind_rows<'s>(
     (root, value): (Typed<Unknown>, Value<Unknown>),
     subject: Subject,
 ) -> Elab<()> {
+    // The rows read the type of the value here (`unify.rs`, `pattern_asks`).
+    crate::unify::pattern_asks(check, root.type_())?;
     let mut rows = Rows {
         places: vec![Place {
             at: Stands::Root,

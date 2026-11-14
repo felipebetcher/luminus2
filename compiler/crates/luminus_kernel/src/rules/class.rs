@@ -789,20 +789,38 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let depth = self.classes_inside.len();
         self.classes_inside.push(Inside::Match(closure));
-        let class = self.branches_class(former, closure);
+        let class = self.branches_class(scrutinee, former, closure);
         self.classes_inside.truncate(depth);
-        class.map(|class| class.unwrap_or(TypeClass::GHOST))
+        match class {
+            Ok(class) => Ok(class.unwrap_or(TypeClass::GHOST)),
+            // A branch read outside the refinement it is checked under,
+            // where the scrutinee is no variable, may hold a value whose
+            // type only that refinement gives: the sort of the `match`
+            // bounds the class of every branch.
+            Err(Refusal::Wrong(Wrong::NotAType)) => self.selected_class(type_),
+            Err(refusal) => Err(refusal),
+        }
     }
 
+    /// The class all branches share. Each is read as the rule checks it:
+    /// a scrutinee that is a variable is defined as the constructor of
+    /// the branch for its extent, so what has a type only there is read.
     fn branches_class(
         &mut self,
+        scrutinee: Value<R::Unknown>,
         former: RigidNode,
         closure: ClosureNode,
     ) -> Rule<'s, Option<TypeClass>, R> {
+        let variable = match self.force(scrutinee)? {
+            Value::Local(local) if self.local_value(local).is_none() => Some(local),
+            _ => None,
+        };
         let constructors = self.state.constructor_mentions(&self.run, former.mention);
         let (written, default) = self.state.match_branches(&self.run, closure)?;
         let mut shared: Option<TypeClass> = None;
-        let mut arms: Vec<(Arm, Vec<Value<R::Unknown>>)> = Vec::new();
+        // Each arm, the fields it binds, and the constructor it stands for.
+        type Branch<U> = (Arm, Vec<Value<U>>, Option<Value<U>>);
+        let mut arms: Vec<Branch<R::Unknown>> = Vec::new();
         for (number, _) in written {
             let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
             let constructed = self.constructed(former, constructor, closure.environment)?;
@@ -811,27 +829,44 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .into_iter()
                 .map(|field| field.0)
                 .collect();
-            arms.push((Arm::Constructor(number), bound));
+            arms.push((Arm::Constructor(number), bound, Some(constructed.value)));
         }
         if default {
-            arms.push((Arm::Default, Vec::new()));
+            arms.push((Arm::Default, Vec::new(), None));
         }
-        for (arm, bound) in arms {
-            let branch = self.state.enter_branch(&self.run, closure, arm, &bound)?;
-            let branch = self.weak_head(branch)?;
-            if let Value::Neutral(neutral) = branch
-                && let Some(Elimination::Match(inner)) =
-                    self.state.region.neutrals[neutral.0].elimination
-            {
-                let inner = self.state.region.closures[inner.0];
-                if self.state.same_term(inner, closure) {
-                    continue;
-                }
+        for (arm, bound, value) in arms {
+            let before = self.state.region.refined();
+            if let (Some(local), Some(value)) = (variable, value) {
+                self.state.region.refine(local, value);
             }
-            let class = self.class_of(branch)?;
-            shared = Some(shared.map_or(class, |shared| shared.shared(class)));
+            let class = self.branch_class(closure, arm, &bound);
+            self.state.region.restore(before);
+            if let Some(class) = class? {
+                shared = Some(shared.map_or(class, |shared| shared.shared(class)));
+            }
         }
         Ok(shared)
+    }
+
+    /// The class of one branch, none where it is the `match` itself again.
+    fn branch_class(
+        &mut self,
+        closure: ClosureNode,
+        arm: Arm,
+        bound: &[Value<R::Unknown>],
+    ) -> Rule<'s, Option<TypeClass>, R> {
+        let branch = self.state.enter_branch(&self.run, closure, arm, bound)?;
+        let branch = self.weak_head(branch)?;
+        if let Value::Neutral(neutral) = branch
+            && let Some(Elimination::Match(inner)) =
+                self.state.region.neutrals[neutral.0].elimination
+        {
+            let inner = self.state.region.closures[inner.0];
+            if self.state.same_term(inner, closure) {
+                return Ok(None);
+            }
+        }
+        Ok(Some(self.class_of(branch)?))
     }
 
     /// Whether a field of a `type` is used once, at variables for its

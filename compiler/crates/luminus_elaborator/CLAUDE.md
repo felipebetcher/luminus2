@@ -49,7 +49,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   each such leaf, which proves there the facts of its path: that the
   scrutinee is none of the rows before made only of constructors. A binding
   by a pattern is the same rows with one that goes on with the block,
-  each split a statement that takes the value apart. A binding whose
+  each split a statement that takes the value apart; its rows read the
+  type of the value where it stands, so what that type waits on is asked
+  first, at last where it still waits (`unify.rs`, `pattern_asks`). A binding whose
   pattern has sides is the `match` of its sides, each giving the tuple
   of the names it bound, and the statement that opens the tuple; with
   `else`, the rest of the block is a label whose entry is the `match`

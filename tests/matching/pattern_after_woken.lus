@@ -1,0 +1,24 @@
+// A binding by a pattern reads the type of its value: what the walk of the
+// value woke is asked again before the rows read it.
+
+both = function (a: Bool, b: Bool) -> Bool { match a { .Yes { b } .No { .No } } };
+yes = function (n: Natural) -> Bool { match n { .Zero { .Yes } .Successor(_) { .No } } };
+each = function (a: Bool = _, b: Bool = _, holds: both(a, b) == .Yes) -> (left: a == .Yes, right: b == .Yes) {
+    match a {
+        .Yes { (.Reflexivity, holds) }
+        .No { match holds { } }
+    }
+};
+zero = function (n: Natural = _, holds: yes(n) == .Yes) -> n == 0 {
+    match n {
+        .Zero { .Reflexivity }
+        .Successor(_) { match holds { } }
+    }
+};
+
+// `n` of `zero` is fixed by the comparison `each` left waiting.
+taken = function (n: Natural, x: Bool, holds: both(yes(n), x) == .Yes) -> Natural {
+    parts = each(holds);
+    .Reflexivity = zero(parts.left);
+    n
+};

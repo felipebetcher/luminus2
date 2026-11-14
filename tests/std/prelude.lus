@@ -1755,3 +1755,128 @@ public drop_shifts_contents_by_count = function (T: Type = _, c: List(Content(T)
         }
     }
 };
+
+// Two equal lists stay equal under the same head. `congruence` with
+// `function (rest) { .Prepend(head, rest) }` says it too, but that lambda
+// captures `head`, whose type may hold a fact of a thread (lang.md 2.5).
+// Here `head` is a binder, so nothing is captured.
+public prepend_same = function (T: Type = _, head: T = _, a: List(T) = _, b: List(T) = _, same: a == b)
+    -> List.Prepend(head, a) == List.Prepend(head, b) {
+    match same {
+        .Reflexivity { .Reflexivity }
+    }
+};
+
+public append_with_empty_right_is_itself = function (T: Type = _, list: List(T) = _) -> append(list, .Nil) == list {
+    match list {
+        .Nil { .Reflexivity }
+        .Prepend(head, tail) { prepend_same(self()) }
+    }
+};
+
+public length_of_take_is_count = function (
+    T: Type = _,
+    items: List(T),
+    count: Natural = _,
+    fits: count <= length(items),
+) -> length(take(count, items)) == count {
+    match count {
+        .Zero { .Reflexivity }
+        .Successor(count1) {
+            match items {
+                .Nil { match fits { } }
+                .Prepend(_, tail) {
+                    congruence(function (n) { .Successor(n) }, self(tail, fits))
+                }
+            }
+        }
+    }
+};
+
+public dropping_left_length_gives_right = function (T: Type = _, left: List(T), right: List(T) = _)
+    -> drop(length(left), append(left, right)) == right {
+    match left {
+        .Nil { .Reflexivity }
+        .Prepend(_, tail) { self(tail) }
+    }
+};
+
+// Past the end, take keeps everything.
+public take_past_end_is_whole_list = function (T: Type = _, list: List(T) = _, n: Natural, past: length(list) <= n)
+    -> take(n, list) == list {
+    match n {
+        .Zero {
+            match list {
+                .Nil { .Reflexivity }
+                .Prepend(_, _) { match past { } }
+            }
+        }
+        .Successor(n1) {
+            match list {
+                .Nil { .Reflexivity }
+                .Prepend(head, tail) {
+                    prepend_same(self(n1, past))
+                }
+            }
+        }
+    }
+};
+
+// The front of a front is a front of the list.
+public take_of_longer_take_is_take = function (T: Type = _, items: List(T), m: Natural, n: Natural, fits: m <= n)
+    -> take(m, take(n, items)) == take(m, items) {
+    match m {
+        .Zero { .Reflexivity }
+        .Successor(m1) {
+            match n {
+                .Zero { match fits { } }
+                .Successor(n1) {
+                    match items {
+                        .Nil { .Reflexivity }
+                        .Prepend(head, tail) {
+                            prepend_same(self(tail, m1, n1, fits))
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// The back of a front is a range of the list.
+public drop_of_take_is_take_of_drop = function (T: Type = _, from: Natural, count: Natural, items: List(T))
+    -> drop(from, take(from + count, items)) == take(count, drop(from, items)) {
+    match from {
+        .Zero { .Reflexivity }
+        .Successor(from1) {
+            match items {
+                .Nil {
+                    match count {
+                        .Zero { .Reflexivity }
+                        .Successor(_) { .Reflexivity }
+                    }
+                }
+                .Prepend(_, tail) { self(from1, count, tail) }
+            }
+        }
+    }
+};
+
+// The back of a back is a back of the list.
+public drop_twice_is_drop_of_sum = function (T: Type = _, from: Natural, count: Natural, items: List(T))
+    -> drop(count, drop(from, items)) == drop(from + count, items) {
+    match from {
+        .Zero { .Reflexivity }
+        .Successor(from1) {
+            match items {
+                .Nil {
+                    match count {
+                        .Zero { .Reflexivity }
+                        .Successor(_) { .Reflexivity }
+                    }
+                }
+                .Prepend(_, tail) { self(from1, count, tail) }
+            }
+        }
+    }
+};

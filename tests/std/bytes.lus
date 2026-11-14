@@ -1,0 +1,2539 @@
+// bytes.lus
+// Raw memory. prelude.lus and fixed_integers.lus are in scope.
+//
+// A value in a cell is its bytes, and raw memory is cells of Byte: an
+// Array(Byte, n) is `n` bytes, and a Pointer(Array(Byte, n)) is their address. Raw
+// memory is allocated, read, written, cut by range and freed as any array is
+// (lang.md 2.10). A Pointer(Array(u8, n)) is numbers, not bytes: a cell of u8
+// holds no piece of an address.
+//
+// An access to a cell is an access to its bytes. The checker goes from one to
+// the other where bytes or the value are asked, by the two moves `as_bytes`
+// and `as_value` below (lang.md 4.6). A union is a cell of bytes, read with
+// `from_bytes` and written with `to_bytes`: there is no union type.
+//
+// What the types say when the program runs:
+//   a function that runs   number, value, bytes_of, value_at, pack and unpack
+//                          give the bits they are given, and are no
+//                          instruction; copy_bytes is memcpy; freeze_bytes is
+//                          a load, a `freeze` and a store (lang.md section 5)
+//   a tracked function     a move of the checker: no code
+//   an erased function     piece, low_byte, to_bytes, from_bytes and the laws:
+//                          named in types and in proofs only
+//   a type                 Byte, of the prelude, is one byte, and
+//                          Unaligned(T) is T at alignment 1; Valid has no
+//                          bytes
+//
+// What is trusted of this is the table of layouts, the order of bytes of the
+// target, what LLVM says of `load`, `store`, `memcpy` and `freeze`, and
+// IEEE-754.
+
+(Pointer, Part, Access, size, align, address) = std.memory;
+
+// ---- A byte ----------------------------------------------------------------
+// Byte, one byte of memory, is declared in prelude.lus: a scalar seen through
+// its layout is its bytes (lang.md 2.10). What makes one and reads one is here.
+
+// The byte that is the number `n`. It runs, and it is nothing at runtime.
+public external number: function (n: u8) -> Byte;
+
+// Byte `k` of the address `of`. It is erased: it names a byte in a content.
+public external piece: ghost function (T: Type = _, of: Pointer(T), k: Natural) -> Byte;
+
+// The number of any Byte: `n` for number(n), and for a piece that byte of the
+// number of its address. It exposes nothing: it is no way back to the address.
+public external value: function (b: Byte) -> u8;
+
+public external value_number: function (n: u8 = _) -> value(b = number(n)) == n;
+
+// Byte `k` of an address is byte `k` of its number, the lowest first, which
+// is the order of every target the compiler has (lang.md 3.5).
+public external value_piece: function (T: Type = _, of: Pointer(T), k: Natural, below: k < 8)
+    -> value(b = piece(of, k)) == natural_total_remainder(natural_total_quotient(address(at = of), power_of_two(8 * k)), 256);
+
+// The lowest byte of the number `n`, a u8. It is erased: it names a byte of an
+// integer seen through its layout.
+public external low_byte: ghost function (n: Natural) -> u8;
+
+public external natural_low_byte: function (n: Natural) -> low_byte(n) == natural_total_remainder(n, 256);
+
+// The first `count` bytes of the number `n`, the lowest first, which is the
+// order of every target the compiler has (lang.md section 0).
+public digits = function (n: Natural, count: Natural) -> List(Byte) {
+    match count {
+        .Zero { .Nil }
+        .Successor(rest) { .Prepend(number(n = low_byte(n)), self(natural_total_quotient(n, 256), rest)) }
+    }
+};
+
+// The bytes of an integer: those of its pattern, one for each 8 bits of its
+// width. It is what `rep` gives of an integer.
+public fixed_integer_bytes = function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width)) -> List(Byte) {
+    digits(pattern(x), natural_total_quotient(bits(width), 8))
+};
+
+// The eight pieces of the address `at`, in order.
+public pieces = function (T: Type = _, at: Pointer(T)) -> List(Byte) {
+    .Prepend(piece(at, 0), .Prepend(piece(at, 1), .Prepend(piece(at, 2), .Prepend(piece(at, 3),
+        .Prepend(piece(at, 4), .Prepend(piece(at, 5), .Prepend(piece(at, 6), .Prepend(piece(at, 7), .Nil))))))))
+};
+
+// An address seen through its layout: its number, the size of a cell of T,
+// and its pieces. It is what `rep` gives of an address.
+public address_rep = function (T: Type = _, at: Pointer(T)) -> (number: Natural, reach: Natural, word: List(Byte)) {
+    (address(at), size(T), pieces(at))
+};
+
+// The bytes of a scalar seen through its layout.
+public scalar_word = function (kind: Scalar, value: ScalarRep(kind)) -> List(Byte) {
+    match kind {
+        .Number(_) { value }
+        .Byte { value }
+        .Address { value.word }
+        .Code { value }
+    }
+};
+
+// ---- The bytes of a value --------------------------------------------------
+
+// `count` contents: `bytes` cut there, or with .Uninitialized past their end.
+public fit = function (count: Natural, bytes: List(Content(Byte))) -> List(Content(Byte)) {
+    match count {
+        .Zero { .Nil }
+        .Successor(rest) {
+            match bytes {
+                .Nil { .Prepend(.Uninitialized, self(rest, .Nil)) }
+                .Prepend(byte, tail) { .Prepend(byte, self(rest, tail)) }
+            }
+        }
+    }
+};
+
+public length_of_fit_is_count = function (count: Natural = _, bytes: List(Content(Byte)))
+    -> length(fit(count, bytes)) == count {
+    match count {
+        .Zero { .Reflexivity }
+        .Successor(rest) {
+            match bytes {
+                .Nil { congruence(function (n) { .Successor(n) }, self(.Nil)) }
+                .Prepend(_, tail) { congruence(function (n) { .Successor(n) }, self(tail)) }
+            }
+        }
+    }
+};
+
+// The bytes of the cells of an array: those of each value, and `size` bytes
+// .Uninitialized for an empty cell.
+public cells_bytes = function (
+    T: Type = _,
+    bytes: function (item: T) -> List(Content(Byte)),
+    size: Natural,
+    cells: List(Content(T)),
+) -> List(Content(Byte)) {
+    match cells {
+        .Nil { .Nil }
+        .Prepend(cell, rest) {
+            match cell {
+                .Uninitialized { append(replicate(size, .Uninitialized), self(bytes, size, rest)) }
+                .Initialized(item) { append(bytes(item), self(bytes, size, rest)) }
+            }
+        }
+    }
+};
+
+// The place of the constructor that a value seen through a chain of
+// constructors is, from 0: the number its tag holds, and the place the niche
+// shape reads its number from.
+public choice = function (layout: Layout, value: Rep(layout)) -> Natural {
+    match layout {
+        .Scalar(_, _, _) { 0 }
+        .Array(_, _) { 0 }
+        .Unaligned(_) { 0 }
+        .Record(_, _, _) { 0 }
+        .Field(_, _, _) { 0 }
+        .Erased(_) { 0 }
+        .End { 0 }
+        .Tagged(_, _, _, _, _) { 0 }
+        .Untagged(_, _, _) { 0 }
+        .Choice(_, rest) {
+            match value {
+                .Ok { 0 }
+                .Error(reason = other) { .Successor(self(rest, other)) }
+            }
+        }
+        .Last(_) { 0 }
+        .Niche(_, _, _, _, _, _, _) { 0 }
+    }
+};
+
+// Whether `a` is at most `b`.
+public at_most = function (a: Natural, b: Natural) -> Bool {
+    match a {
+        .Zero { .Yes }
+        .Successor(a1) {
+            match b {
+                .Zero { .No }
+                .Successor(b1) { self(a1, b1) }
+            }
+        }
+    }
+};
+
+// Whether two numbers are equal.
+public equal = function (a: Natural, b: Natural) -> Bool {
+    match a {
+        .Zero {
+            match b {
+                .Zero { .Yes }
+                .Successor(_) { .No }
+            }
+        }
+        .Successor(a1) {
+            match b {
+                .Zero { .No }
+                .Successor(b1) { self(a1, b1) }
+            }
+        }
+    }
+};
+
+// `yes` where `b` is yes, and `no` where it is no.
+public pick = ghost function (T: Type = _, b: Bool, yes: T, no: T) -> T {
+    match b {
+        .Yes { yes }
+        .No { no }
+    }
+};
+
+public Pick = function (b: Bool, yes: ghost Type, no: ghost Type) -> ghost Type {
+    match b {
+        .Yes { yes }
+        .No { no }
+    }
+};
+
+// Whether a value seen through a chain of constructors is the constructor at
+// `held`: the one of the niche shape that has its record (lang.md 5).
+public is_held = function (constructors: Layout, value: Rep(constructors), held: Natural) -> Bool {
+    equal(choice(constructors, value), held)
+};
+
+// The number of the niche shape for the constructor at `place`, which is not
+// `held`: `low + j`, where `j` is its place among the others (lang.md 5).
+// Its bytes are cut to the width of the niche, so it is taken below
+// `2^(8 width)`.
+public niche_number = function (place: Natural, held: Natural, low: Natural) -> Natural {
+    match at_most(place, held) {
+        .Yes { low + place }
+        .No { low + truncated_difference(place, 1) }
+    }
+};
+
+// The bytes of a value seen through `layout` (lang.md 3.5): those of a
+// scalar, .Uninitialized where the layout leaves a byte free, each part as many as
+// its size. A link of a chain of fields gives the bytes from the offset `at`
+// of its record to the end of its last field, and a link of a chain of
+// constructors the bytes of the record of the one the value is. The tag
+// shape gives the number of the constructor in its first `tag` bytes, then
+// the record at `start`. The niche shape gives the record of the one held,
+// and for another its number in the `width` bytes at `niche`, .Uninitialized around
+// it (lang.md 5).
+public serialize = function (layout: Layout, value: Rep(layout), at: Natural) -> List(Content(Byte)) {
+    match layout {
+        .Scalar(kind, size, _) { fit(size, contents(scalar_word(kind, value))) }
+        .Array(element, count) {
+            fit(
+                count * size_of(element),
+                cells_bytes(function (item) { self(element, item, 0) }, size_of(element), value),
+            )
+        }
+        .Unaligned(inner) { fit(size_of(inner), self(inner, value, 0)) }
+        .Record(fields, size, _) { fit(size, self(fields, value, 0)) }
+        .Field(offset, layout, rest) {
+            append(
+                replicate(truncated_difference(offset, at), .Uninitialized),
+                append(self(layout, value.head, 0), self(rest, value.tail, offset + size_of(layout))),
+            )
+        }
+        .Erased(rest) { self(rest, value, at) }
+        .End { .Nil }
+        .Tagged(constructors, tag, start, size, _) {
+            fit(size, append(fit(start, contents(digits(choice(constructors, value), tag))), self(constructors, value, 0)))
+        }
+        .Untagged(constructors, size, _) { fit(size, self(constructors, value, 0)) }
+        .Choice(record, rest) {
+            match value {
+                .Ok(value = this) { self(record, this, 0) }
+                .Error(reason = other) { self(rest, other, 0) }
+            }
+        }
+        .Last(record) { self(record, value, 0) }
+        .Niche(constructors, held, niche, width, low, size, _) {
+            fit(
+                size,
+                pick(
+                    is_held(constructors, value, held),
+                    self(constructors, value, 0),
+                    append(
+                        replicate(niche, .Uninitialized),
+                        contents(digits(niche_number(choice(constructors, value), held, low), width)),
+                    ),
+                ),
+            )
+        }
+    }
+};
+
+// The bytes that a value is: a list of size(T) contents of Byte, with .Uninitialized
+// for each byte of padding (lang.md 3.5). The checker reads a call of it by
+// the layout of T, as it is written: it does not unfold it.
+public to_bytes = function (T: Type = _, item: T) -> List(Content(Byte)) {
+    fit(size(T), serialize(layout(T), rep(item), 0))
+};
+
+public length_of_bytes_is_size = function (T: Type = _, item: T) -> length(to_bytes(item)) == size(T) {
+    length_of_fit_is_count(serialize(layout(T), rep(item), 0))
+};
+
+// The bytes of the content of a cell: those of its value, and size(T) bytes
+// that nothing defined where the cell is empty. It is the content of an array
+// of size(T) bytes, so its result is that array, erased: a list of contents
+// whose length is known (lang.md 2.10). `long` is what says so of the bytes of
+// a value.
+public content_bytes = ghost function (T: Type = _, content: Content(T)) -> Array(Byte, size(T)) {
+    match content {
+        .Uninitialized { [.Uninitialized; size(T)] }
+        .Initialized(item) {
+            long = length_of_bytes_is_size(item);
+            to_bytes(item)
+        }
+    }
+};
+
+// ---- Bytes that are a value ------------------------------------------------
+// Valid(T, bytes) says that `bytes` is a value of T (lang.md 3.5): some value
+// of T, filled, with every address bounded, whose bytes are `bytes` wherever
+// the layout of T puts a byte, of a type whose bytes give all of a value. The
+// bytes of padding are free. A hole fills it by looking at T, and writes the
+// value and the proof.
+
+// Both are yes.
+public both = function (a: Bool, b: Bool) -> Bool {
+    match a {
+        .Yes { b }
+        .No { .No }
+    }
+};
+
+// An address seen through its layout is not null, and a cell of what it
+// points to ends below 2^64 there: what a Pointer says of its number (lang.md
+// 2.10). Every other scalar says nothing.
+public BoundedScalar = function (kind: Scalar, value: ScalarRep(kind)) -> ghost Type {
+    match kind {
+        .Number(_) { Unit }
+        .Byte { Unit }
+        .Address { (low: 0 < value.number, high: value.number + value.reach < power_of_two(64)) }
+        .Code { Unit }
+    }
+};
+
+// `P` of the value of each full cell.
+public OnCells = function (T: Type = _, P: function (value: T) -> ghost Type, cells: List(Content(T))) -> ghost Type {
+    match cells {
+        .Nil { Unit }
+        .Prepend(cell, rest) {
+            match cell {
+                .Uninitialized { self(P, rest) }
+                .Initialized(value) { (head: P(value), tail: self(P, rest)) }
+            }
+        }
+    }
+};
+
+// Every address of a value seen through `layout` is bounded.
+public BoundedRep = function (layout: Layout, value: Rep(layout)) -> ghost Type {
+    match layout {
+        .Scalar(kind, _, _) { BoundedScalar(kind, value) }
+        .Array(element, _) { OnCells(function (cell) { self(element, cell) }, value) }
+        .Unaligned(inner) { self(inner, value) }
+        .Record(fields, _, _) { self(fields, value) }
+        .Field(_, layout, rest) { (head: self(layout, value.head), tail: self(rest, value.tail)) }
+        .Erased(rest) { self(rest, value) }
+        .End { Unit }
+        .Tagged(constructors, _, _, _, _) { self(constructors, value) }
+        .Untagged(constructors, _, _) { self(constructors, value) }
+        .Choice(record, rest) {
+            OnSide(function (this) { self(record, this) }, function (other) { self(rest, other) }, value)
+        }
+        .Last(record) { self(record, value) }
+        .Niche(constructors, _, _, _, _, _, _) { self(constructors, value) }
+    }
+};
+
+public Bounded = function (T: Type = _, value: T) -> ghost Type { BoundedRep(layout(T), rep(value)) };
+
+// A value the program has in hand has every address bounded: each way to
+// make a Pointer owes the bound (lang.md 2.10). The checker proves `Bounded` of a
+// value in hand by it, and the kernel checks that the value is one.
+external held_bounded: function (T: Type = _, value: T) -> Bounded(value);
+
+// Whether the bytes of a value of a layout give all of the value: no field
+// is held at `ghost` or tracked, no scalar is the address of code, no type of
+// several constructors goes without a tag, and no array of cells holds
+// cells of no size (lang.md 3.5). At the niche shape every record is asked,
+// held or not: a field no byte holds is lost either way.
+public whole = function (layout: Layout) -> Bool {
+    match layout {
+        .Scalar(kind, _, _) {
+            match kind {
+                .Number(_) { .Yes }
+                .Byte { .Yes }
+                .Address { .Yes }
+                .Code { .No }
+            }
+        }
+        .Array(element, count) {
+            match count {
+                .Zero { self(element) }
+                .Successor(_) {
+                    match size_of(element) {
+                        .Zero { .No }
+                        .Successor(_) { self(element) }
+                    }
+                }
+            }
+        }
+        .Unaligned(inner) { self(inner) }
+        .Record(fields, _, _) { self(fields) }
+        .Field(_, layout, rest) { both(self(layout), self(rest)) }
+        .Erased(_) { .No }
+        .End { .Yes }
+        .Tagged(constructors, _, _, _, _) { self(constructors) }
+        .Untagged(_, _, _) { .No }
+        .Choice(record, rest) { both(self(record), self(rest)) }
+        .Last(record) { self(record) }
+        .Niche(constructors, _, _, _, _, _, _) { self(constructors) }
+    }
+};
+
+// The cells of an array read from `bytes`, the first at `at` and `size`
+// bytes each: each full cell by `P` at its place.
+public ReadCells = function (
+    T: Type = _,
+    P: function (value: T, at: Natural) -> ghost Type,
+    size: Natural,
+    cells: List(Content(T)),
+    at: Natural,
+) -> ghost Type {
+    match cells {
+        .Nil { Unit }
+        .Prepend(cell, rest) {
+            match cell {
+                .Uninitialized { self(P, size, rest, at + size) }
+                .Initialized(value) { (head: P(value, at), tail: self(P, size, rest, at + size)) }
+            }
+        }
+    }
+};
+
+// The bytes of a value seen through `layout` are those of `bytes` from `at`
+// on: at each scalar its bytes; at the tag shape the number of its
+// constructor in the first `tag` bytes, and its record at `start`; at the
+// niche shape the record of the one held, or for another its number in the
+// `width` bytes at `niche` (lang.md 3.5, 5). A byte the layout leaves free
+// is any.
+public Reads = function (layout: Layout, value: Rep(layout), bytes: List(Content(Byte)), at: Natural)
+    -> ghost Type {
+    match layout {
+        .Scalar(kind, size, _) { take(size, drop(at, bytes)) == contents(scalar_word(kind, value)) }
+        .Array(element, count) {
+            (
+                long: length(value) == count,
+                cells: ReadCells(function (cell, from) { self(element, cell, bytes, from) }, size_of(element), value, at),
+            )
+        }
+        .Unaligned(inner) { self(inner, value, bytes, at) }
+        .Record(fields, _, _) { self(fields, value, bytes, at) }
+        .Field(offset, layout, rest) {
+            (head: self(layout, value.head, bytes, at + offset), tail: self(rest, value.tail, bytes, at))
+        }
+        .Erased(rest) { self(rest, value, bytes, at) }
+        .End { Unit }
+        .Tagged(constructors, tag, start, _, _) {
+            (
+                tag: take(tag, drop(at, bytes)) == contents(digits(choice(constructors, value), tag)),
+                record: self(constructors, value, bytes, at + start),
+            )
+        }
+        .Untagged(constructors, _, _) { self(constructors, value, bytes, at) }
+        .Choice(record, rest) {
+            OnSide(
+                function (this) { self(record, this, bytes, at) },
+                function (other) { self(rest, other, bytes, at) },
+                value,
+            )
+        }
+        .Last(record) { self(record, value, bytes, at) }
+        .Niche(constructors, held, niche, width, low, _, _) {
+            Pick(
+                is_held(constructors, value, held),
+                self(constructors, value, bytes, at),
+                take(width, drop(at + niche, bytes)) == contents(digits(niche_number(choice(constructors, value), held, low), width)),
+            )
+        }
+    }
+};
+
+// A tag that is the number of a variable is read one constructor at a
+// time, from the first (lang.md 3.5): where it is not `i` and is at least
+// `i`, it is at least `i + 1`, and once it is at least the count of the
+// constructors, or past the last byte, it names none.
+public tag_after = function (t: u8, i: u8, j: u8, above: i <= t, other: t != i, next: i + 1 == j) -> j <= t { _ };
+public tag_past = function (t: u8, count: u8, above: count <= t, below: t < count) -> Empty { absurd() };
+public tag_past_last = function (t: u8, above: 255 <= t, other: t != 255) -> Empty { absurd() };
+
+// Valid(T, bytes) says that `bytes` are a value of T: it holds the value,
+// which is filled and has every address bounded, and the bytes read as it by
+// the layout of T, which keeps every part of a value (lang.md 3.5). The
+// checker fills a hole of it: it reads the value off the bytes and writes
+// each proof.
+public Valid = ghost type (T: Type, bytes: List(Content(Byte))) {
+    public (
+        value: T,
+        whole: whole(layout(T)) == .Yes,
+        long: length(bytes) == size(T),
+        filled: Filled(value),
+        bounded: Bounded(value),
+        read: Reads(layout(T), rep(value), bytes, 0),
+    ),
+};
+
+// The value of T that those bytes are: the value of the proof. `bytes` occurs
+// in the type of `valid`, so a call writes the proof alone, or a hole:
+// `from_bytes(_, bytes = raw)`. Two proofs of one list of bytes give one
+// value: the bytes fix every byte of the value, and its type keeps nothing
+// that has no byte.
+public from_bytes = ghost function (T: Type = _, bytes: List(Content(Byte)) = _, valid: Valid(T, bytes)) -> T {
+    valid.value
+};
+
+// Kept(T, bytes, part) says that an access at `part` to `bytes` may become a
+// cell of T. The move writes no byte, so the cell keeps the bytes it had. At
+// part 1 no other holder keeps them. Below it another holder does, and
+// `agree` makes the two contents one, so they are the bytes of a filled value
+// exactly (lang.md 3.5). Either way T keeps every part of a value. The
+// checker fills a hole of it as it fills Valid.
+public Kept = ghost type (T: Type, bytes: List(Content(Byte)), part: Part) {
+    public Alone(whole: whole(layout(T)) == .Yes, alone: part == 1),
+    public Exact(value: T, whole: whole(layout(T)) == .Yes, filled: Filled(value), same: to_bytes(value) == bytes),
+};
+
+// The bytes of a filled value are that value. A value with an empty cell
+// inside may have the bytes of another (lang.md 3.5).
+public external from_to_bytes: function (T: Type = _, item: T = _, filled: Filled(item), valid: Valid(T, to_bytes(item)))
+    -> from_bytes(valid) == item;
+
+// ---- Bytes read back -------------------------------------------------------
+// The bytes that serialize gives of a value are read back as that value where
+// the parts of its layout lie apart: Reads holds of them, the `read` that
+// Valid asks (lang.md 3.5). laid_apart says what lying apart is, and it
+// computes on a closed layout and a value whose words compute.
+
+public at_most_yes_gives_at_most = function (a: Natural, b: Natural, yes: at_most(a, b) == .Yes) -> a <= b {
+    match a {
+        .Zero { .() }
+        .Successor(a1) {
+            match b {
+                .Zero { match yes { } }
+                .Successor(b1) { self(a1, b1, yes) }
+            }
+        }
+    }
+};
+
+public equal_yes_gives_equal = function (a: Natural = _, b: Natural = _, yes: equal(a, b) == .Yes) -> a == b {
+    match a {
+        .Zero {
+            match b {
+                .Zero { .Reflexivity }
+                .Successor(_) { match yes { } }
+            }
+        }
+        .Successor(a1) {
+            match b {
+                .Zero { match yes { } }
+                .Successor(b1) { congruence(function (n) { .Successor(n) }, self(yes)) }
+            }
+        }
+    }
+};
+
+// Both of two are yes.
+public both_yes_gives_each_yes = function (a: Bool = _, b: Bool = _, yes: both(a, b) == .Yes)
+    -> (left: a == .Yes, right: b == .Yes) {
+    match a {
+        .Yes { (.Reflexivity, yes) }
+        .No { match yes { } }
+    }
+};
+
+// `test` of the value of each full cell.
+public all_cells = function (T: Type = _, test: function (item: T) -> Bool, cells: List(Content(T))) -> Bool {
+    match cells {
+        .Nil { .Yes }
+        .Prepend(cell, rest) {
+            match cell {
+                .Uninitialized { self(test, rest) }
+                .Initialized(item) { both(test(item), self(test, rest)) }
+            }
+        }
+    }
+};
+
+// Whether a layout has a size of its own: it is no link of a chain.
+public sized = function (layout: Layout) -> Bool {
+    match layout {
+        .Scalar(_, _, _) { .Yes }
+        .Array(_, _) { .Yes }
+        .Unaligned(_) { .Yes }
+        .Record(_, _, _) { .Yes }
+        .Field(_, _, _) { .No }
+        .Erased(_) { .No }
+        .End { .No }
+        .Tagged(_, _, _, _, _) { .Yes }
+        .Untagged(_, _, _) { .Yes }
+        .Choice(_, _) { .No }
+        .Last(_) { .No }
+        .Niche(_, _, _, _, _, _, _) { .Yes }
+    }
+};
+
+// Whether the parts of `value` lie apart in `room` bytes. `from` is where a
+// link of a chain of fields starts in its record, and 0 for every other
+// layout. A part with a size fits in its room. A scalar's word is as long as
+// its size. A field starts at or after the end of the field before it, and
+// ends at or before the end of its record. An array has `count` cells, of an
+// element with a size. A tag fits before `start`, and the record of the
+// constructor the value is fits between `start` and the end. At the niche
+// shape the niche fits in the size, and so does the record of the one held.
+// Several constructors with no tag are refused.
+public apart_in = function (layout: Layout, value: Rep(layout), from: Natural, room: Natural) -> Bool {
+    match layout {
+        .Scalar(kind, size, _) {
+            both(
+                equal(from, 0),
+                both(at_most(size, room), equal(length(scalar_word(kind, value)), size)),
+            )
+        }
+        .Array(element, count) {
+            both(
+                equal(from, 0),
+                both(
+                    at_most(count * size_of(element), room),
+                    both(
+                        equal(length(value), count),
+                        both(
+                            sized(element),
+                            all_cells(function (cell) { self(element, cell, 0, size_of(element)) }, value),
+                        ),
+                    ),
+                ),
+            )
+        }
+        .Unaligned(inner) {
+            both(
+                equal(from, 0),
+                both(at_most(size_of(inner), room), self(inner, value, 0, size_of(inner))),
+            )
+        }
+        .Record(fields, size, _) {
+            both(equal(from, 0), both(at_most(size, room), self(fields, value, 0, size)))
+        }
+        .Field(offset, part, rest) {
+            both(
+                at_most(from, offset),
+                both(
+                    at_most(offset + size_of(part), room),
+                    both(
+                        sized(part),
+                        both(
+                            self(part, value.head, 0, size_of(part)),
+                            self(rest, value.tail, offset + size_of(part), room),
+                        ),
+                    ),
+                ),
+            )
+        }
+        .Erased(rest) { self(rest, value, from, room) }
+        .End { .Yes }
+        .Tagged(constructors, tag, start, size, _) {
+            both(
+                equal(from, 0),
+                both(
+                    at_most(size, room),
+                    both(
+                        at_most(tag, start),
+                        both(at_most(start, size), self(constructors, value, 0, truncated_difference(size, start))),
+                    ),
+                ),
+            )
+        }
+        .Untagged(_, _, _) { .No }
+        .Choice(record, rest) {
+            both(
+                equal(from, 0),
+                match value {
+                    .Ok(value = this) { self(record, this, 0, room) }
+                    .Error(reason = other) { self(rest, other, 0, room) }
+                },
+            )
+        }
+        .Last(record) { both(equal(from, 0), self(record, value, 0, room)) }
+        .Niche(constructors, held, niche, width, _, size, _) {
+            both(
+                equal(from, 0),
+                both(
+                    at_most(size, room),
+                    both(
+                        at_most(niche + width, size),
+                        pick(is_held(constructors, value, held), self(constructors, value, 0, size), .Yes),
+                    ),
+                ),
+            )
+        }
+    }
+};
+
+// What serialized_value_reads_back asks of a layout and a value.
+public laid_apart = function (layout: Layout, value: Rep(layout)) -> Bool {
+    apart_in(layout, value, 0, size_of(layout))
+};
+
+// The first `m` of `n` bytes cut from `bytes` are `m` bytes cut from them.
+public take_of_fit_is_shorter_fit = function (m: Natural, n: Natural, bytes: List(Content(Byte)), fits: m <= n)
+    -> take(m, fit(n, bytes)) == fit(m, bytes) {
+    match m {
+        .Zero { .Reflexivity }
+        .Successor(m1) {
+            match n {
+                .Zero { match fits { } }
+                .Successor(n1) {
+                    match bytes {
+                        .Nil {
+                            congruence(function (rest) { .Prepend(.Uninitialized, rest) }, self(m1, n1, .Nil, fits))
+                        }
+                        .Prepend(byte, tail) {
+                            congruence(function (rest) { .Prepend(byte, rest) }, self(m1, n1, tail, fits))
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// Bytes cut twice are cut once, to the shorter count.
+public fit_of_fit_is_shorter_fit = function (m: Natural, n: Natural, bytes: List(Content(Byte)), fits: m <= n)
+    -> fit(m, fit(n, bytes)) == fit(m, bytes) {
+    match m {
+        .Zero { .Reflexivity }
+        .Successor(m1) {
+            match n {
+                .Zero { match fits { } }
+                .Successor(n1) {
+                    match bytes {
+                        .Nil {
+                            congruence(function (rest) { .Prepend(.Uninitialized, rest) }, self(m1, n1, .Nil, fits))
+                        }
+                        .Prepend(byte, tail) {
+                            congruence(function (rest) { .Prepend(byte, rest) }, self(m1, n1, tail, fits))
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// What follows the first `k` of `n` bytes cut from `bytes` is what follows
+// the first `k` of them, cut to the rest of the count. drop_of_empty_fit_is_empty_fit is the
+// case of no bytes: a drop of .Nil does not compute where `k` is not known.
+public drop_of_empty_fit_is_empty_fit = function (k: Natural, n: Natural)
+    -> drop(k, fit(n, .Nil)) == fit(truncated_difference(n, k), .Nil) {
+    match k {
+        .Zero { .Reflexivity }
+        .Successor(k1) {
+            match n {
+                .Zero { .Reflexivity }
+                .Successor(n1) { self(k1, n1) }
+            }
+        }
+    }
+};
+
+public drop_of_fit_is_fit_of_drop = function (k: Natural, n: Natural, bytes: List(Content(Byte)))
+    -> drop(k, fit(n, bytes)) == fit(truncated_difference(n, k), drop(k, bytes)) {
+    match k {
+        .Zero { .Reflexivity }
+        .Successor(k1) {
+            match n {
+                .Zero { .Reflexivity }
+                .Successor(n1) {
+                    match bytes {
+                        .Nil { drop_of_empty_fit_is_empty_fit(k1, n1) }
+                        .Prepend(_, tail) { self(k1, n1, tail) }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// Bytes as long as `m` or longer, before others, cut to `m`.
+public fit_within_left_ignores_right = function (
+    m: Natural,
+    left: List(Content(Byte)),
+    right: List(Content(Byte)),
+    fits: m <= length(left),
+) -> fit(m, append(left, right)) == fit(m, left) {
+    match m {
+        .Zero { .Reflexivity }
+        .Successor(m1) {
+            match left {
+                .Nil { match fits { } }
+                .Prepend(byte, tail) {
+                    congruence(function (rest) { .Prepend(byte, rest) }, self(m1, tail, right, fits))
+                }
+            }
+        }
+    }
+};
+
+// Bytes cut to their own length are themselves.
+public fit_to_own_length_is_itself = function (bytes: List(Content(Byte)) = _) -> fit(length(bytes), bytes) == bytes {
+    match bytes {
+        .Nil { .Reflexivity }
+        .Prepend(byte, tail) { congruence(function (rest) { .Prepend(byte, rest) }, self()) }
+    }
+};
+
+public fit_to_exact_length_is_itself = function (m: Natural = _, bytes: List(Content(Byte)) = _, long: length(bytes) == m)
+    -> fit(m, bytes) == bytes {
+    .Reflexivity = long;
+    fit_to_own_length_is_itself()
+};
+
+// What follows the first `m` items, where the first list has `m`.
+public drop_of_left_length_is_right = function (
+    T: Type = _,
+    m: Natural = _,
+    left: List(T),
+    right: List(T) = _,
+    long: length(left) == m,
+) -> drop(m, append(left, right)) == right {
+    .Reflexivity = long;
+    dropping_left_length_gives_right(left)
+};
+
+// `count` bytes of a number are `count` bytes.
+public length_of_digits_is_count = function (n: Natural, count: Natural = _) -> length(digits(n, count)) == count {
+    match count {
+        .Zero { .Reflexivity }
+        .Successor(rest) { congruence(function (k) { .Successor(k) }, self(natural_total_quotient(n, 256))) }
+    }
+};
+
+// A window: `n` bytes of a list from some place are `n` bytes cut from what
+// serialize gives, Eq(take(n, drop(at, bytes)), fit(n, serial)). The lemmas
+// below take the window of a part to the windows of the parts inside it.
+
+public shorter_window_still_matches = function (
+    m: Natural,
+    n: Natural,
+    seen: List(Content(Byte)),
+    serial: List(Content(Byte)),
+    fits: m <= n,
+    window: take(n, seen) == fit(n, serial),
+) -> take(m, seen) == fit(m, serial) {
+    transitivity(
+        symmetry(take_of_longer_take_is_take(seen, m, n, fits)),
+        transitivity(congruence(function (list) { take(m, list) }, window), take_of_fit_is_shorter_fit(m, n, serial, fits)),
+    )
+};
+
+// A window of a part cut to its own size is a window of what it cut.
+public window_of_fit_part_matches_part = function (
+    s: Natural,
+    n: Natural,
+    seen: List(Content(Byte)),
+    serial: List(Content(Byte)),
+    fits: s <= n,
+    window: take(n, seen) == fit(n, fit(s, serial)),
+) -> take(s, seen) == fit(s, serial) {
+    transitivity(shorter_window_still_matches(s, n, seen, fit(s, serial), fits, window), fit_of_fit_is_shorter_fit(s, s, serial, _))
+};
+
+// The window of what follows the first `k` bytes.
+public window_matches_after_prefix = function (
+    k: Natural,
+    n: Natural,
+    seen: List(Content(Byte)),
+    serial: List(Content(Byte)),
+    fits: k <= n,
+    window: take(n, seen) == fit(n, serial),
+) -> take(truncated_difference(n, k), drop(k, seen)) == fit(truncated_difference(n, k), drop(k, serial)) {
+    whole: k + truncated_difference(n, k) == n = _;
+    transitivity(
+        symmetry(drop_of_take_is_take_of_drop(k, truncated_difference(n, k), seen)),
+        transitivity(
+            congruence(function (count) { drop(k, take(count, seen)) }, whole),
+            transitivity(congruence(function (list) { drop(k, list) }, window), drop_of_fit_is_fit_of_drop(k, n, serial)),
+        ),
+    )
+};
+
+// The window of the first of two parts.
+public window_matches_first_part = function (
+    m: Natural,
+    n: Natural,
+    seen: List(Content(Byte)),
+    first: List(Content(Byte)),
+    second: List(Content(Byte)),
+    fits: m <= n,
+    long: m <= length(first),
+    window: take(n, seen) == fit(n, append(first, second)),
+) -> take(m, seen) == fit(m, first) {
+    transitivity(shorter_window_still_matches(m, n, seen, append(first, second), fits, window), fit_within_left_ignores_right(m, first, second, long))
+};
+
+// The window of what follows a first part of `k` bytes, at its place.
+public window_matches_second_part = function (
+    k: Natural = _,
+    n: Natural,
+    bytes: List(Content(Byte)),
+    at: Natural,
+    first: List(Content(Byte)),
+    second: List(Content(Byte)),
+    fits: k <= n,
+    long: length(first) == k,
+    window: take(n, drop(at, bytes)) == fit(n, append(first, second)),
+) -> take(truncated_difference(n, k), drop(at + k, bytes)) == fit(truncated_difference(n, k), second) {
+    transitivity(
+        congruence(function (list) { take(truncated_difference(n, k), list) }, symmetry(drop_twice_is_drop_of_sum(at, k, bytes))),
+        transitivity(
+            window_matches_after_prefix(k, n, drop(at, bytes), append(first, second), fits, window),
+            congruence(function (list) { fit(truncated_difference(n, k), list) }, drop_of_left_length_is_right(first, long)),
+        ),
+    )
+};
+
+// A window at a place and of a length written another way.
+public window_holds_at_equal_bounds = function (
+    p: Natural = _,
+    q: Natural = _,
+    n: Natural = _,
+    m: Natural = _,
+    bytes: List(Content(Byte)),
+    serial: List(Content(Byte)),
+    place: p == q,
+    count: n == m,
+    window: take(n, drop(p, bytes)) == fit(n, serial),
+) -> take(m, drop(q, bytes)) == fit(m, serial) {
+    .Reflexivity = place;
+    .Reflexivity = count;
+    window
+};
+
+// The bytes of a part with a size are as many as its size.
+public length_of_serialize_is_size = function (
+    layout: Layout,
+    value: Rep(layout),
+    at: Natural,
+    has: sized(layout) == .Yes,
+) -> length(serialize(layout, value, at)) == size_of(layout) {
+    match layout {
+        .Scalar(kind, size, _) { length_of_fit_is_count(contents(scalar_word(kind, value))) }
+        .Array(element, count) {
+            length_of_fit_is_count(
+                cells_bytes(function (item) { serialize(element, item, 0) }, size_of(element), value),
+            )
+        }
+        .Unaligned(inner) { length_of_fit_is_count(serialize(inner, value, 0)) }
+        .Record(fields, size, _) { length_of_fit_is_count(serialize(fields, value, 0)) }
+        .Field(_, _, _) { match has { } }
+        .Erased(_) { match has { } }
+        .End { match has { } }
+        .Tagged(constructors, tag, start, size, _) {
+            length_of_fit_is_count(
+                append(fit(start, contents(digits(choice(constructors, value), tag))), serialize(constructors, value, 0)),
+            )
+        }
+        .Untagged(constructors, size, _) { length_of_fit_is_count(serialize(constructors, value, 0)) }
+        .Choice(_, _) { match has { } }
+        .Last(_) { match has { } }
+        .Niche(constructors, held, niche, width, low, size, _) {
+            length_of_fit_is_count(
+                pick(
+                    is_held(constructors, value, held),
+                    serialize(constructors, value, 0),
+                    append(
+                        replicate(niche, .Uninitialized),
+                        contents(digits(niche_number(choice(constructors, value), held, low), width)),
+                    ),
+                ),
+            )
+        }
+    }
+};
+
+// The cells of an array read back from a window of their bytes, where each
+// full cell is read back from a window of its own.
+public cells_read_from_their_window = function (
+    T: Type = _,
+    bytes: List(Content(Byte)),
+    P: function (value: T, at: Natural) -> ghost Type,
+    serial: function (item: T) -> List(Content(Byte)),
+    test: function (item: T) -> Bool,
+    size: Natural = _,
+    long: function (item: T, good: test(item) == .Yes) -> length(serial(item)) == size,
+    each: function (
+        item: T,
+        at: Natural,
+        good: test(item) == .Yes,
+        window: take(size, drop(at, bytes)) == fit(size, serial(item)),
+    ) -> P(item, at),
+    cells: List(Content(T)),
+    at: Natural,
+    good: all_cells(test, cells) == .Yes,
+    window: take(length(cells) * size, drop(at, bytes)) == fit(length(cells) * size, cells_bytes(serial, size, cells)),
+) -> ReadCells(P, size, cells, at) {
+    match cells {
+        .Nil { .() }
+        .Prepend(cell, rest) {
+            match cell {
+                .Uninitialized {
+                    split: take(size + length(rest) * size, drop(at, bytes)) == fit(
+                            size + length(rest) * size,
+                            append(replicate(size, .Uninitialized), cells_bytes(serial, size, rest)),
+                        ) = window;
+                    left: truncated_difference(size + length(rest) * size, size) == length(rest) * size = _;
+                    room: size <= size + length(rest) * size = _;
+                    after = window_matches_second_part(size + length(rest) * size, bytes, at, replicate(size, .Uninitialized), cells_bytes(serial, size, rest), room, length_of_replicate_is_count(.Uninitialized), split);
+                    next: take(length(rest) * size, drop(at + size, bytes)) == fit(length(rest) * size, cells_bytes(serial, size, rest)) = window_holds_at_equal_bounds(bytes, cells_bytes(serial, size, rest), .Reflexivity, left, after);
+                    self(bytes, P, serial, test, long, each, rest, at + size, good, next)
+                }
+                .Initialized(item) {
+                    parts = both_yes_gives_each_yes(good);
+                    known = long(item, parts.left);
+                    split: take(size + length(rest) * size, drop(at, bytes)) == fit(
+                            size + length(rest) * size,
+                            append(serial(item), cells_bytes(serial, size, rest)),
+                        ) = window;
+                    room: size <= size + length(rest) * size = _;
+                    covered: size <= length(serial(item)) = _;
+                    here: take(size, drop(at, bytes)) == fit(size, serial(item)) = window_matches_first_part(size, size + length(rest) * size, drop(at, bytes), serial(item), cells_bytes(serial, size, rest), room, covered, split);
+                    after = window_matches_second_part(size + length(rest) * size, bytes, at, serial(item), cells_bytes(serial, size, rest), room, known, split);
+                    left: truncated_difference(size + length(rest) * size, size) == length(rest) * size = _;
+                    next: take(length(rest) * size, drop(at + size, bytes)) == fit(length(rest) * size, cells_bytes(serial, size, rest)) = window_holds_at_equal_bounds(bytes, cells_bytes(serial, size, rest), .Reflexivity, left, after);
+                    (
+                        each(item, at, parts.left, here),
+                        self(bytes, P, serial, test, long, each, rest, at + size, parts.right, next),
+                    )
+                }
+            }
+        }
+    }
+};
+
+// The read of a type of the niche shape, by whether the value is the
+// constructor held: `b`. The one held is read by `chain` from the window of
+// its record, `records`. Any other is the `width` bytes of its number,
+// `word`, at `niche`, past `niche` bytes .Uninitialized: serialize gives no other
+// byte of it (lang.md 5).
+public niche_value_reads_from_window = function (
+    b: Bool,
+    bytes: List(Content(Byte)),
+    at: Natural,
+    niche: Natural,
+    width: Natural = _,
+    size: Natural,
+    records: List(Content(Byte)),
+    word: List(Content(Byte)),
+    apart: Bool,
+    Held: ghost Type = _,
+    long: length(word) == width,
+    fits: niche + width <= size,
+    laid: pick(b, apart, .Yes) == .Yes,
+    chain: function (laid: apart == .Yes, window: take(size, drop(at, bytes)) == fit(size, records)) -> Held,
+    window: take(size, drop(at, bytes)) == fit(size, pick(b, records, append(replicate(niche, .Uninitialized), word))),
+) -> Pick(b, Held, take(width, drop(at + niche, bytes)) == word) {
+    match b {
+        .Yes { chain(laid, window) }
+        .No {
+            before: niche <= size = _;
+            past = window_matches_second_part(size, bytes, at, replicate(niche, .Uninitialized), word, before, length_of_replicate_is_count(.Uninitialized), window);
+            inside: width <= truncated_difference(size, niche) = _;
+            got = shorter_window_still_matches(width, truncated_difference(size, niche), drop(at + niche, bytes), word, inside, past);
+            transitivity(got, fit_to_exact_length_is_itself(long))
+        }
+    }
+};
+
+// A value is read from `bytes` at `at` where the parts of its layout lie
+// apart, and the bytes serialize gives of it from `from` on are a window of
+// `bytes` at `from + at`. `from` is 0 but for a link of a chain of
+// fields, and then `at` is where its record starts.
+public value_reads_from_its_window = function (
+    layout: Layout,
+    value: Rep(layout),
+    bytes: List(Content(Byte)),
+    at: Natural,
+    from: Natural,
+    room: Natural,
+    laid: apart_in(layout, value, from, room) == .Yes,
+    window: take(truncated_difference(room, from), drop(from + at, bytes)) == fit(truncated_difference(room, from), serialize(layout, value, from)),
+) -> Reads(layout, value, bytes, at) {
+    match layout {
+        .Scalar(kind, size, _) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            rest = both_yes_gives_each_yes(parts.right);
+            word = contents(scalar_word(kind, value));
+            long = transitivity(contents_keep_length(scalar_word(kind, value)), equal_yes_gives_equal(rest.right));
+            transitivity(window_of_fit_part_matches_part(_, _, drop(at, bytes), word, at_most_yes_gives_at_most(_, _, rest.left), window), fit_to_exact_length_is_itself(long))
+        }
+        .Array(element, count) {
+            p1 = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(p1.left, a = from);
+            p2 = both_yes_gives_each_yes(p1.right);
+            p3 = both_yes_gives_each_yes(p2.right);
+            p4 = both_yes_gives_each_yes(p3.right);
+            long: length(value) == count = equal_yes_gives_equal(p3.left);
+            serial = cells_bytes(function (item) { serialize(element, item, 0) }, size_of(element), value);
+            inside = window_of_fit_part_matches_part(_, _, drop(at, bytes), serial, at_most_yes_gives_at_most(_, _, p2.left), window);
+            cell_count = congruence(function (n) { n * size_of(element) }, symmetry(long));
+            length_field_counts_items: take(length(value) * size_of(element), drop(at, bytes)) == fit(length(value) * size_of(element), serial) = window_holds_at_equal_bounds(bytes, serial, .Reflexivity, cell_count, inside);
+            cells = cells_read_from_their_window(
+                bytes,
+                function (cell, from) { Reads(element, cell, bytes, from) },
+                function (item) { serialize(element, item, 0) },
+                function (cell) { apart_in(element, cell, 0, size_of(element)) },
+                function (item, good) { length_of_serialize_is_size(element, item, 0, p4.left) },
+                function (item, from, good, slice) {
+                    self(element, item, bytes, from, 0, size_of(element), good, slice)
+                },
+                value,
+                at,
+                p4.right,
+                length_field_counts_items,
+                size = size_of(element),
+            );
+            (long, cells)
+        }
+        .Unaligned(inner) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            rest = both_yes_gives_each_yes(parts.right);
+            inside = window_of_fit_part_matches_part(_, _, drop(at, bytes), serialize(inner, value, 0), at_most_yes_gives_at_most(_, _, rest.left), window);
+            self(inner, value, bytes, at, 0, size_of(inner), rest.right, inside)
+        }
+        .Record(fields, size, _) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            rest = both_yes_gives_each_yes(parts.right);
+            inside = window_of_fit_part_matches_part(_, _, drop(at, bytes), serialize(fields, value, 0), at_most_yes_gives_at_most(_, _, rest.left), window);
+            self(fields, value, bytes, at, 0, size, rest.right, inside)
+        }
+        .Field(offset, part, rest) {
+            p1 = both_yes_gives_each_yes(laid);
+            p2 = both_yes_gives_each_yes(p1.right);
+            p3 = both_yes_gives_each_yes(p2.right);
+            p4 = both_yes_gives_each_yes(p3.right);
+            begins: from <= offset = at_most_yes_gives_at_most(_, _, p1.left);
+            ends: offset + size_of(part) <= room = at_most_yes_gives_at_most(_, _, p2.left);
+            head = serialize(part, value.head, 0);
+            tail = serialize(rest, value.tail, offset + size_of(part));
+            long = length_of_serialize_is_size(part, value.head, 0, p3.left);
+            gap: truncated_difference(offset, from) <= truncated_difference(room, from) = _;
+            padded = window_matches_second_part(truncated_difference(room, from), bytes, from + at, replicate(truncated_difference(offset, from), .Uninitialized), append(head, tail), gap, length_of_replicate_is_count(.Uninitialized), window);
+            place: from + at + truncated_difference(offset, from) == at + offset = _;
+            count: truncated_difference(truncated_difference(room, from), truncated_difference(offset, from)) == truncated_difference(room, offset) = _;
+            body: take(truncated_difference(room, offset), drop(at + offset, bytes)) == fit(truncated_difference(room, offset), append(head, tail)) = window_holds_at_equal_bounds(bytes, append(head, tail), place, count, padded);
+            inside: size_of(part) <= truncated_difference(room, offset) = _;
+            covered: size_of(part) <= length(head) = _;
+            here: take(size_of(part), drop(at + offset, bytes)) == fit(size_of(part), head) =
+                window_matches_first_part(size_of(part), truncated_difference(room, offset), drop(at + offset, bytes), head, tail, inside, covered, body);
+            after = window_matches_second_part(truncated_difference(room, offset), bytes, at + offset, head, tail, inside, long, body);
+            end = offset + size_of(part);
+            next_place: at + offset + size_of(part) == end + at = _;
+            next_count: truncated_difference(truncated_difference(room, offset), size_of(part)) == truncated_difference(room, end) = _;
+            next: take(truncated_difference(room, end), drop(end + at, bytes)) == fit(truncated_difference(room, end), tail) =
+                window_holds_at_equal_bounds(bytes, tail, next_place, next_count, after);
+            (
+                self(part, value.head, bytes, at + offset, 0, size_of(part), p4.left, here),
+                self(rest, value.tail, bytes, at, end, room, p4.right, next),
+            )
+        }
+        .Erased(rest) { self(rest, value, bytes, at, from, room, laid, window) }
+        .End { .() }
+        .Tagged(constructors, tag, start, size, _) {
+            p1 = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(p1.left, a = from);
+            p2 = both_yes_gives_each_yes(p1.right);
+            p3 = both_yes_gives_each_yes(p2.right);
+            p4 = both_yes_gives_each_yes(p3.right);
+            before: tag <= start = at_most_yes_gives_at_most(tag, start, p3.left);
+            inner: start <= size = at_most_yes_gives_at_most(_, _, p4.left);
+            word = contents(digits(choice(constructors, value), tag));
+            lead = fit(start, word);
+            records = serialize(constructors, value, 0);
+            inside = window_of_fit_part_matches_part(_, _, drop(at, bytes), append(lead, records), at_most_yes_gives_at_most(_, _, p2.left), window);
+            lead_long: length(lead) == start = length_of_fit_is_count(word);
+            tag_fits: tag <= size = _;
+            tag_covered: tag <= length(lead) = _;
+            first: take(tag, drop(at, bytes)) == fit(tag, lead) =
+                window_matches_first_part(tag, size, drop(at, bytes), lead, records, tag_fits, tag_covered, inside);
+            word_long: length(word) == tag = transitivity(
+                contents_keep_length(digits(choice(constructors, value), tag)),
+                length_of_digits_is_count(choice(constructors, value)),
+            );
+            read_tag = transitivity(first, transitivity(fit_of_fit_is_shorter_fit(tag, start, word, before), fit_to_exact_length_is_itself(word_long)));
+            after = window_matches_second_part(size, bytes, at, lead, records, inner, lead_long, inside);
+            (read_tag, self(constructors, value, bytes, at + start, 0, truncated_difference(size, start), p4.right, after))
+        }
+        .Untagged(_, _, _) { match laid { } }
+        .Choice(record, rest) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            match value {
+                .Ok(value = this) { self(record, this, bytes, at, 0, room, parts.right, window) }
+                .Error(reason = other) { self(rest, other, bytes, at, 0, room, parts.right, window) }
+            }
+        }
+        .Last(record) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            self(record, value, bytes, at, 0, room, parts.right, window)
+        }
+        .Niche(constructors, held, niche, width, low, size, _) {
+            p1 = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(p1.left, a = from);
+            p2 = both_yes_gives_each_yes(p1.right);
+            p3 = both_yes_gives_each_yes(p2.right);
+            taken = niche_number(choice(constructors, value), held, low);
+            word = contents(digits(taken, width));
+            records = serialize(constructors, value, 0);
+            chosen = pick(is_held(constructors, value, held), records, append(replicate(niche, .Uninitialized), word));
+            inside = window_of_fit_part_matches_part(_, _, drop(at, bytes), chosen, at_most_yes_gives_at_most(_, _, p2.left), window);
+            long: length(word) == width =
+                transitivity(contents_keep_length(digits(taken, width)), length_of_digits_is_count(taken));
+            niche_value_reads_from_window(is_held(constructors, value, held), bytes, at, niche, _, records, word, apart_in(constructors, value, 0, size), long, at_most_yes_gives_at_most(_, _, p3.left), p3.right, function (fits, slice) { self(constructors, value, bytes, at, 0, size, fits, slice) }, inside, Held = Reads(constructors, value, bytes, at))
+        }
+    }
+};
+
+// The bytes serialize gives of a value are read back as that value, where the
+// parts of its layout lie apart (lang.md 3.5). On a closed layout and a value
+// whose words compute, `laid` is `.Reflexivity`.
+public serialized_value_reads_back = function (
+    layout: Layout,
+    value: Rep(layout),
+    laid: laid_apart(layout, value) == .Yes,
+) -> Reads(layout, value, fit(size_of(layout), serialize(layout, value, 0)), 0) {
+    value_reads_from_its_window(
+        layout,
+        value,
+        fit(size_of(layout), serialize(layout, value, 0)),
+        0,
+        0,
+        size_of(layout),
+        laid,
+        take_of_fit_is_shorter_fit(size_of(layout), size_of(layout), serialize(layout, value, 0), _),
+    )
+};
+
+// The layout of a whole type lays every value of it apart: each field inside
+// its record and after the one before it, the tag before the fields, the
+// niche inside the type, and each word as long as its scalar. It is what the
+// layout computes (lang.md 2.10, 5), said where the type or the value is not
+// seen.
+public external layout_apart: function (T: Type = _, value: T, whole: whole(layout(T)) == .Yes)
+    -> laid_apart(layout(T), rep(value)) == .Yes;
+
+// The bytes of a value of a whole type are read back by its layout.
+public to_bytes_reads_back = function (T: Type = _, item: T, whole: whole(layout(T)) == .Yes)
+    -> Reads(layout(T), rep(item), to_bytes(item), 0) {
+    serialized_value_reads_back(layout(T), rep(item), layout_apart(item, whole))
+};
+
+// ---- Bytes that are the bytes of a value -----------------------------------
+// The converse of serialized_value_reads_back: bytes that read as a value, and are .Uninitialized
+// at every byte its layout leaves free for it, are the bytes serialize gives
+// of it (lang.md 3.5). Pads says which bytes are free. It computes, as Reads
+// does, on a closed layout and a value whose constructors compute.
+
+// `count` bytes of `bytes` from `at` on are .Uninitialized.
+public Blank = function (bytes: List(Content(Byte)), at: Natural, count: Natural) -> ghost Type {
+    take(count, drop(at, bytes)) == replicate(count, .Uninitialized)
+};
+
+// The cells of an array in `bytes`, the first at `at` and `size` bytes each:
+// each full cell by `P` at its place, and an empty one blank in all its
+// bytes.
+public PadCells = function (
+    T: Type = _,
+    P: function (value: T, at: Natural) -> ghost Type,
+    bytes: List(Content(Byte)),
+    size: Natural,
+    cells: List(Content(T)),
+    at: Natural,
+) -> ghost Type {
+    match cells {
+        .Nil { Unit }
+        .Prepend(cell, rest) {
+            match cell {
+                .Uninitialized { (here: Blank(bytes, at, size), tail: self(P, bytes, size, rest, at + size)) }
+                .Initialized(value) { (head: P(value, at), tail: self(P, bytes, size, rest, at + size)) }
+            }
+        }
+    }
+};
+
+// The bytes that serialize writes .Uninitialized for `value` are .Uninitialized in `bytes`.
+// `at`, `from` and `room` are those of Reads and apart_in. A part with a size
+// is blank from its end to the end of its room: what a constructor leaves of
+// the bytes of the largest one. A chain of fields is blank before each field
+// and after the last, a tag from its end to `start`, and an empty cell in all
+// its bytes. At the niche shape a constructor that is not held is blank but
+// in its niche (lang.md 5).
+public PadsIn = function (
+    layout: Layout,
+    value: Rep(layout),
+    bytes: List(Content(Byte)),
+    at: Natural,
+    from: Natural,
+    room: Natural,
+) -> ghost Type {
+    match layout {
+        .Scalar(_, size, _) { Blank(bytes, at + size, truncated_difference(room, size)) }
+        .Array(element, count) {
+            (
+                after: Blank(bytes, at + count * size_of(element), truncated_difference(room, count * size_of(element))),
+                cells: PadCells(
+                    function (cell, place) { self(element, cell, bytes, place, 0, size_of(element)) },
+                    bytes,
+                    size_of(element),
+                    value,
+                    at,
+                ),
+            )
+        }
+        .Unaligned(inner) {
+            (
+                after: Blank(bytes, at + size_of(inner), truncated_difference(room, size_of(inner))),
+                inner: self(inner, value, bytes, at, 0, size_of(inner)),
+            )
+        }
+        .Record(fields, size, _) {
+            (after: Blank(bytes, at + size, truncated_difference(room, size)), fields: self(fields, value, bytes, at, 0, size))
+        }
+        .Field(offset, part, rest) {
+            (
+                gap: Blank(bytes, from + at, truncated_difference(offset, from)),
+                head: self(part, value.head, bytes, at + offset, 0, size_of(part)),
+                tail: self(rest, value.tail, bytes, at, offset + size_of(part), room),
+            )
+        }
+        .Erased(rest) { self(rest, value, bytes, at, from, room) }
+        .End { Blank(bytes, from + at, truncated_difference(room, from)) }
+        .Tagged(constructors, tag, start, size, _) {
+            (
+                after: Blank(bytes, at + size, truncated_difference(room, size)),
+                gap: Blank(bytes, at + tag, truncated_difference(start, tag)),
+                record: self(constructors, value, bytes, at + start, 0, truncated_difference(size, start)),
+            )
+        }
+        .Untagged(constructors, size, _) {
+            (after: Blank(bytes, at + size, truncated_difference(room, size)), record: self(constructors, value, bytes, at, 0, size))
+        }
+        .Choice(record, rest) {
+            OnSide(
+                function (this) { self(record, this, bytes, at, 0, room) },
+                function (other) { self(rest, other, bytes, at, 0, room) },
+                value,
+            )
+        }
+        .Last(record) { self(record, value, bytes, at, 0, room) }
+        .Niche(constructors, held, niche, width, _, size, _) {
+            (
+                after: Blank(bytes, at + size, truncated_difference(room, size)),
+                inside: Pick(
+                    is_held(constructors, value, held),
+                    self(constructors, value, bytes, at, 0, size),
+                    (
+                        before: Blank(bytes, at, niche),
+                        past: Blank(bytes, at + niche + width, truncated_difference(size, niche + width)),
+                    ),
+                ),
+            )
+        }
+    }
+};
+
+// What read_and_padded_bytes_are_serialize asks of the free bytes of a value, as Reads is asked of
+// the others.
+public Pads = function (layout: Layout, value: Rep(layout), bytes: List(Content(Byte)), at: Natural) -> ghost Type {
+    PadsIn(layout, value, bytes, at, 0, size_of(layout))
+};
+
+// `count` contents cut from no bytes are .Uninitialized.
+public fit_of_nothing_is_uninitialized = function (count: Natural) -> fit(count, .Nil) == replicate(count, .Uninitialized) {
+    match count {
+        .Zero { .Reflexivity }
+        .Successor(rest) { congruence(function (list) { .Prepend(.Uninitialized, list) }, self(rest)) }
+    }
+};
+
+// Bytes of a known length before others, cut past that length.
+public fit_past_left_fits_right = function (
+    left: List(Content(Byte)),
+    right: List(Content(Byte)),
+    k: Natural = _,
+    m: Natural,
+    long: length(left) == k,
+) -> fit(k + m, append(left, right)) == append(left, fit(m, right)) {
+    .Reflexivity = long;
+    match left {
+        .Nil { .Reflexivity }
+        .Prepend(byte, tail) { congruence(function (rest) { .Prepend(byte, rest) }, self(tail, right, m, .Reflexivity)) }
+    }
+};
+
+// The first `k + m` items are the first `k`, then `m` of what follows them.
+public take_of_sum_is_two_takes = function (T: Type = _, k: Natural, m: Natural, items: List(T))
+    -> take(k + m, items) == append(take(k, items), take(m, drop(k, items))) {
+    match k {
+        .Zero { .Reflexivity }
+        .Successor(k1) {
+            match items {
+                .Nil {
+                    match m {
+                        .Zero { .Reflexivity }
+                        .Successor(_) { .Reflexivity }
+                    }
+                }
+                .Prepend(head, tail) { prepend_same(self(k1, m, tail)) }
+            }
+        }
+    }
+};
+
+// An exact window: `n` bytes of a list from some place are what serialize
+// gives cut to `n`, Eq(fit(n, serial), take(n, drop(at, bytes))). It is the
+// window of value_reads_from_its_window turned round. The lemmas below build the window of a
+// part from the windows of the parts inside it.
+
+// Two windows side by side, the first of bytes that are not cut.
+public exact_windows_join = function (
+    bytes: List(Content(Byte)),
+    p: Natural,
+    first: List(Content(Byte)) = _,
+    second: List(Content(Byte)),
+    k: Natural = _,
+    m: Natural,
+    long: length(first) == k,
+    head: first == take(k, drop(p, bytes)),
+    tail: fit(m, second) == take(m, drop(p + k, bytes)),
+) -> fit(k + m, append(first, second)) == take(k + m, drop(p, bytes)) {
+    seen = drop(p, bytes);
+    rest: fit(m, second) == take(m, drop(k, seen)) =
+        transitivity(tail, congruence(function (list) { take(m, list) }, symmetry(drop_twice_is_drop_of_sum(p, k, bytes))));
+    transitivity(
+        fit_past_left_fits_right(first, second, m, long),
+        transitivity(
+            congruence(function (list) { append(list, fit(m, second)) }, head),
+            transitivity(congruence(function (list) { append(take(k, seen), list) }, rest), symmetry(take_of_sum_is_two_takes(k, m, seen))),
+        ),
+    )
+};
+
+// A window of bytes that are not cut, then `m` blank bytes.
+public exact_window_then_blank_is_exact = function (
+    bytes: List(Content(Byte)),
+    p: Natural,
+    first: List(Content(Byte)) = _,
+    k: Natural = _,
+    m: Natural,
+    long: length(first) == k,
+    head: first == take(k, drop(p, bytes)),
+    blank: Blank(bytes, p + k, m),
+) -> fit(k + m, first) == take(k + m, drop(p, bytes)) {
+    joined = exact_windows_join(bytes, p, .Nil, m, long, head, transitivity(fit_of_nothing_is_uninitialized(m), symmetry(blank)));
+    transitivity(congruence(function (list) { fit(k + m, list) }, symmetry(append_with_empty_right_is_itself())), joined)
+};
+
+// A window at a place and of a length written another way.
+public exact_window_holds_at_equal_bounds = function (
+    p: Natural = _,
+    q: Natural = _,
+    n: Natural = _,
+    m: Natural = _,
+    bytes: List(Content(Byte)),
+    serial: List(Content(Byte)),
+    place: p == q,
+    count: n == m,
+    exact: fit(n, serial) == take(n, drop(p, bytes)),
+) -> fit(m, serial) == take(m, drop(q, bytes)) {
+    .Reflexivity = place;
+    .Reflexivity = count;
+    exact
+};
+
+// The bytes of a part with a size, read in its own bytes and blank to the
+// end of its room, are the window of its room.
+public part_and_blank_fill_room = function (
+    bytes: List(Content(Byte)),
+    at: Natural,
+    serial: List(Content(Byte)) = _,
+    size: Natural = _,
+    room: Natural,
+    fits: size <= room,
+    long: length(serial) == size,
+    here: serial == take(size, drop(at, bytes)),
+    after: Blank(bytes, at + size, truncated_difference(room, size)),
+) -> fit(room, serial) == take(room, drop(at, bytes)) {
+    padded = exact_window_then_blank_is_exact(bytes, at, truncated_difference(room, size), long, here, after);
+    count: size + truncated_difference(room, size) == room = _;
+    exact_window_holds_at_equal_bounds(bytes, serial, .Reflexivity, count, padded)
+};
+
+// The bytes of the cells of an array are a window where each full cell is
+// the window of its own bytes and each empty one is blank.
+public cells_are_exact_window = function (
+    T: Type = _,
+    bytes: List(Content(Byte)),
+    R: function (value: T, at: Natural) -> ghost Type,
+    Q: function (value: T, at: Natural) -> ghost Type,
+    serial: function (item: T) -> List(Content(Byte)),
+    test: function (item: T) -> Bool,
+    size: Natural = _,
+    long: function (item: T, good: test(item) == .Yes) -> length(serial(item)) == size,
+    each: function (item: T, at: Natural, good: test(item) == .Yes, read: R(item, at), pad: Q(item, at))
+        -> fit(size, serial(item)) == take(size, drop(at, bytes)),
+    cells: List(Content(T)),
+    at: Natural,
+    good: all_cells(test, cells) == .Yes,
+    read: ReadCells(R, size, cells, at),
+    pads: PadCells(Q, bytes, size, cells, at),
+) -> fit(length(cells) * size, cells_bytes(serial, size, cells)) == take(length(cells) * size, drop(at, bytes)) {
+    match cells {
+        .Nil { .Reflexivity }
+        .Prepend(cell, rest) {
+            match cell {
+                .Uninitialized {
+                    after = self(bytes, R, Q, serial, test, long, each, rest, at + size, good, read, pads.tail);
+                    exact_windows_join(
+                        bytes,
+                        at,
+                        cells_bytes(serial, size, rest),
+                        length(rest) * size,
+                        length_of_replicate_is_count(.Uninitialized, T = Content(Byte), count = size),
+                        symmetry(pads.here),
+                        after,
+                    )
+                }
+                .Initialized(item) {
+                    parts = both_yes_gives_each_yes(good);
+                    known = long(item, parts.left);
+                    here = transitivity(symmetry(fit_to_exact_length_is_itself(known)), each(item, at, parts.left, read.head, pads.head));
+                    after = self(
+                        bytes,
+                        R,
+                        Q,
+                        serial,
+                        test,
+                        long,
+                        each,
+                        rest,
+                        at + size,
+                        parts.right,
+                        read.tail,
+                        pads.tail,
+                    );
+                    exact_windows_join(bytes, at, cells_bytes(serial, size, rest), length(rest) * size, known, here, after)
+                }
+            }
+        }
+    }
+};
+
+// The window of a type of the niche shape, by whether the value is the
+// constructor held: `b`. The one held is the window of its record, by
+// `chain`. Any other is its number `word` at `niche` and blank around it.
+public niche_value_is_exact_window = function (
+    b: Bool,
+    bytes: List(Content(Byte)),
+    at: Natural,
+    niche: Natural,
+    width: Natural = _,
+    size: Natural,
+    records: List(Content(Byte)),
+    word: List(Content(Byte)),
+    apart: Bool,
+    Held: ghost Type = _,
+    Free: ghost Type = _,
+    long: length(word) == width,
+    fits: niche + width <= size,
+    laid: pick(b, apart, .Yes) == .Yes,
+    chain: function (laid: apart == .Yes, read: Held, pads: Free)
+        -> fit(size, records) == take(size, drop(at, bytes)),
+    read: Pick(b, Held, take(width, drop(at + niche, bytes)) == word),
+    pads: Pick(
+        b,
+        Free,
+        (
+            before: Blank(bytes, at, niche),
+            past: Blank(bytes, at + niche + width, truncated_difference(size, niche + width)),
+        ),
+    ),
+) -> fit(size, pick(b, records, append(replicate(niche, .Uninitialized), word))) == take(size, drop(at, bytes)) {
+    match b {
+        .Yes { chain(laid, read, pads) }
+        .No {
+            rest = truncated_difference(size, niche + width);
+            tail = exact_window_then_blank_is_exact(bytes, at + niche, rest, long, symmetry(read), pads.past);
+            joined = exact_windows_join(
+                bytes,
+                at,
+                word,
+                width + rest,
+                length_of_replicate_is_count(.Uninitialized, T = Content(Byte), count = niche),
+                symmetry(pads.before),
+                tail,
+            );
+            count: niche + { width + rest } == size = _;
+            exact_window_holds_at_equal_bounds(bytes, append(replicate(niche, .Uninitialized), word), .Reflexivity, count, joined)
+        }
+    }
+};
+
+// A value read from `bytes` at `at`, where the parts of its layout lie apart
+// and every byte it leaves free is .Uninitialized, is what serialize gives of it:
+// the bytes from `from` on are the window of `bytes` at `from + at`. The
+// numbers are those of value_reads_from_its_window.
+public value_is_exact_window = function (
+    layout: Layout,
+    value: Rep(layout),
+    bytes: List(Content(Byte)),
+    at: Natural,
+    from: Natural,
+    room: Natural,
+    laid: apart_in(layout, value, from, room) == .Yes,
+    read: Reads(layout, value, bytes, at),
+    pads: PadsIn(layout, value, bytes, at, from, room),
+) -> fit(truncated_difference(room, from), serialize(layout, value, from)) == take(truncated_difference(room, from), drop(from + at, bytes)) {
+    match layout {
+        .Scalar(kind, size, _) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            rest = both_yes_gives_each_yes(parts.right);
+            word = contents(scalar_word(kind, value));
+            long = transitivity(contents_keep_length(scalar_word(kind, value)), equal_yes_gives_equal(rest.right));
+            here: fit(size, word) == take(size, drop(at, bytes)) = transitivity(fit_to_exact_length_is_itself(long), symmetry(read));
+            part_and_blank_fill_room(bytes, at, _, at_most_yes_gives_at_most(_, _, rest.left), length_of_fit_is_count(word, count = size), here, pads)
+        }
+        .Array(element, count) {
+            p1 = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(p1.left, a = from);
+            p2 = both_yes_gives_each_yes(p1.right);
+            p3 = both_yes_gives_each_yes(p2.right);
+            p4 = both_yes_gives_each_yes(p3.right);
+            serial = cells_bytes(function (item) { serialize(element, item, 0) }, size_of(element), value);
+            cells = cells_are_exact_window(
+                bytes,
+                function (cell, place) { Reads(element, cell, bytes, place) },
+                function (cell, place) { PadsIn(element, cell, bytes, place, 0, size_of(element)) },
+                function (item) { serialize(element, item, 0) },
+                function (cell) { apart_in(element, cell, 0, size_of(element)) },
+                function (item, good) { length_of_serialize_is_size(element, item, 0, p4.left) },
+                function (item, place, good, seen, pad) {
+                    self(element, item, bytes, place, 0, size_of(element), good, seen, pad)
+                },
+                value,
+                at,
+                p4.right,
+                read.cells,
+                pads.cells,
+                size = size_of(element),
+            );
+            length_field_counts_items = congruence(function (n) { n * size_of(element) }, read.long);
+            here: fit(count * size_of(element), serial) == take(count * size_of(element), drop(at, bytes)) =
+                exact_window_holds_at_equal_bounds(bytes, serial, .Reflexivity, length_field_counts_items, cells);
+            part_and_blank_fill_room(bytes, at, _, at_most_yes_gives_at_most(_, _, p2.left), length_of_fit_is_count(serial, count = count * size_of(element)), here, pads.after)
+        }
+        .Unaligned(inner) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            rest = both_yes_gives_each_yes(parts.right);
+            serial = serialize(inner, value, 0);
+            here: fit(size_of(inner), serial) == take(size_of(inner), drop(at, bytes)) =
+                self(inner, value, bytes, at, 0, size_of(inner), rest.right, read, pads.inner);
+            part_and_blank_fill_room(bytes, at, _, at_most_yes_gives_at_most(_, _, rest.left), length_of_fit_is_count(serial, count = size_of(inner)), here, pads.after)
+        }
+        .Record(fields, size, _) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            rest = both_yes_gives_each_yes(parts.right);
+            serial = serialize(fields, value, 0);
+            here: fit(size, serial) == take(size, drop(at, bytes)) =
+                self(fields, value, bytes, at, 0, size, rest.right, read, pads.fields);
+            part_and_blank_fill_room(bytes, at, _, at_most_yes_gives_at_most(_, _, rest.left), length_of_fit_is_count(serial, count = size), here, pads.after)
+        }
+        .Field(offset, part, rest) {
+            p1 = both_yes_gives_each_yes(laid);
+            p2 = both_yes_gives_each_yes(p1.right);
+            p3 = both_yes_gives_each_yes(p2.right);
+            p4 = both_yes_gives_each_yes(p3.right);
+            begins: from <= offset = at_most_yes_gives_at_most(_, _, p1.left);
+            ends: offset + size_of(part) <= room = at_most_yes_gives_at_most(_, _, p2.left);
+            end = offset + size_of(part);
+            head = serialize(part, value.head, 0);
+            tail = serialize(rest, value.tail, end);
+            long = length_of_serialize_is_size(part, value.head, 0, p3.left);
+            first: fit(size_of(part), head) == take(size_of(part), drop(at + offset, bytes)) =
+                self(part, value.head, bytes, at + offset, 0, size_of(part), p4.left, read.head, pads.head);
+            here = transitivity(symmetry(fit_to_exact_length_is_itself(long)), first);
+            next: fit(truncated_difference(room, end), tail) == take(truncated_difference(room, end), drop(end + at, bytes)) =
+                self(rest, value.tail, bytes, at, end, room, p4.right, read.tail, pads.tail);
+            next_place: end + at == at + offset + size_of(part) = _;
+            after = exact_window_holds_at_equal_bounds(bytes, tail, next_place, .Reflexivity, next);
+            body = exact_windows_join(bytes, at + offset, tail, truncated_difference(room, end), long, here, after);
+            gap = truncated_difference(offset, from);
+            place: at + offset == from + at + gap = _;
+            moved = exact_window_holds_at_equal_bounds(bytes, append(head, tail), place, .Reflexivity, body);
+            joined = exact_windows_join(
+                bytes,
+                from + at,
+                append(head, tail),
+                size_of(part) + truncated_difference(room, end),
+                length_of_replicate_is_count(.Uninitialized, T = Content(Byte), count = gap),
+                symmetry(pads.gap),
+                moved,
+            );
+            count: gap + { size_of(part) + truncated_difference(room, end) } == truncated_difference(room, from) = _;
+            exact_window_holds_at_equal_bounds(bytes, append(replicate(gap, .Uninitialized), append(head, tail)), .Reflexivity, count, joined)
+        }
+        .Erased(rest) { self(rest, value, bytes, at, from, room, laid, read, pads) }
+        .End { transitivity(fit_of_nothing_is_uninitialized(truncated_difference(room, from)), symmetry(pads)) }
+        .Tagged(constructors, tag, start, size, _) {
+            p1 = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(p1.left, a = from);
+            p2 = both_yes_gives_each_yes(p1.right);
+            p3 = both_yes_gives_each_yes(p2.right);
+            p4 = both_yes_gives_each_yes(p3.right);
+            before: tag <= start = at_most_yes_gives_at_most(tag, start, p3.left);
+            inner: start <= size = at_most_yes_gives_at_most(_, _, p4.left);
+            word = contents(digits(choice(constructors, value), tag));
+            lead = fit(start, word);
+            records = serialize(constructors, value, 0);
+            word_long: length(word) == tag = transitivity(
+                contents_keep_length(digits(choice(constructors, value), tag)),
+                length_of_digits_is_count(choice(constructors, value)),
+            );
+            padded = exact_window_then_blank_is_exact(bytes, at, truncated_difference(start, tag), word_long, symmetry(read.tag), pads.gap);
+            tag_count: tag + truncated_difference(start, tag) == start = _;
+            first: lead == take(start, drop(at, bytes)) = exact_window_holds_at_equal_bounds(bytes, word, .Reflexivity, tag_count, padded);
+            record: fit(truncated_difference(size, start), records) == take(truncated_difference(size, start), drop(at + start, bytes)) =
+                self(constructors, value, bytes, at + start, 0, truncated_difference(size, start), p4.right, read.record, pads.record);
+            joined = exact_windows_join(bytes, at, records, truncated_difference(size, start), length_of_fit_is_count(word, count = start), first, record);
+            count: start + truncated_difference(size, start) == size = _;
+            here: fit(size, append(lead, records)) == take(size, drop(at, bytes)) =
+                exact_window_holds_at_equal_bounds(bytes, append(lead, records), .Reflexivity, count, joined);
+            part_and_blank_fill_room(bytes, at, _, at_most_yes_gives_at_most(_, _, p2.left), length_of_fit_is_count(append(lead, records), count = size), here, pads.after)
+        }
+        .Untagged(_, _, _) { match laid { } }
+        .Choice(record, rest) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            match value {
+                .Ok(value = this) { self(record, this, bytes, at, 0, room, parts.right, read, pads) }
+                .Error(reason = other) { self(rest, other, bytes, at, 0, room, parts.right, read, pads) }
+            }
+        }
+        .Last(record) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            self(record, value, bytes, at, 0, room, parts.right, read, pads)
+        }
+        .Niche(constructors, held, niche, width, low, size, _) {
+            p1 = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(p1.left, a = from);
+            p2 = both_yes_gives_each_yes(p1.right);
+            p3 = both_yes_gives_each_yes(p2.right);
+            taken = niche_number(choice(constructors, value), held, low);
+            word = contents(digits(taken, width));
+            records = serialize(constructors, value, 0);
+            chosen = pick(is_held(constructors, value, held), records, append(replicate(niche, .Uninitialized), word));
+            long: length(word) == width =
+                transitivity(contents_keep_length(digits(taken, width)), length_of_digits_is_count(taken));
+            here: fit(size, chosen) == take(size, drop(at, bytes)) = niche_value_is_exact_window(is_held(constructors, value, held), bytes, at, niche, _, records, word, apart_in(constructors, value, 0, size), long, at_most_yes_gives_at_most(_, _, p3.left), p3.right, function (fits, seen, pad) { self(constructors, value, bytes, at, 0, size, fits, seen, pad) }, read, pads.inside, Held = Reads(constructors, value, bytes, at), Free = PadsIn(constructors, value, bytes, at, 0, size));
+            part_and_blank_fill_room(bytes, at, _, at_most_yes_gives_at_most(_, _, p2.left), length_of_fit_is_count(chosen, count = size), here, pads.after)
+        }
+    }
+};
+
+// Bytes that read as a value, as long as its layout, and .Uninitialized at every
+// byte that layout leaves free, are the bytes serialize gives of it, where
+// the parts of the layout lie apart (lang.md 3.5).
+public read_and_padded_bytes_are_serialize = function (
+    layout: Layout,
+    value: Rep(layout),
+    bytes: List(Content(Byte)) = _,
+    laid: laid_apart(layout, value) == .Yes,
+    long: length(bytes) == size_of(layout),
+    read: Reads(layout, value, bytes, 0),
+    pads: Pads(layout, value, bytes, 0),
+) -> fit(size_of(layout), serialize(layout, value, 0)) == bytes {
+    window: fit(size_of(layout), serialize(layout, value, 0)) == take(size_of(layout), bytes) =
+        value_is_exact_window(layout, value, bytes, 0, 0, size_of(layout), laid, read, pads);
+    past: length(bytes) <= size_of(layout) = _;
+    transitivity(window, take_past_end_is_whole_list(size_of(layout), past))
+};
+
+// Bytes of a whole type that read as a value and are .Uninitialized where its
+// layout leaves a byte free are the bytes of that value.
+public read_and_padded_bytes_are_to_bytes = function (
+    T: Type = _,
+    item: T,
+    bytes: List(Content(Byte)),
+    whole: whole(layout(T)) == .Yes,
+    long: length(bytes) == size(T),
+    read: Reads(layout(T), rep(item), bytes, 0),
+    pads: Pads(layout(T), rep(item), bytes, 0),
+) -> to_bytes(item) == bytes {
+    read_and_padded_bytes_are_serialize(layout(T), rep(item), layout_apart(item, whole), long, read, pads)
+};
+
+// The bytes of the value valid bytes are, are those bytes, where the layout
+// leaves no byte free: a narrower cell read and not written gives back the
+// bytes it was read from (lang.md 2.10). `pads` holds by computation at a
+// type with no padding, an integer among them.
+public bytes_of_valid_value = function (
+    T: Type = _,
+    bytes: List(Content(Byte)) = _,
+    valid: Valid(T, bytes),
+    pads: Pads(layout(T), rep(valid.value), bytes, 0) = _,
+) -> to_bytes(from_bytes(valid)) == bytes {
+    read_and_padded_bytes_are_to_bytes(valid.value, bytes, valid.whole, valid.long, valid.read, pads)
+};
+
+// ---- The address of the bytes of a cell ------------------------------------
+// bytes_of(at) is the address of the bytes of the cell at `at`, and
+// value_at(raw) is the address of a cell of T over the bytes at `raw`. Each is
+// the same address at another type, `retype` of memory.lus: neither takes a
+// token, so each is a function of its argument, and each gives the word it was
+// given. Nothing fixes the `T` of value_at but the type that is expected, or
+// the call: `value_at(raw, T = u64)`.
+
+// The bytes of a cell are as large as the cell, and the other way (lang.md
+// 3.1). Each proof is a lemma of its own and no hole in a body: a hole is read
+// at its site, and a call of bytes_of or value_at is unfolded at many.
+byte_array_size_is_at_most_size = function (T: Type) -> size(Array(Byte, size(T))) <= size(T) {
+    _
+};
+
+size_is_at_most_byte_array_size = function (T: Type) -> size(T) <= size(Array(Byte, size(T))) {
+    _
+};
+
+public numbers = function (values: List(u8)) -> List(Byte) {
+    match values {
+        .Nil { .Nil }
+        .Prepend(head, tail) { .Prepend(number(n = head), self(tail)) }
+    }
+};
+
+public length_of_numbers_is_length = function (values: List(u8)) -> length(numbers(values)) == length(values) {
+    match values {
+        .Nil { .Reflexivity }
+        .Prepend(_, tail) { congruence(function (n) { .Successor(n) }, self(tail)) }
+    }
+};
+
+// The integer of a sign and a width whose bytes are `values`, the lowest
+// first (lang.md 3.5). It is erased: it names the value bytes are read as.
+public external from_numbers: ghost function (sign: Sign, width: Width = _, values: List(u8)) -> FixedInteger(sign, width);
+
+public external bytes_from_numbers: function (
+    sign: Sign,
+    width: Width,
+    values: List(u8),
+    long: length(values) == natural_total_quotient(bits(width), 8),
+) -> fixed_integer_bytes(from_numbers(sign, values, width = width)) == numbers(values);
+
+// The address `of` at another type: the same word. It is erased: it names
+// the address bytes are read as, and owes no bound, which `Valid` asks.
+public external address_as: ghost function (U: Type = _, T: Type, of: Pointer(U)) -> Pointer(T);
+
+public external address_as_number: function (U: Type = _, T: Type, of: Pointer(U))
+    -> natural(address(at = address_as(T, of))) == natural(address(at = of));
+
+public external address_as_pieces: function (U: Type = _, T: Type, of: Pointer(U))
+    -> pieces(address_as(T, of)) == pieces(of);
+
+// ---- Reading bytes as a value -----------------------------------------------
+// The steps a proof of `Valid` the checker writes is made of (lang.md 3.5):
+// each says that the bytes at the place of one scalar are its bytes.
+
+// The first `count` of the numbers of `values` are the numbers of the first
+// `count` of them.
+public take_commutes_with_numbers = function (values: List(u8), count: Natural)
+    -> take(count, contents(numbers(values))) == contents(numbers(take(count, values))) {
+    match count {
+        .Zero { .Reflexivity }
+        .Successor(count1) {
+            match values {
+                .Nil { .Reflexivity }
+                .Prepend(head, tail) {
+                    congruence(function (rest) { .Prepend(.Initialized(number(n = head)), rest) }, self(tail, count1))
+                }
+            }
+        }
+    }
+};
+
+// `count` numbers from `at` on are the numbers of `count` values from `at` on.
+public slice_commutes_with_numbers = function (values: List(u8), at: Natural, count: Natural)
+    -> take(count, drop(at, contents(numbers(values)))) == contents(numbers(take(count, drop(at, values)))) {
+    match at {
+        .Zero { take_commutes_with_numbers(values, count) }
+        .Successor(at1) {
+            match values {
+                .Nil { take_commutes_with_numbers(.Nil, count) }
+                .Prepend(_, tail) { self(tail, at1, count) }
+            }
+        }
+    }
+};
+
+// Numbers written out, read as an integer.
+public numbers_read_as_integer = function (sign: Sign, width: Width, values: List(u8), long: length(values) == natural_total_quotient(bits(width), 8))
+    -> contents(numbers(values)) == contents(fixed_integer_bytes(from_numbers(sign, values, width = width))) {
+    congruence(function (bytes) { contents(bytes) }, symmetry(bytes_from_numbers(sign, width, values, long)))
+};
+
+// Numbers from `at` on, read as an integer.
+public numbers_at_read_as_integer = function (
+    sign: Sign,
+    width: Width,
+    values: List(u8),
+    at: Natural,
+    inside: at + natural_total_quotient(bits(width), 8) <= length(numbers(values)),
+) -> take(natural_total_quotient(bits(width), 8), drop(at, contents(numbers(values)))) == contents(fixed_integer_bytes(from_numbers(sign, take(natural_total_quotient(bits(width), 8), drop(at, values)), width = width))) {
+    count = natural_total_quotient(bits(width), 8);
+    length_field_counts_items = length_of_numbers_is_length(values);
+    left = length_of_drop_is_difference(values, at);
+    long = length_of_take_is_count(drop(at, values), _, count = count);
+    transitivity(slice_commutes_with_numbers(values, at, count), numbers_read_as_integer(sign, width, take(count, drop(at, values)), long))
+};
+
+// The number at `at` of `values`, as a byte; zero past their end.
+public number_at = ghost function (values: List(u8), at: Natural) -> Byte {
+    match values {
+        .Nil { number(n = 0) }
+        .Prepend(head, tail) {
+            match at {
+                .Zero { number(n = head) }
+                .Successor(at1) { self(tail, at1) }
+            }
+        }
+    }
+};
+
+// The number at `at` of the numbers of `values`, read as a Byte.
+public number_at_reads_as_byte = function (values: List(u8), at: Natural, inside: at < length(numbers(values)))
+    -> take(1, drop(at, contents(numbers(values)))) == contents(.Prepend(number_at(values, at), .Nil)) {
+    match values {
+        .Nil { match inside { } }
+        .Prepend(_, tail) {
+            match at {
+                .Zero { .Reflexivity }
+                .Successor(at1) { self(tail, at1, inside) }
+            }
+        }
+    }
+};
+
+// The pieces of an address, read as the address at another type.
+public pieces_of_retyped_address_are_same = function (U: Type = _, T: Type, of: Pointer(U))
+    -> contents(pieces(of)) == contents(pieces(address_as(T, of))) {
+    congruence(function (bytes) { contents(bytes) }, symmetry(address_as_pieces(T, of)))
+};
+
+// An address read at another type is bounded where a cell of that type at
+// its number is.
+public retyped_address_is_bounded = function (
+    U: Type = _,
+    T: Type,
+    of: Pointer(U),
+    low: 0 < natural(address(at = of)),
+    high: address(at = of) + size(T) < power_of_two(64),
+) -> BoundedScalar(.Address, address_rep(address_as(T, of))) {
+    same = address_as_number(T, of);
+    (_, _)
+};
+
+// An address read at a type no larger than the one it points to keeps its
+// bound.
+public retyped_smaller_address_keeps_bound = function (
+    U: Type = _,
+    T: Type,
+    of: Pointer(U),
+    bound: BoundedScalar(.Address, address_rep(of)),
+    fits: size(T) <= size(U),
+) -> BoundedScalar(.Address, address_rep(address_as(T, of))) {
+    same = address_as_number(T, of);
+    (_, _)
+};
+
+// A load, a `freeze` and a store, over `count` bytes. A byte that nothing
+// defined becomes some number, which stays. A number stays: `stays`. A piece
+// of an address becomes the byte that is its number: `pieces`, whose number
+// `value_piece` says. What it leaves is numbers,
+// `n` of them: `long`, which is what the content of the access owes, and
+// `length_of_numbers_is_length` says the same of `values`.
+
+// Plain(T) says that every list of size(T) numbers is a value of T: an
+// integer type, Byte, an Unaligned of one, and an array, a tuple or a record
+// of those. No address, no tag and no function is in it. It is what a source
+// of bits that the program does not control owes, as a register of the
+// hardware is (lang.md 3.5, 4.2). A hole fills it, by the rules of Valid, and
+// a generic function takes it as a premise and passes it on.
+public Plain = function (T: Type) -> ghost Type {
+    function (values: List(u8), long: length(numbers(values)) == size(T))
+        -> Valid(T, contents(numbers(values)))
+};
+
+// ---- An array of plain cells -----------------------------------------------
+// Plain at an array is proved once, by recursion over its count, and not
+// cell by cell (lang.md 3.5): each cell is read from a window of size(T)
+// numbers of its own, and that read is moved to its place among all the
+// numbers, where the same bytes are.
+
+// Two windows of the same bytes, cut to a shorter count.
+public same_bytes_hold_for_shorter_count = function (
+    m: Natural,
+    n: Natural,
+    bytes: List(Content(Byte)),
+    other: List(Content(Byte)),
+    p: Natural,
+    q: Natural,
+    fits: m <= n,
+    same: take(n, drop(p, bytes)) == take(n, drop(q, other)),
+) -> take(m, drop(p, bytes)) == take(m, drop(q, other)) {
+    transitivity(
+        symmetry(take_of_longer_take_is_take(drop(p, bytes), m, n, fits)),
+        transitivity(congruence(function (list) { take(m, list) }, same), take_of_longer_take_is_take(drop(q, other), m, n, fits)),
+    )
+};
+
+// Two windows of the same bytes, past their first `k`.
+public same_bytes_hold_past_prefix = function (
+    k: Natural,
+    n: Natural,
+    bytes: List(Content(Byte)),
+    other: List(Content(Byte)),
+    p: Natural,
+    q: Natural,
+    same: take(k + n, drop(p, bytes)) == take(k + n, drop(q, other)),
+) -> take(n, drop(p + k, bytes)) == take(n, drop(q + k, other)) {
+    left = transitivity(
+        congruence(function (list) { take(n, list) }, symmetry(drop_twice_is_drop_of_sum(p, k, bytes))),
+        symmetry(drop_of_take_is_take_of_drop(k, n, drop(p, bytes))),
+    );
+    right = transitivity(
+        drop_of_take_is_take_of_drop(k, n, drop(q, other)),
+        congruence(function (list) { take(n, list) }, drop_twice_is_drop_of_sum(q, k, other)),
+    );
+    transitivity(left, transitivity(congruence(function (list) { drop(k, list) }, same), right))
+};
+
+// Two windows at places and of a count written another way.
+public same_bytes_hold_at_equal_bounds = function (
+    p: Natural = _,
+    p2: Natural = _,
+    q: Natural = _,
+    q2: Natural = _,
+    n: Natural = _,
+    n2: Natural = _,
+    bytes: List(Content(Byte)),
+    other: List(Content(Byte)),
+    here: p == p2,
+    there: q == q2,
+    count: n == n2,
+    same: take(n, drop(p, bytes)) == take(n, drop(q, other)),
+) -> take(n2, drop(p2, bytes)) == take(n2, drop(q2, other)) {
+    .Reflexivity = here;
+    .Reflexivity = there;
+    .Reflexivity = count;
+    same
+};
+
+// The cells of an array read from `bytes` at `at` are read alike from
+// `other` at `there`, where the two have the same bytes for all the cells
+// and each full cell is read alike from a window of its own.
+public cells_read_alike_from_same_bytes = function (
+    T: Type = _,
+    P: function (value: T, at: Natural) -> ghost Type,
+    Q: function (value: T, at: Natural) -> ghost Type,
+    test: function (item: T) -> Bool,
+    size: Natural,
+    bytes: List(Content(Byte)),
+    other: List(Content(Byte)),
+    each: function (
+        item: T,
+        at: Natural,
+        there: Natural,
+        good: test(item) == .Yes,
+        same: take(size, drop(at, bytes)) == take(size, drop(there, other)),
+        read: P(item, at),
+    ) -> Q(item, there),
+    cells: List(Content(T)),
+    at: Natural,
+    there: Natural,
+    good: all_cells(test, cells) == .Yes,
+    same: take(length(cells) * size, drop(at, bytes)) == take(length(cells) * size, drop(there, other)),
+    read: ReadCells(P, size, cells, at),
+) -> ReadCells(Q, size, cells, there) {
+    match cells {
+        .Nil { .() }
+        .Prepend(cell, rest) {
+            split: take(size + length(rest) * size, drop(at, bytes)) == take(size + length(rest) * size, drop(there, other)) = same;
+            next = same_bytes_hold_past_prefix(size, length(rest) * size, bytes, other, at, there, split);
+            match cell {
+                .Uninitialized {
+                    self(P, Q, test, size, bytes, other, each, rest, at + size, there + size, good, next, read)
+                }
+                .Initialized(item) {
+                    parts = both_yes_gives_each_yes(good);
+                    here: take(size, drop(at, bytes)) == take(size, drop(there, other)) =
+                        same_bytes_hold_for_shorter_count(size, size + length(rest) * size, bytes, other, at, there, _, split);
+                    (
+                        each(item, at, there, parts.left, here, read.head),
+                        self(
+                            P,
+                            Q,
+                            test,
+                            size,
+                            bytes,
+                            other,
+                            each,
+                            rest,
+                            at + size,
+                            there + size,
+                            parts.right,
+                            next,
+                            read.tail,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+};
+
+// The read of a type of the niche shape moved to `other` at `there`, by
+// whether the value is the constructor held: `b`. The one held is moved by
+// `chain`. Any other is its number at `niche`, inside the bytes the two
+// share.
+public niche_value_reads_alike_from_same_bytes = function (
+    b: Bool,
+    bytes: List(Content(Byte)),
+    other: List(Content(Byte)),
+    at: Natural,
+    there: Natural,
+    niche: Natural,
+    width: Natural,
+    size: Natural,
+    word: List(Content(Byte)),
+    apart: Bool,
+    Held: ghost Type = _,
+    Moved: ghost Type = _,
+    fits: niche + width <= size,
+    laid: pick(b, apart, .Yes) == .Yes,
+    chain: function (
+        laid: apart == .Yes,
+        same: take(size, drop(at, bytes)) == take(size, drop(there, other)),
+        read: Held,
+    ) -> Moved,
+    same: take(size, drop(at, bytes)) == take(size, drop(there, other)),
+    read: Pick(b, Held, take(width, drop(at + niche, bytes)) == word),
+) -> Pick(b, Moved, take(width, drop(there + niche, other)) == word) {
+    match b {
+        .Yes { chain(laid, same, read) }
+        .No {
+            before: niche <= size = _;
+            whole: size == niche + truncated_difference(size, niche) = _;
+            split = same_bytes_hold_at_equal_bounds(
+                bytes,
+                other,
+                .Reflexivity,
+                .Reflexivity,
+                whole,
+                same,
+                p2 = at,
+                q2 = there,
+            );
+            past = same_bytes_hold_past_prefix(niche, truncated_difference(size, niche), bytes, other, at, there, split);
+            inside: width <= truncated_difference(size, niche) = _;
+            here = same_bytes_hold_for_shorter_count(width, truncated_difference(size, niche), bytes, other, at + niche, there + niche, inside, past);
+            transitivity(symmetry(here), read)
+        }
+    }
+};
+
+// A value read from `bytes` at `at` is read alike from `other` at `there`,
+// where the parts of its layout lie apart in `room` and the two have the
+// same bytes from `from` to `room`: no read takes a byte outside that room.
+// `from` and `at` are as value_reads_from_its_window has them.
+public value_reads_alike_from_same_bytes = function (
+    layout: Layout,
+    value: Rep(layout),
+    bytes: List(Content(Byte)),
+    other: List(Content(Byte)),
+    at: Natural,
+    there: Natural,
+    from: Natural,
+    room: Natural,
+    laid: apart_in(layout, value, from, room) == .Yes,
+    same: take(truncated_difference(room, from), drop(from + at, bytes)) == take(truncated_difference(room, from), drop(from + there, other)),
+    read: Reads(layout, value, bytes, at),
+) -> Reads(layout, value, other, there) {
+    match layout {
+        .Scalar(kind, size, _) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            rest = both_yes_gives_each_yes(parts.right);
+            here = same_bytes_hold_for_shorter_count(size, _, bytes, other, at, there, at_most_yes_gives_at_most(_, _, rest.left), same);
+            transitivity(symmetry(here), read)
+        }
+        .Array(element, count) {
+            p1 = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(p1.left, a = from);
+            p2 = both_yes_gives_each_yes(p1.right);
+            p3 = both_yes_gives_each_yes(p2.right);
+            p4 = both_yes_gives_each_yes(p3.right);
+            long: length(value) == count = equal_yes_gives_equal(p3.left);
+            bound: count * size_of(element) <= room = at_most_yes_gives_at_most(_, _, p2.left);
+            fits: length(value) * size_of(element) <= room = cast(
+                Family = function (n) { n * size_of(element) <= room },
+                value = bound,
+                equal = symmetry(long),
+            );
+            all = same_bytes_hold_for_shorter_count(length(value) * size_of(element), room, bytes, other, at, there, fits, same);
+            cells = cells_read_alike_from_same_bytes(
+                function (cell, from) { Reads(element, cell, bytes, from) },
+                function (cell, from) { Reads(element, cell, other, from) },
+                function (cell) { apart_in(element, cell, 0, size_of(element)) },
+                size_of(element),
+                bytes,
+                other,
+                function (item, a, t, good, window, got) {
+                    self(element, item, bytes, other, a, t, 0, size_of(element), good, window, got)
+                },
+                value,
+                at,
+                there,
+                p4.right,
+                all,
+                read.cells,
+            );
+            (read.long, cells)
+        }
+        .Unaligned(inner) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            rest = both_yes_gives_each_yes(parts.right);
+            inside = same_bytes_hold_for_shorter_count(size_of(inner), _, bytes, other, at, there, at_most_yes_gives_at_most(_, _, rest.left), same);
+            self(inner, value, bytes, other, at, there, 0, size_of(inner), rest.right, inside, read)
+        }
+        .Record(fields, size, _) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            rest = both_yes_gives_each_yes(parts.right);
+            inside = same_bytes_hold_for_shorter_count(size, _, bytes, other, at, there, at_most_yes_gives_at_most(_, _, rest.left), same);
+            self(fields, value, bytes, other, at, there, 0, size, rest.right, inside, read)
+        }
+        .Field(offset, part, rest) {
+            p1 = both_yes_gives_each_yes(laid);
+            p2 = both_yes_gives_each_yes(p1.right);
+            p3 = both_yes_gives_each_yes(p2.right, a = sized(part));
+            p4 = both_yes_gives_each_yes(p3.right);
+            begins: from <= offset = at_most_yes_gives_at_most(_, _, p1.left);
+            ends: offset + size_of(part) <= room = at_most_yes_gives_at_most(_, _, p2.left);
+            inner: offset <= room = _;
+            whole: truncated_difference(room, from) == truncated_difference(offset, from) + truncated_difference(room, offset) = _;
+            split = same_bytes_hold_at_equal_bounds(
+                bytes,
+                other,
+                .Reflexivity,
+                .Reflexivity,
+                whole,
+                same,
+                p2 = from + at,
+                q2 = from + there,
+            );
+            body = same_bytes_hold_past_prefix(
+                truncated_difference(offset, from),
+                truncated_difference(room, offset),
+                bytes,
+                other,
+                from + at,
+                from + there,
+                split,
+            );
+            place_here: from + at + truncated_difference(offset, from) == at + offset = _;
+            place_there: from + there + truncated_difference(offset, from) == there + offset = _;
+            body_at: take(truncated_difference(room, offset), drop(at + offset, bytes)) == take(truncated_difference(room, offset), drop(there + offset, other)) = same_bytes_hold_at_equal_bounds(bytes, other, place_here, place_there, .Reflexivity, body);
+            head_fits: size_of(part) <= truncated_difference(room, offset) = _;
+            head = same_bytes_hold_for_shorter_count(size_of(part), truncated_difference(room, offset), bytes, other, at + offset, there + offset, head_fits, body_at);
+            end = offset + size_of(part);
+            after_whole: truncated_difference(room, offset) == size_of(part) + truncated_difference(room, offset + size_of(part)) = _;
+            after_split = same_bytes_hold_at_equal_bounds(
+                bytes,
+                other,
+                .Reflexivity,
+                .Reflexivity,
+                after_whole,
+                body_at,
+                p2 = at + offset,
+                q2 = there + offset,
+            );
+            after = same_bytes_hold_past_prefix(
+                size_of(part),
+                truncated_difference(room, end),
+                bytes,
+                other,
+                at + offset,
+                there + offset,
+                after_split,
+            );
+            next_here: at + offset + size_of(part) == offset + size_of(part) + at = _;
+            next_there: there + offset + size_of(part) == offset + size_of(part) + there = _;
+            next: take(truncated_difference(room, end), drop(end + at, bytes)) == take(truncated_difference(room, end), drop(end + there, other)) = same_bytes_hold_at_equal_bounds(bytes, other, next_here, next_there, .Reflexivity, after);
+            (
+                self(
+                    part,
+                    value.head,
+                    bytes,
+                    other,
+                    at + offset,
+                    there + offset,
+                    0,
+                    size_of(part),
+                    p4.left,
+                    head,
+                    read.head,
+                ),
+                self(rest, value.tail, bytes, other, at, there, end, room, p4.right, next, read.tail),
+            )
+        }
+        .Erased(rest) { self(rest, value, bytes, other, at, there, from, room, laid, same, read) }
+        .End { .() }
+        .Tagged(constructors, tag, start, size, _) {
+            p1 = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(p1.left, a = from);
+            p2 = both_yes_gives_each_yes(p1.right);
+            p3 = both_yes_gives_each_yes(p2.right);
+            p4 = both_yes_gives_each_yes(p3.right);
+            inner: start <= size = at_most_yes_gives_at_most(_, _, p4.left);
+            inside = same_bytes_hold_for_shorter_count(size, _, bytes, other, at, there, at_most_yes_gives_at_most(_, _, p2.left), same);
+            before: tag <= start = at_most_yes_gives_at_most(tag, start, p3.left);
+            tag_fits: tag <= size = _;
+            first = same_bytes_hold_for_shorter_count(tag, size, bytes, other, at, there, tag_fits, inside);
+            whole: size == start + truncated_difference(size, start) = _;
+            split = same_bytes_hold_at_equal_bounds(
+                bytes,
+                other,
+                .Reflexivity,
+                .Reflexivity,
+                whole,
+                inside,
+                p2 = at,
+                q2 = there,
+            );
+            after = same_bytes_hold_past_prefix(start, truncated_difference(size, start), bytes, other, at, there, split);
+            (
+                transitivity(symmetry(first), read.tag),
+                self(
+                    constructors,
+                    value,
+                    bytes,
+                    other,
+                    at + start,
+                    there + start,
+                    0,
+                    truncated_difference(size, start),
+                    p4.right,
+                    after,
+                    read.record,
+                ),
+            )
+        }
+        .Untagged(_, _, _) { match laid { } }
+        .Choice(record, rest) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            match value {
+                .Ok(value = this) { self(record, this, bytes, other, at, there, 0, room, parts.right, same, read) }
+                .Error(reason = that) { self(rest, that, bytes, other, at, there, 0, room, parts.right, same, read) }
+            }
+        }
+        .Last(record) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(parts.left, a = from);
+            self(record, value, bytes, other, at, there, 0, room, parts.right, same, read)
+        }
+        .Niche(constructors, held, niche, width, low, size, _) {
+            p1 = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(p1.left, a = from);
+            p2 = both_yes_gives_each_yes(p1.right);
+            p3 = both_yes_gives_each_yes(p2.right);
+            inside = same_bytes_hold_for_shorter_count(size, _, bytes, other, at, there, at_most_yes_gives_at_most(_, _, p2.left), same);
+            word = contents(digits(niche_number(choice(constructors, value), held, low), width));
+            niche_value_reads_alike_from_same_bytes(is_held(constructors, value, held), bytes, other, at, there, niche, width, _, word, apart_in(constructors, value, 0, size), at_most_yes_gives_at_most(_, _, p3.left), p3.right, function (fits, shared, got) {
+                    self(constructors, value, bytes, other, at, there, 0, size, fits, shared, got)
+                }, inside, read, Held = Reads(constructors, value, bytes, at), Moved = Reads(constructors, value, other, there))
+        }
+    }
+};
+
+// The cells of an array keep their count seen through the layout.
+public rep_cells_keeps_length = function (T: Type = _, cells: List(Content(T)))
+    -> length(rep_cells(cells)) == length(cells) {
+    match cells {
+        .Nil { .Reflexivity }
+        .Prepend(cell, rest) {
+            match cell {
+                .Uninitialized { congruence(function (k) { .Successor(k) }, self(rest)) }
+                .Initialized(_) { congruence(function (k) { .Successor(k) }, self(rest)) }
+            }
+        }
+    }
+};
+
+// `k` cells of T read from the numbers of `values`, the first at `at`: each
+// window of size(T) numbers is read by `each`, and the read is moved to its
+// place among all the numbers (lang.md 3.5).
+public numbers_read_as_cells = function (
+    T: free Type = _,
+    each: Plain(T),
+    values: List(u8),
+    k: Natural = _,
+    at: Natural,
+    room: at + k * size(T) <= length(values),
+) -> (
+    cells: List(Content(T)),
+    long: length(cells) == k,
+    filled: FilledCells(cells),
+    bounded: OnCells(function (cell) { BoundedRep(layout(T), cell) }, rep_cells(cells)),
+    read: ReadCells(
+        function (cell, from) { Reads(layout(T), cell, contents(numbers(values)), from) },
+        size(T),
+        rep_cells(cells),
+        at,
+    ),
+) {
+    match k {
+        .Zero { (.Nil, .Reflexivity, .(), .(), .()) }
+        .Successor(k1) {
+            s = size(T);
+            window = take(s, drop(at, values));
+            fits: at + s <= length(values) = _;
+            dropped = length_of_drop_is_difference(values, at);
+            inside: s <= length(drop(at, values)) = _;
+            sized_window: length(numbers(window)) == s =
+                transitivity(length_of_numbers_is_length(window), length_of_take_is_count(drop(at, values), inside));
+            got = each(window, sized_window);
+            laid = layout_apart(got.value, got.whole);
+            counted = transitivity(contents_keep_length(numbers(window)), sized_window);
+            past: length(contents(numbers(window))) <= s = _;
+            mine: take(s, contents(numbers(window))) == contents(numbers(window)) = take_past_end_is_whole_list(s, past);
+            theirs = slice_commutes_with_numbers(values, at, s);
+            same: take(s, contents(numbers(window))) == take(s, drop(at, contents(numbers(values)))) =
+                transitivity(mine, symmetry(theirs));
+            here = value_reads_alike_from_same_bytes(
+                layout(T),
+                rep(got.value),
+                contents(numbers(window)),
+                contents(numbers(values)),
+                0,
+                at,
+                0,
+                size_of(layout(T)),
+                laid,
+                same,
+                got.read,
+            );
+            next_room: at + s + k1 * s <= length(values) = _;
+            rest = self(each, values, at + s, next_room);
+            (
+                .Prepend(.Initialized(got.value), rest.cells),
+                congruence(function (m) { .Successor(m) }, rest.long),
+                prepend_keeps_cells_filled(got.value, rest.cells, got.filled, rest.filled),
+                (got.bounded, rest.bounded),
+                (here, rest.read),
+            )
+        }
+    }
+};
+
+// `b` where the size is not zero, as `whole` reads an array of cells.
+public when_sized = function (s: Natural, b: Bool) -> Bool {
+    match s {
+        .Zero { .No }
+        .Successor(_) { b }
+    }
+};
+
+public when_sized_of_yes_is_yes = function (s: Natural, b: Bool = _, keeps: b == .Yes, sized: 0 < s)
+    -> when_sized(s, b) == .Yes {
+    match s {
+        .Zero { match sized { } }
+        .Successor(_) { keeps }
+    }
+};
+
+// An array keeps every part of its value where its cells do and have bytes.
+public array_of_whole_is_whole = function (
+    element: Layout,
+    n: Natural,
+    keeps: whole(element) == .Yes,
+    sized: 0 < size_of(element),
+) -> whole(.Array(element, n)) == .Yes {
+    match n {
+        .Zero { keeps }
+        .Successor(_) { when_sized_of_yes_is_yes(size_of(element), keeps, sized) }
+    }
+};
+
+// The bytes of an array are a value of it where they are its cells read
+// one by one from them.
+public read_cells_make_valid_array = function (
+    T: free Type = _,
+    n: Natural = _,
+    bytes: List(Content(Byte)) = _,
+    cells: List(Content(T)),
+    long: length(cells) == n,
+    keeps: whole(layout(Array(T, n))) == .Yes,
+    bytes_long: length(bytes) == size(Array(T, n)),
+    filled: FilledCells(cells),
+    bounded: OnCells(function (cell) { BoundedRep(layout(T), cell) }, rep_cells(cells)),
+    read: ReadCells(function (cell, from) { Reads(layout(T), cell, bytes, from) }, size(T), rep_cells(cells), 0),
+) -> Valid(Array(T, n), bytes) {
+    value: ghost Array(T, n) = cells;
+    f2: Filled(value) = filled;
+    b2: Bounded(value) = bounded;
+    r2: Reads(layout(Array(T, n)), rep(value), bytes, 0) = (transitivity(rep_cells_keeps_length(cells), long), read);
+    .(value, keeps, bytes_long, f2, b2, r2)
+};

@@ -66,7 +66,11 @@ their keys and what each owes. `tests/std/memory.lus` holds the
 `Pointer`, `size` and `align`, which a program imports as `(Part) =
 std.memory;`, and
 `tests/std/rationals.lus` the `Rational` of `library/rationals.lus` the
-same way, and `tests/std/floats.lus` is `library/floats.lus` whole. When the compiler reads the library
+same way, and `tests/std/floats.lus` is `library/floats.lus` whole.
+`tests/std/bytes.lus` holds `library/bytes.lus` as it is written there
+but the moves over cells (`bytes_of` to `copy_bytes`, `freeze_bytes`),
+`array_of_plain_is_plain` and `Unaligned`, which the compiler does not
+read yet; its first line imports of `std.memory` only what it names. When the compiler reads the library
 whole, the runner's root becomes `library/` and `tests/std` goes. No file under `tests/std` is
 a test.
 

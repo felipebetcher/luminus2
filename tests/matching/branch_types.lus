@@ -1,0 +1,26 @@
+// A type given by a `match` has the class its branches share, each read as
+// the rule checks it: a variable the `match` looks at is its constructor in
+// the branch, so a value whose type only the branch knows is read there.
+
+Shape = type { Point, Pair(first: Natural, second: Natural) };
+Fields = function (shape: Shape) -> Type {
+    match shape {
+        .Point { Unit }
+        .Pair(_, _) { (left: Natural, right: Natural) }
+    }
+};
+
+// `value.left` has a type only where `shape` is `.Pair`.
+Above = function (shape: Shape, value: Fields(shape)) -> ghost Type {
+    match shape {
+        .Point { Unit }
+        .Pair(_, _) { 0 < value.left }
+    }
+};
+asked = function (shape: Shape, value: Fields(shape)) -> ghost Type { Above(shape, value) };
+
+// Where what is looked at is no variable, the sort of the `match` says.
+Laid = function (shape: Shape, value: Fields(shape)) -> ghost Type { Above(shape, value) };
+over_call = function (shape: Shape, value: Fields(shape)) -> ghost Type {
+    Laid(shape, value)
+};
