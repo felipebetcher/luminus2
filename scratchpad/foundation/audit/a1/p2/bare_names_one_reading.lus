@@ -1,8 +1,23 @@
-// Entries are read one way at every callee: a bare name fills the written binder of its name,
-// at a constructor of a `ghost` type as at one that runs.
+// Every entry not written `name = e` is read by position, at every callee, in a
+// pattern and in a lambda's parameters. An entry by position that is a bare name
+// of a binder of the callee other than the one it fills is LUS2058
+// (syntax.md, Application, "A name in the place of another").
 Natural = type { Zero, Successor(predecessor: Self) };
 Counted = free type { (a: u64, b: u64) };
 Erased = type { (a: Natural, b: Natural) };
-first_counted = function (a: u64, b: u64) -> Equal(Counted.(b, a).a, a) { .Reflexivity };
-first_erased = function (a: Natural, b: Natural) -> Equal(Erased.(b, a).a, a) { .Reflexivity };
-swapped = function (a: Natural, b: Natural) -> Equal(Erased.(b, a).a, b) { .Reflexivity }; //~ ERROR LUS2001
+
+// The names in order, or names of no binder: read by position, no error.
+in_order_counted = function (a: u64, b: u64) -> Equal(Counted.(a, b).a, a) { .Reflexivity };
+in_order_erased = function (a: Natural, b: Natural) -> Equal(Erased.(a, b).a, a) { .Reflexivity };
+other_counted = function (x: u64, y: u64) -> Equal(Counted.(x, y).a, x) { .Reflexivity };
+other_erased = function (x: Natural, y: Natural) -> Equal(Erased.(x, y).a, x) { .Reflexivity };
+by_name = function (a: Natural, b: Natural) -> Equal(Erased.(a = b, b = a).a, b) { .Reflexivity };
+
+// A bare name of another binder, at a callee that runs and at an erased one.
+swapped_counted = function (a: u64, b: u64) -> u64 { Counted.(b, a).a }; //~ ERROR LUS2058
+swapped_erased = function (a: Natural, b: Natural) -> Natural { Erased.(b, a).a }; //~ ERROR LUS2058
+
+// In a pattern and in a lambda's parameters.
+pattern = function (c: Counted) -> u64 { .(b, a) = c; a }; //~ ERROR LUS2058
+Join = function (a: u64, b: u64) -> u64;
+lambda: Join = function (b, a) { a }; //~ ERROR LUS2058
