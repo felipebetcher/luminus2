@@ -308,6 +308,7 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
         Expression::Tuple { entries } => tuple_of_its_fields(check, node, entries),
         Expression::Number(token) => crate::literals::number(check, node, token, None, false),
         Expression::Float(_) => crate::literals::float(check, node, None),
+        Expression::String(token) => crate::literals::string(check, node, token),
         Expression::Operation { operands, .. } => {
             crate::operators::operation(check, node, operands, None, crate::operators::Read::Value)
         }
@@ -1395,6 +1396,34 @@ fn operand<'s>(
         }
         _ => None,
     };
+    // `.pointer` of a constant is the address of its value in read-only
+    // static data (`language/values.md`, The address of a constant).
+    if let Expression::Name(name) = statement.expression(primary)
+        && matches!(postfixes.peek(), Some(Postfix::Pointer))
+        && addressed_local.is_none()
+        && reached.is_none()
+        && operation.is_none()
+    {
+        let written = statement.token_text(name);
+        let constant = match crate::loops::local_of(check, written) {
+            Some((Value::Local(local), _)) => check.is_constant(local),
+            Some(_) => false,
+            None => crate::resolve::member_named(check.run_mut(), written).is_some(),
+        };
+        if constant {
+            postfixes.next();
+            subjects.pop();
+            let typed = crate::literals::constant_address(check, node, primary)?;
+            if postfixes.peek().is_some() {
+                return Err(not_read(
+                    check,
+                    node,
+                    "a step after the address of a constant",
+                ));
+            }
+            return Ok(typed);
+        }
+    }
     let mut typed = match (operation, reached, local) {
         (_, _, _) if let Some(at) = addressed_local => check.variable(Fresh::NEW, at)?,
         (_, _, _) if let Some(head) = indexed => check.variable(Fresh::NEW, head)?,

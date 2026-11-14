@@ -331,3 +331,60 @@ pub(crate) fn repeated(
         ],
     )
 }
+
+/// A string (`language/values.md`, Strings): its bytes and the zero that
+/// ends them, a key of `text_address` of `memory.lus`, the address of the
+/// bytes in read-only static data, where code runs, and of `text_of`, the
+/// `Text` itself, where nothing does. The search reads its `Frozen` by its
+/// address (`tokens.rs`).
+pub(crate) fn string<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    token: luminus_syntax::Token,
+) -> Elab<Typed<Unknown>> {
+    let mut bytes = luminus_syntax::string_bytes(check.run().statement.token_text(token));
+    bytes.push(0);
+    let name = if matches!(check.standing(), luminus_kernel::Standing::Erased) {
+        Name::TextOf
+    } else {
+        Name::TextAddress
+    };
+    let home = crate::cells::home(check, node)?;
+    let function = crate::cells::library_in(check, node, name, home)?.clone_walked(check)?;
+    let telescope = check.telescope(function.type_())?;
+    let list = check.parameter(&telescope)?;
+    let part = check.walked_apart(|check| {
+        let written = check.written_typed(list)?;
+        let expected = check.as_expected(&written)?;
+        let count = bytes.len();
+        check.list(Fresh::NEW, expected, count, |check, position, asked| {
+            let byte = luminus_structures::natural::from_word(u64::from(bytes[position]));
+            Ok::<_, Stop>(check.number(Fresh::NEW, asked, false, &byte)?)
+        })
+    })?;
+    call_written(
+        check,
+        node,
+        function,
+        vec![(Some("bytes"), Operand::Walked { node, part })],
+    )
+}
+
+/// `.pointer` of a constant: `constant_address` of `memory.lus` at its
+/// value, a key, so the address is known when the program is built. The
+/// search reads its `Frozen` by its address (`tokens.rs`).
+pub(crate) fn constant_address(
+    check: &mut Ck<'_>,
+    node: Node,
+    value: Node,
+) -> Elab<Typed<Unknown>> {
+    let home = crate::cells::home(check, node)?;
+    let function =
+        crate::cells::library_in(check, node, Name::ConstantAddress, home)?.clone_walked(check)?;
+    call_written(
+        check,
+        node,
+        function,
+        vec![(Some("value"), Operand::Node(value))],
+    )
+}

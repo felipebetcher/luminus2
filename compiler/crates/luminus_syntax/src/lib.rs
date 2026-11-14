@@ -12,6 +12,7 @@ pub use form::{
     Attribute, BinderForm, Branch, ConstructorDeclaration, Entry, Expression, Level, Mark,
     Operands, Pattern, Postfix, StatementForm,
 };
+pub use lexer::string_bytes;
 pub use token::TokenKind;
 pub use tree::{Children, Node, NodeKind, Statement, SyntaxTree, Token};
 

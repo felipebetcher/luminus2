@@ -91,6 +91,48 @@ fn number(bytes: &[u8], at: usize, previous: TokenKind) -> TokenKind {
     }
 }
 
+/// The bytes a string token stands for, its quotes taken off and each
+/// escape read (`language/syntax.md`, Tokens): `\n`, `\t`, `\\`, `\"`, `\0`
+/// and `\xHH`. An escape the lexer refused stands for nothing. O(the
+/// bytes of the token).
+#[must_use]
+pub fn string_bytes(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let inner = bytes
+        .strip_prefix(b"\"")
+        .and_then(|rest| rest.strip_suffix(b"\""))
+        .unwrap_or(bytes);
+    let mut read = Vec::with_capacity(inner.len());
+    let mut at = 0;
+    while at < inner.len() {
+        if inner[at] != b'\\' {
+            read.push(inner[at]);
+            at += 1;
+            continue;
+        }
+        match inner.get(at + 1) {
+            Some(b'n') => read.push(b'\n'),
+            Some(b't') => read.push(b'\t'),
+            Some(b'\\') => read.push(b'\\'),
+            Some(b'"') => read.push(b'"'),
+            Some(b'0') => read.push(0),
+            Some(b'x') => {
+                let digits = inner
+                    .get(at + 2..at + 4)
+                    .and_then(|digits| std::str::from_utf8(digits).ok());
+                if let Some(byte) = digits.and_then(|digits| u8::from_str_radix(digits, 16).ok()) {
+                    read.push(byte);
+                    at += 4;
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        at += 2;
+    }
+    read
+}
+
 /// The kind of the string at `at`, with the errors of its escapes.
 fn string(bytes: &[u8], at: usize, errors: &mut Vec<SyntaxError>) -> TokenKind {
     let (end, closed) = string_end(bytes, at);

@@ -337,6 +337,11 @@ const DECIDERS: &[Decider] = &[
                  and a move of the search for tokens",
             ),
             (
+                "luminus_elaborator/src/tokens.rs free moved",
+                "a move of the search, a statement in front walked where the statement in work \
+                 began",
+            ),
+            (
                 "luminus_elaborator/src/front.rs free taken_apart",
                 "the equation a read gives, taken apart in front so that the value read is the \
                  content",

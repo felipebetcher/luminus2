@@ -664,8 +664,8 @@ pub fn reaches(statements: &[Statement<'_>], roots: &HashSet<&str>) -> Vec<PathW
 }
 
 /// The first step of Cells and paths a file writes (`language/memory.md`,
-/// Paths), as its statement and the node: `.dereference`, `.pointer` or
-/// an index step, each a call of `std.memory`, or a local of a body
+/// Paths), as its statement and the node: `.dereference`, `.pointer`, an
+/// index step or a string, each a call of `std.memory`, or a local of a body
 /// whose written type names `Array` and is not held erased, a cell in the
 /// frame: the file therefore reaches `std.memory`. None where it writes
 /// none. O(the nodes of the file).
@@ -676,7 +676,8 @@ pub fn writes_cells(statements: &[Statement<'_>]) -> Option<(u32, Node)> {
             match statement.kind(node) {
                 luminus_syntax::NodeKind::Dereference
                 | luminus_syntax::NodeKind::Pointer
-                | luminus_syntax::NodeKind::Index => return Some((index as u32, node)),
+                | luminus_syntax::NodeKind::Index
+                | luminus_syntax::NodeKind::String => return Some((index as u32, node)),
                 luminus_syntax::NodeKind::Block => {
                     for item in statement.children(node) {
                         if let StatementForm::Definition {

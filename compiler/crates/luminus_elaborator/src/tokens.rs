@@ -738,7 +738,23 @@ fn thawed(
         crate::expression::address(Some(block)).unwrap_or(0),
         member.index() as u32,
     );
-    for (fact, type_) in crate::unify::facts_here(check, head)? {
+    let mut facts = crate::unify::facts_here(check, head)?;
+    // An address in read-only static data has its `Frozen` wherever it
+    // is made (`language/values.md`, The address of a constant).
+    for (address_of, frozen_of) in [
+        (Name::TextAddress, Name::TextFrozen),
+        (Name::ConstantAddress, Name::ConstantFrozen),
+    ] {
+        if let Some(arguments) = memory_call(check, address, address_of)?
+            && let Some(fact) = memory_value(check, frozen_of, &arguments)?
+        {
+            let type_ = check
+                .type_of_waiting(fact)?
+                .ok_or(luminus_kernel::Wrong::Malformed)?;
+            facts.push((fact, type_));
+        }
+    }
+    for (fact, type_) in facts {
         let Some(frozen) = read(check, type_)? else {
             continue;
         };
@@ -933,15 +949,30 @@ fn memory_call(
     else {
         return Ok(None);
     };
-    let Value::Neutral(neutral) = check.read_through(value)? else {
-        return Ok(None);
+    // A call of a member with no body is a rigid value, and of a
+    // definition a neutral one.
+    let read = check.read_through(value)?;
+    let arguments = match read {
+        Value::Neutral(neutral) => match crate::equality::called(check, neutral) {
+            Some((Some(block), member, arguments))
+                if member == named && std::sync::Arc::ptr_eq(home, block) =>
+            {
+                arguments
+            }
+            _ => return Ok(None),
+        },
+        _ => match check.shape(read)? {
+            (Shape::Rigid(of, Some(arguments)), _)
+                if of.member == named
+                    && of
+                        .block
+                        .is_some_and(|block| std::sync::Arc::ptr_eq(home, block)) =>
+            {
+                arguments
+            }
+            _ => return Ok(None),
+        },
     };
-    let Some((Some(block), member, arguments)) = crate::equality::called(check, neutral) else {
-        return Ok(None);
-    };
-    if member != named || !std::sync::Arc::ptr_eq(home, block) {
-        return Ok(None);
-    }
     let mut values = Vec::with_capacity(arguments.count());
     for position in 0..arguments.count() {
         values.push(check.argument_at(arguments, position)?);
@@ -1105,14 +1136,22 @@ fn moved(
 ) -> Elab<Vec<Local<Unknown>>> {
     let home = crate::cells::home(check, node)?;
     let function = crate::cells::library_in(check, node, name, home)?;
-    let function = function.clone_walked(check)?;
-    let began = check.began();
-    let operands = operands
+    let Some(statement) = crate::front::statement_began(check) else {
+        return Err(no_room(check, node));
+    };
+    let operands: Vec<(Option<&'static str>, Operand)> = operands
         .into_iter()
         .map(|(name, operand)| (Some(name), operand))
         .collect();
-    let call = crate::expression::call_written(check, node, function, operands)?;
-    match crate::front::opened(check, node, &began, call, count)? {
+    // The move is a statement in front of the one in work: it is walked
+    // where that one began, in no position entered since.
+    let made = check.in_front(statement, operands, |check, operands| {
+        let function = function.clone_walked(check)?;
+        let began = check.began();
+        let call = crate::expression::call_written(check, node, function, operands)?;
+        crate::front::opened(check, node, &began, call, count)
+    })?;
+    match made {
         Some(made) => Ok(made),
         None => Err(no_room(check, node)),
     }

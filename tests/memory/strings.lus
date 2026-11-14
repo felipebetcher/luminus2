@@ -1,0 +1,35 @@
+// A string literal is the address of its bytes in read-only static data,
+// and `.pointer` of a constant the address of its value there; each has
+// its `Frozen`, which the search reads where a call only reads
+// (`language/values.md`, Strings, The address of a constant).
+
+(Pointer, Access, Part, Text, Frozen, read) = std.memory;
+
+external show: function (text: Pointer(Text), bytes: ghost Text = _, part: Part = _,
+                         read: Access(text, bytes, part = part) = _)
+    -> (read);
+external overwrite: function (text: Pointer(Text), bytes: ghost Text = _, read: Access(text, bytes) = _)
+    -> (read);
+
+// A literal is read through its `Frozen`.
+hello = function (n: u64) -> u64 {
+    show(text = "hello\\n");
+    n
+};
+
+// Nothing writes it: a whole access is never found.
+written = function (n: u64) -> u64 {
+    overwrite(text = "bytes"); //~ ERROR LUS4018
+    n
+};
+
+// In an erased position a literal is its bytes, a `Text`.
+same: Equal("a", "a") = .Reflexivity;
+
+// The address of a constant reads its value.
+limit: u64 = 42;
+first = function (n: u64) -> u64 {
+    at = limit.pointer;
+    (got, same, access) = read(at = at);
+    got
+};

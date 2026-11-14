@@ -69,6 +69,13 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   `fraction(n, 1)` of the module of its type (`part_fraction`,
   `rational_fraction`), LUS2039 for a part not above zero; a `Natural`
   where one is expected is LUS2001 with its conversion named.
+- `literals`, `string`: a string, its bytes and the zero that ends them
+  a key of `text_address` of `memory.lus` where code runs and of
+  `text_of` where nothing does; `constant_address`, `.pointer` of a
+  constant (`expression.rs`, `operand`). The `Frozen` of each, of
+  `text_frozen` and `constant_frozen`, is read by the search where no
+  access answers (`tokens.rs`, `thawed`). A file that writes a string
+  reaches `std.memory` (`blocks.rs`, `writes_cells`).
 - `arrays`: a list written where an array is expected, the array of
   its items where code runs (`Check::array`) and the list of its cells
   seen as the array where nothing runs; `[e; n]` the same, its count a

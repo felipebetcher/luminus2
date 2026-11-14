@@ -213,6 +213,16 @@ pub(crate) fn bound_local(
     Ok(Some(local))
 }
 
+/// Where the statement in work began, in the innermost front that takes
+/// a statement; none where none does.
+pub(crate) fn statement_began(check: &Ck<'_>) -> Option<StatementDepth> {
+    match check.run().fronts.last()? {
+        Front::Writing(writing) => Some(writing.statement),
+        Front::Body(_, begun) => Some(*begun),
+        Front::Closed => None,
+    }
+}
+
 /// A part bound in front of the statement in work and opened there into
 /// `count` names with none written, or bound as one name where `count`
 /// is 1 and it gives no tuple: what a call gives back comes into scope,
