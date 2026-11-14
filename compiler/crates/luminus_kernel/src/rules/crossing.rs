@@ -234,9 +234,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
 /// A value that crosses alone: an `Unaligned(T)` is `T`, since only a
 /// struct is packed.
-fn across(c: CType) -> CType {
-    match c {
-        CType::Unaligned(inner) => across(*inner),
-        other => other,
+fn across(mut c: CType) -> CType {
+    while let CType::Unaligned(inner) = c {
+        c = *inner;
     }
+    c
 }
