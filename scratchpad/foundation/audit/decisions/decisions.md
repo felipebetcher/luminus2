@@ -1307,6 +1307,13 @@ text now.
 | A wrong memory order | LUS3001. The admitting proposition computes to `Empty` at that key, a goal of decided arithmetic; the error says the call and its order asked it. | `Empty` is a goal of decided arithmetic, whose failure is LUS3001; the link to decided equality was wrong. |
 | The `fill` example imported `Content` from `std.memory` | It imports `Pointer` and `Access` only. | `Content` is a role of the prelude, bare in every file. |
 | The mend below part 1 at a `tracked` field held by another token | LUS4019, with a note naming the field and the token the shell names. | Only the second mend takes such a token, and it asks part 1. |
+| The head of a request (#965) | What its type reduces to at its head: a declared former, a `type`'s former, a type variable, or a projection that does not reduce (`A.Owned` of a key); compared by conversion. A `match` that waits has no head, and the program names the token. | The library's `inner: P` and `A.Owned` rest on it; a waiting `match` gives no former to look up, and guessing would break "the search never guesses". |
+| An argument open in part (#965) | Found by unifying the request with the candidate argument by argument, in order. | Unification already solves an open part of a term; the order makes an argument whose type names an earlier one come after it. |
+| A lambda whose type names an unknown its statement's tokens fix (#965) | It waits for it, as any step waits on an unknown. | "Wait in place of doing again", and the search fixes such unknowns at the end of the statement. |
+| `rep(pack(x))` at an open `T` (#965) | `rep(x)` at every `T`: `layout(Unaligned(T))` is `.Unaligned(layout(T))` at every `T`. | The head computes whatever `T` is. |
+| Reading a term met twice (#965: `power_of_two(K + x)` costs `2^K`) | No rule of the language: no answer depends on it, so it is the cost of the reader, which the principle "the cost follows what is written" binds, a defect of `reading.rs` for the unit of decided arithmetic. | A cost is stated at the top of its module, not in `language/`. |
+| LUS2053 and the goals a hole decides (#965) | The warning stands only where no stage of What is left out answers the binder from its type: `full: Full(content) = _` does not warn. | The list named the stages one by one and missed the decided goals; the general form cannot miss one. |
+| A path on an action, `give().made` (#965) | It takes that field, and the other `tracked` and erased fields come into scope with no name, as from a pattern that leaves them out. | The same rule as a call used as a statement. |
 
 ## 3. Removals and widenings
 
