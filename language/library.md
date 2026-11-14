@@ -61,12 +61,15 @@ definition plays it.
 
 The roles are:
 
-- the types `Natural`, `Equal`, `Empty`, `Unit`, `List`, `Pointer`, `Content`
-  and `Layout`;
+- the types `Natural`, `Integer`, `Equal`, `Empty`, `Unit`, `List`,
+  `Pointer`, `Content` and `Layout`;
+- `Computes`, `Quotient` and `Equivalent`
+  ([Conversion and equality](theory.md#conversion-and-equality));
 - `Accessible` and the fuel ([How it ends](values.md#loop)), and `cast`
   ([Equal types](proofs.md#equal-types));
 - the operations of each number system, `Natural`, `Integer`, `Part` and
-  `Rational`, that conversion and decided arithmetic read
+  `Rational`, that conversion and decided arithmetic read, and the views
+  into the numbers, `natural` and `integer`
   ([Conversion and equality](theory.md#conversion-and-equality),
   [Decided arithmetic](proofs.md#decided-arithmetic));
 - the traits of the operators ([Traits and instances](tokens.md#traits-and-instances));
