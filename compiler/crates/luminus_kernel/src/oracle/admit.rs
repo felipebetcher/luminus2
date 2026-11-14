@@ -214,13 +214,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let mut result = self.weak_head(type_)?;
         let mut kind = None;
-        let mut sorts = Vec::new();
+        let mut binders = Vec::new();
         if matches!(result, Value::FunctionType(_)) {
             let mut telescope = self.telescope(result)?;
             kind = Some(self.telescope_kind(&telescope)?);
-            while telescope.given() < telescope.count() {
+            let names = self
+                .signature(&telescope)?
+                .into_iter()
+                .map(|sign| sign.name);
+            for name in names {
                 let parameter = self.parameter(&telescope)?;
-                sorts.push(matches!(self.weak_head(parameter)?, Value::Sort(..)));
+                let sort = matches!(self.weak_head(parameter)?, Value::Sort(..));
+                binders.push((name, sort));
                 self.bind(&mut telescope)?;
             }
             let under = self.result(&telescope)?;
@@ -229,7 +234,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Value::Sort(class, _) = result {
             return match class {
                 None if external => Err(Wrong::Fault(FaultKind::BareType).into()),
-                _ => Ok(Declared::Sort { class, sorts }),
+                _ => Ok(Declared::Sort { class, binders }),
             };
         }
         if let Some(kind) = kind {
@@ -1149,10 +1154,11 @@ impl Default for Kernel {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Declared {
     /// A type or a former, of the class its sort writes; for a former,
-    /// whether each of its binders, in order, is of a sort.
+    /// each of its binders in order, its name and whether it is of a
+    /// sort.
     Sort {
         class: Option<Class>,
-        sorts: Vec<bool>,
+        binders: Vec<(Option<String>, bool)>,
     },
     /// A function of the kind its type gives, whose result is no sort.
     Function(luminus_terms::Kind),

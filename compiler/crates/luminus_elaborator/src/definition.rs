@@ -575,7 +575,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             }
             let declared = declared(check, unmarked, first).and_then(|(typed, type_)| {
                 let what = top_level_class(check, type_, true, mark, declared_type)?;
-                crate::attributes::placed(check, &attributes, &what, Some(unmarked))?;
+                crate::attributes::placed(check, &attributes, &what)?;
                 Ok((typed, type_))
             });
             let member = declared.as_ref().ok().map(|(typed, _)| {
@@ -634,7 +634,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     .defined = true;
                 if !is_type {
                     return define_ahead(check, member, value, first).and_then(|declared| {
-                        crate::attributes::placed(check, &attributes, &declared, None)
+                        crate::attributes::placed(check, &attributes, &declared)
                     });
                 }
                 // A `type` declared ahead is the member its declaration
@@ -689,9 +689,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             }
             let mut member = None;
             let outcome = definition(check, name, declared_type, value, first, &mut member)
-                .and_then(|declared| {
-                    crate::attributes::placed(check, &attributes, &declared, declared_type)
-                });
+                .and_then(|declared| crate::attributes::placed(check, &attributes, &declared));
             if let (Ok(()), Some(member)) = (&outcome, member) {
                 check.run_mut().logs.known_owed.push((written, member));
             }

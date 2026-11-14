@@ -35,7 +35,7 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::Declared;
-use luminus_syntax::{BinderForm, Children, Expression, Node, Statement, Token};
+use luminus_syntax::{Children, Expression, Node, Statement, Token};
 use luminus_terms::Kind;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
@@ -313,56 +313,30 @@ pub(crate) fn read(
 }
 
 /// What the attributes ask of the type of what they stand before, now
-/// that the kernel has said what it is. `declared_type` is the type as
-/// written, whose binders `polarity` names.
-pub(crate) fn placed(
-    check: &mut Ck<'_>,
-    attributes: &Attributes,
-    declared: &Declared,
-    declared_type: Option<Node>,
-) -> Elab<()> {
+/// that the kernel has said what it is: its kind, whether it gives a
+/// sort, and the names of its binders, which `polarity` names.
+pub(crate) fn placed(check: &mut Ck<'_>, attributes: &Attributes, declared: &Declared) -> Elab<()> {
     if let Some(node) = attributes.runs
         && *declared != Declared::Function(Kind::Runs)
     {
         return Err(misplaced(check, entry_of(check, node), node));
     }
     if let Some((node, named)) = &attributes.polarity {
-        let Declared::Sort { sorts, .. } = declared else {
-            return Err(misplaced(check, entry_of(check, *node), *node));
-        };
         let statement = check.run().statement;
-        let binders = declared_type
-            .map(|written| binder_names(statement, written))
-            .unwrap_or_default();
-        for &name in named {
-            let text = statement.token_text(name);
-            let of_a_sort = binders
-                .iter()
-                .position(|&binder| binder == text)
-                .is_some_and(|index| sorts.get(index).copied().unwrap_or(false));
-            if !of_a_sort {
-                return Err(misplaced(check, entry_of(check, *node), *node));
-            }
+        let fits = match declared {
+            Declared::Sort { binders, .. } => named.iter().all(|&name| {
+                let text = statement.token_text(name);
+                binders
+                    .iter()
+                    .any(|(binder, sort)| *sort && binder.as_deref() == Some(text))
+            }),
+            _ => false,
+        };
+        if !fits {
+            return Err(misplaced(check, entry_of(check, *node), *node));
         }
     }
     Ok(())
-}
-
-/// The names of the binders of a function type as written, in order.
-fn binder_names<'s>(statement: Statement<'s>, written: Node) -> Vec<&'s str> {
-    let form = match marking(statement, written) {
-        Marking::Kind(_, operand) => operand,
-        _ => written,
-    };
-    let Expression::Function { binders, .. } = statement.expression(form) else {
-        return Vec::new();
-    };
-    binders
-        .map(|binder| match statement.binder(binder) {
-            BinderForm::Binder { name, .. } => statement.token_text(name),
-            _ => "",
-        })
-        .collect()
 }
 
 /// An argument as its shape reads it.
