@@ -304,12 +304,21 @@ leaves it out, or `= e`, which the call then gets. Every other binder is
 **written**. An entry is given by name, `name = e`, or by position. The
 entries are read the same way at every callee, and for a call, a
 constructor, a tuple value and a pattern alike. The entries by name are read
-first, in any order. A bare `name` is the entry `name = name` where a written
-binder of that name exists and no entry gave it, and an entry by position
-otherwise. The entries by position then fill the written binders that no
-entry gave, in the order of the declaration. An implicit binder is left out,
-or given by name, before or after the written ones. A bare name never fills
-an implicit binder.
+first, in any order. Every other entry is by position, a bare name too: the
+entries by position fill the written binders that no entry gave, in the
+order of the declaration. An implicit binder is left out, or given by name,
+before or after the written ones.
+
+**A name in the place of another.** An entry by position that is a bare name
+of a binder of the callee, written or implicit, other than the one it fills
+is LUS2058. Read by position it would say one thing and read by name
+another, and where the two binders have one type both type. With
+`join: function (a: M, b: M) -> M`, `join(b, a)` is LUS2058, and the program
+writes what it means: `join(a = b, b = a)` for the swap, or `join(a, b)`. A
+bare name that is the binder it fills, `nth(items, index, in_bounds)`, or
+that names no binder of the callee, `join(x, y)`, is read by position with
+no error. The error writes both readings, and has no fix, since only the
+program knows which it meant.
 
 A written binder that runs is never left out, and an entry given twice is
 an error (LUS2055). A written binder that does not run may be left out, and
@@ -335,7 +344,7 @@ public get = function (
 ) -> (got: T, same: got == nth(held.items, index, in_bounds) = _, read = _) { ... };
 
 (got = found, same = found_eq) = array_list.get(vector, index = mid);
-nth(items, index, in_bounds)            // each bare name fills the binder of its name
+nth(items, index, in_bounds)            // by position, each name the binder it fills
 ArrayList(items, A = mine)              // A is implicit: by name
 ```
 
@@ -722,7 +731,8 @@ erased.
 
 **Lambdas.** A lambda takes its type, and whether it has a value, from context.
 Its parameter list is positional: each entry is a name or a pattern, and the
-lambda names its binders as it likes. A pattern is a binding by a pattern at
+lambda names its binders as it likes, but a name that is another binder of
+its type is LUS2058, as in a pattern ([Application](#application)). A pattern is a binding by a pattern at
 the head of the body ([Blocks](#blocks)): one that a value of the binder's type
 may not fit is LUS2014. A call through a function value writes the names of
 its type there.
@@ -988,8 +998,10 @@ that falls through meet there. A `match` adds to that rule:
   of a loop does not fall through: it owes what that call owes.
 
 **Patterns.** The entries of a pattern are read as the entries of a call
-([Application](#application)): by name, a bare name for the field of its name,
-and the rest by position. An implicit field is left out or given by name, and
+([Application](#application)): by name, then by position, and a bare name
+that is a field other than the one its place takes is LUS2058:
+`.(second, first)` against `(first, second)` is written
+`.(first = second, second = first)`. An implicit field is left out or given by name, and
 `name = _` leaves a field out. `(name)` alone binds the field of that name,
 whatever its class. An entry that names no field is LUS2009, and a name one
 pattern binds twice is LUS1007.
