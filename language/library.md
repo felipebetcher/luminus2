@@ -1,12 +1,10 @@
 # System library
 
-The library is in `library/`, under the root `std`. The names the checker knows
-([Literals](values.md#literals)) and the instructions of the backend's table
-([Compilation](compilation.md)) are definitions of its files under the root
-`std`. A file of a program with the same name, `app.memory`, is not the
-library, and its `external`s are C symbols. `std.prelude` and
-`std.fixed_integers` are in scope in every file. What each definition of the
-library is and how a program uses it is in its file.
+The library is in `library/`, under the root `std`. A file of a program with
+the same name, `app.memory`, is not the library, and its `external`s are C
+symbols. `std.prelude` and `std.fixed_integers` are in scope in every file.
+What each definition of the library is and how a program uses it is in its
+file.
 
 **The target.** A run checks and builds for one target, `arm64-apple` or
 `x86_64-linux`, given by `--target` to `luminus check` and `luminus build`, and this
@@ -30,17 +28,58 @@ checked at the type of its own machine ([`match`](syntax.md#match)).
 | File | Section |
 |---|---|
 | `prelude.lus` | [Rules](theory.md#rules), [Cells and paths](memory.md), [Equal types](proofs.md#equal-types), [The search for tokens](tokens.md#the-search-for-tokens), [Traits and instances](tokens.md#traits-and-instances) |
-| `fixed_integers.lus`, `floats.lus`, `rounding.lus` | [Literals](values.md#literals) |
+| `fixed_integers.lus`, `floats.lus`, `rounding.lus` | [Literals](values.md#literals), [Operators](values.md#operators) |
 | `simd.lus`, `memory.lus`, `bytes.lus` | [Cells and paths](memory.md), [`Valid`](proofs.md#valid), [The search for tokens](tokens.md#the-search-for-tokens), [The stack](#the-stack) |
 | `effects.lus`, `device.lus` | [`main`](#main), [The trace](#the-trace) |
-| `threads.lus` | [Compilation](compilation.md) |
+| `threads.lus` | [Waits](concurrency.md#waits), [Compilation](compilation.md) |
 | `orders.lus`, `decidable_orders.lus`, `stream.lus` | [Traits and instances](tokens.md#traits-and-instances) |
-| `invariant.lus`, `trade.lus` | [Invariants](concurrency.md#invariants), [The kept part](concurrency.md#the-kept-part) |
+| `invariant.lus`, `trade.lus` | [Invariants](concurrency.md#invariants) |
 | `logical.lus`, `prophecy.lus` | [`Splits`](proofs.md#splits), [`Objective`](proofs.md#objective) |
 | `atomic.lus` | [Atomics](concurrency.md#atomics) |
 | `classical.lus`, which no other file of the library imports | [The classical module](proofs.md#the-classical-module) |
 
 The other files of the library are programs over these.
+
+## Roles
+
+A form of the language that stands for a definition of the library reads it
+through a **role**: a literal, an operator, `==`, the hypothesis of a `match`,
+the fuel, a move of the search. No rule of the language names a definition of
+the library. A rule names the role, and the file of the library says which
+definition plays it.
+
+- A role is declared once, on the declaration that plays it, by the attribute
+  `#[role(name)]` ([Definitions](syntax.md#definitions)). Only a file under
+  the root `std` may write it.
+- The checker checks the shape of a role where it is declared. A wrong shape
+  is an error there.
+- Two declarations of one role are an error. A role the run needs that no
+  declaration plays is LUS1004, naming the form that needs it.
+- Every module that declares a role is in every run, as the prelude is, and
+  is in scope only where it is imported. So a program imports nothing for a
+  role it does not name.
+
+The roles are:
+
+- the types `Natural`, `Equal`, `Empty`, `Unit`, `List`, `Pointer`, `Content`
+  and `Layout`;
+- `Accessible` and the fuel ([How it ends](values.md#loop)), and `cast`
+  ([Equal types](proofs.md#equal-types));
+- the operations of each number system, `Natural`, `Integer`, `Part` and
+  `Rational`, that conversion and decided arithmetic read
+  ([Conversion and equality](theory.md#conversion-and-equality),
+  [Decided arithmetic](proofs.md#decided-arithmetic));
+- the traits of the operators ([Traits and instances](tokens.md#traits-and-instances));
+- the traits of the moves of the search, and the five facts the checker
+  states of the tokens it holds ([The search for tokens](tokens.md#the-search-for-tokens));
+- `Effects` and its events ([The trace](#the-trace)), the signals a loop
+  waits on ([Waits](concurrency.md#waits)), `static`
+  ([Constants and keys](values.md#constants-and-keys)) and `alloca`
+  ([The stack](#the-stack)).
+
+What a program declares of its own types, instances and properties, any
+module may write ([Traits and instances](tokens.md#traits-and-instances),
+[What a type is made of](theory.md#what-a-type-is-made-of)).
 
 ## `main`
 
@@ -67,61 +106,38 @@ from its first statement, with no name:
 - the whole `Device` of each declared value of type `Pointer(T)`, made with the
   constructor of `device.lus`. No `Access` is at a declared value;
 - `Mask(invariant.first, .Top)` ([Invariants](concurrency.md#invariants));
-- the `Blocking` of the first thread.
+- `Obligations(first, .Nil)` of the first thread ([Waits](concurrency.md#waits)).
 
 At its `}` these may be left: any token at an address inside a cell of static
-memory, the `Device`s, the `Mask` at `.Top` and the `Blocking`. A cell of
-static memory holds there `.Uninitialized` or a content of class `free`
-(LUS4006); a content not known to be `.Uninitialized` counts as full. Any other
-token left there is LUS4001.
+memory, the `Device`s, the `Mask` at `.Top`, and the `Obligations` owing
+anything, as `exit` may be called owing anything. A cell of static memory
+holds there `.Uninitialized` or a content of class `free` (LUS4006); a content
+not known to be `.Uninitialized` counts as full. Any other token left there is
+LUS4001.
 
 ## The trace
 
-The index of an `Effects` of `effects.lus` is its trace. A function with
-effects takes `done: List(Event) = _, effects: Effects(done) = _` and gives
+The index of an `Effects` is its trace, a **log** that grows by `append`
+([Where paths meet](syntax.md#where-paths-meet)). A function with effects takes
+`done: List(Event) = _, effects: Effects(done) = _` and gives
 `effects: Effects(append(_, done)) = _`. The `_` is a field of the result with
 no name ([Application](syntax.md#application)), what the body did, which the
-checker finds at each exit; a caller learns only that its trace came back with
-something in front. A function whose caller needs its events writes them, `->
+checker finds at each exit by taking `done` off the front of the trace there
+([Where paths meet](syntax.md#where-paths-meet)). A caller learns only that its
+trace came back with something in front. Nothing is inferred across functions.
+A function whose caller needs its events writes them, `->
 (effects: Effects(.Prepend(.Put("b"), .Prepend(.Put("a"), done))))`, and
 conversion checks them.
 
-Where a result, an invariant of a loop or an exit of a loop asks
-`Effects(append(did, done))` with `did` not written, and the `Effects` in scope
-is `Effects(held)`, `did` is what `held` has
-in front of `done`: each `.Prepend` is taken off in turn; an `append` whose
-front is stuck, what a callee did, is one layer; a `match` stuck on its
-scrutinee is a `match` in `did`; and on a path that gives an `Exited`, `did` is
-the `match` with no branch on the `Exited` ([`match`](syntax.md#match)). The
-checker proves `Equal(held, append(did, done))` with the lemmas
-`append_with_empty_left_is_itself`, `prepend_same`, `append_prepend_front`,
-`equal_tails_give_equal_appends`, `append_is_associative`, `symmetry` and
-`transitivity` of the prelude, and casts the `Effects` along it
-([Equal types](proofs.md#equal-types)). It never reduces `append` over a trace
-the program holds (rule 6 of [Rules](theory.md#rules)). Nothing is inferred
-across functions.
-
-**In a loop.** A body that does an effect changes its `Effects`, the one token
-a loop does not carry by opening the parts that differ
-([`loop`](values.md#loop)). Where the invariants do not state it, the checker
-does: `Effects(append(did, entry))`, with
-`entry` the trace at the entry and `did` an erased invariant with no name,
-found at every call as above ([`loop`](values.md#loop)). At the entry `did` is
-`.Nil`. After the loop the trace is `append(did, entry)`, with `did` what the
-turns did up to the exit taken, an erased value with no name, as after a
-`match`. A function whose result asks `Effects(append(_, done))` finds `did` in
-front of `done` across the loop as across any statement.
-
-Where a statement ends, each index of a token it made that is built over the
-index before, `.Prepend(e, done)` of a trace or `with_last(items, item)` of
-an `ArrayList`, is bound to an erased local with no name, which every later
-term writes in its place. Every reader reads the local as the index it
-stands for.
+The library declares which events are **observable**: a read, a write and a
+put. `Spawned` and `Joined` are not, and neither is a read that does not wait
+and fails with `.WouldBlock`. A loop with no measure whose every turn does an
+observable event is accepted as [How it ends](values.md#loop) says.
 
 ## The stack
 
-A call of `alloca` of `memory.lus` in code that runs is the cell of a local
-with an address ([Cells and paths](memory.md)) of type
+A call of `alloca`, a role of `memory.lus`, in code that runs is the cell of a
+local with an address ([Cells and paths](memory.md)) of type
 `Array(T, natural(count))`, bound in front of its statement
 ([Blocks](syntax.md#blocks)), whose scope is the rest of the block. It has no
 `Allocation`, and ends at the `}` of the block, or at the end of each turn in a
