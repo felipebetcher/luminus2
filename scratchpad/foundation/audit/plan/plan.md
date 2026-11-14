@@ -300,7 +300,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Size.** M, about 2,500 lines. Eleven rows. The `type` nothing binds
   is the one of substance.
 
-#### 7. The C boundary in the checker
+#### 7. The C boundary in the checker (done)
 
 - **Subject.** What a declaration of C must be before any code exists:
   - its symbol;
