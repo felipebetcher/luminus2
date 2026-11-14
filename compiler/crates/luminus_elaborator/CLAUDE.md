@@ -507,8 +507,8 @@ and a function written in a body that calls itself by `self` or by its
 label.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: the value unification
-would give, in the message of LUS2021; a write through a field or an
-index of a local with an address; a part whose walk waited on an
+would give, in the message of LUS2021; a write through an index of a
+local with an address; a part whose walk waited on an
 unknown and that then gives a new value, which has no statement to be
 bound in front of (LUS2002); a loop whose carried token changes its
 type other than by a write to a cell, whose rounds open what differs

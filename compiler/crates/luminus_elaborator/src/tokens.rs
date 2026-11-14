@@ -1674,13 +1674,7 @@ fn several<'h>(check: &mut Ck<'_>, node: Node, held: impl Iterator<Item = &'h He
 
 /// A token as the program names it: its local and its fields.
 fn named(check: &Ck<'_>, held: &Held) -> String {
-    let run = check.run();
-    let mut text = run
-        .locals
-        .get(&held.local)
-        .and_then(|binder| run.binders[*binder as usize].name)
-        .unwrap_or("_")
-        .to_owned();
+    let mut text = check.run().named_local(held.local).to_owned();
     for field in &held.path {
         text.push_str(&format!(".{field}"));
     }

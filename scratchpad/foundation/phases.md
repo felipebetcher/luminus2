@@ -139,29 +139,7 @@ by the kernel and the elaborator, and how a test runs.
     `tokens.md`: The moves of the checker, What the checker knows of its
     tokens.
 
-    Owes:
-
-    - `held_at` (`tokens.rs`) walks the whole scope for each request;
-      with an address as a root and steps, a request reads only the
-      tokens at its root.
-    - The address of field `f` of a cell, and the cut of an access to a
-      record whose constructor is visible into an access per field in
-      the program, the `tracked` fields of the content and the `Shell`,
-      and the two mends, each typed by the kernel, written by the search
-      as any move. `x.f` and `x.f.pointer` of a local with an address,
-      `p.f` of an address, and `mutable x.f = e;` of one (LUS9003
-      today).
-    - The facts of `tokens.md` but `held_ranges_do_not_overlap` (24d):
-      `bounded`, `apart`, `agree`, `below_frozen` and `placed`, each
-      stated where `phase-24b.md` says and read as a hypothesis where a hole
-      speaks of what it speaks of: `apart` is what lets decided equality
-      prove two addresses apart.
-    - A part bound in front of its statement is reached through its
-      `as_written` name, and "never used" names a token the search filled.
-    - Which tokens convert is `Check::single` and `TypeClass::single`
-      (`convert.rs`, `class.rs`): the search reads them and adds no rule.
-    - A token or a fact a statement left with no name (`tokens.md`) is
-      not read.
+    Built; what it did not take is owed by 24d.
 
 24c. Where paths meet. `values.md`: The carried type; `syntax.md`:
     `match`.
@@ -203,7 +181,19 @@ by the kernel and the elaborator, and how a test runs.
       per place in a statement. `forget_at` and the pair facts of
       `library/memory.lus` wait on it (LUS4008 today). A range and a cell
       are steps of an address (`addresses.rs`).
-    - `held_ranges_do_not_overlap`, the fact of two ranges of one array.
+    - The facts of `tokens.md` (`bounded`, `apart` and
+      `held_ranges_do_not_overlap`, `agree`, `below_frozen`, `placed`),
+      each stated where the binding that brings its token in stands, once
+      for what it speaks of, and read as a hypothesis where a hole speaks
+      of what it speaks of. Their reader is decided arithmetic over
+      ranges, cells and addresses: two fields of one record are apart by
+      their steps, and the tokens of one root are read by the class of
+      the address (`addresses.rs`), so no program of a record needs one.
+    - The mend compares a piece with the field of the content asked by
+      conversion alone, and an erased field of data that a written field
+      changes is not found at the new content (LUS3001 where it is a
+      proposition that fails): decided equality and a cast of the piece,
+      as the contents of the pieces of an array ask.
     - An equation of two addresses neither side of which is a local, as
       `Equal(at_cell(a, i), at_cell(b, j))`, links the steps of two roots
       where a request reads its tokens (`addresses.rs`): today a request

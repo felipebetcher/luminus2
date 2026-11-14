@@ -467,6 +467,10 @@ fn bind<'s>(
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_kernel::Wrong::Malformed));
     };
+    // A message names a part bound with no name as it is written.
+    if name.is_none() {
+        check.run_mut().as_written.insert(local, text);
+    }
     decided_late(check, binding)?;
     writing.holds.join(verdict, members);
     Ok(local)

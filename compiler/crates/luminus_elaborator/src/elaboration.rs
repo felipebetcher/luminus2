@@ -393,6 +393,10 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) statements_open: Vec<u32>,
     pub(crate) statements_made: u32,
     pub(crate) locals: HashMap<Local<Unknown>, u32, WordBuildHasher>,
+    /// The part as written that each local bound in front with no name
+    /// was bound for, which a message names it by (`front.rs`,
+    /// `bound_local`).
+    pub(crate) as_written: HashMap<Local<Unknown>, String, WordBuildHasher>,
 
     clock: u64,
 
@@ -591,6 +595,7 @@ impl<'s> Elaboration<'s> {
             statements_open: Vec::new(),
             statements_made: 0,
             locals: HashMap::default(),
+            as_written: HashMap::default(),
             clock: 0,
             unknowns: Vec::new(),
             unsettled: Vec::new(),
@@ -791,6 +796,16 @@ impl<'s> Elaboration<'s> {
 
     /// The local a local stands for: itself, or the origin of what the
     /// binder it is handed stands for. O(1).
+    /// How a message names a local: the name of its binder, or the part
+    /// as written it was bound for in front, or `_`.
+    pub(crate) fn named_local(&self, local: Local<Unknown>) -> &str {
+        self.locals
+            .get(&local)
+            .and_then(|&binder| self.binders[binder as usize].name)
+            .or_else(|| self.as_written.get(&local).map(String::as_str))
+            .unwrap_or("_")
+    }
+
     pub(crate) fn origin_of(&self, local: Local<Unknown>) -> Local<Unknown> {
         self.locals
             .get(&local)

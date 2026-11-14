@@ -161,12 +161,7 @@ fn named(check: &mut Ck<'_>, fault: &Fault<Unknown, Option<Place>>) -> String {
     let Some(local) = fault.local else {
         return String::new();
     };
-    let run = check.run();
-    let name = run
-        .locals
-        .get(&local)
-        .and_then(|binder| run.binders[*binder as usize].name);
-    let mut text = name.unwrap_or("_").to_owned();
+    let mut text = check.run().named_local(local).to_owned();
     let mut type_ = check.local_type(local);
     let mut value = luminus_kernel::Value::Local(local);
     for &field in &fault.path {

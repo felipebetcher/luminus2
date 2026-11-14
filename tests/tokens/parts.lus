@@ -57,3 +57,11 @@ across = function (p: Pointer(u64), x: ghost u64, one: Access(p, x, part = 1/2),
                    other: Access(q, x, part = 1/2), same: Equal(q, p)) -> (whole: Access(p, x)) {
     (whole = _)
 };
+
+// A fact a call leaves with no name is read as a named one is.
+external frozen_of: function (at: Pointer(u64), value: ghost u64 = _, held: Access(at, value) = _) -> Frozen(at, value);
+read_after = function (at: Pointer(u64), value: ghost u64, held: Access(at, value)) -> u64 {
+    frozen_of(at = at);
+    got = at.dereference;
+    got
+};
