@@ -597,7 +597,13 @@ end with the hypotheses in scope
 solution reads is a parameter too. A label on a `type` that nothing binds
 names it in its own body only, as on any `type`. Two such types written
 alike are one type, whatever their labels: a label is a name beside the
-structure.
+structure, and the names of the constructors and the fields are written
+too. One that names a definition of its own cycle, as the label of the
+`type` around it does, is a type of that cycle, as a named one is: its
+shape holds what is being defined. Such a type belongs to no module:
+every module may build its values and take them apart, so it holds no
+invariant, which a named `type` does, and `public` before one of its
+constructors is LUS0005.
 
 **Parameters and indices.** A parameter is a *parameter*, the same variable
 in every constructor's result as written, or an *index*. Once one is an

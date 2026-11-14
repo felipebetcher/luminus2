@@ -40,6 +40,20 @@ block before the block is shared, and gives it back shared, stating what
 the walk derived of its levels. What must read only checked definitions, as the
 backend and a verdict kept for another run, takes an `Admitted`.
 
+A `type` that nothing binds is its shape (`language/syntax.md`, A `type`
+inside another value), and a block is the one object of a shape: each
+member is one member of one block, compared by its address. So such a
+`type` that mentions no other member of its block is a block of its own,
+one in the run for each shape, as Unison names a structural type by the
+hash of what it is written of. The elaborator writes it in the block in
+work and freezes it alone once it has its last constructor
+(`luminus_terms`, `freeze_group`); the kernel keeps the first block of
+each shape admitted, by its words and the names of its constructors,
+beside the blocks admitted (`Kernel::admit_shape`); the block that wrote
+it imports that block when it freezes (`freeze_apart`). No module owns
+it: its constructors are read through any module that writes it, and no
+rank or message reads which module that is.
+
 ## Who runs the rules
 
 The rules are the methods of `Check<R>` in `luminus_kernel`, and `R: Run`

@@ -54,7 +54,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `literals`: numbers, floats, lists, a value repeated, strings and the
   address of a constant.
 - `local`: a member a block binds by name, written over the locals it
-  mentions.
+  mentions, a `type` that nothing binds as the block of its shape, and
+  the label of a `type`.
 - `logs`: what the elaboration of a block appends, held in one value so
   that an attempt given up drops all of it.
 - `loops`: a write to a local, a `loop`, a function in a body that calls

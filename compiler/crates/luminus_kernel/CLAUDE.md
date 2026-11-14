@@ -739,6 +739,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - `shape.rs` reads a value one level deep, and a body that is a sequence
   statement by statement, for whoever writes a value back as a term. No
   rule reads a value that way.
+- `Kernel::admit_shape` admits a block that is its shape, a `type` that
+  nothing binds: one block for each shape and what the proposer adds to
+  the key, in a table shared as the admitted blocks are and frozen with
+  them, so the first block of a shape admitted is the one every module
+  gets. A refused block is not kept.
 - `Kernel::admit` runs them over a frozen block with `Admission`, whose
   unknown is `Never`. It is the only maker of an `Admitted`. It takes
   the block before it is shared, since the block states what the walk

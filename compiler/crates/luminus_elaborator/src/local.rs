@@ -20,10 +20,26 @@
 //! member at the locals it closes over, then at the entries written. A
 //! `type` a block binds is a former over the same locals, before its
 //! declared parameters, and its name and `Self` are the former at them.
+//! The label of a `type` being written names it in its body as `Self`
+//! does, innermost first (`TypeLabel`, a frame of the context).
+//!
+//! A `type` that nothing binds is the same former, and its value where
+//! it is written is the former at those locals. Once it has its last
+//! constructor it is frozen alone (`luminus_terms`, `freeze_group`) and
+//! the kernel keeps one block for each shape in the run
+//! (`Kernel::admit_shape`, `compiler/architecture.md`, A block): it is
+//! the former of a block the file reaches where one holds the shape, of
+//! a `type` written before in the block where it is that shape, and its
+//! own otherwise, set apart in the block of its shape when the block
+//! freezes. One that mentions another member of the block is of its
+//! cycle and stays its own. Its constructors are `public` to every
+//! module, and `public` written there is LUS0005.
 //!
 //! Time: the names the function mentions, and for the locals its types
 //! name, each mentioned local's type asked of each local in scope; the
-//! function once. Space: one entry for each local closed over.
+//! function once. A `type` that nothing binds adds the freeze of its
+//! members and a lookup of their words. Space: one entry for each local
+//! closed over.
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Fresh, Local, Subject, Typed, Value};

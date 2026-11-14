@@ -108,6 +108,13 @@ only way to make one, and the block a finished one is frozen into.
 - `Cast` and `Ap` are terms only the checker writes: a value seen at
   another type along a proof that the two types are equal, and the proof
   that a family gives equal types at two equal values.
+- `freeze_apart` sets groups of members apart, each that mentions no
+  other member of the builder in a block of its own, which the block
+  then imports, and renumbers the members that stay; `freeze_group`
+  writes the block one group would be set apart in. A block numbers the
+  positions of its clock from one, with no gap. `Block::shape` is what a
+  block is written of, whole and owned, the key of a block that is its
+  shape.
 - `freeze` gives a `Block`: the members of one block of the program
   (definitions, declared members, formers and their constructors) and the
   terms they reach. It is immutable and shared by `Arc`. A node holds a
