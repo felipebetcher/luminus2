@@ -225,13 +225,14 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             let binders: Vec<Node> = binders.collect();
             tuple_type(check, &binders)
         }
-        Expression::SelfType if check.run().self_closed.is_some() => {
+        Expression::SelfType if check.run().of_statement.self_closed.is_some() => {
             let subject = check.subject();
             crate::local::self_called(check, node, None, subject)
         }
-        Expression::SelfType if check.run().self_type.is_some() => {
+        Expression::SelfType if check.run().of_statement.self_type.is_some() => {
             let former = check
                 .run()
+                .of_statement
                 .self_type
                 .ok_or(luminus_kernel::Wrong::Malformed)?;
             own(check, former)
@@ -240,9 +241,10 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             let join = crate::loops::self_join(check).ok_or(luminus_kernel::Wrong::Malformed)?;
             Ok(check.variable(Fresh::NEW, join)?)
         }
-        Expression::SelfValue if check.run().self_value.is_some() => {
+        Expression::SelfValue if check.run().of_statement.self_value.is_some() => {
             let member = check
                 .run()
+                .of_statement
                 .self_value
                 .ok_or(luminus_kernel::Wrong::Malformed)?;
             own(check, member)
@@ -1050,9 +1052,9 @@ fn lifted<'s>(
     check.member_begins(member);
     check.caller_begins(member, true);
     check.signature_first();
-    let self_value = check.run_mut().self_value.take();
+    let self_value = check.run_mut().of_statement.self_value.take();
     let walked = walk(check);
-    check.run_mut().self_value = self_value;
+    check.run_mut().of_statement.self_value = self_value;
     check.caller_ends();
     check.member_ends();
     let run = check.run_mut();
@@ -1150,7 +1152,7 @@ fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknow
     }
     // The label of the function of the definition in work names the
     // definition, as `self` does there, where no binder hides it.
-    if let Some((label, member)) = check.run().self_label
+    if let Some((label, member)) = check.run().of_statement.self_label
         && label == written
         && check.run().find(written).is_none()
     {
@@ -1367,7 +1369,7 @@ fn operand<'s>(
     // `Self` inside a `type` a block binds is applied to the locals it
     // closes over first.
     if matches!(statement.expression(primary), Expression::SelfType)
-        && check.run().self_closed.is_some()
+        && check.run().of_statement.self_closed.is_some()
         && let Some(Postfix::Call(entries)) = postfixes.peek()
     {
         let entries = *entries;
@@ -2505,7 +2507,7 @@ impl<'a> SourceBinders<'a> {
     pub(crate) fn new(check: &mut Ck<'_>, binders: &'a [Item]) -> Self {
         Self {
             binders,
-            parameters: check.run_mut().result_parameters.take(),
+            parameters: check.run_mut().of_statement.result_parameters.take(),
         }
     }
 
@@ -2681,7 +2683,8 @@ impl<'a> SourceBinders<'a> {
         };
         let run = check.run_mut();
         if let (Item::Hole(hole), Value::Local(local)) = (self.binders[position], local) {
-            run.signature_holes
+            run.of_statement
+                .signature_holes
                 .push((hole, run.scope.len() as u32, local));
         }
         run.enter_marked(written, local, mark);
@@ -2701,7 +2704,7 @@ pub(crate) fn binders_to<'s>(
 ) -> Elab<(Typed<Unknown>, Kinded<Unknown>)> {
     let run = check.run_mut();
     let depth = run.scope.len();
-    let holes = run.signature_holes.len();
+    let holes = run.of_statement.signature_holes.len();
     let source = SourceBinders::new(check, binders);
     let typed = check.function_type(
         Fresh::NEW,
@@ -2712,12 +2715,12 @@ pub(crate) fn binders_to<'s>(
         |check, position, _, asked| source.default(check, position, asked),
         |check, position, local| source.bound(check, position, local),
         |check, _| {
-            check.run_mut().result_parameters = Some(depth);
+            check.run_mut().of_statement.result_parameters = Some(depth);
             // A fact the result leaves out is found among the binders,
             // while they are in scope.
             let since = crate::unify::Since::begin(check);
             let result = result(check);
-            check.run_mut().result_parameters = None;
+            check.run_mut().of_statement.result_parameters = None;
             let result = result?;
             crate::unify::settle_hypotheses(check, since)?;
             Ok::<_, Stop>(result)
@@ -2725,7 +2728,7 @@ pub(crate) fn binders_to<'s>(
     );
     let run = check.run_mut();
     run.leave(depth);
-    run.signature_holes.truncate(holes);
+    run.of_statement.signature_holes.truncate(holes);
     typed
 }
 
@@ -2735,8 +2738,8 @@ pub(crate) fn binders_to<'s>(
 fn tuple_type(check: &mut Ck<'_>, binders: &[Node]) -> Elab<Typed<Unknown>> {
     let run = check.run_mut();
     let depth = run.scope.len();
-    let holes = run.signature_holes.len();
-    let binders = &if run.result_parameters.is_some() {
+    let holes = run.of_statement.signature_holes.len();
+    let binders = &if run.of_statement.result_parameters.is_some() {
         of_signature(check, binders)
     } else {
         as_written(binders)
@@ -2751,7 +2754,7 @@ fn tuple_type(check: &mut Ck<'_>, binders: &[Node]) -> Elab<Typed<Unknown>> {
     );
     let run = check.run_mut();
     run.leave(depth);
-    run.signature_holes.truncate(holes);
+    run.of_statement.signature_holes.truncate(holes);
     typed
 }
 
@@ -4074,7 +4077,7 @@ fn function_with<'s>(
     let depth = check.run().scope.len();
     // `self` inside a function written in a body is no name of the
     // definition around it, and names it again once the function ends.
-    let outer_self = check.run().self_value;
+    let outer_self = check.run().of_statement.self_value;
     let declare_none = !matches!(before, Before::Declare(_));
     match before {
         Before::Declare(declare) => declare(check, &signature)?,
@@ -4084,14 +4087,14 @@ fn function_with<'s>(
         }
         Before::Nothing => settle_statement(check, since)?,
     }
-    if declare_none && check.run().self_function != Some(node) {
-        check.run_mut().self_value = None;
+    if declare_none && check.run().of_statement.self_function != Some(node) {
+        check.run_mut().of_statement.self_value = None;
     }
     // A function written in a body that calls itself, by `self` or by
     // its label, is a function whose body is a join point called with
     // its binders (`loops.rs`, `local_recursion`).
     let recursive = declare_none
-        && check.run().self_function != Some(node)
+        && check.run().of_statement.self_function != Some(node)
         && crate::loops::calls_itself(check, label, Some(body));
     let names: Vec<Option<&'s str>> = binders
         .iter()
@@ -4134,7 +4137,7 @@ fn function_with<'s>(
     );
     check.run_mut().leave(depth);
     if declare_none {
-        check.run_mut().self_value = outer_self;
+        check.run_mut().of_statement.self_value = outer_self;
     }
     Ok(Written {
         typed: function?,

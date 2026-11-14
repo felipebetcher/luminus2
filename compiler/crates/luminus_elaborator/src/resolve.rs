@@ -125,7 +125,7 @@ pub(crate) fn no_value(check: &mut Ck<'_>, at: Node) -> Stop {
 /// The name of the file a definition failed in is mentioned: what
 /// mentions it is listed as not checked.
 pub(crate) fn untyped<'s>(run: &mut Elaboration<'s>, written: &'s str) -> Stop {
-    run.mentions_untyped.get_or_insert(written);
+    run.of_statement.mentions_untyped.get_or_insert(written);
     Stop::Reported
 }
 

@@ -188,15 +188,15 @@ pub(crate) fn type_(
     class: Option<luminus_terms::Class>,
     node: Node,
 ) -> Elab<()> {
-    let self_type = check.run().self_type;
+    let self_type = check.run().of_statement.self_type;
     let written = over_locals(check, (name, node, true), |check, prefix| {
         let run = check.run_mut();
-        let around = run.self_closed.replace(prefix.clone());
+        let around = run.of_statement.self_closed.replace(prefix.clone());
         let written = crate::definition::type_in_block(check, (name, class, node), &prefix);
-        check.run_mut().self_closed = around;
+        check.run_mut().of_statement.self_closed = around;
         written
     });
-    check.run_mut().self_type = self_type;
+    check.run_mut().of_statement.self_type = self_type;
     written.map(|_| ())
 }
 
@@ -226,7 +226,7 @@ fn over_locals<'s>(
             scope: None,
             environment: luminus_kernel::Environment::EMPTY,
             self_value: None,
-            self_type: run.self_type,
+            self_type: run.of_statement.self_type,
             aliases: run.aliases,
         },
         depth: 0,
@@ -314,9 +314,12 @@ pub(crate) fn self_called<'s>(
     subject: Subject,
 ) -> Elab<Typed<Unknown>> {
     let run = check.run();
-    let former = run.self_type.ok_or(luminus_kernel::Wrong::Malformed)?;
+    let former = run
+        .of_statement
+        .self_type
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
     let mut levels = Vec::new();
-    for item in run.self_closed.iter().flatten() {
+    for item in run.of_statement.self_closed.iter().flatten() {
         let crate::expression::Item::Closed(index, _) = *item else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };

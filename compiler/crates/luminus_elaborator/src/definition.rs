@@ -100,7 +100,7 @@ pub fn elaborate<'s>(
                 }
             };
             let run = check.run_mut();
-            let defining = run.defining;
+            let defining = run.of_statement.defining;
             for (of, reason) in reasons {
                 if let Some(member) = of.or(defining) {
                     run.logs.reasons.push((member, reason));
@@ -146,7 +146,7 @@ pub fn elaborate<'s>(
             blame(&mut check, stop, at_node(root));
             debug_assert!(
                 check.run().logs.diagnostics.len() > diagnostics
-                    || check.run().mentions_untyped.is_some(),
+                    || check.run().of_statement.mentions_untyped.is_some(),
                 "a statement that fails says why"
             );
         }
@@ -643,7 +643,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     &mut constructors,
                     None,
                 );
-                let member = check.run().self_type;
+                let member = check.run().of_statement.self_type;
                 if outcome.is_ok() {
                     state_known(check, written, member);
                 }
@@ -1280,7 +1280,7 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
 /// Lists a definition that failed for a name with no type as not checked.
 fn untyped(check: &mut Ck<'_>, name: &str, outcome: Elab<()>) -> Elab<()> {
     let run = check.run_mut();
-    if let (Err(_), Some(mentions)) = (&outcome, run.mentions_untyped) {
+    if let (Err(_), Some(mentions)) = (&outcome, run.of_statement.mentions_untyped) {
         run.logs.not_checked.push(NotChecked {
             name: name.to_owned(),
             mentions: mentions.to_owned(),
@@ -1352,17 +1352,17 @@ fn define_ahead(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -
 
 fn body(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -> Elab<()> {
     let run = check.run_mut();
-    run.self_value = Some(member);
-    run.self_function = own_function(run.statement, value);
-    run.self_label =
-        run.self_function
-            .and_then(|function| match run.statement.expression(function) {
-                Expression::Function {
-                    name: Some(label), ..
-                } => Some((run.statement.token_text(label), member)),
-                _ => None,
-            });
-    run.defining = Some(member);
+    run.of_statement.self_value = Some(member);
+    run.of_statement.self_function = own_function(run.statement, value);
+    run.of_statement.self_label = run.of_statement.self_function.and_then(|function| {
+        match run.statement.expression(function) {
+            Expression::Function {
+                name: Some(label), ..
+            } => Some((run.statement.token_text(label), member)),
+            _ => None,
+        }
+    });
+    run.of_statement.defining = Some(member);
     // The calls of a part walked when the statement ends are of this
     // body too. A function that writes its signature is walked as one
     // with its type declared: the signature first, then the body.
@@ -1457,9 +1457,9 @@ fn definition_of<'s>(
             finish(check, first)?;
             let run = check.run_mut();
             run.writer.declare(reserved, signature);
-            run.self_value = Some(reserved);
-            run.self_label = label.map(|label| (label, reserved));
-            run.defining = Some(reserved);
+            run.of_statement.self_value = Some(reserved);
+            run.of_statement.self_label = label.map(|label| (label, reserved));
+            run.of_statement.defining = Some(reserved);
             let type_ = check.value(signature)?;
             decide_by_type(check, reserved, type_);
             *member = Some(reserved);
@@ -1511,7 +1511,7 @@ fn definition_of<'s>(
     let run = check.run_mut();
     run.writer.declare(reserved, &signature);
     run.writer.define(reserved, &typed);
-    run.defining = Some(reserved);
+    run.of_statement.defining = Some(reserved);
     *member = Some(reserved);
     top_level_class(check, found, false, None, value)
 }
@@ -1559,7 +1559,7 @@ fn type_definition(
     // `tagged(W)` stands before a `type` that needs a tag, not `ghost` or
     // `tracked`, whose last constructor `W` holds.
     if let Some((bytes, at)) = tag {
-        let Some(former) = check.run().self_type else {
+        let Some(former) = check.run().of_statement.self_type else {
             return Ok(());
         };
         let last = constructors.len().saturating_sub(1) as u64;
@@ -1595,7 +1595,11 @@ pub(crate) fn type_in_block(
         closed,
         None,
     )?;
-    check.run().self_type.ok_or(Wrong::Malformed.into())
+    check
+        .run()
+        .of_statement
+        .self_type
+        .ok_or(Wrong::Malformed.into())
 }
 
 fn type_over(
@@ -1650,9 +1654,9 @@ fn type_over(
     };
     let run = check.run_mut();
     run.writer.former(former, &former_type, stated as u32, tag);
-    run.self_type = Some(former);
+    run.of_statement.self_type = Some(former);
     run.own_types.insert(former, Vec::new());
-    run.forming = Some(former);
+    run.of_statement.forming = Some(former);
 
     // The value parameters and the indices, which a some-type leaves out
     // and reaches by name as it reaches a field.
@@ -1740,7 +1744,7 @@ fn type_over(
         );
         constructors.push(written);
     }
-    check.run_mut().forming = None;
+    check.run_mut().of_statement.forming = None;
     // The type has its last constructor: the kinds that read it while it
     // lacked some are found, which wakes what waited on them.
     check

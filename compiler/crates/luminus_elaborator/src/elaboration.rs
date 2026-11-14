@@ -1,6 +1,14 @@
 //! Who runs the rules for a block being written: the builder, the scope,
 //! the unknowns and what waits on them.
 //!
+//! **Lifetimes.** `Elaboration` lives for one block, and holds what lives
+//! as long: the writer and what is aligned with it, the scope, what the
+//! block read and what it gives. What lives shorter is held apart, each
+//! with its own way to end: the unknowns and their trail (`unknowns.rs`),
+//! what the block appends, which an attempt drops (`logs.rs`), the parts
+//! in work, which nest (`context.rs`), and what lives for one statement
+//! (`OfStatement`), which `start` makes anew.
+//!
 //! **Scope.** The names in scope are a stack of entries, one for each
 //! binder open in the builder, and a map from a name to its innermost
 //! entry, each entry keeping the one it hides. Entering a binder, leaving
@@ -104,13 +112,14 @@ pub(crate) fn elsewhere<'s, T>(
     walk: impl FnOnce(&mut Ck<'s>) -> T,
 ) -> T {
     let run = check.run_mut();
-    let from = (run.standing(), run.result_parameters.take());
+    let from = (run.standing(), run.of_statement.result_parameters.take());
     let standing = to.standing;
     run.move_to(standing.scope);
     let detached = run.writer.detach(to.depth);
     run.writer
         .stand_in(luminus_kernel::Fresh::NEW, standing.environment);
-    (run.self_value, run.self_type) = (standing.self_value, standing.self_type);
+    (run.of_statement.self_value, run.of_statement.self_type) =
+        (standing.self_value, standing.self_type);
     run.aliases = standing.aliases;
     let parts = match to.parts {
         Parts::Kept => None,
@@ -125,9 +134,10 @@ pub(crate) fn elsewhere<'s, T>(
     run.move_to(from.0.scope);
     run.writer
         .stand_in(luminus_kernel::Fresh::NEW, from.0.environment);
-    (run.self_value, run.self_type) = (from.0.self_value, from.0.self_type);
+    (run.of_statement.self_value, run.of_statement.self_type) =
+        (from.0.self_value, from.0.self_type);
     run.aliases = from.0.aliases;
-    run.result_parameters = from.1;
+    run.of_statement.result_parameters = from.1;
     answer
 }
 
@@ -235,6 +245,7 @@ pub(crate) struct Written {
     pub(crate) result: Option<Node>,
 }
 
+/// The elaboration of one block (the module's header, Lifetimes).
 pub(crate) struct Elaboration<'s> {
     /// The block written, and the environment of the scope the next
     /// node stands in.
@@ -281,34 +292,15 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) logs: Logs<'s>,
     /// The parts in work around the walk (`context.rs`).
     pub(crate) context: Context<'s>,
+    /// What lives for the statement in work.
+    pub(crate) of_statement: OfStatement<'s>,
     /// Whether the closure of decided equality is asking the arithmetic
     /// of two numbers (`equality.rs`): that hole does not ask the closure
     /// again.
     pub(crate) closing: bool,
-    /// Where the binders of the function type whose result is written
-    /// next start in the scope: a bare name of that result names one.
-    pub(crate) result_parameters: Option<usize>,
-    /// Each `_` of the signatures in work that is a binder with no name:
-    /// its node, the level of its binder and its variable.
-    pub(crate) signature_holes: Vec<(Node, u32, Local<Unknown>)>,
 
     /// The cycles of calls of the block (`termination.rs`).
     pub(crate) cycles: crate::termination::Cycles,
-    /// The member `self` names, inside the function of a definition.
-    pub(crate) self_value: Option<Member>,
-    /// The function that is the value of a definition whose type is
-    /// stated apart: `self` names the definition inside it, as it does
-    /// in a function whose signature gives the type.
-    pub(crate) self_function: Option<luminus_syntax::Node>,
-    /// The member `Self` names, inside a `type`.
-    pub(crate) self_type: Option<Member>,
-    /// The label of the function that is the value of the definition in
-    /// work, which names the definition anywhere in its body, inside a
-    /// lambda or a function written there too (`language/syntax.md`,
-    /// Recursion).
-    pub(crate) self_label: Option<(&'s str, Member)>,
-    /// The name with no type that the definition in work mentions.
-    pub(crate) mentions_untyped: Option<&'s str>,
 
     pub(crate) places: Vec<Place>,
     /// Where each site was written, for what its levels refuse.
@@ -332,34 +324,61 @@ pub(crate) struct Elaboration<'s> {
     /// (`local.rs`).
     pub(crate) closed: Vec<crate::local::Closed<'s>>,
     pub(crate) local_members: Vec<crate::local::LocalMember<'s>>,
-    /// The binders `Self` is applied to first, inside a `type` a block
-    /// binds.
-    pub(crate) self_closed: Option<Vec<crate::expression::Item>>,
     /// The statements reserved in front whose part is not walked yet,
     /// each with the serial of its sequence and the unknown that names
     /// it: a sequence that ends before one is settled leans on it.
     pub(crate) reservations_open: Vec<(u32, Unknown)>,
-    /// The names each part of the statement in work writes and does not
-    /// bind (`blocks.rs`, `writes`), read when first asked.
-    pub(crate) writes: Option<std::collections::HashMap<Node, Vec<crate::blocks::Written<'s>>>>,
     /// The `match`es whose ends meet, in work or decided (`meetings.rs`).
     pub(crate) meetings: Vec<crate::meetings::Meeting<'s>>,
     /// How many branches around the walk are for a constructor that does
     /// not fit: an end there is reached by no value (`rows.rs`).
     pub(crate) unreached: u32,
+    /// The locals of the scope by the locals their types name
+    /// (`loops.rs`, `Dependents`).
+    pub(crate) dependents: crate::loops::Dependents,
+    /// The members decided while the block is written: an action by its
+    /// type, or an erased function, which is none.
+    pub(crate) decided: HashMap<Member, bool, WordBuildHasher>,
+}
+
+/// What lives for the statement in work: `start` makes it anew, so
+/// nothing of it outlives its statement.
+#[derive(Default)]
+pub(crate) struct OfStatement<'s> {
+    /// The `type` whose constructors are being written.
+    pub(crate) forming: Option<Member>,
+    /// Where the binders of the function type whose result is written
+    /// next start in the scope: a bare name of that result names one.
+    pub(crate) result_parameters: Option<usize>,
+    /// Each `_` of the signatures in work that is a binder with no name:
+    /// its node, the level of its binder and its variable.
+    pub(crate) signature_holes: Vec<(Node, u32, Local<Unknown>)>,
+    /// The member `self` names, inside the function of a definition.
+    pub(crate) self_value: Option<Member>,
+    /// The function that is the value of a definition whose type is
+    /// stated apart: `self` names the definition inside it, as it does
+    /// in a function whose signature gives the type.
+    pub(crate) self_function: Option<luminus_syntax::Node>,
+    /// The member `Self` names, inside a `type`.
+    pub(crate) self_type: Option<Member>,
+    /// The label of the function that is the value of the definition in
+    /// work, which names the definition anywhere in its body, inside a
+    /// lambda or a function written there too (`language/syntax.md`,
+    /// Recursion).
+    pub(crate) self_label: Option<(&'s str, Member)>,
+    /// The binders `Self` is applied to first, inside a `type` a block
+    /// binds.
+    pub(crate) self_closed: Option<Vec<crate::expression::Item>>,
+    /// The name with no type that the definition in work mentions.
+    pub(crate) mentions_untyped: Option<&'s str>,
+    /// The names each part of the statement in work writes and does not
+    /// bind (`blocks.rs`, `writes`), read when first asked.
+    pub(crate) writes: Option<std::collections::HashMap<Node, Vec<crate::blocks::Written<'s>>>>,
     /// The body of the function in work, while it is walked.
     pub(crate) body: Option<Node>,
     /// Where each name is written in the statement in work, by the place
     /// of its token, read when first asked (`loops.rs`, `read_after`).
     pub(crate) name_places: Option<crate::loops::NamePlaces<'s>>,
-    /// The locals of the scope by the locals their types name
-    /// (`loops.rs`, `Dependents`).
-    pub(crate) dependents: crate::loops::Dependents,
-    /// The `type` whose constructors are being written.
-    pub(crate) forming: Option<Member>,
-    /// The members decided while the block is written: an action by its
-    /// type, or an erased function, which is none.
-    pub(crate) decided: HashMap<Member, bool, WordBuildHasher>,
     /// The member whose body the statement in work gives.
     pub(crate) defining: Option<Member>,
 }
@@ -400,15 +419,9 @@ impl<'s> Elaboration<'s> {
             unknowns: Unknowns::default(),
             logs: Logs::default(),
             context: Context::default(),
+            of_statement: OfStatement::default(),
             closing: false,
-            result_parameters: None,
-            signature_holes: Vec::new(),
             cycles: crate::termination::Cycles::default(),
-            self_value: None,
-            self_function: None,
-            self_label: None,
-            self_type: None,
-            mentions_untyped: None,
             places: Vec::new(),
             site_places: Vec::new(),
             rule_mentions: HashMap::new(),
@@ -416,17 +429,11 @@ impl<'s> Elaboration<'s> {
             sequences_ended: Vec::new(),
             closed: Vec::new(),
             local_members: Vec::new(),
-            self_closed: None,
             reservations_open: Vec::new(),
-            writes: None,
             meetings: Vec::new(),
             unreached: 0,
-            body: None,
-            name_places: None,
             dependents: crate::loops::Dependents::default(),
-            forming: None,
             decided: HashMap::default(),
-            defining: None,
         }
     }
 
@@ -446,7 +453,6 @@ impl<'s> Elaboration<'s> {
     pub(crate) fn start(&mut self, statement: Statement<'s>, index: u32) {
         self.statement = statement;
         self.statement_index = index;
-        self.forming = None;
         // The binders a failed statement left open are given up.
         drop(self.writer.detach(0));
         self.leave(0);
@@ -456,20 +462,10 @@ impl<'s> Elaboration<'s> {
             .stand_in(luminus_kernel::Fresh::NEW, Environment::EMPTY);
         self.unknowns.start();
         self.logs.kept_decisions.clear();
-        self.result_parameters = None;
-        self.signature_holes.clear();
-        self.self_value = None;
-        self.self_function = None;
-        self.self_type = None;
-        self.self_label = None;
-        self.mentions_untyped = None;
-        self.writes = None;
-        self.context = Context::default();
-        self.body = None;
-        self.name_places = None;
         self.logs.fueled.clear();
         self.logs.fuel_makers.clear();
-        self.defining = None;
+        self.context = Context::default();
+        self.of_statement = OfStatement::default();
     }
 
     /// Brings a binder into scope, the innermost. O(1).
@@ -641,8 +637,8 @@ impl<'s> Elaboration<'s> {
         Standing {
             scope: self.here(),
             environment: self.writer.environment_now(),
-            self_value: self.self_value,
-            self_type: self.self_type,
+            self_value: self.of_statement.self_value,
+            self_type: self.of_statement.self_type,
             aliases: self.aliases,
         }
     }
@@ -983,7 +979,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
     }
 
     fn former_whole(&self, member: Member) -> bool {
-        self.forming != Some(member)
+        self.of_statement.forming != Some(member)
     }
 
     fn comparison_stuck(
