@@ -175,6 +175,21 @@ budget larger than the one it began with, so the run never ends.
 | 76 | A type with no layout behind a `Pointer` | Refused "behind a `Pointer` too". | `Pointer(T)` is one word; only what needs `size(T)` lays `T` out. | neither | no | 2.2 |
 | 77 | Exit status | Not zero with an error. | 1 with an error, 2 on a wrong use, 0 otherwise. | new | no | 6 |
 
+## What the library found open (`7dfe977`)
+
+Programs are in `scratchpad/foundation/audit/library/programs/`, run with
+`--root std=library`. Each is refused today, some first by errors of the
+library itself.
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 78 | The head of a token request (`tokens.md`, The search) | "A candidate answers a request when it has its type former": nothing says what answers a request typed by a type variable, `inner: P`, or by a former that is a field of a key, `A.Owned(...)`. | The head is what the type reduces to: a declared former, a `type`'s former, a type variable or a projection that does not reduce, compared by conversion. A `match` that waits has no head, and the program names the token. `token_typed_by_binder.lus`, `token_of_a_key_former.lus` and `token_head_not_former.lus` are accepted. | neither (LUS9003 "does not search for the token") | no | 2.3 (#965) |
+| 79 | An argument of a request open in part | "The arguments the request leaves open … are found by unification": not said of an argument open only inside, `.Prepend(item, _)`, nor of one whose type names another. | Found by unifying the request with the candidate argument by argument, in order. `token_open_inside_argument.lus` and `token_open_type.lus` are accepted. | neither (LUS4018, LUS9003) | no | 2.3 (#965) |
+| 80 | A lambda whose type names what a token of its statement fixes | Not said. | It waits for it, as any step waits on an unknown: `lambda_binder_from_token.lus`, whose lambda takes apart a `P` only the `kept` request fixes, is accepted. | neither (LUS2002) | no | 2.3 (#965) |
+| 81 | `rep(pack(x))` at an open `T` | "where `layout` computes": unsettled at an open `T`. | `rep(x)` at every `T`, since `layout(Unaligned(T))` is `.Unaligned(layout(T))`: `rep_of_pack.lus` is accepted. | neither (LUS2001) | no | 2.3 (#965) |
+| 82 | LUS2053 | Warns where the type "is no proposition, token or fact, no trait the table fills": `full: Full(content) = _` warns, at memory.lus 863 and 895 and seven other places of the library. | Warns only where no stage of What is left out answers the binder: no warning for a goal or a judgment a hole decides (`Full`, `Filled`, `NoMask`, `Plain`, `Valid`, `Kept`). | old (warns) | no | 2.3 (#965) |
+| 83 | A path on an action, `give().made` | Not said whether the other `tracked` fields of `give()` come into scope or are lost (LUS4001). | They come into scope with no name, as from a pattern that leaves them out. | not run (no program yet) | no | 2.3 (#965) |
+
 ## Only the code changed
 
 The same programs are refused, under another code: a budget passed is
@@ -195,5 +210,5 @@ compiler says LUS2001; a form not built yet is LUS9004.
   narrower words than the text. The rule that an element of filled
   contents is filled, lost in the rewrite, is back in `proofs.md`,
   `Filled`, as a rule the library states.
-- Of the 76 rows, the compiler follows the old text in 41, the new in 12,
-  neither in 19, part of the new in 1, and 3 could not be run.
+- Of the 82 rows, the compiler follows the old text in 42, the new in 12,
+  neither in 23, part of the new in 1, and 4 could not be run.
