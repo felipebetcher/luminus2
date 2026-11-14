@@ -287,15 +287,14 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Text.** `language/syntax.md`, Application, "A name in the place of
   another"; Patterns; Lambdas (`3f93b5a`).
 - **Rows.**
-  - a1.23, a defect: `a1/p2/bare_names_one_reading.lus`, whose `.a` is
-    now LUS2058 where it names the other binder.
+  - a1.23, a defect: `a1/p2/bare_names_one_reading.lus`. A swapped bare
+    name is LUS2058 at a callee that runs, at an erased one, in a pattern
+    and in a lambda's parameters.
   - a2.31, a defect: `a2/p2/tuple_one_entry.lus`.
   - a2.32: `a2/p2/tuple_codes.lus`.
   - a2.30: `a2/p2/tuple_holders.lus`.
   - a1.24: `a1/p2/prop_unmarked.lus`.
   - a1.25: `a1/p2/prop_unknown.lus`.
-  - Also: `join(b, a)`, and the pattern `.(second, first)`, each
-    LUS2058.
 - **Library and model.** About 200 calls of `library/` are refused, not
   reread. Each gets the label of what the compiler reads today: by
   position at an erased callee, by name at a counted one. That keeps
