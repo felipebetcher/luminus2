@@ -128,3 +128,33 @@ read_only = function (n: u64, small: n < 100) -> u64 {
     };
     seen
 };
+
+// The value of a path reads the cells of the blocks it leaves before they
+// end, whatever the way out: an end of a part, a branch after `else` that
+// ends one, and a `break`.
+at_an_end = function (b: u8) -> (total: u64, value: u64) {
+    total: u64 = 0;
+    value = match b == 0 {
+        .Yes { x: u64 = 3; p = x.pointer; mutable total = 1; x }
+        .No { 0 }
+    };
+    (total = total, value = value)
+};
+by_else = function (n: u64, small: n < 100) -> u64 {
+    i: u64 = 0;
+    loop step {
+        .Yes = i < n else { .No { i } };
+        x: u64 = i;
+        p = x.pointer;
+        mutable i = i + 1;
+        .Yes = i < 50 else { .No { x } };
+        step()
+    }
+};
+broken = function (n: u64) -> u64 {
+    loop step {
+        x: u64 = n;
+        p = x.pointer;
+        step.break(x)
+    }
+};

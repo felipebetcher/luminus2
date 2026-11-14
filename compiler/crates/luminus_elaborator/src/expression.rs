@@ -75,6 +75,7 @@ use crate::library::Name;
 use crate::marks::{Marking, marking};
 use crate::names::At;
 use crate::names::{Constructor, Stands};
+use crate::paths::{Leaves, leave};
 use crate::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use crate::unify::{Since, fits, settle_statement};
 use crate::walk::{Step, postpone};
@@ -1271,7 +1272,7 @@ fn operand<'s>(
         ));
     }
     // The name of a loop in work stands only as a jump, at an end of
-    // the loop (`loops.rs`, `end`).
+    // the loop (`paths.rs`, `leave`).
     if let Expression::Name(head) = statement.expression(primary)
         && crate::loops::loop_named(check, statement.token_text(head)).is_some()
     {
@@ -3284,7 +3285,7 @@ fn block<'s>(
 }
 
 /// A block's statements, then its value: where it is an end of a part in
-/// work, what that part's end gives (`loops.rs`, `end`).
+/// work, what that part's end gives (`paths.rs`, `leave`).
 fn block_in<'s>(
     check: &mut Ck<'s>,
     node: Node,
@@ -3292,19 +3293,13 @@ fn block_in<'s>(
     value: Option<Node>,
     expected: Option<Expected<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
-    let value_of = |check: &mut Ck<'s>, expected: Option<Expected<Unknown>>| match (
-        crate::loops::ends_of(check, expected),
-        expected,
-    ) {
-        (Some(ends), Some(expected)) => crate::loops::end(check, node, value, ends, expected),
-        _ => block_value(check, node, value, expected),
-    };
     if items.is_empty() {
         // What the value leaves out is answered by a hypothesis while the
         // scope of the block stands; the rest waits for the statement
         // around the block.
         let since = Since::begin(check);
-        let written = value_of(check, expected)?;
+        let depth = check.run().scope.len();
+        let written = leave(check, node, value, Leaves::Block(depth), expected)?;
         crate::unify::settle_hypotheses(check, since)?;
         return Ok(written);
     }
@@ -3358,16 +3353,11 @@ fn block_in<'s>(
         Some(Front::Writing(writing)) => writing.sequence.expected(),
         _ => None,
     };
-    // The cells the block bound end before its value is given: the
-    // value is named first, where a cell was bound.
-    let cells = walked.is_ok() && crate::cells::bound_since(check, depth);
+    // The block's value leaves it, and the cells it bound end on the way
+    // (`paths.rs`).
     let walked = walked.and_then(|()| {
         let since = Since::begin(check);
-        let written = if cells {
-            ended_value(check, node, value, expected, depth)?
-        } else {
-            value_of(check, expected)?
-        };
+        let written = leave(check, node, value, Leaves::Block(depth), expected)?;
         crate::unify::settle_hypotheses(check, since)?;
         Ok(written)
     });
@@ -3376,65 +3366,6 @@ fn block_in<'s>(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     writing.finish(check, depth, walked?)
-}
-
-/// The value of a block that bound a cell: the value bound as a statement
-/// with no name, the cells ended, and the name of the value. A block whose
-/// value jumps out of it does not end its cells yet.
-fn ended_value<'s>(
-    check: &mut Ck<'s>,
-    node: Node,
-    value: Option<Node>,
-    expected: Option<Expected<Unknown>>,
-    depth: usize,
-) -> Elab<Typed<Unknown>> {
-    // A jump, or an end of a part, ends the cells itself.
-    if let Some(ends) = crate::loops::ends_of(check, expected)
-        && let Some(expected) = expected
-    {
-        return crate::loops::end(check, node, value, ends, expected);
-    }
-    let named = match value {
-        Some(value) => {
-            let declared = expected.map(|expected| Declared::Of(expected.type_(), false));
-            let since = Since::begin(check);
-            let bound = bind(check, None, declared, value)?.1;
-            settle_statement(check, since)?;
-            Some(bound)
-        }
-        None => None,
-    };
-    crate::cells::ended(check, node, depth)?;
-    match named {
-        Some(Value::Local(local)) => Ok(check.variable(Fresh::NEW, local)?),
-        Some(_) => Err(luminus_kernel::Wrong::Malformed.into()),
-        None => block_value(check, node, None, expected),
-    }
-}
-
-/// A part that gives the value of a block that bound cells, on a path
-/// that leaves the block (a branch after `else`): the part bound as a
-/// statement with no name, the cells bound since `depth` ended on this
-/// path, and the name of the value. An end of a part in work ends them
-/// itself (`loops.rs`, `end`).
-pub(crate) fn ending_cells(
-    check: &mut Ck<'_>,
-    node: Node,
-    expected: Expected<Unknown>,
-    depth: usize,
-) -> Elab<Typed<Unknown>> {
-    if crate::loops::ends_of(check, Some(expected)).is_some() {
-        return check_against(check, node, expected);
-    }
-    let declared = Declared::Of(expected.type_(), false);
-    let since = Since::begin(check);
-    let bound = bind(check, None, Some(declared), node)?.1;
-    settle_statement(check, since)?;
-    crate::cells::ended_at(check, node, depth)?;
-    let Value::Local(local) = bound else {
-        return Err(luminus_kernel::Wrong::Malformed.into());
-    };
-    Ok(check.variable(Fresh::NEW, local)?)
 }
 
 /// The sequence of the block in work, taken to add a statement to it.
@@ -3783,13 +3714,14 @@ enum Declared {
 pub(crate) fn bind_unnamed(
     check: &mut Ck<'_>,
     value: Node,
-    type_: Value<Unknown>,
+    type_: Option<Value<Unknown>>,
 ) -> Elab<Value<Unknown>> {
     let begun = check.statement_depth();
     if let Some(Front::Writing(writing)) = check.run_mut().fronts.last_mut() {
         writing.statement = begun;
     }
-    bind(check, None, Some(Declared::Of(type_, false)), value).map(|(_, binding)| binding)
+    let declared = type_.map(|type_| Declared::Of(type_, false));
+    bind(check, None, declared, value).map(|(_, binding)| binding)
 }
 
 /// The statement of a write, `mutable name = value;`: a new local of the

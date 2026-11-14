@@ -1,0 +1,168 @@
+//! Where a path leaves a block (`language/memory.md`, A local with an
+//! address; `language/values.md`, `loop`; `language/syntax.md`, Blocks).
+//!
+//! A path leaves a block by its end, by an end of a part in work around
+//! it, by a call or a `break` of a loop, and by a branch after `else`
+//! that gives the value of the block around it. Each goes through
+//! `leave`, which does three things in this order: it names the value,
+//! where something stands between the value and where it is given; it
+//! ends the cells bound since the depth the path leaves to, the last
+//! first; and it gives the value where the path goes. So the value of a
+//! path reads the cells of the blocks it leaves before they end, whatever
+//! the way out, and the depth each way leaves to is read in one place
+//! (`Way::depth`).
+//!
+//! The entries of a call of a loop are walked after the cells end: they
+//! are invariants, erased, and what they say is said of the next turn,
+//! where a local of the body is no more.
+//!
+//! Time: O(the binders since the depth left) beside the walks of the
+//! value and of the ends of the cells.
+
+use luminus_kernel::{Expected, Fresh, Typed, Value};
+use luminus_syntax::{Expression, Node};
+use luminus_terms::Unknown;
+
+use crate::elaboration::{Ck, Elab};
+
+/// What a path leaves where it gives its value.
+#[derive(Clone, Copy)]
+pub(crate) enum Leaves {
+    /// The block it ends, whose scope began at the depth: its cells are
+    /// no cells after it.
+    Block(usize),
+    /// The block around a branch after `else`, whose scope began at the
+    /// depth: the branch gives that block's value, so its cells end on
+    /// this path and stay cells on the others.
+    Around(usize),
+}
+
+/// Where a path goes, and so how deep the scope it leaves began.
+enum Way<'s> {
+    /// A call or a `break` of a loop in work.
+    Jump(crate::loops::Jump<'s>),
+    /// An end of a part in work, by its place among
+    /// `Elaboration::ends`.
+    End(usize),
+    /// The value of what it leaves.
+    Value(Leaves),
+}
+
+impl Way<'_> {
+    /// How deep the scope was where what the path leaves began: a cell
+    /// bound since ends on the path.
+    fn depth(&self, check: &Ck<'_>) -> usize {
+        let run = check.run();
+        match self {
+            Way::Jump(jump) if jump.breaks => run.ends[run.loops[jump.of].ends()].depth(),
+            Way::Jump(jump) => run.loops[jump.of].depth(),
+            Way::End(ends) => run.ends[*ends].depth(),
+            Way::Value(Leaves::Block(depth) | Leaves::Around(depth)) => *depth,
+        }
+    }
+}
+
+/// The value of a path that leaves a block: `node` is where it stands,
+/// `value` what it gives, `leaves` what it leaves where it gives it as
+/// its own value, and `expected` the type asked of that value, by which
+/// an end of a part in work is told.
+pub(crate) fn leave<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    value: Option<Node>,
+    leaves: Leaves,
+    expected: Option<Expected<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    let way = match value.and_then(|value| crate::loops::jump(check, value)) {
+        Some(jump) => Way::Jump(jump),
+        None => match (crate::loops::ends_of(check, expected), expected) {
+            (Some(ends), Some(_)) => Way::End(ends),
+            _ => Way::Value(leaves),
+        },
+    };
+    let depth = way.depth(check);
+    match way {
+        Way::Jump(jump) => {
+            // A `break` gives its value as an end of the part the loop
+            // gives the result of; a call jumps with the current values.
+            let named = match jump.breaks {
+                true => {
+                    let value = crate::loops::break_value(check, node, jump)?;
+                    let run = check.run();
+                    let asked = run.ends[run.loops[jump.of].ends()].value();
+                    name(check, value, Some(asked))?
+                }
+                false => None,
+            };
+            crate::cells::ended_at(check, node, depth)?;
+            let Some(expected) = expected else {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            };
+            let at = crate::loops::ends_of(check, Some(expected))
+                .ok_or(luminus_kernel::Wrong::Malformed)?;
+            crate::loops::jumped(check, node, jump, at, named, expected)
+        }
+        Way::End(ends) => {
+            let Some(expected) = expected else {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            };
+            // A part that ends the block ends the part in work at its own
+            // ends, which leave what this one does and more.
+            if let Some(value) = value
+                && hands_on(check, value)
+            {
+                return crate::expression::check_against(check, value, expected);
+            }
+            let asked = check.run().ends[ends].value();
+            let named = name(check, value, Some(asked))?;
+            crate::cells::ended_at(check, node, depth)?;
+            crate::loops::exit(check, node, ends, named, expected)
+        }
+        Way::Value(leaves) => {
+            if !crate::cells::bound_since(check, depth) {
+                return crate::expression::block_value(check, node, value, expected);
+            }
+            let named = name(check, value, expected.map(|expected| expected.type_()))?;
+            match leaves {
+                Leaves::Block(_) => crate::cells::ended(check, node, depth)?,
+                Leaves::Around(_) => {
+                    crate::cells::ended_at(check, node, depth)?;
+                }
+            }
+            match named {
+                Some(local) => Ok(check.variable(Fresh::NEW, local)?),
+                None => crate::expression::block_value(check, node, None, expected),
+            }
+        }
+    }
+}
+
+/// Whether a value is a part whose own ends end the part in work it
+/// stands at the end of.
+fn hands_on(check: &Ck<'_>, value: Node) -> bool {
+    matches!(
+        check.run().statement.expression(value),
+        Expression::Block { .. } | Expression::Match { .. } | Expression::Loop { .. }
+    )
+}
+
+/// The value of a path as a statement with no name, of the type asked
+/// where one is: the name. None where the path gives no value.
+fn name(
+    check: &mut Ck<'_>,
+    value: Option<Node>,
+    type_: Option<Value<Unknown>>,
+) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    // What the value's statement leaves open is answered before a cell
+    // it reads ends.
+    let since = crate::unify::Since::begin(check);
+    let named = crate::expression::bind_unnamed(check, value, type_)?;
+    crate::unify::settle_statement(check, since)?;
+    match named {
+        Value::Local(local) => Ok(Some(local)),
+        _ => Err(luminus_kernel::Wrong::Malformed.into()),
+    }
+}

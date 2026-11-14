@@ -15,11 +15,10 @@
 //! its value is given, each cell it bound ends, the last first, by
 //! `end_cell` with its mark, which only `end_cell` takes (LUS4031).
 //!
-//! A jump out of a block that bound a cell, an end of a part around it,
-//! and a branch after `else` that gives the block's value, end the cell
-//! first, on that path (`loops.rs`, `end`; `expression.rs`,
-//! `ending_cells`). A write opens what it gives back, so the access is a
-//! local of its own, which a loop carries as it is.
+//! Every way a path leaves a block that bound a cell ends the cell on that
+//! path, after the value of the path is named (`paths.rs`). A write opens
+//! what it gives back, so the access is a local of its own, which a loop
+//! carries as it is.
 //!
 //! Not here: a field of a cell, which the cut by field reaches.
 //!

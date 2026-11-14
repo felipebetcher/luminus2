@@ -1059,10 +1059,16 @@ impl Rows {
                 _ => {
                     self.name_places(check, row)?;
                     match self.block {
-                        Some(depth) if crate::cells::bound_since(check, depth) => {
-                            crate::expression::ending_cells(check, body, expected, depth)
-                        }
-                        _ => check_against(check, body, expected),
+                        // A branch after `else` gives the value of the
+                        // block around it (`paths.rs`).
+                        Some(depth) => crate::paths::leave(
+                            check,
+                            body,
+                            Some(body),
+                            crate::paths::Leaves::Around(depth),
+                            Some(expected),
+                        ),
+                        None => check_against(check, body, expected),
                     }
                 }
             },

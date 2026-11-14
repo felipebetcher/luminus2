@@ -73,6 +73,18 @@ pub(crate) struct Ends<'s> {
     depth: usize,
 }
 
+impl Ends<'_> {
+    /// How deep the scope was where the part began.
+    pub(crate) fn depth(&self) -> usize {
+        self.depth
+    }
+
+    /// The type of its value.
+    pub(crate) fn value(&self) -> Value<Unknown> {
+        self.value
+    }
+}
+
 /// A loop in work.
 pub(crate) struct InWork<'s> {
     name: &'s str,
@@ -86,6 +98,18 @@ pub(crate) struct InWork<'s> {
     ends: usize,
     written: Vec<&'s str>,
     carried: Vec<Handed<'s>>,
+}
+
+impl InWork<'_> {
+    /// The scope where its name came in.
+    pub(crate) fn depth(&self) -> usize {
+        self.depth
+    }
+
+    /// The part whose result it gives, among `Elaboration::ends`.
+    pub(crate) fn ends(&self) -> usize {
+        self.ends
+    }
 }
 
 /// Of the names a part writes, those read after it: written in what
@@ -450,66 +474,23 @@ pub(crate) fn ends_of(check: &Ck<'_>, expected: Option<Expected<Unknown>>) -> Op
         .rposition(|ends| ends.result.type_() == expected)
 }
 
-/// The value of a block that is an end of a part in work: a jump, a
-/// part that hands its ends on, or the tuple of the current values and
-/// of the value.
-pub(crate) fn end<'s>(
-    check: &mut Ck<'s>,
-    node: Node,
-    value: Option<Node>,
-    ends: usize,
-    expected: Expected<Unknown>,
-) -> Elab<Typed<Unknown>> {
-    let statement = check.run().statement;
-    if let Some(value) = value {
-        if let Some(jump) = jump(check, value) {
-            // The cells bound inside what the jump leaves end before it.
-            let depth = if jump.breaks {
-                check.run().ends[check.run().loops[jump.of].ends].depth
-            } else {
-                check.run().loops[jump.of].depth
-            };
-            crate::cells::ended_at(check, node, depth)?;
-            return jumped(check, value, jump, ends, expected);
-        }
-        // A part that ends the block ends the part in work at its own
-        // ends.
-        if matches!(
-            statement.expression(value),
-            Expression::Block { .. } | Expression::Match { .. } | Expression::Loop { .. }
-        ) {
-            return check_against(check, value, expected);
-        }
-    }
-    // The cells bound inside the part end before its end.
-    let depth = check.run().ends[ends].depth;
-    crate::cells::ended_at(check, node, depth)?;
-    exit(check, node, ends, value, expected)
-}
-
 /// The tuple a part's end gives: the current value of each name written,
-/// the value, written where the rule asks it as a block ends in `value`,
-/// then each name carried.
-fn exit<'s>(
+/// the value, named where the path left (`paths.rs`), or written where
+/// the rule asks it as a block ends with none, then each name carried.
+pub(crate) fn exit<'s>(
     check: &mut Ck<'s>,
     node: Node,
     ends: usize,
-    value: Option<Node>,
+    value: Option<luminus_kernel::Local<Unknown>>,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let (written, carried) = {
         let ends = &check.run().ends[ends];
         (ends.written.clone(), ends.carried.clone())
     };
-    // The value runs as a statement of the block, whatever its type, and
-    // the tuple holds its name.
-    let value = match value {
-        Some(value) => {
-            let asked = check.run().ends[ends].value;
-            Some(crate::expression::bind_unnamed(check, value, asked)?)
-        }
-        None => None,
-    };
+    // The value ran as a statement of the block, whatever its type
+    // (`paths.rs`), and the tuple holds its name.
+    let value = value.map(Value::Local);
     stand_at(check, at_node(node));
     if let Some((label, _)) = check.run().ends[ends].label {
         // The end of a label's entry goes on with the rest of its
@@ -606,10 +587,10 @@ fn searched(check: &Ck<'_>, handed: Handed<'_>) -> Elab<bool> {
 /// What a jump is: a call of a loop in work, `name(...)`, or its
 /// `name.break(...)`.
 #[derive(Clone, Copy)]
-struct Jump<'s> {
+pub(crate) struct Jump<'s> {
     /// Which loop of `Elaboration::loops`.
-    of: usize,
-    breaks: bool,
+    pub(crate) of: usize,
+    pub(crate) breaks: bool,
     entries: Children<'s>,
 }
 
@@ -619,7 +600,7 @@ pub(crate) fn is_jump(check: &Ck<'_>, node: Node) -> bool {
 }
 
 /// The jump an expression is, where it is one.
-fn jump<'s>(check: &Ck<'s>, node: Node) -> Option<Jump<'s>> {
+pub(crate) fn jump<'s>(check: &Ck<'s>, node: Node) -> Option<Jump<'s>> {
     let statement = check.run().statement;
     let Expression::Operand { primary, postfixes } = statement.expression(node) else {
         return None;
@@ -668,13 +649,30 @@ pub(crate) fn not_a_jump(check: &mut Ck<'_>, node: Node) -> Stop {
     )
 }
 
+/// What `name.break(...)` leaves its loop with: the one value, or none.
+pub(crate) fn break_value(check: &mut Ck<'_>, node: Node, jump: Jump<'_>) -> Elab<Option<Node>> {
+    let statement = check.run().statement;
+    let entries: Vec<Node> = jump.entries.collect();
+    match entries[..] {
+        [] => Ok(None),
+        [entry] => Ok(Some(statement.entry(entry).value)),
+        _ => Err(check.run_mut().error(
+            Code::WrongNumberOfArguments,
+            at_node(node),
+            Message::new("`break` leaves a loop with one value, or with none"),
+        )),
+    }
+}
+
 /// A jump at an end of a part in work: a call of the loop, at its
-/// binders, or the tuple its exit gives.
-fn jumped<'s>(
+/// binders, or the tuple its exit gives, with the value of a `break`
+/// named where the path left (`paths.rs`).
+pub(crate) fn jumped<'s>(
     check: &mut Ck<'s>,
     node: Node,
     jump: Jump<'s>,
     ends: usize,
+    value: Option<luminus_kernel::Local<Unknown>>,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let gives = check.run().loops[jump.of].ends;
@@ -687,20 +685,7 @@ fn jumped<'s>(
         };
         at = outer;
     }
-    let statement = check.run().statement;
     if jump.breaks {
-        let entries: Vec<Node> = jump.entries.collect();
-        let value = match entries[..] {
-            [] => None,
-            [entry] => Some(statement.entry(entry).value),
-            _ => {
-                return Err(check.run_mut().error(
-                    Code::WrongNumberOfArguments,
-                    at_node(node),
-                    Message::new("`break` leaves a loop with one value, or with none"),
-                ));
-            }
-        };
         return exit(check, node, gives, value, expected);
     }
     let typed = call_loop(check, node, jump.of, Some(jump.entries))?;

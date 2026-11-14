@@ -121,7 +121,7 @@ pub(crate) fn field_written(
             Message::new("no field of this name is written: the local holds no record that has it"),
         ));
     };
-    let held = crate::expression::bind_unnamed(check, value, type_)?;
+    let held = crate::expression::bind_unnamed(check, value, Some(type_))?;
     let Value::Local(held) = held else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
