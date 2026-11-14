@@ -184,7 +184,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   rule, not a defect.
 - **Size.** L, about 3,000 lines.
 
-#### 3. The walk of a type, and polarity
+#### 3. The walk of a type, and polarity (done)
 
 - **Subject.** 1.2 as a structure (`s1 f1`): one decomposition of a type
   and one driver. Positivity becomes a property of the walk, and a
