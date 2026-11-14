@@ -1,0 +1,152 @@
+# What the rewrite changed in meaning
+
+Every rule of `language/` whose meaning changed between `935fde6` and the
+head of `main`: some program is now accepted, refused or read differently,
+or must be written differently. A rule that only moved, merged with its
+duplicate, or lost a passage that says how is not here; nor is a change of
+error code alone (the list at the end).
+
+- **Compiler today**: which text the built compiler follows, by a program
+  run against it or by the maps `a1`…`a7/map2.md`. **old**, **new**,
+  **neither**, or **not run** where no program could reach it today (the
+  library has no `Obligations`, no `#[log]`, no backend).
+- **Argued**: **yes** where the old text gave a reason for the old rule (a
+  choice, not an accident of wording), with its reason.
+- **Decision**: the place in `decisions.md`. **none** where no decision
+  made the change.
+
+The programs are in the session's tmp folder `changes/p/` and under
+`scratchpad/foundation/audit/`.
+
+## Entries, names and syntax
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 1 | Entries of a call, constructor, tuple, pattern (`syntax.md`, Application) | Entries by name in any order; a bare name at a callee that runs fills the binder of its name, at an erased callee its place. `minimum(b = y, a = x)`, `minimum(x, y)`, `read(access, at)` against `(at, access)`, `.Some(x)`, the pattern `.(second, first) = p` are accepted. | One order: entries stand in the order of the declaration; a name never moves one (LUS2058). At a callee that runs each written binder is named, `name = e` or a bare name equal to the binder's (LUS2059 otherwise). At an erased callee by place: `join(b, a)` is `join(a = b, b = a)`. So `minimum(b = y, a = x)` is LUS2058, `minimum(x, y)` and `.Some(x)` LUS2059; `.Prepend(head, tail)` stays. A lambda names its binders freely. | old | no | 2.2, 7.9 (the user's rule) |
+| 2 | Where an attribute stands | `#[inline]` before a `type`, a value or an erased function "has no effect": accepted. | Each attribute stands only where its entry says; elsewhere LUS1015. | old | no | 2.2 (`a1 r41`) |
+| 3 | The attributes | Five: `inline`, `noinline`, `cold`, `tagged`, `budget`. `#[unfold_closed]` is LUS1014. | Also `role`, `instance`, `unfold_closed`, `polarity`, `property`, `reaches`, `log`, each with its place. | old | no | 1.19 |
+| 4 | Number literals | Decimal digits only: `0x10` is a syntax error. | `0x` and hexadecimal digits and `_`: `0x4000_1000`. | old | no | 3.1, 6 |
+| 5 | `function () { }` with nothing expected | A lambda: `f = function () { };` is LUS2002. | A function with no parameter and no value: accepted. | old | no | 2.2 (`a2 r16`) |
+| 6 | A function with no `->` where a function type is expected | It runs, whatever is expected: `lemma: ghost function (n: u64) -> Unit = function (n: u64) { };` is LUS2001. | It has the kind of the type expected: the same line is accepted, the lambda erased. | old | no | 2.1, last row |
+| 7 | Defaults | Checked at each call that leaves the binder out (LUS2022). | Checked once at the declaration (LUS2001 there). | new | no | 2.2 (`a1 r35`) |
+| 8 | A forward declaration and a typed definition | Not stated: `a: u64; a: u64 = 2;` reads as LUS1006 and LUS1007. | The definition may write its type, which must convert with the declaration's: accepted. | old | no | 6 |
+| 9 | A `type` written where nothing binds it | Not stated. | A former over the names it mentions; a label names it in its body; two alike are one type. | neither (LUS9003) | no | 2.3, 6 |
+| 10 | A declared value of type `Empty` | `external stop: Empty;` is LUS2031. | Accepted, an assumption as any declaration. | old | no | 3.2 |
+| 11 | A declared function that runs, with result `Empty` | False: "not declared to `Empty`, since its binders hold". | It never returns, as Rust's `-> !`. | new (the call ends its path) | **yes**: "since its binders hold" | 2.2 (`a1 r42`) |
+| 12 | A `ghost` binding that may not end | It "still runs": `g: ghost u64 = forever();` accepted. | Erased, so LUS5003. A binding not written `ghost` still runs. | new | no | 2.2, 3.2 |
+| 13 | A root named as a prelude name | `--root Natural=dir` allowed: the root at the head of a path, the prelude's elsewhere. | LUS1013, for every `public` name bare in every file. | old | no | 3.2, 2.3 |
+| 14 | A tuple with no type to take, several holders of one local | The made type gains an erased field `Equal(b, a)`. | No such field; a program that wants it declares the type. | old | no | 3.2 (`a2 r63`, low) |
+| 15 | One entry `(d) = t` with no field `d` | Read two ways: Tuple types said LUS2011, Application bound the first field. | LUS2011. | neither (binds the first field) | no | 2.2 (`a2 r64`) |
+| 16 | `.break` after what is not a loop | Not stated. | LUS2011, a field that does not exist. | neither (LUS9003) | no | 2.3 |
+
+## Library, roles and instances
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 17 | How the checker reads the library | By the names `Natural`, `Equal`, `Accessible`, `Pointer`, `List`, `cast`… of `std.prelude` and `std.memory`; `std.memory` reached only where a file writes a step of cells; a program that views a cell as bytes imports `std.bytes` (LUS4018 otherwise). | By a role, `#[role(name)]` in a file under `std`; every module that declares a role is in every run; no import for what a program never names. A program that rebinds `Natural` does not change a literal. | old | no | 1.1, 3.1 |
+| 18 | Instances and operators | The table of instances is fixed, and "a trait a program declares is never filled", "so an operator is never a hidden call". `a + b` or `minimum(a, b)` at a program's own type: LUS2001, the instance written by hand. | `#[instance]` beside a type or a trait fills the table (orphan rule; two are LUS1007): `minimum(a, b)` finds a program's instance. An operator stands where its operation is erased or one instruction, so `a + b` at a program's type stands where nothing runs and is LUS2016 where code runs; `==` outside the table where code runs is LUS2016. | old | **yes**: "an operator is never a hidden call", which the new rule keeps where code runs | 1.6, 3.1, 6, 7.5. Item 7.5 says `a + b` "stays limited to types where `+` is one instruction"; the text also lets it stand where nothing runs, which hides no call. |
+| 19 | A private constructor inside its module | Never built by the search, in any file: LUS4018. | Built inside its module, never outside. | new | no | 3.1 |
+
+## Types, classes and judgments
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 20 | Positivity of a declared former | Positive in every `Type` argument but where the library says otherwise: `Bad = ghost type { Make(n: Neg(Self)) }` over `external Neg` is accepted and proves `Empty`. | By its `#[polarity]` (`strict`, `positive`, `negative`, `unused`); a binder not named is mixed and `Self` there is LUS5004. | old (the hole is open) | no | 1.2, 3.2, 7.4 |
+| 21 | Defaults of a declared `ghost` or `tracked` former | `Objective` holds of any declared `ghost` former; `depth` of a former is what its type arguments reach. | A property holds only where stated: `external Stamp: ghost Type` is no longer objective without `#[property(objective)]`, and a `tracked` former reaches nothing without `#[reaches]`, so a mask inside it is not seen. A former of class `free` or `linear` holds `Objective` and `Splits` through what the walk enters. | old | no | 1.2, 2.3 (data formers). **Not listed in section 7**: the library must declare these on `Invariant`, `Permanent`, `Stake`, `Trade` and the others, or programs that used them as objective are refused. |
+| 22 | Which tokens split by part | A fixed list (`Access`, `Allocation`, `Stake`, `Device`, `Seen`, `Shell`, `A.Owned`); a program's `Lease(at, part)` held at 1 cannot give a half (LUS4019); a mend holds a token only if it is named or one of a second list. | Where the former has a `Fractional` instance; a token holds no more than its type where its former is declared one-value. A program's `Lease` with an instance splits. | old | no | 1.3, 3.1, 7.8 |
+| 23 | Rule 5, a constructor never built | Never built only where a field's type has no constructor; one buildable constructor gives one value only of a value in the program: a `match` on `r: ghost Res` in code that runs is LUS4003. | Never built where a field's type has no buildable constructor, at any depth; one buildable constructor gives one value for every value, erased too: accepted. | old | no | 1.12, 2.2 |
+| 24 | A path that has ended | Only where it gives an `Exited`, by name. | Where it holds a value of any type with no buildable constructor: `stop` giving a program's `Gone = tracked type { }` ends the path and excuses its tokens. | old | no | 1.12 |
+| 25 | A type with one value | Only `Unit` is left out of a call; a hole of type `Unit` is `.()`; LUS2053 warns on `= _` at `One = type { Only }`. | Any type of one value is left out, a hole of it is that value, and no warning. | new | no | 1.9, 3.1 |
+| 26 | The result fields of a tracked function | Two sentences disagree; `pass = tracked function (w: Word, t: Token) -> (t: Token, a: Word, b: Word)` read as using `w` twice. | Its `free` fields are erased: accepted. | old (LUS4001) | no | 2.2 |
+| 27 | A field marked `tracked` over a `ghost type` | Not stated: the record is `ghost`, and the token is lost. | Used once, so the record is: `drop(h: Hold)` is LUS4001. | neither | no | 6 |
+| 28 | The lowest level | Only the content of `Invariant`, by name. | A sort marked `lowest`: any declaration may ask it (LUS2006). | old (the mark does not parse) | no | 1.16 |
+| 29 | `NoSize` | A goal of the arithmetic: a fact `NoSize(T)` does not answer for `(a: T, b: Tok)`. | A judgment of the walk: it does; failure is LUS3003. | old (LUS3001) | no | 1.2, 2.2 |
+
+## Holes and equality
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 30 | A contradiction | An arithmetic goal needs `none: Empty = _;` where a `Not(Equal(t, t))` is in scope. | Any contradiction decides any hole: `meets` is accepted. | old | no | 1.9, 7.6 |
+| 31 | Proof by cases | Only a refutation is split; "an equality is not split". | A goal stuck on a `match` is split: `Equal(next(next(next(c))), c) { _ }` is accepted. | old | no | 1.9, 7.6 |
+| 32 | A disjunction | `Lexicographic` decided as one of its two cases: `a <= c, b < d` fails. | Decided as a disjunction: accepted; `Or` too. | old | no | 1.9, 7.6 |
+| 33 | A hole of one constructor | Not stated. | That constructor, its fields holes: `(low: a <= b, high: b <= a) = _` and an indexed one. | part (the record yes, the indexed no) | no | 1.9 |
+| 34 | Casts | Only along a `type`, a declared former or a stuck call, inside `Type` arguments only through a `type`, `Pointer` or `Array`: `b: G(n)` where `G(m)` is expected, `G` a variable, is LUS2001. | Along any function, at any depth. | old | no | 1.5, 7.7 |
+| 35 | Fixed arguments of a request | Decided equality only for an address, a `Natural`, an `Integer`, a `Part`: `Count(a)` does not answer `Count(b)` with `a == b` at a `List`. | Every fixed argument, any type. | old (narrower still) | no | 1.5, 3.1 |
+| 36 | The two procedures share equalities | Only atoms equal to atoms or closed values: `Equal(.Some(a), .Some(b + 1))` gives no `b < a`. | Every equality both see, after naming numbers: it does. | old | no | 1.5 |
+| 37 | Inversion | Only `contents`, by name, "which is injective". | Any definition by `match` whose branches give distinct heads, by unification and by decided equality. | old | **yes**: "which is injective", of `contents` | 1.5, 2.1 |
+| 38 | Conversion of numbers | `Natural` and `Integer` convert as linear forms. | `Part` and `Rational` too. | neither (even `Integer` is LUS2001) | no | 1.7, 2.3 |
+| 39 | Views into the numbers | The equality of `FixedInteger` is that of `natural`/`integer`, by name. | Any type with a declared view. | old | no | 1.7 |
+| 40 | Conditional rules of computation | A rule names every parameter in its left side, and has no condition (LUS2051). | A rule may take a condition, read by the decided procedures only. | old | no | 1.8 |
+| 41 | `#[unfold_closed]` | `bitwise` and `to_bytes` held back by name. | Any definition written so. | old | no | 1.7 |
+| 42 | Facts found by their type | Four facts by name: `Frozen`, `Invariant`, `Permanent`, `Exposed`; where several answer, the first. | Any declared former of sort `ghost Type`, `In` and a program's own included; two that do not convert are LUS4020. | new (by type); neither (two facts: LUS2002) | no | 1.4 |
+| 43 | The five facts of the tokens | Hypotheses of a hole only where it speaks of what they speak of. | Hypotheses of every hole, so a contradictory state of tokens decides anything. | neither (none stated) | no | 2.3 |
+| 44 | `Filled` of an element of filled contents | `nth(items, i, in_bounds)` is filled where every value of `items` is (`element_of_filled_contents_is_filled`). | No sentence says it; `Filled` of an array is left to the rules of the library over lists, and no such rule exists yet. | not run | no | **none**: lost in the rewrite. It should return as a rule the library states. |
+
+## Memory and the search
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 45 | Two allocations | "Two addresses of two allocations are never equal." | Only two cells with a size; a cell of no size is at any address. | not run (the library already says so) | no | 2.2 |
+| 46 | An address after its cell | Not stated. | Its number may be that of a cell made since. | not run | no | 6 |
+| 47 | An index of a value in no place | `make()[0]` is LUS2038. | Bound to a cell for its statement: accepted. | neither (LUS9003) | no | 3.1 |
+| 48 | Which binder has a cell | A local whose `.pointer` is taken, or whose type holds an `Array`. | Any binder (parameter, pattern field, loop variable) whose address is taken or that is indexed; an `Array` alone gives none. | neither (a parameter: LUS9003) | no | 1.11 |
+| 49 | Rebinding a local | `mutable x = e` "takes the type of the new value, whatever it is" (`memory.md`), against `syntax.md`. | The type of the local (LUS2001). | new | **yes**: "a local with no address is a value, with no cell to fit" | 2.2 |
+| 50 | Naming an access | "A call never names an access." | A call need not, and may. | new | no | 2.2 |
+| 51 | Which `match` makes a value a record | Any `match` that makes the type of `v` a record, one on its index too. | A `match` on `v` itself. | neither | no | 2.2 (medium) |
+| 52 | A field of a variant in a cell | At the constructor of the innermost `match` on any value of the cell's type. | Of a `match` on `p`, or on what its access states. | neither | no | 2.2 (medium) |
+| 53 | The count of a local array | A closed term (a key: LUS6002). | A closed term or a key. | old (LUS2001) | no | 2.2, 3.1 |
+| 54 | Mending several pieces of an array | Rows for one cell, two cells and a range. | Any number, each by its row in order of address. | neither | no | 1.8 (`a4 r47`) |
+| 55 | Vectors | `[e; n]` builds none; a vector never crosses to C (`memory.md`, against `compilation.md`). | `[0; 4]` where a vector is expected is `splat(0)`; 8 and 16 bytes cross as the target's C vector. | neither | no | 3.1, 2.2 |
+| 56 | A fixed part | Taken only as a difference of literals, a `part_sum` or `part_half`. | Wherever decided arithmetic proves `q <= p`, leaving `r` with `r + q == p`. | old (narrower still) | no | 3.1, 2.3 |
+| 57 | An unknown in a request | Still unknown at the end of its statement: LUS2002. | Fixed by the one token that answers. | new | no | 2.2 |
+| 58 | "Taken first" | Not said whether it repeats. | To a fixpoint. | neither (LUS4020) | no | 6 |
+| 59 | Overlapping reads of an array in one call | Refused: the token would move twice. | Split by part, each half cut once: accepted. | not run | no | 2.2 (low-medium) |
+| 60 | A binder held at `ghost` as a candidate | Not said. | No candidate (LUS4018). | new | no | 6 |
+| 61 | A lambda's environment | `Kept` left out only for `make` and `create`, by name. | Any callee with that shape: `once(step = …)`. | neither | no | 1.15 |
+| 62 | "Never stored" | `Mask`, `Opened`, `Blocking`, by name. | Any former declared `of_thread`. | old (not built) | no | 1.13 |
+
+## Loops, termination and waits
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 63 | An inferred measure | A definition of the top level, alone or in a cycle, has none: `self(half(n))` there is LUS5001. | Every definition that calls itself, erased or not; a structural one unfolds as before. | old | **yes**: "a definition of the top level would have to be written as such a join point whether it needs one or not" | 1.18 (the user's), 7.17 |
+| 64 | A loop inside an expression | A `match`, block or loop holding a call of a loop as an argument is LUS5006, "named as a local first, which says where it runs". | Bound in front of its statement in order: accepted. | old | **yes**: "it would run before the parts of the expression written before it" | 2.2, 3.2 |
+| 65 | Tokens leave a block | Two texts: a token named inside a block leaves, or is LUS4001. | It leaves. | neither (LUS4018) | no | 1.10, 2.2 |
+| 66 | Where paths meet; logs | The `Effects` is an exception by name, carried as `Effects(append(did, t))`; any other history token loses its history at a meeting. | One rule for every token; a former declares a log (`#[log]`, front or back), carried with `t` kept: `Tally` and an `ArrayList`'s items pass a loop. | neither | **yes**: "`append(did, t)` is in neither type, and two turns give one `append` only by `append_is_associative`" | 1.10, 2.3, 7.10 |
+| 67 | Waits | No liveness; a wait asks the thread's `Blocking`, "so a signature says where a program may wait forever"; a deadlock is accepted. | `Obligations` and signals: a thread waits only below all it owes, so a wait out of order is refused, and every wait outside `unbounded` code returns under stated assumptions. `Blocking` goes. | old | **yes**, weakly: "so a signature says where a program may wait forever" | 1.14, 7.1 |
+| 68 | A turn that waits | A loop spinning on a flag needs a measure or `unbounded`. | A turn that observed an unset signal of its named set needs none. | old | no | 1.14 |
+| 69 | A server loop | A loop with no measure is `unbounded`. | Accepted where each turn does an observable event (`Observable`); a poll that fails is none, so a polling loop states a limit. | old | no | 1.14, 7.2 |
+| 70 | `unbounded` and what a thread owes | A thread may enter one anywhere. | Only while it owes nothing. | old | no | 1.14 |
+| 71 | A self-calling local function with a key | Its binders pass on unchanged (LUS6004): `self(n = 3)` reads as refused. | A cycle of one: `self(n = n + 1)` refused, `self(n = 3)` not. | neither | no | section 5 (`a3 r57`); the old sentence described the checker's function, so the old meaning is unsure |
+
+## Values and compilation
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 72 | Negation of a float | "The negation of `x` is `0 - x`", of any number. | Of a float it is `negation(x)`: `0.0 - 0.0` is `+0.0`. | neither | no | 2.2 |
+| 73 | A string literal | The address of bytes "ending in a zero byte"; erased, the bytes with the zero. | The bytes written, the zero added at lowering; erased, no zero. `Frozen` holds for any bytes. | old (the checker appends the zero) | no | 2.2 (`text_frozen`). `library/memory.lus` still states the old form. |
+| 74 | Function values to C | A declared function is never a function value (LUS6014); a code address does not cross to C (LUS6011): `qsort` with a comparator refused. | Every function value follows the C convention; a declared function as a value is the lambda that calls it. | new (accepted; the codes are raised nowhere) | no | 3.1, 2.3, 7.12 |
+| 75 | Niches | Only from `NaturalLess` and `NaturalLessOrEqual` against a numeral, of a named `type`; "a tuple takes no niche from its proofs". | Any comparison with a closed number, a tuple too: `Option((value: u8, below: value < 200))` is 1 byte. | old (no backend) | no | 3.1, 7.13 |
+| 76 | A type with no layout behind a `Pointer` | Refused "behind a `Pointer` too". | `Pointer(T)` is one word; only what needs `size(T)` lays `T` out. | neither | no | 2.2 |
+| 77 | Exit status | Not zero with an error. | 1 with an error, 2 on a wrong use, 0 otherwise. | new | no | 6 |
+
+## Only the code changed
+
+The same programs are refused, under another code: a budget passed is
+LUS9002 everywhere (LUS9003 for the facts of the arithmetic, LUS9005 for a
+`constant` go); a wrong memory order is LUS3001 (LUS4026 goes); a lambda
+binding one name twice is LUS1007 (LUS2009 for it goes); `(e)` is LUS0001;
+the length of a local array that is not closed is LUS6002 where the
+compiler says LUS2001; a form not built yet is LUS9004.
+
+## What this shows
+
+- Rows 1, 11, 18, 37, 49, 63, 64, 66 and 67 changed a rule the old text
+  argued for. Of these, row 1 and row 63 were decided by the user; the
+  others carry their argument in `decisions.md` (2.2, 1.6, 1.5, 1.10, 1.14).
+- Two changes had no decision named for them and are not in section 7:
+  row 21 (the defaults of a declared `ghost` or `tracked` former) and row
+  44 (`Filled` of an element, lost). Row 18 is in section 7 in narrower
+  words than the text.
+- Of the 77 rows, the compiler follows the old text in 41, the new in 12,
+  neither in 19, part of the new in 1, and 4 could not be run.
