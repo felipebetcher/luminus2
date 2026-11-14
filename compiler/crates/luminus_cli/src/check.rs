@@ -413,8 +413,8 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
     let program = Program::of_paths(
         sources.roots().map(str::to_owned),
         sources.reached().iter().cloned(),
+        sources.roles(),
     );
-    let library = crate::sources::library_paths();
     // The files checked, in the order of the run, each with those it
     // waits on: the files its paths reach, each once.
     let files: Vec<File> = order
@@ -469,11 +469,8 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
         let header = Header {
             name: name.to_owned(),
             height: order.height[file.index()],
-            knows: sources.knows(file),
-            library: library
-                .iter()
-                .find(|(_, path)| path == name)
-                .map(|(library, _)| *library),
+            library: sources.library(file),
+            role_module: sources.role_module(file),
             bare: sources.bare(file).iter().map(module).collect(),
             below: Below::of(&reached),
             root_module: sources.root_module(file),
@@ -662,7 +659,7 @@ fn symbols_agree(
     diagnostics: &mut Vec<Diagnostic<Location>>,
 ) {
     let mut first: HashMap<&[u8], &Symbol> = HashMap::new();
-    for file in order.files.iter().filter(|file| !sources.knows(**file)) {
+    for file in order.files.iter().filter(|file| !sources.library(**file)) {
         let mut symbols: Vec<&Symbol> = found[file.index()].symbols.iter().collect();
         symbols.sort_by_key(|symbol| symbol.place.start);
         for symbol in symbols {

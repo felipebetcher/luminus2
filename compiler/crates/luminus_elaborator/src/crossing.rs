@@ -16,8 +16,8 @@ use luminus_terms::Unknown;
 
 use crate::contents::library_value;
 use crate::elaboration::{Ck, Elab, node as at_node, token as at_token};
-use crate::library::Name;
 use crate::names::ExternalSymbol;
+use crate::roles::Role;
 
 /// Reads how the declared function of type `type_`, written at `node`,
 /// crosses to C, says what does not cross, and keeps its symbol: the
@@ -30,7 +30,7 @@ pub(crate) fn declared(
     type_: Value<Unknown>,
     variadic: Option<u32>,
 ) -> Elab<()> {
-    let Some(layout) = library_value(check, Name::LayoutOf, &[])? else {
+    let Some(layout) = library_value(check, Role::LayoutOf, &[])? else {
         return Ok(());
     };
     let Some(crossing) = check.crossing(layout, type_, variadic)? else {

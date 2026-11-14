@@ -32,17 +32,17 @@ use luminus_terms::{Class, Unknown};
 use crate::constructors::{Which, construct, marked_type};
 use crate::elaboration::{Ck, Elab, Stop, blame, node as at_node, token as at_token};
 use crate::expression::{
-    check_against, checked, infer, known_name, not_built, operand, stand_at, text, unknown_at,
+    check_against, checked, infer, not_built, operand, role_mention, stand_at, text, unknown_at,
     with_its_type, written_type,
 };
 use crate::front::{self, Front, named};
-use crate::library::Name;
 use crate::marks::{Marking, marking};
 use crate::names::Stands;
 use crate::paths::{Leaves, leave};
+use crate::roles::Role;
 use crate::tuples::tuple;
 use crate::unify::{Since, settle_statement};
-use crate::unknowns::Role;
+use crate::unknowns::Purpose;
 
 /// The statements of a block being written as one sequence, and the frame
 /// of the kernel's sequence its names fill.
@@ -470,7 +470,7 @@ fn refuted_body(
     let Some(refutation) = crate::equality::refuted_by_scope(check, expected.type_())? else {
         return Ok(None);
     };
-    let role = Role::Hole { owed: None };
+    let role = Purpose::Hole { owed: None };
     let (unknown, typed) = unknown_at(check, expected, at_node(node), role)?;
     match check.solve_proof(unknown, &[], &[], &refutation)? {
         Ok(()) => Ok(Some(typed)),
@@ -488,13 +488,13 @@ pub(crate) fn no_value(check: &mut Ck<'_>, node: Node) -> Stop {
 
 /// The prelude's `Unit` as a type, typed by the rule of a mention.
 pub(crate) fn unit_typed(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
-    match known_name(check, Name::Unit)? {
+    match role_mention(check, Role::Unit)? {
         Some(unit) => Ok(unit),
         None => Err(check.run_mut().error(
             Code::UnknownName,
             at_node(node),
             Message::new(
-                "a function with no `->` and a block with no value give a `Unit`, which this run does not have: give the root `std` with its prelude",
+                "a function with no `->` and a block with no value read the role `Unit`, which no declaration of this run plays",
             ),
         )),
     }

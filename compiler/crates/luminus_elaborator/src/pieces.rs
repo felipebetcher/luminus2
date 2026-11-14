@@ -33,20 +33,16 @@ use luminus_syntax::Node;
 use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop};
-use crate::library::Name;
+use crate::roles::Role;
 use crate::tokens::{Held, held_local, memory_value, no_room, token_walked};
 
 /// A member of the library by name, imported, at its arguments.
 fn library_at(
     check: &mut Ck<'_>,
-    name: Name,
+    name: Role,
     arguments: &[Value<Unknown>],
 ) -> Elab<Value<Unknown>> {
-    let now = check.run().statement_index;
-    let found =
-        check
-            .run_mut()
-            .library_member_of(crate::names::LibraryModule::Memory, name, Some(now));
+    let found = check.run_mut().role(name);
     let Some((block, member)) = found else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -58,15 +54,11 @@ fn library_at(
 /// arguments, parameters first.
 fn constructor_at(
     check: &mut Ck<'_>,
-    name: Name,
+    name: Role,
     number: usize,
     arguments: &[Value<Unknown>],
 ) -> Elab<Value<Unknown>> {
-    let now = check.run().statement_index;
-    let found =
-        check
-            .run_mut()
-            .library_member_of(crate::names::LibraryModule::Memory, name, Some(now));
+    let found = check.run_mut().role(name);
     let Some((block, member)) = found else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -90,8 +82,8 @@ pub(crate) fn content(
     value: Option<Value<Unknown>>,
 ) -> Elab<Value<Unknown>> {
     match value {
-        None => constructor_at(check, Name::Content, 0, &[of]),
-        Some(value) => constructor_at(check, Name::Content, 1, &[of, value]),
+        None => constructor_at(check, Role::Content, 0, &[of]),
+        Some(value) => constructor_at(check, Role::Content, 1, &[of, value]),
     }
 }
 
@@ -104,7 +96,7 @@ pub(crate) fn field_address(
     cell: Value<Unknown>,
 ) -> Elab<Value<Unknown>> {
     let pointer =
-        memory_value(check, Name::Pointer, &[cell])?.ok_or(luminus_kernel::Wrong::Malformed)?;
+        memory_value(check, Role::Pointer, &[cell])?.ok_or(luminus_kernel::Wrong::Malformed)?;
     let typed = check.computed(|check| {
         let at = check.written_typed(at)?;
         check.field_address(Fresh::NEW, at, field, |check| {
@@ -128,7 +120,7 @@ fn piece_type(
             let cell = crate::cells::cell_type(check, of, field, cell)?;
             let address = field_address(check, at, field, cell)?;
             let content = content(check, cell, value)?;
-            library_at(check, Name::Access, &[cell, address, content, part])
+            library_at(check, Role::Access, &[cell, address, content, part])
         }
         Piece::Token { type_, scaled, .. } => token_type(check, type_, scaled, part),
     }
@@ -150,7 +142,7 @@ pub(crate) fn token_type(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let inner = check.argument_at(arguments, position as usize)?;
-    let product = memory_value(check, Name::PartProduct, &[outer, inner])?
+    let product = memory_value(check, Role::PartProduct, &[outer, inner])?
         .ok_or(luminus_kernel::Wrong::Malformed)?;
     Ok(check.replaced(type_, &[position], product)?)
 }
@@ -163,17 +155,17 @@ fn shell_type(
     access: [Value<Unknown>; 4],
     named: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Elab<Value<Unknown>> {
-    let piece = library_at(check, Name::NamedPiece, &[])?;
-    let mut taken = constructor_at(check, Name::List, 0, &[piece])?;
+    let piece = library_at(check, Role::NamedPiece, &[])?;
+    let mut taken = constructor_at(check, Role::List, 0, &[piece])?;
     for &(type_, token) in named.iter().rev() {
-        let item = constructor_at(check, Name::NamedPiece, 0, &[type_, token])?;
-        taken = constructor_at(check, Name::List, 1, &[piece, item, taken])?;
+        let item = constructor_at(check, Role::NamedPiece, 0, &[type_, token])?;
+        taken = constructor_at(check, Role::List, 1, &[piece, item, taken])?;
     }
-    let natural = crate::contents::library_value(check, Name::Natural, &[])?
+    let natural = crate::contents::library_value(check, Role::Natural, &[])?
         .ok_or(luminus_kernel::Wrong::Malformed)?;
-    let kept = constructor_at(check, Name::Option, 0, &[natural])?;
+    let kept = constructor_at(check, Role::Option, 0, &[natural])?;
     let [of, at, held, part] = access;
-    library_at(check, Name::Shell, &[of, at, held, part, taken, kept])
+    library_at(check, Role::Shell, &[of, at, held, part, taken, kept])
 }
 
 /// The tuple type of the pieces of a cut, written through the rule of a
@@ -310,7 +302,7 @@ pub(crate) fn mend(
     let Some([of, at, _, part, _, _]) = check.shell_parts(shell.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let access = library_at(check, Name::Access, &[of, at, content, part])?;
+    let access = library_at(check, Role::Access, &[of, at, content, part])?;
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
     };

@@ -32,7 +32,7 @@
 //! `role(name)` names the role the declaration plays
 //! (`language/library.md`, Roles), and a name that is no role is LUS1015;
 //! whether the declaration has the role's shape is checked once it is
-//! declared (`definition.rs`, `state_known`). `instance`, `unfold_closed`,
+//! declared (`definition.rs`, `state_role`). `instance`, `unfold_closed`,
 //! `property`, `reaches` and `log` are checked by the form of the
 //! statement and their arguments, and are then not built yet (LUS9004,
 //! with the section of the rule of each).
@@ -48,8 +48,8 @@ use luminus_syntax::{Children, Expression, Node, Statement, Token};
 use luminus_terms::{Kind, Polarities, Polarity};
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
-use crate::library::Name;
 use crate::marks::{Marking, marking};
+use crate::roles::Role;
 
 /// One attribute of `language/syntax.md`, Attributes.
 struct Entry {
@@ -240,7 +240,7 @@ pub(crate) struct Attributes {
     polarity: Option<(Node, Vec<(Token, Polarity)>)>,
     /// The role `role(name)` says the declaration plays, and where it is
     /// written.
-    pub(crate) role: Option<(Name, Node)>,
+    pub(crate) role: Option<(Role, Node)>,
 }
 
 /// The attributes of a statement, checked against the table and against
@@ -278,7 +278,7 @@ pub(crate) fn read(
         let Some(argument) = shaped(statement, entry.arguments, &arguments) else {
             return Err(misplaced(check, entry, node));
         };
-        let library = check.run().names.header.knows;
+        let library = check.run().names.header.library;
         let stands = match (entry.place, target) {
             (Place::RunningFunction | Place::Function, Target::Definition { function, .. }) => {
                 function
@@ -319,7 +319,7 @@ pub(crate) fn read(
                 let Argument::Name(text) = argument else {
                     unreachable!("the argument of `role` is a name")
                 };
-                let Some(role) = Name::of_spelling(text) else {
+                let Some(role) = Role::of_name(text) else {
                     return Err(check.run_mut().error(
                         Code::AttributeDoesNotFit,
                         at_node(node),
@@ -327,6 +327,25 @@ pub(crate) fn read(
                             .with("name", Named::Text(text.to_owned())),
                     ));
                 };
+                let run = check.run();
+                let here = run
+                    .names
+                    .header
+                    .role_module
+                    .map(|module| (module, run.statement_index));
+                let first = run.program.roles.declaration(role);
+                if first != here {
+                    let module = first.map_or("", |(module, _)| run.program.roles.name(module));
+                    return Err(check.run_mut().error(
+                        Code::NameDefinedTwice,
+                        at_node(node),
+                        Message::new(
+                            "the role `{role}` is declared twice: the declaration of `{module}` before this one plays it",
+                        )
+                        .with("role", Named::Text(text.to_owned()))
+                        .with("module", Named::Text(module.to_owned())),
+                    ));
+                }
                 read.role = Some((role, node));
             }
             Place::Sort => {

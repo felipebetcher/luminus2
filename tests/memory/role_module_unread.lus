@@ -1,0 +1,8 @@
+// A type named apart that is an array reads the role `Array` and the module
+// of memory, which every run holds: the program imports nothing for a role it
+// does not name (library.md, Roles).
+Pair2 = Array(u64, 2);
+whole = function () -> Pair2 {
+    a: Pair2 = [5, 6];
+    a
+};

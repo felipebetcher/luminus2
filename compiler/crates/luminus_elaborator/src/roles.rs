@@ -1,48 +1,61 @@
-//! The names of the library that the compiler knows, and the one lookup
-//! of each.
+//! The roles the compiler reads (`language/library.md`, Roles), and the
+//! one lookup of each.
 //!
-//! The compiler reads some members of the library by their name: the
-//! names the rules know (`definition.rs`, `state_known`), what an
-//! operator, a literal or a trait of the table stands for
-//! (`operators.rs`, `literals.rs`), and what the checker writes itself,
-//! as `Equal`. Each is a variant of `Name`, and its spelling is written
-//! once, in the table below: a member of the library renamed is one line
-//! here, and every reader finds it or none does.
+//! A form of the language that stands for a definition of the library
+//! reads it through a role. The roles are one closed list, `Role`, as
+//! rustc's lang items and Agda's builtins are; each has the name
+//! `#[role(name)]` writes, which is the name of the declaration that plays
+//! it in the library. That name is read by the attribute alone: no scope is
+//! searched by it, so a file that binds the name to something else changes
+//! no role.
 //!
-//! A name is looked up in the file itself where the file is one of the
-//! library that knows (its `Header`), and in the modules of the library
-//! always in scope otherwise, whatever they export (`stands`).
+//! Who plays each role is found three ways, each held once:
+//! - the run's table (`Roles`, in `Program`), the module and the statement
+//!   of the one declaration of each role, made from the syntax when the
+//!   run loads (`declared`): a second declaration is LUS1007 where it is
+//!   read (`attributes.rs`), and plays nothing;
+//! - the roles a module plays, by its block and member, in its `Names`,
+//!   added as each of its blocks is admitted (`Elaborated::roles`);
+//! - the roles the block in work plays, in the `Elaboration`.
 //!
-//! Time: O(1) for a lookup, one probe of the names of a file or of a
-//! module for each module of the library in scope.
+//! `Elaboration::role` reads them: the file's own, then those of the
+//! module the table names, where that module is below the file (`Below`).
+//! A module of roles sees the roles of what it reaches; every other file
+//! waits on every module of roles, so sees each role.
+//!
+//! Time: O(1) for a lookup. `declared` is O(the attributes of a file).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use luminus_syntax::{Expression, Statement, StatementForm};
 use luminus_terms::{Block, Member};
 
 use crate::elaboration::Elaboration;
 use crate::names::Stands;
 
-macro_rules! names {
-    ($($variant:ident = $spelling:literal,)*) => {
-        /// A name of the library the compiler knows.
+macro_rules! roles {
+    ($($variant:ident = $name:literal,)*) => {
+        /// A role the compiler reads.
         #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-        pub(crate) enum Name {
+        pub enum Role {
             $($variant,)*
         }
 
-        impl Name {
-            /// How the library writes it.
-            pub(crate) fn spelling(self) -> &'static str {
+        impl Role {
+            /// The name `#[role(name)]` writes.
+            #[must_use]
+            pub fn name(self) -> &'static str {
                 match self {
-                    $(Self::$variant => $spelling,)*
+                    $(Self::$variant => $name,)*
                 }
             }
 
-            /// The name a spelling is, where the compiler knows one.
-            pub(crate) fn of_spelling(text: &str) -> Option<Self> {
+            /// The role a name of `#[role(name)]` is, where it is one.
+            #[must_use]
+            pub fn of_name(text: &str) -> Option<Self> {
                 match text {
-                    $($spelling => Some(Self::$variant),)*
+                    $($name => Some(Self::$variant),)*
                     _ => None,
                 }
             }
@@ -50,7 +63,7 @@ macro_rules! names {
     };
 }
 
-names! {
+roles! {
     // The names the rules know (`luminus_kernel`, `known.rs`).
     Unit = "Unit",
     Empty = "Empty",
@@ -385,83 +398,121 @@ names! {
     RemainderOf = "remainder",
 }
 
+/// The declarations of the roles of a run: the one declaration of each,
+/// by the module of roles it is in and its statement. Whoever orders the
+/// run makes it before any file is checked, from the syntax of the
+/// modules of roles, and gives it the first declaration of each role in
+/// the order of the modules, then of the statements.
+#[derive(Clone, Default, Debug)]
+pub struct Roles {
+    /// The file and the name of each module of roles, by its number
+    /// among them.
+    modules: Vec<(u32, String)>,
+    declared: HashMap<Role, (u32, u32)>,
+}
+
+impl Roles {
+    /// The table of the modules of roles, each the file of the run it is,
+    /// its name and the roles its statements declare, in the order the
+    /// first declaration of a role is taken in.
+    #[must_use]
+    pub fn new(modules: impl IntoIterator<Item = (u32, String, Vec<(Role, u32)>)>) -> Self {
+        let mut roles = Self::default();
+        for (file, name, declared) in modules {
+            let number = roles.modules.len() as u32;
+            roles.modules.push((file, name));
+            for (role, statement) in declared {
+                roles.declared.entry(role).or_insert((number, statement));
+            }
+        }
+        roles
+    }
+
+    /// The module of roles, by its number, and the statement that
+    /// declare a role.
+    pub(crate) fn declaration(&self, role: Role) -> Option<(u32, u32)> {
+        self.declared.get(&role).copied()
+    }
+
+    /// The file of a module of roles, by its number among them.
+    pub(crate) fn file(&self, module: u32) -> u32 {
+        self.modules[module as usize].0
+    }
+
+    /// The name of a module of roles, by its number among them.
+    pub(crate) fn name(&self, module: u32) -> &str {
+        &self.modules[module as usize].1
+    }
+}
+
+/// The roles the statements of a file declare, each with its statement:
+/// a top-level `#[role(name)]` whose name is a role. Read from the
+/// syntax alone, so the run knows its modules of roles before it checks
+/// one. O(the attributes).
+#[must_use]
+pub fn declared(statements: &[Statement<'_>]) -> Vec<(Role, u32)> {
+    let mut roles = Vec::new();
+    for (index, statement) in statements.iter().enumerate() {
+        let attributes = match statement.statement(statement.root()) {
+            StatementForm::Definition { attributes, .. }
+            | StatementForm::External { attributes, .. } => attributes,
+            _ => None,
+        };
+        for node in attributes.into_iter().flatten() {
+            let attribute = statement.attribute(node);
+            if statement.token_text(attribute.name) != "role" {
+                continue;
+            }
+            let mut arguments = attribute.arguments;
+            let (Some(argument), None) = (arguments.next(), arguments.next()) else {
+                continue;
+            };
+            let entry = statement.entry(argument);
+            if let (None, Expression::Name(name)) = (entry.name, statement.expression(entry.value))
+                && let Some(role) = Role::of_name(statement.token_text(name))
+            {
+                roles.push((role, index as u32));
+            }
+        }
+    }
+    roles
+}
+
 impl<'s> Elaboration<'s> {
-    /// What a name of the library stands for where the walk stands: the
-    /// declaration of an earlier statement of the file, where the file
-    /// is one of the library that knows, and the member of a module of
-    /// the library always in scope otherwise, whatever it exports. None
-    /// where the run has no such name. `before` keeps, of the file, the
-    /// statements before that one.
-    pub(crate) fn library_name(&mut self, name: Name, before: Option<u32>) -> Option<&'s Stands> {
-        let names = self.names;
-        let spelling = name.spelling();
-        if names.header.knows
-            && let Some(named) = names.entries.get(spelling)
-            && before.is_none_or(|before| named.statement < before)
-        {
-            return Some(&named.stands);
-        }
-        names
-            .header
-            .bare
-            .iter()
-            .filter(|module| module.knows())
-            .find_map(|module| self.known_field(module, spelling))
-    }
-
-    /// The block and the member a name of the library is in the module
-    /// of a block of the library, `home` its address, whether or not the
-    /// module exports it, and where that module has none, where the walk
-    /// stands (`library_name`): the names of a number whose type is of a
-    /// module that is not always in scope, as `Part`.
-    pub(crate) fn library_member_in(
-        &mut self,
-        name: Name,
-        home: usize,
-    ) -> Option<(&'s Arc<Block>, Member)> {
-        let program: &'s crate::names::Program = self.program;
-        let found = program
-            .home(home)
-            .and_then(|module| self.known_field(module, name.spelling()));
-        match found {
-            Some(Stands::Member(block, member)) => Some((block, *member)),
-            _ => self.library_member(name, None),
-        }
-    }
-
-    /// The block and the member a name of a module of the library not
-    /// always in scope is: of the file itself where the file is one of
-    /// the library that knows, or of that module where the file reaches
-    /// it, directly or through a module it reaches, whatever it exports.
-    pub(crate) fn library_member_of(
-        &mut self,
-        module: crate::names::LibraryModule,
-        name: Name,
-        before: Option<u32>,
-    ) -> Option<(&'s Arc<Block>, Member)> {
-        if let Some(found) = self.library_member(name, before) {
-            return Some(found);
-        }
+    /// The block and the member that play a role where the walk stands:
+    /// of an earlier block of the file, or of the module of roles that
+    /// declares it where that module is below the file. None where the
+    /// run has no declaration of it that the file sees, or where the
+    /// declaration did not stand.
+    pub(crate) fn role(&mut self, role: Role) -> Option<(&'s Arc<Block>, Member)> {
         let names: &'s crate::names::Names = self.names;
-        match names
-            .library_below(module)
-            .and_then(|module| self.known_field(module, name.spelling()))
-        {
-            Some(Stands::Member(block, member)) => Some((block, *member)),
+        if let Some((block, member)) = names.roles.get(&role) {
+            return Some((block, *member));
+        }
+        let program: &'s crate::names::Program = self.program;
+        let (module, _) = program.roles.declaration(role)?;
+        if !names.header.below.reaches_roles_of(module) {
+            return None;
+        }
+        if !self.roles_read.contains(&role) {
+            self.roles_read.push(role);
+        }
+        match program.module(program.roles.file(module))? {
+            Stands::Module(module) => module
+                .names
+                .roles
+                .get(&role)
+                .map(|(block, member)| (block, *member)),
             _ => None,
         }
     }
 
-    /// The block and the member a name of the library is, where it is
-    /// one.
-    pub(crate) fn library_member(
-        &mut self,
-        name: Name,
-        before: Option<u32>,
-    ) -> Option<(&'s Arc<Block>, Member)> {
-        match self.library_name(name, before)? {
-            Stands::Member(block, member) => Some((block, *member)),
-            _ => None,
-        }
+    /// The member of the block in work that plays a role, where a
+    /// statement before the one in work declared it and it stood.
+    pub(crate) fn role_in_work(&self, role: Role) -> Option<Member> {
+        self.roles_in_work
+            .iter()
+            .find(|(played, _)| *played == role)
+            .map(|(_, member)| *member)
     }
 }

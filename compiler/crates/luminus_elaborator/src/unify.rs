@@ -86,7 +86,7 @@ use luminus_terms::{Known, Unknown};
 
 use crate::elaboration::{Ck, Elab, Stop, attempt, blame, give_up, keep, stand_under};
 use crate::names::{At, Place};
-use crate::unknowns::{Role, Waiting, Waits};
+use crate::unknowns::{Purpose, Waiting, Waits};
 use crate::walk::take_up;
 use luminus_kernel::{Escape, Renaming};
 
@@ -143,7 +143,7 @@ fn solved_with(
         });
     }
     let entry = &check.run().unknowns.entry(unknown);
-    if let Role::Token { .. } | Role::Late = entry.role {
+    if let Purpose::Token { .. } | Purpose::Late = entry.role {
         // A token is found by the search alone, and the value of a
         // binding decided late by the end of the block.
         return Ok(Conversion::Stuck(unknown));
@@ -444,7 +444,7 @@ impl Since {
 /// finds it (`tokens.rs`).
 fn settle_token(check: &mut Ck<'_>, index: usize) -> Elab<()> {
     let entry = &check.run().unknowns.at(index);
-    let Role::Token { later, .. } = entry.role.clone() else {
+    let Purpose::Token { later, .. } = entry.role.clone() else {
         return Ok(());
     };
     if entry.dead || check.run().writer.solution(entry.unknown).is_some() {
@@ -509,7 +509,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     let entry = &check.run().unknowns.at(index);
     if let (
         false,
-        Role::Hole {
+        Purpose::Hole {
             owed: Some((mark, type_)),
         },
     ) = (entry.dead, &entry.role)
@@ -521,7 +521,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     }
     let entry = &check.run().unknowns.at(index);
     if entry.dead
-        || matches!(entry.role, Role::Kind)
+        || matches!(entry.role, Purpose::Kind)
         || check.run().writer.solution(entry.unknown).is_some()
     {
         return Ok(());
@@ -556,7 +556,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     }
     // The table of instances, at the end of the statement and, where the
     // number was still open then, at the end of the definition.
-    if matches!(role, Role::Binder { .. } | Role::Hole { .. }) {
+    if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. }) {
         let from = stand_under(check, refined);
         let filled = crate::operators::from_table(check, unknown, type_);
         stand_under(check, from);
@@ -577,7 +577,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         }
         return Ok(());
     }
-    if matches!(role, Role::Binder { .. } | Role::Hole { .. })
+    if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. })
         && in_own_scope(check, unknown, |check, own| hypothesis(check, own, type_))?
     {
         return drain(check);
@@ -591,7 +591,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         return drain(check);
     }
     // `Full(content)`, which a read asks.
-    if matches!(role, Role::Binder { .. } | Role::Hole { .. }) {
+    if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. }) {
         let decided = in_own_scope(check, unknown, |check, own| {
             let from = stand_under(check, refined);
             let decided = crate::contents::full(check, own, type_, at);
@@ -651,7 +651,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         }
     }
     let (owed, code) = match role {
-        Role::Token { name, .. } => {
+        Purpose::Token { name, .. } => {
             return Err(check.run_mut().error(
                 Code::NotBuiltYet,
                 at,
@@ -663,7 +663,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
                     ),
             ));
         }
-        Role::Binder {
+        Purpose::Binder {
             default: Some(default),
             ..
         } => {
@@ -676,9 +676,9 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
                 )),
             };
         }
-        Role::Binder { owed, .. } => (owed, Code::WrongNumberOfArguments),
-        Role::Hole { owed } => (owed, Code::HoleInRuntimePosition),
-        Role::Made | Role::Part | Role::Kind | Role::Late => return Ok(()),
+        Purpose::Binder { owed, .. } => (owed, Code::WrongNumberOfArguments),
+        Purpose::Hole { owed } => (owed, Code::HoleInRuntimePosition),
+        Purpose::Made | Purpose::Part | Purpose::Kind | Purpose::Late => return Ok(()),
     };
     if let Some((mark, type_)) = owed
         && let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear)
@@ -742,8 +742,11 @@ pub(crate) fn in_own_scope<'s, T>(
 /// Whether the decisions of proofs answer for an unknown of a role: a
 /// `_`, and a binder left out with no default, which its default answers
 /// for otherwise.
-fn decides(role: &Role) -> bool {
-    matches!(role, Role::Hole { .. } | Role::Binder { default: None, .. })
+fn decides(role: &Purpose) -> bool {
+    matches!(
+        role,
+        Purpose::Hole { .. } | Purpose::Binder { default: None, .. }
+    )
 }
 
 /// Fills an unknown with the decision of its type, under the refinement
@@ -1505,7 +1508,7 @@ fn propositions_with_unknowns(check: &mut Ck<'_>, since: usize) -> Elab<()> {
         if entry.dead
             || !matches!(
                 entry.role,
-                Role::Binder { default: None, .. } | Role::Hole { .. }
+                Purpose::Binder { default: None, .. } | Purpose::Hole { .. }
             )
             || check.run().writer.solution(entry.unknown).is_some()
         {
@@ -1532,12 +1535,12 @@ fn propositions_with_unknowns(check: &mut Ck<'_>, since: usize) -> Elab<()> {
 fn answer_all<'s>(check: &mut Ck<'s>, open: &[(Unknown, Value<Unknown>)]) -> Elab<bool> {
     // For each proposition answered so far: what may answer it, the next
     // of those to try, and the attempt the one taken was made in.
-    struct Choice<'a> {
+    struct Choice {
         found: Vec<(Value<Unknown>, Value<Unknown>)>,
         next: usize,
-        trial: Option<crate::elaboration::Attempt<'a>>,
+        trial: Option<crate::elaboration::Attempt>,
     }
-    let mut choices: Vec<Choice<'s>> = Vec::with_capacity(open.len());
+    let mut choices: Vec<Choice> = Vec::with_capacity(open.len());
     loop {
         let at = choices.len();
         if at == open.len() {
@@ -1723,7 +1726,7 @@ pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
             continue;
         };
         let (role, at, refined) = (entry.role.clone(), entry.place.at, entry.refined);
-        if matches!(role, Role::Binder { .. } | Role::Hole { .. })
+        if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. })
             && in_own_scope(check, unknown, |check, own| hypothesis(check, own, type_))?
         {
             drain(check)?;
@@ -1856,7 +1859,7 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     let unsolved = (first..run.unknowns.len()).find(|index| {
         let entry = &run.unknowns.at(*index);
         let found = match entry.role {
-            Role::Kind => run.writer.kind_found(entry.unknown).is_some(),
+            Purpose::Kind => run.writer.kind_found(entry.unknown).is_some(),
             _ => run.writer.solution(entry.unknown).is_some(),
         };
         // A value the end of the block decides is not found yet.
@@ -1871,7 +1874,7 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
         return Ok(());
     };
     let at = run.unknowns.at(index).place.at;
-    if let (Role::Part, At::Node(node)) = (&run.unknowns.at(index).role, at) {
+    if let (Purpose::Part, At::Node(node)) = (&run.unknowns.at(index).role, at) {
         // The walk of a part waited to the end on the type it reads.
         let statement = run.statement;
         let constructs = |node| {
@@ -1917,25 +1920,27 @@ fn hole_runs(check: &mut Ck<'_>, unknown: Unknown, at: At) -> Stop {
 /// What LUS2002 says of an unknown nothing fixed, by what it stands for
 /// (`language/syntax.md`, Application): a binder a call leaves out and a
 /// token by name, with the entry that fixes it.
-pub(crate) fn open_message(role: &Role) -> Message {
+pub(crate) fn open_message(role: &Purpose) -> Message {
     match role {
-        Role::Binder {
+        Purpose::Binder {
             name: Some(name), ..
         }
-        | Role::Token {
+        | Purpose::Token {
             name: Some(name), ..
         } => Message::new("cannot infer `{name}`; write `{name} = ...`")
             .with("name", Named::Text(name.clone())),
-        Role::Binder { name: None, .. } | Role::Token { name: None, .. } => {
+        Purpose::Binder { name: None, .. } | Purpose::Token { name: None, .. } => {
             Message::new("cannot infer a binder this call leaves out: write the entry")
         }
-        Role::Hole { .. } => Message::new("nothing fixes the value of this `_`: write it"),
-        Role::Late => {
+        Purpose::Hole { .. } => Message::new("nothing fixes the value of this `_`: write it"),
+        Purpose::Late => {
             Message::new("this reads a value the end of the block decides, which is not found yet")
         }
-        Role::Kind => Message::new(
+        Purpose::Kind => Message::new(
             "nothing fixes whether this function runs: write the type its result is left to be",
         ),
-        Role::Made | Role::Part => Message::new("nothing fixes the type this reads: write it"),
+        Purpose::Made | Purpose::Part => {
+            Message::new("nothing fixes the type this reads: write it")
+        }
     }
 }

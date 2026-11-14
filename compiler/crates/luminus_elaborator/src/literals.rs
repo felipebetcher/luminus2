@@ -14,8 +14,8 @@
 //! since no integer type is the default.
 //!
 //! Where a `Part` or a `Rational` is expected, a number is `fraction(n,
-//! 1)` of the module of its type (`fraction_of`, with `Name::PartFraction`
-//! and `Name::RationalFraction`), LUS2039 for a part not above zero. A
+//! 1)` of the module of its type (`fraction_of`, with `Role::PartFraction`
+//! and `Role::RationalFraction`), LUS2039 for a part not above zero. A
 //! number of the integers where a part or a rational is expected is
 //! LUS2001 with its conversion named (`expression.rs`,
 //! `conversion_named`).
@@ -34,9 +34,7 @@
 //! nothing does (`string`). `.pointer` of a constant is `constant_address`
 //! of its value, a key (`constant_address`; `expression.rs`, `operand`).
 //! The `Frozen` of each, of `text_frozen` and `constant_frozen`, is read
-//! by the search where no access answers (`tokens.rs`, `thawed`). A file
-//! that writes a string reaches `std.memory` (`blocks.rs`,
-//! `writes_cells`).
+//! by the search where no access answers (`tokens.rs`, `thawed`).
 //!
 //! Not read yet: a number at an integer type whose sign or width is a
 //! key, which stands as a `match` on the key (Constants and keys); a
@@ -54,8 +52,8 @@ use luminus_terms::Unknown;
 
 use crate::constructors::construct_numbered;
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
-use crate::expression::{Operand, call_written, check_against, known_name, not_built};
-use crate::library::Name;
+use crate::expression::{Operand, call_written, check_against, not_built, role_mention};
+use crate::roles::Role;
 use crate::unify::fits;
 use crate::walk::{Step, postpone};
 
@@ -64,26 +62,24 @@ use crate::walk::{Step, postpone};
 pub(crate) fn library(
     check: &mut Ck<'_>,
     node: Node,
-    name: Name,
+    name: Role,
     form: &'static str,
 ) -> Elab<Typed<Unknown>> {
-    match known_name(check, name)? {
+    match role_mention(check, name)? {
         Some(found) => Ok(found),
         None => Err(missing(check, node, name, form)),
     }
 }
 
-/// What is said where a form stands for a name of the library that the
-/// run does not have (LUS1004).
-pub(crate) fn missing(check: &mut Ck<'_>, node: Node, name: Name, form: &'static str) -> Stop {
+/// What is said where a form reads a role that no declaration of the run
+/// plays, or none the file sees (LUS1004, `language/library.md`, Roles).
+pub(crate) fn missing(check: &mut Ck<'_>, node: Node, name: Role, form: &'static str) -> Stop {
     check.run_mut().error(
         Code::UnknownName,
         at_node(node),
-        Message::new(
-            "{form} stands for `{name}` of the library, which this run does not have: give the root `std` with its prelude and its fixed integers",
-        )
-        .with("form", Named::Text(form.to_owned()))
-        .with("name", Named::Text(name.spelling().to_owned())),
+        Message::new("{form} reads the role `{name}`, which no declaration of this run plays")
+            .with("form", Named::Text(form.to_owned()))
+            .with("name", Named::Text(name.name().to_owned())),
     )
 }
 
@@ -91,7 +87,7 @@ pub(crate) fn missing(check: &mut Ck<'_>, node: Node, name: Name, form: &'static
 fn library_type(
     check: &mut Ck<'_>,
     node: Node,
-    name: Name,
+    name: Role,
     form: &'static str,
 ) -> Elab<Value<Unknown>> {
     let typed = library(check, node, name, form)?;
@@ -182,9 +178,9 @@ pub(crate) fn number(
             ));
         }
         let name = if negative {
-            Name::Integer
+            Role::Integer
         } else {
-            Name::Natural
+            Role::Natural
         };
         let default = library_type(check, node, name, "a number that nothing gives a type")?;
         fits(check, default, expected.type_(), at_node(node))?;
@@ -214,8 +210,6 @@ pub(crate) fn number(
             "values.md#literals",
         )),
         Numeric::Part => {
-            let domain = crate::operators::Domain::of(check, Numeric::Part, expected.type_())?
-                .ok_or(Stop::from(luminus_kernel::Wrong::Malformed))?;
             if negative || words.is_empty() {
                 return Err(check.run_mut().error(
                     Code::PartWrittenWithZero,
@@ -223,13 +217,11 @@ pub(crate) fn number(
                     Message::new("a part is above zero: no part is written with zero or below it"),
                 ));
             }
-            let typed = fraction_of(check, node, Name::PartFraction, domain)?;
+            let typed = fraction_of(check, node, Role::PartFraction)?;
             crate::expression::checked(check, node, typed, expected)
         }
         Numeric::Rational => {
-            let domain = crate::operators::Domain::of(check, Numeric::Rational, expected.type_())?
-                .ok_or(Stop::from(luminus_kernel::Wrong::Malformed))?;
-            let typed = fraction_of(check, node, Name::RationalFraction, domain)?;
+            let typed = fraction_of(check, node, Role::RationalFraction)?;
             crate::expression::checked(check, node, typed, expected)
         }
         Numeric::Float { double } => float_at(check, node, expected, double),
@@ -293,16 +285,8 @@ fn float_at(
         text.parse::<f32>().map(|x| u64::from(x.to_bits()))
     };
     let bits = bits.map_err(|_| Stop::from(luminus_kernel::Wrong::Malformed))?;
-    let domain = crate::operators::Domain::of(
-        check,
-        Numeric::Float {
-            double: Some(double),
-        },
-        expected.type_(),
-    )?
-    .ok_or(Stop::from(luminus_kernel::Wrong::Malformed))?;
     let form = "a float";
-    let function = crate::operators::library_in(check, node, Name::FromBits, form, domain)?;
+    let function = crate::literals::library(check, node, Role::FromBits, form)?;
     let weak = check.weak_head(expected.type_())?;
     let precision = match check.shape(weak)?.0 {
         luminus_kernel::Shape::Rigid(_, Some(arguments)) if arguments.count() == 1 => {
@@ -329,15 +313,10 @@ fn float_at(
 /// A number where a part or a rational is expected (`language/values.md`,
 /// Literals, Parts): the member `fraction` of the module of its type at
 /// the number and `1`, which computes its one spelling.
-fn fraction_of(
-    check: &mut Ck<'_>,
-    node: Node,
-    fraction: Name,
-    domain: crate::operators::Domain,
-) -> Elab<Typed<Unknown>> {
+fn fraction_of(check: &mut Ck<'_>, node: Node, fraction: Role) -> Elab<Typed<Unknown>> {
     let form = "a number where a part or a rational is expected";
-    let function = crate::operators::library_in(check, node, fraction, form, domain)?;
-    let natural = library(check, node, Name::Natural, form)?;
+    let function = crate::literals::library(check, node, fraction, form)?;
+    let natural = library(check, node, Role::Natural, form)?;
     let natural = check.as_expected(&natural)?;
     let one = check
         .walked_apart(|check| Ok::<_, Stop>(check.number(Fresh::NEW, natural, false, &[1])?))?;
@@ -375,7 +354,7 @@ pub(crate) fn repeated(
     item: Node,
     count: Node,
 ) -> Elab<Typed<Unknown>> {
-    let function = library(check, node, Name::Replicate, "a value repeated, `[e; n]`,")?;
+    let function = library(check, node, Role::Replicate, "a value repeated, `[e; n]`,")?;
     call_written(
         check,
         node,
@@ -400,12 +379,11 @@ pub(crate) fn string<'s>(
     let mut bytes = luminus_syntax::string_bytes(check.run().statement.token_text(token));
     bytes.push(0);
     let name = if matches!(check.standing(), luminus_kernel::Standing::Erased) {
-        Name::TextOf
+        Role::TextOf
     } else {
-        Name::TextAddress
+        Role::TextAddress
     };
-    let home = crate::cells::home(check, node)?;
-    let function = crate::cells::library_in(check, node, name, home)?.clone_walked(check)?;
+    let function = crate::cells::role(check, node, name)?.clone_walked(check)?;
     let telescope = check.telescope(function.type_())?;
     let list = check.parameter(&telescope)?;
     let part = check.walked_apart(|check| {
@@ -433,9 +411,7 @@ pub(crate) fn constant_address(
     node: Node,
     value: Node,
 ) -> Elab<Typed<Unknown>> {
-    let home = crate::cells::home(check, node)?;
-    let function =
-        crate::cells::library_in(check, node, Name::ConstantAddress, home)?.clone_walked(check)?;
+    let function = crate::cells::role(check, node, Role::ConstantAddress)?.clone_walked(check)?;
     call_written(
         check,
         node,

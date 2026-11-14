@@ -52,12 +52,19 @@ definition plays it.
   `#[role(name)]` ([Definitions](syntax.md#definitions)). Only a file under
   the root `std` may write it.
 - The checker checks the shape of a role where it is declared. A wrong shape
-  is an error there.
-- Two declarations of one role are an error. A role the run needs that no
-  declaration plays is LUS1004, naming the form that needs it.
-- Every module that declares a role is in every run, as the prelude is, and
-  is in scope only where it is imported. So a program imports nothing for a
-  role it does not name.
+  is LUS1015 at the attribute, and so is a name that is no role.
+- Two declarations of one role are LUS1007 at the later one, as two
+  definitions of one name in one file are. The first in the order of the
+  names of the modules, then of the statements, plays the role. A role the
+  run needs that no declaration plays is LUS1004, naming the form that
+  needs it.
+- Every module that declares a role, a **module of roles**, is in every run,
+  as the prelude is, and is in scope only where it is imported. So a
+  program imports nothing for a role it does not name. A file that no
+  module of roles reaches waits on each of them and reads every role. A
+  module of roles, and a file one reaches, reads the roles of the modules
+  it reaches, its own from the statement after the one that declares
+  them.
 
 A role has the name of the definition that plays it in the library, and the
 chapters of the language write it by that name: `#[role(Natural)]` stands

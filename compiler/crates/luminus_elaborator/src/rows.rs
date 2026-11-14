@@ -72,9 +72,9 @@
 //! (`excluded`). The default branch is handed the scrutinee by its rule
 //! (`Offer::given_back`), so a row there that names it takes it from the
 //! rule. The rules reach `Equal` only through a mention, so the type of a
-//! hypothesis is the `Equal` of the prelude, whatever the file binds that
-//! name to (`expression.rs`, `known_name`), and a branch that has one in a
-//! run with no prelude is LUS1004. A `match` on a class of a quotient that
+//! hypothesis is the role `Equal`, whatever the file binds that name to
+//! (`expression.rs`, `role_mention`), and a branch that has one in a run
+//! that does not play it is LUS1004. A `match` on a class of a quotient that
 //! gives data takes for its proof the innermost local that proves it, or
 //! that gives it at the two values and the proof that they are related, or
 //! else the hole the checker decides under them (`respected`).
@@ -1263,8 +1263,8 @@ impl Rows {
         let Some(own) = rows.iter().position(|row| row.gives == Gives::Body(body)) else {
             return Ok(Vec::new());
         };
-        for name in [crate::library::Name::Equal, crate::library::Name::Empty] {
-            if !crate::expression::knows(check, name) {
+        for name in [crate::roles::Role::Equal, crate::roles::Role::Empty] {
+            if !crate::expression::role_in_scope(check, name) {
                 return Ok(Vec::new());
             }
         }
@@ -2077,7 +2077,7 @@ fn has_sides(check: &Ck<'_>, pattern: Node) -> bool {
 /// The `Equal` in scope at the type and the two sides of an equation.
 fn equal_of(check: &mut Ck<'_>, node: Node, equation: &Equation<Unknown>) -> Elab<Value<Unknown>> {
     let sides = [equation.left_type, equation.left, equation.right];
-    crate::expression::equal_in_file(check, node, sides)
+    crate::expression::equal_of_role(check, node, sides)
 }
 
 /// The proof a `match` on a class of a quotient owes, that its branch
@@ -2181,8 +2181,8 @@ pub(crate) fn stated(
         Stated::Equation(equation) => equal_of(check, node, equation).map(Some),
         // A file that knows no `Equal` or no `Empty` states none.
         Stated::Excluded(exclusion) => {
-            for name in [crate::library::Name::Equal, crate::library::Name::Empty] {
-                if !crate::expression::knows(check, name) {
+            for name in [crate::roles::Role::Equal, crate::roles::Role::Empty] {
+                if !crate::expression::role_in_scope(check, name) {
                     return Ok(None);
                 }
             }
@@ -2229,7 +2229,7 @@ fn excluded(
                             indexed_sides(check, &exclusion, family, indices, bound, value)?
                         }
                     };
-                    crate::expression::equal_in_file(check, node, sides)?
+                    crate::expression::equal_of_role(check, node, sides)?
                 }
             };
             // Nothing runs in it: a field of a type used once is no use
@@ -2511,7 +2511,7 @@ fn difference(check: &mut Ck<'_>, node: Node, sides: [Value<Unknown>; 3]) -> Ela
         Some(luminus_terms::Kind::Erased),
         None,
         |check, _, _| {
-            let equal = crate::expression::equal_in_file(check, node, sides)?;
+            let equal = crate::expression::equal_of_role(check, node, sides)?;
             Ok::<_, Stop>(BinderPart {
                 name: None,
                 mark: None,
@@ -2530,13 +2530,13 @@ fn difference(check: &mut Ck<'_>, node: Node, sides: [Value<Unknown>; 3]) -> Ela
 
 /// The known `Empty`, mentioned.
 fn empty(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
-    let empty = crate::expression::known_name(check, crate::library::Name::Empty)?;
+    let empty = crate::expression::role_mention(check, crate::roles::Role::Empty)?;
     empty.ok_or_else(|| {
         check.run_mut().error(
             Code::UnknownName,
             at_node(node),
             Message::new(
-                "the checker states an `Empty` here: declare `Empty`, with `Unit` and `Equal`, before it",
+                "the checker states an `Empty` here, which reads the roles `Empty`, `Unit` and `Equal`, and this run does not play them all",
             ),
         )
     })

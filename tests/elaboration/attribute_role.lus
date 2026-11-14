@@ -1,0 +1,6 @@
+// `role(name)` stands only in a file under the root `std`, before a
+// definition or an `external` (library.md, Roles; syntax.md, Attributes).
+Natural = type { Zero, Successor(predecessor: Self) };
+#[role(natural_sum)] plus = function (a: Natural, b: Natural) -> Natural { a }; //~ ERROR LUS1015
+#[role(Natural)] //~ ERROR LUS1015
+external MyNatural: Type;

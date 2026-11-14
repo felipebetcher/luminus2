@@ -36,10 +36,6 @@
 //! top level writes hides a root from the statement after it whatever
 //! the statement turns out to be.
 //!
-//! A file that writes a step of Cells and paths, a `.dereference`, a
-//! `.pointer`, an index step or a string, reaches `std.memory`
-//! (`writes_cells`), read from the syntax alone as `reaches` is.
-//!
 //! The walk of a statement that follows its writes also reads, for each
 //! binder, the paths from it that take an address (`Uses`): the scopes are
 //! the walk's, so a binder is found as the elaborator finds it.
@@ -747,29 +743,6 @@ pub fn reaches(statements: &[Statement<'_>], roots: &HashSet<&str>) -> Vec<PathW
         }
     }
     paths
-}
-
-/// The first step of Cells and paths a file writes (`language/memory.md`,
-/// Paths), as its statement and the node: `.dereference`, `.pointer`, an
-/// index step or a string, each a call of `std.memory`: the file therefore
-/// reaches `std.memory`. None where it writes none. O(the nodes of the
-/// file).
-#[must_use]
-pub fn writes_cells(statements: &[Statement<'_>]) -> Option<(u32, Node)> {
-    for (index, statement) in statements.iter().enumerate() {
-        for node in (0..statement.node_count()).map(Node::from_index) {
-            if matches!(
-                statement.kind(node),
-                luminus_syntax::NodeKind::Dereference
-                    | luminus_syntax::NodeKind::Pointer
-                    | luminus_syntax::NodeKind::Index
-                    | luminus_syntax::NodeKind::String
-            ) {
-                return Some((index as u32, node));
-            }
-        }
-    }
-    None
 }
 
 /// The names a statement of the top level makes `public`: its name where

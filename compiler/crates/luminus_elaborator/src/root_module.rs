@@ -17,9 +17,8 @@ use luminus_syntax::{StatementForm, Token};
 use luminus_terms::{Kind, Member, Read, Unknown};
 
 use crate::elaboration::{Ck, Elab};
-use crate::library::Name;
 use crate::names::At;
-use crate::names::LibraryModule;
+use crate::roles::Role;
 
 /// The name of the function a build runs.
 pub const MAIN: &str = "main";
@@ -73,13 +72,12 @@ fn typed(check: &mut Ck<'_>, member: Member, at: At) -> Elab<()> {
 
 /// Whether a type is one of the three of `main`.
 fn fits(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
-    let now = check.run().statement_index;
     let run = check.run_mut();
     let (Some(effects), Some(event), Some(exited), Some(list)) = (
-        run.library_member_of(LibraryModule::Effects, Name::Effects, Some(now)),
-        run.library_member_of(LibraryModule::Effects, Name::Event, Some(now)),
-        run.library_member_of(LibraryModule::Effects, Name::Exited, Some(now)),
-        run.library_member(Name::List, Some(now)),
+        run.role(Role::Effects),
+        run.role(Role::Event),
+        run.role(Role::Exited),
+        run.role(Role::List),
     ) else {
         return Ok(false);
     };
@@ -115,7 +113,7 @@ fn fits(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
         return Ok(true);
     }
     // `Result` of the two.
-    let Some(result_former) = check.run_mut().library_member(Name::Result, Some(now)) else {
+    let Some(result_former) = check.run_mut().role(Role::Result) else {
         return Ok(false);
     };
     let Some(arguments) = head_arguments(check, result, result_former)? else {

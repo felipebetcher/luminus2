@@ -17,13 +17,12 @@
 //! `Program` is the modules of a run as a file sees them: the roots, what
 //! each path reaches, and the module of each block, a value a file is
 //! given when it is taken, which holds the modules it reaches. What a file
-//! reads of the modules below it besides their names, the modules of the
-//! library read by their names and whether one states a rule, is `Below`,
-//! in its `Header`: a file reads nothing of a module of its run it does
-//! not reach, so its module is a fact of its text, its name and the
-//! modules below it. The `Header` also says whether the file knows: it is
-//! a module of the root `std`, whose declarations may be names the rules
-//! know (`library.rs`). A module is ordered among the modules by its
+//! reads of the modules below it besides their names, the modules of
+//! roles below and whether one states a rule, is `Below`, in its `Header`:
+//! a file reads nothing of a module of its run it does not reach, so its
+//! module is a fact of its text, its name and the modules below it. The
+//! `Header` also says whether the file is under the root `std`, whose
+//! declarations may play roles (`roles.rs`). A module is ordered among the modules by its
 //! height and its name (`Module::order`), the same in every run, for the
 //! rank of a definition (LUS2051).
 //!
@@ -51,6 +50,8 @@ use luminus_kernel::{Part, Rule, Rules, Symbol};
 use luminus_structures::{PersistentMap, WordBuildHasher};
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Member};
+
+use crate::roles::{Role, Roles};
 
 /// A token or a node of a statement.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -197,6 +198,11 @@ pub struct Elaborated {
     /// The rules of computation its lemmas state, each asked what
     /// LUS2051 asks: they are in force in the blocks after this one.
     pub rules: Vec<Arc<Rule>>,
+    /// The roles its members play (`roles.rs`).
+    pub roles: Vec<(Role, Member)>,
+    /// The roles it read of other modules, each once: with `reads` and
+    /// `names_read`, what it depended on outside its file.
+    pub roles_read: Vec<Role>,
     /// The externals that cross to C, in the order they are written.
     pub symbols: Vec<ExternalSymbol>,
 }
@@ -228,12 +234,13 @@ pub struct Header {
     /// not of the run: a module stands after those it reaches, and two
     /// runs that hold two modules order them alike (`Module::order`).
     pub height: u32,
-    /// Whether its declarations are names the rules know: it is a
-    /// module of the root `std`.
-    pub knows: bool,
-    /// The module of the library read by its names that the file is,
-    /// where it is one.
-    pub library: Option<LibraryModule>,
+    /// Whether it is a module of the root `std`: its declarations may
+    /// play roles (`roles.rs`), and its declared functions are
+    /// instructions of the backend, no symbols of C.
+    pub library: bool,
+    /// Its number among the modules of roles of the run, where it is one
+    /// (`Roles`).
+    pub role_module: Option<u32>,
     /// The modules whose `public` names are bare in the file, below its
     /// own, in the order they are looked in.
     pub bare: Vec<Arc<Module>>,
@@ -252,27 +259,41 @@ pub struct Header {
 pub struct Below {
     /// Whether a module below states a rule of computation.
     rules: bool,
-    /// The modules of the library read by their names that are below.
-    library: Vec<(LibraryModule, Arc<Module>)>,
+    /// The modules of roles below, as a set of their numbers.
+    roles: Vec<u64>,
 }
 
 impl Below {
     /// What is below a file that reaches these modules. O(the modules,
-    /// and the modules of the library below each).
+    /// and the modules of roles of the run over 64 for each).
     #[must_use]
     pub fn of(reached: &[Arc<Module>]) -> Self {
         let mut below = Self::default();
         for module in reached {
             let header = &module.names.header;
             below.rules |= header.below.rules || !module.names.rules.is_empty();
-            let own = header.library.map(|library| (library, Arc::clone(module)));
-            for (library, module) in header.below.library.iter().cloned().chain(own) {
-                if !below.library.iter().any(|(known, _)| *known == library) {
-                    below.library.push((library, module));
+            if below.roles.len() < header.below.roles.len() {
+                below.roles.resize(header.below.roles.len(), 0);
+            }
+            for (word, theirs) in below.roles.iter_mut().zip(&header.below.roles) {
+                *word |= theirs;
+            }
+            if let Some(number) = header.role_module {
+                let word = number as usize / 64;
+                if below.roles.len() <= word {
+                    below.roles.resize(word + 1, 0);
                 }
+                below.roles[word] |= 1 << (number % 64);
             }
         }
         below
+    }
+
+    /// Whether the module of roles of this number is below.
+    pub(crate) fn reaches_roles_of(&self, module: u32) -> bool {
+        self.roles
+            .get(module as usize / 64)
+            .is_some_and(|word| word & (1 << (module % 64)) != 0)
     }
 }
 
@@ -293,6 +314,11 @@ pub struct Names {
     /// file of the head of its left side, so these are every rule on a
     /// head of the file, and no rule on any other.
     pub(crate) rules: Rules,
+    /// The roles the blocks added play, each with its block and member.
+    pub(crate) roles: HashMap<Role, (Arc<Block>, Member)>,
+    /// The role each member that plays one plays, by the address of its
+    /// block: the other way of `roles`, for what prints a member.
+    played: HashMap<(usize, Member), Role, WordBuildHasher>,
     /// The place of each block added among them, by its address: a
     /// definition is above those of the blocks before its own in the
     /// order of the rules.
@@ -341,6 +367,8 @@ impl Names {
             entries: HashMap::new(),
             types: HashMap::default(),
             rules: Rules::new(),
+            roles: HashMap::new(),
+            played: HashMap::default(),
             order: HashMap::default(),
             blocks: Vec::new(),
             shapes: HashMap::default(),
@@ -430,6 +458,13 @@ impl Names {
         for rule in &elaborated.rules {
             self.rules = self.rules.with(Arc::clone(rule));
         }
+        if let Some(block) = &elaborated.block {
+            for (role, member) in &elaborated.roles {
+                self.roles.insert(*role, (Arc::clone(block), *member));
+                self.played
+                    .insert((Arc::as_ptr(block) as usize, *member), *role);
+            }
+        }
         for export in &elaborated.exports {
             let stands = match (&export.gives, &elaborated.block) {
                 (Gives::Own(Some(member)), Some(block)) => {
@@ -470,14 +505,12 @@ impl Names {
         self.order.contains_key(&block)
     }
 
-    /// A module of the library read by its names, where the file reaches
-    /// it, directly or through a module it reaches.
-    pub(crate) fn library_below(&self, library: LibraryModule) -> Option<&Arc<Module>> {
-        let below = &self.header.below.library;
-        below
-            .iter()
-            .find(|(known, _)| *known == library)
-            .map(|(_, module)| module)
+    /// The role a member of a block of the file plays, where it plays one.
+    /// O(1) expected.
+    pub(crate) fn role_of(&self, block: &Arc<Block>, member: Member) -> Option<Role> {
+        self.played
+            .get(&(Arc::as_ptr(block) as usize, member))
+            .copied()
     }
 
     /// Whether a module below the file states a rule of computation.
@@ -499,11 +532,6 @@ impl Drop for Module {
     fn drop(&mut self) {
         let held = |names: &mut Names| -> Vec<Arc<Module>> {
             let mut held = std::mem::take(&mut names.header.bare);
-            held.extend(
-                std::mem::take(&mut names.header.below.library)
-                    .into_iter()
-                    .map(|(_, module)| module),
-            );
             for named in names.entries.values_mut() {
                 if matches!(named.stands, Stands::Module(_))
                     && let Stands::Module(module) =
@@ -530,11 +558,6 @@ impl Module {
         &self.names.header.name
     }
 
-    /// Whether its declarations are the names the rules know.
-    pub(crate) fn knows(&self) -> bool {
-        self.names.header.knows
-    }
-
     /// Its place in the order of the modules: by height, then by name.
     /// Two modules of one run have two names, and the order of two is
     /// the same in every run that holds both.
@@ -551,13 +574,6 @@ impl Module {
             Some(_) => (Found::Private, None),
             None => (Found::Absent, None),
         }
-    }
-
-    /// What a name of the module stands for, `public` or not: a form of
-    /// the language stands for a name of the library whatever the
-    /// library lets a program write (`language/values.md`, Operators).
-    pub(crate) fn known_field(&self, name: &str) -> Option<&Stands> {
-        self.names.entries.get(name).map(|named| &named.stands)
     }
 
     /// The `public` names, for the names close to one that is none.
@@ -606,18 +622,8 @@ pub struct Program {
     /// A module that writes each shape, by the address of its block: one
     /// that holds the names of its constructors, the same in each.
     shapes: PersistentMap<usize, Arc<Module>>,
-}
-
-/// A module of the library that is not always in scope and whose
-/// members the compiler reads by their names (`library.rs`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum LibraryModule {
-    /// `memory.lus`: cells, addresses and their accesses.
-    Memory,
-    /// `bytes.lus`: the bytes of a value, and `Valid`.
-    Bytes,
-    /// `effects.lus`: the effects of a run, which `main` is given.
-    Effects,
+    /// The one declaration of each role (`roles.rs`).
+    pub(crate) roles: Arc<Roles>,
 }
 
 impl Program {
@@ -626,17 +632,19 @@ impl Program {
         Self::default()
     }
 
-    /// The roots, by their names, and what each path from a root
-    /// reaches, the root first and a dot between the steps: what the
-    /// run knows before any file is checked.
+    /// The roots, by their names, what each path from a root reaches,
+    /// the root first and a dot between the steps, and the declarations
+    /// of the roles: what the run knows before any file is checked.
     #[must_use]
     pub fn of_paths(
         roots: impl IntoIterator<Item = String>,
         paths: impl IntoIterator<Item = (String, Reached)>,
+        roles: Roles,
     ) -> Self {
         Self {
             roots: Arc::new(roots.into_iter().collect()),
             paths: Arc::new(paths.into_iter().collect()),
+            roles: Arc::new(roles),
             ..Self::default()
         }
     }

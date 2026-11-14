@@ -32,8 +32,8 @@ use luminus_terms::{Known, Table, Unknown};
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{check_against, unknown_at};
-use crate::library::Name;
-use crate::unknowns::Role;
+use crate::roles::Role;
+use crate::unknowns::Purpose;
 
 /// The array a type is, read at its weak head: its element, its length
 /// and its former applied to other arguments.
@@ -80,17 +80,16 @@ fn erased_here(check: &Ck<'_>) -> bool {
 
 /// `List(Content(held))`, the type of the cells of an array of `held`.
 fn cells_type(check: &mut Ck<'_>, node: Node, held: Value<Unknown>) -> Elab<Value<Unknown>> {
-    let now = check.run().statement_index;
-    let mut member = |name: Name| {
+    let mut member = |name: Role| {
         let run = check.run_mut();
-        let (block, member) = run.library_member(name, Some(now))?;
+        let (block, member) = run.role(name)?;
         Some(run.import(block, member))
     };
-    let (Some(content), Some(list)) = (member(Name::Content), member(Name::List)) else {
+    let (Some(content), Some(list)) = (member(Role::Content), member(Role::List)) else {
         return Err(crate::literals::missing(
             check,
             node,
-            Name::Content,
+            Role::Content,
             "an array",
         ));
     };
@@ -125,7 +124,7 @@ fn expected_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Expected<Unkno
 
 /// The `Natural` asked of a length.
 fn natural_expected(check: &mut Ck<'_>, node: Node) -> Elab<Expected<Unknown>> {
-    let natural = crate::literals::library(check, node, Name::Natural, "an array")?;
+    let natural = crate::literals::library(check, node, Role::Natural, "an array")?;
     Ok(check.as_expected(&natural)?)
 }
 
@@ -247,12 +246,11 @@ pub(crate) fn sized(
     cells: Walked<Unknown>,
     array: ArrayType,
 ) -> Elab<Typed<Unknown>> {
-    let now = check.run().statement_index;
-    let Some((block, member)) = check.run_mut().library_member(Name::ArrayLength, Some(now)) else {
+    let Some((block, member)) = check.run_mut().role(Role::ArrayLength) else {
         return Err(crate::literals::missing(
             check,
             node,
-            Name::ArrayLength,
+            Role::ArrayLength,
             "a list of cells where an array is expected",
         ));
     };
@@ -262,7 +260,7 @@ pub(crate) fn sized(
         |check| Ok::<_, Stop>(check.written_typed(array.type_)?),
         |check| crate::resolve::member(check, block, member),
         |_| Ok(cells.part()),
-        |check, asked| Ok(unknown_at(check, asked, at, Role::Hole { owed: None })?.1),
+        |check, asked| Ok(unknown_at(check, asked, at, Purpose::Hole { owed: None })?.1),
     )
 }
 

@@ -35,7 +35,7 @@ use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{Operand, call_written};
-use crate::library::Name;
+use crate::roles::Role;
 
 /// The cell of a local with an address, kept beside its address.
 #[derive(Clone, Copy, Debug)]
@@ -92,9 +92,8 @@ fn made<'s>(
     (initial, held): (Value<Unknown>, Value<Unknown>),
     of_statement: bool,
 ) -> Elab<Local<Unknown>> {
-    let home = home(check, node)?;
-    let cell = library_in(check, node, Name::FrameCell, home)?;
-    let write = library_in(check, node, Name::Write, home)?;
+    let cell = role(check, node, Role::FrameCell)?;
+    let write = role(check, node, Role::Write)?;
     let cell_call = move |check: &mut Ck<'s>| {
         let typed = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(held)?))?;
         let cell = cell.clone_walked(check)?;
@@ -295,8 +294,7 @@ pub(crate) fn ended_at<'s>(
         .collect();
     let mut ended = Vec::with_capacity(ending.len());
     for (at, cell) in ending {
-        let home = home(check, node)?;
-        let end = library_in(check, node, Name::EndCell, home)?;
+        let end = role(check, node, Role::EndCell)?;
         let mut walk = move |check: &mut Ck<'s>| {
             let end = end.clone_walked(check)?;
             let address =
@@ -356,14 +354,10 @@ impl<'s> Library<'s> {
     }
 }
 
-/// The member `name` of the module of `Pointer`.
-pub(crate) fn library_in<'s>(
-    check: &mut Ck<'s>,
-    node: Node,
-    name: Name,
-    home: usize,
-) -> Elab<Library<'s>> {
-    match check.run_mut().library_member_in(name, home) {
+/// The member that plays a role a local with an address reads; LUS1004,
+/// naming the form, where the run has none.
+pub(crate) fn role<'s>(check: &mut Ck<'s>, node: Node, name: Role) -> Elab<Library<'s>> {
+    match check.run_mut().role(name) {
         Some((block, member)) => Ok(Library { block, member }),
         None => Err(crate::literals::missing(
             check,
@@ -374,31 +368,13 @@ pub(crate) fn library_in<'s>(
     }
 }
 
-/// The address of a block of the module of `Pointer`: the file's own
-/// where it is that module, or the module of memory the run reached.
-pub(crate) fn home(check: &mut Ck<'_>, node: Node) -> Elab<usize> {
-    let now = check.run().statement_index;
-    let found = check
-        .run_mut()
-        .library_member_of(
-            crate::names::LibraryModule::Memory,
-            Name::Pointer,
-            Some(now),
-        )
-        .map(|(block, _)| std::sync::Arc::as_ptr(block) as usize);
-    found.ok_or_else(|| {
-        crate::literals::missing(check, node, Name::Pointer, "a local with an address")
-    })
-}
-
 /// The value of a content written `.Initialized(v)`; none for any other.
 fn initialized(check: &mut Ck<'_>, content: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
     let weak = check.weak_head(content)?;
     let (Shape::Rigid(written, Some(fields)), _) = check.shape(weak)? else {
         return Ok(None);
     };
-    let now = check.run().statement_index;
-    let Some((block, member)) = check.run_mut().library_member(Name::Content, Some(now)) else {
+    let Some((block, member)) = check.run_mut().role(Role::Content) else {
         return Ok(None);
     };
     let initialized = check
@@ -457,7 +433,7 @@ pub(crate) fn field_address(
         cell => cell_type(check, of, position as u32, cell)?,
     };
     let _ = node;
-    let Some(pointer) = crate::tokens::memory_value(check, Name::Pointer, &[cell])? else {
+    let Some(pointer) = crate::tokens::memory_value(check, Role::Pointer, &[cell])? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     check.field_address(Fresh::NEW, at, position as u32, |check| {

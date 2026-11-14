@@ -14,7 +14,7 @@
 //! one and checking a variable against its scope do not cost in the size
 //! of the scope (`elaboration.rs`).
 //!
-//! **Roles.** An unknown has a `Role`, which says what fills it when its
+//! **Roles.** An unknown has a `Purpose`, which says what fills it when its
 //! statement ends and what is said where nothing does: the value of a
 //! binding the end of the block decides (`Late`), a `_`, a binder left out
 //! with its default, a token, the term of a walk that waits, the kind of a
@@ -53,7 +53,7 @@ use crate::walk::Walk;
 /// What an unknown stands for: which stage of the end of its statement
 /// fills it, and what is said where nothing does.
 #[derive(Clone, Debug)]
-pub(crate) enum Role {
+pub(crate) enum Purpose {
     /// The value of a binding the end of the block decides
     /// (`front::decided_late`): no comparison solves it.
     Late,
@@ -91,7 +91,7 @@ pub(crate) enum Role {
 
 pub(crate) struct UnknownEntry {
     pub(crate) unknown: Unknown,
-    pub(crate) role: Role,
+    pub(crate) role: Purpose,
     /// Its type; none for the kind of a function type, which is no
     /// value.
     pub(crate) type_: Option<Value<Unknown>>,

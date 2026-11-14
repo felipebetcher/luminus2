@@ -12,10 +12,8 @@
 //! applied to the keys of the type of the number. `decision` gives the
 //! function that decides a comparison where it is no proposition. Each
 //! is matched on the domain with no catch-all, so a number added to the
-//! language is one row in each. A name is a variant of `Name`
-//! (`library.rs`), looked up among the modules of the library always in
-//! scope, whatever they export, and LUS1004, naming the form, where the
-//! run has none. The call is then written as any call (`expression.rs`,
+//! language is one row in each. A name is a `Role` (`roles.rs`), and
+//! LUS1004, naming the form, where the run has none. The call is then written as any call (`expression.rs`,
 //! `call_written`): what the function owes is a binder the call leaves
 //! out, which the end of the statement fills.
 //!
@@ -65,8 +63,7 @@
 //! (`Known::Rational`) are numbers of the table: `+`, `*` and the exact
 //! `/` at a part, and `+`, `-`, `*` and the exact `/` at a rational, which
 //! owes a divisor not zero, the orders, the decisions of parts, and the
-//! instances, each a member of the module of the former of the type, read
-//! whether or not it exports it (`member_for`).
+//! instances, each a role.
 //!
 //! `!=` deciding two numbers is `decide_not` of the decision of `==`,
 //! whose `Objective` of the proposition is a hole the checker decides
@@ -97,8 +94,8 @@ use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{
     Operand, call_written, check_against, checked, field_written, not_built, walked,
 };
-use crate::library::Name;
 use crate::literals::library;
+use crate::roles::Role;
 
 /// What the operands of an operation are: a number of the table. A
 /// number added to the language is one more variant, and each table
@@ -109,92 +106,35 @@ pub(crate) enum Domain {
     Integer,
     /// Two integers of one fixed type.
     Machine,
-    /// Two parts. Their names are those of the module of the former of
-    /// `Part`: the address of its block, none for the block in work,
-    /// whose file is the module.
-    Part(Option<usize>),
-    /// Two rationals, their names those of the module of `Rational`.
-    Rational(Option<usize>),
-    /// Two floats of one type, their names those of the module of
-    /// `Float`.
-    Float(Option<usize>),
+    /// Two parts.
+    Part,
+    /// Two rationals.
+    Rational,
+    /// Two floats of one type.
+    Float,
 }
 
 impl Domain {
     /// Whether an operator here is an external of the machine, which
     /// gives a tuple of its result and its equation.
     fn gives_tuple(self) -> bool {
-        matches!(self, Self::Machine | Self::Float(_))
+        matches!(self, Self::Machine | Self::Float)
     }
 }
 
 impl Domain {
     /// The domain of a number of a type, where the type is one of the
     /// table: `numeric` is what the type is to a number.
-    pub(crate) fn of(
-        check: &mut Ck<'_>,
-        numeric: Numeric,
-        type_: Value<Unknown>,
-    ) -> Elab<Option<Self>> {
-        Ok(match numeric {
+    pub(crate) fn of(numeric: Numeric) -> Option<Self> {
+        match numeric {
             Numeric::Natural => Some(Self::Natural),
             Numeric::Integer => Some(Self::Integer),
             Numeric::Fixed { .. } => Some(Self::Machine),
-            Numeric::Part | Numeric::Rational | Numeric::Float { .. } => {
-                let weak = check.weak_head(type_)?;
-                let home = match check.shape(weak)?.0 {
-                    Shape::Rigid(mentioned, _) => crate::constructors::address(mentioned.block),
-                    _ => None,
-                };
-                Some(match numeric {
-                    Numeric::Part => Self::Part(home),
-                    Numeric::Rational => Self::Rational(home),
-                    _ => Self::Float(home),
-                })
-            }
+            Numeric::Part => Some(Self::Part),
+            Numeric::Rational => Some(Self::Rational),
+            Numeric::Float { .. } => Some(Self::Float),
             Numeric::Other => None,
-        })
-    }
-}
-
-/// The member a name of the library is for the numbers of a domain: of
-/// the module of the former of `Part` for parts where it has one, and of
-/// the library in scope otherwise (`library.rs`).
-pub(crate) fn member_for<'s>(
-    check: &mut Ck<'s>,
-    name: Name,
-    domain: Domain,
-) -> Option<(
-    &'s std::sync::Arc<luminus_terms::Block>,
-    luminus_terms::Member,
-)> {
-    let run = check.run_mut();
-    match domain {
-        Domain::Part(Some(home)) | Domain::Rational(Some(home)) | Domain::Float(Some(home)) => {
-            run.library_member_in(name, home)
         }
-        _ => run.library_member(name, None),
-    }
-}
-
-/// A name of the library for the numbers of a domain, with its type
-/// (`member_for`): LUS1004, naming the form, where the run has none.
-pub(crate) fn library_in(
-    check: &mut Ck<'_>,
-    node: Node,
-    name: Name,
-    form: &'static str,
-    domain: Domain,
-) -> Elab<Typed<Unknown>> {
-    if !matches!(
-        domain,
-        Domain::Part(Some(_)) | Domain::Rational(Some(_)) | Domain::Float(Some(_))
-    ) {
-        return library(check, node, name, form);
-    }
-    match member_for(check, name, domain) {
-        Some((block, member)) => crate::resolve::member(check, block, member),
-        None => Err(crate::literals::missing(check, node, name, form)),
     }
 }
 
@@ -238,16 +178,16 @@ pub(crate) enum Operation {
 
 /// The function of the prelude that is each operation over any
 /// instance of its trait. One list, read both ways.
-const FUNCTIONS: [(Operation, Name); 9] = [
-    (Operation::Sum, Name::SumOf),
-    (Operation::Difference, Name::DifferenceOf),
-    (Operation::Product, Name::ProductOf),
-    (Operation::Quotient, Name::QuotientOf),
-    (Operation::Remainder, Name::RemainderOf),
-    (Operation::Less, Name::Less),
-    (Operation::LessOrEqual, Name::LessOrEqual),
-    (Operation::Minimum, Name::Minimum),
-    (Operation::Maximum, Name::Maximum),
+const FUNCTIONS: [(Operation, Role); 9] = [
+    (Operation::Sum, Role::SumOf),
+    (Operation::Difference, Role::DifferenceOf),
+    (Operation::Product, Role::ProductOf),
+    (Operation::Quotient, Role::QuotientOf),
+    (Operation::Remainder, Role::RemainderOf),
+    (Operation::Less, Role::Less),
+    (Operation::LessOrEqual, Role::LessOrEqual),
+    (Operation::Minimum, Role::Minimum),
+    (Operation::Maximum, Role::Maximum),
 ];
 
 impl Operation {
@@ -300,20 +240,19 @@ impl Operation {
         member: luminus_terms::Member,
     ) -> Option<Self> {
         FUNCTIONS.iter().find_map(|(operation, name)| {
-            let (found, its) = check.run_mut().library_member(*name, None)?;
+            let (found, its) = check.run_mut().role(*name)?;
             (std::sync::Arc::ptr_eq(found, block) && its == member).then_some(*operation)
         })
     }
 }
 
-/// The operator a name of the library is written as, where a call of it
-/// is one (`printer.rs`): the function of each operation over any
-/// instance of its trait, its row at each number, the comparisons of the
-/// machine, and the fractions that write a part and a rational. The
-/// arithmetic of the machine gives a tuple and is no operator. O(the
-/// rows).
-pub(crate) fn operator_of(name: Name) -> Option<&'static str> {
-    if matches!(name, Name::PartFraction | Name::RationalFraction) {
+/// The operator a role is written as, where a call of it is one
+/// (`printer.rs`): the function of each operation over any instance of its
+/// trait, its row at each number, the comparisons of the machine, and the
+/// fractions that write a part and a rational. The arithmetic of the
+/// machine gives a tuple and is no operator. O(the rows).
+pub(crate) fn operator_of(name: Role) -> Option<&'static str> {
+    if matches!(name, Role::PartFraction | Role::RationalFraction) {
         return Some("/");
     }
     FUNCTIONS.into_iter().find_map(|(operation, function)| {
@@ -321,9 +260,9 @@ pub(crate) fn operator_of(name: Name) -> Option<&'static str> {
         let domains = [
             Domain::Natural,
             Domain::Integer,
-            Domain::Part(None),
-            Domain::Rational(None),
-            Domain::Float(None),
+            Domain::Part,
+            Domain::Rational,
+            Domain::Float,
         ];
         // A comparison of the machine is a proposition; its arithmetic
         // gives a tuple, of which the operator is a field.
@@ -342,67 +281,67 @@ pub(crate) fn operator_of(name: Name) -> Option<&'static str> {
 /// The definition an operation is at a number: what the instance of its
 /// trait that the table gives holds there (`language/tokens.md`, The
 /// table). None where the table gives that number no such instance.
-fn row(operation: Operation, domain: Domain) -> Option<Name> {
+fn row(operation: Operation, domain: Domain) -> Option<Role> {
     match domain {
         Domain::Natural => match operation {
-            Operation::Sum => Some(Name::NaturalSum),
-            Operation::Difference => Some(Name::NaturalDifference),
-            Operation::Product => Some(Name::NaturalProduct),
-            Operation::Quotient => Some(Name::NaturalQuotient),
-            Operation::Remainder => Some(Name::NaturalRemainder),
-            Operation::Less => Some(Name::NaturalLess),
-            Operation::LessOrEqual => Some(Name::NaturalLessOrEqual),
+            Operation::Sum => Some(Role::NaturalSum),
+            Operation::Difference => Some(Role::NaturalDifference),
+            Operation::Product => Some(Role::NaturalProduct),
+            Operation::Quotient => Some(Role::NaturalQuotient),
+            Operation::Remainder => Some(Role::NaturalRemainder),
+            Operation::Less => Some(Role::NaturalLess),
+            Operation::LessOrEqual => Some(Role::NaturalLessOrEqual),
             Operation::Minimum | Operation::Maximum => None,
         },
         Domain::Integer => match operation {
-            Operation::Sum => Some(Name::IntegerSum),
-            Operation::Difference => Some(Name::IntegerDifference),
-            Operation::Product => Some(Name::IntegerProduct),
-            Operation::Quotient => Some(Name::IntegerQuotient),
-            Operation::Remainder => Some(Name::IntegerRemainder),
-            Operation::Less => Some(Name::IntegerLess),
-            Operation::LessOrEqual => Some(Name::IntegerLessOrEqual),
+            Operation::Sum => Some(Role::IntegerSum),
+            Operation::Difference => Some(Role::IntegerDifference),
+            Operation::Product => Some(Role::IntegerProduct),
+            Operation::Quotient => Some(Role::IntegerQuotient),
+            Operation::Remainder => Some(Role::IntegerRemainder),
+            Operation::Less => Some(Role::IntegerLess),
+            Operation::LessOrEqual => Some(Role::IntegerLessOrEqual),
             Operation::Minimum | Operation::Maximum => None,
         },
-        Domain::Part(_) => match operation {
-            Operation::Sum => Some(Name::PartSum),
-            Operation::Product => Some(Name::PartProduct),
-            Operation::Quotient => Some(Name::PartQuotient),
-            Operation::Less => Some(Name::PartLess),
-            Operation::LessOrEqual => Some(Name::PartLessOrEqual),
+        Domain::Part => match operation {
+            Operation::Sum => Some(Role::PartSum),
+            Operation::Product => Some(Role::PartProduct),
+            Operation::Quotient => Some(Role::PartQuotient),
+            Operation::Less => Some(Role::PartLess),
+            Operation::LessOrEqual => Some(Role::PartLessOrEqual),
             Operation::Difference
             | Operation::Remainder
             | Operation::Minimum
             | Operation::Maximum => None,
         },
-        Domain::Rational(_) => match operation {
-            Operation::Sum => Some(Name::RationalSum),
-            Operation::Difference => Some(Name::RationalDifference),
-            Operation::Product => Some(Name::RationalProduct),
-            Operation::Quotient => Some(Name::RationalDivided),
-            Operation::Less => Some(Name::RationalLess),
-            Operation::LessOrEqual => Some(Name::RationalLessOrEqual),
+        Domain::Rational => match operation {
+            Operation::Sum => Some(Role::RationalSum),
+            Operation::Difference => Some(Role::RationalDifference),
+            Operation::Product => Some(Role::RationalProduct),
+            Operation::Quotient => Some(Role::RationalDivided),
+            Operation::Less => Some(Role::RationalLess),
+            Operation::LessOrEqual => Some(Role::RationalLessOrEqual),
             Operation::Remainder | Operation::Minimum | Operation::Maximum => None,
         },
-        Domain::Float(_) => match operation {
-            Operation::Sum => Some(Name::FloatSum),
-            Operation::Difference => Some(Name::FloatDifference),
-            Operation::Product => Some(Name::FloatProduct),
-            Operation::Quotient => Some(Name::FloatQuotient),
-            Operation::Less => Some(Name::Before),
-            Operation::LessOrEqual => Some(Name::BeforeOrSame),
+        Domain::Float => match operation {
+            Operation::Sum => Some(Role::FloatSum),
+            Operation::Difference => Some(Role::FloatDifference),
+            Operation::Product => Some(Role::FloatProduct),
+            Operation::Quotient => Some(Role::FloatQuotient),
+            Operation::Less => Some(Role::Before),
+            Operation::LessOrEqual => Some(Role::BeforeOrSame),
             Operation::Remainder | Operation::Minimum | Operation::Maximum => None,
         },
         Domain::Machine => Some(match operation {
-            Operation::Sum => Name::FixedIntegerSum,
-            Operation::Difference => Name::FixedIntegerDifference,
-            Operation::Product => Name::FixedIntegerProduct,
-            Operation::Quotient => Name::FixedIntegerQuotient,
-            Operation::Remainder => Name::FixedIntegerRemainder,
-            Operation::Less => Name::FixedIntegerLess,
-            Operation::LessOrEqual => Name::FixedIntegerLessOrEqual,
-            Operation::Minimum => Name::FixedIntegerMinimum,
-            Operation::Maximum => Name::FixedIntegerMaximum,
+            Operation::Sum => Role::FixedIntegerSum,
+            Operation::Difference => Role::FixedIntegerDifference,
+            Operation::Product => Role::FixedIntegerProduct,
+            Operation::Quotient => Role::FixedIntegerQuotient,
+            Operation::Remainder => Role::FixedIntegerRemainder,
+            Operation::Less => Role::FixedIntegerLess,
+            Operation::LessOrEqual => Role::FixedIntegerLessOrEqual,
+            Operation::Minimum => Role::FixedIntegerMinimum,
+            Operation::Maximum => Role::FixedIntegerMaximum,
         }),
     }
 }
@@ -414,9 +353,9 @@ pub(crate) fn at_number<'s>(
     check: &mut Ck<'s>,
     operation: Operation,
     operand: Value<Unknown>,
-) -> Elab<Option<(Name, Domain)>> {
+) -> Elab<Option<(Role, Domain)>> {
     let numeric = check.numeric(operand)?;
-    let Some(domain) = Domain::of(check, numeric, operand)? else {
+    let Some(domain) = Domain::of(numeric) else {
         return Ok(None);
     };
     Ok(row(operation, domain).map(|name| (name, domain)))
@@ -437,15 +376,15 @@ pub(crate) enum Trait {
 }
 
 /// The type of the library each trait is. One list, read both ways.
-const TRAITS: [(Trait, Name); 8] = [
-    (Trait::Order, Name::Order),
-    (Trait::DecidableOrder, Name::DecidableOrder),
-    (Trait::DecidableEquality, Name::DecidableEquality),
-    (Trait::Addition, Name::Addition),
-    (Trait::Subtraction, Name::Subtraction),
-    (Trait::Multiplication, Name::Multiplication),
-    (Trait::Division, Name::Division),
-    (Trait::Remainder, Name::Remainder),
+const TRAITS: [(Trait, Role); 8] = [
+    (Trait::Order, Role::Order),
+    (Trait::DecidableOrder, Role::DecidableOrder),
+    (Trait::DecidableEquality, Role::DecidableEquality),
+    (Trait::Addition, Role::Addition),
+    (Trait::Subtraction, Role::Subtraction),
+    (Trait::Multiplication, Role::Multiplication),
+    (Trait::Division, Role::Division),
+    (Trait::Remainder, Role::Remainder),
 ];
 
 impl Trait {
@@ -456,7 +395,7 @@ impl Trait {
         member: luminus_terms::Member,
     ) -> Option<Self> {
         TRAITS.iter().find_map(|(trait_, name)| {
-            let (found, its) = check.run_mut().library_member(*name, None)?;
+            let (found, its) = check.run_mut().role(*name)?;
             (std::sync::Arc::ptr_eq(found, block) && its == member).then_some(*trait_)
         })
     }
@@ -466,64 +405,64 @@ impl Trait {
 /// library: a value at the `Natural` and the `Integer`, and a function
 /// of the keys of the type at the integer types, which the table applies
 /// to them. None where it gives none.
-pub(crate) fn instance(trait_: Trait, domain: Domain) -> Option<Name> {
+pub(crate) fn instance(trait_: Trait, domain: Domain) -> Option<Role> {
     match domain {
         Domain::Natural => match trait_ {
-            Trait::Order => Some(Name::OrderOfNatural),
-            Trait::Addition => Some(Name::AdditionOfNatural),
-            Trait::Subtraction => Some(Name::SubtractionOfNatural),
-            Trait::Multiplication => Some(Name::MultiplicationOfNatural),
-            Trait::Division => Some(Name::DivisionOfNatural),
-            Trait::Remainder => Some(Name::RemainderOfNatural),
+            Trait::Order => Some(Role::OrderOfNatural),
+            Trait::Addition => Some(Role::AdditionOfNatural),
+            Trait::Subtraction => Some(Role::SubtractionOfNatural),
+            Trait::Multiplication => Some(Role::MultiplicationOfNatural),
+            Trait::Division => Some(Role::DivisionOfNatural),
+            Trait::Remainder => Some(Role::RemainderOfNatural),
             Trait::DecidableOrder | Trait::DecidableEquality => None,
         },
         Domain::Integer => match trait_ {
-            Trait::Order => Some(Name::OrderOfInteger),
-            Trait::Addition => Some(Name::AdditionOfInteger),
-            Trait::Subtraction => Some(Name::SubtractionOfInteger),
-            Trait::Multiplication => Some(Name::MultiplicationOfInteger),
-            Trait::Division => Some(Name::DivisionOfInteger),
-            Trait::Remainder => Some(Name::RemainderOfInteger),
+            Trait::Order => Some(Role::OrderOfInteger),
+            Trait::Addition => Some(Role::AdditionOfInteger),
+            Trait::Subtraction => Some(Role::SubtractionOfInteger),
+            Trait::Multiplication => Some(Role::MultiplicationOfInteger),
+            Trait::Division => Some(Role::DivisionOfInteger),
+            Trait::Remainder => Some(Role::RemainderOfInteger),
             Trait::DecidableOrder | Trait::DecidableEquality => None,
         },
-        Domain::Part(_) => match trait_ {
-            Trait::Order => Some(Name::OrderOfPart),
-            Trait::Addition => Some(Name::AdditionOfPart),
-            Trait::Multiplication => Some(Name::MultiplicationOfPart),
-            Trait::Division => Some(Name::DivisionOfPart),
+        Domain::Part => match trait_ {
+            Trait::Order => Some(Role::OrderOfPart),
+            Trait::Addition => Some(Role::AdditionOfPart),
+            Trait::Multiplication => Some(Role::MultiplicationOfPart),
+            Trait::Division => Some(Role::DivisionOfPart),
             Trait::DecidableOrder
             | Trait::DecidableEquality
             | Trait::Subtraction
             | Trait::Remainder => None,
         },
-        Domain::Rational(_) => match trait_ {
-            Trait::Addition => Some(Name::AdditionOfRational),
-            Trait::Subtraction => Some(Name::SubtractionOfRational),
-            Trait::Multiplication => Some(Name::MultiplicationOfRational),
-            Trait::Division => Some(Name::DivisionOfRational),
+        Domain::Rational => match trait_ {
+            Trait::Addition => Some(Role::AdditionOfRational),
+            Trait::Subtraction => Some(Role::SubtractionOfRational),
+            Trait::Multiplication => Some(Role::MultiplicationOfRational),
+            Trait::Division => Some(Role::DivisionOfRational),
             Trait::Order | Trait::DecidableOrder | Trait::DecidableEquality | Trait::Remainder => {
                 None
             }
         },
         // IEEE 754's `<=` is no order: floats have no order trait.
-        Domain::Float(_) => match trait_ {
-            Trait::Addition => Some(Name::AdditionOfFloat),
-            Trait::Subtraction => Some(Name::SubtractionOfFloat),
-            Trait::Multiplication => Some(Name::MultiplicationOfFloat),
-            Trait::Division => Some(Name::DivisionOfFloat),
+        Domain::Float => match trait_ {
+            Trait::Addition => Some(Role::AdditionOfFloat),
+            Trait::Subtraction => Some(Role::SubtractionOfFloat),
+            Trait::Multiplication => Some(Role::MultiplicationOfFloat),
+            Trait::Division => Some(Role::DivisionOfFloat),
             Trait::Order | Trait::DecidableOrder | Trait::DecidableEquality | Trait::Remainder => {
                 None
             }
         },
         Domain::Machine => Some(match trait_ {
-            Trait::Order => Name::OrderOfFixedInteger,
-            Trait::DecidableOrder => Name::DecidableOrderOfFixedInteger,
-            Trait::DecidableEquality => Name::DecidableEqualityOfFixedInteger,
-            Trait::Addition => Name::AdditionOfFixedInteger,
-            Trait::Subtraction => Name::SubtractionOfFixedInteger,
-            Trait::Multiplication => Name::MultiplicationOfFixedInteger,
-            Trait::Division => Name::DivisionOfFixedInteger,
-            Trait::Remainder => Name::RemainderOfFixedInteger,
+            Trait::Order => Role::OrderOfFixedInteger,
+            Trait::DecidableOrder => Role::DecidableOrderOfFixedInteger,
+            Trait::DecidableEquality => Role::DecidableEqualityOfFixedInteger,
+            Trait::Addition => Role::AdditionOfFixedInteger,
+            Trait::Subtraction => Role::SubtractionOfFixedInteger,
+            Trait::Multiplication => Role::MultiplicationOfFixedInteger,
+            Trait::Division => Role::DivisionOfFixedInteger,
+            Trait::Remainder => Role::RemainderOfFixedInteger,
         }),
     }
 }
@@ -577,13 +516,13 @@ pub(crate) fn from_table(
         Err(luminus_kernel::Refusal::Stuck(_)) => return Ok(false),
         Err(luminus_kernel::Refusal::Wrong(wrong)) => return Err(wrong.into()),
     };
-    let Some(domain) = Domain::of(check, numeric, number)? else {
+    let Some(domain) = Domain::of(numeric) else {
         return Ok(false);
     };
     let Some(name) = instance(trait_, domain) else {
         return Ok(false);
     };
-    let Some((block, member)) = member_for(check, name, domain) else {
+    let Some((block, member)) = check.run_mut().role(name) else {
         return Ok(false);
     };
     // The arguments of the type of the number: the keys of an integer
@@ -602,37 +541,37 @@ pub(crate) fn from_table(
 
 /// The function that decides a comparison of two numbers where it is no
 /// proposition.
-fn decision(relation: Relation, domain: Domain) -> Option<Name> {
+fn decision(relation: Relation, domain: Domain) -> Option<Role> {
     match domain {
         Domain::Natural => match relation {
-            Relation::Less => Some(Name::DecideNaturalLess),
-            Relation::LessOrEqual => Some(Name::DecideNaturalLessOrEqual),
+            Relation::Less => Some(Role::DecideNaturalLess),
+            Relation::LessOrEqual => Some(Role::DecideNaturalLessOrEqual),
             // `!=` deciding two numbers is `decide_not` of `==`.
-            Relation::Equal | Relation::NotEqual => Some(Name::DecideNaturalEqual),
+            Relation::Equal | Relation::NotEqual => Some(Role::DecideNaturalEqual),
         },
         Domain::Integer => match relation {
-            Relation::Less => Some(Name::DecideIntegerLess),
-            Relation::LessOrEqual => Some(Name::DecideIntegerLessOrEqual),
-            Relation::Equal | Relation::NotEqual => Some(Name::DecideIntegerEqual),
+            Relation::Less => Some(Role::DecideIntegerLess),
+            Relation::LessOrEqual => Some(Role::DecideIntegerLessOrEqual),
+            Relation::Equal | Relation::NotEqual => Some(Role::DecideIntegerEqual),
         },
-        Domain::Part(_) => match relation {
-            Relation::Less => Some(Name::DecidePartLess),
-            Relation::LessOrEqual => Some(Name::DecidePartLessOrEqual),
-            Relation::Equal | Relation::NotEqual => Some(Name::DecidePartEqual),
+        Domain::Part => match relation {
+            Relation::Less => Some(Role::DecidePartLess),
+            Relation::LessOrEqual => Some(Role::DecidePartLessOrEqual),
+            Relation::Equal | Relation::NotEqual => Some(Role::DecidePartEqual),
         },
         // A rational is decided nowhere: it is never in the program.
-        Domain::Rational(_) => None,
-        Domain::Float(_) => Some(match relation {
-            Relation::Less => Name::DecideBefore,
-            Relation::LessOrEqual => Name::DecideBeforeOrSame,
-            Relation::Equal => Name::DecideSame,
-            Relation::NotEqual => Name::DecideNotSame,
+        Domain::Rational => None,
+        Domain::Float => Some(match relation {
+            Relation::Less => Role::DecideBefore,
+            Relation::LessOrEqual => Role::DecideBeforeOrSame,
+            Relation::Equal => Role::DecideSame,
+            Relation::NotEqual => Role::DecideNotSame,
         }),
         Domain::Machine => Some(match relation {
-            Relation::Less => Name::DecideFixedIntegerLess,
-            Relation::LessOrEqual => Name::DecideFixedIntegerLessOrEqual,
-            Relation::Equal => Name::DecideFixedIntegerEqual,
-            Relation::NotEqual => Name::DecideFixedIntegerNotEqual,
+            Relation::Less => Role::DecideFixedIntegerLess,
+            Relation::LessOrEqual => Role::DecideFixedIntegerLessOrEqual,
+            Relation::Equal => Role::DecideFixedIntegerEqual,
+            Relation::NotEqual => Role::DecideFixedIntegerNotEqual,
         }),
     }
 }
@@ -641,15 +580,13 @@ fn decision(relation: Relation, domain: Domain) -> Option<Name> {
 /// where a sort is expected, and the function that decides it anywhere
 /// else. `Equal` is the equality of any type; an order is the operation
 /// of the table at that number.
-fn related(relation: Relation, domain: Option<Domain>, proposition: bool) -> Option<Name> {
+fn related(relation: Relation, domain: Option<Domain>, proposition: bool) -> Option<Role> {
     match (proposition, relation) {
         // IEEE 754's `==` of two floats, where `0.0 == -0.0`.
-        (true, Relation::Equal | Relation::NotEqual)
-            if matches!(domain, Some(Domain::Float(_))) =>
-        {
-            Some(Name::Same)
+        (true, Relation::Equal | Relation::NotEqual) if matches!(domain, Some(Domain::Float)) => {
+            Some(Role::Same)
         }
-        (true, Relation::Equal | Relation::NotEqual) => Some(Name::Equal),
+        (true, Relation::Equal | Relation::NotEqual) => Some(Role::Equal),
         (true, Relation::Less) => row(Operation::Less, domain?),
         (true, Relation::LessOrEqual) => row(Operation::LessOrEqual, domain?),
         (false, relation) => decision(relation, domain?),
@@ -878,7 +815,7 @@ fn arithmetic<'s>(
         let weak = check.weak_head(expected)?;
         tuple_expected = matches!(check.shape(weak)?.0, Shape::TupleType);
         let numeric = check.numeric(expected)?;
-        domain = Domain::of(check, numeric, expected)?;
+        domain = Domain::of(numeric);
     }
     let (mut left, mut right) = (left, right);
     if domain.is_none() {
@@ -889,10 +826,10 @@ fn arithmetic<'s>(
         for operand in [&left, &right] {
             match numeric_of(check, operand)? {
                 Some(numeric) => {
-                    let Operand::Walked { part, .. } = operand else {
+                    let Operand::Walked { .. } = operand else {
                         continue;
                     };
-                    domain = Domain::of(check, numeric, part.type_())?;
+                    domain = Domain::of(numeric);
                     other = domain.is_none();
                     break;
                 }
@@ -955,7 +892,7 @@ fn arithmetic<'s>(
             ));
         }
     };
-    let function = library_in(check, node, name, spelling.form(), domain)?;
+    let function = library(check, node, name, spelling.form())?;
     let typed = call_written(
         check,
         node,
@@ -1032,7 +969,7 @@ fn leaves(check: &mut Ck<'_>, node: Node) -> Elab<Sum> {
 fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Expected<Unknown>) -> Elab<Operand> {
     match sum {
         // A leaf of fractions is one already.
-        Sum::Leaf(leaf) if matches!(meet, Domain::Part(_) | Domain::Rational(_)) => Ok(leaf),
+        Sum::Leaf(leaf) if matches!(meet, Domain::Part | Domain::Rational) => Ok(leaf),
         Sum::Leaf(leaf) => {
             let node = leaf.node();
             met(check, node, form(TokenKind::Plus), leaf, meet, of)
@@ -1087,9 +1024,9 @@ fn met(
     let kind = numeric_of(check, &operand)?;
     // The operands meet in the `Natural` or in the `Integer`.
     let reading = if meet == Domain::Natural {
-        Name::NaturalOf
+        Role::NaturalOf
     } else {
-        Name::IntegerOf
+        Role::IntegerOf
     };
     Ok(match (operand, kind) {
         (operand, Some(Numeric::Fixed { signed, .. })) => {
@@ -1159,8 +1096,8 @@ fn comparison<'s>(
         let operand = taken(&mut operands[position]);
         operands[position] = typed(check, operand)?;
     }
-    if let Some(home) = address_home(check, &operands)? {
-        return addresses(check, node, relation, spelling, operands, proposition, home);
+    if an_address(check, &operands)? {
+        return addresses(check, node, relation, spelling, operands, proposition);
     }
     let kinds = [
         numeric_of(check, &operands[0])?,
@@ -1221,10 +1158,10 @@ fn comparison<'s>(
     for operand in work {
         if let (
             Some(numeric @ (Numeric::Part | Numeric::Rational | Numeric::Float { .. })),
-            Operand::Walked { part: walked, .. },
+            Operand::Walked { .. },
         ) = (numeric_of(check, operand)?, operand)
         {
-            part = Domain::of(check, numeric, walked.type_())?;
+            part = Domain::of(numeric);
             break;
         }
     }
@@ -1276,15 +1213,15 @@ fn comparison<'s>(
     };
     // The operands of a proposition over numbers meet in one of them.
     // Sums of parts are written at the type of parts.
-    if let Some(meet @ (Domain::Part(_) | Domain::Rational(_))) = domain
+    if let Some(meet @ (Domain::Part | Domain::Rational)) = domain
         && sums.iter().any(Option::is_some)
     {
-        let former = if matches!(meet, Domain::Part(_)) {
-            Name::Part
+        let former = if matches!(meet, Domain::Part) {
+            Role::Part
         } else {
-            Name::Rational
+            Role::Rational
         };
-        let of = library_in(check, node, former, spelling.form(), meet)?;
+        let of = library(check, node, former, spelling.form())?;
         let of = check.as_expected(&of)?;
         for position in 0..2 {
             if let Some(sum) = sums[position].take() {
@@ -1294,9 +1231,9 @@ fn comparison<'s>(
     }
     if let Some(meet @ (Domain::Natural | Domain::Integer)) = domain {
         let written = if meet == Domain::Natural {
-            Name::Natural
+            Role::Natural
         } else {
-            Name::Integer
+            Role::Integer
         };
         let of = library(check, node, written, spelling.form())?;
         let of = check.as_expected(&of)?;
@@ -1313,78 +1250,69 @@ fn comparison<'s>(
     let [left, right] = operands;
     // An operand that waits on the type the other fixes is taken up
     // once that one is read.
-    let given = if name == Name::Equal {
+    let given = if name == Role::Equal {
         vec![(Some("left"), left), (Some("right"), right)]
     } else {
         vec![(Some("a"), left), (Some("b"), right)]
     };
     let form = spelling.form();
     let called = |check: &mut Ck<'_>| {
-        let function = match domain {
-            Some(domain) => library_in(check, node, name, form, domain)?,
-            None => library(check, node, name, form)?,
-        };
+        let function = library(check, node, name, form)?;
         call_written(check, node, function, given)
     };
     if relation == Relation::NotEqual
         && matches!(
             name,
-            Name::DecideNaturalEqual | Name::DecideIntegerEqual | Name::DecidePartEqual
+            Role::DecideNaturalEqual | Role::DecideIntegerEqual | Role::DecidePartEqual
         )
     {
         // `a != b` deciding two numbers is `decide_not` of the decision
         // of `a == b`, its `Objective` a hole the checker decides.
         let part = check.walked_apart(called)?;
-        let function = library(check, node, Name::DecideNot, spelling.form())?;
+        let function = library(check, node, Role::DecideNot, spelling.form())?;
         let decided = Operand::Walked { node, part };
         return call_written(check, node, function, vec![(Some("decided"), decided)]);
     }
-    if relation != Relation::NotEqual || !matches!(name, Name::Equal | Name::Same) {
+    if relation != Relation::NotEqual || !matches!(name, Role::Equal | Role::Same) {
         return called(check);
     }
     // The `Equal` is a part of the `Not`: its events stand there.
     let part = check.walked_apart(called)?;
     // `a != b` is `Not(Equal(a, b))`, and of two floats `Not(Same(a, b))`.
-    let function = library(check, node, Name::Not, spelling.form())?;
+    let function = library(check, node, Role::Not, spelling.form())?;
     let equal = Operand::Walked { node, part };
     call_written(check, node, function, vec![(Some("P"), equal)])
 }
 
-/// The module of `Pointer` where an operand is an address (`pointer_home`).
-/// None where neither is an address.
-fn address_home(check: &mut Ck<'_>, operands: &[Operand; 2]) -> Elab<Option<usize>> {
+/// Whether an operand is an address (`is_pointer`).
+fn an_address(check: &mut Ck<'_>, operands: &[Operand; 2]) -> Elab<bool> {
     for operand in operands {
         let Operand::Walked { part, .. } = operand else {
             continue;
         };
-        if let Some(home) = pointer_home(check, part.type_())? {
-            return Ok(Some(home));
+        if is_pointer(check, part.type_())? {
+            return Ok(true);
         }
     }
-    Ok(None)
+    Ok(false)
 }
 
-/// The module of `Pointer` where a type is an address, by the address of
-/// its block: `Pointer(T)` of the module it is the `Pointer` of. None for
-/// any other type, and for one that waits.
-pub(crate) fn pointer_home(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<usize>> {
+/// Whether a type is an address: `Pointer(T)` of the role `Pointer`. False
+/// for any other type, and for one that waits.
+pub(crate) fn is_pointer(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
     if check.waits_on(type_)?.is_some() {
-        return Ok(None);
+        return Ok(false);
     }
     let weak = check.weak_head(type_)?;
     let (Shape::Rigid(of, Some(_)), _) = check.shape(weak)? else {
-        return Ok(None);
-    };
-    let Some(home) = crate::constructors::address(of.block) else {
-        return Ok(None);
+        return Ok(false);
     };
     Ok(check
         .run_mut()
-        .library_member_in(Name::Pointer, home)
-        .filter(|(block, member)| {
-            *member == of.member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
-        })
-        .map(|_| home))
+        .role(Role::Pointer)
+        .is_some_and(|(block, member)| {
+            member == of.member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
+        }))
 }
 
 /// `==` and `!=` on two addresses (`language/values.md`, Operators,
@@ -1400,11 +1328,9 @@ fn addresses(
     spelling: Spelling<'_>,
     operands: [Operand; 2],
     proposition: bool,
-    home: usize,
 ) -> Elab<Typed<Unknown>> {
     let form = spelling.form();
-    let named = |check: &mut Ck<'_>, name: Name| match check.run_mut().library_member_in(name, home)
-    {
+    let named = |check: &mut Ck<'_>, name: Role| match check.run_mut().role(name) {
         Some((block, member)) => crate::resolve::member(check, block, member),
         None => Err(crate::literals::missing(check, node, name, form)),
     };
@@ -1419,9 +1345,9 @@ fn addresses(
     }
     if !proposition {
         let name = if relation == Relation::Equal {
-            Name::DecideAddressEqual
+            Role::DecideAddressEqual
         } else {
-            Name::DecideAddressNotEqual
+            Role::DecideAddressNotEqual
         };
         let function = named(check, name)?;
         return call_written(
@@ -1435,7 +1361,7 @@ fn addresses(
     for operand in [left, right] {
         let at = operand.node();
         let part = check.walked_apart(|check| {
-            let function = named(check, Name::AddressOf)?;
+            let function = named(check, Role::AddressOf)?;
             call_written(check, at, function, vec![(Some("at"), operand)])
         })?;
         numbers.push(Operand::Walked { node: at, part });
@@ -1444,7 +1370,7 @@ fn addresses(
         .try_into()
         .map_err(|_| Stop::from(luminus_kernel::Wrong::Malformed))?;
     let equal = move |check: &mut Ck<'_>| {
-        let function = library(check, node, Name::Equal, form)?;
+        let function = library(check, node, Role::Equal, form)?;
         call_written(
             check,
             node,
@@ -1456,7 +1382,7 @@ fn addresses(
         return equal(check);
     }
     let part = check.walked_apart(equal)?;
-    let function = library(check, node, Name::Not, form)?;
+    let function = library(check, node, Role::Not, form)?;
     call_written(
         check,
         node,
@@ -1496,8 +1422,8 @@ pub(crate) fn read_as_number(
                 Message::new("a signed integer is no `Natural`: its number is an `Integer`"),
             ));
         }
-        Numeric::Natural => Name::NaturalOf,
-        Numeric::Integer => Name::IntegerOf,
+        Numeric::Natural => Role::NaturalOf,
+        Numeric::Integer => Role::IntegerOf,
         _ => return Ok(Err(typed)),
     };
     let form = "an integer where a number is expected";

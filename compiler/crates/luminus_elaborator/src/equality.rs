@@ -85,8 +85,8 @@ use luminus_terms::{Member, Read as _, Target as Import, Unknown};
 
 use crate::decided::{Asked, Decided};
 use crate::elaboration::{Ck, Elab};
-use crate::library::Name;
 use crate::names::At;
+use crate::roles::Role;
 
 /// The form of a goal: an equation, `Empty`, or any other goal, which
 /// only a contradiction of the equations decides: two constructors that
@@ -349,8 +349,8 @@ pub(crate) fn of_atoms(
         return Ok(Vec::new());
     };
     let mut types = [None, None];
-    for (at, name) in [Name::Natural, Name::Integer].into_iter().enumerate() {
-        if let Some((block, member)) = check.run_mut().library_member(name, None) {
+    for (at, name) in [Role::Natural, Role::Integer].into_iter().enumerate() {
+        if let Some((block, member)) = check.run_mut().role(name) {
             let import = check.run_mut().import(block, member);
             types[at] = Some(check.member_applied(import, &[])?.0);
         }
@@ -437,7 +437,7 @@ pub(crate) type ReadAtoms<'a> = (&'a [(Value<Unknown>, bool)], &'a [Value<Unknow
 fn new_reader(check: &mut Ck<'_>) -> Reader {
     let quotient = check
         .run_mut()
-        .library_member(Name::Quotient, None)
+        .role(Role::Quotient)
         .map(|(block, member)| (std::sync::Arc::as_ptr(block) as usize, member));
     Reader {
         closure: Closure::new(),
@@ -631,8 +631,8 @@ enum Outcome {
 /// The lemmas of the library a proof is written with; none where the
 /// library has them not.
 fn lemmas(check: &mut Ck<'_>) -> Elab<Option<Lemmas>> {
-    let mention = |check: &mut Ck<'_>, name: Name| -> Elab<Option<(Import, Value<Unknown>)>> {
-        let Some((block, member)) = check.run_mut().library_member(name, None) else {
+    let mention = |check: &mut Ck<'_>, name: Role| -> Elab<Option<(Import, Value<Unknown>)>> {
+        let Some((block, member)) = check.run_mut().role(name) else {
             return Ok(None);
         };
         let import = check.run_mut().import(block, member);
@@ -645,11 +645,11 @@ fn lemmas(check: &mut Ck<'_>) -> Elab<Option<Lemmas>> {
         Some((_, congruence)),
         Some((_, empty)),
     ) = (
-        mention(check, Name::Equal)?,
-        mention(check, Name::Symmetry)?,
-        mention(check, Name::Transitivity)?,
-        mention(check, Name::Congruence)?,
-        mention(check, Name::Empty)?,
+        mention(check, Role::Equal)?,
+        mention(check, Role::Symmetry)?,
+        mention(check, Role::Transitivity)?,
+        mention(check, Role::Congruence)?,
+        mention(check, Role::Empty)?,
     )
     else {
         return Ok(None);
@@ -684,7 +684,7 @@ fn opened(check: &mut Ck<'_>, goal: Value<Unknown>) -> Elab<Option<Opened>> {
             goal: Goal::Equal { of, left, right },
         }));
     }
-    if is_member(check, at, Name::Empty)? {
+    if is_member(check, at, Role::Empty)? {
         return Ok(Some(Opened {
             parameters,
             goal: Goal::Empty,
@@ -694,8 +694,8 @@ fn opened(check: &mut Ck<'_>, goal: Value<Unknown>) -> Elab<Option<Opened>> {
 }
 
 /// Whether a value is a member of the library, unapplied.
-fn is_member(check: &mut Ck<'_>, value: Value<Unknown>, name: Name) -> Elab<bool> {
-    let Some((block, member)) = check.run_mut().library_member(name, None) else {
+fn is_member(check: &mut Ck<'_>, value: Value<Unknown>, name: Role) -> Elab<bool> {
+    let Some((block, member)) = check.run_mut().role(name) else {
         return Ok(false);
     };
     let weak = check.weak_head(value)?;

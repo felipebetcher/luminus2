@@ -417,7 +417,7 @@ fn written_locals<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Vec<&'s str>> {
                 crate::cells::cell_of(check, local).is_none()
                     && (written.whole || {
                         let type_ = check.local_type(local);
-                        crate::operators::pointer_home(check, type_)?.is_none()
+                        !crate::operators::is_pointer(check, type_)?
                     })
             }
             Some(_) => true,

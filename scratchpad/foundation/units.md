@@ -82,7 +82,10 @@ now: what was done, moved or tried is in git.
 Units run side by side, each on its own branch, `unit/N`, cut from
 `main`. Commit there as you go, and land in steps: each part that passes
 and stands alone lands when it is ready, so the units beside you meet a
-small change early and not a large one late.
+small change early and not a large one late. A step that renames across
+files lands with the script that does it, beside its plan, runnable from
+the root and safe to run twice: a branch still open runs it on its own
+tip before it rebases over the step.
 
 A queue lands the work (`land.py` beside this file); no session and no
 coordinator moves `main` by hand. The queue only orders: every test runs

@@ -111,14 +111,14 @@ fn judgment_head(
     part: Value<Unknown>,
 ) -> Elab<Option<(usize, u32)>> {
     let name = match judgment {
-        Judgment::Objective => crate::library::Name::Objective,
-        Judgment::Splits => crate::library::Name::Splits,
-        Judgment::Capturable => crate::library::Name::Capturable,
+        Judgment::Objective => crate::roles::Role::Objective,
+        Judgment::Splits => crate::roles::Role::Splits,
+        Judgment::Capturable => crate::roles::Role::Capturable,
         // No goal: what decided arithmetic reads of `depth`.
         Judgment::Depth => return Ok(None),
     };
     let run = check.run_mut();
-    let Some((block, member)) = run.library_member(name, None) else {
+    let Some((block, member)) = run.role(name) else {
         return Ok(None);
     };
     let target = run.import(block, member);

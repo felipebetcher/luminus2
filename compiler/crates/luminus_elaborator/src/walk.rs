@@ -53,7 +53,7 @@ use crate::expression::{call, check_against, checked, match_on, project};
 use crate::names::{At, Place};
 use crate::tuples::tuple_of_its_fields;
 use crate::unify::fits;
-use crate::unknowns::{Role, Waiting, Waits};
+use crate::unknowns::{Purpose, Waiting, Waits};
 
 /// A step of the walk that reads the head of a type, with what it was
 /// given.
@@ -132,7 +132,7 @@ pub(crate) fn postpone<'s>(
         }
     };
     let type_ = asked.type_();
-    let (placeholder, typed) = crate::expression::unknown_at(check, asked, at, Role::Part)?;
+    let (placeholder, typed) = crate::expression::unknown_at(check, asked, at, Purpose::Part)?;
     // The walk goes on where its placeholder was made, without the name
     // reserved for it.
     // A call or a `match` may give a new value once it is walked: a

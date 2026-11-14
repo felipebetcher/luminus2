@@ -406,10 +406,9 @@ states the member it read, as it states a rule of computation.
 The elaborator types a literal by the type expected of it. Where that
 type is an unknown the literal waits, and when its definition ends it
 is of the `Natural`, or of the `Integer` below zero, where nothing
-runs, and LUS2002 where code runs. An operator is a name of the
-library, by one table (`luminus_elaborator`, `operators.rs`): the name
-is looked up in the modules of the library always in scope, whatever
-they export, and the call is written as any call.
+runs, and LUS2002 where code runs. An operator is a role, by one
+table (`luminus_elaborator`, `operators.rs`), and the call is written
+as any call.
 
 ## Decided holes
 
@@ -477,9 +476,14 @@ compiles once. What a key's argument is asked, that it holds no action
 where the callee's type calls through it, is asked at the replay of the
 count where the argument was filled later (`count.rs`, `CalledThrough`).
 
-Every name of the library the compiler reads is a variant of one enum
-with its spelling written once (`luminus_elaborator`, `library.rs`),
-and is looked up in one place, which `structure.rs` guards.
+Every member of the library the compiler reads plays a role, which its
+declaration states (`#[role(name)]`, `language/library.md`, Roles). A
+role is a variant of one enum, `Role`, looked up in one place
+(`luminus_elaborator`, `roles.rs`), which `structure.rs` guards: no name
+of a scope is searched, so a file that binds the role's name to
+something else changes no role. The run knows the one declaration of
+each role from the syntax before it checks anything, and loads every
+module of roles; each module keeps the roles its blocks play.
 
 ## Classes and the count of uses
 

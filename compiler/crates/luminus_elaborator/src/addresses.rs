@@ -194,12 +194,7 @@ pub(crate) fn is_address_type(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab
     let (Shape::Rigid(of, _), _) = check.shape(weak)? else {
         return Ok(false);
     };
-    let now = check.run().statement_index;
-    let Some((block, member)) = check.run_mut().library_member_of(
-        crate::names::LibraryModule::Memory,
-        crate::library::Name::Pointer,
-        Some(now),
-    ) else {
+    let Some((block, member)) = check.run_mut().role(crate::roles::Role::Pointer) else {
         return Ok(false);
     };
     Ok(of.member == member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block)))

@@ -1,0 +1,9 @@
+// A role is declared once: the first declaration in the order of the
+// modules plays it, and this one, of `std.twice`, after `std.prelude`, is
+// refused.
+
+#[role(Natural)] //~ ERROR LUS1007
+public Again = type {
+    public Zero,
+    public Successor(predecessor: Self),
+};

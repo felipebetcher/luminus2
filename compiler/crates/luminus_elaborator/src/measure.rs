@@ -68,9 +68,9 @@ use luminus_terms::{Member, Unknown};
 
 use crate::decided::{Asked, Decided};
 use crate::elaboration::{Ck, Elab};
-use crate::library::Name;
 use crate::names::{At, Place};
-use crate::unknowns::Role;
+use crate::roles::Role;
+use crate::unknowns::Purpose;
 
 /// A measure the checker may take, with how a reader would write it.
 pub(crate) struct Candidate {
@@ -119,7 +119,7 @@ pub(crate) struct Made {
 pub(crate) fn available(check: &mut Ck<'_>) -> bool {
     check
         .run_mut()
-        .library_member(Name::EveryNaturalIsAccessible, None)
+        .role(Role::EveryNaturalIsAccessible)
         .is_some()
 }
 
@@ -137,7 +137,7 @@ pub(crate) fn binder<'s>(
     measured: usize,
 ) -> Elab<(Typed<Unknown>, Made)> {
     let tests = tests_of(check, node);
-    let accessible = library_member(check, Name::Accessible)?;
+    let accessible = role_member(check, Role::Accessible)?;
     let subject = check.subject();
     let function = crate::resolve::member(check, accessible.0, accessible.1)?;
     let type_ = check.call(
@@ -402,7 +402,7 @@ fn gap(
     Ok(match check.numeric(type_) {
         Ok(luminus_kernel::Numeric::Natural) => Some(Candidate {
             text: format!("truncated_difference({b_text}, {a_text})"),
-            value: library_value(check, Name::TruncatedDifference, &[b, a])?,
+            value: library_value(check, Role::TruncatedDifference, &[b, a])?,
         }),
         Ok(luminus_kernel::Numeric::Fixed {
             signed: Some(false),
@@ -411,11 +411,11 @@ fn gap(
             let Some(width) = type_argument(check, type_, 1)? else {
                 return Ok(None);
             };
-            let a = library_value(check, Name::NaturalOf, &[width, a])?;
-            let b = library_value(check, Name::NaturalOf, &[width, b])?;
+            let a = library_value(check, Role::NaturalOf, &[width, a])?;
+            let b = library_value(check, Role::NaturalOf, &[width, b])?;
             Some(Candidate {
                 text: format!("truncated_difference(natural({b_text}), natural({a_text}))"),
-                value: library_value(check, Name::TruncatedDifference, &[b, a])?,
+                value: library_value(check, Role::TruncatedDifference, &[b, a])?,
             })
         }
         _ => None,
@@ -487,11 +487,11 @@ fn candidate(
             };
             Some(Candidate {
                 text: format!("natural({name})"),
-                value: library_value(check, Name::NaturalOf, &[width, local])?,
+                value: library_value(check, Role::NaturalOf, &[width, local])?,
             })
         }
         _ => {
-            let list = check.run_mut().library_member(Name::List, None);
+            let list = check.run_mut().role(Role::List);
             let is_list = match (list, check.shape(type_)?) {
                 (Some((block, member)), (Shape::Rigid(mentioned, Some(_)), _)) => {
                     mentioned.member == member
@@ -507,18 +507,16 @@ fn candidate(
                 };
                 return Ok(Some(Candidate {
                     text: format!("length({name})"),
-                    value: library_value(check, Name::Length, &[item, local])?,
+                    value: library_value(check, Role::Length, &[item, local])?,
                 }));
             }
             // Of another inductive type, the number of its constructors.
-            if !check.counts_nodes(type_)?
-                || check.run_mut().library_member(Name::Nodes, None).is_none()
-            {
+            if !check.counts_nodes(type_)? || check.run_mut().role(Role::Nodes).is_none() {
                 return Ok(None);
             }
             Some(Candidate {
                 text: format!("nodes({name})"),
-                value: library_value(check, Name::Nodes, &[type_, local])?,
+                value: library_value(check, Role::Nodes, &[type_, local])?,
             })
         }
     })
@@ -539,19 +537,19 @@ fn type_argument(
     Ok(Some(check.argument_at(arguments, position)?))
 }
 
-/// A member of the library, which the run has where it gives a fuel.
-fn library_member<'s>(
+/// The member that plays a role, which the run has where it gives a fuel.
+fn role_member<'s>(
     check: &mut Ck<'s>,
-    name: Name,
+    name: Role,
 ) -> Elab<(&'s std::sync::Arc<luminus_terms::Block>, Member)> {
-    let found = check.run_mut().library_member(name, None);
+    let found = check.run_mut().role(name);
     Ok(found.ok_or(luminus_kernel::Wrong::Malformed)?)
 }
 
 /// A member of the library at values.
 fn library_value(
     check: &mut Ck<'_>,
-    name: Name,
+    name: Role,
     values: &[Value<Unknown>],
 ) -> Elab<Value<Unknown>> {
     Ok(library_applied(check, name, values)?.0)
@@ -559,11 +557,11 @@ fn library_value(
 
 fn library_applied(
     check: &mut Ck<'_>,
-    name: Name,
+    name: Role,
     values: &[Value<Unknown>],
 ) -> Elab<(Value<Unknown>, Value<Unknown>)> {
     let run = check.run_mut();
-    let Some((block, member)) = run.library_member(name, None) else {
+    let Some((block, member)) = run.role(name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let target = run.import(block, member);
@@ -630,7 +628,8 @@ fn inner_call(
     parameter: &Parameter<Unknown>,
     at: At,
 ) -> Elab<Typed<Unknown>> {
-    let (fuel, typed) = crate::expression::unknown_at(check, parameter.expected, at, Role::Made)?;
+    let (fuel, typed) =
+        crate::expression::unknown_at(check, parameter.expected, at, Purpose::Made)?;
     let run = check.run_mut();
     let call = Call {
         fuel,
@@ -661,7 +660,7 @@ fn entry(
         .map(|(_, maker)| *maker);
     let value = match maker {
         Some(maker) => check.value_applied(maker, &[measure])?,
-        None => library_value(check, Name::EveryNaturalIsAccessible, &[measure])?,
+        None => library_value(check, Role::EveryNaturalIsAccessible, &[measure])?,
     };
     let typed = check.written_typed(value)?;
     crate::expression::checked(check, node_of(at)?, typed, parameter.expected)
@@ -692,7 +691,7 @@ pub(crate) fn ends(
 ) -> Elab<Vec<u32>> {
     let fuel = check.run_mut().context.pop::<Fuel>();
     let binder = fuel.binder.ok_or(luminus_kernel::Wrong::Malformed)?;
-    let (every, every_type) = library_applied(check, Name::EveryNaturalIsAccessible, &[])?;
+    let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
     if let Some(order) = crate::termination::join_order(calls, place) {
         // The list goes down: the fuel is passed as it is.
         let zero = zero(check)?;
@@ -1102,7 +1101,7 @@ fn nested_fuel(
         ) else {
             return Ok(None);
         };
-        let goal = library_value(check, Name::Objective, &[rest_type])?;
+        let goal = library_value(check, Role::Objective, &[rest_type])?;
         let (hole, typed) = check.hole_of(goal)?;
         let decided = crate::unify::in_own_scope(check, hole, |check, own| {
             crate::decided::decided(check, own, goal, place.at, Asked::Quietly)
@@ -1114,7 +1113,7 @@ fn nested_fuel(
         let objective = check.value(&typed)?;
         let (pairs, pairs_type) = library_applied(
             check,
-            Name::NaturalFirstPairsAreAccessible,
+            Role::NaturalFirstPairsAreAccessible,
             &[rest_type, rest_less, maker, objective],
         )?;
         measure = check.tuple_value(&[value, measure]);
@@ -1125,7 +1124,7 @@ fn nested_fuel(
 
 /// The `Natural` zero.
 fn zero(check: &mut Ck<'_>) -> Elab<Value<Unknown>> {
-    let natural = library_value(check, Name::Natural, &[])?;
+    let natural = library_value(check, Role::Natural, &[])?;
     let written = check.written_typed(natural)?;
     let expected = check.as_expected(&written)?;
     let typed = check.number(luminus_kernel::Fresh::NEW, expected, false, &[])?;

@@ -56,7 +56,7 @@ use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::Operand;
-use crate::library::Name;
+use crate::roles::Role;
 
 /// A step of a path, as written.
 #[derive(Clone, Copy)]
@@ -360,9 +360,9 @@ fn element_read(
 ) -> Elab<Typed<Unknown>> {
     let held = element_type(check, node, &array)?;
     let name = if copied(check, held)? {
-        Name::ReadAt
+        Role::ReadAt
     } else {
-        Name::MoveOutAt
+        Role::MoveOutAt
     };
     let began = check.began();
     let call = element_call(check, node, name, array, index)?;
@@ -378,9 +378,9 @@ fn element_address(
     index: Node,
 ) -> Elab<Typed<Unknown>> {
     if matches!(check.standing(), Standing::Erased) {
-        let home = home_of(check, node, &array)?;
-        let at_cell = crate::cells::library_in(check, node, Name::AtCell, home)?;
-        let natural = crate::cells::library_in(check, node, Name::NaturalOf, home)?;
+        pointer(check, node, &array)?;
+        let at_cell = crate::cells::role(check, node, Role::AtCell)?;
+        let natural = crate::cells::role(check, node, Role::NaturalOf)?;
         let at_cell = at_cell.clone_walked(check)?;
         let number = check.walked_apart(|check| {
             let natural = natural.clone_walked(check)?;
@@ -403,7 +403,7 @@ fn element_address(
         );
     }
     let began = check.began();
-    let call = element_call(check, node, Name::IndexOf, array, index)?;
+    let call = element_call(check, node, Role::IndexOf, array, index)?;
     in_front(check, node, &began, call, 2)
 }
 
@@ -416,8 +416,8 @@ fn element_written(
     index: Node,
     value: Node,
 ) -> Elab<()> {
-    let home = home_of(check, item, &array)?;
-    let write = crate::cells::library_in(check, item, Name::WriteAt, home)?;
+    pointer(check, item, &array)?;
+    let write = crate::cells::role(check, item, Role::WriteAt)?;
     let held = element_type(check, item, &array)?;
     let array = check.value(&array)?;
     crate::cells::written_statement(check, item, move |check| {
@@ -440,8 +440,8 @@ fn element_written(
 /// `write` of the cell at an address, its access found by the search, as
 /// a statement whose access comes back into scope.
 fn write_cell(check: &mut Ck<'_>, item: Node, at: Typed<Unknown>, value: Node) -> Elab<()> {
-    let home = home_of(check, item, &at)?;
-    let write = crate::cells::library_in(check, item, Name::Write, home)?;
+    pointer(check, item, &at)?;
+    let write = crate::cells::role(check, item, Role::Write)?;
     let Some(held) = check.pointed(at.type_())? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -474,12 +474,12 @@ fn held_at(check: &mut Ck<'_>, value: Node, held: Value<Unknown>) -> Elab<Operan
 fn element_call(
     check: &mut Ck<'_>,
     node: Node,
-    name: Name,
+    name: Role,
     array: Typed<Unknown>,
     index: Node,
 ) -> Elab<Typed<Unknown>> {
-    let home = home_of(check, node, &array)?;
-    let function = crate::cells::library_in(check, node, name, home)?.clone_walked(check)?;
+    pointer(check, node, &array)?;
+    let function = crate::cells::role(check, node, name)?.clone_walked(check)?;
     let array = operand(check, node, &array)?;
     crate::expression::call_written(
         check,
@@ -495,11 +495,12 @@ fn operand(check: &mut Ck<'_>, node: Node, at: &Typed<Unknown>) -> Elab<Operand>
     crate::tokens::value_operand(check, node, value)
 }
 
-/// The module of `Pointer` an address is of.
-fn home_of(check: &mut Ck<'_>, node: Node, at: &Typed<Unknown>) -> Elab<usize> {
-    match crate::operators::pointer_home(check, at.type_())? {
-        Some(home) => Ok(home),
-        None => Err(no_array(check, node)),
+/// That a part is an address (`operators::is_pointer`).
+fn pointer(check: &mut Ck<'_>, node: Node, at: &Typed<Unknown>) -> Elab<()> {
+    if crate::operators::is_pointer(check, at.type_())? {
+        Ok(())
+    } else {
+        Err(no_array(check, node))
     }
 }
 

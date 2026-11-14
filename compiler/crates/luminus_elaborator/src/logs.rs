@@ -267,8 +267,8 @@ logs! {
     lifted: Appended<(Member, luminus_kernel::Typed<Unknown>)>,
     /// The definitions of the statement in work that may be names the
     /// rules know: each is stated once its cycle of calls is closed
-    /// (`definition.rs`, `state_known`).
-    known_owed: Appended<((crate::library::Name, luminus_syntax::Node), Member)>,
+    /// (`definition.rs`, `state_role`).
+    known_owed: Appended<((crate::roles::Role, luminus_syntax::Node), Member)>,
     /// The types whose class was asked of a rule while another type of
     /// the block lacked constructors, each with the statement and the
     /// place of its name: they are asked again when the block ends.

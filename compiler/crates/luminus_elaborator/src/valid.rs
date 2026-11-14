@@ -61,8 +61,8 @@ use luminus_terms::{Declaration, Read, Target, Unknown};
 
 use crate::contents;
 use crate::elaboration::{Ck, Elab};
-use crate::library::Name;
-use crate::names::{At, LibraryModule};
+use crate::names::At;
+use crate::roles::Role;
 use crate::unify::Own;
 
 /// The constructors of `Layout`, by number (the prelude, `Layout`).
@@ -134,14 +134,9 @@ fn valid_proof(
 /// the value and that it is filled, and `bytes_of_valid_value` that its
 /// bytes are those. LUS3005 where none holds.
 pub(crate) fn kept(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At) -> Elab<Decided> {
-    let now = check.run().statement_index;
     let (Some((block, kept)), Some((valid_block, valid))) = (
-        check
-            .run_mut()
-            .library_member_of(LibraryModule::Bytes, Name::Kept, Some(now)),
-        check
-            .run_mut()
-            .library_member_of(LibraryModule::Bytes, Name::Valid, Some(now)),
+        check.run_mut().role(Role::Kept),
+        check.run_mut().role(Role::Valid),
     ) else {
         return Ok(Decided::Other);
     };
@@ -201,7 +196,7 @@ pub(crate) fn kept(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At)
         Ok(valid) => valid,
         Err(reason) => return Ok(Decided::Fails(reason)),
     };
-    let Some(same_lemma) = bytes_member(check, Name::BytesOfValidValue) else {
+    let Some(same_lemma) = bytes_member(check, Role::BytesOfValidValue) else {
         return Ok(Decided::Fails(NO_LIBRARY));
     };
     let value = check.field_of(valid, 0)?;
@@ -301,7 +296,7 @@ fn reading<'h, 'o>(own: &'o Own, at: At, hints: &'h mut Vec<Hint>) -> Reading<'h
 fn hint(
     check: &mut Ck<'_>,
     reading: &mut Reading<'_, '_>,
-    name: Name,
+    name: Role,
     first: &[Value<Unknown>],
 ) -> Elab<bool> {
     let Some(lemma) = bytes_member(check, name) else {
@@ -332,12 +327,7 @@ fn hint(
 /// The constructor of `Valid`, `T` and the bytes, where the type is
 /// `Valid(T, bytes)`.
 fn asked(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Asked>> {
-    let now = check.run().statement_index;
-    let Some((block, valid)) =
-        check
-            .run_mut()
-            .library_member_of(LibraryModule::Bytes, Name::Valid, Some(now))
-    else {
+    let Some((block, valid)) = check.run_mut().role(Role::Valid) else {
         return Ok(None);
     };
     let weak = check.weak_head(type_)?;
@@ -367,10 +357,9 @@ fn asked(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Asked>> {
 }
 
 /// A member of `bytes.lus`, of the file itself or of that module.
-fn bytes_member(check: &mut Ck<'_>, name: Name) -> Option<Target> {
-    let now = check.run().statement_index;
+fn bytes_member(check: &mut Ck<'_>, name: Role) -> Option<Target> {
     let run = check.run_mut();
-    let (block, member) = run.library_member_of(LibraryModule::Bytes, name, Some(now))?;
+    let (block, member) = run.role(name)?;
     Some(run.import(block, member))
 }
 
@@ -381,12 +370,7 @@ fn to_bytes_item(
     held: Value<Unknown>,
     bytes: Value<Unknown>,
 ) -> Elab<Option<Value<Unknown>>> {
-    let now = check.run().statement_index;
-    let Some((block, to_bytes)) =
-        check
-            .run_mut()
-            .library_member_of(LibraryModule::Bytes, Name::ToBytes, Some(now))
-    else {
+    let Some((block, to_bytes)) = check.run_mut().role(Role::ToBytes) else {
         return Ok(None);
     };
     let Value::Neutral(neutral) = check.read_through(bytes)? else {
@@ -430,7 +414,7 @@ fn of_value(
     check.give(&mut telescope, whole)?;
     given.push(whole);
     // `long` and, last, `read` by the lemmas of `to_bytes`.
-    let lemmas = [Name::LengthOfBytesIsSize, Name::ToBytesReadsBack];
+    let lemmas = [Role::LengthOfBytesIsSize, Role::ToBytesReadsBack];
     let (Some(long_lemma), Some(read_lemma)) = (
         bytes_member(check, lemmas[0]),
         bytes_member(check, lemmas[1]),
@@ -513,7 +497,7 @@ fn read(
         let Some(cells_value) = initialized_cells(check, element_type, &items)? else {
             return Ok(Err(NO_LIBRARY));
         };
-        let Some(lemma) = bytes_member(check, Name::ReadCellsMakeValidArray) else {
+        let Some(lemma) = bytes_member(check, Role::ReadCellsMakeValidArray) else {
             return Ok(Err(NO_LIBRARY));
         };
         let first = [element_type, length, bytes, cells_value];
@@ -604,10 +588,10 @@ fn proved_here(
     if let Some(fact) = contents::fact(check, own, goal)? {
         return Ok(Some(fact));
     }
-    if let Some(call) = contents::library_call(check, goal, &[Name::Filled, Name::FilledCells])? {
+    if let Some(call) = contents::library_call(check, goal, &[Role::Filled, Role::FilledCells])? {
         let found = match (call.name, &call.arguments[..]) {
-            (Name::Filled, [held, value]) => contents::filled(check, own, *held, *value, at)?,
-            (Name::FilledCells, [held, cells]) => {
+            (Role::Filled, [held, value]) => contents::filled(check, own, *held, *value, at)?,
+            (Role::FilledCells, [held, cells]) => {
                 contents::cells_filled(check, own, *held, *cells, at)?
             }
             _ => None,
@@ -617,11 +601,11 @@ fn proved_here(
         }
     }
     // A value in hand has every address bounded.
-    if let Some(call) = bytes_call(check, goal, Name::Bounded)?
+    if let Some(call) = bytes_call(check, goal, Role::Bounded)?
         && let [held, value] = call[..]
         && let Value::Local(local) = check.force(value)?
         && matches!(check.in_hand(local), Ok(true))
-        && let Some(lemma) = bytes_member(check, Name::HeldBounded)
+        && let Some(lemma) = bytes_member(check, Role::HeldBounded)
     {
         let (proof, bounded) = check.member_applied(lemma, &[held, value])?;
         if check.converts_as_it_stands(bounded, goal)? {
@@ -656,7 +640,7 @@ fn proved_here(
 
 /// `layout(T)`, as the kernel computes it; none where it is stuck.
 fn layout_of(check: &mut Ck<'_>, held: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
-    let Some(layout) = contents::library_value(check, Name::LayoutOf, &[held])? else {
+    let Some(layout) = contents::library_value(check, Role::LayoutOf, &[held])? else {
         return Ok(None);
     };
     let weak = check.weak_head(layout)?;
@@ -733,7 +717,7 @@ fn is_whole(check: &mut Ck<'_>, held: Value<Unknown>) -> Elab<bool> {
     let Some(layout) = layout_of(check, held)? else {
         return Ok(false);
     };
-    let Some(whole) = bytes_member(check, Name::Whole) else {
+    let Some(whole) = bytes_member(check, Role::Whole) else {
         return Ok(false);
     };
     let whole = check.member_at(whole, &[layout])?;
@@ -751,7 +735,7 @@ fn closed_size(check: &mut Ck<'_>, held: Value<Unknown>) -> Elab<Option<u64>> {
 
 /// `size_of(layout)`.
 fn size_of(check: &mut Ck<'_>, layout: Value<Unknown>) -> Elab<Value<Unknown>> {
-    contents::library_value(check, Name::SizeOf, &[layout])?
+    contents::library_value(check, Role::SizeOf, &[layout])?
         .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
 
@@ -765,13 +749,13 @@ enum Cells {
 
 /// `values` where the bytes are `contents(numbers(values))`.
 fn numbers_of(check: &mut Ck<'_>, bytes: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
-    let Some(call) = contents::library_call(check, bytes, &[Name::Contents])? else {
+    let Some(call) = contents::library_call(check, bytes, &[Role::Contents])? else {
         return Ok(None);
     };
     let [_, list] = call.arguments[..] else {
         return Ok(None);
     };
-    Ok(match bytes_call(check, list, Name::Numbers)?.as_deref() {
+    Ok(match bytes_call(check, list, Role::Numbers)?.as_deref() {
         Some([values]) => Some(*values),
         _ => None,
     })
@@ -1013,7 +997,7 @@ fn closed_bytes(check: &mut Ck<'_>, contents: &[Value<Unknown>]) -> Elab<Option<
 
 /// The closed `n` of a byte `number(n)`.
 fn number_of_byte(check: &mut Ck<'_>, byte: Value<Unknown>) -> Elab<Option<u8>> {
-    let Some(call) = bytes_call(check, byte, Name::Number)? else {
+    let Some(call) = bytes_call(check, byte, Role::Number)? else {
         return Ok(None);
     };
     let [n] = call[..] else {
@@ -1026,14 +1010,9 @@ fn number_of_byte(check: &mut Ck<'_>, byte: Value<Unknown>) -> Elab<Option<u8>> 
 fn bytes_call(
     check: &mut Ck<'_>,
     value: Value<Unknown>,
-    name: Name,
+    name: Role,
 ) -> Elab<Option<Vec<Value<Unknown>>>> {
-    let now = check.run().statement_index;
-    let Some((block, member)) =
-        check
-            .run_mut()
-            .library_member_of(LibraryModule::Bytes, name, Some(now))
-    else {
+    let Some((block, member)) = check.run_mut().role(name) else {
         return Ok(None);
     };
     // A declared member called is rigid, a definition waits.
@@ -1071,7 +1050,7 @@ fn integer(
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
-        let Some(call) = bytes_call(check, byte, Name::Number)? else {
+        let Some(call) = bytes_call(check, byte, Role::Number)? else {
             return Ok(None);
         };
         let [n] = call[..] else {
@@ -1090,7 +1069,7 @@ fn integer(
         check.argument_at(arguments, 0)?,
         check.argument_at(arguments, 1)?,
     );
-    let Some(from_numbers) = bytes_member(check, Name::FromNumbers) else {
+    let Some(from_numbers) = bytes_member(check, Role::FromNumbers) else {
         return Ok(None);
     };
     // The numbers are of the type `from_numbers` reads a list of.
@@ -1111,7 +1090,7 @@ fn integer(
     if !hint(
         check,
         reading,
-        Name::NumbersReadAsInteger,
+        Role::NumbersReadAsInteger,
         &[sign, width, values],
     )? {
         return Ok(None);
@@ -1160,12 +1139,12 @@ fn numbered_integer(
         return Ok(None);
     };
     let (Some(dropped), Some(from_numbers)) = (
-        contents::library_value(check, Name::Drop, &[word, at, values])?,
-        bytes_member(check, Name::FromNumbers),
+        contents::library_value(check, Role::Drop, &[word, at, values])?,
+        bytes_member(check, Role::FromNumbers),
     ) else {
         return Ok(None);
     };
-    let Some(window) = contents::library_value(check, Name::Take, &[word, size, dropped])? else {
+    let Some(window) = contents::library_value(check, Role::Take, &[word, size, dropped])? else {
         return Ok(None);
     };
     let (from_numbers, _) = check.member_applied(from_numbers, &[])?;
@@ -1173,7 +1152,7 @@ fn numbered_integer(
     if !hint(
         check,
         reading,
-        Name::NumbersAtReadAsInteger,
+        Role::NumbersAtReadAsInteger,
         &[sign, width, values, at],
     )? {
         return Ok(None);
@@ -1189,11 +1168,11 @@ fn numbered_byte(
     values: Value<Unknown>,
     at: Value<Unknown>,
 ) -> Elab<Option<Value<Unknown>>> {
-    let Some(number_at) = bytes_member(check, Name::NumberAt) else {
+    let Some(number_at) = bytes_member(check, Role::NumberAt) else {
         return Ok(None);
     };
     let value = check.member_at(number_at, &[values, at])?;
-    if !hint(check, reading, Name::NumberAtReadsAsByte, &[values, at])? {
+    if !hint(check, reading, Role::NumberAtReadsAsByte, &[values, at])? {
         return Ok(None);
     }
     Ok(Some(value))
@@ -1212,7 +1191,7 @@ fn address(
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
-        let Some(call) = bytes_call(check, byte, Name::Piece)? else {
+        let Some(call) = bytes_call(check, byte, Role::Piece)? else {
             return Ok(None);
         };
         let [pointed, address, k] = call[..] else {
@@ -1236,14 +1215,14 @@ fn address(
     let Some(target) = pointed_type(check, held)? else {
         return Ok(None);
     };
-    let Some(address_as) = bytes_member(check, Name::AddressAs) else {
+    let Some(address_as) = bytes_member(check, Role::AddressAs) else {
         return Ok(None);
     };
     let value = check.member_at(address_as, &[pointed, target, of])?;
     if !hint(
         check,
         reading,
-        Name::PiecesOfRetypedAddressAreSame,
+        Role::PiecesOfRetypedAddressAreSame,
         &[pointed, target, of],
     )? {
         return Ok(None);
@@ -1251,7 +1230,7 @@ fn address(
     // An address in hand is bounded (`held_bounded`).
     if let Value::Local(local) = check.force(of)?
         && matches!(check.in_hand(local), Ok(true))
-        && let Some(lemma) = bytes_member(check, Name::HeldBounded)
+        && let Some(lemma) = bytes_member(check, Role::HeldBounded)
     {
         let of_type = check.local_type(local);
         let held = check.member_applied(lemma, &[of_type, of])?;
@@ -1262,10 +1241,10 @@ fn address(
     if !hint(
         check,
         reading,
-        Name::RetypedSmallerAddressKeepsBound,
+        Role::RetypedSmallerAddressKeepsBound,
         &first,
     )? {
-        hint(check, reading, Name::RetypedAddressIsBounded, &first)?;
+        hint(check, reading, Role::RetypedAddressIsBounded, &first)?;
     }
     Ok(Some(value))
 }
@@ -1296,8 +1275,7 @@ fn list_value(
     held: Value<Unknown>,
     items: &[Value<Unknown>],
 ) -> Elab<Option<Value<Unknown>>> {
-    let now = check.run().statement_index;
-    let Some((list_block, list)) = check.run_mut().library_member(Name::List, Some(now)) else {
+    let Some((list_block, list)) = check.run_mut().role(Role::List) else {
         return Ok(None);
     };
     let constructors = check
@@ -1333,10 +1311,9 @@ fn initialized_cells(
     held: Value<Unknown>,
     items: &[Value<Unknown>],
 ) -> Elab<Option<Value<Unknown>>> {
-    let now = check.run().statement_index;
     let (Some((content_block, content)), Some((list_block, list))) = (
-        check.run_mut().library_member(Name::Content, Some(now)),
-        check.run_mut().library_member(Name::List, Some(now)),
+        check.run_mut().role(Role::Content),
+        check.run_mut().role(Role::List),
     ) else {
         return Ok(None);
     };

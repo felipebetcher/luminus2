@@ -1,0 +1,8 @@
+// A module of roles that no file imports is in every run, so a list
+// written anywhere reads this `Sequence`.
+
+#[role(List)]
+public Sequence = ghost type (T: Type) {
+    public Nil,
+    public Prepend(head: T, tail: Self(T)),
+};

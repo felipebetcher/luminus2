@@ -56,8 +56,6 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `functions`: a function and a lambda.
 - `judgment`: the stage that decides `Objective`, `Splits` and
   `Capturable` from the facts of the scope.
-- `library`: the names of the library the compiler knows, each spelling
-  written once, with one lookup.
 - `literals`: numbers, floats, lists, a value repeated, strings and the
   address of a constant.
 - `local`: a member a block binds by name, written over the locals it
@@ -87,6 +85,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `records`: a write to a field of a local with no address, at any
   depth.
 - `resolve`: what a name and a path of the source stand for.
+- `roles`: the roles the compiler reads, the run's table of their
+  declarations, and the one lookup, `Elaboration::role`.
 - `root_module`: `main` of the root module of a build, its type and
   where it may be named.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
@@ -130,10 +130,11 @@ built (`constructors.rs`, `constructing`), a branch is written (`rows.rs`,
 reads through any constructor a field that is copied, and is LUS4022 for
 one used once (`expression.rs`, `taken_out`).
 
-**The library's names.** A name the rules or the checker read is a
-variant of `Name` (`library.rs`) with one lookup. A declaration of a
-module of `std` that has the name and the shape of one is stated so in
-its block (`definition.rs`, `state_known`), and a run without it says
+**Roles.** A member of the library the rules or the checker read plays
+a role (`roles.rs`), a variant of `Role`, read by one lookup. A
+declaration under `std` plays one by `#[role(name)]` (`attributes.rs`):
+a second declaration is LUS1007, a shape the rule does not read LUS1015
+(`definition.rs`, `state_role`), and a form whose role the run lacks is
 LUS1004, naming the form.
 
 ## Tests

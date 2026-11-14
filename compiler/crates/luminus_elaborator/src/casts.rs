@@ -22,12 +22,12 @@ use luminus_terms::{Kind, Member, Unknown};
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{
-    check_against, checked, equal_in_file, escaped, sort, unknown_at, with_its_type,
+    check_against, checked, equal_of_role, escaped, sort, unknown_at, with_its_type,
 };
 use crate::front::Front;
 use crate::statements::Writing;
 use crate::unify::fits;
-use crate::unknowns::Role;
+use crate::unknowns::Purpose;
 
 /// A `match` on a proof of `Equal(a, b)` whose type expected is no
 /// proposition, whose one branch refines a variable `b` to `a`, and where
@@ -302,12 +302,12 @@ fn decided_equation(
     let Some(of) = of else {
         return Ok(None);
     };
-    let goal = equal_in_file(check, node, [of, one, other])?;
+    let goal = equal_of_role(check, node, [of, one, other])?;
     let trial = crate::elaboration::attempt(check);
     let made = (|| {
         let typed = check.written_typed(goal)?;
         let expected = check.as_expected(&typed)?;
-        let (unknown, hole) = unknown_at(check, expected, at_node(node), Role::Made)?;
+        let (unknown, hole) = unknown_at(check, expected, at_node(node), Purpose::Made)?;
         let decided = crate::unify::in_own_scope(check, unknown, |check, own| {
             crate::decided::decided(
                 check,

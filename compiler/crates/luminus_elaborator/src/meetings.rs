@@ -577,7 +577,7 @@ fn open_arguments(
                 check,
                 expected,
                 at_node(node),
-                crate::unknowns::Role::Made,
+                crate::unknowns::Purpose::Made,
             )?;
             *value = check.value(&hole)?;
             changed = true;

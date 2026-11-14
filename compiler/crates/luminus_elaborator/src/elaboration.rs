@@ -73,7 +73,7 @@ use luminus_terms::{Block, Class, Import, Kind, Member, Read, Site, Target, Term
 use crate::context::Context;
 use crate::logs::Logs;
 use crate::names::{At, Constructor, Found, Module, NameRead, Names, Place, Program, Stands};
-use crate::unknowns::{Role, UnknownEntry, Unknowns, Waiting, Waits};
+use crate::unknowns::{Purpose, UnknownEntry, Unknowns, Waiting, Waits};
 
 pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
 
@@ -277,6 +277,11 @@ pub(crate) struct Elaboration<'s> {
     /// The names looked up in other modules, each once.
     names_read: Vec<NameRead>,
     names_seen: HashSet<(usize, &'s str)>,
+    /// The roles read of other modules, each once.
+    pub(crate) roles_read: Vec<crate::roles::Role>,
+    /// The roles the block in work plays, each once a statement declared
+    /// it and it stood (`definition.rs`, `state_role`).
+    pub(crate) roles_in_work: Vec<(crate::roles::Role, Member)>,
     imported: Vec<(&'s Arc<Block>, Member)>,
     pub(crate) own: HashMap<&'s str, Own>,
     pub(crate) own_types: HashMap<Member, Vec<Constructor>>,
@@ -425,6 +430,8 @@ impl<'s> Elaboration<'s> {
             aliases: 0,
             names_read: Vec::new(),
             names_seen: HashSet::new(),
+            roles_read: Vec::new(),
+            roles_in_work: Vec::new(),
             writer: Writer::new(),
             statement,
             statement_index: 0,
@@ -735,7 +742,7 @@ impl<'s> Elaboration<'s> {
 
     /// Notes an unknown the writer made in the scope now: it is to be
     /// filled before its statement ends.
-    fn noted(&mut self, unknown: Unknown, type_: Value<Unknown>, place: Place, role: Role) {
+    fn noted(&mut self, unknown: Unknown, type_: Value<Unknown>, place: Place, role: Purpose) {
         let entry = self.entry(unknown, Some(type_), place, role);
         self.unknowns.push(entry, true);
     }
@@ -746,7 +753,7 @@ impl<'s> Elaboration<'s> {
         unknown: Unknown,
         type_: Option<Value<Unknown>>,
         place: Place,
-        role: Role,
+        role: Purpose,
     ) -> UnknownEntry {
         UnknownEntry {
             unknown,
@@ -905,21 +912,6 @@ impl<'s> Elaboration<'s> {
         (found, stands)
     }
 
-    /// What a name the language itself stands for is in a module of the
-    /// library, whether or not the module exports it, kept as a lookup
-    /// as `field` keeps one.
-    pub(crate) fn known_field(
-        &mut self,
-        module: &'s Arc<Module>,
-        name: &'s str,
-    ) -> Option<&'s Stands> {
-        let (found, _) = self.field(module, name);
-        match found {
-            Found::Absent => None,
-            Found::Public | Found::Private => module.known_field(name),
-        }
-    }
-
     pub(crate) fn names_read(&mut self) -> Vec<NameRead> {
         std::mem::take(&mut self.names_read)
     }
@@ -1001,7 +993,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
 
     fn made(&mut self, unknown: Unknown, type_: Value<Unknown>) {
         let place = self.place(self.standing_at);
-        let entry = self.entry(unknown, Some(type_), place, Role::Made);
+        let entry = self.entry(unknown, Some(type_), place, Purpose::Made);
         self.unknowns.push(entry, false);
     }
 
@@ -1046,7 +1038,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
     fn kind_unknown(&mut self) -> Option<Unknown> {
         let unknown = self.writer.kind_unknown();
         let place = self.place(self.standing_at);
-        let entry = self.entry(unknown, None, place, Role::Kind);
+        let entry = self.entry(unknown, None, place, Purpose::Kind);
         self.unknowns.push(entry, false);
         Some(unknown)
     }
@@ -1108,15 +1100,13 @@ impl<'s> Run<'s> for Elaboration<'s> {
     }
 
     fn number_read(&mut self, fixed: &'s Arc<Block>, former: Member, signed: bool) -> Option<Term> {
-        // `natural` or `integer` of the library: of the file where it is
-        // the one that declares them, of the modules always in scope
-        // otherwise, whatever they export.
+        // The role `natural` or `integer`.
         let name = if signed {
-            crate::library::Name::IntegerOf
+            crate::roles::Role::IntegerOf
         } else {
-            crate::library::Name::NaturalOf
+            crate::roles::Role::NaturalOf
         };
-        let (block, member) = self.library_member(name, None)?;
+        let (block, member) = self.role(name)?;
         // It is the member stated to read the number of this type.
         let stated = match block.known(member)? {
             luminus_terms::Known::Computed(luminus_terms::Computed::NaturalOf {
@@ -1138,9 +1128,8 @@ impl<'s> Run<'s> for Elaboration<'s> {
     }
 
     fn literal_of_bits(&mut self, of: &'s Arc<Block>, bits_of: Member) -> Option<Term> {
-        // `from_bits` of the module of `bits_of`, whatever it exports.
-        let home = Arc::as_ptr(of) as usize;
-        let (block, member) = self.library_member_in(crate::library::Name::FromBits, home)?;
+        // The role `from_bits`.
+        let (block, member) = self.role(crate::roles::Role::FromBits)?;
         let luminus_terms::Known::FromBits { bits_of: stated } = block.known(member)? else {
             return None;
         };
@@ -1160,14 +1149,13 @@ impl<'s> Run<'s> for Elaboration<'s> {
         rep: Member,
         word: luminus_terms::RepWord,
     ) -> Option<Term> {
-        use crate::library::Name;
+        use crate::roles::Role;
         let name = match word {
-            luminus_terms::RepWord::Cells => Name::RepCells,
-            luminus_terms::RepWord::Integer => Name::FixedIntegerBytes,
-            luminus_terms::RepWord::Address => Name::AddressRep,
+            luminus_terms::RepWord::Cells => Role::RepCells,
+            luminus_terms::RepWord::Integer => Role::FixedIntegerBytes,
+            luminus_terms::RepWord::Address => Role::AddressRep,
         };
-        let (block, member) =
-            self.library_member_of(crate::names::LibraryModule::Bytes, name, None)?;
+        let (block, member) = self.role(name)?;
         let luminus_terms::Known::RepWord {
             word: stated,
             rep: named,
@@ -1188,11 +1176,11 @@ impl<'s> Run<'s> for Elaboration<'s> {
     fn fraction(&mut self, of: Option<&'s Arc<Block>>, former: Member) -> Option<Term> {
         let of = of?;
         let names = [
-            crate::library::Name::PartFraction,
-            crate::library::Name::RationalFraction,
+            crate::roles::Role::PartFraction,
+            crate::roles::Role::RationalFraction,
         ];
         names.into_iter().find_map(|name| {
-            let (block, member) = self.library_member_in(name, Arc::as_ptr(of) as usize)?;
+            let (block, member) = self.role(name)?;
             let luminus_terms::Known::Fraction { of: stated, .. } = block.known(member)? else {
                 return None;
             };
@@ -1211,24 +1199,24 @@ impl<'s> Run<'s> for Elaboration<'s> {
         fraction: Member,
         kind: luminus_kernel::LawKind,
     ) -> Option<luminus_terms::FractionLaw> {
-        use crate::library::Name;
+        use crate::roles::Role;
         let of = of?;
-        let names: &[Name] = match kind {
+        let names: &[Role] = match kind {
             luminus_kernel::LawKind::BottomPositive => {
-                &[Name::PartBottomIsPositive, Name::RationalBottomIsPositive]
+                &[Role::PartBottomIsPositive, Role::RationalBottomIsPositive]
             }
-            luminus_kernel::LawKind::TopPositive => &[Name::PartTopIsPositive],
+            luminus_kernel::LawKind::TopPositive => &[Role::PartTopIsPositive],
             luminus_kernel::LawKind::KeepsRatio => &[
-                Name::PartFractionKeepsRatio,
-                Name::RationalFractionKeepsRatio,
+                Role::PartFractionKeepsRatio,
+                Role::RationalFractionKeepsRatio,
             ],
             luminus_kernel::LawKind::OneSpelling => &[
-                Name::PartsOfEqualCrossProductsAreEqual,
-                Name::RationalsOfEqualCrossProductsAreEqual,
+                Role::PartsOfEqualCrossProductsAreEqual,
+                Role::RationalsOfEqualCrossProductsAreEqual,
             ],
         };
         names.iter().find_map(|name| {
-            let (block, member) = self.library_member_in(*name, Arc::as_ptr(of) as usize)?;
+            let (block, member) = self.role(*name)?;
             let luminus_terms::Known::FractionLaw { law, of: stated } = block.known(member)? else {
                 return None;
             };
@@ -1279,11 +1267,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
         check: &mut Ck<'s>,
         held: Value<Unknown>,
     ) -> Result<Option<Value<Unknown>>, Wrong> {
-        let now = check.run().statement_index;
-        let Some((block, member)) = check
-            .run_mut()
-            .library_member(crate::library::Name::Content, Some(now))
-        else {
+        let Some((block, member)) = check.run_mut().role(crate::roles::Role::Content) else {
             return Ok(None);
         };
         let content = check.run_mut().import(block, member);
@@ -1308,7 +1292,7 @@ impl<'s> Writes<'s> for Elaboration<'s> {
         let entry = self.unknowns.entry(other);
         let entry = UnknownEntry {
             unknown,
-            role: Role::Made,
+            role: Purpose::Made,
             type_: Some(type_),
             standing: entry.standing,
             made: entry.made,
@@ -1325,7 +1309,7 @@ impl<'s> Writes<'s> for Elaboration<'s> {
 
     fn made_here(&mut self, unknown: Unknown, type_: Value<Unknown>) {
         let place = self.place(self.standing_at);
-        self.noted(unknown, type_, place, Role::Made);
+        self.noted(unknown, type_, place, Purpose::Made);
     }
 
     fn stands_for(

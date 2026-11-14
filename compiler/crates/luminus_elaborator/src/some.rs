@@ -19,7 +19,7 @@ use luminus_terms::{Class, Unknown};
 use crate::call::{Callee, Entries, One, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{check_against, checked, infer, unknown_at};
-use crate::unknowns::Role;
+use crate::unknowns::Purpose;
 
 /// How many fields a type has where it is a some-type: a tuple type
 /// whose last field is `self`.
@@ -195,7 +195,7 @@ pub(crate) fn formed<'s>(
                         luminus_kernel::DefaultShape::Given(default) => {
                             check.written_back(default, expected)?
                         }
-                        _ => unknown_at(check, expected, at_node(node), Role::Made)?.1,
+                        _ => unknown_at(check, expected, at_node(node), Purpose::Made)?.1,
                     },
                 };
                 let value = check.value(&typed)?;
@@ -296,7 +296,7 @@ pub(crate) fn through<'s>(
     check.tuple(Fresh::NEW, expected, count, |check, parameter| {
         if parameter.position + 1 < count {
             return Ok::<_, Stop>(
-                unknown_at(check, parameter.expected, at_node(node), Role::Made)?.1,
+                unknown_at(check, parameter.expected, at_node(node), Purpose::Made)?.1,
             );
         }
         let value = value.take().ok_or(luminus_kernel::Wrong::FieldCount)?;

@@ -894,17 +894,11 @@ impl<'r, 's> Spelling<'r, 's> {
         }
     }
 
-    /// The operator a member of a module of `std` stands for, by its own
-    /// name in its module (`operators.rs`, `operator_of`).
+    /// The operator a member stands for, by the role it plays
+    /// (`operators.rs`, `operator_of`).
     fn operator(&self, block: &Arc<Block>, member: Member) -> Option<&'static str> {
         let module = self.run.home(Some(block))?;
-        if !module.knows() {
-            return None;
-        }
-        let (crate::names::Reach::Own, name) = module.names.written(block, member)? else {
-            return None;
-        };
-        crate::operators::operator_of(crate::library::Name::of_spelling(name)?)
+        crate::operators::operator_of(module.names.role_of(block, member)?)
     }
 
     /// How a member that is no constructor is written where the walk

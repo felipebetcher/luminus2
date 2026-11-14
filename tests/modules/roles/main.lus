@@ -1,0 +1,33 @@
+// Each form reads the declaration that plays its role, whatever it is
+// named and whatever this file binds the role's name to
+// (library.md, Roles).
+
+Natural = type { Other };
+Unit = type { Other };
+List = type { Other };
+
+three: Count = 1 + 2;
+sum: Same(1 + 2, 3) = .Reflexivity;
+equal: 1 + 2 == 3 = .Reflexivity;
+items: std.sequences.Sequence(Count) = [1, 2];
+nothing = function (n: Count) { };
+
+// A hypothesis of a branch is the role `Equal`, whatever the file binds
+// `Equal` to.
+Equal = type { Other };
+double = function (n: Count) -> Count {
+    match n {
+        .Zero { .Zero }
+        .Successor(predecessor = p) { .Successor(.Successor(self(p))) }
+    }
+};
+is_zero = function (n: Count, proof: Same(double(n), Count.Zero) = _) -> Count { n };
+of_a_call = function (a: Count) -> Count {
+    match double(a) {
+        .Zero { is_zero(a) }
+        .Successor(predecessor = p) { a }
+    }
+};
+
+// `length` of this `std` is a helper, not the role.
+two: Count = length(2);

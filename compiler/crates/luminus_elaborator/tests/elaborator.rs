@@ -5,7 +5,8 @@
 use std::fmt::Write;
 
 use luminus_elaborator::{
-    Below, BlockSource, Elaborated, Header, Names, Program, blocks, elaborate,
+    Below, BlockSource, Elaborated, Header, Names, Program, Roles, blocks, elaborate,
+    roles_declared,
 };
 use luminus_kernel::{Collection, Kernel, Limits, Part, Region, Tuning};
 use luminus_syntax::parse;
@@ -90,18 +91,21 @@ fn checked(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel, Region<Unkno
     let tree = parse(text.to_owned()).unwrap();
     assert!(tree.errors().is_empty());
     let statements: Vec<_> = tree.statements().collect();
-    // A file that is its own prelude: it declares the names the rules
-    // know.
+    // A file that is its own prelude: it declares the roles.
     let mut names = Names::new(Header {
         name: "test".to_owned(),
         height: 0,
-        knows: true,
-        library: None,
+        library: true,
+        role_module: Some(0),
         bare: Vec::new(),
         below: Below::default(),
         root_module: false,
     });
-    let program = Program::new();
+    let program = Program::of_paths(
+        [],
+        [],
+        Roles::new([(0, "test".to_owned(), roles_declared(&statements))]),
+    );
     let mut region = Region::new();
     let mut kernel = Kernel::new(limits);
     let mut all = Vec::new();

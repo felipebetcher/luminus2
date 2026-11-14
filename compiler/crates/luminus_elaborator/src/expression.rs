@@ -80,19 +80,19 @@ use luminus_terms::{Class, Kind, Member, Read, Target, Unknown};
 
 use crate::call::{Callee, Entries, One, argument, hole, read_entries};
 use crate::casts::{cast_where_equal, transport};
-use crate::constructors::{Which, address, construct, construct_numbered, former_applied};
+use crate::constructors::{Which, construct, construct_numbered, former_applied};
 use crate::elaboration::{Ck, Elab, Stop, blame, node as at_node, token as at_token};
 use crate::front::{self, named};
 use crate::functions::{Before, function, lambda};
-use crate::library::Name;
 use crate::marks::{Marking, marking};
 use crate::names::{At, Stands};
 use crate::places::{Place, Root, Step as PlaceStep};
 use crate::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
+use crate::roles::Role;
 use crate::statements::{Writing, block};
 use crate::tuples::{tuple, tuple_of_its_fields, tuple_type};
 use crate::unify::fits;
-use crate::unknowns::Role;
+use crate::unknowns::Purpose;
 use crate::walk::{Step, postpone};
 use luminus_kernel::Escape;
 
@@ -132,7 +132,7 @@ pub(crate) fn unknown_at(
     check: &mut Ck<'_>,
     expected: Expected<Unknown>,
     at: At,
-    role: Role,
+    role: Purpose,
 ) -> Elab<(Unknown, Typed<Unknown>)> {
     let (unknown, typed) = check.hole(expected)?;
     let run = check.run_mut();
@@ -641,8 +641,8 @@ pub(crate) fn unapplied<'s>(
             let step = Step::Check { node, expected };
             return postpone(check, step, Some(expected), on, at_node(node)).map(Some);
         }
-        if let Some((name, domain)) = crate::operators::at_number(check, operation, first)? {
-            let library = crate::operators::member_for(check, name, domain);
+        if let Some((name, _)) = crate::operators::at_number(check, operation, first)? {
+            let library = check.run_mut().role(name);
             callee = library.ok_or_else(|| {
                 crate::literals::missing(check, node, name, "the function of an operation")
             })?;
@@ -890,22 +890,16 @@ pub(crate) fn read_at(
     };
     let weak = check.weak_head(part.type_())?;
     let pointer = match check.shape(weak)? {
-        (Shape::Rigid(of, Some(arguments)), _) if arguments.count() == 1 => {
-            match address(of.block) {
-                Some(home) => check
-                    .run_mut()
-                    .library_member_in(Name::Pointer, home)
-                    .filter(|(block, member)| {
-                        *member == of.member
-                            && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
-                    })
-                    .map(|_| (home, check.argument_at(arguments, 0))),
-                None => None,
-            }
-        }
+        (Shape::Rigid(of, Some(arguments)), _) if arguments.count() == 1 => check
+            .run_mut()
+            .role(Role::Pointer)
+            .filter(|(block, member)| {
+                *member == of.member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
+            })
+            .map(|_| check.argument_at(arguments, 0)),
         _ => None,
     };
-    let Some((home, held)) = pointer else {
+    let Some(held) = pointer else {
         return Err(check.run_mut().error(
             Code::NoSuchField,
             at_node(node),
@@ -915,8 +909,8 @@ pub(crate) fn read_at(
         ));
     };
     let free = matches!(check.class_of(held?)?, class if class.in_program == luminus_kernel::Answer::Yes && class.used_once == luminus_kernel::Answer::No);
-    let name = if free { Name::Read } else { Name::MoveOut };
-    let Some((block, member)) = check.run_mut().library_member_in(name, home) else {
+    let name = if free { Role::Read } else { Role::MoveOut };
+    let Some((block, member)) = check.run_mut().role(name) else {
         return Err(crate::literals::missing(
             check,
             node,
@@ -964,8 +958,7 @@ fn initialized(
     if arguments.count() != 1 {
         return Ok(None);
     }
-    let now = check.run().statement_index;
-    let Some((block, member)) = check.run_mut().library_member(Name::Content, Some(now)) else {
+    let Some((block, member)) = check.run_mut().role(Role::Content) else {
         return Ok(None);
     };
     let is_content = |of: luminus_kernel::Mentioned<'_>| {
@@ -1298,45 +1291,21 @@ pub(crate) fn unknown_name(run: &mut crate::elaboration::Elaboration<'_>, name: 
     )
 }
 
-/// A name the rules know, as the checker mentions it for a term it
-/// writes itself: the declaration of the file where the file is the
-/// prelude, and the prelude's whatever the file binds the name to
-/// otherwise. None where the run has no such name.
-/// Whether a name the rules know is in scope where `known_name` would
-/// mention it, writing nothing.
-pub(crate) fn knows(check: &mut Ck<'_>, name: Name) -> bool {
+/// Whether a role is played where the walk stands, writing nothing
+/// (`roles.rs`).
+pub(crate) fn role_in_scope(check: &mut Ck<'_>, role: Role) -> bool {
     let run = check.run_mut();
-    let now = run.statement_index;
-    if run.names.header.knows
-        && let Some(found) = run
-            .own
-            .get(name.spelling())
-            .copied()
-            .filter(|own| own.statement < now)
-    {
-        return found.member.is_some();
-    }
-    run.library_member(name, Some(now)).is_some()
+    run.role_in_work(role).is_some() || run.role(role).is_some()
 }
 
-pub(crate) fn known_name(check: &mut Ck<'_>, name: Name) -> Elab<Option<Typed<Unknown>>> {
-    let run = check.run_mut();
-    if run.names.header.knows {
-        let now = run.statement_index;
-        if let Some(found) = run
-            .own
-            .get(name.spelling())
-            .copied()
-            .filter(|own| own.statement < now)
-        {
-            return match found.member {
-                Some(member) => own(check, member).map(Some),
-                None => Ok(None),
-            };
-        }
+/// The member that plays a role, as the checker mentions it for a term it
+/// writes itself, whatever the file binds the role's name to. None where
+/// the run has none the file sees (`roles.rs`).
+pub(crate) fn role_mention(check: &mut Ck<'_>, role: Role) -> Elab<Option<Typed<Unknown>>> {
+    if let Some(member) = check.run().role_in_work(role) {
+        return own(check, member).map(Some);
     }
-    let now = check.run().statement_index;
-    match check.run_mut().library_member(name, Some(now)) {
+    match check.run_mut().role(role) {
         Some((block, member)) => crate::resolve::member(check, block, member).map(Some),
         None => Ok(None),
     }
@@ -2064,14 +2033,14 @@ pub(crate) fn field_written(
     Ok(check.projection(Fresh::NEW, typed, &subject, field)?)
 }
 
-/// The `Equal` declared in the file at a type and two sides; an error
-/// that names the declaration where there is none.
-pub(crate) fn equal_in_file(
+/// The role `Equal` at a type and two sides; LUS1004 where the run does
+/// not play it with `Unit` and `Empty`.
+pub(crate) fn equal_of_role(
     check: &mut Ck<'_>,
     node: Node,
     sides: [Value<Unknown>; 3],
 ) -> Elab<Value<Unknown>> {
-    let equal = match known_name(check, Name::Equal)? {
+    let equal = match role_mention(check, Role::Equal)? {
         Some(former) => {
             let former = check.value(&former)?;
             check.equal(former, sides)?
@@ -2083,7 +2052,7 @@ pub(crate) fn equal_in_file(
             Code::UnknownName,
             at_node(node),
             Message::new(
-                "the checker states an `Equal` here: declare `Equal`, with `Unit` and `Empty`, before it",
+                "the checker states an `Equal` here, which reads the roles `Equal`, `Unit` and `Empty`, and this run does not play them all",
             ),
         )
     })

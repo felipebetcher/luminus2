@@ -491,7 +491,7 @@ fn bind<'s>(
 pub(crate) fn decided_late(check: &mut Ck<'_>, binding: Value<Unknown>) -> Elab<()> {
     if let Some(late) = check.decide_late(binding)? {
         let run = check.run_mut();
-        run.unknowns.entry_mut(late.unknown()).role = crate::unknowns::Role::Late;
+        run.unknowns.entry_mut(late.unknown()).role = crate::unknowns::Purpose::Late;
         run.logs.late.push(late);
     }
     Ok(())

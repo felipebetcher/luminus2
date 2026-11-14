@@ -47,7 +47,7 @@ use luminus_terms::{Class, Unknown};
 
 use crate::elaboration::{Ck, Elab, node as at_node, token as at_token};
 use crate::expression::check_against;
-use crate::unknowns::Role;
+use crate::unknowns::Purpose;
 
 /// What the entries are applied to, for whether they are named.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -404,7 +404,7 @@ fn left_out(
         }
     }
     let role = match held {
-        Ok(Held::Tracked) => Role::Token {
+        Ok(Held::Tracked) => Purpose::Token {
             name,
             later: check.later(),
         },
@@ -418,12 +418,12 @@ fn left_out(
         }
         // A default on a binder that runs is refused where it is
         // declared.
-        Ok(_) => Role::Binder {
+        Ok(_) => Purpose::Binder {
             name,
             default,
             owed: None,
         },
-        Err(Refusal::Stuck(_)) => Role::Binder {
+        Err(Refusal::Stuck(_)) => Purpose::Binder {
             name,
             default,
             owed: (sign.asked == Asked::Written)
@@ -482,14 +482,16 @@ pub(crate) fn hole(
         Standing::Erased | Standing::Untyped | Standing::Constant { .. } => None,
     };
     let role = match held {
-        Ok(Held::Ghost) => Role::Hole { owed: None },
-        Ok(Held::Tracked) => Role::Token {
+        Ok(Held::Ghost) => Purpose::Hole { owed: None },
+        Ok(Held::Tracked) => Purpose::Token {
             name: None,
             later: check.later(),
         },
         // A value of the program: the hole is LUS2021 at the end of its
         // statement, with the value unification gave it (`unify.rs`).
-        Ok(Held::Free | Held::Linear) | Err(Refusal::Stuck(_)) => Role::Hole { owed: owed(check) },
+        Ok(Held::Free | Held::Linear) | Err(Refusal::Stuck(_)) => {
+            Purpose::Hole { owed: owed(check) }
+        }
         Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
     };
     let expected = match expected {

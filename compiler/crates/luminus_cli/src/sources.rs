@@ -16,11 +16,19 @@
 //! for a directory and a name. So a path costs its steps, whatever the
 //! directories hold.
 //!
+//! Every module of roles, a file under the root `std` that declares one
+//! (`language/library.md`, Roles), is loaded in every run whoever reaches
+//! it: the files under `std` are listed, and those whose bytes hold
+//! `#[role` are parsed. A file that no module of roles reaches waits on
+//! each, as on the prelude (`waits_on_roles`).
+//!
 //! A file's number is the order it was loaded in, which is the same on
 //! every run: the files of the paths in the order of their paths, then
-//! each wave in the order its paths were written.
+//! the modules bare in every file and the modules of roles in the order
+//! of their names, then each wave in the order its paths were written.
 //!
-//! Time: O(the bytes of the files loaded) over the threads, and O(1)
+//! Time: O(the bytes of the files loaded) over the threads, O(the bytes
+//! of the files under `std`) to find the modules of roles, and O(1)
 //! expected for each step of each path written. Space: the trees.
 
 use std::collections::{HashMap, HashSet};
@@ -28,48 +36,19 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Source, Value};
-use luminus_elaborator::{Reached, reaches, writes_cells};
+use luminus_elaborator::{Reached, Roles, reaches, roles_declared};
 use luminus_structures::Lines;
 use luminus_syntax::{Statement, SyntaxTree, parse};
 
 use crate::in_parallel;
 
 /// The root whose `prelude` and `fixed_integers` are in scope in every
-/// file.
+/// file, and whose files may declare roles.
 const LIBRARY: &str = "std";
 /// The modules of that root whose `public` names are bare in every file,
 /// in the order they are looked in. Each has those before it in scope,
 /// and not itself.
 const BARE: [&str; 2] = ["prelude", "fixed_integers"];
-/// The module of that root a file that writes a step of Cells and paths
-/// reaches (`language/memory.md`, Paths).
-const MEMORY: &str = "memory";
-
-/// The module of that root that holds the bytes of a value.
-const BYTES: &str = "bytes";
-
-/// The module of that root that holds the effects `main` is given.
-const EFFECTS: &str = "effects";
-
-/// The modules of the library the compiler reads by their names, each
-/// with its path.
-#[must_use]
-pub fn library_paths() -> [(luminus_elaborator::LibraryModule, String); 3] {
-    [
-        (
-            luminus_elaborator::LibraryModule::Memory,
-            format!("{LIBRARY}.{MEMORY}"),
-        ),
-        (
-            luminus_elaborator::LibraryModule::Bytes,
-            format!("{LIBRARY}.{BYTES}"),
-        ),
-        (
-            luminus_elaborator::LibraryModule::Effects,
-            format!("{LIBRARY}.{EFFECTS}"),
-        ),
-    ]
-}
 
 /// The name the roots of a run are shown under, where an error is about
 /// them.
@@ -122,6 +101,9 @@ pub struct Sources {
     reached: Vec<(String, Reached)>,
     /// The modules bare in every file, in the order they are looked in.
     bare: Vec<File>,
+    /// The modules of roles, in the order of their names
+    /// (`language/library.md`, Roles).
+    roles: Vec<File>,
     /// The errors of the roots and of the paths.
     diagnostics: Vec<Diagnostic<Location>>,
 }
@@ -285,6 +267,55 @@ impl Sources {
                 }
             }
         }
+        // So are the modules of roles: each file under the root `std` that
+        // declares one.
+        let mut roles = Vec::new();
+        if let Some(library) = roots.iter().find(|root| root.name == LIBRARY) {
+            let mut under = Vec::new();
+            collect(&library.directory, false, &mut under)?;
+            let mut found = Vec::new();
+            for real in under {
+                let inside = real
+                    .strip_prefix(&library.directory)
+                    .expect("a file under a root")
+                    .to_owned();
+                let shown = library.shown.join(&inside);
+                let module = loader.module(&Wanted {
+                    shown: shown.clone(),
+                    real: real.clone(),
+                });
+                if !module.starts_with(&format!("{LIBRARY}.")) {
+                    continue;
+                }
+                let declares = match loader.ready.get(&real) {
+                    Some(read) => {
+                        !roles_declared(&read.tree.statements().collect::<Vec<_>>()).is_empty()
+                    }
+                    None => {
+                        let text = read_text(texts, &shown, &real)?;
+                        if !text.contains("#[role") {
+                            continue;
+                        }
+                        let shown = shown.to_string_lossy().into_owned();
+                        let read = SourceFile::new(shown, module.clone(), text)?;
+                        let declares =
+                            !roles_declared(&read.tree.statements().collect::<Vec<_>>()).is_empty();
+                        if declares && !loader.numbers.contains_key(&real) {
+                            loader.ready.insert(real.clone(), read);
+                        }
+                        declares
+                    }
+                };
+                if declares {
+                    found.push((module, Wanted { shown, real }));
+                }
+            }
+            found.sort_by(|left, right| left.0.cmp(&right.0));
+            roles = found
+                .into_iter()
+                .map(|(_, wanted)| loader.want(wanted))
+                .collect();
+        }
         while !loader.wave.is_empty() {
             loader.load_wave()?;
         }
@@ -311,6 +342,7 @@ impl Sources {
             });
             file.edges.splice(0..0, implicit);
         }
+        waits_on_roles(&mut files, &roles);
         // An error about a root stands in the file after the last.
         let command_file = File::from_index(files.len());
         diagnostics.extend(clashes.into_iter().map(|(place, message)| {
@@ -332,6 +364,7 @@ impl Sources {
             command,
             reached,
             bare,
+            roles,
             diagnostics,
         })
     }
@@ -357,6 +390,7 @@ impl Sources {
             command: None,
             reached: Vec::new(),
             bare: Vec::new(),
+            roles: Vec::new(),
             diagnostics: Vec::new(),
         })
     }
@@ -436,9 +470,33 @@ impl Sources {
         &self.bare[..own.unwrap_or(self.bare.len())]
     }
 
-    /// Whether the declarations of a file may be names the rules know:
-    /// it is a module of the library, the root `std`.
-    pub(crate) fn knows(&self, file: File) -> bool {
+    /// The number of a file among the modules of roles, where it is one.
+    pub(crate) fn role_module(&self, file: File) -> Option<u32> {
+        self.roles
+            .iter()
+            .position(|role| *role == file)
+            .map(|number| number as u32)
+    }
+
+    /// The one declaration of each role of the run, from the syntax of
+    /// its modules of roles: the first in the order of their names, then
+    /// of the statements. O(the attributes of those modules).
+    pub(crate) fn roles(&self) -> Roles {
+        Roles::new(self.roles.iter().map(|file| {
+            let source = &self.files[file.index()];
+            let statements: Vec<_> = source.tree.statements().collect();
+            (
+                file.index() as u32,
+                source.module.clone(),
+                roles_declared(&statements),
+            )
+        }))
+    }
+
+    /// Whether a file is a module of the library, the root `std`: its
+    /// declarations may play roles, and its declared functions are
+    /// instructions of the backend.
+    pub(crate) fn library(&self, file: File) -> bool {
         self.roots.iter().any(|root| root.name == LIBRARY)
             && self.files[file.index()]
                 .module
@@ -659,20 +717,6 @@ impl Loader<'_> {
                         .collect();
                     written.push(Written { names, place });
                 }
-                // A step of Cells and paths is a call of `std.memory`.
-                if names.contains(LIBRARY)
-                    && file.module != format!("{LIBRARY}.{MEMORY}")
-                    && !BARE
-                        .iter()
-                        .any(|bare| file.module == format!("{LIBRARY}.{bare}"))
-                    && let Some((index, node)) = writes_cells(&statements)
-                {
-                    let place = statements[index as usize].node_bytes(node);
-                    written.push(Written {
-                        names: vec![LIBRARY.to_owned(), MEMORY.to_owned()],
-                        place: place.start..place.end,
-                    });
-                }
             }
             Ok((file, written))
         });
@@ -788,6 +832,40 @@ impl Loader<'_> {
 
 /// Adds the files a path names. A path the command names is taken
 /// whatever its name; under a directory, only the `.lus` files.
+/// Each file that no module of roles reaches waits on every module of
+/// roles, as on the prelude, so it sees every role
+/// (`language/library.md`, Roles). A module of roles, and a file one
+/// reaches, sees the roles of what it reaches: so the waits add no
+/// cycle. O(the files and their edges).
+fn waits_on_roles(files: &mut [SourceFile], roles: &[File]) {
+    let mut below_roles = vec![false; files.len()];
+    let mut work: Vec<File> = roles.to_vec();
+    while let Some(file) = work.pop() {
+        if std::mem::replace(&mut below_roles[file.index()], true) {
+            continue;
+        }
+        work.extend(files[file.index()].edges.iter().filter_map(|edge| edge.to));
+    }
+    let names: Vec<String> = roles
+        .iter()
+        .map(|file| files[file.index()].module.clone())
+        .collect();
+    for (index, file) in files.iter_mut().enumerate() {
+        if below_roles[index] {
+            continue;
+        }
+        for (role, name) in roles.iter().zip(&names) {
+            if !file.edges.iter().any(|edge| edge.to == Some(*role)) {
+                file.edges.push(Edge {
+                    to: Some(*role),
+                    place: None,
+                    path: name.clone(),
+                });
+            }
+        }
+    }
+}
+
 fn collect(path: &Path, named: bool, files: &mut Vec<PathBuf>) -> Result<(), ReadError> {
     let unreadable = |error| ReadError::Unreadable {
         path: path.to_string_lossy().into_owned(),

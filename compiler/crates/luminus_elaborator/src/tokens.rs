@@ -108,8 +108,8 @@ use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::Operand;
-use crate::library::Name;
-use crate::unknowns::Role;
+use crate::roles::Role;
+use crate::unknowns::Purpose;
 
 /// The arguments of a token type the search reads by their type.
 #[derive(Clone, Copy, Default)]
@@ -261,7 +261,7 @@ fn halved(check: &mut Ck<'_>, node: Node, held: Held) -> Elab<(Held, Held)> {
         return Err(several(check, node, std::iter::once(&held)));
     };
     let has = asked.arguments[part];
-    let Some(half) = memory_value(check, Name::PartHalf, &[has])? else {
+    let Some(half) = memory_value(check, Role::PartHalf, &[has])? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let address = value_operand(check, node, asked.arguments[at])?;
@@ -271,7 +271,7 @@ fn halved(check: &mut Ck<'_>, node: Node, held: Held) -> Elab<(Held, Held)> {
     let made = moved(
         check,
         node,
-        Name::SplitPart,
+        Role::SplitPart,
         vec![("at", address), ("p", p), ("q", q), ("access", access)],
         2,
     )?;
@@ -307,7 +307,7 @@ pub(crate) fn answered_last(
                     check,
                     parameter.expected,
                     at_node(node),
-                    Role::Token { name, later },
+                    Purpose::Token { name, later },
                 )?
                 .1,
             ))
@@ -420,12 +420,7 @@ fn find(check: &mut Ck<'_>, node: Node, type_: Value<Unknown>, moves: bool) -> E
 /// Cuts an access in scope whose content holds, in a field, a token of
 /// the former `head`: whether one was cut.
 fn opened_content(check: &mut Ck<'_>, node: Node, head: (usize, u32)) -> Elab<bool> {
-    let now = check.run().statement_index;
-    let Some((block, member)) = check.run_mut().library_member_of(
-        crate::names::LibraryModule::Memory,
-        Name::Access,
-        Some(now),
-    ) else {
+    let Some((block, member)) = check.run_mut().role(Role::Access) else {
         return Ok(false);
     };
     let access_head = (
@@ -540,12 +535,12 @@ fn read(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Asked>> {
             break;
         }
         let binder = check.parameter(&telescope)?;
-        if roles.address.is_none() && former_is(check, binder, Name::Pointer)? {
+        if roles.address.is_none() && former_is(check, binder, Role::Pointer)? {
             roles.address = Some(position);
             address_type = Some(binder);
-        } else if roles.part.is_none() && former_is(check, binder, Name::Part)? {
+        } else if roles.part.is_none() && former_is(check, binder, Role::Part)? {
             roles.part = Some(position);
-        } else if roles.content.is_none() && former_is(check, binder, Name::Content)? {
+        } else if roles.content.is_none() && former_is(check, binder, Role::Content)? {
             roles.content = Some(position);
         }
         check.give(&mut telescope, value)?;
@@ -566,17 +561,12 @@ fn is_open(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<bool> {
 }
 
 /// Whether a type is an application of the former of the library `name`.
-fn former_is(check: &mut Ck<'_>, type_: Value<Unknown>, name: Name) -> Elab<bool> {
+fn former_is(check: &mut Ck<'_>, type_: Value<Unknown>, name: Role) -> Elab<bool> {
     let weak = check.weak_head(type_)?;
     let (Shape::Rigid(of, _), _) = check.shape(weak)? else {
         return Ok(false);
     };
-    let now = check.run().statement_index;
-    let Some((block, member)) =
-        check
-            .run_mut()
-            .library_member_of(crate::names::LibraryModule::Memory, name, Some(now))
-    else {
+    let Some((block, member)) = check.run_mut().role(name) else {
         return Ok(false);
     };
     Ok(of.member == member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block)))
@@ -910,12 +900,7 @@ fn cut_down(
 
 /// The head of the `Shell` of the module of memory.
 fn shell_head(check: &mut Ck<'_>) -> Option<(usize, u32)> {
-    let now = check.run().statement_index;
-    let (block, member) = check.run_mut().library_member_of(
-        crate::names::LibraryModule::Memory,
-        Name::Shell,
-        Some(now),
-    )?;
+    let (block, member) = check.run_mut().role(Role::Shell)?;
     Some((
         crate::constructors::address(Some(block)).unwrap_or(0),
         member.index() as u32,
@@ -954,7 +939,7 @@ fn mended_at(
     let Some([of, at, held_content, part, taken, _]) = check.shell_parts(shell.type_)? else {
         return Ok(None);
     };
-    let access_type = memory_value(check, Name::Access, &[of, at, held_content, part])?
+    let access_type = memory_value(check, Role::Access, &[of, at, held_content, part])?
         .ok_or(luminus_kernel::Wrong::Malformed)?;
     let whole = check.is_whole(access_type, part)?;
     // The pieces of the cut of what the shell holds, each found.
@@ -1095,7 +1080,7 @@ fn emptied(check: &mut Ck<'_>, node: Node, held: Held) -> Elab<Held> {
     let made = moved(
         check,
         node,
-        Name::Forget,
+        Role::Forget,
         vec![("at", at), ("access", access)],
         1,
     )?;
@@ -1109,12 +1094,7 @@ fn piece_at(
     node: Node,
     target: &crate::addresses::Address,
 ) -> Elab<Option<Held>> {
-    let now = check.run().statement_index;
-    let Some((block, member)) = check.run_mut().library_member_of(
-        crate::names::LibraryModule::Memory,
-        Name::Access,
-        Some(now),
-    ) else {
+    let Some((block, member)) = check.run_mut().role(Role::Access) else {
         return Ok(None);
     };
     let head = (
@@ -1247,13 +1227,13 @@ fn decided_address(
     theirs: Value<Unknown>,
     address: Value<Unknown>,
 ) -> Elab<Same> {
-    let goal = crate::expression::equal_in_file(check, node, [of, theirs, address])?;
+    let goal = crate::expression::equal_of_role(check, node, [of, theirs, address])?;
     let why = match prove(check, node, goal)? {
         Proved::Yes(proof) => return Ok(Same::Proved(proof)),
         Proved::Stopped(budget) => return Ok(Same::Stopped(budget)),
         Proved::No(why) => why,
     };
-    let Some(apart) = crate::contents::library_value(check, Name::Not, &[goal])? else {
+    let Some(apart) = crate::contents::library_value(check, Role::Not, &[goal])? else {
         return Ok(Same::Doubt(why));
     };
     Ok(match prove(check, node, apart)? {
@@ -1278,7 +1258,7 @@ pub(crate) fn prove(check: &mut Ck<'_>, node: Node, goal: Value<Unknown>) -> Ela
         let typed = check.written_typed(goal)?;
         let expected = check.as_expected(&typed)?;
         let (unknown, hole) =
-            crate::expression::unknown_at(check, expected, at_node(node), Role::Made)?;
+            crate::expression::unknown_at(check, expected, at_node(node), Purpose::Made)?;
         let decided = crate::unify::in_own_scope(check, unknown, |check, own| {
             crate::decided::decided(
                 check,
@@ -1355,12 +1335,7 @@ fn thawed(
     at: usize,
     address: Value<Unknown>,
 ) -> Elab<Option<Held>> {
-    let now = check.run().statement_index;
-    let Some((block, member)) = check.run_mut().library_member_of(
-        crate::names::LibraryModule::Memory,
-        Name::Frozen,
-        Some(now),
-    ) else {
+    let Some((block, member)) = check.run_mut().role(Role::Frozen) else {
         return Ok(None);
     };
     let head = (
@@ -1371,8 +1346,8 @@ fn thawed(
     // An address in read-only static data has its `Frozen` wherever it
     // is made (`language/values.md`, The address of a constant).
     for (address_of, frozen_of) in [
-        (Name::TextAddress, Name::TextFrozen),
-        (Name::ConstantAddress, Name::ConstantFrozen),
+        (Role::TextAddress, Role::TextFrozen),
+        (Role::ConstantAddress, Role::ConstantFrozen),
     ] {
         if let Some(arguments) = memory_call(check, address, address_of)?
             && let Some(fact) = memory_value(check, frozen_of, &arguments)?
@@ -1409,7 +1384,7 @@ fn thawed(
             ("content", value_operand(check, node, content)?),
             ("frozen", value_operand(check, node, fact)?),
         ];
-        let made = moved(check, node, Name::Thaw, operands, 2)?;
+        let made = moved(check, node, Role::Thaw, operands, 2)?;
         let _ = at;
         check.run_mut().logs.thawed.push((address, node));
         return Ok(Some(held_local(check, made[1])?));
@@ -1423,8 +1398,7 @@ fn thawed(
 pub(crate) fn refrozen<'s>(check: &mut Ck<'s>, since: usize) -> Elab<()> {
     let thawed = check.run_mut().logs.thawed.split_off(since);
     for (address, node) in thawed {
-        let home = crate::cells::home(check, node)?;
-        let freeze = crate::cells::library_in(check, node, Name::Freeze, home)?;
+        let freeze = crate::cells::role(check, node, Role::Freeze)?;
         let mut walk = move |check: &mut Ck<'s>| {
             let freeze = freeze.clone_walked(check)?;
             let at = value_operand(check, node, address)?;
@@ -1451,7 +1425,7 @@ fn joined(
     let made = moved(
         check,
         node,
-        Name::JoinPart,
+        Role::JoinPart,
         vec![("at", at), ("left", left), ("right", right)],
         1,
     )?;
@@ -1488,7 +1462,7 @@ fn part_taken(
     let made = moved(
         check,
         node,
-        Name::SplitPart,
+        Role::SplitPart,
         vec![("at", at), ("p", p), ("q", q), ("access", access)],
         2,
     )?;
@@ -1505,7 +1479,7 @@ fn rest_of(
     wanted: Value<Unknown>,
     has: Value<Unknown>,
 ) -> Elab<Option<Value<Unknown>>> {
-    if let Some(sum) = memory_call(check, has, Name::PartSum)?
+    if let Some(sum) = memory_call(check, has, Role::PartSum)?
         && let [one, other] = sum[..]
     {
         if check.converts_as_it_stands(one, wanted)? {
@@ -1515,7 +1489,7 @@ fn rest_of(
             return Ok(Some(one));
         }
     }
-    if let Some(half) = memory_call(check, wanted, Name::PartHalf)?
+    if let Some(half) = memory_call(check, wanted, Role::PartHalf)?
         && let [of] = half[..]
         && check.converts_as_it_stands(of, has)?
     {
@@ -1538,21 +1512,16 @@ fn rest_of(
     else {
         return Ok(None);
     };
-    memory_value(check, Name::PartFraction, &[top, bottom])
+    memory_value(check, Role::PartFraction, &[top, bottom])
 }
 
 /// A member of the module of memory at its arguments, as a value.
 pub(crate) fn memory_value(
     check: &mut Ck<'_>,
-    name: Name,
+    name: Role,
     arguments: &[Value<Unknown>],
 ) -> Elab<Option<Value<Unknown>>> {
-    let now = check.run().statement_index;
-    let Some((block, member)) =
-        check
-            .run_mut()
-            .library_member_of(crate::names::LibraryModule::Memory, name, Some(now))
-    else {
+    let Some((block, member)) = check.run_mut().role(name) else {
         return Ok(None);
     };
     let target = check.run_mut().import(block, member);
@@ -1564,14 +1533,9 @@ pub(crate) fn memory_value(
 fn memory_call(
     check: &mut Ck<'_>,
     value: Value<Unknown>,
-    name: Name,
+    name: Role,
 ) -> Elab<Option<Vec<Value<Unknown>>>> {
-    let now = check.run().statement_index;
-    let Some((home, named)) =
-        check
-            .run_mut()
-            .library_member_of(crate::names::LibraryModule::Memory, name, Some(now))
-    else {
+    let Some((home, named)) = check.run_mut().role(name) else {
         return Ok(None);
     };
     // A call of a member with no body is a rigid value, and of a
@@ -1608,8 +1572,8 @@ fn memory_call(
 /// The top and the bottom of a closed part, in lowest terms.
 fn closed_part(check: &mut Ck<'_>, part: Value<Unknown>) -> Elab<Option<(Vec<u32>, Vec<u32>)>> {
     let (Some(top), Some(bottom)) = (
-        memory_value(check, Name::PartTop, &[part])?,
-        memory_value(check, Name::PartBottom, &[part])?,
+        memory_value(check, Role::PartTop, &[part])?,
+        memory_value(check, Role::PartBottom, &[part])?,
     ) else {
         return Ok(None);
     };
@@ -1623,7 +1587,7 @@ fn closed_part(check: &mut Ck<'_>, part: Value<Unknown>) -> Elab<Option<(Vec<u32
 
 /// A closed `Natural` as a value.
 fn natural(check: &mut Ck<'_>, node: Node, words: &[u32]) -> Elab<Option<Value<Unknown>>> {
-    let Some(of) = crate::contents::library_value(check, Name::Natural, &[])? else {
+    let Some(of) = crate::contents::library_value(check, Role::Natural, &[])? else {
         return Ok(None);
     };
     let _ = node;
@@ -1677,7 +1641,7 @@ fn content_taken(
     let made = moved(
         check,
         node,
-        Name::Forget,
+        Role::Forget,
         vec![("at", at), ("access", access)],
         1,
     )?;
@@ -1690,8 +1654,7 @@ fn is_empty(check: &mut Ck<'_>, content: Value<Unknown>) -> Elab<bool> {
     let (Shape::Rigid(written, _), _) = check.shape(weak)? else {
         return Ok(false);
     };
-    let now = check.run().statement_index;
-    let Some((block, member)) = check.run_mut().library_member(Name::Content, Some(now)) else {
+    let Some((block, member)) = check.run_mut().role(Role::Content) else {
         return Ok(false);
     };
     let empty = check
@@ -1768,12 +1731,11 @@ pub(crate) fn held_local(check: &mut Ck<'_>, local: Local<Unknown>) -> Elab<Held
 fn moved(
     check: &mut Ck<'_>,
     node: Node,
-    name: Name,
+    name: Role,
     operands: Vec<(&'static str, Operand)>,
     count: usize,
 ) -> Elab<Vec<Local<Unknown>>> {
-    let home = crate::cells::home(check, node)?;
-    let function = crate::cells::library_in(check, node, name, home)?;
+    let function = crate::cells::role(check, node, name)?;
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
     };
@@ -1960,8 +1922,7 @@ pub(crate) fn access_holding(
     for position in 0..arguments.count() {
         values.push(check.argument_at(arguments, position)?);
     }
-    let now = check.run().statement_index;
-    let Some((block, member)) = check.run_mut().library_member(Name::Content, Some(now)) else {
+    let Some((block, member)) = check.run_mut().role(Role::Content) else {
         return Ok(None);
     };
     let Some(initialized) = check
@@ -1974,7 +1935,7 @@ pub(crate) fn access_holding(
     };
     let target = check.run_mut().import(block, initialized);
     values[2] = check.member_at(target, &[held, value])?;
-    memory_value(check, Name::Access, &values)
+    memory_value(check, Role::Access, &values)
 }
 
 /// The address of an `Access`; none for any other type.
@@ -1990,7 +1951,7 @@ fn access_parts(
     check: &mut Ck<'_>,
     type_: Value<Unknown>,
 ) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
-    if !former_is(check, type_, Name::Access)? {
+    if !former_is(check, type_, Role::Access)? {
         return Ok(None);
     }
     let weak = check.weak_head(type_)?;

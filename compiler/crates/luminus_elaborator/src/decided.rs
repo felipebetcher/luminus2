@@ -226,10 +226,7 @@ fn lexicographic(
     asked: Asked,
 ) -> Elab<Option<Decided>> {
     let unknown = own.unknown();
-    let Some((block, member)) = check
-        .run_mut()
-        .library_member(crate::library::Name::Lexicographic, None)
-    else {
+    let Some((block, member)) = check.run_mut().role(crate::roles::Role::Lexicographic) else {
         return Ok(None);
     };
     let weak = check.weak_head(goal)?;
@@ -612,7 +609,7 @@ fn built_in(
     check: &mut Ck<'_>,
     reading: &Reading<Unknown>,
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
-    use crate::library::Name;
+    use crate::roles::Role;
     let mut made = Vec::new();
     for stands in &reading.unknowns {
         let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
@@ -622,20 +619,20 @@ fn built_in(
         else {
             continue;
         };
-        let mut lemmas: Vec<(Name, &[Value<Unknown>])> = Vec::new();
+        let mut lemmas: Vec<(Role, &[Value<Unknown>])> = Vec::new();
         if signed {
-            lemmas.push((Name::IntegerRangeLow, &arguments));
-            lemmas.push((Name::IntegerRangeHigh, &arguments));
+            lemmas.push((Role::IntegerRangeLow, &arguments));
+            lemmas.push((Role::IntegerRangeHigh, &arguments));
             if let Some(sign) = arguments.first()
                 && is_unsigned(check, *sign)?
             {
-                lemmas.push((Name::IntegerNatural, &arguments[1..]));
+                lemmas.push((Role::IntegerNatural, &arguments[1..]));
             }
         } else {
-            lemmas.push((Name::UnsignedValueIsBelowPowerOfTwo, &arguments));
+            lemmas.push((Role::UnsignedValueIsBelowPowerOfTwo, &arguments));
         }
         for (name, at) in lemmas {
-            let Some((block, member)) = check.run_mut().library_member(name, None) else {
+            let Some((block, member)) = check.run_mut().role(name) else {
                 continue;
             };
             let target = check.run_mut().import(block, member);
@@ -659,7 +656,7 @@ fn of_fixed_values(
     check: &mut Ck<'_>,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
-    use crate::library::Name;
+    use crate::roles::Role;
     use luminus_kernel::Relation;
     let mut made = Vec::new();
     for (value, type_) in hypotheses {
@@ -674,19 +671,19 @@ fn of_fixed_values(
             continue;
         }
         let name = match (found.relation, unsigned) {
-            (Relation::Equal, true) => Name::EqualUnsigned,
-            (Relation::Equal, false) => Name::EqualValues,
-            (Relation::Differ, true) => Name::DifferingUnsigned,
-            (Relation::Differ, false) => Name::DifferingValues,
-            (Relation::NotDiffer, true) => Name::NotDifferingUnsigned,
-            (Relation::NotDiffer, false) => Name::NotDifferingValues,
+            (Relation::Equal, true) => Role::EqualUnsigned,
+            (Relation::Equal, false) => Role::EqualValues,
+            (Relation::Differ, true) => Role::DifferingUnsigned,
+            (Relation::Differ, false) => Role::DifferingValues,
+            (Relation::NotDiffer, true) => Role::NotDifferingUnsigned,
+            (Relation::NotDiffer, false) => Role::NotDifferingValues,
         };
         let arguments: Vec<Value<Unknown>> = if unsigned {
             vec![found.width, found.left, found.right, *value]
         } else {
             vec![found.sign, found.width, found.left, found.right, *value]
         };
-        let Some((block, member)) = check.run_mut().library_member(name, None) else {
+        let Some((block, member)) = check.run_mut().role(name) else {
             continue;
         };
         let target = check.run_mut().import(block, member);
@@ -1025,13 +1022,13 @@ fn asked_by(check: &Ck<'_>, unknown: Unknown) -> String {
         crate::names::At::Token(_) => false,
     };
     match &entry.role {
-        crate::unknowns::Role::Hole { .. } => "the `_` written here".to_owned(),
-        crate::unknowns::Role::Binder {
+        crate::unknowns::Purpose::Hole { .. } => "the `_` written here".to_owned(),
+        crate::unknowns::Purpose::Binder {
             name: Some(name), ..
         } if operator => {
             format!("`{name}`, which the operator owes")
         }
-        crate::unknowns::Role::Binder {
+        crate::unknowns::Purpose::Binder {
             name: Some(name), ..
         } => {
             format!("`{name}`, a binder the call leaves out")
