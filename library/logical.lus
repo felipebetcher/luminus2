@@ -135,7 +135,7 @@ public copy = tracked function (
     token: Own(algebra, name, value),
 ) -> (token, core: Own(algebra, name, algebra.core(value)) = _) {
     same = algebra.core_left(value);
-    (right = whole) = cut(own = token);
+    (right = whole) = cut(a = algebra.core(value), b = value, own = token);
     (token = whole)
 };
 
@@ -184,7 +184,7 @@ part_of_valid_is_valid = function (S: ghost Type = _, law: Law(S) = _, a: S = _,
     .(rest, holds) = admitted;
     .(
         law.join(b, rest),
-        cast(Family = law.Invariant, value = holds, equal = law.associative(a, b, rest)),
+        cast(Family = function (state) { law.Invariant(state) }, value = holds, equal = law.associative(a, b, rest)),
     )
 };
 
@@ -200,9 +200,9 @@ step_keeps_validity_beside_frame = function (
     admitted: Admits(law, law.join(from, frame)),
 ) -> Admits(law, law.join(to, frame)) {
     .(rest, holds) = admitted;
-    before = cast(Family = law.Invariant, value = holds, equal = law.associative(from, frame, rest));
+    before = cast(Family = function (state) { law.Invariant(state) }, value = holds, equal = law.associative(from, frame, rest));
     after = law.keeps(from, to, law.join(frame, rest), by, before);
-    .(rest, cast(Family = law.Invariant, value = after, equal = symmetry(law.associative(to, frame, rest))))
+    .(rest, cast(Family = function (state) { law.Invariant(state) }, value = after, equal = symmetry(law.associative(to, frame, rest))))
 };
 
 // The algebra of a state machine. Its join is that of the pieces, and the core
@@ -233,7 +233,7 @@ public Token = function (S: ghost Type = _, law: Law(S), name: Name, piece: S) -
 public start = tracked function (S: ghost Type = _, law: Law(S), state: S, holds: law.Invariant(state) = _)
     -> (name: Name, token: Token(law, name, state) = _) {
     alone = transitivity(law.commutative(state, law.empty), law.unit(state));
-    whole = cast(Family = law.Invariant, value = holds);
+    whole = cast(Family = function (state) { law.Invariant(state) }, value = holds, equal = symmetry(alone));
     (name = made) = make(algebra = algebra(law), valid = .(law.empty, whole));
     (name = made)
 };
