@@ -267,28 +267,42 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 #### 8. Entries of calls, tuples and patterns
 
 - **Subject.** One reading of entries at every callee (`call.rs`):
-  - a bare name fills the written binder of its name;
+  - every entry not written `name = e` is read by position, at every
+    callee, in a pattern and in a lambda's parameter list;
+  - an entry by position that is a bare name of a binder of the callee,
+    written or implicit, other than the one it fills, is LUS2058. The
+    error writes both readings and has no fix. `join(b, a)` at `join:
+    function (a: M, b: M)` is LUS2058, written `join(a = b, b = a)` or
+    `join(a, b)`, and so is the pattern `.(second, first)` against
+    `(first, second)`. A bare name that is the binder it fills, or that
+    names no binder, reads by position with no error;
   - one entry `(name)` names a field, else LUS2011;
   - LUS2023 and LUS2036;
   - a tuple's holders;
   - a proposition left out (an unmarked `ghost` type with an index,
     `type { }`, a type with an unknown answered innermost first).
-- **Compiler.** `call.rs` reads names the same way at an erased callee.
-  `unify.rs` takes hypotheses for a proposition with an unknown.
+- **Compiler.** `call.rs` reads every unlabelled entry by position and
+  refuses LUS2058. `luminus_diagnostics` gains the code. `unify.rs`
+  takes hypotheses for a proposition with an unknown.
+- **Text.** `language/syntax.md`, Application, "A name in the place of
+  another"; Patterns; Lambdas (`3f93b5a`).
 - **Rows.**
-  - a1.23, a defect: `a1/p2/bare_names_one_reading.lus`.
+  - a1.23, a defect: `a1/p2/bare_names_one_reading.lus`, whose `.a` is
+    now LUS2058 where it names the other binder.
   - a2.31, a defect: `a2/p2/tuple_one_entry.lus`.
   - a2.32: `a2/p2/tuple_codes.lus`.
   - a2.30: `a2/p2/tuple_holders.lus`.
   - a1.24: `a1/p2/prop_unmarked.lus`.
   - a1.25: `a1/p2/prop_unknown.lus`.
-- **Library and model.** Library proofs that rely on the positional
-  reading at a `ghost` callee get labels. They can be labeled ahead
-  (section 3).
+  - Also: `join(b, a)`, and the pattern `.(second, first)`, each
+    LUS2058.
+- **Library and model.** About 200 calls of `library/` are refused, not
+  reread. Each gets the label of what the compiler reads today: by
+  position at an erased callee, by name at a counted one. That keeps
+  its meaning. #965 labels them ahead (section 3).
 - **Needs.** Nothing.
-- **Size.** M, about 2,000 lines, plus the labels.
-- **Risk.** Weak: how many library proofs read positionally is unknown
-  (decisions 2.2).
+- **Size.** M, about 2,000 lines. The labels are counted and done
+  beside.
 
 #### 9. Constants and keys
 
@@ -1585,9 +1599,10 @@ but none of these builds the compiler.
     Access) = std.memory;` (a3, defects).
   - None of these needs a program; each is a sentence and its argument.
 - **The library.**
-  - Label the proofs that pass entries to a `ghost` callee by position,
-    before unit 8. Labels are read the same today, so this is safe
-    ahead, and it removes unit 8's weakest estimate.
+  - Label the about 200 calls that unit 8 refuses (LUS2058), before
+    unit 8, each as the compiler reads it today: by position at an
+    erased callee, by name at a counted one. Labels are read the same
+    today, so this is safe ahead.
   - Find what keeps `logical.lus`, `memory.lus`, `atomic.lus`,
     `threads.lus` and `device.lus` from checking with the library root,
     and fix what is a defect of the library (a5.38). What is a defect of
@@ -1713,8 +1728,9 @@ estimate).**
 - **The model.** Prove rule 3 of the waits, needed before piece 44; if
   it fails, that rule changes. Also prove the lemmas of the `external`s
   the pieces add.
-- **The library.** Label proofs that pass arguments by position, before
-  piece 8, and find why five library files do not check.
+- **The library.** Label the about 200 calls that piece 8 will refuse,
+  where a bare name stands in the place of another, and find why five
+  library files do not check.
 - **The text.** Settle four small points it leaves open, each before
   the piece that needs it.
 
