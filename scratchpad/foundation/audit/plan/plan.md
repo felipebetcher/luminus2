@@ -1833,22 +1833,22 @@ each unit researches before it builds.
 
 ---
 
-## Who owns what
+## What is shared
 
-Two units that build the same mechanism do not combine, and two units
-that rewrite the same large file at once pay for it at the rebase. This
-section says which unit owns each mechanism more than one unit stands on,
-what each unit not yet started must use, and which units may run side by
-side. A unit that needs a change to a mechanism it does not own asks the
-owner through the coordinator (`scratchpad/foundation/units.md`). Paths
-are under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`,
+This is a map of who builds on what. It shows a session what exists, so
+it does not write a second one beside it, and whom to tell when it
+changes something others call. It gives no one the say over a file:
+every part of the codebase is any unit's to change, at its cause, with
+no leave asked. What a session owes is to say what it changed in
+something others call (`scratchpad/foundation/units.md`). Paths are
+under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 "kernel" is `luminus_kernel/src/rules/`.
 
 ### The shared mechanisms
 
-| Mechanism | Where | Owner | Used or extended by |
+| Mechanism | Where | Built by | Used or extended by |
 |---|---|---|---|
-| The codes, one table | `luminus_diagnostics/src/code.rs` | the coordinator (below) | every unit with a new code |
+| The codes, one table | `luminus_diagnostics/src/code.rs` | the phases before the plan | every unit with a new code (below) |
 | The table of attributes: names, places, arguments | elab `attributes.rs` | 1 (done) | 2 `budget`, 3 `polarity`, 17 `role`, 19 `property` and `reaches`, 25 `instance`, 29 `unfold_closed`, 42 `log` |
 | `not_built` (LUS9004 with its section) | elab `expression.rs` | 2 | every unit that builds a form removes its call |
 | `Limits` and the budgets of the run | kernel `run.rs` | 2 | 24 (splits), 43 (measures), 50 (options of the command) |
@@ -1873,26 +1873,27 @@ are under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`,
 | The decoder of a layout node | kernel `layout.rs`, `rep.rs`; elab `valid.rs` | 39 | 36, 48, 49, 56 |
 | The copies a program makes | a new pass (unit 10's plan names it) | 10 | 56 (lowers them) |
 | Measures: lists, then an inferred measure, the turn that waits | elab `termination.rs`, `measure.rs` | 43 | 44, 45 |
-| The runner's marks, `FixRound`, `tests/meetings/waits.txt` | `luminus_cli/tests/programs.rs` | the coordinator | every unit |
+| The runner's marks, `FixRound`, `tests/meetings/waits.txt` | `luminus_cli/tests/programs.rs` | the phases before the plan | every unit |
 | The records of a block and the store | `luminus_cache`, `luminus_cli` | 54 | 55, 56 |
 
 ### The codes
 
-All codes are in one table, `luminus_diagnostics/src/code.rs`. A number
-is never used twice, and each code names its sections of `language/`.
-Two units took LUS2058 at once because each took "the next free number"
-on its own branch.
+All codes are in one table, `luminus_diagnostics/src/code.rs`. Its rows
+are in the order of their numbers, by family (1xxx, 2xxx, ...). A unit
+adds a new code as the last row of its family, with the next number of
+that family. Then a collision shows by itself:
+- two branches that each add one insert after the same row, and they
+  conflict at the rebase;
+- the second branch takes the next number;
+- if two rows ever take one number, `Code` is an enum whose discriminant
+  is the number, so the build fails (E0081).
 
-So a number is given out by the coordinator, never taken by a unit:
-1. A unit's plan lists each new code it needs, with its rule and
-   sections.
-2. The coordinator gives each one the next number.
-3. It lands the row in `code.rs` on `main` alone, in a commit of its own,
-   before the unit uses the number.
-4. The sentence of the rule in `language/` names that number.
-
-A branch then only uses numbers that are already on `main`, so two
-branches cannot meet on one.
+The text can still collide: two units can each write "LUS2058" in
+`language/` for two different errors, as happened. A test in
+`luminus_diagnostics/tests/diagnostics.rs` holds each code to one
+meaning. Every `LUSnnnn` the text writes stands in a section its row of
+`code.rs` names, and a number the table lacks fails. Unit 22 adds this
+test, since it already works on the messages and what each code shows.
 
 ### What each unit not yet started stands on and meets
 
@@ -1968,7 +1969,7 @@ large file at the same time. Where they meet, it is in a few lines.
 3. **Decisions:** 8 → 18 [16, 17] → 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
 4. **Paths and loops:** 13 → 12 → 15 → 40 [16b, 19, 21] → 41 [28] → 42
 5. **Roles:** 17 → 23 [3] → 21 [12] → 19 [18] → 20 → 25 → 29 → 43 → 44 [40] → 45 [42] → 46
-6. **Printer and search:** 22 → 16 [8] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
+6. **Printer and search:** 22 → 16 [8, 12] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 
 Then 51 alone. Then the cache (54, 55), and then code (56 to 61), one
 after the other, as the user ordered.
@@ -1977,13 +1978,15 @@ These must not run side by side, whatever the lanes say:
 - 8, 16 and 18, all in `unify.rs`. That is why 18 waits for 16.
 - 12, 15 and 41, all in `loops.rs`.
 - 16, 16b, 26, 33, 34, 35 and 47, all in `tokens.rs`.
-- 12, 19, 21 and 40, all in `count.rs`. 21's engine comes before 19 and
-  40 extend it. 16 moves the search's support out of `count.rs` (`s1`,
-  smaller points), a few hundred lines that 12 must not be rewriting at
-  the same time.
+- 12, 16, 19, 21 and 40, all in `count.rs`. 21's engine comes before 19
+  and 40 extend it, and 16, which moves the search's support out of
+  `count.rs`, comes after 12.
 - 4, 10, 36 and 39, all in `layout.rs`. That is why 10 waits for 4.
 - 17's rename and anything that adds many uses of `Name`. Those wait for
   it or are written against `Role`.
+
+This is the order units are launched in, not a limit on what a session
+may touch.
 
 Today 2, 3, 8, 13 and 17 run. The sixth lane takes 22 now.
 
