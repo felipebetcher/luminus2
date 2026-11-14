@@ -666,38 +666,25 @@ accepted.
 - `function name(binders) -> T { body }` also binds the label `name`
   ([Definitions](#definitions)).
 - `function (binders) { body }` with no `->` is a function with no value:
-  it gives a `Unit`, and runs.
+  it gives a `Unit`.
 - `function (patterns) { body }` is a lambda, whose types come from the
   expected type.
+- `function () { body }`, with no binder and no `->` where nothing is
+  expected, is a function with no value.
 - `function (binders) -> T` with no body is a function type.
-- `ghost function` and `tracked function` state the kind
-  ([Where marks are written](theory.md#where-marks-are-written)).
+- `ghost function` and `tracked function` state the kind. The kind of every
+  function, a type former's and a tracked function's included, is in
+  [Three kinds of function](theory.md#where-marks-are-written), and the class
+  of a function type in [The class](theory.md#the-class).
 
 A `{` after the result type starts the body of the nearest `function`: in
 `function (x: A) -> function (y: B) -> C { ... }` the body is the inner one's.
-To give the outer one a body, its result type goes in a block or is named. A
-function whose result is a type is a type former: unfolded when types are
-compared, an erased callee ([Application](#application)), and usable in types
-only.
-
-**The class of a function type.** A function type is `free` when the function
-runs: its value is a code address. It is `ghost` when the function is erased or
-tracked: a lemma, a family or a move of tokens. A function type with no `->`
-runs. `free` and `linear` before `function` state no kind: the function runs,
-and the mark is read as on any other type
-([Where marks are written](theory.md#where-marks-are-written)). A function type
-carries the marks of its binders, and two are one binder for binder, mark for
-mark, of one kind.
-
-**Tracked functions** take and give tokens and emit no code
-([Where marks are written](theory.md#where-marks-are-written)): a call uses the
-tokens it takes and brings those it gives into scope. One is called from a
-function that runs or a tracked function, and calls no action that runs (rule 6
-of [Rules](theory.md#rules)).
+To give the outer one a body, its result type goes in a block or is named.
 
 **The result.** After `->` a parenthesized list is a tuple type
 ([Tuple types](#tuple-types)), and a bare parameter name in it is a field of
-that name and type:
+that name and type. A tuple type has a bare entry nowhere else, and a bare
+entry that names no parameter is LUS2036.
 
 ```lus
 (Pointer, Access) = std.memory;
@@ -708,33 +695,36 @@ show = function (at: Pointer(u64), value: ghost u64 = _, read: Access(at, value,
 };
 ```
 
-A token taken and not named in the result is used in the body, or it is
-LUS4001; a token that comes back changed is a field with its new type. The
-body gives the fields it writes, and the others, declared `= _`, are found
-where it ends: here `same` and `read`. Where the result is a tuple type of
-class `tracked`, the body has no value and the result is found at each exit;
-a call of such a function is a statement ([Blocks](#blocks)).
+A token taken and not named in the result does not come back: the body uses
+it, or it is LUS4001. A token that comes back changed is a field with its new
+type. The body gives the fields it writes, and the others, declared `= _`, are
+found where it ends: here `same` and `read`. Where the result is a tuple type
+of class `tracked`, the body has no value and the result is found at each
+exit; a call of such a function is a statement ([Blocks](#blocks)).
 
-**A function with no value**, without `->`, gives the prelude's `Unit` and
-states that it runs, whatever its binders: its body has no value, a call of
-it is a statement, and a token it takes does not come back. What a call
-gives is a `Unit`, as a binding of it is. So `function (r: Resource)` and
-`function (r: Resource) -> Unit` are one type, since the second runs too,
-and `function (n: u64)` and `function (n: u64) -> Unit` are two: the second
-is erased ([Where marks are written](theory.md#where-marks-are-written)). A
-run with no prelude has no `Unit`, and a function with no `->` is LUS1004
-there ([Modules and visibility](#modules-and-visibility)).
+**A function with no value**, without `->`, gives `Unit`: its body has no
+value, a call of it is a statement, and a token it takes does not come back.
+What a call gives is a `Unit`, as a binding of it is. Where nothing is
+expected of it, it runs, whatever its binders; where a function type is
+expected, it has the kind of that type
+([Three kinds of function](theory.md#where-marks-are-written)). So, where
+nothing is expected, `function (r: Resource)` and
+`function (r: Resource) -> Unit` are one type, since the second runs too, and
+`function (n: u64)` and `function (n: u64) -> Unit` are two: the second is
+erased.
 
 **Lambdas.** A lambda takes its type, and whether it has a value, from context.
-Its parameter list is positional: each entry is a name or an irrefutable
-pattern ([Blocks](#blocks)), and the lambda names its binders as it likes. A
-call through a function value writes the names of its type there.
+Its parameter list is positional: each entry is a name or a pattern, and the
+lambda names its binders as it likes. A pattern is a binding by a pattern at
+the head of the body ([Blocks](#blocks)): one that a value of the binder's type
+may not fit is LUS2014. A call through a function value writes the names of
+its type there.
 
-A lambda that runs captures erased variables only: a mention of a variable of
-the enclosing scope held `free`, `linear` or `tracked` is LUS4004. What it
-needs of the program goes in as explicit state ([Lambdas](tokens.md#lambdas)),
-so a lambda is a code address and nothing of the program stands behind a
-function value. A key is not a variable of the program
+A lambda or a local function that runs captures erased variables only: a
+mention of a variable of the enclosing scope held `free`, `linear` or
+`tracked` is LUS4004. What it needs of the program it takes as binders, so a
+function value is a code address and nothing of the program stands behind it.
+A key is not a variable of the program
 ([Constants and keys](values.md#constants-and-keys)): a lambda may mention one,
 and is compiled once per value of the keys. A lambda where an erased value is
 expected is erased and only mentions what it names, of any class. A lambda for
@@ -743,21 +733,35 @@ a tracked function type lists the binders a call writes
 there, no outer token is used, its tokens are its binders and each reaches
 exactly 1, and its result is found where its body ends.
 
+**A lambda's environment.** A callee may take, beside a function binder, an
+environment for the lambda it is given: a binder `Kept: tracked Type = _`, a
+value `kept: Kept = _`, and a function binder whose type takes a `Kept`.
+
+```lus
+once = function (Kept: tracked Type = _, kept: Kept = _, step: function (kept: Kept) -> Kept) -> Kept {
+    step(kept)
+};
+```
+
+Where a call leaves `Kept` out, `Kept` is the tuple of the tokens of the scope
+that the lambda's body uses, in the order it first uses them, and `kept` is
+found by the search ([The search for tokens](tokens.md#the-search-for-tokens)).
+The lambda reads them through that binder and captures no token.
+
 **What no lambda captures.** A lambda captures no variable whose type
 `Objective` refutes or does not decide ([`Objective`](proofs.md#objective)): an
 `In`, an `Acquires`, a `Releases`, or a type with one in a field. Such a
 mention, in the body or in what the checker solved there, is LUS4028, in a
-lambda of any kind and in a function of any kind. The lambda takes the fact as
-a binder instead.
+lambda of any kind and in a local function of any kind. The lambda takes the
+fact as a binder instead.
 
 - What a lambda captures is a path, as a use is ([Cells and paths](memory.md)):
   naming `pair.n` captures that field alone.
 - The type is judged by [`Objective`](proofs.md#objective), what is captured
   held at `ghost`, so a token in it gives no fact and counts as objective.
 - A part that judgment does not decide, a type variable of any sort, an
-  application of a variable or a stuck call, needs the fact `Capturable(P)`
-  or `Objective(P)` in scope. A call with a known `P` decides it as a hole,
-  so only a generic definition writes it.
+  application of a variable or a stuck call, is asked of
+  [`Capturable`](proofs.md#capturable).
 - What the lambda binds inside counts as its binders do, and a mention in a
   type position is no capture: the type of a binder, of a lambda or of a
   local function, a result type, the motive and branch hypotheses of a
@@ -784,15 +788,8 @@ atomic.at_step(step = function (held = stamped) {
 ```
 
 **`self` in a lambda.** A lambda binds no `self`: inside it `self` is the
-innermost enclosing `function`. A call of a loop's name inside a lambda that
-runs is LUS5002: no call there is a jump ([`loop`](values.md#loop)).
-
-**Recursion.** A function that calls itself, through `self`, a label or a
-forward declaration, ends: structurally on a parameter or a written `fuel`, or
-by a measure the checker finds ([Termination](#termination),
-[`loop`](values.md#loop)). A tracked function ends, whatever it calls. One
-written in a body is, as any function that runs, closed over erased variables
-only (LUS4004): what it needs of the program it takes as binders.
+innermost enclosing `function`. What a call of a loop's name inside a lambda
+is, is in [`loop`](values.md#loop).
 
 ## `match`
 
@@ -843,6 +840,10 @@ different types is dropped. In a branch with an equation left, the fields are
 bound and the scrutinee is not refined. The same procedure answers rule 5 of
 [Rules](theory.md#rules) and the question of [No size](proofs.md#no-size).
 
+The type of the scrutinee, read at its head, is a `type` or a tuple type, or
+an address of one (below). Any other, a declared type, a sort, a function
+type or a variable, has no constructors to look at (LUS2013).
+
 So coverage is unification alone: an omitted constructor needs no branch,
 and every other one does (LUS2014). A branch for a constructor that
 unification omits is accepted and is no code: its fields are bound as the
@@ -857,13 +858,13 @@ Choice.Left { .Left { give(t) } .Right { give(t) } }` stands as `match
 choice` with the same rows does. A row that earlier rows already cover is
 accepted, and is no code.
 
-A branch its hypotheses refute closes with `absurd()`, the prelude's
-`function (T: Type, e: Empty) -> T`, whose erased `e`
-[Decided arithmetic](proofs.md#decided-arithmetic) decides from those
-hypotheses. It compiles to nothing (rule 5 of [Rules](theory.md#rules)), and
-its result is of a class not known, so it stands in a type and in an erased
-function too (rule 6 of [Rules](theory.md#rules)). A body left empty there is
-`absurd()` ([Blocks](#blocks)).
+**A branch that contradicts.** Where the hypotheses in scope contradict
+([Decided holes](proofs.md#decided-holes), Contradiction), a block of the
+branch has a value of every type: a body left empty there is that value, and
+so is `absurd()` of the prelude, whose erased `Empty` binder is a hole the
+contradiction decides. It compiles to nothing (rule 5 of
+[Rules](theory.md#rules)), and its class is not known, so it stands in a type
+and in an erased function too (rule 6 of [Rules](theory.md#rules)).
 
 **The motive.** The result type is the expected type. With none, it is an
 unknown made outside the `match`, which a branch solves when the type of its
@@ -904,8 +905,11 @@ Of a `type` with an index `.C(fields)` is of the type at its own indices,
 so the equation is of the indices and the value together: `function
 (fields, Equal((i, e), (j, .C(fields)))) -> Empty`, with `i` the indices
 of the type of `e` and `j` those the constructor gives, at the tuple type
-`(k: I, value: T(k))`. A file that knows no `Equal` or `Empty` has none. They are read by a binder left out
-([Application](#application)), [Decided arithmetic](proofs.md#decided-arithmetic),
+`(k: I, value: T(k))`. `Equal` and `Empty` here are those of their roles
+([Roles](library.md#roles)), whatever the file binds those names to; a run
+where no declaration plays them states no hypothesis. The hypotheses are read
+by a binder left out ([Application](#application)),
+[Decided arithmetic](proofs.md#decided-arithmetic),
 [Decided equality](proofs.md#decided-equality) and the casts of
 [Equal types](proofs.md#equal-types). A field matched by `_` or left out gets a
 name the program cannot write, so a hypothesis can mention it. A hypothesis is
@@ -918,8 +922,8 @@ constructors; each field it binds is held at the class of
 [Inductive types](#inductive-types). A scrutinee that is a call that is no term
 is bound first ([Blocks](#blocks)). A catch-all branch does not take the value
 apart: its name is the scrutinee, and where the scrutinee is used once the
-one use is the branch's to make, through that name. Usage is counted per branch, and the branches
-agree.
+one use is the branch's to make, through that name. Usage is counted per
+branch, and the branches agree.
 
 A `match` with no branches agrees with any usage and any tokens: control
 never gets past it. A branch that ends in one is a path like any other up to
@@ -927,19 +931,21 @@ there, and only what it leaves unused at that point is excused. A `match`
 whose every branch never returns excuses what all of them leave, and the
 tokens they took are owed to no one.
 
-**A path that gives an `Exited`.** The end of a path whose value is an
-`Exited`, or holds one in a field at any depth, is also an end control never
-reaches (`exit` never returns). The value
-is made, and what making it reads counts, but it is never given: a token it
-asks that no token answers is owed to no one, and the values used once, tokens
-and cells of locals in scope there are excused. The end of a path is the last
-expression of a block, of a branch, of a branch after `else`, and an exit of a
-loop ([`loop`](values.md#loop)). Elsewhere an `Exited` is a value used once:
-`exit(status = 1);` drops it (LUS4001).
+**A path that has ended.** A value of a type no constructor of which can be
+built has none ([Rules](theory.md#rules), rule 5), so a path that holds one
+has ended. The end of a path whose value is such a value, or holds one in a
+field at any depth, is an end control never reaches: an `external` that gives
+one does not return, as `exit` of the library, which gives an `Exited`. The
+value is made, and what making it reads counts, but it is never given: a token
+it asks that no token answers is owed to no one, and the values used once,
+tokens and cells of locals in scope there are excused. The end of a path is
+the last expression of a block, of a branch, of a branch after `else`, and an
+exit of a loop ([`loop`](values.md#loop)). Elsewhere such a value is held at
+its class: `exit(status = 1);` drops a value used once (LUS4001).
 
 **A `match` on an address.** `match p { ... }` with `p: Pointer(T)` takes
-apart the value in the cell at `p` where it lies. `T` is a `type` with
-constructors (otherwise LUS2013).
+apart the value in the cell at `p` where it lies. `T` is a `type` (LUS2013
+otherwise, as above).
 
 - It reads the tag ([No size](proofs.md#no-size)), and nothing else, through
   the access at `p`, at any part, with the content `.Initialized(v)`; a content
@@ -958,72 +964,39 @@ constructors (otherwise LUS2013).
 It is one load of the tag and a jump; where `T` keeps no tag, no
 instruction.
 
-**Tokens.** A token leaves a branch as a token of the scope outside (its
-type names only what is in scope where the `match` starts) or in the value
-of the branch.
+**Tokens.** The ends of the branches of a `match` are a meeting ([Where paths
+meet](#where-paths-meet)): the tokens and the written locals of every branch
+that falls through meet there. A `match` adds to that rule:
 
-- The first branch that falls through fixes the tokens every other branch
-  leaves; each is asked at the end of the others, as a call asks a found binder
-  ([The search for tokens](tokens.md#the-search-for-tokens)). An outside token
-  still unused at its own path is that token, not another of its type. Where
-  no token answers, the token of its former that keeps the most of it does,
-  as at a call of a loop ([The carried type](values.md#loop)). A token one
-  branch leaves and another does not is LUS4023, and so are two that keep as
-  much.
-- The parts of a token's type the branches leave different are opened as the
-  carried type of a loop opens them: compared from the top, a part that
-  converts kept, one head called on arguments compared argument by argument,
-  any other part opened, and a part that names what only a branch has opened
-  too. An opened part is an erased value each branch gives, and a part that
-  holds one value at every end, in one token or several, is one. A token
-  `Count(n + 1)` on one branch and `Count(n + 2)` on another comes out a
-  `Count` of an erased count.
-- Paths meet only at a `match` the program writes: a token left unused at
-  the end of a block is the usage error of [Blocks](#blocks) (LUS4001).
-- An access left with different contents ends with the `match` of the scrutinee
-  over them, where the scrutinee is a variable, and otherwise with an erased
-  field of the value of the branch; where every branch left it full, it is
-  `.Initialized` of that, since two such contents are one constructor and
-  only their values open. The `Effects`, whatever the scrutinee, keeps what
-  each branch did in an erased field of its value, which may name what only the
-  branch has; its trace after the `match` is `append(did, done)`
-  ([The trace](library.md#the-trace)).
-- A local the branches rebind has the value they agree on, or the `match`
-  over them, and the type the first falling-through branch leaves (others
-  differ: LUS2001).
-- A token whose type names what only a branch has where no part opens, a
-  type that is no former called on arguments, does not leave it: "give it in
-  the value of the branch" (LUS4023).
+- Where the scrutinee is a variable, a part that the branches leave different,
+  of a token or of a written local, is the `match` of the scrutinee over what
+  each branch leaves, and a later `match` on the same variable reads it back.
+  On any other scrutinee it is an erased value with no name.
+- A written local has, after the `match`, the value the branches agree on, or
+  that `match`; its type is the local's ([Blocks](#blocks), Writes).
+- A branch that never returns gives nothing to the meeting (above).
 - A branch that ends in a `loop` owes what the loop owes first
   ([`loop`](values.md#loop)), then what it leaves, at each exit; so do the
   branches after `else` of a binding with exits. A branch that ends in a call
   of a loop does not fall through: it owes what that call owes.
 
-**Patterns.** A pattern takes its form from the class of the constructor's
-type at its declaration, as a call does ([Application](#application)):
+**Patterns.** The entries of a pattern are read as the entries of a call
+([Application](#application)): by name, a bare name for the field of its name,
+and the rest by position. An implicit field is left out or given by name, and
+`name = _` leaves a field out. `(name)` alone binds the field of that name,
+whatever its class. An entry that names no field is LUS2009, and a name one
+pattern binds twice is LUS1007.
 
-- Not `ghost`: a named field is `name = pattern` or the bare `name`; an
-  implicit field is left out or `name = pattern` after the named ones; a
-  `tracked` field is left out (into scope with no name) or
-  `name = pattern`. `(name)` alone binds the field of that name, whatever
-  its class. `name = _` leaves the field out. An entry that names no field
-  is LUS2009, and a name one pattern binds twice is LUS1007.
-- `ghost`: positional fields, `_` discards; implicit ones as above.
 - A field left out stays in the value, reached by path
-  ([Cells and paths](memory.md)); if the scrutinee is not a name, a `linear`
-  field left out is a usage error.
+  ([Cells and paths](memory.md)).
+- A `tracked` field, or an erased one, left out comes into scope with no name,
+  as what a call used as a statement leaves ([Blocks](#blocks)).
 - A pattern with every entry left out is bare, `.Yes`, and `.()` where the
   constructor has no name.
 
-An erased field left out whose type has a goal form of
-[Decided arithmetic](proofs.md#decided-arithmetic) is a hypothesis with no
-name; a `Frozen`, `Invariant`, `Permanent` or `Exposed` left out is a candidate
-of the search ([The search for tokens](tokens.md#the-search-for-tokens)).
-
 A constructor in a pattern is `.name`, or `.(...)` where it has no name (no
 look-through, [Application](#application)). A bare name is a variable. A
-variable or `_` as a whole branch is a catch-all; it refines nothing, and `_`
-needs the scrutinee held at `ghost` or `free`.
+variable or `_` as a whole branch is a catch-all, and it refines nothing.
 
 **Rows.** Branches are rows tried in order. Patterns nest, and `p | q`
 binds the same names at the same types in both (LUS2056). The core sees one
@@ -1059,19 +1032,22 @@ last expression that has no value itself (a `match` or `loop` whose branches
 have none, a call of a function without `->`, a call of a loop) needs no `;`. A
 `match` used as a value has a value in every branch, and they agree; a `match`
 with no branches agrees with both uses, as does a branch that ends in a call
-of a loop ([`loop`](values.md#loop)). A block with no value where a `T` is
-expected is the value of `T` with every entry left out
-([Application](#application)): the tuple of a tuple type, or the one
-constructor of a `type` that has one, `.()` of `Unit`, each field found as a
-binder left out is. So the body of a function `-> Unit` ends with `;`, and a
-body whose result is a tuple type of class `tracked` has its fields found
-there ([Functions](#functions)). A type with no such value, one with several
+of a loop ([`loop`](values.md#loop)).
+
+A block with no value where a `T` is expected is the value of `T` with every
+entry left out ([Application](#application)): the tuple of a tuple type, or
+the one constructor of a `type` that has one, `.()` of `Unit`, each field
+found as a binder left out is. This holds of every block with no value: a
+body, a branch, and what a loop gives at an exit ([`loop`](values.md#loop)).
+So the body of a function `-> Unit` ends with `;`, and a body whose result is
+a tuple type of class `tracked` has its fields found there
+([Functions](#functions)). A type with no such value, one with several
 constructors or none, a function type, a type not known, is LUS2012 (drop the
-`;`, or add one), except where the hypotheses in scope contradict, where the
-block is `absurd()` ([`match`](#match)). Where nothing is expected, a block
-with no value is the value of `Unit`. A block with a value that is no `Unit`,
-where the `Unit` of a function with no `->` is expected, is LUS2027 (add a
-`;`, or `-> T`).
+`;`, or add one), except where the hypotheses in scope contradict
+([A branch that contradicts](#match)). Where nothing is expected, a block with
+no value is the value of `Unit`. A block with a value that is no `Unit`, where
+the `Unit` of a function with no `->` is expected, is LUS2027 (add a `;`, or
+`-> T`).
 
 `{ x = e; rest }` binds `x` for the rest of the block. Evaluation is in textual
 order, the only sequencing construct. The binding is transparent: the checker
@@ -1106,22 +1082,17 @@ uses `z` as `plus(z, z)` does. Without `ghost` the value is code whatever the
 class of its type: a call there runs, and a `match` there on a value in the
 program takes it apart, each counting what it is given by its own binders and
 patterns. Written `ghost`, the value is an erased position, where nothing runs
-or is counted. A binding written `ghost` whose value is a call that is no
-term is LUS4021; without `ghost`, such a call runs whatever the class of its
-result. A binding written `ghost` whose value may not end still runs
-([Termination](#termination)), and a value used once it returns is dropped
-(LUS4001).
+or is counted: a call that is no term is not there (rule 6 of
+[Rules](theory.md#rules)), and nor is what may not end
+([Termination](#termination)).
 
-A statement `e;` discards its value: a `linear` value is a usage error, a
-`free` or `ghost` one is dropped, and an erased one whose type has a goal form
-of [Decided arithmetic](proofs.md#decided-arithmetic) stays in scope as a
-hypothesis with no name. A call used as a statement, or bound by a pattern that
-leaves them out, puts each `tracked` field and each fact of its result in scope
-with no name: a fact with a goal form of
-[Decided arithmetic](proofs.md#decided-arithmetic) is a hypothesis, and a
-`Frozen`, `Invariant`, `Permanent` or `Exposed` is a candidate of the search
-([The search for tokens](tokens.md#the-search-for-tokens)). A token with no
-name is found as a named one is
+A statement `e;` discards its value: a `linear` value is a usage error, and a
+`free` or `ghost` one is dropped. A call used as a statement, or bound by a
+pattern that leaves them out, puts each `tracked` field and each erased field
+of its result in scope with no name, and so does a statement `e;` whose value
+is erased. A goal form of [Decided arithmetic](proofs.md#decided-arithmetic)
+is then a hypothesis, a fact is found by its type, and a token with no name is
+found as a named one is
 ([The search for tokens](tokens.md#the-search-for-tokens)).
 
 **A call that is no term** inside an expression is bound in front of its
@@ -1129,37 +1100,86 @@ statement, left to right, under a name the program cannot write (as an operator
 is, [Operators](values.md#operators)). Its requests are answered where it
 stands and asked for the last time right after it
 ([The search for tokens](tokens.md#the-search-for-tokens)). So an action may be
-an argument, the head of a path or a scrutinee. That name, and the name of what
-a call used as a statement leaves with no name, is the call as written: its
-tokens without comments, one space where the source has any, none after `(` or
-`[` or before `)`, `]` or `,`, and no `,` before a closing bracket.
+an argument, the head of a path or a scrutinee.
 
 A block, `match` or `loop` inside an expression that changes an outside
 local, uses an outside token, gives a new value, or holds a call of a loop is
 bound in front of its statement in the same way, in the order the statement
 runs: the parts of the statement written before it are bound before it, and
-read what was there before it ran. `y: u64 = x + { mutable x = a; x };` adds
-the old `x` to `a`.
+read what was there before it ran. `y: Natural = x + { mutable x = a; x };`
+adds the old `x` to `a`.
 
 `constant` is [Constants and keys](values.md#constants-and-keys).
 
 **Patterns in a binding.** `pattern = e; rest` is
 `match e { pattern { rest } }`, accepted when exactly one constructor can
-unify with the type of `e`. `pattern = e else { branch* }; rest` is
-`match e { pattern { rest } branch* }`: the branches after `else` cover the
-other constructors, and each is a value of the enclosing block. Everything
-of [`match`](#match) holds of both.
+unify with the type of `e` (LUS2014 otherwise). `pattern = e else { branch* };
+rest` is `match e { pattern { rest } branch* }`: the branches after `else`
+cover the other constructors, and each is a value of the enclosing block.
+Everything of [`match`](#match) holds of both.
 
-**The end of a block.** A token in scope at `}` leaves as a token of the
-outside scope or in the value of the block, as from a branch
-([`match`](#match)); a token whose type names nothing, a `Heap`, leaves as it
-is. A local with an address ends there ([Cells and paths](memory.md)). A value
-used once with nowhere to go is LUS4001: an `Allocation` left there is a leak.
+### Where paths meet
+
+A **meeting** is a point where paths join with their
+tokens and their written variables. The end of a block is a meeting of one
+path. The ends of the branches of a `match` are one ([`match`](#match)). The
+entry of a loop, each call of its name and each exit are one
+([`loop`](values.md#loop)). Each states only what it adds to this rule.
+
+- **Tokens leave.** A token in scope at a meeting leaves as a token of the
+  scope outside, whether a local named it or not, or in the value. A token
+  whose type names nothing of the path, a `Heap`, leaves as it is.
+- **Each path is asked.** Each path is asked, at its end, for the tokens the
+  others leave, as a call asks a found binder
+  ([The search for tokens](tokens.md#the-search-for-tokens)). An outside token
+  still unused on a path is that token, not another of its type. Where no
+  token answers, the token of its former that keeps the most of it does: each
+  part that another token of that former has the same as the request, it has
+  the same too. A token one path leaves and another does not is LUS4023, and
+  so are two that keep as much.
+- **Parts that differ.** The parts of a token's type that differ between the
+  paths are opened. The types are compared from the top, each before any
+  definition in it is unfolded. A part that is the same on every path, by
+  conversion and by [Decided equality](proofs.md#decided-equality), is kept.
+  Where every path has one head, a type former, a constructor, a definition
+  applied or a stuck `match`, their arguments are compared in turn. A part
+  under a binder, in a lambda, a function type or a branch, is compared whole.
+  Any other part is opened, an erased value each path gives. The former of the
+  token is never opened. A part whose type names an opened part is opened with
+  it, and parts that hold one value at every end, in one token or several, are
+  one. This holds of every token, an access and the
+  `Effects` alike, and the order in which the paths are met changes nothing. A
+  token `Count(n + 1)` on one path and `Count(n + 2)` on another comes out a
+  `Count` of an erased count.
+- **Cycles.** A part that a step waits on, and whose value waits on that
+  step, is opened.
+- **What only a path has.** A token whose type names what only one path has,
+  where no part opens it, a type that is no former called on arguments, does
+  not leave: "give it in the value" (LUS4023).
+- **Logs.** A token former may declare that an index is a **log**
+  ([Definitions](#definitions), `log`): it grows only by a declared
+  operation, with its unit and its associativity laws, as the `Effects` grows
+  by `append` and an `ArrayList`'s items as the library declares. At a meeting
+  such an index is carried as `F(operation(entry, t))`, with `t` the index
+  where the paths began and `entry` an opened part: on each path, what the
+  path put in front of `t`, found by taking the entries off the front of the
+  index the path reaches, after reading the laws. A path whose index does not
+  have `t` under its entries is LUS2001.
+- **The trace.** The `did` a result asks with `Effects(append(did, done))`
+  ([The trace](library.md#the-trace)) is found by the same taking off. Nothing
+  is inferred across functions.
+
+A local with an address ends at the end of its block
+([Cells and paths](memory.md)). A value used once with nowhere to go is
+LUS4001: an `Allocation` left there is a leak.
 
 ## Termination
 
-Code ends unless a `loop` says `unbounded` ([`loop`](values.md#loop)). The core
-accepts one kind of recursion: structural recursion on an inductive argument.
+Code ends. Every recursion and every loop goes down by a list (below) or by a
+measure ([How it ends](values.md#loop)), or each turn of a loop waits on a
+signal ([Waits](concurrency.md#waits)), unless a `loop` says `unbounded`. The
+core accepts one kind of recursion: structural recursion on an inductive
+argument.
 
 **Structural.** A function recurses on a **list**: parameters of the
 function, and ranks, which are numbers the checker gives. Every recursive
@@ -1179,32 +1199,30 @@ callee read together: at each place the callee's parameter is passed the
 caller's, or the two ranks are equal, up to one place, where it is passed a
 piece or the callee's rank is lower. So each function may go down on
 another of its parameters, and a call may pass every parameter as it is
-where the function it calls goes down before it calls back. Such lists
-exist, or the recursion is LUS5001; which lists the checker finds changes
-nothing. Every occurrence of `self`, a label, or a forward-declared name in
-its own cycle must be such a call: the name is not a value there. This
-holds wherever the name stands: in the body, in the declared type of a
-member, in a type written in either, and in what the checker writes, as
-the parameter of `.Shown` that the type expected gives. A place where
-nothing runs is no exception, since conversion computes inside types and
-there unfolds what it meets. A declared type that is a function type as
-written is read as the body is: its binders are the parameters, at the
-positions of those of the function the body is. So a lemma about a
-function may be in its cycle, its type calling the function at the
-parameter as it is and the function calling the lemma at a piece. A
-definition whose cycle is whole (below) is mentioned as any name. LUS5001
-stands at the call that is not seen to be smaller and says to write a
-`fuel` or a `loop`. The core keeps the function as written. A `loop`, and
-a function written in a body that calls itself, are not refused there:
-where no list goes down the checker infers a measure
-([How it ends](values.md#loop)), and LUS5005 is what it says where none
-goes down.
+where the function it calls goes down before it calls back. Which lists the
+checker finds changes nothing. A definition accepted by its lists is kept as
+written.
 
-No list shows a descent that only several parameters together show, as
-`merge(right, rest_of_left)`, one through what a call gives back, as
-`self(n / 2)`, or one through a parameter of a lambda given to another
-function, as `map(children, function (child) { self(child) })`: these pass
-a fuel, and the last is also written as two functions of one cycle.
+Every occurrence of `self`, a label, or a forward-declared name in its own
+cycle is a call: the name is not a value there (LUS5001). This holds wherever
+the name stands: in the body, in the declared type of a member, in a type
+written in either, and in what the checker writes, as the parameter of
+`.Shown` that the type expected gives. A place where nothing runs is no
+exception, since conversion computes inside types and there unfolds what it
+meets. A declared type that is a function type as written is read as the body
+is: its binders are the parameters, at the positions of those of the function
+the body is. So a lemma about a function may be in its cycle, its type calling
+the function at the parameter as it is and the function calling the lemma at
+a piece. A definition whose cycle is whole (below) is mentioned as any name.
+
+**A measure.** Where no list goes down, the checker infers a measure, for
+every definition that calls itself, alone or in a cycle: at the top level or in
+a body, erased or not ([How it ends](values.md#loop)). With none it is LUS5005.
+A descent that no measure the checker reads shows asks a written fuel: one
+that only two parameters together show, as `merge(right, rest_of_left)` by the
+sum of two lengths, and one through a lambda given to another function, as
+`map(children, function (child) { self(child) })`, which is no call of the
+name. The second is also written as two functions of one cycle.
 
 **When a definition unfolds.** The **cycle** of a definition is whole at
 the statement that writes the last body among its own and those of every
@@ -1223,29 +1241,28 @@ the call would go down without taking a constructor apart, and so would
 the next. So a function with a fuel computes on a fuel that is known, and
 `ackermann(.Zero, n)` computes for a variable `n`.
 
-**Fuel.** Recursion on a measure is built in the prelude. `Accessible(less, x)`
-is the accessibility predicate of an order `less` over any type: one
-constructor, whose field gives `Accessible(less, y)` for every `y` below `x`,
-and only `ghost` fields, so code that runs may take it apart (rule 5 of
-[Rules](theory.md#rules)) and nothing of it remains at runtime. A function that
-takes `fuel: Accessible(NaturalLess, m)` and calls itself with
-`fuel.below(less)` recurses structurally on `fuel`.
-`every_natural_is_accessible` proves it at every `Natural`, taking the number
-apart and never the proof, so a fuel from a closed number computes.
-`lexicographic_pairs_are_accessible` gives a fuel over pairs of two measures,
-the first counting more; a call owes `Lexicographic` ("`a` goes down, or `a`
-stays and `b` goes down"), which a hole decides as `.LexicographicFirst(_)` or
-`.LexicographicSecond(_, _)`, and its two `Objective` facts are holes decided
-at `Natural` ([`Objective`](proofs.md#objective)). More measures nest.
+**Fuel.** A fuel is a value of the `Accessible` role
+([Roles](library.md#roles)): the accessibility of an order, whose one
+constructor gives the fuel of every value below, and has only `ghost` fields,
+so code that runs may take it apart (rule 5 of [Rules](theory.md#rules)) and
+nothing of it remains at runtime. A function that calls itself with
+`fuel.below(less)` recurses structurally on its fuel. A written fuel is a
+parameter with a default, so a caller leaves it out, and is part of the
+function's type; a fuel the checker infers ([How it ends](values.md#loop)) is
+not. Such a function does not unfold on a fuel that is not known (above). What
+each fuel of the library proves is in its file.
 
-A written fuel is a parameter with a default, so a caller leaves it out and
-gets `every_natural_is_accessible()`, and is part of the function's type; a
-fuel the checker infers ([`loop`](values.md#loop)) is not. Such a function
-does not unfold on a fuel that is not known (above).
-
-```
-log2 = function (n: u64, fuel: Accessible(NaturalLess, n) = every_natural_is_accessible()) -> u64 {
-    ... self(n = n / 2, fuel = fuel.below(smaller)) ...
+```lus
+log2 = function (n: Natural, fuel: Accessible(Less, n) = every_natural_is_accessible()) -> Natural {
+    match n {
+        .Zero { 0 }
+        .Successor(m) {
+            match m {
+                .Zero { 0 }
+                .Successor(k) { 1 + self(n = half(n), fuel = fuel.below(_)) }
+            }
+        }
+    }
 };
 ```
 
@@ -1255,9 +1272,11 @@ needed. The checker works it out. Such a definition runs and code that runs
 calls it freely, but it is opaque to the checker: never unfolded, never erased,
 never in a type, never a proof, and a `constant` that reaches it is stuck
 ([Constants and keys](values.md#constants-and-keys)). A mention of it, or an
-`unbounded` loop, in an erased position or in a tracked function is LUS5003,
-which names the loop. A binding whose value may not end runs where it is
-written, whatever its class:
+`unbounded` loop, in an erased position, a binding written `ghost` included,
+or in a tracked function is LUS5003, which names the loop. A thread enters an
+`unbounded` loop, and calls its name, only while it owes nothing
+([Waits](concurrency.md#waits)). A binding not written `ghost` whose value may
+not end runs where it is written, whatever the class of its type:
 `never: Empty = loop forever unbounded { forever() };` proves nothing to the
 lines after it, which are never reached.
 
@@ -1272,7 +1291,7 @@ what a call they give back holds.
   stands as an argument of a type former and as the base of a projection
   of a field that ends. A projection of a field that may not end, or the
   record anywhere else, is a mention (LUS5003). So with
-  `make = function (x: u64) -> Ops { .Ops(forge = forge) }`,
+  `make = function (x: u64) -> Ops { .Ops(forge = forge, size = x) }`,
   `make(x).size` stands there and `make(x).forge` does not.
 - Where it runs, a call through such a field is a call of what may not end.
 - A binding is transparent: a local bound to such a record holds what
@@ -1291,52 +1310,45 @@ what a call they give back holds.
 A file is a module. `public` exports a name. `public` on a type exports the
 type, opaque outside (no construction, no `match`); `public` on a constructor
 exports that constructor, with a name or without, `type { public (x: u64) }`.
-A value that holds tokens is opened, and a `tracked` value of one constructor
-is opened or built by the search, only where its constructor is visible:
-elsewhere the request is LUS4022
-([The search for tokens](tokens.md#the-search-for-tokens)), and a client calls
-a function of the module. A field path reads a field that is copied through
-any constructor; one that takes a field used once out of a value whose
-constructor is not visible is LUS4022 too, and so is one whose field has a
-class not known there, as a field of a type parameter.
+Where a module may open a value that holds tokens, or build one, is in
+[The search for tokens](tokens.md#the-search-for-tokens) (LUS4022), and a
+client calls a function of the module. A field path reads a field that is
+copied through any constructor; one that takes a field used once out of a
+value whose constructor is not visible is LUS4022 too, and so is one whose
+field has a class not known there, as a field of a type parameter.
 
 **Roots and paths.** Each root given to the compiler is a named directory,
 `luminus check --root std=library --root app=src src/main.lus`. Root names and the
-names of the prelude form a scope outside every file, which a definition or
-local of the file hides. A path from a root is `root.folder.file`, folders
-then a file `name.lus`; a path that ends in a folder or names a missing file
-is LUS1002, with the directory looked in. A name that a statement of the top
-level writes, the name of a definition or of a declaration and each name of a
-pattern on a module, hides a root from the statement after it, whether or not
-the statement stands: the modules a file reaches are read from its syntax
-alone. A file belongs to the root whose directory contains it, the deepest if
-several, and is one module by whichever path it is reached; a file under no
-root is checked but cannot be reached. A root that is not a directory, two roots
-with one name, one directory under two names, and a name under a root that
-is both a file and a folder are LUS1013.
+names bare in every file (below) form a scope outside every file, which a
+definition or local of the file hides. A path from a root is
+`root.folder.file`, folders then a file `name.lus`; a path that ends in a
+folder or names a missing file is LUS1002, with the directory looked in. A
+name that a statement of the top level writes, the name of a definition or of
+a declaration and each name of a pattern on a module, hides a root from the
+statement after it, whether or not the statement stands: the modules a file
+reaches are read from its syntax alone. A file belongs to the root whose
+directory contains it, the deepest if several, and is one module by whichever
+path it is reached; a file under no root is checked but cannot be reached. A
+root that is not a directory, two roots with one name, one directory under
+two names, a name under a root that is both a file and a folder, and a root
+named as a `public` name bare in every file are LUS1013.
 
 `std.prelude` and `std.fixed_integers` are always in scope: their `public`
 names are bare in every file, below the file's own names. The prelude has no
 name bare in itself, and `fixed_integers` has the prelude's. A run with no
-root `std`, or whose root lacks one of the two files, has no such names. The
-checker knows `Natural`, `Equal` and `Accessible` by their declarations in
-`std.prelude`: the same name declared in another file is a name as any other,
-and where the checker writes one itself, as the `Equal` of a hypothesis, it is
-the prelude's, whatever the file binds that name to. The operators are sugar
-for `std.fixed_integers`. A name of the file, or one a pattern on a module
-binds, hides a name of the prelude. A root name that is also a prelude name
-is the root at the head of a path and the prelude's name elsewhere.
+root `std`, or whose root lacks one of the two files, has no such names. A
+name of the file, or one a pattern on a module binds, hides a name of the
+prelude. The checker reads a definition of the library only through its role
+([Roles](library.md#roles)): a name declared in another file is a name as any
+other, and where the checker writes a role itself, as the `Equal` of a
+hypothesis, it is the role's declaration, whatever the file binds that name
+to.
 
 A name no scope binds is LUS1004, with up to three close names. `self` outside
-a `function`, and `Self` outside a `type`, are unknown there. So is
-a name of the library that a form of the language stands for, where the run
-does not have it, and the error names the form: the `Unit` of a function with
-no `->` and of a block with no value, the external of an operator and
-the fuel of a recursion (the prelude and `fixed_integers.lus`), `Pointer` of
-`memory.lus` for `.pointer` and a write through an index, `List` of the prelude
-for a list or array literal, and `cast` of the prelude for a token found by a
-proof of its argument
-([The search for tokens](tokens.md#the-search-for-tokens)).
+a `function`, and `Self` outside a `type`, are unknown there. So is a role
+that a form of the language needs and that no declaration of the run plays:
+the error names the form, as the `Unit` of a function with no `->`
+([Roles](library.md#roles)).
 
 **A module is a value.** A path that ends in a file is a value whose fields
 are the `public` names of the file: `std.array_list.push`, or
@@ -1355,7 +1367,7 @@ type and its value is nothing but a path that ends in a module, or in a name
 of another module, its name is that module or that name itself: nothing new is
 defined, and nothing unfolds. So a `public` definition whose value is a field
 of another module is a re-export: the type stays that module's, opaque where
-it is opaque, and errors print it with that module.
+it is opaque.
 
 **A pattern on a module.** A tuple pattern takes fields of a module by name,
 in any order: `(Pointer, Access, allocate) = std.memory;`,
@@ -1363,82 +1375,56 @@ in any order: `(Pointer, Access, allocate) = std.memory;`,
 `other`. An entry is `name` or `name = other`, and a name it binds twice, or
 that the file defines, is LUS1007. Fields not listed are not bound, which
 drops nothing. A name that is not a field is LUS2011, with the closest field;
-one that is not `public` is LUS1005. An entry that is refused still binds its
-name, to nothing, so what mentions it is not checked. At the top level, `public` before an entry exports the name the
-file binds, and a tuple pattern whose value is no module is LUS0005: "bind a
-module, or take the value apart inside a body".
+one that is not `public` is LUS1005. At the top level, `public` before an
+entry exports the name the file binds, and a tuple pattern whose value is no
+module is LUS0005: "bind a module, or take the value apart inside a body".
 
 **The graph.** A path whose head resolves to a root is an edge from the file to
-the file it ends in. A file that writes a step of [Cells and paths](memory.md)
-(an index, `.pointer`, `.dereference`, a string literal, a write to a path)
-also has an edge to `std.memory`, which those steps call, without bringing its
-names into scope. A module is loaded when first reached. Modules that reach
-one another are a cycle, LUS1003: it is said once for each cycle, where the
-first of its modules by path writes the path to the next, and lists the
-modules along it.
+the file it ends in. A module is loaded when first reached, and every module
+that declares a role is in every run ([Roles](library.md#roles)). Modules that
+reach one another are a cycle, LUS1003.
 
 **Seeing and naming.** The checker sees every module in the graph. A value
 whose type comes from a module the file does not reach is held, passed and
 returned as any other; naming the type needs a path. A type is identified by
-the file that defines it and its name. Errors print a definition with its
-module, `bx.Secret`.
+the file that defines it and its name.
 
 A constructor written `.name` or `.(...)` needs nothing in scope; `Type.name`
 and `Type.(...)` need the type or its former in scope
 ([Application](#application)) and the constructor exported by its module
 (LUS1005, naming that module).
 
-**Names.** A name is whole words: `square_root`, never `sqrt`. The library
-follows these patterns, which the checker does not enforce: an operation is
-a noun shared by every number and trait (`sum`, `remainder`), prefixed by
-the number only where no trait holds it (`natural_minimum`); what decides
-is `decide`, followed by what it decides; propositions, types and
-type-valued fields are capitalised (`LessOrEqual`); a binder holding an
-instance is named by its role or by its trait in lower case
-(`addition: Addition(T)`), or by a capital where it fixes types (`A`); an
-instance is `of_` and the other side (`point.of_decidable_order`); a lemma
-is a short sentence of what it states, of at most seven words, with `is`,
-`gives`, `below` and `at_most` (`length_of_append_is_sum_of_lengths`); a
-name from outside, such as a C symbol, stays as it is.
-
 ## Tuple types
 
 A tuple type is a list of binders in parentheses, one at least. It is how a
 function gives back several things, a value, a fact about it and a token:
 `(got: T, same: Equal(.Initialized(got), content), access: Access(at, content,
-part = part))`.
+part = part))`. A bare entry stands only in a result
+([The result](#functions)).
 
 - **Fields.** A later binder mentions an earlier one bare, and hides a name
   outside from that point on. There is no self name. Inside a type everything
   counts 0 (rule 1 of [Rules](theory.md#rules)).
-- **A result.** After `->` a parenthesized list is a tuple type, and a bare
-  parameter name in it is a field of that name and type: `-> (got: T, read)`
-  ([Functions](#functions)). A tuple type has a bare entry nowhere else.
 - **Class.** A tuple type has the class its fields give
   ([Classes](theory.md#classes)), as a `type` with one constructor does, and
   never needs a tag. A mark at the head of a binder's type holds it at another
   class ([Where marks are written](theory.md#where-marks-are-written)): `made:
   tracked (at: Pointer(T), access: Access(at, .Uninitialized))`.
-- **Values** follow the rule of a call ([Application](#application)): a field
-  is implicit if and only if it writes `= _` or `= e`. A value of a tuple type
-  not of class `ghost` writes its fields by name, one of class `ghost` by
-  position. A body that ends with no value leaves every field of its result
-  out. A tuple value takes its type from the expected type where there is one.
-- **Patterns** take the fields as [`match`](#match) says; `_` ignores a field.
+- **Values and patterns** take their entries as a call does
+  ([Application](#application)), and a pattern takes the fields as
+  [`match`](#match) says; `_` ignores a field. A tuple value takes its type
+  from the expected type where there is one, and a block with no value where
+  a tuple type is expected is that tuple with every field found
+  ([Blocks](#blocks)).
 - **A default** on a field is the default of a parameter
   ([Application](#application)).
 - **Equality is structural**: the same types in the same order, with the same
   marks, up to the names of the fields. A default is no part of the type.
 - **Not a resource.** Anyone can build a tuple; a resource is a `type` with a
   private constructor ([Private constructors](tokens.md#private-constructors)).
-- **Layout.** The fields in the program, in order: `(got: u64, same: ...,
-  access: ...)` is one register.
-- **One field.** `(x: T)` has the layout of `x`, and is not `T`. `()` does not
-  exist: a list of none is `Unit`.
-- **A some-type** is a tuple type: the parameters left out, then the value in a
-  field named `self` ([Application](#application)). Packing is building that
-  tuple, and a path, a pattern or a constructor that reaches the value is a
-  projection.
+- **One field.** `(x: T)` is not `T`; its layout is in
+  [Compilation](compilation.md). `()` does not exist: a list of none is
+  `Unit`.
 
 **A tuple with no type to take**, at an exit of a loop or a binding with no
 type, makes its own from its fields, each `name = e` or a bare local. A field's
@@ -1447,28 +1433,26 @@ at `ghost` and the type does not already say so. A later field's type that
 names a local held bare by an earlier field names that field: `(after = now,
 access = a)` with `a: Access(room, now)` is `(after: ghost Array(u8, n),
 access: Access(room, after))`. Where several earlier fields hold it bare, it
-names the first that holds it at every exit, and the type gains, after the
-last of them, an erased field with no name stating that each other one that
-holds it at every exit equals that first one: `(a = i, b = i, proof = h)` with
-`h: i < n` is `(a: u64, b: u64, _: Equal(b, a), proof: a < n)`. A binding is
-one exit. Nothing is guessed: where no field holds the local at every exit,
-where a later type names a value held as another expression, or where a field
-is `_`, it is LUS2002 with the type written out, to declare.
+names the first that holds it at every exit: `(a = i, b = i, proof = h)` with
+`h: i < n` is `(a: u64, b: u64, proof: a < n)`, and a program that wants
+`Equal(b, a)` declares the type. A binding is one exit. Nothing is guessed:
+where no field holds the local at every exit, where a later type names a value
+held as another expression, or where a field is `_`, it is LUS2002 with the
+type written out, to declare.
 
 **A loop's type**, with no expected type, is made by the first exit whose type
 names nothing bound inside the loop, its body's locals and its invariants; the
-written variables are bound outside it ([`loop`](values.md#loop)). The loop is
-then read again against it. When every exit names such a value, it is LUS2002
-with the type the first one makes, to declare.
+written variables are bound outside it ([`loop`](values.md#loop)). Every other
+exit gives that type. When every exit names such a value, it is LUS2002 with
+the type the first one makes, to declare.
 
 **One entry.** A tuple pattern `(name)` or `(name = pattern)` binds that field
-of a tuple of any length, the others left out ([`match`](#match)); a field that
-does not exist is LUS2011. A tuple value of one entry is `(name = e)`, or
-`(name)` where a tuple type with a field `name` is expected. Any other `(e)` in
-a value is the grouping error of [Grammar](#grammar), reported under LUS0001. A
-tuple type where a value is expected is LUS2023, and a tuple value where a type
-is expected, `(u64, u64)`, is LUS2036, as is a bare entry of a result that
-names no parameter.
+of a tuple of any length, the others left out ([`match`](#match)). With one
+entry the name always names a field, never a position: a field that does not
+exist is LUS2011. A tuple value of one entry is `(name = e)`, or `(name)` where
+a tuple type with a field `name` is expected; any other `(e)` is refused by
+the [Grammar](#grammar). A tuple type where a value is expected is LUS2023,
+and a tuple value where a type is expected, `(u64, u64)`, is LUS2036.
 
 A tuple pattern on a module takes names from it
 ([Modules and visibility](#modules-and-visibility)).
