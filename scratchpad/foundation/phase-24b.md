@@ -60,21 +60,31 @@ fn compare(check, asked: &Address, held: &Address) -> Relation
 ```
 
 - `read` peels the steps off the address, outermost last. A root that is
-  a local is read through an equation in scope that defines it, entered
-  before it (`index` gives `cell` with `Equal(cell, at_cell(at, i))`), so
-  the root is the same however the address was made.
+  a local is read through an equation in scope that defines it (`index`
+  gives `cell` with `Equal(cell, at_cell(at, i))`), so the root is the
+  same however the address was made. An equation of addresses one side
+  of which is a local defines that local by the other side; of two
+  locals, the one bound later is defined. The links are read where the
+  request stands, from the equations then in scope, so an equation that
+  came after a token moves it as one before does, and nothing is kept
+  that a later equation could leave stale.
 - `compare` reads the roots by conversion and the steps pairwise: a field
   by its constructor and number, and in 24d a range or a cell by decided
   arithmetic. `Below` says the token covers the request, `Above` that the
   token is a piece of it, each with the steps between.
-- The tokens of the scope are kept by the root of their address
-  (`unify.rs`, `Hypotheses`, which keeps them by head today): a token
-  with an address under its root, any other under its former. The root
-  of a token is read when it enters the index, through the equations
-  entered before it, which is what keeps the key from going stale. A
-  request reads the tokens at its root, of every former: accesses and
-  shells alike. Only where none answers does it read the other roots, by
-  decided equality as today, for LUS4008 and for where the token went.
+- The tokens of the scope are kept by the root of their address as
+  written (`unify.rs`, `Hypotheses`, which keeps them by head today): a
+  token with an address under its root, any other under its former. A
+  request reads the tokens of its root and of every local the equations
+  in scope define under it, of every former: accesses and shells alike.
+  Only where none answers does it read the other roots, by decided
+  equality as today, for LUS4008 and for where the token went.
+- What this does not read: two addresses equal by an equation neither
+  side of which is a local, as `Equal(at_cell(a, i), at_cell(b, j))`.
+  Where pieces under both answer one request, the request takes those of
+  its root alone, and asks the others only where none answers. Such
+  equations are of ranges and cells, so 24d owes them, as links between
+  steps of two roots.
   `held_at` and the walk of the whole scope go; `same_address` and
   `decided_address` become `compare` on roots.
 - The roles of a former's arguments (address, part, content) are read

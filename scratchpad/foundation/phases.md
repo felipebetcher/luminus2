@@ -204,6 +204,11 @@ by the kernel and the elaborator, and how a test runs.
       `library/memory.lus` wait on it (LUS4008 today). A range and a cell
       are steps of an address (`addresses.rs`).
     - `held_ranges_do_not_overlap`, the fact of two ranges of one array.
+    - An equation of two addresses neither side of which is a local, as
+      `Equal(at_cell(a, i), at_cell(b, j))`, links the steps of two roots
+      where a request reads its tokens (`addresses.rs`): today a request
+      takes the pieces of its own root alone where pieces under both
+      would be joined.
     - A content that is no constructor of `Content`, as `content_at(cells,
       i)` after a cut, opened by `full_content_is_initialized_filled_value`
       where a step inside the cell asks it (`tokens.md`, Opening).
