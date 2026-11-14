@@ -145,6 +145,8 @@ pub(crate) enum Asked {
     Judgment(crate::rules::judgment::Judgment),
     /// The class of the type (`class.rs`).
     Class,
+    /// Whether every value of the type is one value (`convert.rs`).
+    OneValue,
 }
 
 /// An answer the memo keeps.
@@ -206,6 +208,13 @@ pub(crate) trait Property<'s, R: Run<'s>> {
     /// The answer of a cycle and of a type of no part: the identity of
     /// `join`.
     fn assumed(&self) -> Self::Answer;
+
+    /// The answer of a `type` met again inside its own reading: by
+    /// default the assumption, the identity of `join`. A property whose
+    /// least answer is not that identity says it here.
+    fn cycle(&self) -> Self::Answer {
+        self.assumed()
+    }
 
     /// The answer the parts of a shape are joined to: by default the
     /// assumption.
@@ -554,7 +563,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 && self.walked_again(property, arguments, made, node)?
             {
                 self.walking.leaned = self.walking.leaned.min(at);
-                return Ok(property.assumed());
+                return Ok(property.cycle());
             }
         }
         let depth = self.walking.inside.len();

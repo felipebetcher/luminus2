@@ -116,12 +116,13 @@
 //! for each elimination: O(the eliminations) the first time, kept for the
 //! neutral, O(1) after.
 
-use luminus_terms::{Declaration, Kinded, Known, OneKind, Term};
+use luminus_terms::{Declaration, Kinded, Known, OneKind, Polarity, Term};
 
 use crate::rules::arithmetic::Cancelled;
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
-use crate::rules::run::{Conversion, Part, Run, Wrong};
+use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
+use crate::rules::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 
 use crate::rules::value::{
     Arguments, Closure, Elimination, Environment, Global, Head, LiteralNode, Neutral, Value,
@@ -1588,60 +1589,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(type_) = self.type_of_waiting(waiting)? else {
             return Ok(written);
         };
-        let mut inside = Vec::new();
-        Ok(equal_if(self.has_one_value(type_, &mut inside)?))
-    }
-
-    /// Whether every value of a type is one value: a proposition, a
-    /// token type, a record all of whose fields are of such types, or a
-    /// function type into one. `inside`
-    /// holds the records the question stands inside, and one met again
-    /// answers no.
-    fn has_one_value(
-        &mut self,
-        type_: Value<R::Unknown>,
-        inside: &mut Vec<Option<Global>>,
-    ) -> Answer<bool> {
-        let type_ = self.weak_head(type_)?;
-        if self.single_type(type_)? {
-            return Ok(true);
-        }
-        if let Value::FunctionType(closure) = type_ {
-            let mut telescope = self.telescope_of(closure)?;
-            while telescope.given() < telescope.count() {
-                self.bind(&mut telescope)?;
-            }
-            let result = self.result(&telescope)?;
-            return self.nested(|check| check.has_one_value(result, inside));
-        }
-        let Some(mut record) = self.record(type_)? else {
-            return Ok(false);
+        let one = match self.walk(&mut OneValue, type_) {
+            Ok(one) => one,
+            Err(Refusal::Stuck(_)) => false,
+            Err(Refusal::Wrong(wrong)) => return Err(wrong),
         };
-        let constructor = record.constructor.map(|constructor| constructor.global());
-        if let Some(constructor) = constructor
-            && inside
-                .iter()
-                .flatten()
-                .any(|other| self.state.same_global(*other, constructor))
-        {
-            return Ok(false);
-        }
-        inside.push(constructor);
-        let mut one = true;
-        for _ in 0..record.fields() {
-            let Some(telescope) = &mut record.telescope else {
-                return Err(Wrong::Malformed);
-            };
-            let field = self.parameter(telescope)?;
-            let variable = self.state.region.local(field);
-            self.give(telescope, variable)?;
-            if !self.nested(|check| check.has_one_value(field, inside))? {
-                one = false;
-                break;
-            }
-        }
-        inside.pop();
-        Ok(one)
+        Ok(equal_if(one))
     }
 
     /// The type of a value that waits: that of its head, then one step
@@ -2415,5 +2368,70 @@ fn equal_if<U>(equal: bool) -> Conversion<U> {
         Conversion::Equal
     } else {
         Conversion::Different
+    }
+}
+
+/// Whether every value of a type is one value, read by the walk of a type
+/// (`walk.rs`): a proposition, a token type, a record all of whose fields
+/// are of such types, or a function type into one, which is one by eta. A
+/// record met again inside its own fields has no value, and so not one.
+pub(crate) struct OneValue;
+
+impl<'s, R: Run<'s>> Property<'s, R> for OneValue {
+    type Answer = bool;
+
+    fn asked(&self) -> Asked {
+        Asked::OneValue
+    }
+
+    fn assumed(&self) -> bool {
+        true
+    }
+
+    fn cycle(&self) -> bool {
+        false
+    }
+
+    fn leaf(
+        &mut self,
+        check: &mut Check<'s, R>,
+        type_: Value<R::Unknown>,
+        shape: Shape<R::Unknown>,
+    ) -> Result<Option<bool>, Refusal<R::Unknown>> {
+        if let Shape::Unknown(_) = shape {
+            return Ok(Some(false));
+        }
+        if check.single_type(type_)? {
+            return Ok(Some(true));
+        }
+        Ok(match shape {
+            Shape::Function(_) | Shape::Tuple(_) => None,
+            Shape::Former(_) if check.record(type_)?.is_some() => None,
+            _ => Some(false),
+        })
+    }
+
+    // The fields of a record, and the result of a function type.
+    fn enters(&self, part: &WalkPart<R::Unknown>) -> bool {
+        matches!(part.polarity, Polarity::Strict | Polarity::Positive)
+    }
+
+    fn join(&self, whole: bool, part: bool) -> bool {
+        whole && part
+    }
+
+    fn settled(&self, answer: bool) -> bool {
+        !answer
+    }
+
+    fn kept(&self, answer: bool) -> Option<Kept> {
+        Some(Kept::Holds(answer))
+    }
+
+    fn unkept(&self, kept: Kept) -> Option<bool> {
+        match kept {
+            Kept::Holds(answer) => Some(answer),
+            Kept::Class(_) => None,
+        }
     }
 }

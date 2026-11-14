@@ -3,7 +3,12 @@
 //! strictly positively, and in no index.
 //!
 //! The types of one block are checked together, each an occurrence in the
-//! fields of every other. A field's type is read as a value, with what is
+//! fields of every other. A declared former is read by the polarities its
+//! declaration states, as the walk of a type reads them (`walk.rs`), but
+//! this is no property of that walk: it reads a type as written, forced
+//! and not at its weak head, and opens the definitions it calls one at a
+//! time, so that it tells a definition met inside its own opening, which
+//! it reads by the parameters the definition uses positively. A field's type is read as a value, with what is
 //! suspended computed and the definitions it calls opened one at a time,
 //! by its head:
 //!

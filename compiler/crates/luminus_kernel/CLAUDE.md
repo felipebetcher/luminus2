@@ -154,9 +154,17 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   answers that are not kept. A property (`Property`) says which parts
   it enters, its answer at a leaf, and how parts join: the class
   (`ClassOf`), whether a type holds a code address (`HoldsCode`) or the
-  mark of a cell (`HoldsFrame`), and the judgments with the reach of a
-  mask (`judgment.rs`). A new question about every part of a type is a
-  new property, not a new walk.
+  mark of a cell (`HoldsFrame`), whether every value of a type is one
+  (`OneValue`, `convert.rs`), and the judgments with the reach of a mask
+  (`judgment.rs`). A new question about every part of a type is a new
+  property, not a new walk. Two readings use the parts and not the
+  driver: positivity reads a type as written, opening one definition at
+  a time, so that it can tell a definition met inside its own opening
+  (`positive.rs`), where the walk reads at the weak head; and the layout
+  builds a value of `Layout` and is stuck at a type that holds itself.
+  `needs_tag` (`matching.rs`) is no walk of the parts of a type: it
+  unifies the constructors of one former in pairs, and keeps its answer
+  by the former for the whole check.
 - `class.rs` finds the class of a type, on its value and so after
   substitution: two answers, in the program and used once, each yes, no
   or not known. It says how a binder holds its value under its mark, the

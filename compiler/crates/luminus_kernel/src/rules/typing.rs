@@ -2341,10 +2341,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok((mark, self.parameter(&telescope)?))
     }
 
-    /// The value of a type that has one value: a tuple type or a `type`
-    /// of one constructor, each field of which has one value. None for
-    /// any other type, a function type into such a type included. O(the
-    /// fields, at every depth).
+    /// The value of a type that has one value, built: a tuple type or a
+    /// `type` of one constructor, each field of which is built so. None
+    /// for any other type: a proposition and a token have one value and
+    /// no term that builds it, and so has a function type into such a
+    /// type, which has no body to build here. Whether a type has one value
+    /// is `OneValue` (`convert.rs`). O(the fields, at every depth).
     ///
     /// # Errors
     ///
