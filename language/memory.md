@@ -215,9 +215,9 @@ projection of the content, never a load.
 An access to a record whose constructor is visible is **cut** into an access
 per field in the program, at the same part, and a **shell**; it is **mended**
 from them. A field is reached by its name, so a constructor with no name is
-cut and mended as a named one. The checker does both where a field or the whole
-is asked ([The search for tokens](tokens.md#the-search-for-tokens)), so a field
-is read or written while the others stand.
+cut and mended as a named one. A field is read or written while the others
+stand. When the search cuts and mends is
+[The search for tokens](tokens.md#the-search-for-tokens).
 
 **The cells of the fields.** A field **mentions** a field, or a parameter of
 its type left out, that occurs in its type after evaluation with definitions
@@ -259,7 +259,7 @@ grants nothing, and only a move or a view makes a token at it.
 of `memory.lus`, is what remains of the access to the record when its fields
 are taken: its erased fields and padding. `content` is the content at the
 cut. `taken` lists, in order of declaration, the `tracked` fields that came
-out whose type is not all there is of them (below), as a `List(Piece)` of
+out whose type has more than one value (below), as a `List(Piece)` of
 erased `.(T, token)`, `.Nil` by default. `kept` is `.None` by default,
 or `.Some(n)` where a write started constructor `n` (from 0, so 0 for a
 record) in an empty cell (below). Only the cut and the start make a shell, only
@@ -267,33 +267,31 @@ the mend takes one, and all three are built in.
 
 **The cut.** It gives each field in order of declaration, then the shell. A
 token that comes out of a cut is new: no shell names a token another cut gave
-or the program made. What a cut gives is bound before it is taken apart
-([Blocks](syntax.md#blocks)). A `tracked` field of the content comes out at the
-cut: as itself at part 1; below it, only one of the tokens that have a part
-(`Access`, `Allocation`, `Device`, `Stake`, `Seen`) or an allocator's
-`A.Owned(instance, at, part)`
-([Traits and instances](tokens.md#traits-and-instances)), at its part scaled by
-`part_product(outer, inner)`. A content that holds another token is not cut
-below 1 (LUS4019, "the content holds a `Prophecy`"); `Splits` says which types
-split ([`Splits`](proofs.md#splits)). An empty access is cut into empty
+or the program made. A `tracked` field of the content comes out at the cut:
+as itself at part 1; below it, only where its former has a `Fractional`
+instance ([The search for tokens](tokens.md#the-search-for-tokens)), at its
+part scaled by `part_product(outer, inner)`. A content that holds another
+token is not cut below 1 ([`Splits`](proofs.md#splits), LUS4019). An empty
+access is cut into empty
 accesses and no token, so a record is built in its cell field by field. Where
-the constructor is not visible there is no cut (LUS4022).
+the constructor is not visible there is no cut
+([The search for tokens](tokens.md#the-search-for-tokens), LUS4022).
 
 **The mend** takes the shell, the access to each field and the `tracked` fields
 that came out. A token answers for a `tracked` field by conversion, then by
 [Decided equality](proofs.md#decided-equality)
 ([The search for tokens](tokens.md#the-search-for-tokens)), and holds what the
 shell's content has there only if it is **the one the shell names** (its place
-in `taken`), or if its **type is all there is of it**: `Access`, `Allocation`,
-`Shell`, `Stake`, `Open` of `system.lus`, or a tuple of these, but not a type a
-later instance fills in, as `A.Owned`. Any other token holds what it is. The
-search offers the named token first. There are two mends:
+in `taken`), or if its type has one value, as its former declares
+([What a type is made of](theory.md)): such a token holds no more than its
+type. Any other token holds what it is. A mend takes the token the shell names
+where it is in scope. There are two mends:
 
 1. Where each field holds what the content of the shell has, the mend gives
    that content back, at any part, and owes nothing more.
 2. Otherwise it asks part 1 (LUS4019) and is a use of the whole: below part 1 a
    shared record is never changed, and a `tracked` field must be the one the
-   shell names ("the shell of `p` gave out another `Answer` at `answer`"). It
+   shell names. It
    gives the content asked, compared field by field by conversion and then
    [Decided equality](proofs.md#decided-equality), or, if none is asked, the
    constructor applied to the fields as they are, with each `tracked` field
@@ -304,11 +302,9 @@ search offers the named token first. There are two mends:
    go.
 
 A known content asked says which mend is tried; otherwise the first is. A
-content `.Initialized(v)` with an unknown in `v` is not known. When it is
-the constructor written out with an unknown, the whole is asked, every field
-is in the program and the first mend fails, the mend waits for the
-statement that asks it, which fixes the erased fields the mend leaves open;
-a mend at the end of a scope does not wait.
+content `.Initialized(v)` with an unknown in `v` is not known. The erased
+fields a mend leaves open are found from what the statement asks of the
+record.
 
 **An index.** A record whose one constructor refines an index is cut and mended
 as any other. A content that is a variable nothing took apart is taken apart by
@@ -321,10 +317,7 @@ does not convert with the cell's is an equation the mend owes, decided by
 [Decided equality](proofs.md#decided-equality) where the whole is asked, and
 the content is cast along it
 ([Conversion and equality](theory.md#conversion-and-equality),
-[Equal types](proofs.md#equal-types)); its failure is "`p` is asked whole, and
-its constructor fixes another index than its cell has". Where the fields are
-those of the shell's content, the checker proves it by cases, a `match` of one
-case on that value.
+[Equal types](proofs.md#equal-types)).
 
 ```
 Header = type { (length: u64, kind: u64) };
@@ -352,19 +345,19 @@ of one constructor, at the offsets of [Compilation](compilation.md).
   `.Uninitialized` where every field in the program is.
 - `p.f.pointer` names field `f` of `.C` whatever the cell holds. Where no
   token at `p` states a constructor, `p.f` is at the constructor of the
-  innermost branch around it of a `match` on a value of the cell's type.
+  innermost branch around it of a `match` on `p`, or on the value the access
+  at `p` states.
   Fields of two constructors may share an offset, and no law relates their
   addresses. A field path where no constructor is stated either way is
-  LUS2011, "`p` holds a `Seat`, of several constructors: `match p` to reach
-  a field"; a read or write needs an access cut at `.C` (LUS4018).
-- The tag is read by a `match` on the address and written by a write of the
+  LUS2011; a read or write needs an access cut at `.C` (LUS4018).
+- The tag is read by a `match` on the address
+  ([`match`](syntax.md#match), A match on an address) and written by a write of the
   whole cell, `mutable p.dereference = .D(...);`, which asks the whole
   access emptied or forgettable: a field moved out or lent keeps the tag
   from being written (LUS4006, LUS4018).
 - In that write a field may be `.Uninitialized` at any depth. The write
   **starts** `.D`: it stores the tag where the layout has one (nothing at
-the niche shape or for a record), and leaves
-  the cell cut at `.D`, with a shell that keeps `.D` and an empty access per
+  the niche shape or for a record), and leaves the cell cut at `.D`, with a shell that keeps `.D` and an empty access per
   field. Fields given values are written in order; the program fills the
   rest in place, and the cell is mended where the whole is asked: `.D` of
   what the cells hold, or `.Uninitialized` if all are empty; an empty cell
@@ -373,8 +366,8 @@ the niche shape or for a record), and leaves
   and a record whose constructor has no name by `.(...)`:
   `mutable header.dereference = .(length = 0, kind = .Uninitialized);`.
   An erased or `tracked` field given there has no cell: its value comes into
-  scope with no name, and the mend offers it first for that field, checked
-  against the fields as they are then. A cell of an array is started the same
+  scope with no name, and the mend takes it for that field where it is in
+  scope, checked against the fields as they are then. A cell of an array is started the same
   way, `mutable a[i] = .D(f = .Uninitialized);`: the access to the array is
   cut at that cell (below), and mended with `update(cells, i, c)` once that
   cell is mended.
@@ -382,9 +375,8 @@ the niche shape or for a record), and leaves
   at any part, where no access at `p` is in scope and the known layout has
   the tag shape (tag bytes at offset 0 that no field covers) or no tag. With
   the niche shape, an unknown layout, or a shell whose content is not
-  `.Initialized(v)`, it is LUS4018: "the shell `shell` holds no byte of the
-  tag: `Slot` keeps its tag in a field; add `#[tagged(u8)]` to `Slot`"
-  ([Definitions](syntax.md#definitions)).
+  `.Initialized(v)`, it is LUS4018. At the niche shape its fix adds
+  `#[tagged(u8)]` to the type ([Definitions](syntax.md#definitions)).
 
 **Arrays.** `Array(T, n)` is `n` values of `T` at consecutive addresses, a
 former of the prelude the checker and the backend know:
