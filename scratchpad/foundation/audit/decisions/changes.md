@@ -199,6 +199,12 @@ library itself.
 | 86 | The C type of a binder whose layout waits on a type variable | Not said: the C prototype was read off the declaration, where `value: T` with `T: free Type` has none, so LUS6010, LUS6013 and LUS6006 were checked on nothing. | The C prototype is read at each instance a call reaches, its `Type` arguments and keys known; the three codes are checked there. `release(T = u64, …)` and `release(T = Pair, …)` of one symbol are LUS6006 at the second; a layout still stuck at the instance is LUS6002. | not built (unit 7 checks the declaration) | no | this list, after unit 7: a generic `external` is compiled per instance, as every generic definition is ([Instances](../../../language/compilation.md#instances)), so its C type is one per instance too |
 | 87 | A variant after `...` | LUS6013, with the integers narrower than 32 bits, a `Byte` and an `f32`. | Not refused: a tuple or a variant is a C struct, which C does not promote, and crosses as the target passes a struct after `...`. | old (unit 7 built LUS6013 for it) | no | this list, after unit 7: LUS6013 is the refusal of a value C would promote, and C promotes no struct |
 
+## Unit 6: a `type` that nothing binds
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 88 | Who owns a `type` that nothing binds (`syntax.md`, A `type` inside another value) | Not stated (row 9): such a type was a former over what it mentions, and two written alike were one type; nothing said which module may build or take apart its values, nor what `public` on its constructor means. | It belongs to no module: every module builds its values and takes them apart, so it holds no invariant, which a named `type` does; `public` before one of its constructors is LUS0005. The names of its constructors and fields are part of its shape. One that names a member of its own cycle, as the label of the `type` around it, is a type of that cycle. `tests/inductive/unbound.lus`: `Public = type { (inner: type { public A }) };` is LUS0005, `Differs`, with other constructor names, is another type (LUS2001), and `Rose` through its label is accepted. | new (unit 6) | yes, for the new rule: a type no module names has no module to keep an invariant, so a program that needs one names the type | unit 6 (`f31736a`) |
+
 ## Only the code changed
 
 The same programs are refused, under another code: a budget passed is
@@ -219,6 +225,6 @@ compiler says LUS2001; a form not built yet is LUS9004.
   narrower words than the text. The rule that an element of filled
   contents is filled, lost in the rewrite, is back in `proofs.md`,
   `Filled`, as a rule the library states.
-- Of the 86 rows, the compiler follows the old text in 43, the new in 14,
+- Of the 87 rows, the compiler follows the old text in 43, the new in 15,
   neither in 23, part of the new in 1, 4 could not be run, and 1 is not
   built.
