@@ -11,10 +11,10 @@ repeating their code.
 | [syntax.md](syntax.md) | The grammar, definitions, application, inductive types, functions, `match`, blocks, termination, modules, tuple types. |
 | [memory.md](memory.md) | Cells and paths: addresses, accesses, reads and writes. |
 | [values.md](values.md) | Literals, operators, `loop`, constants and keys. |
-| [proofs.md](proofs.md) | What a hole decides. |
+| [proofs.md](proofs.md) | What a hole decides, and the judgments read off a type. |
 | [tokens.md](tokens.md) | Private constructors, the search for tokens, traits and instances. |
-| [concurrency.md](concurrency.md) | What the checker and the backend do with invariants and atomics. |
-| [library.md](library.md) | The library, the target, `main`, the trace of an `Effects`, `alloca`. |
+| [concurrency.md](concurrency.md) | Invariants, waits and atomics: what the checker and the backend do with them. |
+| [library.md](library.md) | The library, its roles, the target, `main`, the trace of an `Effects`, `alloca`. |
 | [compilation.md](compilation.md) | What runs, and what a program observes of it. |
 | [errors.md](errors.md) | What a run reports, and how an error is written. |
 
@@ -22,12 +22,17 @@ A code block marked `lus` is a whole file that checks, except that a line
 whose comment says `error:` gets the code given there. Any other code block is
 a piece of a file, where `..` or `...` stands for what is left out.
 
+A name of the library in these files, as `Equal`, `Natural`, `Access` or
+`Effects`, stands for the role it plays ([Roles](library.md#roles)): a rule
+reads the declaration that plays the role, whatever a file binds that name
+to.
+
 **Grounds.** A rule refuses a program only for the soundness of what the
 checker guarantees, for what is read to be what runs at no hidden cost, or
 so that checking ends. Two spellings of one thing are both accepted, and
 nothing is said of either. A warning says where what is written reads
 otherwise than it means, and its fix writes what it means
-([Errors](errors.md)).
+([Warnings](errors.md#warnings)).
 
 ## Principle
 
@@ -45,34 +50,44 @@ Two layers, and only the first is the language:
   ([Cells and paths](memory.md) and
   [The search for tokens](tokens.md#the-search-for-tokens)).
 
+## What is trusted
+
 The `external` declarations are the trust boundary: everything else is
-checked. Each `external` of memory and of concurrency in the library is a
+checked. What a declaration states of a former it declares, its polarity and
+its properties ([What a type is made of](theory.md#what-a-type-is-made-of)),
+is part of its assumption. Each `external` of the library is paired with a
 lemma proved in `model/`, and `model/README.md` lists the pairs and says where
 a lemma states less than its `external`.
 
 The checker is trusted too. Beyond the rules of [Core theory](theory.md), its
 trusted parts are:
 
-- closed `Natural` values computed in binary, and a repeat of a closed count
-  read by its count ([Literals](values.md#literals));
-- the equations of the externals of `fixed_integers.lus` on literals
+- the operations of the number systems computed in binary on closed values,
+  and a repeat of a closed count read by its count
+  ([Literals](values.md#literals)); the kernel checks each operation against
+  the definition that plays its role ([Roles](library.md#roles));
+- a declared function that reduces where its type names its value, as the
+  externals of `fixed_integers.lus` and `floats.lus` on literals
   ([Constants and keys](values.md#constants-and-keys));
-- the backend's table of instructions ([Compilation](compilation.md));
-- the cell of a local with its access and its frame mark `Frame(at)`, the
-  address of a field, and the cut of the access of a record by field and its
-  mending with the shell ([Cells and paths](memory.md));
+- the backend's table of instructions and of layouts
+  ([Declared functions](compilation.md#declared-functions),
+  [Layout](compilation.md#layout));
+- the memory built into the checker: the cell of a local with its access and
+  its frame mark `Frame(at)`, the address of a field, and the cut of the
+  access of a record by field and its mending with the shell
+  ([What is built in](memory.md#what-is-built-in));
+- `array_length`, which gives an erased array its length
+  ([Arrays](memory.md#arrays));
 - the two decided arithmetics and the checker of their certificates
   ([Decided arithmetic](proofs.md#decided-arithmetic));
-- the judgments `depth`, `Splits`, `Objective` and `NoMask`
-  ([Depth](proofs.md#depth), [`Splits`](proofs.md#splits),
-  [`Objective`](proofs.md#objective), [Invariants](concurrency.md#invariants));
+- the walk that reads a judgment off a type, `depth`, `Splits`, `Objective`,
+  `Capturable`, `NoSize`, `Plain` and `NoMask`
+  ([What a type is made of](theory.md#what-a-type-is-made-of));
 - of bytes: `layout` of the prelude, which the backend compares with its own,
-  its law `layout_apart`, and `rep` ([Cells and paths](memory.md),
-  [`Valid`](proofs.md#valid), [Compilation](compilation.md)); `low_byte`,
-  `from_numbers`, `address_as` and `from_to_bytes` of `bytes.lus` with their
-  laws ([`Valid`](proofs.md#valid)); `held` and `held_bounded`
-  ([Cells and paths](memory.md),
-  [Decided arithmetic](proofs.md#decided-arithmetic),
+  its law `layout_apart`, and `rep` ([Layout](memory.md#layout),
+  [`Valid`](proofs.md#valid)); `low_byte`, `from_numbers`, `address_as` and
+  `from_to_bytes` of `bytes.lus` with their laws ([`Valid`](proofs.md#valid));
+  `held` and `held_bounded` ([Arrays](memory.md#arrays),
   [`Valid`](proofs.md#valid)); the order of bytes; what LLVM says of `load`,
   `store`, `memcpy` and `freeze`; IEEE-754.
 
@@ -82,10 +97,35 @@ of [Core theory](theory.md), each definition the checker accepted, in the terms
 the checker wrote; only what it accepts stands. A definition it refuses is a
 defect of the compiler (LUS7001).
 
-**Safety only.** The checker proves that nothing a program runs goes wrong: no
-read out of bounds, no overflow, no token lost or used twice. It proves no
-liveness: not that an `unbounded` loop ends
-([Termination](syntax.md#termination)), that a wait comes back, or that no two
-threads wait on each other. A wait on another agent asks the thread's
-`Blocking` of `effects.lus`, so a signature says where a program may wait
-forever.
+## What is guaranteed
+
+**Safety.** Nothing a program runs goes wrong: no read out of bounds or of a
+cell not full, no overflow, no token lost or used twice, no cell ended twice,
+no `Access` past its cell.
+
+**Ending.** Code ends ([Termination](syntax.md#termination)): every recursion
+and every loop goes down by a list or a measure, or each turn of a loop waits
+on a signal, or the loop is a server loop whose every turn does an observable
+event ([How it ends](values.md#loop)). Only an `unbounded` loop may run
+forever, and a thread enters one only while it owes nothing.
+
+**Waits.** A thread waits on another only on a signal ranked below all it
+owes ([Waits](concurrency.md#waits)). Under these assumptions, every wait
+outside `unbounded` code returns, and no two threads wait on each other:
+
+- the scheduler is weakly fair: a thread that can step steps;
+- every store becomes visible to every thread. This is an `external` of a
+  module of the library, as `classical.lus` is: a lock over weak memory orders
+  imports it, and a lock over `.Sequential` cells imports nothing;
+- LLVM keeps the reads of a loop that spins, and `pthread_join` returns once
+  the thread has ended;
+- a kernel wait returns once its signal is set, as the lemma of each blocking
+  `external` says;
+- the outside world answers a request on which a thread waits, which no
+  program controls: a thread waits so only while it owes nothing.
+
+So every thread ends, calls `exit`, runs `unbounded` code while it owes
+nothing, waits on the outside world while it owes nothing, or does
+observable events without end in a server loop. That the turn that waits is
+sound is what `model/` owes for this rule: it is derived from the published
+logics of obligations and levels, none of which covers it as stated.

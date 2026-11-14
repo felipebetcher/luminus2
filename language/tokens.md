@@ -24,7 +24,7 @@ of [Rules](theory.md#rules).
 
 This section says how the checker finds a token and what it does to the
 tokens in scope to answer. What an `Access` is, and what a read and a write
-ask of it, is [Cells and paths](memory.md#access).
+ask of it, is [`Access`](memory.md#access).
 
 **A request.** A binder declared `tracked` that a call, a constructor, a tuple
 value or a call of a loop leaves out is found
@@ -177,12 +177,14 @@ scope. There is one trait for each kind of move:
   with the law that relates them. A token is split and joined by part only
   where its former has an instance. So [`Splits`](proofs.md#splits) holds of a
   former exactly where it has one, and a cut below part 1 scales each
-  `tracked` field whose former has one ([Cells and paths](memory.md#the-cut)). A
+  `tracked` field whose former has one ([The cut](memory.md#the-cut)). A
   program's own token with a part, as a `Lease(at, part)` with an instance,
   splits as `Access` does.
 - **`Forgettable`**: forgets a content of class `free`.
 - **`Freezable`**: `freeze` and `thaw` (below).
-- The cut and the mend by field, with a shell or with none.
+- The cut and the mend by field of a former other than `Access`, with a
+  shell or with none. The cut of an `Access` by field, and its mend with the
+  shell, are built into the checker ([What is built in](memory.md#what-is-built-in)).
 - The cut of an array by range and by cell, and its mend.
 
 A token holds no more than its type where its former is declared to have one
@@ -203,14 +205,14 @@ proves the cover. A request for cells that nothing held covers is LUS4018.
 - **By field.** An access to a record or a variant whose constructor is visible
   is cut where a request asks a field, and mended where a request asks the
   record. What the cut gives and what the mend gives back is
-  [Cells and paths](memory.md#a-record-in-a-cell). Where a request asks the record empty, the
+  [A record in a cell](memory.md#a-record-in-a-cell). Where a request asks the record empty, the
   access is cut, each field is forgotten ([Forgetting](memory.md#forgetting)), and the pieces are mended to
   `.Uninitialized`.
 - **By range and by cell.** An access to an array is cut at an index into two
-  ranges, and into one cell ([Cells and paths](memory.md#at-an-index));
+  ranges, and into one cell ([At an index](memory.md#at-an-index));
   [Decided arithmetic](proofs.md#decided-arithmetic) decides which piece a
   request falls in. The address and the content of each piece are as
-  [Cells and paths](memory.md#at-an-index) says, and their laws are rules of
+  [At an index](memory.md#at-an-index) says, and their laws are rules of
   computation of `memory.lus`
   ([Conversion and equality](theory.md#conversion-and-equality)).
 - **By part.** A token of part `p` is **split** into two at the same address
@@ -234,14 +236,14 @@ record with no field in the program is not cut by it, since its mend would
 make a token from nothing.
 
 The pieces of a cut stay in scope with no name, and are mended where the whole
-is asked ([Cells and paths](memory.md#the-mend)).
+is asked ([The mend](memory.md#the-mend)).
 
 **Opening.** A content, or a `tracked` value whose type leaves one constructor
 by its indices (rule 5 of [Rules](theory.md#rules)), is opened for a request
 where its constructor is visible and a field of it, at any depth, has the type
 former asked. A token in a content is reached by cutting the access by field:
 every `tracked` field comes out, scaled by the part of the access
-([Cells and paths](memory.md#the-cut)), and goes back where the whole is asked. A
+([The cut](memory.md#the-cut)), and goes back where the whole is asked. A
 `tracked` value is taken apart, as by a pattern ([`match`](syntax.md#match)),
 and its other fields come into scope. A value that holds tokens is opened only
 where its constructor is visible: elsewhere the request is LUS4022, "the
@@ -299,7 +301,7 @@ a binder held at `ghost`.
 | two accesses whose parts sum above 1, on ranges that are not empty | 2. Their ranges are apart: two whole accesses to two cells are at two addresses. |
 | two accesses at one address | 3. They hold the same content. |
 | an access and the `Frozen` of its cell | 4. The part is below 1, and the access holds what the `Frozen` says. |
-| an access | 5. Its address is aligned for its type, is not null, and the cell ends below `2^64` ([Cells and paths](memory.md#addresses)). |
+| an access | 5. Its address is aligned for its type, is not null, and the cell ends below `2^64` ([Addresses](memory.md#addresses)). |
 
 The first four hold of a cell of nonzero size: each asks
 `sized: NaturalLess(0, size(T))`. Two accesses inside two fields of one record
@@ -324,7 +326,7 @@ a string literal and of `.pointer` of a constant is
 [Constants and keys](values.md#constants-and-keys).
 
 **Bytes.** An access to a cell is an access to its bytes
-([Cells and paths](memory.md#bytes)). The checker goes between them by the moves of
+([Bytes](memory.md#bytes)). The checker goes between them by the moves of
 `bytes.lus`, in front of the statement that asks:
 
 - To the bytes, the whole access at `at` gives the access at the bytes of
@@ -341,7 +343,7 @@ a string literal and of `.pointer` of a constant is
   request that asks a cell `.Uninitialized`, a write among them, forgets its
   bytes first and takes this move.
 - Back from the bytes, a cell is taken as its bytes, so two cells of two
-  types over the same bytes are a union ([Cells and paths](memory.md#bytes)).
+  types over the same bytes are a union ([Bytes](memory.md#bytes)).
 
 A request at a narrower cell, a cell of `U` at the address of a cell of `T`, is
 the same move at the first `size(U)` bytes. A program needs no import for any

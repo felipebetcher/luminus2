@@ -18,7 +18,7 @@ public target: Target = .Arm64Apple;   // or .X86_64Linux
 ```
 
 What differs between targets is a `match` on `target`, of which only the branch
-of the target is code ([Compilation](compilation.md#control)). A type that differs is a
+of the target is code ([Control](compilation.md#control)). A type that differs is a
 function of a `Target`, and a body that builds a value of it matches on
 `target` with that function at `target` as the expected type, so each branch is
 checked at the type of its own machine ([`match`](syntax.md#match)).
@@ -31,7 +31,7 @@ checked at the type of its own machine ([`match`](syntax.md#match)).
 | `fixed_integers.lus`, `floats.lus`, `rounding.lus` | [Literals](values.md#literals), [Operators](values.md#operators) |
 | `simd.lus`, `memory.lus`, `bytes.lus` | [Cells and paths](memory.md), [`Valid`](proofs.md#valid), [The search for tokens](tokens.md#the-search-for-tokens), [The stack](#the-stack) |
 | `effects.lus`, `device.lus` | [`main`](#main), [The trace](#the-trace) |
-| `threads.lus` | [Waits](concurrency.md#waits), [Compilation](compilation.md#declared-functions) |
+| `threads.lus` | [Waits](concurrency.md#waits), [Declared functions](compilation.md#declared-functions) |
 | `orders.lus`, `decidable_orders.lus`, `stream.lus` | [Traits and instances](tokens.md#traits-and-instances) |
 | `invariant.lus`, `trade.lus` | [Invariants](concurrency.md#invariants) |
 | `logical.lus`, `prophecy.lus` | [`Splits`](proofs.md#splits), [`Objective`](proofs.md#objective) |
@@ -59,7 +59,10 @@ definition plays it.
   is in scope only where it is imported. So a program imports nothing for a
   role it does not name.
 
-The roles are:
+A role has the name of the definition that plays it in the library, and the
+chapters of the language write it by that name: `#[role(Natural)]` stands
+before `Natural`, and a rule that says `Natural` means the role, whatever a
+file binds that name to. The roles are:
 
 - the types `Natural`, `Integer`, `Equal`, `Empty`, `Unit`, `List`,
   `Pointer`, `Content` and `Layout`;
@@ -68,15 +71,26 @@ The roles are:
 - `Accessible` and the fuel ([How it ends](values.md#loop)), and `cast`
   ([Equal types](proofs.md#equal-types));
 - the operations of each number system, `Natural`, `Integer`, `Part` and
-  `Rational`, that conversion and decided arithmetic read, and the views
-  into the numbers, `natural` and `integer`
+  `Rational`, that conversion and decided arithmetic read, with the lemmas
+  of the library that prove their laws, and the views into the numbers,
+  `natural` and `integer`
   ([Conversion and equality](theory.md#conversion-and-equality),
   [Decided arithmetic](proofs.md#decided-arithmetic));
 - the traits of the operators ([Traits and instances](tokens.md#traits-and-instances));
 - the traits of the moves of the search, and the five facts the checker
   states of the tokens it holds ([The search for tokens](tokens.md#the-search-for-tokens));
-- `Effects` and its events ([The trace](#the-trace)), the signals a loop
-  waits on ([Waits](concurrency.md#waits)), `static`
+- the forms of bytes: `Byte`, `Valid`, `Kept`, `Plain`, `to_bytes`,
+  `from_bytes`, `address_as`, `with_address`, `freeze_bytes`, and the laws
+  `layout_apart`, `held`, `held_bounded` and `value_piece`
+  ([`Valid`](proofs.md#valid));
+- the judgments `depth`, `Splits`, `Objective`, `Capturable`, `NoSize` and
+  `NoMask`, and the goals `Full` and `Filled` ([Proofs](proofs.md#proofs));
+- `Invariant`, its kinds `.Atomic`, `.Sequential` and `.Local`, `Opened`,
+  `Mask`, `create`, `Trade` and `make`, and the sequential instructions of
+  `atomic.lus` ([Invariants](concurrency.md#invariants));
+- `Obligations`, `Signal`, `Below`, `make_signal`, `set_signal`, `spawn` and
+  `join`, and the signals a loop waits on ([Waits](concurrency.md#waits));
+- `Effects` and `Observable` ([The trace](#the-trace)), `static`
   ([Constants and keys](values.md#constants-and-keys)) and `alloca`
   ([The stack](#the-stack)).
 
@@ -87,7 +101,7 @@ module may write ([Traits and instances](tokens.md#traits-and-instances),
 ## `main`
 
 `main` is that of the root module, the file named on the command line
-([Compilation](compilation.md#symbols)). It has one of three types (LUS6005):
+([Symbols](compilation.md#symbols)). It has one of three types (LUS6005):
 
 ```
 main = function (effects: Effects(.Nil)) -> (effects: Effects(_)) { ... };
@@ -125,25 +139,28 @@ The index of an `Effects` is its trace, a **log** that grows by `append`
 `done: List(Event) = _, effects: Effects(done) = _` and gives
 `effects: Effects(append(_, done)) = _`. The `_` is a field of the result with
 no name ([Application](syntax.md#application)), what the body did, which the
-checker finds at each exit by taking `done` off the front of the trace there
+checker finds at each exit by taking `done` off the back of the trace there
 ([Where paths meet](syntax.md#where-paths-meet)). A caller learns only that its
 trace came back with something in front. Nothing is inferred across functions.
 A function whose caller needs its events writes them, `->
 (effects: Effects(.Prepend(.Put("b"), .Prepend(.Put("a"), done))))`, and
 conversion checks them.
 
-The library declares which events are **observable**: a read, a write and a
-put. `Spawned` and `Joined` are not, and neither is a read that does not wait
-and fails with `.WouldBlock`. A loop with no measure whose every turn does an
+An event is **observable** where the role `Observable`, a definition of
+`effects.lus` from an event to a proposition, decides it: the library's says
+yes of a read, a write and a put, and no of `Spawned`, `Joined` and a read
+that does not wait and fails with `.WouldBlock`. Of the events a turn's `did`
+holds, one that `Observable` holds of is the turn's progress, a hole of
+[Decided holes](proofs.md#decided-holes). A loop with no measure whose every turn does an
 observable event is accepted as [How it ends](values.md#loop) says.
 
 ## The stack
 
 A call of `alloca`, a role of `memory.lus`, in code that runs is the cell of a
-local with an address ([Cells and paths](memory.md#a-local-with-an-address)) of type
+local with an address ([A local with an address](memory.md#a-local-with-an-address)) of type
 `Array(T, natural(count))`, bound in front of its statement
 ([Blocks](syntax.md#blocks)), whose scope is the rest of the block. It has no
 `Allocation`, and ends at the `}` of the block, or at the end of each turn in a
 loop body, as the cell of a local does (LUS4019, LUS4006). The block restores
 the stack pointer at its `}`, so the frame does not grow from turn to turn
-([Compilation](compilation.md#values)).
+([Values](compilation.md#values)).

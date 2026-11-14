@@ -25,7 +25,7 @@ and its number may be the number of a cell made since.
 There is no `+` on a `Pointer`. With `a` the number of a `Pointer(T)`,
 `0 < a` and `a + size(T) < 2^64`, of every `Pointer`, with or without an
 access, and nothing tests it at run time; this is the niche of a `Pointer`
-([Compilation](compilation.md#layout)). A `Pointer` is made by these forms and no
+([Layout](compilation.md#layout)). A `Pointer` is made by these forms and no
 other, and each keeps the bound:
 
 - an allocation: of the heap, of static memory, of the frame, or a constant
@@ -178,7 +178,7 @@ cell.
   through it, by the rules of a cell.
 - `x.pointer` is a `Pointer` of its type with the positional value parameters
   of a `type` left out, but one its layout reads
-  ([Compilation](compilation.md#layout)).
+  ([Layout](compilation.md#layout)).
 - In an erased position `x` is the content of its access (rule 1 of
   [Rules](theory.md#rules)).
 - The cell ends once on each path, at the end of its scope: at the `}`,
@@ -259,7 +259,7 @@ a some-type is such a field, at the address of the cell. A view is valid
 while an access states it: each use asks an access at its type, and once the
 cells are mended into an empty cell at the some-type, a use of the viewed
 address is LUS4018. A view costs nothing: the layout is the same at every
-value of erased parameters ([Compilation](compilation.md#layout)).
+value of erased parameters ([Layout](compilation.md#layout)).
 
 Two moves of the checker, which run nothing, take a cell of a some-type `S`
 at its full type `F(p)` and back, at the same part:
@@ -364,7 +364,7 @@ puts its tokens in scope; a write of the whole finds them back.
 
 A value of a `type` of several constructors, none
 refining an index, is a **variant**. In a cell it is its tag and the fields
-of one constructor, at the offsets of [Compilation](compilation.md#layout).
+of one constructor, at the offsets of [Layout](compilation.md#layout).
 
 - Where the access in scope at `p` states `.C` (in the branch `.C` of a
   `match` on `p`, after a write of `.C(...)`, or by the hypothesis of the
@@ -417,7 +417,7 @@ public external Array: function (T: linear Type, n: Natural) -> linear Type;
 
 It has the class of `T`, and `Array(T, 0)` is `free`. As a local, a field or a
 tuple entry, `n` is known when the program is built: a closed term or a key
-([Compilation](compilation.md#layout), LUS6002 otherwise). Behind a `Pointer` it may
+([Layout](compilation.md#layout), LUS6002 otherwise). Behind a `Pointer` it may
 be anything. Its values are `[e; n]` and `[a, b, c]`
 ([Literals](values.md#literals)).
 
@@ -432,8 +432,9 @@ public external array_length: function (T: linear Type = _, n: Natural = _, a: g
 The content of a cell of `Array(T, n)` is `.Initialized` of that list, or
 `.Uninitialized`, which the checker takes as `[.Uninitialized; n]` and back
 with the whole access only. A `List(T)` where a `List(Content(T))` is
-expected is `contents(items)`, the list of its full cells, and unification
-goes under `contents`.
+expected is `contents(items)`, the list of its full cells, which unification
+and decided equality invert by its shape ([Decided equality](proofs.md#decided-equality),
+Inversion).
 
 Held at `linear` or `free`, it is `n` values the program has **in hand**, no
 cell empty. A value in hand is a name held in the program and its fields in the
@@ -567,7 +568,7 @@ public equal_contents_give_equal_arrays = function (
 ## Layout
 
 `layout(T)` of the prelude is the layout of
-[Compilation](compilation.md#layout) as data, a value of the role `Layout`
+[Layout](compilation.md#layout) as data, a value of the role `Layout`
 ([Roles](library.md#roles)):
 
 ```
@@ -610,8 +611,8 @@ its record, and the `j`-th other as the number `low + j`, below
 | `Unaligned(T)` | `.Unaligned(layout(T))` |
 | a type of class `ghost` or `tracked`, `Type` | `.Record(.Erased(.End), 0, 1)` |
 | a type of no constructor | `.Record(.End, 0, 1)` |
-| a tuple type, a `type` of one constructor | `.Record` of its fields, with the size and alignment of [Compilation](compilation.md#layout) |
-| a `type` of several constructors, decided as below | `.Tagged`, `.Niche`, `.Untagged`, or the `.Record` of the one built ([Compilation](compilation.md#layout)) |
+| a tuple type, a `type` of one constructor | `.Record` of its fields, with the size and alignment of [Layout](compilation.md#layout) |
+| a `type` of several constructors, decided as below | `.Tagged`, `.Niche`, `.Untagged`, or the `.Record` of the one built ([Layout](compilation.md#layout)) |
 
 A record is laid out where the layout of each field is known whatever the
 variables it names (so `ArrayList(T)` is laid out for every `T`); a field whose
@@ -667,7 +668,7 @@ is stuck: `Array(Byte, size(u64))` and `Array(Byte, 8)` are one type.
 ## Floats
 
 `f32` and `f64` are IEEE-754 binary32 and binary64, C's `float` and
-`double` ([Compilation](compilation.md#declared-functions)), one declared former of `floats.lus`,
+`double` ([Declared functions](compilation.md#declared-functions)), one declared former of `floats.lus`,
 of class `free`, reached as `std.floats`:
 
 ```
@@ -709,15 +710,14 @@ public u32x4 = Vector(.Unsigned, .Bits32, .X4);
 ```
 
 A vector is `count(lanes)` integers, lane 0 at the lowest address. Its layout,
-and how it crosses to C, are [Compilation](compilation.md#layout). `lane(v, i)`,
+and how it crosses to C, are [Layout](compilation.md#layout). `lane(v, i)`,
 erased, is `pattern` of lane `i`, 0 past the last, and the lanes determine the
 vector. Where a vector is expected, a list literal of exactly `count(lanes)`
 items of the lane type builds one, and `[e; n]` with `n` the count is
-`splat(e)`; another count is LUS2001. The list is `splat` of item 0 then
-`insert` of each next item in order, running as those calls do; it is a value
-form where all items are literals, and the checker computes it to one where
-all are closed ([Constants and keys](values.md#constants-and-keys)). `lane`
-computes on `splat` and `insert` at a closed index below the count.
+`splat(e)`; another count is LUS2001. A vector literal is a value form where
+all items are literals, and the checker computes it to one where all are
+closed ([Constants and keys](values.md#constants-and-keys)). `lane` of a
+vector literal at a closed index below the count is the item there.
 
 Each operation is an external of `simd.lus`, one instruction or intrinsic,
 with sign, width and count as keys, stated lane by lane as the scalar

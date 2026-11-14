@@ -42,8 +42,8 @@ invariant asks nothing of what runs.
 `#[property(of_thread)]`, as `Mask`, `Opened` and `Obligations` do
 ([What a type is made of](theory.md#what-a-type-is-made-of)). A type
 **mentions** such a former where the walk of a type meets one, but not inside
-a function type, an argument the former's declaration does not enter, or a
-type of class `ghost`. A type that mentions one is never:
+a function type or an argument its former's polarity reads as one, an
+argument the walk does not enter, or a type of class `ghost`. A type that mentions one is never:
 
 - a field of a `type`;
 - the state given to `spawn`;

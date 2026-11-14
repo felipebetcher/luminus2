@@ -25,7 +25,11 @@ into a number system ([Decided arithmetic](proofs.md#decided-arithmetic))
 where the place reads `x` so; and a literal of `Integer` as
 its number. A constructor is `.name` or `.(...)` where the term around it gives
 its type, and has its type before the dot elsewhere, `Point.(x = 0, y = 0)`;
-one with no name is called the constructor of its type. `luminus dump core`
+one with no name is called the constructor of its type. A call bound in front
+of its statement ([Blocks](syntax.md#blocks)), and what a call used as a
+statement leaves with no name, are written as the call as written: its tokens
+without comments, one space where the source has any, none after `(` or `[`
+or before `)`, `]` or `,`, and no `,` before a closing bracket. `luminus dump core`
 writes every call by its name, and every constructor with its type before the
 dot.
 
@@ -39,7 +43,11 @@ that failed after its parameters keeps the type they give, with no
 constructor. What cannot be checked is listed: a definition as `not checked:
 MODULE.NAME (mentions NAME)`, with the first name it mentions that has no
 type, and a module that reaches a file with a syntax error, a module not
-found or a module on a cycle as `not checked: NAME (imports NAME)`. Errors
+found or a module on a cycle as `not checked: NAME (imports NAME)`. An entry
+of a pattern on a module that is refused still binds its name, to nothing, so
+what mentions it is not checked. A cycle of modules (LUS1003) is said once,
+where the first of its modules by path writes the path to the next, and it
+lists the modules along it. Errors
 come in the order of the modules, and inside a module by position; the same
 source gives the same bytes. A module stands after the ones it reaches: the
 order is by height, the longest chain of modules below a module, then by

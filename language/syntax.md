@@ -78,7 +78,7 @@ rules:
 - **`.`** where an operand or a pattern is expected starts a constructor:
   `.Name`, or `.(` for the constructor with no name
   ([Inductive types](#inductive-types)). After an operand it is a field step,
-  `.dereference` or `.pointer` ([Cells and paths](memory.md#paths)), or, before a
+  `.dereference` or `.pointer` ([Paths](memory.md#paths)), or, before a
   name or `(`, a constructor of the type on its left
   ([Application](#application)). `.pointer` is not a step of a write or of a
   pattern. `.break` stands only after the name of a loop, called
@@ -134,12 +134,6 @@ rules:
 | a constructor with no name beside another | a constructor with no name is the only one of its type: name each |
 | `public (a, b) = e;` | `public` goes before each name |
 
-There is no `?`, `return`, `if`, `while`, `for`, `continue`,
-mutability mark on a binder, `:=`, operator overloading, operator of
-bits ([Operators](values.md#operators)), `!`, `&&` or `||` (a test is a
-`match`, [Operators](values.md#operators)), implicit destructor or copy,
-unwinding, or instance search.
-
 **Tokens.** A source file is UTF-8, and ASCII outside comments and strings.
 A byte that is no UTF-8 is a character that starts no token. White space only
 separates tokens.
@@ -190,7 +184,7 @@ of times.
 it is compiled, how the values of the type it defines are laid out, how far
 it is checked, or what the language reads of it. The checker reads nothing of
 an attribute of compilation. An attribute of layout fixes the layout of the
-type ([Compilation](compilation.md#layout)), and so may change which reads of memory
+type ([Layout](compilation.md#layout)), and so may change which reads of memory
 are accepted, and nothing else. Each attribute stands only where its entry
 says:
 
@@ -204,12 +198,12 @@ says:
   does, and before an `external` of a function that runs.
 - `tagged(W)`, of layout, `W` one of `u8`, `u16`, `u32` and `u64`: the type
   has the tag shape with a tag of `W`, where the niche shape would apply
-  ([Compilation](compilation.md#layout)). It stands before a `type` that needs a tag
+  ([Layout](compilation.md#layout)). It stands before a `type` that needs a tag
   ([No size](proofs.md#no-size)) and is not `ghost` or `tracked`, and `W` must
   hold the number of the last constructor.
 - `budget(n)`, of checking, `n` a number above zero: the checker and the
   kernel may spend on the definition `n` times each budget of the run
-  ([Errors](errors.md#limits)). It stands before any definition.
+  ([Limits](errors.md#limits)). It stands before any definition.
 - `role(name)`: the definition or declaration plays the role `name`
   ([Roles](library.md#roles)). It stands before a definition or an `external` in a
   file under the root `std`.
@@ -221,17 +215,25 @@ says:
   conversion compares it with another head
   ([Conversion and equality](theory.md#conversion-and-equality)). It stands
   before a definition of a `function`.
-- `positive(T, ...)`: the walk of a type enters each binder named
-  ([What a type is made of](theory.md#what-a-type-is-made-of)). It stands before an `external` that
-  gives a sort, and names binders of type `Type` of it.
-- `property(p, ...)`: each property named holds of the values of the former
-  ([What a type is made of](theory.md#what-a-type-is-made-of)). It stands before an `external` that
+- `polarity(T = p, ...)`, each `p` one of `strict`, `positive`, `negative`
+  and `unused`: how the values of the former hold each binder named, and so
+  how the walk of a type reads it
+  ([What a type is made of](theory.md#what-a-type-is-made-of)). It stands
+  before an `external` that gives a sort, and names binders of type `Type`
+  of it.
+- `property(p, ...)`, each `p` one of `objective`, `of_thread`, `one_value`
+  and `plain`: each property named holds of the values of the former
+  ([What a type is made of](theory.md#what-a-type-is-made-of)). It stands
+  before an `external` that gives a sort.
+- `reaches(binder)`: the former reaches the level its argument `binder`
+  gives ([Depth](proofs.md#depth)). It stands before an `external` that
   gives a sort.
-- `log(binder, operation, unit = lemma, associative = lemma)`: the index
-  `binder` of the token former is a log that grows by `operation`, with the
-  two laws named ([Where paths meet](#where-paths-meet)). It stands before the
-  declaration of a former of class `tracked`, and each lemma is checked by
-  its type there.
+- `log(binder, operation, grows, unit = lemma, associative = lemma)`: the
+  index `binder` of the token former is a log that grows by `operation`, at
+  its `front` or at its `back` as `grows` says, with the two laws named
+  ([Where paths meet](#where-paths-meet)). It stands before the declaration
+  of a former of class `tracked`, and each lemma is checked by its type
+  there.
 
 `inline`, `noinline`, `cold`, `instance` and `unfold_closed` take no
 arguments. A name that is no attribute is LUS1014. An attribute anywhere but
@@ -260,8 +262,9 @@ use it. A declared value of class `free` of any other type is LUS2031, since
 each mention would be a hidden load: what a symbol holds is declared by its
 address and read through it. A declared value of class `ghost` is an erased
 constant, assumed as every declaration is. A declared function whose result
-is `Empty` states that its binders never hold together, which is how two
-tokens that exclude each other are stated; it is false where they can. A
+is `Empty` states that its binders never hold together: an erased or tracked
+one is how two tokens that exclude each other are stated, and is false where
+they can; one that runs never returns, as Rust's `-> !`. A
 mark before the type of a declaration says how its name holds the value, as
 on a binder ([Where marks are written](theory.md#where-marks-are-written)),
 and these rules read the class so held: `external page: ghost u64;` is an
@@ -349,7 +352,7 @@ included, as the law of an instance.
 search of [The search for tokens](tokens.md#the-search-for-tokens) alone. Any
 other binder left out is found by unification with the arguments, the found
 tokens and the expected type; then, by its type, by the decisions of
-[Proofs](proofs.md#decided-holes), by the table of instances
+[Decided holes](proofs.md#decided-holes), by the table of instances
 ([Traits and instances](tokens.md#traits-and-instances)), by a fact in scope
 where its type is a fact
 ([The search for tokens](tokens.md#the-search-for-tokens)), or by a hypothesis
@@ -373,7 +376,7 @@ call of a former declared `-> proposition Type` that takes a value. A type
 that takes no value, as `Natural` or `List(T)`, is data and never searched.
 Left out and left open by unification, it is answered:
 
-- where its type is a goal form of [Proofs](proofs.md#decided-arithmetic) with no unknown, by that
+- where its type is a goal form of [Decided arithmetic](proofs.md#decided-arithmetic) with no unknown, by that
   section;
 - otherwise, by a **hypothesis in scope** whose type converts with it: an
   erased variable, a field of a record or tuple in scope at any depth, or a
@@ -423,10 +426,10 @@ it is a field with no name, `-> (piece: Access(element, _))`. A result that
 is no tuple has no field to add, so `-> Frozen(at, _)` is LUS2002.
 
 **A written log where one is found.** A function value whose result writes
-a log ([Where paths meet](#where-paths-meet)) as known entries in front of the index
-`t` it was given stands where its type is asked with `F(operation(_, t))`
-instead, the `_` left to find: the checker wraps it in a lambda, and the
-entries are found by taking them off the front. The reverse
+a log ([Where paths meet](#where-paths-meet)) as known entries added to the
+index `t` it was given stands where its type is asked with the entries left
+to find, `F(operation(_, t))` of a log that grows at the front: the checker
+wraps it in a lambda, and the entries are found as at a meeting. The reverse
 is LUS2001: the entries a body finds are no part of its type, so its
 signature must write them to stand where they are asked.
 
@@ -448,7 +451,7 @@ an access goes through a some-type to its value, and a parameter left out is
 reached by its name, `held.items` ([Inductive types](#inductive-types)). A
 `Pointer` over a some-type points to the value only. Where an access to the
 cell states `.Initialized(value)`, the address is also a `Pointer` of the full
-type at the parameters `value` packs ([Cells and paths](memory.md#views)).
+type at the parameters `value` packs ([Views](memory.md#views)).
 
 **Lambdas.** A lambda's parameter list is positional ([Functions](#functions)).
 It lists the binders its type writes, and binds an implicit one by name when it
@@ -506,7 +509,7 @@ is, and LUS2002 where nothing fills it. It stands in an erased position only;
 elsewhere it is LUS2021, whose message gives the value unification would:
 "write `head` here". `_` in the place of a token is no hole (above). What a
 hole decides by its type alone, as a type of one value or a function type
-into a goal, is in [Proofs](proofs.md#decided-holes).
+into a goal, is in [Decided holes](proofs.md#decided-holes).
 
 **Messages.** A message prints a type as written, implicit arguments left
 out. Where the two sides of a mismatch print the same, it prints the first
@@ -563,8 +566,10 @@ declared parameters. The binding, and `Self` inside, are the former at those
 names, and a call never writes them. A hole in such a `type` is decided at its
 end with the hypotheses in scope
 ([Decided arithmetic](proofs.md#decided-arithmetic)), and each local its
-solution reads is a parameter too. A `type` that nothing binds writes no
-label, and two such types written alike are one type.
+solution reads is a parameter too. A label on a `type` that nothing binds
+names it in its own body only, as on any `type`. Two such types written
+alike are one type, whatever their labels: a label is a name beside the
+structure.
 
 **Parameters and indices.** A parameter is a *parameter*, the same variable
 in every constructor's result as written, or an *index*. Once one is an
@@ -620,12 +625,13 @@ contradiction.
 
 `Self` inside an argument of another former follows that former: a `type` by
 whether its body uses the parameter only positively, so `List(Self)` is
-accepted; a declared former by what its declaration states. The walk of a
-type ([What a type is made of](theory.md#what-a-type-is-made-of)) enters the binders its
-`#[positive(...)]` names, and `Self` stands in those arguments as in a field.
-A declared former that states nothing is positive in no argument. In an
-argument the walk enters, the parameters of a constructor are not read, but
-its fields are. `Self` inside any other argument is refused.
+accepted; a declared former by its `#[polarity(...)]`
+([What a type is made of](theory.md#what-a-type-is-made-of)): `Self` stands
+in a `strict` argument as in a field, in a `positive` one as in the result
+of a function type, and anywhere in an `unused` one, which no value holds. A
+binder the declaration does not name is mixed, and `Self` there is refused,
+as in a `negative` one. In an argument the walk enters, the parameters of a
+constructor are not read, but its fields are.
 
 **Under a `match` that does not reduce**, `Self` may stand in the branches
 where no type of the cycle occurs in the scrutinee (nor in the types or
@@ -755,7 +761,7 @@ mention, in the body or in what the checker solved there, is LUS4028, in a
 lambda of any kind and in a local function of any kind. The lambda takes the
 fact as a binder instead.
 
-- What a lambda captures is a path, as a use is ([Cells and paths](memory.md#records)):
+- What a lambda captures is a path, as a use is ([Records](memory.md#records)):
   naming `pair.n` captures that field alone.
 - The type is judged by [`Objective`](proofs.md#objective), what is captured
   held at `ghost`, so a token in it gives no fact and counts as objective.
@@ -951,7 +957,7 @@ otherwise, as above).
   the access at `p`, at any part, with the content `.Initialized(v)`; a content
   no step brings to `.Initialized` is opened first
   ([The search for tokens](tokens.md#the-search-for-tokens)). With no access at
-  `p` it reads the tag through a shell, where [Cells and paths](memory.md#a-variant-in-a-cell)
+  `p` it reads the tag through a shell, where [A variant in a cell](memory.md#a-variant-in-a-cell)
   allows it. It takes nothing, and the access must be one no earlier statement
   on its path took.
 - The scrutinee is `v`, erased. Each branch refines `v` with
@@ -959,7 +965,7 @@ otherwise, as above).
   that is not a name, a path or a constructor is LUS2013: no branch could
   say which constructor the cell holds.
 - The fields bound are those of `v`, held at `ghost`. A field in the program
-  is reached in place by its path, `p.f` ([Cells and paths](memory.md#a-variant-in-a-cell)).
+  is reached in place by its path, `p.f` ([A variant in a cell](memory.md#a-variant-in-a-cell)).
 
 It is one load of the tag and a jump; where `T` keeps no tag, no
 instruction.
@@ -988,7 +994,7 @@ whatever its class. An entry that names no field is LUS2009, and a name one
 pattern binds twice is LUS1007.
 
 - A field left out stays in the value, reached by path
-  ([Cells and paths](memory.md#records)).
+  ([Records](memory.md#records)).
 - A `tracked` field, or an erased one, left out comes into scope with no name,
   as what a call used as a statement leaves ([Blocks](#blocks)).
 - A pattern with every entry left out is bare, `.Yes`, and `.()` where the
@@ -1015,13 +1021,13 @@ constructors, where that path proves it.
 ap(R, .Class(a), .Class(b), .Step(related)), branch(a)), branch(b))`. Where `R`
 is a proposition it owes nothing. The proof is a local of that type in scope,
 or one that gives it at `a`, `b` and `related`, or else a hole
-([Proofs](proofs.md#decided-holes)); it is erased, and no computation reads it. A binding by
+([Decided holes](proofs.md#decided-holes)); it is erased, and no computation reads it. A binding by
 a pattern on a class has no branch to show this of: where the block gives
 data, the class is read by a `match`.
 
 **`as`.** `pattern as name` names, refined, the whole value the pattern to its
 left takes apart; it nests and works in bindings. Using the name is one use of
-every field ([Cells and paths](memory.md#records)), so a field used once cannot also be
+every field ([Records](memory.md#records)), so a field used once cannot also be
 used on its own.
 
 ## Blocks
@@ -1061,7 +1067,7 @@ e;` (below).
 
 **Writes.** `mutable path = e;` is the only write. Through an address, or on a
 local with an address, it writes a cell and asks its whole access
-([Cells and paths](memory.md#a-local-with-an-address)). On any other local it rebinds the name for the
+([A local with an address](memory.md#a-local-with-an-address)). On any other local it rebinds the name for the
 rest of the block, to a value of the type of the local it hides (LUS2001
 otherwise). A top-level definition is never written (LUS2040); a cell of
 static memory is written through its address. A write in a `match` branch
@@ -1158,19 +1164,21 @@ entry of a loop, each call of its name and each exit are one
   not leave: "give it in the value" (LUS4023).
 - **Logs.** A token former may declare that an index is a **log**
   ([Definitions](#definitions), `log`): it grows only by a declared
-  operation, with its unit and its associativity laws, as the `Effects` grows
-  by `append` and an `ArrayList`'s items as the library declares. At a meeting
-  such an index is carried as `F(operation(entry, t))`, with `t` the index
-  where the paths began and `entry` an opened part: on each path, what the
-  path put in front of `t`, found by taking the entries off the front of the
-  index the path reaches, after reading the laws. A path whose index does not
-  have `t` under its entries is LUS2001.
+  operation, with its unit and its associativity laws, at its front, as the
+  `Effects` grows by `append` of what is done before what was, or at its
+  back, as an `ArrayList`'s items grow by `with_last`. At a meeting such an
+  index is carried as `F(operation(entry, t))` where it grows at the front,
+  and as `F(operation(t, entry))` where it grows at the back, with `t` the
+  index where the paths began and `entry` an opened part: on each path, what
+  the path added to `t`, found by taking `t` off the other end of the index
+  the path reaches, after reading the laws. A path whose index does not hold
+  `t` at that end is LUS2001.
 - **The trace.** The `did` a result asks with `Effects(append(did, done))`
   ([The trace](library.md#the-trace)) is found by the same taking off. Nothing
   is inferred across functions.
 
 A local with an address ends at the end of its block
-([Cells and paths](memory.md#a-local-with-an-address)). A value used once with nowhere to go is
+([A local with an address](memory.md#a-local-with-an-address)). A value used once with nowhere to go is
 LUS4001: an `Allocation` left there is a leak.
 
 ## Termination
@@ -1423,7 +1431,7 @@ part = part))`. A bare entry stands only in a result
 - **Not a resource.** Anyone can build a tuple; a resource is a `type` with a
   private constructor ([Private constructors](tokens.md#private-constructors)).
 - **One field.** `(x: T)` is not `T`; its layout is in
-  [Compilation](compilation.md#layout). `()` does not exist: a list of none is
+  [Layout](compilation.md#layout). `()` does not exist: a list of none is
   `Unit`.
 
 **A tuple with no type to take**, at an exit of a loop or a binding with no

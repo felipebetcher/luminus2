@@ -12,7 +12,7 @@ taking apart a value of no byte ([No size](proofs.md#no-size)). What a
 ## Layout
 
 `size(T)` and `layout(T)` are the layout these rules give `T`
-([Cells and paths](memory.md#layout)).
+([Layout](memory.md#layout)).
 
 - A record is its fields in the program, in the order they are declared,
   laid out as a C struct of the target: each field at the next offset its
@@ -63,7 +63,8 @@ taking apart a value of no byte ([No size](proofs.md#no-size)). What a
   [Decided arithmetic](proofs.md#decided-arithmetic) as a comparison of the
   number of `f` with a closed number (`f != 0`, `natural(f) < 200`, `f == c`,
   or a definition the arithmetic reads to one), and where they leave values
-  in more than one run, the least range that may wrap and holds them all; of
+  in more than one run, the least range that may wrap and holds them all,
+  which leaves out the longest run of values left out, the lowest of equals; of
   any other scalar, every value. The niche of a layout is the niche of one
   scalar in it, at its offset: of a record, that of the field that leaves out
   the most values, the first of equals; of `Unaligned(T)`, that of `T`; of the
@@ -101,7 +102,9 @@ Every `Type` binder, every key
 type is a function type to `Type` is monomorphized, from `main` outwards. A
 generic definition is compiled once per instance, and a binder whose type is of
 class `ghost` or `tracked` at the instance is erased there. Two instances that
-differ only in a variable of the program are one. A call whose type arguments
+differ only in a variable of the program are one. Two lambdas made from one
+lambda of the source are one code where what they captured is one; their
+bodies are not compared. A call whose type arguments
 erase a binder that the body of the callee reads, by handing it to an
 `external` at a binder in the program or by matching on it with more than one
 branch, is LUS6008. How many instances a cycle may make is in
@@ -140,7 +143,7 @@ branch, is LUS6008. How many instances a cycle may make is in
   addition. A write of a variant stores its tag and the leaves of its
   constructor, and no other byte.
 - A local is a register, or, when it has an address, a slot of the frame from
-  its binding to its `}` ([Cells and paths](memory.md#a-local-with-an-address)). The cell of
+  its binding to its `}` ([A local with an address](memory.md#a-local-with-an-address)). The cell of
   `alloca` is in [The stack](library.md#the-stack).
 - A parameter in the program that the result names, a bare name after `->`,
   is given back in place: nothing is copied. `f(x)` copies a `free` value of
@@ -153,7 +156,12 @@ branch, is LUS6008. How many instances a cycle may make is in
   through a function value is indirect; what a call through a key is, is in
   [Constants and keys](values.md#constants-and-keys).
 - A mention of a top-level definition that is not a function is its value form,
-  never a call ([Constants and keys](values.md#constants-and-keys)). A constant
+  never a call ([Constants and keys](values.md#constants-and-keys)). A value
+  of `constant T` where code runs is its value form: at class `free`, an
+  immediate at each mention, a function its code address, and a table copied
+  at each mention, which `table.pointer` reads in place; at class `linear`, a
+  new value at each mention, a constructor with no token inside; at class
+  `ghost`, nothing. A constant
   and a string literal are in read-only static data, once. A cell of static
   memory and a declared value are data symbols
   ([Definitions](syntax.md#definitions)). A field path on a module is the
@@ -222,8 +230,11 @@ struct, as the C of the target passes one of that size: `uint32x2_t` and
 array (LUS6010) and a vector of any other size (LUS6015) do not cross by
 value. The symbol is the name written after `=` in the declaration, or else
 the name of the `external`; several declarations may name one symbol where
-they agree, and a symbol has one C type (LUS6006). A declared function is
-called, and never used as a function value (LUS6014).
+they agree, and a symbol has one C type (LUS6006). A declared function used
+as a function value is the lambda that calls it
+([Operators](values.md#operators), A name standing unapplied), so a C symbol
+is passed as a C function pointer and an instruction as the function that
+holds it.
 
 A type whose bytes the program handles is defined, not declared: a C struct
 that crosses by value is a `type` with the same fields in the same order. An

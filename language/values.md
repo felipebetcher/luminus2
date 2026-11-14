@@ -23,7 +23,7 @@ below (**Floats**).
   fails at `.Bits8` (LUS2015). With `fits: 300 < power_of_two(bits(width))`
   in scope it checks. In each copy of the definition the literal is one
   immediate.
-- Any contradiction in scope decides the hole ([Proofs](proofs.md#decided-holes)). So where no value reaches, a literal that
+- Any contradiction in scope decides the hole ([Decided holes](proofs.md#decided-holes)). So where no value reaches, a literal that
   does not fit is no error.
 - No integer type is the default. In code that runs, a literal that nothing
   gives a type is LUS2002, "cannot infer".
@@ -66,7 +66,7 @@ word and `integer` of either sign
 that literal: `natural(1)` and `.Successor(.Zero)` are definitionally equal.
 
 The operations on integers are externals of `fixed_integers.lus`, one
-instruction each ([Compilation](compilation.md#declared-functions)). Each is declared once for
+instruction each ([Declared functions](compilation.md#declared-functions)). Each is declared once for
 the eight types, with the sign and the width as keys. A call finds its keys
 from the type of an operand, and where both operands are literals the call
 writes them. What each owes and gives is in its declaration.
@@ -93,7 +93,7 @@ above zero is LUS2039. Where a `Rational` is expected, `-3` is the rational
 -3. There is no literal of a fraction. `3/4` where a part is expected is
 `3 / 4` of two parts, and `-3/4` where a rational is expected is `-3 / 4` of
 two rationals, by the exact quotient. So either stands in a type
-([Cells and paths](memory.md#parts)). The operators group as usual: `p * 1/2` is
+([Parts](memory.md#parts)). The operators group as usual: `p * 1/2` is
 `(p * 1) / 2`, which is `p/2`. A `Natural / Natural` is the quotient of the
 naturals, rounded down, and never a part. A part or a rational is made of
 numbers that are variables by its conversion: `part(n) / part(m)`, where
@@ -109,11 +109,11 @@ byte. In an erased position it is those bytes, a `Text`, with no zero added.
 any bytes, a zero among them included.
 
 **Lists and arrays.** `[a, b, c]` is a literal of `List(T)`, of
-`Array(T, 3)`, or of a `Vector` ([Cells and paths](memory.md#vectors)), by the
+`Array(T, 3)`, or of a `Vector` ([Vectors](memory.md#vectors)), by the
 expected type. `[]` is the empty one. `[e; n]` is the list of `n` copies of
 `e`, the array of them, or the vector of them, by the expected type:
 `zero: Vector(u32, 4) = [0; 4]` is the vector `[0, 0, 0, 0]`. `e` is of class
-`free`, or `.Uninitialized` ([Cells and paths](memory.md#a-cell-and-its-content)). One of class
+`free`, or `.Uninitialized` ([A cell and its content](memory.md#a-cell-and-its-content)). One of class
 `linear` is used `n` times (LUS4001).
 
 **`Natural`.** `Natural` has two constructors, `.Zero` and `.Successor`. `3`
@@ -160,11 +160,13 @@ operator is, where it may stand, and what no instance says.
   ([Literals](#literals)).
 
 **Where an operator stands.** An operator stands only where its operation is
-erased or is one instruction ([Compilation](compilation.md#declared-functions)). Its operation
+erased or is one instruction ([Declared functions](compilation.md#declared-functions)). Its operation
 is erased at `Natural`, `Integer`, `Part` and `Rational`, and wherever nothing
 runs. It is one instruction at the eight integer types and the two float
 types, and for `==` and `!=` on two addresses. Elsewhere it is LUS2016, whose
-fix writes the call: `addition.sum(a = a, b = b)`. So `==` and `!=` where code
+fix writes the call: `addition.sum(a = a, b = b)`. An operator in a
+position that runs where no statement stands to bind it in front
+(**Hoisting**, below) is LUS2016 too: it can run nowhere as written. So `==` and `!=` where code
 runs, at a type outside these, are LUS2016, whose fix writes
 `instance.decide(a, b)` of an instance of `DecidableEquality`. An operator
 at a type to which the table gives no instance of its trait is LUS2001: an
@@ -185,8 +187,7 @@ since the table gives a float no instance of `Remainder`. `a * b + c` is two
 roundings. `fused_multiply_add` and `square_root` are called by name.
 
 **Addresses.** `a == b` on two `Pointer(T)` decides
-`Equal(address(at = a), address(at = b))`, never `Equal(a, b)`. Two addresses
-of two allocations are never equal ([Cells and paths](memory.md#addresses)). Two live
+`Equal(address(at = a), address(at = b))`, never `Equal(a, b)`. Two cells with a size, of two allocations, are at two addresses ([Addresses](memory.md#addresses)). Two live
 cells with accesses in scope at parts that sum above 1 are apart
 ([The search for tokens](tokens.md#the-search-for-tokens)), so there equal
 numbers say the cells are one. `a != b` decides the negation. No other
@@ -284,8 +285,7 @@ mid = lower + t2;                  // e3: mid == lower + t2
 - A proposition and a function of a number are never bound: they stand where
   written, erased.
 
-An operator in a position that runs, where no statement stands to bind it in
-front, is LUS2016. In what the checker computes, the top level among it
+In what the checker computes, the top level among it
 ([Constants and keys](#constants-and-keys)), nothing runs: the call stands in
 place and computes.
 
@@ -308,7 +308,7 @@ loop search (upper_ok: upper <= length(items)) {
 ```
 
 A `loop` is a function called where it is written. Every call of it in code
-that runs is a jump, and grows no stack ([Compilation](compilation.md#control)). Its
+that runs is a jump, and grows no stack ([Control](compilation.md#control)). Its
 name is required, and is in scope in its body only. `search()` is the next
 turn, and `search.break(value)` leaves the loop with `value`, from any depth
 inside it. `self` names the innermost `function`, never a loop
@@ -324,7 +324,7 @@ inside it. `self` names the innermost `function`, never a loop
   its current value. At every call and every exit a written variable has that
   type (LUS2001 at the first that does not fit).
 - **A local with an address** that the body writes keeps its cell, made where
-  it was bound ([Cells and paths](memory.md#a-local-with-an-address)). Its access is a token the loop
+  it was bound ([A local with an address](memory.md#a-local-with-an-address)). Its access is a token the loop
   carries (below). Where its content at the entry is `.Initialized` of its
   value, the value follows the local, and the content is `.Initialized` of
   its current value at every call and every exit.
@@ -394,7 +394,7 @@ inside it. `self` names the innermost `function`, never a loop
   what a call gives back.
 - **Locals of the body** are new at every turn. The cell of one with an
   address ends at the `}` of its block, before a jump leaves the block
-  ([Cells and paths](memory.md#a-local-with-an-address)).
+  ([A local with an address](memory.md#a-local-with-an-address)).
 
 Loops nest, and a call may jump to or leave any loop around it:
 
@@ -464,6 +464,8 @@ invariant.
 A buffer filled by a loop has its access as an invariant:
 
 ```lus
+(Pointer, Access, Content) = std.memory;
+
 fill = function (n: Natural = _, buffer: Pointer(Array(u64, n)), access: Access(buffer, [.Uninitialized; n]) = _,
                  count: u64, same: count == n = _, value: u64)
     -> (access: Access(buffer, [value; n])) {
@@ -657,7 +659,7 @@ nothing.
 - a constructor or a tuple applied to value forms, with its erased fields
   dropped;
 - an array literal of value forms, the one value form of an `Array(T, n)`
-  ([Cells and paths](memory.md#arrays));
+  ([Arrays](memory.md#arrays));
 - a lambda, which captures erased variables only
   ([Functions](syntax.md#functions));
 - the name of a function, a type, a declared value in the program, or the
@@ -669,7 +671,7 @@ nothing.
 A closed index is a number the checker knows inside the array. The address is
 then `at_cell(table.pointer, 3)` itself, and nothing runs. A vector literal
 with an item that is not closed is built when the program runs
-([Cells and paths](memory.md#vectors)).
+([Vectors](memory.md#vectors)).
 
 **What is closed.** A term is **closed** when it mentions no variable of the
 program. A variable of the program is a parameter, or a name bound by a
@@ -696,7 +698,7 @@ limits of the run ([Limits](errors.md#limits)). A call that is no term runs
 where it is written, in the order of its block, whatever its binder.
 
 **In code that runs** a value of `constant T` stands as its value form
-([Compilation](compilation.md#values)). A value code that runs uses holds no token
+([Values](compilation.md#values)). A value code that runs uses holds no token
 and no address of the checker's memory (LUS2035): an empty `Stack` holds the
 `.Nil` of `Holds` (`chain.lus`) and is no constant.
 
@@ -794,7 +796,7 @@ same way.
 **The checker's memory.** Under `constant`, and in a function the checker runs,
 code runs as the program would. It has memory of the checker's own: cells,
 addresses and tokens, at the layouts of the target
-([Compilation](compilation.md#layout)).
+([Layout](compilation.md#layout)).
 
 - The allocators of `memory.lus`, the read and the write, `move_array`,
   `index` and `slice` have equations there, so an allocator written in
@@ -810,7 +812,7 @@ addresses and tokens, at the layouts of the target
   value ([`Valid`](proofs.md#valid)), the value kept while no byte is
   written. An address is its eight pieces, `piece(at, k)`.
 - A read through a view reads the bytes back by the layout of its type
-  ([Compilation](compilation.md#layout)). An integer is read from numbers, lowest
+  ([Layout](compilation.md#layout)). An integer is read from numbers, lowest
   first. An address is read from the eight pieces of one address. A type with
   a tag or a niche is read by its number. A field or an element of a view is
   read from the range of bytes its layout gives.
@@ -901,7 +903,8 @@ value where code runs does not make a definition erased
 - Ullrich and de Moura, *`do` Unchained: Embracing Local Imperativity in a
   Purely Functional Language*, ICFP 2022. Written variables as the state of the
   function of a loop ([`loop`](#loop)).
-- Jacobs, ISoLA 2020. The measure of a server loop ([`loop`](#loop)).
+- Jacobs, *Modular Verification of Liveness Properties of the I/O Behavior
+  of Imperative Programs*, ISoLA 2020. The measure of a server loop ([`loop`](#loop)).
 - Davies and Pfenning, *A Modal Analysis of Staged Computation*, JACM 2001,
   and Kovács, *Staged Compilation with Two-Level Type Theory*, ICFP 2022.
   [Constants and keys](#constants-and-keys).

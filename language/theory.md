@@ -1,9 +1,5 @@
 # Core theory
 
-A name of the library in this chapter, as `Equal`, `Unit`, `Natural` or
-`Computes`, stands for the role it plays ([Roles](library.md#roles)): the
-rule reads the declaration that plays the role, whatever its name.
-
 ## Classes
 
 Every type has a class, which answers two questions: is a value of it **in
@@ -61,7 +57,7 @@ used once, and `y` is copied. A variable held `free`
 allows any count, one held `linear` or `tracked` exactly 1, one held `ghost` 0.
 Anything else, not used, used twice or used by one branch and not another, is
 LUS4001: "usage of `vector` does not match its type, which is used once". A
-record is counted field by field ([Cells and paths](memory.md#records)), so the error
+record is counted field by field ([Records](memory.md#records)), so the error
 may name a path, `vector.buffer`.
 
 **Known by the checker** is another axis than the class. `ghost` is not
@@ -96,7 +92,7 @@ instance of class `ghost` the binder holds an erased value and nothing is
 counted: `held: tracked match Writes(order) { .Yes { Q } .No { Unit } }` owns a
 `Q` or holds a `Unit` ([Atomics](concurrency.md#atomics)). At an instance of
 class `free`, `tracked` holds the value at `ghost`. At an instance where its
-type has one value, a binder is read as [Proofs](proofs.md#decided-holes) reads a type of
+type has one value, a binder is read as [Decided holes](proofs.md#decided-holes) reads a type of
 one value.
 
 A mark that changes nothing changes no class, wherever it stands; on a
@@ -191,7 +187,7 @@ an address: used as a value where code runs, either is LUS4002.
    arguments 0. A mark is looked at where a value must exist: `item < x`
    with `item: ghost u64` is an error at `item`. In an erased position a
    local is its value, and a local with an address is the content of its
-   cell ([Cells and paths](memory.md#a-local-with-an-address)).
+   cell ([A local with an address](memory.md#a-local-with-an-address)).
 2. **Every type has a class**, a property of the type and not of a binder.
    [The class](#the-class) states it, as the first property of
    [What a type is made of](#what-a-type-is-made-of).
@@ -243,7 +239,7 @@ an address: used as a value where code runs, either is LUS4002.
    of a value held `tracked`. A type of several constructors is so taken apart
    where its indices leave one, after a test that runs has told which, as in
    `pop` of `chain.lus`. A value in the program whose type has no tag
-   ([No size](proofs.md#no-size), [Compilation](compilation.md#layout)) is taken apart
+   ([No size](proofs.md#no-size), [Layout](compilation.md#layout)) is taken apart
    the same way. A `match` on a value of a type of one constructor that is a
    proof or has no field takes that constructor's branch, whether the value
    reduces or not ([Indexed types](#conversion-and-equality)). Any other
@@ -259,7 +255,7 @@ an address: used as a value where code runs, either is LUS4002.
    declared of a type known to be used once, or a binder is written `tracked`.
    A definition is an **action** when its type is such a type, or when its
    body, where it runs, mentions an action or binds a local with an address
-   ([Cells and paths](memory.md#a-local-with-an-address)). A call through a function value of such a
+   ([A local with an address](memory.md#a-local-with-an-address)). A call through a function value of such a
    type, a parameter or a field of a key, mentions an action, and so does
    handing an action on: `twice(f = boxed, n = a)`. The body of a function
    written in place runs where the function is called, so what it mentions
@@ -362,7 +358,7 @@ answers of the parts combine.
   constructor of a `type` at its parameters, the fields of a tuple type with
   their marks, the branches of a `match` that waits, the binders and the
   result of a function type, and the arguments of a declared former that its
-  declaration enters.
+  polarity lets the walk enter (below).
 - **Leaves.** A variable, an application of a variable, a projection and a
   call that does not reduce are answered by a fact in scope at that part of
   the asked type, or by the sort that ends their declared type. A sort or a
@@ -374,11 +370,26 @@ answers of the parts combine.
   and as the greatest for the judgments.
 
 **A declared former.** A declared former is an `external` that gives a
-sort. `#[positive(T, ...)]` on it names each of its `Type` binders that the
-walk enters; it is positive in those and in no other. With none written, the
-walk enters no argument. `#[property(objective, of_thread, one_value)]` lists
-the properties that hold of it; one not listed does not hold. `Splits` holds
-where the former has a `Fractional` instance
+sort. `#[polarity(...)]` on it says, of each of its `Type` binders, how its
+values hold that argument, which is the polarity of Agda's `POLARITY`:
+
+- `strict`: as a field holds its type. The walk enters it as a field, as
+  the `T` of `Array(T, n)`;
+- `positive` and `negative`: as a function type holds its result and its
+  binders. The walk reads it so, as the `Get` and the `Give` of a `Trade`;
+- `unused`: no value holds one. The walk does not enter it, as the `T` of
+  `Pointer(T)`, which is one word whatever `T` is.
+
+A binder not named is mixed: the walk does not enter it, and the former is
+positive in it for no property ([Inductive types](syntax.md#inductive-types)).
+
+A former of class `free` or `linear` gives data, which holds no token and
+no fact of a thread: `Objective` and `Splits` hold of it as of the arguments
+the walk enters. Any other property, and every property of a former of
+class `ghost` or `tracked`, holds only where the declaration states it:
+`#[property(objective, of_thread, one_value, plain)]` lists those that hold,
+`#[reaches(binder)]` gives its [Depth](proofs.md#depth), and `Splits` holds
+of a `tracked` former where it has a `Fractional` instance
 ([`Splits`](proofs.md#splits)). What a declaration states is trusted as the
 `external` is: it is part of the assumption, and any module that may write an
 `external` may write it ([Attributes](syntax.md#definitions)).
@@ -631,7 +642,7 @@ add_zero(x) };`.
 
 **Quotients.** `Quotient(T, Related, objective)` is the values of `T`, where
 related values are one. `.Class(value)` makes one, held as its value with no
-tag ([Compilation](compilation.md#layout)). Two classes are equal where their values
+tag ([Layout](compilation.md#layout)). Two classes are equal where their values
 are `Equivalent(Related, u, v)`, the least equivalence that holds `Related`.
 Its constructor that joins two steps holds a value no index fixes, so both
 ask `Objective(T)` (rule 4 of [Rules](#rules)). `.Class` is no record: no
@@ -670,7 +681,7 @@ where the type the constructor gives at the cast fields converts with the
 second type: the constructor then stands there, its fields cast. Otherwise the
 cast waits: it is a constructor under a `cast`, at an index equal to its own
 and not convertible with it, and a `match` or a path on it waits with it
-([Cells and paths](memory.md#paths)). A closed equality of two indices computes, so
+([Paths](memory.md#paths)). A closed equality of two indices computes, so
 a closed cast does not wait. Such a type has no eta. A `match` on a value of a type of one constructor that is a proof or
 has no field is that constructor's branch once the indices convert, whatever
 the value is: with `p: Equal(a, a)`, `match p { .Reflexivity { v } }` is `v`.
@@ -682,7 +693,11 @@ with coefficients. The library states which function of a system is its sum,
 its difference, its negation and its product
 ([Decided arithmetic](proofs.md#decided-arithmetic)), and conversion reads
 those: the sum, the difference and the negation as such, and a product only
-where a factor is closed, so the forms stay linear. A literal is a constant,
+where a factor is closed, so the forms stay linear. Two values that one linear
+form gives are equal by the laws of the system, which the role names as
+lemmas of the library and the kernel checks as it checks any lemma: so a
+conversion that reads them states nothing the library has not proved, at
+`Part` and `Rational` as at `Natural`. A literal is a constant,
 and so is a constructor of the system on constants: `.Zero` is 0,
 `.Successor(m)` is `m + 1`, `.NonNegative(m)` is `m` and `.Negative(p)` is
 `-(p + 1)`. The difference of `Natural` that holds a proof of `b <= a` is
@@ -708,7 +723,7 @@ computes is computed, and one that waits is read by the rule, before what it
 waits on is looked at.
 
 A rule may have conditions: `function (..., condition: G) -> Computes(lhs,
-rhs)`, with `G` a goal of [Proofs](proofs.md#decided-holes). Such a rule is read only by
+rhs)`, with `G` a goal of [Decided holes](proofs.md#decided-holes). Such a rule is read only by
 the two decided procedures, never by conversion. Its condition is a hole,
 decided where the rule is read; where it is neither decided nor refuted, the
 goal is checked under each case.

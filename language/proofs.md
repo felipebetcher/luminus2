@@ -22,10 +22,6 @@ position. Proofs come from:
   `NoMask` ([Invariants](concurrency.md#invariants)))
   and the forms of bytes ([`Valid`](#valid)).
 
-Each goal form and each judgment is a role of the library
-([Roles](library.md#roles)). This chapter calls it by the name the library
-gives the declaration that plays it.
-
 ## Decided holes
 
 These hold of a hole of every kind.
@@ -81,7 +77,7 @@ under the hypotheses there. Any other waits on its unknowns, and is decided
 once they are solved, or at the end of its definition, a hole of a judgment as
 one of arithmetic. A `_` whose type waits on an unknown is a decided hole at
 the end of its definition when its type is then a goal, and is erased. The
-length proof a list given for an array carries ([Cells and paths](memory.md#the-length-of-a-content))
+length proof a list given for an array carries ([The length of a content](memory.md#the-length-of-a-content))
 is decided where it stands. A goal the search for a token asks is decided where
 its statement stands
 ([The search for tokens](tokens.md#the-search-for-tokens)); a hole of the
@@ -151,10 +147,9 @@ sorts: the integer sort, of `Natural` and `Integer`, and the rational sort, of
 Any other call is read through its definition where conversion reduces it, one
 step at a time, each result read again by its head. Where it is stuck it is an
 **atom**, the call as written, whose arguments are not read:
-`natural(count)`, `length(items)`, a stuck `match`. A definition marked to
-unfold on demand ([Conversion and equality](theory.md#conversion-and-equality))
-is unfolded only on closed arguments, or where conversion compares it with a
-term of another head. Two atoms of one type are one unknown when they convert,
+`natural(count)`, `length(items)`, a stuck `match`. A definition written
+`#[unfold_closed]` is read as conversion reads it
+([Conversion and equality](theory.md#conversion-and-equality)). Two atoms of one type are one unknown when they convert,
 and so are two calls of one operation on arguments that convert.
 
 **Hypotheses.** The hypotheses of a hole are:
@@ -162,7 +157,7 @@ and so are two calls of one operation on arguments that convert.
 - every erased variable in scope whose type has a goal form, and every such
   field a pattern matched with `_` or left out ([`match`](syntax.md#match));
 - the erased fields of a record, a tuple or a type of one constructor in scope,
-  at any depth ([Cells and paths](memory.md#records));
+  at any depth ([Records](memory.md#records));
 - the equation an operator gives ([Operators](values.md#operators)) and the
   fact a statement `e;` leaves ([Blocks](syntax.md#blocks));
 - the facts the checker states of the tokens in scope
@@ -223,7 +218,7 @@ public Full = ghost type (T: Type = _, content: Content(T)) {
 };
 ```
 
-It is a goal form, and a read asks it ([Cells and paths](memory.md#access)). A hole of
+It is a goal form, and a read asks it ([`Access`](memory.md#access)). A hole of
 it is the one constructor of `Full` ([Decided holes](#decided-holes)): the
 content is decided equal to `.Initialized(v)`, and `Filled(v)` is a hole. A
 rule of the library may give `Full` of a content, as of a cell below the
@@ -234,7 +229,7 @@ the read is LUS4005.
 
 **`Filled`.** `Filled(value)` says that every cell of every array in `value`,
 at any depth, is full, so `Full` is deep. It is defined over the layout of `T`
-([Cells and paths](memory.md#layout)). A hole of it is decided by looking at `T`, then
+([Layout](memory.md#layout)). A hole of it is decided by looking at `T`, then
 at the value (LUS4005):
 
 - at a type that holds no array, every value is filled. A type holds an array
@@ -333,7 +328,7 @@ two values the closure makes equal are proved equal by it or convert. A goal
 two sides of such a hypothesis equal.
 
 The chain proves the goal at the type it is stated at. An equation between
-two erased arrays at `List(Content(T))` ([Cells and paths](memory.md#arrays)) proves
+two erased arrays at `List(Content(T))` ([Arrays](memory.md#arrays)) proves
 nothing at `Array(T, n)`: `equal_contents_give_equal_arrays` goes from one to
 the other.
 
@@ -349,7 +344,7 @@ the address are such arguments. Two addresses are **the same** where
 `Equal(p, q)` is decided: `at_cell(at, i)` and `at_cell(at, j)` are the same
 where [Decided arithmetic](#decided-arithmetic) decides `Equal(i, j)`, by
 congruence. An address inside a range of a range is brought into the array by
-the rules of computation of `memory.lus` ([Cells and paths](memory.md#at-an-index)). Two
+the rules of computation of `memory.lus` ([At an index](memory.md#at-an-index)). Two
 addresses are **apart** where the closure holds `Not(Equal(p, q))`, which the
 facts of the tokens in scope and the laws of apartness of `memory.lus` give.
 
@@ -363,7 +358,7 @@ decided once, at the declaration, with the indices compared by conversion
 left open counts as meeting. `Option` needs one; `Equal`, `Accessible`, `Unit`
 and `Holds` of `chain.lus` do not. A type whose indices leave one constructor at
 each instance is laid out as one with a tag, less the tag
-([Compilation](compilation.md#layout)). What a tag makes of the class of a type is in
+([Layout](compilation.md#layout)). What a tag makes of the class of a type is in
 [Rules](theory.md#rules), rule 2.
 
 **`NoSize`.** `NoSize(T)` of the prelude says that the layout of `T` has no
@@ -385,7 +380,7 @@ public NoSize = function (T: Type) -> ghost Type { size_of(layout(T)) == 0 };
 ```
 
 The judgment proves what the definition states, and is trusted
-([Luminus](README.md)). Where it fails, the error is LUS3003, with the part
+([What is trusted](README.md#what-is-trusted)). Where it fails, the error is LUS3003, with the part
 that has a byte.
 
 ## Equal types
@@ -413,14 +408,14 @@ the family is no type, and the program writes the `cast` with its `Family`.
 With `same: count + extra == capacity` in scope, a
 `Pointer(Array(T, count + extra))` where a `Pointer(Array(T, capacity))` is
 expected is cast. Where conversion already makes the two equal there is no
-cast. A `cast` compiles to its argument ([Compilation](compilation.md#values)).
+cast. A `cast` compiles to its argument ([Values](compilation.md#values)).
 
 ## `Valid`
 
 `Valid(T, bytes)` of `bytes.lus` says that `bytes`, a list of `size(T)`
 contents of `Byte`, is a value of `T`. `from_bytes` asks it, and an access to
 bytes owes it to become an access to a cell of `T`
-([Cells and paths](memory.md#bytes)):
+([Bytes](memory.md#bytes)):
 
 ```
 public Valid = ghost type (T: Type, bytes: List(Content(Byte))) {
@@ -448,7 +443,7 @@ public from_bytes = ghost function (T: Type = _, bytes: List(Content(Byte)) = _,
   bytes do not tell an empty cell from a full one, so the value says it.
 - `bounded` is `Bounded(value)`: at each address of the value, at any depth,
   the number is not zero and a cell of the type it points to ends below `2^64`
-  ([Cells and paths](memory.md#addresses)).
+  ([Addresses](memory.md#addresses)).
 - `read` says that the bytes at the place of each scalar are its word: an
   integer its pattern, lowest byte first; a `Byte` itself, any full byte; an
   address its eight pieces, in order; at the tag shape the number of the
@@ -487,7 +482,8 @@ fact in scope answers.
 **The bytes of a value.** `to_bytes(item)` of `bytes.lus` places each scalar,
 tag and record of `item` where `Reads` reads them, `.Uninitialized` in every
 free byte and for an empty cell, and pads to `size(T)` with `.Uninitialized`.
-It unfolds on demand ([Decided arithmetic](#decided-arithmetic), Terms).
+It is written `#[unfold_closed]`
+([Conversion and equality](theory.md#conversion-and-equality)).
 `layout_apart`, the one law of the reading, says that
 the parts of the layout of every whole type lie apart. So at the type of
 `item` its bytes are read back as `item`, their length is `size(T)`, and a
@@ -510,7 +506,7 @@ so at its own type its bytes are a value.
 address the value holds, at every `Pointer` of the type, under `Unaligned`, in
 a constructor a tag names and in the record held:
 
-- an address in hand ([Cells and paths](memory.md#arrays)), a variable held in the
+- an address in hand ([Arrays](memory.md#arrays)), a variable held in the
   program or a field of one, has it: `held_bounded` gives `Bounded` of a value
   in hand;
 - `address_as(of, T = T)` has it where `of: Pointer(U)` has and `size(T)` is at
@@ -649,8 +645,10 @@ every part splits:
   `Fractional` ([The search for tokens](tokens.md#the-search-for-tokens)), and
   the arguments its declaration lets the walk enter split. So an `Access` to a
   cell of `U` splits when `U` does, and a `Prophecy` does not split;
-- any other declared former splits as its declaration states, as an
-  `Array(T, n)` when `T` does;
+- a declared former of class `free` or `linear` splits where the arguments
+  the walk enters split, as an `Array(T, n)` where `T` does and a `u64`
+  always, and one of class `ghost` holds no token and splits
+  ([What a type is made of](theory.md#what-a-type-is-made-of));
 - a function type splits;
 - a type variable of sort `free Type` or `ghost Type`, or an application of a
   variable whose type ends in one, holds no token and splits; on any other, a
@@ -676,7 +674,9 @@ every part is objective, erased fields included:
 
 - a type of sort `proposition` is objective, with no look inside (rule 4 of
   [Rules](theory.md#rules));
-- a declared former is objective as its declaration states: `Stake` and an
+- a declared former of class `free` or `linear` is objective where the
+  arguments the walk enters are; one of class `ghost` or `tracked` is
+  objective as its declaration states: `Stake` and an
   `At(Q, v)` are, an `Access`, a `Frozen` and the facts of a thread are not;
 - a sort is, and a function type is ([Functions](syntax.md#functions)). What
   an index of a type names does not count;
