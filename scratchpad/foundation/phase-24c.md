@@ -109,16 +109,42 @@ The carried type is what the body reads, so a round that opens a part
 must check the body again (`values.md`). That is the one place a walk is
 given up.
 
-**A trial of a walk** extends today's `Attempt` (`elaboration.rs`), which
-gives up a comparison, to a whole walk: the kernel's checkpoint (the
-region and the log of the count), the trail of unknowns, and the lengths
-of what the elaboration appends to (diagnostics, unknowns made, steps
-that wait, the statements of the front's sequence, members a body
-lifts). Collection still runs inside one: a run made after a checkpoint
-moves only its own young values. A round is walked under a trial; where
-it opens nothing it is kept, else given up and the loop walked again
-with what it opened. What an inner loop or part found is kept by its
-node across the rounds of the one around it. Bound: `1 + N(V + 2)`
+**A round writes into what is dropped whole.** No list of fields to
+remember. The state a walk changes is of three kinds, each held by its
+type:
+
+- **Tables the kernel owns**, the region and the log of the count: a
+  checkpoint and its rollback, by lengths, as today.
+- **Unknowns and the steps that wait**, which terms name by number: the
+  trail of `Attempt` (`elaboration.rs`), as a comparison given up uses
+  today; an unknown made in the round is dead.
+- **What a walk leaves for later**, every log the elaboration appends
+  to (diagnostics, what is not checked, members lifted, reasons, leans,
+  late values, holes kept, the join statement in the front): one value,
+  `Records`, which a round is given empty and which is dropped whole
+  where the round is given up. Where it is kept it is absorbed into the
+  one around it by a function that names every field with no rest
+  pattern, so a log added later does not compile until it says how it is
+  kept. A log outside `Records` that a walk appends to is the defect this
+  rules out, and the module says so where `Records` is.
+
+Everything else a walk touches is scoped and put back by the form that
+entered it, on every path, errors included: the scope, the fronts, the
+parts in work, and the maps keyed by a local (`cells` among them), since
+a local is an index of the region and comes again after a rollback.
+Collection still runs inside a round: a run begun after a checkpoint
+moves only its own young values.
+
+A round is walked so; where it opens nothing it is kept, else given up
+and the loop walked again with what it opened. What an inner loop or
+part found is kept by its node across the rounds of the one around it.
+
+Why a walk again at all: the carried type is what the body reads, so a
+choice made under one carried type (a token found, a hole decided) does
+not stand under another. Phase 24 named undoing as the earlier
+compiler's main defect; there it undid every `match` and kept per-local
+caches in the open. Here the one form undone is a loop whose tokens
+change type, and what it undoes is held in the three kinds above. Bound: `1 + N(V + 2)`
 rounds, as `values.md` says; a loop whose tokens keep their types takes
 one round, and its trial is then kept, at the cost of the trails.
 
