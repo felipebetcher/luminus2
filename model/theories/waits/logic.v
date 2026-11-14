@@ -309,4 +309,102 @@ Section logic.
     iApply ("HΦ" with "Ht Hl Hu").
   Unshelve. exact 0.
   Qed.
+
+  Lemma levels_made c obs (signals : list nat) :
+    waits_interp c obs -∗ ([∗ list] sg ∈ signals, ∃ l, level_is sg l) -∗
+    ⌜Forall (λ sg, sg < length (config_levels c)) signals⌝.
+  Proof.
+    iIntros "Hw Hs". iInduction signals as [|sg signals] "IH"; [by iPureIntro|].
+    iDestruct "Hs" as "[[%l Hl] Hs]". iDestruct "Hw" as "(Hth & Hlv & Hw)".
+    iDestruct (ghost_map_lookup with "Hlv Hl") as %Hlk.
+    rewrite lookup_map_seq_0 in Hlk.
+    iDestruct ("IH" with "[$Hth $Hlv $Hw] Hs") as %Hrest.
+    iPureIntro. constructor; [by eapply lookup_lt_Some|done].
+  Qed.
+
+  Lemma wp_call s E t 𝓥 f fs owed fb xl body args body' (signals rest r : list nat) Φ :
+    Closed (fb :b: xl +b+ []) body → program body →
+    Forall (λ a, is_Some (to_val a)) args →
+    subst_l (fb :: xl) (Rec fb xl body :: args) body = Some body' →
+    shortlex rest (frame_rank f) → shortlex r (frame_rank f) →
+    thread_is t (Thread (f :: fs) owed) -∗
+    ([∗ list] sg ∈ signals, ∃ l, level_is sg l) -∗
+    ▷ (∀ a id, thread_is t (Thread (Frame id (frame_id f :: frame_ancestors f) a r
+          :: with_rank f rest :: fs) owed) -∗
+        activation_is a (Activation signals (frame_rank f)) -∗
+        WP (WExpr t (mkExpr body' 𝓥)) @ s; E {{ Φ }}) -∗
+    WP (WExpr t (mkExpr (Ghost GhostCall [length args; length rest; length r; length signals]
+      (Rec fb xl body :: args ++ literals rest ++ literals r ++ literals signals)) 𝓥))
+      @ s; E {{ Φ }}.
+  Proof.
+    iIntros (Hc Hb Hargs Hsub Hrest Hr) "Ht Hsg HΦ".
+    iApply wp_lift_base_step; [done|].
+    iIntros ([ρ c obs lab] ns κ κs nt) "[Hσ Hw]".
+    iDestruct (thread_lookup with "Hw Ht") as %Hlk.
+    iDestruct (levels_made with "Hw Hsg") as %Hmade.
+    iApply fupd_mask_intro; [set_solver|]. iIntros "Hclose". iSplit.
+    { iPureIntro. eexists _, _, _, _. by eapply call_step. }
+    iNext. iIntros (e2 σ2 efs Hstep) "_". iMod "Hclose" as "_".
+    inversion Hstep as [????????? Hp| | | | | | | | ]; subst;
+      [by destruct (proph_step_ghost _ _ _ _ _ _ _ _ _ Hp)|].
+    simpl in Hlk.
+    match goal with H : config_threads c !! t = Some _ |- _ =>
+      rewrite Hlk in H; injection H as <- <- <- end.
+    match goal with H : _ ++ literals _ ++ literals _ ++ literals _ = _ |- _ =>
+      apply app_inj_1 in H as [-> H]; [|done];
+      apply app_inj_1 in H as [Hrs H]; [|by rewrite /literals !length_fmap];
+      apply app_inj_1 in H as [Hrr Hsg]; [|by rewrite /literals !length_fmap] end.
+    apply literals_inj in Hrs, Hrr, Hsg. subst.
+    match goal with H : subst_l _ _ _ = Some _ |- _ => rewrite Hsub in H; injection H as <- end.
+    iDestruct "Hw" as "(Hth & Hlv & Hst & Hac & Hob & %Hset)".
+    iMod (ghost_map_update (Thread (child c f (length (config_activations c)) r
+      :: with_rank f rest :: fs) owed) with "Hth Ht") as "[Hth Ht]".
+    iMod (ghost_map_insert_persist (length (config_activations c))
+      (Activation signals (frame_rank f)) with "Hac") as "[Hac #Ha]".
+    { rewrite lookup_map_seq_0. by apply lookup_ge_None_2. }
+    iMod (step_interp with "Hσ") as "Hσ". iModIntro.
+    iSplitR "HΦ Ht"; [|iSplitL; [|done]].
+    - iFrame "Hσ". rewrite /waits_interp /after_call /=.
+      assert (t < length (config_threads c)) by (by eapply lookup_lt_Some).
+      rewrite map_seq_insert; [|done]. rewrite map_seq_snoc.
+      iFrame. rewrite /status_map /=. by iFrame.
+    - iApply ("HΦ" $! (length (config_activations c)) (config_next_frame c) with "Ht Ha").
+  Qed.
+
+  Lemma wp_self_call s E t 𝓥 f fs owed fb xl body args body' (rest r : list nat) Φ :
+    Closed (fb :b: xl +b+ []) body → program body →
+    Forall (λ a, is_Some (to_val a)) args →
+    subst_l (fb :: xl) (Rec fb xl body :: args) body = Some body' →
+    shortlex rest (frame_rank f) → shortlex r (frame_rank f) →
+    thread_is t (Thread (f :: fs) owed) -∗
+    ▷ (∀ id, thread_is t (Thread (Frame id (frame_id f :: frame_ancestors f)
+          (frame_activation f) r :: with_rank f rest :: fs) owed) -∗
+        WP (WExpr t (mkExpr body' 𝓥)) @ s; E {{ Φ }}) -∗
+    WP (WExpr t (mkExpr (Ghost GhostSelfCall [length args; length rest; length r]
+      (Rec fb xl body :: args ++ literals rest ++ literals r)) 𝓥)) @ s; E {{ Φ }}.
+  Proof.
+    iIntros (Hc Hb Hargs Hsub Hrest Hr) "Ht HΦ".
+    iApply wp_lift_base_step; [done|].
+    iIntros ([ρ c obs lab] ns κ κs nt) "[Hσ Hw]".
+    iDestruct (thread_lookup with "Hw Ht") as %Hlk.
+    iApply fupd_mask_intro; [set_solver|]. iIntros "Hclose". iSplit.
+    { iPureIntro. eexists _, _, _, _. by eapply self_call_step. }
+    iNext. iIntros (e2 σ2 efs Hstep) "_". iMod "Hclose" as "_".
+    inversion Hstep as [????????? Hp| | | | | | | | ]; subst;
+      [by destruct (proph_step_ghost _ _ _ _ _ _ _ _ _ Hp)|].
+    simpl in Hlk.
+    match goal with H : config_threads c !! t = Some _ |- _ =>
+      rewrite Hlk in H; injection H as <- <- <- end.
+    match goal with H : _ ++ literals _ ++ literals _ = _ |- _ =>
+      apply app_inj_1 in H as [-> H]; [|done];
+      apply app_inj_1 in H as [Hrs Hrr]; [|by rewrite /literals !length_fmap] end.
+    apply literals_inj in Hrs, Hrr. subst.
+    match goal with H : subst_l _ _ _ = Some _ |- _ => rewrite Hsub in H; injection H as <- end.
+    iMod (thread_update _ _ _ _ (Thread (child c f (frame_activation f) r
+      :: with_rank f rest :: fs) owed) with "Hw Ht") as "[Hw Ht]".
+    iMod (step_interp with "Hσ") as "Hσ". iModIntro.
+    iSplitR "HΦ Ht"; [|iSplitL; [|done]].
+    - iFrame "Hσ". rewrite /after_turn /taken /waits_interp /replace /status_map /=. done.
+    - iApply ("HΦ" $! (config_next_frame c) with "Ht").
+  Qed.
 End logic.
