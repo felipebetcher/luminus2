@@ -23,8 +23,6 @@ luminus_syntax = { workspace = true }
 luminus_diagnostics = { workspace = true }
 luminus_decide = { workspace = true }
 luminus_elaborator = { workspace = true }
-luminus_cache = { workspace = true }
-luminus_backend = { workspace = true }
 
 [[test]]
 name = "programs"
