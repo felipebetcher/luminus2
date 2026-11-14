@@ -37,7 +37,7 @@ pub use rules::shape::{
     LiteralShape, Mentioned, NeutralShape, SequenceReader, Shape, Shaped, Sign, StatementShape,
 };
 pub use rules::termination::{CycleMention, Passed, goes_down};
-pub use rules::typed::{Expected, Mismatched, Over, Reads, Typed, Walked, Writing};
+pub use rules::typed::{Expected, HoldsWhat, Mismatched, Over, Reads, Typed, Walked, Writing};
 pub use rules::typing::Statements;
 pub use rules::typing::{
     Argument, BinderPart, Binding, Binds, DefaultPart, Fields, Numeric, Parameter, Sequence,

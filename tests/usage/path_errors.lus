@@ -41,11 +41,12 @@ still = function (empty: Empty, token: Token) -> Token {
     match empty { }
 };
 
-// A branch that returns still owes its token.
+// A branch that returns leaves what it does not use, which the first
+// branch does not leave.
 owes = function (choice: Choice, empty: ghost Empty, token: Token, other: Token) -> Token {
     match choice {
-        .Left { join(token, other) } //~ ERROR LUS4001
-        .Right { other }
+        .Left { join(token, other) }
+        .Right { other } //~ ERROR LUS4023
     }
 };
 

@@ -487,10 +487,15 @@ pub(crate) struct Elaboration<'s> {
         HashMap<Unknown, (luminus_kernel::Verdict, Vec<crate::front::Leaned>), WordBuildHasher>,
     /// The names each part of the statement in work writes and does not
     /// bind (`blocks.rs`, `writes`), read when first asked.
-    pub(crate) writes: Option<std::collections::HashMap<Node, Vec<&'s str>>>,
+    pub(crate) writes: Option<std::collections::HashMap<Node, Vec<crate::blocks::Written<'s>>>>,
     /// The parts in work whose ends give what they write
     /// (`loops.rs`), innermost last.
     pub(crate) ends: Vec<crate::loops::Ends<'s>>,
+    /// The `match`es whose ends meet, in work or decided (`meetings.rs`).
+    pub(crate) meetings: Vec<crate::meetings::Meeting<'s>>,
+    /// How many branches around the walk are for a constructor that does
+    /// not fit: an end there is reached by no value (`rows.rs`).
+    pub(crate) unreached: u32,
     /// The loops in work, innermost last.
     pub(crate) loops: Vec<crate::loops::InWork<'s>>,
     /// The body of the function in work, while it is walked.
@@ -630,6 +635,8 @@ impl<'s> Elaboration<'s> {
             reserved: HashMap::default(),
             writes: None,
             ends: Vec::new(),
+            meetings: Vec::new(),
+            unreached: 0,
             loops: Vec::new(),
             body: None,
             name_places: None,

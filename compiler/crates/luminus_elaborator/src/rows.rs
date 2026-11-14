@@ -374,6 +374,14 @@ impl Rows {
             .iter()
             .map(|written| written.map(|written| check.run_mut().writer.name(written)))
             .collect();
+        // A proof is opened where its sequence reads its type, which a
+        // meeting of the ends gives once decided (`meetings.rs`).
+        if let Some(expected) = writing.sequence.expected()
+            && check.reads_motive(value.type_())?
+        {
+            let node = check.run().statement.root();
+            crate::meetings::decided_before(check, node, expected)?;
+        }
         let mut bindings = Vec::with_capacity(names.len());
         check.open_statement(
             &mut writing.sequence,
@@ -842,6 +850,11 @@ impl Rows {
                     && !matches!(check.class_of(type_), Ok(class) if class.single())
                     && matches!(check.one_value(type_), Ok(None));
                 let node = self.node;
+                // The type expected is read for the scrutinee before any
+                // branch: a meeting of the ends is decided first.
+                if waits {
+                    crate::meetings::decided_if_read(check, node, expected, value)?;
+                }
                 let places = self.places.len();
                 let missing = std::cell::Cell::new(None);
                 stand_at(check, at_node(self.blamed(place, pattern)));
@@ -1018,9 +1031,11 @@ impl Rows {
         let expected = offer.expected;
         let dead = u32::from(offer.dead);
         self.dead += dead;
+        check.run_mut().unreached += dead;
         let body = front::body(check, expected, |check| {
             check.nested(|check| self.tree(check, inner, expected))
         });
+        check.run_mut().unreached -= dead;
         self.dead -= dead;
         if let Some(root) = root {
             self.root = root;
@@ -1164,6 +1179,9 @@ impl Rows {
         (rows, shared): (&[Row], Vec<(Node, Reached)>),
         expected: Expected<Unknown>,
     ) -> Elab<()> {
+        // A join point's type is written before its body is walked: a
+        // meeting of the ends is decided first.
+        crate::meetings::decided_before(check, self.node, expected)?;
         for (body, reached) in shared {
             let facts = self.facts(check, rows, body)?;
             let join = Self::join_row(check, writing, body, (&reached.names, &facts), expected)?;
@@ -1888,6 +1906,12 @@ impl Rows {
                         .collect();
                     let mut bindings = Vec::new();
                     stand_at(check, at_node(self.blamed(place, pattern)));
+                    // The statement states the type of its sequence before
+                    // the rest is walked: a meeting of its ends is decided
+                    // first.
+                    if let Some(expected) = writing.sequence.expected() {
+                        crate::meetings::decided_before(check, self.node, expected)?;
+                    }
                     let taking = check.take_statement(
                         &mut writing.sequence,
                         typed,

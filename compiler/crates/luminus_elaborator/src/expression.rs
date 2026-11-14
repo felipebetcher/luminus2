@@ -289,16 +289,17 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             branches,
         } => {
             let motive = unknown_expected(check, node)?;
-            let writes = crate::loops::writing_part(check, node, Some(motive), |check, asked| {
-                match_(check, node, scrutinee, branches, asked)
-            })?;
+            let writes =
+                crate::loops::writing_part(check, node, (Some(motive), true), |check, asked| {
+                    match_(check, node, scrutinee, branches, asked)
+                })?;
             match writes {
                 Some(typed) => Ok(typed),
                 None => match_(check, node, scrutinee, branches, motive),
             }
         }
         Expression::Block { items, has_value } => {
-            let writes = crate::loops::writing_part(check, node, None, |check, asked| {
+            let writes = crate::loops::writing_part(check, node, (None, false), |check, asked| {
                 block(check, node, items, has_value, Some(asked))
             })?;
             match writes {
@@ -426,7 +427,7 @@ fn check_form<'s>(
             branches,
         } => {
             let writes =
-                crate::loops::writing_part(check, node, Some(expected), |check, asked| {
+                crate::loops::writing_part(check, node, (Some(expected), true), |check, asked| {
                     match_(check, node, scrutinee, branches, asked)
                 })?;
             match writes {
@@ -436,10 +437,12 @@ fn check_form<'s>(
         }
         Expression::Hole => hole(check, node, Some(expected)),
         Expression::Block { items, has_value } => {
-            let writes =
-                crate::loops::writing_part(check, node, Some(expected), |check, asked| {
-                    block(check, node, items, has_value, Some(asked))
-                })?;
+            let writes = crate::loops::writing_part(
+                check,
+                node,
+                (Some(expected), false),
+                |check, asked| block(check, node, items, has_value, Some(asked)),
+            )?;
             match writes {
                 Some(typed) => Ok(typed),
                 None => block(check, node, items, has_value, Some(expected)),
@@ -4311,6 +4314,8 @@ fn transport<'s>(
     let Some([of, left, right]) = check.equal_sides(scrutinee_type)? else {
         return Ok(None);
     };
+    // The cast reads its result where it is written.
+    crate::meetings::decided_before(check, node, asked)?;
     if check.waits_on(expected)?.is_some()
         || !matches!(check.class_of(expected), Ok(class) if !class.proposition)
     {
@@ -4875,6 +4880,9 @@ pub(crate) fn match_on<'s>(
 ) -> Elab<Typed<Unknown>> {
     let scrutinee_type = typed.type_();
     if let Some(on) = check.waits_on(scrutinee_type)? {
+        // Its ends are walked when the walk is taken up, after its
+        // statement may have gone on.
+        crate::meetings::decided_before(check, node, expected)?;
         let step = Step::Match {
             node,
             scrutinee,
@@ -4890,6 +4898,10 @@ pub(crate) fn match_on<'s>(
         .filter_map(|branch| statement.branch(branch))
         .map(|branch| (branch.pattern, branch.body))
         .collect();
+    // A rule that reads the motive before its branches reads it decided.
+    if check.reads_motive(scrutinee_type)? {
+        crate::meetings::decided_before(check, node, expected)?;
+    }
     let sides = (scrutinee_type, scrutinee_value);
     if let Some(cast) = transport(check, node, &rows, sides, &subject, expected)? {
         return Ok(cast);

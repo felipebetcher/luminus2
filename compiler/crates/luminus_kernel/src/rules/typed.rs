@@ -225,6 +225,10 @@ impl Writing for Reads {
 /// What a rule is run over, for whoever runs it.
 pub type Over<'s, R> = <<R as Run<'s>>::Writing as Writing>::Node;
 
+/// What may not end a part holds, carried to the part that stands for it.
+#[derive(Clone, Debug)]
+pub struct HoldsWhat(Option<Box<Holding>>);
+
 /// A term of the block in work that a rule typed, its type, and where it
 /// was made. Only a rule makes one (the top of this module). It is not
 /// `Send`, so no closure a rule calls holds one:
@@ -312,6 +316,21 @@ impl<U: Copy> Typed<U> {
     /// What may not end its value holds (`holds.rs`).
     pub(crate) fn holding(&self) -> Option<&Holding> {
         self.holding.as_deref()
+    }
+
+    /// What may not end it holds, for the term of a walk that waits and
+    /// stands for it (`holding_as`).
+    #[must_use]
+    pub fn holds_what(&self) -> HoldsWhat {
+        HoldsWhat(self.holding.clone())
+    }
+
+    /// The term of a walk that waits, which stands for a part: it holds
+    /// what may not end as the part does, which the walk taken up gives
+    /// as its solution (`luminus_elaborator`, `meetings.rs`).
+    pub fn holding_as(mut self, holds: HoldsWhat) -> Self {
+        self.holding = holds.0;
+        self
     }
 
     /// What it holds, taken to be given to the part a rule makes of it,

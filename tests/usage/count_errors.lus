@@ -17,22 +17,23 @@ lost = function (token: Token, word: Word) -> Word { //~ ERROR LUS4001
     word
 };
 
-// Used by one branch and not by the other.
+// Each branch leaves the token the other uses: the one that comes out of
+// the `match` is left unused.
 uneven = function (choice: Choice, token: Token, other: Token) -> Token {
     match choice {
-        .Left { token } //~ ERROR LUS4001
+        .Left { token }
         .Right { other } //~ ERROR LUS4001
     }
 };
 
-// One branch of a `match` in a branch does not use it.
+// A branch leaves a token the first path of the `match` does not.
 uneven_inside = function (choice: Choice, other: Choice, token: Token, spare: Token) -> Token {
     match other {
         .Left { join(token, spare) }
         .Right {
             match choice {
-                .Left { join(token, spare) } //~ ERROR LUS4001
-                .Right { token }
+                .Left { join(token, spare) }
+                .Right { token } //~ ERROR LUS4023
             }
         }
     }

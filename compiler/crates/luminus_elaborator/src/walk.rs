@@ -84,6 +84,13 @@ pub(crate) enum Step<'s> {
         subject: Subject,
         expected: Expected<Unknown>,
     },
+    /// An end of a `match` whose ends meet, which gives its value or its
+    /// tuple once the meeting is decided (`meetings.rs`).
+    Meet {
+        node: Node,
+        given: crate::meetings::Given,
+        expected: Expected<Unknown>,
+    },
 }
 
 /// A step that waits. It is taken up where its placeholder was made.
@@ -136,7 +143,7 @@ pub(crate) fn postpone<'s>(
                 None => (typed, None),
             }
         }
-        Step::Check { .. } | Step::Project { .. } => (typed, None),
+        Step::Check { .. } | Step::Project { .. } | Step::Meet { .. } => (typed, None),
     };
     let run = check.run_mut();
     let walk = Walk {
@@ -283,6 +290,11 @@ impl<'s> Step<'s> {
                 let typed = match_on(check, node, scrutinee, branches, value, subject, expected)?;
                 Ok((typed, None))
             }
+            Self::Meet {
+                node,
+                given,
+                expected,
+            } => Ok((crate::meetings::give(check, node, given, expected)?, None)),
         }
     }
 

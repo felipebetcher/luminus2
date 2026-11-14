@@ -130,6 +130,18 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   that `.pointer` ends is the address of the field (`field_address`),
   read off the record of the frame of the cell; one whose type names
   another field is not read yet.
+- `meetings`: where the paths of a `match` meet. The first end that
+  falls through fixes the tokens that leave; every other end answers each
+  by the search, or by the token of its former that keeps the most of
+  it; parts that differ are opened, erased fields of the result, compared
+  from the top (anti-unification). The result is an unknown type each end
+  waits on (`walk.rs`, `Step::Meet`), solved once every end is walked, so
+  no branch is walked twice. A rule that reads the result before the
+  ends are walked (a `cast` written for a proof, a proof or a class of a
+  quotient taken apart, a motive refined for a scrutinee, a join point of
+  shared rows, a statement that takes a value apart) decides the meeting
+  first, with nothing crossing (`decided_before`). An end no value
+  reaches fixes nothing and is asked nothing.
 - `paths`: the one point where a path leaves a block, whatever the way
   out (`leave`): it names the value, ends the cells bound since the depth
   the way leaves to, and gives the value where the path goes.

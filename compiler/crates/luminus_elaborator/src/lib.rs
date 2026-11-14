@@ -22,6 +22,7 @@ mod local;
 mod loops;
 mod marks;
 mod measure;
+mod meetings;
 mod names;
 mod operators;
 mod paths;

@@ -154,19 +154,28 @@ struct Writes<'s> {
     /// The parts open where the walk stands, each with how many locals
     /// were bound when it opened, innermost last.
     open: Vec<(Node, usize)>,
-    written: HashMap<Node, Vec<&'s str>>,
+    written: HashMap<Node, Vec<Written<'s>>>,
+}
+
+/// A name a part writes, and whether some write of it there is of the
+/// name whole, `mutable x = e;`, or each is by a path, `mutable x.f = e;`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Written<'s> {
+    pub(crate) name: &'s str,
+    pub(crate) whole: bool,
 }
 
 impl<'s> Writes<'s> {
     /// A write of `name`, whose innermost local was bound at `place`: it
     /// is written by each part open since, from the innermost out.
     /// O(the parts it crosses).
-    fn write(&mut self, name: &'s str, place: Option<u32>) {
+    fn write(&mut self, name: &'s str, whole: bool, place: Option<u32>) {
         for &(node, bound) in self.open.iter().rev() {
             if place.is_some_and(|place| (place as usize) < bound) || place.is_none() {
                 let names = self.written.entry(node).or_default();
-                if !names.contains(&name) {
-                    names.push(name);
+                match names.iter_mut().find(|written| written.name == name) {
+                    Some(written) => written.whole |= whole,
+                    None => names.push(Written { name, whole }),
                 }
             } else {
                 break;
@@ -202,7 +211,7 @@ pub(crate) fn walk_from<'s>(
 /// statement writes and does not bind, in the order of their first
 /// write. O(the nodes of the statement, and for each write the parts it
 /// is written by).
-pub(crate) fn writes(statement: Statement<'_>) -> HashMap<Node, Vec<&str>> {
+pub(crate) fn writes(statement: Statement<'_>) -> HashMap<Node, Vec<Written<'_>>> {
     let mut writes = Writes {
         open: Vec::new(),
         written: HashMap::new(),
@@ -339,7 +348,8 @@ fn walk_with<'s>(
                 StatementForm::Write { name, steps, value } => {
                     let written = statement.token_text(name);
                     if let Some(writes) = &mut writes {
-                        writes.write(written, hidden.place(written));
+                        let whole = steps.clone().next().is_none();
+                        writes.write(written, whole, hidden.place(written));
                     }
                     if hidden.mentions(written) && found(name, None) {
                         return true;

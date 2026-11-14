@@ -509,6 +509,36 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.unfolded(&self.run, neutral)
     }
 
+    /// A former, a constructor or a declared member called on other
+    /// arguments, as many as it has: a token type with a part replaced,
+    /// for a proposer that compares two of them where paths meet. None
+    /// where the value is no such call. O(the arguments).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn with_arguments(
+        &mut self,
+        value: Value<R::Unknown>,
+        arguments: &[Value<R::Unknown>],
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let Value::Rigid(rigid) = self.force(value)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        match node.arguments {
+            Some(held) if held.count() == arguments.len() => {}
+            _ => return Ok(None),
+        }
+        let arguments = self.values(arguments);
+        Ok(Some(self.state.region.rigid(
+            crate::rules::value::RigidNode {
+                mention: node.mention,
+                arguments: Some(arguments),
+            },
+        )))
+    }
+
     /// One value of a run of arguments.
     ///
     /// # Errors

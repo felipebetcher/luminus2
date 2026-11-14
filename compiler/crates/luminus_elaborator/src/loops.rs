@@ -71,6 +71,9 @@ pub(crate) struct Ends<'s> {
     /// How deep the scope was where it began: a cell bound deeper ends
     /// at each of its ends.
     depth: usize,
+    /// Where its ends meet as those of a `match`, its place among
+    /// `Elaboration::meetings` (`meetings.rs`).
+    meeting: Option<usize>,
 }
 
 impl Ends<'_> {
@@ -82,6 +85,11 @@ impl Ends<'_> {
     /// The type of its value.
     pub(crate) fn value(&self) -> Value<Unknown> {
         self.value
+    }
+
+    /// Where its ends meet as those of a `match`.
+    pub(crate) fn meeting(&self) -> Option<usize> {
+        self.meeting
     }
 }
 
@@ -289,8 +297,9 @@ pub(crate) type NamePlaces<'s> = (
     Vec<Option<Node>>,
 );
 
-/// The names a part of the statement in work writes and does not bind.
-fn written_by<'s>(check: &mut Ck<'s>, node: Node) -> Vec<&'s str> {
+/// The names a part of the statement in work writes and does not bind,
+/// each with whether some write is of the name whole.
+fn written_by<'s>(check: &mut Ck<'s>, node: Node) -> Vec<crate::blocks::Written<'s>> {
     let run = check.run_mut();
     let statement = run.statement;
     run.writes
@@ -302,15 +311,28 @@ fn written_by<'s>(check: &mut Ck<'s>, node: Node) -> Vec<&'s str> {
 
 /// The locals around a part that it writes: the names it writes, bound
 /// where the walk stands, but a local with an address, whose write is
-/// one to its access, a token handed on as any other.
-fn written_locals<'s>(check: &mut Ck<'s>, node: Node) -> Vec<&'s str> {
-    let mut written = written_by(check, node);
-    written.retain(|name| match local_of(check, name) {
-        Some((Value::Local(local), _)) => crate::cells::cell_of(check, local).is_none(),
-        Some(_) => true,
-        None => false,
-    });
-    written
+/// one to its access, a token handed on as any other, and an address
+/// written only by a path, which writes the cell it points to and not
+/// the local.
+fn written_locals<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Vec<&'s str>> {
+    let mut locals = Vec::new();
+    for written in written_by(check, node) {
+        let kept = match local_of(check, written.name) {
+            Some((Value::Local(local), _)) => {
+                crate::cells::cell_of(check, local).is_none()
+                    && (written.whole || {
+                        let type_ = check.local_type(local);
+                        crate::operators::pointer_home(check, type_)?.is_none()
+                    })
+            }
+            Some(_) => true,
+            None => false,
+        };
+        if kept {
+            locals.push(written.name);
+        }
+    }
+    Ok(locals)
 }
 
 /// The local a name is bound to where the walk stands, and how many
@@ -329,7 +351,7 @@ pub(crate) fn local_of(check: &Ck<'_>, name: &str) -> Option<(Value<Unknown>, us
 /// of a join point's types, so that none is written over a local its
 /// binder rebinds: the body of a loop reads the binder, and a type over
 /// the local outside would be another type.
-struct Rebinding {
+pub(crate) struct Rebinding {
     locals: Vec<Option<luminus_kernel::Local<Unknown>>>,
 }
 
@@ -337,7 +359,12 @@ impl Rebinding {
     /// The locals the names written are bound to where the walk
     /// stands, then none for the value where `value`, then those that
     /// stand for what is carried.
-    fn of(check: &Ck<'_>, written: &[&str], value: bool, carried: &[Handed<'_>]) -> Elab<Self> {
+    pub(crate) fn of(
+        check: &Ck<'_>,
+        written: &[&str],
+        value: bool,
+        carried: &[Handed<'_>],
+    ) -> Elab<Self> {
         let mut locals: Vec<Option<luminus_kernel::Local<Unknown>>> = written
             .iter()
             .map(|name| match local_of(check, name) {
@@ -359,7 +386,7 @@ impl Rebinding {
 
     /// A type of the scope outside, written where the first `open`
     /// binders are open from the entry `depth` of the scope on.
-    fn written(
+    pub(crate) fn written(
         &self,
         check: &mut Ck<'_>,
         type_: Value<Unknown>,
@@ -490,8 +517,20 @@ pub(crate) fn exit<'s>(
     };
     // The value ran as a statement of the block, whatever its type
     // (`paths.rs`), and the tuple holds its name.
-    let value = value.map(Value::Local);
     stand_at(check, at_node(node));
+    // A meeting decided to give the value alone gives it so.
+    if let Some(meeting) = check.run().ends[ends].meeting
+        && !crate::meetings::gives_tuple(check, meeting)
+    {
+        return match value {
+            Some(local) => {
+                let typed = check.variable(Fresh::NEW, local)?;
+                crate::expression::checked(check, node, typed, expected)
+            }
+            None => crate::expression::block_value(check, node, None, Some(expected)),
+        };
+    }
+    let value = value.map(Value::Local);
     if let Some((label, _)) = check.run().ends[ends].label {
         // The end of a label's entry goes on with the rest of its
         // sequence: a call of the label with what the tuple would hold.
@@ -744,7 +783,7 @@ pub(crate) fn loop_<'s>(
     let statement = check.run().statement;
     let text = statement.token_text(name);
     // The written variables are the locals around it the body writes.
-    let written = written_locals(check, node);
+    let written = written_locals(check, node)?;
     let carried = carried(check, body, &written)?;
     let carried = with_cells(check, node, carried)?;
     // What the loop hands out is what is read after it.
@@ -752,8 +791,12 @@ pub(crate) fn loop_<'s>(
         read_after(check, node, &written),
         handed_out(check, node, &carried)?,
     );
-    // At an end of another part the loop gives that part's result.
-    let inherited = ends_of(check, expected);
+    // At an end of another part the loop gives that part's result, which
+    // its join point's type writes before its body is walked. The ends of
+    // a `match` meet once all are walked, so a loop at one is a value
+    // there, with a result of its own (`paths.rs`, `hands_on`).
+    let inherited =
+        ends_of(check, expected).filter(|&ends| check.run().ends[ends].meeting.is_none());
     let (ends, own) = match inherited {
         Some(ends) => (ends, None),
         None => {
@@ -775,6 +818,7 @@ pub(crate) fn loop_<'s>(
                 value: value.type_(),
                 label: None,
                 depth,
+                meeting: None,
             });
             (run.ends.len() - 1, Some(value))
         }
@@ -803,7 +847,8 @@ pub(crate) fn loop_<'s>(
             None => Ok(call),
         };
     };
-    let opened = opened(check, node, &subject, call, &handed.0, &handed.1)?;
+    let after: Vec<Option<Handed<'s>>> = handed.1.iter().copied().map(Some).collect();
+    let opened = opened(check, node, &subject, call, &handed.0, &after)?;
     // The value comes out at the type its field states, which fits the
     // one expected, waiting where an unknown does.
     crate::expression::checked(check, node, opened, value)
@@ -1188,7 +1233,8 @@ fn with_cells<'s>(
     node: Node,
     mut carried: Vec<Handed<'s>>,
 ) -> Elab<Vec<Handed<'s>>> {
-    for name in written_by(check, node) {
+    for written in written_by(check, node) {
+        let name = written.name;
         let Some((Value::Local(at), _)) = local_of(check, name) else {
             continue;
         };
@@ -1535,7 +1581,7 @@ fn opened<'s>(
     subject: &Subject,
     result: Typed<Unknown>,
     written: &[&'s str],
-    carried: &[Handed<'s>],
+    carried: &[Option<Handed<'s>>],
 ) -> Elab<Typed<Unknown>> {
     let began = subject.began();
     // The tuple is a name in front, and the statement opens the name:
@@ -1557,7 +1603,11 @@ fn opened<'s>(
     writing.reserve(check, written.len() + 1 + carried.len());
     let mut names: Vec<Option<&'s str>> = written.iter().map(|name| Some(*name)).collect();
     names.push(None);
-    names.extend(carried.iter().map(|handed| handed.name));
+    names.extend(
+        carried
+            .iter()
+            .map(|handed| handed.and_then(|handed| handed.name)),
+    );
     let interned: Vec<Option<luminus_terms::Name>> = names
         .iter()
         .map(|name| name.map(|name| check.run_mut().writer.name(name)))
@@ -1582,9 +1632,12 @@ fn opened<'s>(
     });
     let value = bindings.get(written.len()).copied();
     for (field, (binding, name)) in bindings.iter().zip(&names).enumerate() {
-        match field.checked_sub(written.len() + 1) {
-            Some(at) if !carried[at].cell => {
-                writing.entered_standing_for(check, *name, *binding, carried[at].origin)
+        match field
+            .checked_sub(written.len() + 1)
+            .and_then(|at| carried[at])
+        {
+            Some(handed) if !handed.cell => {
+                writing.entered_standing_for(check, *name, *binding, handed.origin)
             }
             _ => {
                 writing.entered(check, *name, *binding);
@@ -1646,7 +1699,7 @@ pub(crate) fn calls_a_loop(check: &Ck<'_>, node: Node) -> bool {
 /// end of the loop hands it on. O(the forms around the part, and the log
 /// of the places of each name).
 fn handed_to_label<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Vec<&'s str>, Vec<Handed<'s>>)> {
-    let written = written_locals(check, node);
+    let written = written_locals(check, node)?;
     let written = read_after(check, node, &written);
     let run = check.run_mut();
     let statement = run.statement;
@@ -1763,6 +1816,7 @@ pub(crate) fn label<'s>(
                 _ => None,
             },
             depth,
+            meeting: None,
         });
         // The entry is a body of its own, where what it binds in front
         // stands.
@@ -1870,15 +1924,15 @@ pub(crate) fn body<'s>(
 pub(crate) fn writing_part<'s>(
     check: &mut Ck<'s>,
     node: Node,
-    expected: Option<Expected<Unknown>>,
+    (expected, meets): (Option<Expected<Unknown>>, bool),
     walk: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
 ) -> Elab<Option<Typed<Unknown>>> {
     if ends_of(check, expected).is_some() || check.run().body == Some(node) {
         return Ok(None);
     }
-    let written = written_locals(check, node);
+    let written = written_locals(check, node)?;
     let written = read_after(check, node, &written);
-    if written.is_empty() {
+    if written.is_empty() && !meets {
         return Ok(None);
     }
     let subject = check.subject();
@@ -1889,8 +1943,18 @@ pub(crate) fn writing_part<'s>(
             check.as_expected(&typed)?
         }
     };
-    let result = result_type(check, &written, &[], value.type_())?;
-    let asked = check.as_expected(&result)?;
+    // The ends of a `match` meet: what crosses is decided once each is
+    // walked, and its result waits until then (`meetings.rs`).
+    let (asked, meeting) = match meets {
+        true => {
+            let (meeting, result) = crate::meetings::begin(check, node, written.clone(), value)?;
+            (result, Some(meeting))
+        }
+        false => {
+            let result = result_type(check, &written, &[], value.type_())?;
+            (check.as_expected(&result)?, None)
+        }
+    };
     let depth = check.run().scope.len();
     check.run_mut().ends.push(Ends {
         result: asked,
@@ -1899,6 +1963,7 @@ pub(crate) fn writing_part<'s>(
         value: value.type_(),
         label: None,
         depth,
+        meeting,
     });
     // A constant the part writes is a constant after it: the checker
     // computes it there, which a branch on a value of the program stops
@@ -1918,8 +1983,17 @@ pub(crate) fn writing_part<'s>(
             .and_then(|walked| walked)
     });
     check.run_mut().ends.pop();
-    let walked = walked?.part();
-    let opened = opened(check, node, &subject, walked, &written, &[])?;
+    let walked = walked?;
+    let after = match meeting {
+        Some(meeting) => {
+            if !crate::meetings::decide(check, node, meeting)? {
+                return crate::expression::checked(check, node, walked.part(), value).map(Some);
+            }
+            crate::meetings::opened_fields(check, meeting)
+        }
+        None => Vec::new(),
+    };
+    let opened = opened(check, node, &subject, walked.part(), &written, &after)?;
     for name in constants {
         let Some((Value::Local(local), _)) = local_of(check, name) else {
             return Err(luminus_kernel::Wrong::Malformed.into());

@@ -365,6 +365,10 @@ pub struct Later<U, P> {
     serial: u32,
     standing: Standing<U>,
     place: P,
+    /// The `match`es whose branches were being walked where it stood, by
+    /// its place among `Count::paths`: the path to it, which a search
+    /// answered later reads (`Check::as_at`).
+    path: u32,
 }
 
 impl<U, P> Later<U, P> {
@@ -765,6 +769,12 @@ pub(crate) struct Count<U, P> {
     /// The `match`es whose branches are being walked, outermost first:
     /// the event that began each, and that of each of its branches.
     open_branches: Vec<(u32, Vec<u32>)>,
+    /// The `match`es open where each part walked later stood, as
+    /// `open_branches` was there (`Later::path`).
+    paths: Vec<Vec<(u32, Vec<u32>)>>,
+    /// Where a search answered later stands: the event before which its
+    /// path ends, and the `match`es open there (`Check::as_at`).
+    reading_at: Option<(u32, u32)>,
 }
 
 /// A function type that states no kind, read while a `type` of the block
@@ -805,6 +815,8 @@ impl<U, P: Default> Count<U, P> {
             uses: std::collections::HashMap::default(),
             standing_at: None,
             open_branches: Vec::new(),
+            paths: Vec::new(),
+            reading_at: None,
         }
     }
 
@@ -1601,12 +1613,46 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.count.events.push(Event::Splice { start: 0, end: 0 });
             self.count.events.len() as u32 - 1
         });
+        self.count.paths.push(self.count.open_branches.clone());
         Later {
             splice,
             erased: self.count.erased,
             serial: self.count.flows.last().map_or(0, |(_, serial)| *serial),
             standing: self.standing(),
             place: self.count.place,
+            path: self.count.paths.len() as u32 - 1,
+        }
+    }
+
+    /// Reads the path where `later` stood while `read` runs: `spent` and
+    /// `opened_into_names` answer of the uses before it, on the path to
+    /// it, as a search answered later than where it stood asks. O(1).
+    pub fn as_at<T>(
+        &mut self,
+        later: &Later<R::Unknown, R::Place>,
+        read: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let Some(splice) = later.splice else {
+            return read(self);
+        };
+        let outer = self.count.reading_at.replace((splice, later.path));
+        let answer = read(self);
+        self.count.reading_at = outer;
+        answer
+    }
+
+    /// The `match`es open on the path being read, and the event before
+    /// which it ends.
+    fn path_read(&self) -> (Option<u32>, &[(u32, Vec<u32>)]) {
+        match self.count.reading_at {
+            Some((splice, path)) => (
+                Some(splice),
+                self.count
+                    .paths
+                    .get(path as usize)
+                    .map_or(&[][..], Vec::as_slice),
+            ),
+            None => (None, &self.count.open_branches),
         }
     }
 
@@ -2210,6 +2256,40 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.log(Event::EndBranches);
     }
 
+    /// Whether a statement on the path to what is walked now opened
+    /// `local` into names, one for each field: its fields are those
+    /// names, and a search reads them and not the local. O(the uses of
+    /// the local).
+    #[must_use]
+    pub fn opened_into_names(&self, local: Local<R::Unknown>) -> bool {
+        let Some(uses) = self.count.uses.get(&local) else {
+            return false;
+        };
+        let (until, open) = self.path_read();
+        'uses: for &(event, stands) in uses.iter().rev() {
+            if until.is_some_and(|until| event >= until) {
+                continue;
+            }
+            for (_, branches) in open {
+                if let Some(&current) = branches.last()
+                    && branches.first().is_some_and(|&first| first <= stands)
+                    && stands < current
+                {
+                    continue 'uses;
+                }
+            }
+            if let Some(before) = (event as usize).checked_sub(1)
+                && let Some(Event::EnterSubject {
+                    kind: SubjectKind::Opened { .. },
+                    ..
+                }) = self.count.events.get(before)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Where the path to what is walked now used `local`, or a part of
     /// it that holds the field path `path`: a use of the local, or of a
     /// field read of it on the way to the path, that stands on the path
@@ -2219,9 +2299,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// O(the uses of the local, each the fields read of it).
     #[must_use]
     pub fn spent(&self, local: Local<R::Unknown>, path: &[u32]) -> Option<R::Place> {
+        self.spent_reading(local, path, true)
+    }
+
+    /// As `spent`, of a use that read a field of the local on the way:
+    /// the field at `path` of a record a statement opened is the name it
+    /// gave the field, and a use of the record whole is the opening's.
+    #[must_use]
+    pub fn spent_through_field(&self, local: Local<R::Unknown>, path: &[u32]) -> Option<R::Place> {
+        self.spent_reading(local, path, false)
+    }
+
+    fn spent_reading(
+        &self,
+        local: Local<R::Unknown>,
+        path: &[u32],
+        whole: bool,
+    ) -> Option<R::Place> {
         let uses = self.count.uses.get(&local)?;
+        let (until, open) = self.path_read();
         'uses: for &(event, stands) in uses.iter().rev() {
-            for (_, branches) in &self.count.open_branches {
+            if until.is_some_and(|until| event >= until) {
+                continue;
+            }
+            for (_, branches) in open {
                 if let Some(&current) = branches.last()
                     && branches.first().is_some_and(|&first| first <= stands)
                     && stands < current
@@ -2251,7 +2352,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 at = before;
             }
-            if read.iter().zip(path).all(|(one, other)| one == other) && read.len() <= path.len() {
+            if (whole || !read.is_empty())
+                && read.iter().zip(path).all(|(one, other)| one == other)
+                && read.len() <= path.len()
+            {
                 return Some(place);
             }
         }

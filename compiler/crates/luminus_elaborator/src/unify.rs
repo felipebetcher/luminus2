@@ -429,7 +429,10 @@ fn settle_token(check: &mut Ck<'_>, index: usize) -> Elab<()> {
         let crate::names::At::Node(node) = at else {
             return Ok::<_, crate::elaboration::Stop>(false);
         };
-        let Some((local, path)) = crate::tokens::settled(check, node, type_)? else {
+        // The search reads the path to where the request stood.
+        let Some((local, path)) =
+            check.as_at(&later, |check| crate::tokens::settled(check, node, type_))?
+        else {
             return Ok(false);
         };
         let mut value = Value::Local(local);
@@ -1112,6 +1115,92 @@ pub(crate) fn live_tokens(
         live.push((position, local));
     }
     Ok(live)
+}
+
+/// Every token of the scope where the walk stands that no use on the path
+/// to here spent, each a local or a field at any depth of one, with its
+/// place in the scope, in the order of the scope: what a path leaves
+/// where paths meet (`meetings.rs`). O(the tokens of the scope).
+pub(crate) fn live_held(check: &mut Ck<'_>) -> Elab<Vec<(usize, crate::tokens::Held)>> {
+    enter_scope(check)?;
+    let run = check.run();
+    let indexed = &run.hypotheses.indexed;
+    let mut found: Vec<Token> = run
+        .hypotheses
+        .by_token_head
+        .values()
+        .flatten()
+        .filter(|token| indexed.get(token.position as usize) == Some(&token.binder))
+        .cloned()
+        .collect();
+    found.sort_by_key(|token| (token.position, token.path.clone()));
+    let mut live = Vec::new();
+    let mut by_path = Vec::new();
+    for token in found {
+        let origin = check.run().origin_of(token.local);
+        let innermost = check
+            .run()
+            .standing_for(origin)
+            .is_none_or(|(_, standing)| standing == token.local);
+        if !innermost {
+            continue;
+        }
+        // A field of a record a statement opened is the name the
+        // statement gave it, used by that name or by the path.
+        if let Some(field) = named_field(check, token.local, &token.path)? {
+            if check
+                .spent_through_field(token.local, &token.path)
+                .is_some()
+            {
+                by_path.push(field);
+            }
+            continue;
+        }
+        // A record opened into names that its value does not name is
+        // read through those names.
+        if check.local_value(token.local).is_some()
+            || (!token.path.is_empty() && check.opened_into_names(token.local))
+        {
+            continue;
+        }
+        if check.spent(token.local, &token.path).is_some() {
+            continue;
+        }
+        live.push((
+            token.position as usize,
+            crate::tokens::Held {
+                local: token.local,
+                path: token.path,
+                type_: token.type_,
+            },
+        ));
+    }
+    live.retain(|(_, held)| !(held.path.is_empty() && by_path.contains(&held.local)));
+    Ok(live)
+}
+
+/// The name a statement gave the field at `path` of a record it opened:
+/// the variable the record is defined to hold there, as a statement that
+/// opens a variable defines it (`luminus_kernel`, `open_statement`). None
+/// for any other path. O(the path).
+pub(crate) fn named_field(
+    check: &mut Ck<'_>,
+    local: luminus_kernel::Local<Unknown>,
+    path: &[u32],
+) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+    if path.is_empty() {
+        return Ok(None);
+    }
+    let Some(mut value) = check.local_value(local) else {
+        return Ok(None);
+    };
+    for &field in path {
+        value = check.field_of(value, field)?;
+    }
+    Ok(match check.force(value)? {
+        Value::Local(field) if field != local => Some(field),
+        _ => None,
+    })
 }
 
 /// Whether a type is a `type` of another module that does not export a

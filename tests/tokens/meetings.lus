@@ -1,0 +1,60 @@
+// Where the paths of a `match` meet (`language/syntax.md`, `match`,
+// Tokens): the first branch that falls through fixes the tokens that
+// leave, each asked at the end of the others.
+
+(Pointer, Access) = std.memory;
+
+external Count: function (n: Natural) -> tracked Type;
+external step: function (n: Natural = _, count: Count(n) = _) -> (count: Count(n + 1));
+external made: function () -> (count: Count(7));
+external done: function (n: Natural = _, count: Count(n) = _);
+Choice = free type { Left, Right };
+
+// Both branches give back the token at one type: it leaves the `match`
+// and the search finds it after.
+both = function (choice: Choice, count: Count(0)) -> Count(1) {
+    match choice {
+        .Left { step(); }
+        .Right { step(); }
+    };
+    _
+};
+
+// The branches leave it at two types: the part that differs is opened,
+// an erased value, and the token after is a `Count` of some count.
+opened = function (choice: Choice, count: Count(0)) {
+    match choice {
+        .Left { step(); }
+        .Right { }
+    };
+    done();
+};
+
+// The opened part keeps nothing the branches do not agree on.
+lost = function (choice: Choice, count: Count(0)) -> Count(0) {
+    match choice {
+        .Left { step(); }
+        .Right { }
+    };
+    _ //~ ERROR LUS4018
+};
+
+// A cell written on both paths is full after, at a value with no name.
+written = function (choice: Choice, at: Pointer(u64), value: ghost u64, held: Access(at, value))
+    -> (got: u64, held: Access(at, _)) {
+    match choice {
+        .Left { mutable at.dereference = 1; }
+        .Right { mutable at.dereference = 2; }
+    };
+    (got = at.dereference, held = _)
+};
+
+// A token the first branch leaves and another does not.
+extra = function (choice: Choice, count: Count(0)) {
+    match choice {
+        .Left { step(); made(); }
+        .Right { step(); } //~ ERROR LUS4023
+    };
+    done();
+    done();
+};

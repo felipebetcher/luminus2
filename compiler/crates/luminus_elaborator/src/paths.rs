@@ -109,9 +109,12 @@ pub(crate) fn leave<'s>(
             // A part that ends the block ends the part in work at its own
             // ends, which leave what this one does and more.
             if let Some(value) = value
-                && hands_on(check, value)
+                && hands_on(check, value, ends)
             {
                 return crate::expression::check_against(check, value, expected);
+            }
+            if let Some(meeting) = check.run().ends[ends].meeting() {
+                return crate::meetings::end(check, node, (meeting, value), depth, expected);
             }
             let asked = check.run().ends[ends].value();
             let named = name(check, value, Some(asked))?;
@@ -138,12 +141,16 @@ pub(crate) fn leave<'s>(
 }
 
 /// Whether a value is a part whose own ends end the part in work it
-/// stands at the end of.
-fn hands_on(check: &Ck<'_>, value: Node) -> bool {
-    matches!(
-        check.run().statement.expression(value),
-        Expression::Block { .. } | Expression::Match { .. } | Expression::Loop { .. }
-    )
+/// stands at the end of: a block or a `match`, and a loop where that
+/// part's ends do not meet as a `match`'s, whose result is known only
+/// once all are walked and which the loop's join point would write
+/// before.
+fn hands_on(check: &Ck<'_>, value: Node, ends: usize) -> bool {
+    match check.run().statement.expression(value) {
+        Expression::Block { .. } | Expression::Match { .. } => true,
+        Expression::Loop { .. } => check.run().ends[ends].meeting().is_none(),
+        _ => false,
+    }
 }
 
 /// The value of a path as a statement with no name, of the type asked

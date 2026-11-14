@@ -297,6 +297,31 @@ pub(crate) fn settled(
     }
 }
 
+/// The token that answers a request where paths meet, with the moves it
+/// takes written in front: none where no token answers, and nothing is
+/// built (`meetings.rs`).
+pub(crate) fn answer(check: &mut Ck<'_>, node: Node, type_: Value<Unknown>) -> Elab<Option<Held>> {
+    let Some(asked) = read(check, type_)? else {
+        return Ok(None);
+    };
+    let found = match asked.roles.address {
+        Some(at) => by_address(check, node, &asked, at, true)?,
+        None => {
+            let (live, spent) = candidates(check, asked.head)?;
+            by_arguments(check, node, &asked, live, &spent)?
+        }
+    };
+    Ok(match found {
+        Found::Token(held) => Some(held),
+        Found::Waits | Found::Built | Found::Missing(_) => None,
+    })
+}
+
+/// The former at the head of a token type, as the search reads it.
+pub(crate) fn former_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<(usize, u32)>> {
+    Ok(read(check, type_)?.map(|asked| asked.head))
+}
+
 /// The search: the token that answers a request, with the moves it takes
 /// written in front where `moves` allows them.
 fn find(check: &mut Ck<'_>, node: Node, type_: Value<Unknown>, moves: bool) -> Elab<Found> {
@@ -511,6 +536,7 @@ fn at_class(
 /// spent, and those spent with where.
 fn sorted(check: &mut Ck<'_>, tokens: Vec<crate::unify::Token>) -> Elab<(Vec<Held>, Vec<Spent>)> {
     let (mut live, mut spent) = (Vec::new(), Vec::new());
+    let mut by_path = Vec::new();
     for token in tokens {
         // A local a join point, a label or a loop is handed stands for the
         // one outside, which its body reads no more.
@@ -519,7 +545,22 @@ fn sorted(check: &mut Ck<'_>, tokens: Vec<crate::unify::Token>) -> Elab<(Vec<Hel
             .run()
             .standing_for(origin)
             .is_none_or(|(_, standing)| standing == token.local);
-        if check.local_value(token.local).is_some() || !innermost {
+        if !innermost {
+            continue;
+        }
+        // A field of a record a statement opened is the name the
+        // statement gave it, used by that name or by the path.
+        if let Some(field) = crate::unify::named_field(check, token.local, &token.path)? {
+            if let Some(place) = check.spent_through_field(token.local, &token.path) {
+                by_path.push((field, place));
+            }
+            continue;
+        }
+        // A record opened into names that its value does not name is
+        // read through those names.
+        if check.local_value(token.local).is_some()
+            || (!token.path.is_empty() && check.opened_into_names(token.local))
+        {
             continue;
         }
         let held = Held {
@@ -530,6 +571,15 @@ fn sorted(check: &mut Ck<'_>, tokens: Vec<crate::unify::Token>) -> Elab<(Vec<Hel
         match check.spent(held.local, &held.path) {
             Some(place) => spent.push((held, place)),
             None => live.push(held),
+        }
+    }
+    // A name whose field a use by the path spent is spent there.
+    for (field, place) in by_path {
+        if let Some(at) = live
+            .iter()
+            .position(|held| held.local == field && held.path.is_empty())
+        {
+            spent.push((live.remove(at), place));
         }
     }
     Ok((live, spent))
