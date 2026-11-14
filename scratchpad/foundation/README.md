@@ -66,14 +66,10 @@ built yet, and what is open.
    with `Blocking`, `May` and `Forever` gone; in `model/`, the machine
    with signals and obligations, that it has no fair run without end, and
    that the signals are erased.
-3. The tests: the earlier repository has 4,141 programs, 126 of them with
-   `async` or `await`. Bring them in the form of `tests/CLAUDE.md`, with
-   what `language/` says of each: a mark on the line of each error and
-   warning, and no file of expected text.
-4. The interfaces: every crate with its public types and signatures, no
+3. The interfaces: every crate with its public types and signatures, no
    body, from `luminus_structures` up.
-5. The bodies.
-6. The model, from its review (Board file `f_otspzcv465`): a build in
+4. The bodies.
+5. The model, from its review (Board file `f_otspzcv465`): a build in
    continuous integration that fails on a warning and on a name Rocq
    made, with the output of the assumption files held against a reference;
    the test that holds the tables of `model/README.md` against the library

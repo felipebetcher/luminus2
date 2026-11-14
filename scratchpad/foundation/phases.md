@@ -424,8 +424,7 @@ by the kernel and the elaborator, and how a test runs.
 ### Block 8: acceptance
 
 Every crate. The compiler over `library/` and `examples/`, the loops of
-the library in their new form, the tests of the earlier repository, and
-what that shows.
+the library in their new form, and what that shows.
 
 Owes:
 
