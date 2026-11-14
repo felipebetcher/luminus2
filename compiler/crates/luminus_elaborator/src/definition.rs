@@ -72,7 +72,7 @@ pub fn elaborate<'s>(
     let mut whole = true;
     for &index in &source.statements {
         check.run_mut().start(statements[index as usize], index);
-        let diagnostics = check.run().diagnostics.len();
+        let diagnostics = check.run().logs.diagnostics.len();
         let declared = check.run().places.len();
         let outcome = statement(&mut check, &mut exports);
         check.declaring(false);
@@ -103,12 +103,12 @@ pub fn elaborate<'s>(
             let defining = run.defining;
             for (of, reason) in reasons {
                 if let Some(member) = of.or(defining) {
-                    run.reasons.push((member, reason));
+                    run.logs.reasons.push((member, reason));
                 }
             }
             // A function written as a member of its own has its body now.
             let mut bodies = Vec::new();
-            for (member, function) in std::mem::take(&mut run.lifted) {
+            for (member, function) in run.logs.lifted.take() {
                 run.writer.define(member, &function);
                 bodies.push(member);
             }
@@ -122,11 +122,11 @@ pub fn elaborate<'s>(
             crate::termination::bodies_written(&mut check, &bodies, mentions);
             // A definition the rules know is checked by its body, which
             // unfolds once its cycle is closed.
-            for (name, member) in std::mem::take(&mut check.run_mut().known_owed) {
+            for (name, member) in check.run_mut().logs.known_owed.take() {
                 state_known(&mut check, name, Some(member));
             }
         } else {
-            check.run_mut().known_owed.clear();
+            check.run_mut().logs.known_owed.clear();
             check.discard_count();
             check.take_reasons();
             check.take_not_ending();
@@ -136,7 +136,7 @@ pub fn elaborate<'s>(
             // What the statement lifted stays as members nothing
             // mentions, of a type that is closed.
             let run = check.run_mut();
-            for (member, _) in std::mem::take(&mut run.lifted) {
+            for (member, _) in run.logs.lifted.take() {
                 run.writer.failed(member);
             }
         }
@@ -145,27 +145,27 @@ pub fn elaborate<'s>(
             let root = check.run().statement.root();
             blame(&mut check, stop, at_node(root));
             debug_assert!(
-                check.run().diagnostics.len() > diagnostics
+                check.run().logs.diagnostics.len() > diagnostics
                     || check.run().mentions_untyped.is_some(),
                 "a statement that fails says why"
             );
         }
     }
     whole &= undefined(&mut check);
-    for (former, index, name) in std::mem::take(&mut check.run_mut().formers_owed) {
+    for (former, index, name) in check.run_mut().logs.formers_owed.take() {
         let run = check.run_mut();
         run.statement = statements[index as usize];
         run.statement_index = index;
         whole &= former_stands(&mut check, former, name).is_ok();
     }
     whole &= crate::usage::settle_owed(&mut check);
-    let errors = check.run().diagnostics.len();
+    let errors = check.run().logs.diagnostics.len();
     crate::termination::block_ends(&mut check);
-    whole &= check.run().diagnostics.len() == errors;
+    whole &= check.run().logs.diagnostics.len() == errors;
     whole &= positivity(&mut check);
-    let errors = check.run().diagnostics.len();
+    let errors = check.run().logs.diagnostics.len();
     crate::actions::settle(&mut check);
-    whole &= check.run().diagnostics.len() == errors;
+    whole &= check.run().logs.diagnostics.len() == errors;
 
     let (mut run, region) = check.finish();
     let names_read = run.names_read();
@@ -180,7 +180,7 @@ pub fn elaborate<'s>(
         .collect();
     // A row of a `match` reached on several paths is walked on each, and
     // says there what it says once.
-    let mut diagnostics = run.diagnostics;
+    let mut diagnostics = run.logs.diagnostics.into_vec();
     let mut said = std::collections::HashSet::new();
     diagnostics.retain(|diagnostic| said.insert((diagnostic.code, diagnostic.place)));
     let mut rules = Vec::new();
@@ -310,8 +310,8 @@ pub fn elaborate<'s>(
         exports,
         places: run.places,
         diagnostics,
-        not_checked: run.not_checked,
-        symbols: run.symbols,
+        not_checked: run.logs.not_checked.into_vec(),
+        symbols: run.logs.symbols.into_vec(),
         reads,
         names_read,
         rules,
@@ -425,7 +425,7 @@ fn undefined(check: &mut Ck<'_>) -> bool {
     left.sort_unstable();
     for &(member, _) in &left {
         run.writer.keep_declared(member);
-        run.diagnostics.push(Diagnostic::new(
+        run.logs.diagnostics.push(Diagnostic::new(
             Code::DeclarationWithoutDefinition,
             run.places[member.index()],
             Message::new(""),
@@ -661,7 +661,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             let mut member = None;
             let outcome = definition(check, name, declared_type, value, first, &mut member);
             if let (Ok(()), Some(member)) = (&outcome, member) {
-                check.run_mut().known_owed.push((written, member));
+                check.run_mut().logs.known_owed.push((written, member));
             }
             if let (Err(_), Some(member)) = (&outcome, member) {
                 // It keeps its declared type, and is assumed.
@@ -1281,7 +1281,7 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
 fn untyped(check: &mut Ck<'_>, name: &str, outcome: Elab<()>) -> Elab<()> {
     let run = check.run_mut();
     if let (Err(_), Some(mentions)) = (&outcome, run.mentions_untyped) {
-        run.not_checked.push(NotChecked {
+        run.logs.not_checked.push(NotChecked {
             name: name.to_owned(),
             mentions: mentions.to_owned(),
             statement: run.statement_index,
@@ -1749,7 +1749,8 @@ fn type_over(
     crate::unify::drain(check)?;
     if !former_stands(check, former, at_token(name))? {
         let run = check.run_mut();
-        run.formers_owed
+        run.logs
+            .formers_owed
             .push((former, run.statement_index, at_token(name)));
     }
     Ok(())
@@ -1908,7 +1909,7 @@ fn positivity(check: &mut Ck<'_>) -> bool {
         Some(_) => "the type being defined stands here where it is not strictly positive",
         None => "the type being defined stands in an index",
     };
-    run.diagnostics.push(Diagnostic::new(
+    run.logs.diagnostics.push(Diagnostic::new(
         Code::NotStrictlyPositive,
         Place { statement, at },
         Message::new(message),

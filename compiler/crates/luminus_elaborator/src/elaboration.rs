@@ -35,8 +35,9 @@
 //! O(1) in time and in space whatever the scope, and writing a solution
 //! costs the solution alone (`unify.rs`, `quote.rs`).
 //!
-//! **Giving up.** An attempt marks the kernel's checkpoint and the
-//! unknowns (`unknowns.rs`), and giving it up takes back both.
+//! **Giving up.** An attempt marks the kernel's checkpoint, the unknowns
+//! (`unknowns.rs`) and the logs (`logs.rs`), and giving it up takes back
+//! all three.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -44,17 +45,16 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
-    Check, Checkpoint, Conversion, Environment, KindQuestion, Local, Part, Reason, Refinement,
-    Refusal, Rule, Rules, Run, Symbol, Value, Writer, Writes, Writing, Wrong,
+    Check, Checkpoint, Conversion, Environment, KindQuestion, Local, Part, Refinement, Refusal,
+    Rule, Rules, Run, Symbol, Value, Writer, Writes, Writing, Wrong,
 };
 use luminus_structures::{PersistentMap, WordBuildHasher};
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Class, Import, Kind, Member, Read, Site, Target, Term, Unknown};
 
 use crate::front::Front;
-use crate::names::{
-    At, Constructor, Found, Module, NameRead, Names, NotChecked, Place, Program, Stands,
-};
+use crate::logs::Logs;
+use crate::names::{At, Constructor, Found, Module, NameRead, Names, Place, Program, Stands};
 use crate::unknowns::{Role, UnknownEntry, Unknowns, Waiting, Waits};
 
 pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
@@ -214,9 +214,10 @@ pub(crate) struct LateComparison {
     pub(crate) refined: Option<Refinement<Unknown>>,
 }
 
-pub(crate) struct Attempt {
+pub(crate) struct Attempt<'s> {
     kernel: Checkpoint,
     unknowns: crate::unknowns::Mark,
+    logs: crate::logs::Mark<'s>,
 }
 
 /// A name of the block in work.
@@ -266,19 +267,10 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) fields: HashMap<Member, Written>,
 
     pub(crate) scope: Vec<ScopeEntry<'s>>,
-    /// The cells of the locals with an address in scope, by their
-    /// address, which their name stands for (`cells.rs`).
-    pub(crate) cells: HashMap<Local<Unknown>, crate::cells::Cell>,
-    /// The addresses an access was thawed at for a call that gives it
-    /// back, to be frozen again after the statement, with where
-    /// (`tokens.rs`, `refrozen`).
-    pub(crate) thawed: Vec<(Value<Unknown>, luminus_syntax::Node)>,
     /// The calls whose arguments are walked, innermost last: which of
     /// their binders are given last and what the search found for them
     /// (`tokens.rs`).
     pub(crate) calls: Vec<crate::tokens::CallInWork>,
-    /// The fields written of locals with no address (`records.rs`).
-    pub(crate) written_fields: Vec<crate::records::Written>,
     /// The statements of the blocks in work whose local has its address
     /// taken after it in its block (`cells.rs`, `address_taken`).
     pub(crate) address_taken: std::collections::HashSet<luminus_syntax::Node>,
@@ -292,17 +284,12 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) statements_open: Vec<u32>,
     pub(crate) statements_made: u32,
     pub(crate) locals: HashMap<Local<Unknown>, u32, WordBuildHasher>,
-    /// The part as written that each local bound in front with no name
-    /// was bound for, which a message names it by (`front.rs`,
-    /// `bound_local`).
-    pub(crate) as_written: HashMap<Local<Unknown>, String, WordBuildHasher>,
 
     clock: u64,
 
     pub(crate) unknowns: Unknowns<'s>,
-    /// Each hole of decided arithmetic that waits on a hypothesis of its
-    /// scope, with what it is decided again from (`decided.rs`, `Kept`).
-    pub(crate) kept_decisions: HashMap<Unknown, crate::decided::Kept, WordBuildHasher>,
+    /// What the block appends as it goes (`logs.rs`).
+    pub(crate) logs: Logs<'s>,
     /// Whether the closure of decided equality is asking the arithmetic
     /// of two numbers (`equality.rs`): that hole does not ask the closure
     /// again.
@@ -332,10 +319,6 @@ pub(crate) struct Elaboration<'s> {
     /// The name with no type that the definition in work mentions.
     pub(crate) mentions_untyped: Option<&'s str>,
 
-    pub(crate) diagnostics: Vec<Diagnostic<Place>>,
-    pub(crate) not_checked: Vec<NotChecked>,
-    /// The externals of the block that cross to C (`crossing.rs`).
-    pub(crate) symbols: Vec<crate::names::ExternalSymbol>,
     pub(crate) places: Vec<Place>,
     /// Where each site was written, for what its levels refuse.
     pub(crate) site_places: Vec<(Site, Place)>,
@@ -364,16 +347,10 @@ pub(crate) struct Elaboration<'s> {
     /// The binders `Self` is applied to first, inside a `type` a block
     /// binds.
     pub(crate) self_closed: Option<Vec<crate::expression::Item>>,
-    pub(crate) held_late: Vec<(u32, luminus_kernel::Verdict, Vec<crate::front::Leaned>)>,
     /// The statements reserved in front whose part is not walked yet,
     /// each with the serial of its sequence and the unknown that names
     /// it: a sequence that ends before one is settled leans on it.
     pub(crate) reservations_open: Vec<(u32, Unknown)>,
-    /// What the part of each statement reserved in front gave once it
-    /// was walked, for whatever leaned on the statement
-    /// (`front::decided`).
-    pub(crate) reserved:
-        HashMap<Unknown, (luminus_kernel::Verdict, Vec<crate::front::Leaned>), WordBuildHasher>,
     /// The names each part of the statement in work writes and does not
     /// bind (`blocks.rs`, `writes`), read when first asked.
     pub(crate) writes: Option<std::collections::HashMap<Node, Vec<crate::blocks::Written<'s>>>>,
@@ -398,50 +375,14 @@ pub(crate) struct Elaboration<'s> {
     /// The fuels of the join points whose bodies are in work
     /// (`measure.rs`).
     pub(crate) fuels: Vec<crate::measure::Fuel>,
-    /// Each join point of the definition that has a fuel, with the
-    /// position of its fuel binder.
-    pub(crate) fueled: Vec<(Local<Unknown>, usize)>,
-    /// What the entry of a join point with a fuel passes, at the measure
-    /// of the values it calls with: `every_natural_is_accessible`, or the
-    /// fuel of an order of measures (`measure.rs`).
-    pub(crate) fuel_makers: Vec<(Local<Unknown>, Value<Unknown>)>,
-    /// The hypotheses of the scope, by the head of their type
-    /// (`unify.rs`, `hypothesis`).
-    pub(crate) hypotheses: crate::unify::Hypotheses,
     /// The locals of the scope by the locals their types name
     /// (`loops.rs`, `Dependents`).
     pub(crate) dependents: crate::loops::Dependents,
     /// The `type` whose constructors are being written.
     pub(crate) forming: Option<Member>,
-    /// The types whose class was asked of a rule while another type of
-    /// the block lacked constructors, each with the statement and the
-    /// place of its name: they are asked again when the block ends.
-    pub(crate) formers_owed: Vec<(Member, u32, At)>,
     /// The members decided while the block is written: an action by its
     /// type, or an erased function, which is none.
     pub(crate) decided: HashMap<Member, bool, WordBuildHasher>,
-    /// The reasons found for the members that have their bodies.
-    pub(crate) reasons: Vec<(Member, Reason)>,
-    /// The functions the statement in work wrote as members of their
-    /// own, each with its type and its term: they are given their bodies
-    /// when the statement stands (`expression.rs`, `lifted`).
-    pub(crate) lifted: Vec<(Member, luminus_kernel::Typed<Unknown>)>,
-    /// The definitions of the statement in work that may be names the
-    /// rules know: each is stated once its cycle of calls is closed,
-    /// since what the rules ask of one is asked of its body
-    /// (`definition.rs`, `state_known`).
-    pub(crate) known_owed: Vec<(&'s str, Member)>,
-    /// The places that are refused where a member is an action.
-    pub(crate) leans: Vec<(crate::front::Leaned, Place)>,
-    /// The bindings that stand for a call only where the members they
-    /// lean on are no actions.
-    /// The bindings whose values wait for the end of the block, which
-    /// decides the members their calls lean on (`front::decided_late`).
-    pub(crate) late: Vec<luminus_kernel::Late>,
-    /// The comparisons that wait on one of those values at the end of
-    /// their statement, asked again when the block ends: what was
-    /// compared, where, and the refinement it stood under.
-    pub(crate) late_comparisons: Vec<LateComparison>,
     /// The member whose body the statement in work gives.
     pub(crate) defining: Option<Member>,
 }
@@ -471,10 +412,7 @@ impl<'s> Elaboration<'s> {
             refined: None,
             fields: HashMap::new(),
             scope: Vec::new(),
-            cells: HashMap::new(),
-            thawed: Vec::new(),
             calls: Vec::new(),
-            written_fields: Vec::new(),
             address_taken: std::collections::HashSet::new(),
             innermost: HashMap::new(),
             innermost_of: HashMap::default(),
@@ -483,10 +421,9 @@ impl<'s> Elaboration<'s> {
             statements_open: Vec::new(),
             statements_made: 0,
             locals: HashMap::default(),
-            as_written: HashMap::default(),
             clock: 0,
             unknowns: Unknowns::default(),
-            kept_decisions: HashMap::default(),
+            logs: Logs::default(),
             closing: false,
             result_parameters: None,
             signature_holes: Vec::new(),
@@ -496,9 +433,6 @@ impl<'s> Elaboration<'s> {
             self_label: None,
             self_type: None,
             mentions_untyped: None,
-            diagnostics: Vec::new(),
-            not_checked: Vec::new(),
-            symbols: Vec::new(),
             places: Vec::new(),
             site_places: Vec::new(),
             rule_mentions: HashMap::new(),
@@ -508,9 +442,7 @@ impl<'s> Elaboration<'s> {
             closed: Vec::new(),
             local_members: Vec::new(),
             self_closed: None,
-            held_late: Vec::new(),
             reservations_open: Vec::new(),
-            reserved: HashMap::default(),
             writes: None,
             ends: Vec::new(),
             meetings: Vec::new(),
@@ -520,19 +452,9 @@ impl<'s> Elaboration<'s> {
             name_places: None,
             selves: Vec::new(),
             fuels: Vec::new(),
-            fueled: Vec::new(),
-            fuel_makers: Vec::new(),
-            hypotheses: crate::unify::Hypotheses::default(),
             dependents: crate::loops::Dependents::default(),
             forming: None,
-            formers_owed: Vec::new(),
             decided: HashMap::default(),
-            reasons: Vec::new(),
-            lifted: Vec::new(),
-            known_owed: Vec::new(),
-            leans: Vec::new(),
-            late: Vec::new(),
-            late_comparisons: Vec::new(),
             defining: None,
         }
     }
@@ -562,7 +484,7 @@ impl<'s> Elaboration<'s> {
         self.writer
             .stand_in(luminus_kernel::Fresh::NEW, Environment::EMPTY);
         self.unknowns.start();
-        self.kept_decisions.clear();
+        self.logs.kept_decisions.clear();
         self.statements_open.clear();
         self.result_parameters = None;
         self.signature_holes.clear();
@@ -579,8 +501,8 @@ impl<'s> Elaboration<'s> {
         self.name_places = None;
         self.selves.clear();
         self.fuels.clear();
-        self.fueled.clear();
-        self.fuel_makers.clear();
+        self.logs.fueled.clear();
+        self.logs.fuel_makers.clear();
         self.defining = None;
     }
 
@@ -680,7 +602,7 @@ impl<'s> Elaboration<'s> {
         self.locals
             .get(&local)
             .and_then(|&binder| self.binders[binder as usize].name)
-            .or_else(|| self.as_written.get(&local).map(String::as_str))
+            .or_else(|| self.logs.as_written.get(&local).map(String::as_str))
             .unwrap_or("_")
     }
 
@@ -695,9 +617,9 @@ impl<'s> Elaboration<'s> {
     /// scope outermost first, still stand where they stood: a binder
     /// stands on the ones below it, so the first that is where it was
     /// says the rest are. O(the binders that left).
-    pub(crate) fn indexed_standing(&self, indexed: &[u32]) -> usize {
+    pub(crate) fn indexed_standing<T>(&self, indexed: &[T], binder: impl Fn(&T) -> u32) -> usize {
         let mut kept = indexed.len().min(self.scope.len());
-        while kept > 0 && self.scope[kept - 1].binder != indexed[kept - 1] {
+        while kept > 0 && self.scope[kept - 1].binder != binder(&indexed[kept - 1]) {
             kept -= 1;
         }
         kept
@@ -1019,7 +941,9 @@ impl<'s> Elaboration<'s> {
 
     pub(crate) fn error(&mut self, code: Code, at: At, message: Message) -> Stop {
         let place = self.place(at);
-        self.diagnostics.push(Diagnostic::new(code, place, message));
+        self.logs
+            .diagnostics
+            .push(Diagnostic::new(code, place, message));
         Stop::Reported
     }
 }
@@ -1311,12 +1235,12 @@ impl<'s> Run<'s> for Elaboration<'s> {
     }
 
     fn decided(&self, leaned: crate::front::Leaned) -> Option<bool> {
-        crate::front::decided(&self.reserved, leaned, |member| self.acts(member))
+        crate::front::decided(self.logs.reserved.map(), leaned, |member| self.acts(member))
     }
 
     fn leans(&mut self, leaned: crate::front::Leaned, place: Option<Place>) {
         let place = place.unwrap_or_else(|| self.place(self.standing_at));
-        self.leans.push((leaned, place));
+        self.logs.leans.push((leaned, place));
     }
 
     fn read(&self, block: &'s Arc<Block>, member: Member, part: Part) {
@@ -1403,39 +1327,49 @@ impl<'s> Writes<'s> for Elaboration<'s> {
         Elaboration::import(self, block, member)
     }
 
-    type Trial = Attempt;
+    type Trial = Attempt<'s>;
 
-    fn attempt(check: &mut Ck<'s>) -> Attempt {
+    fn attempt(check: &mut Ck<'s>) -> Attempt<'s> {
         attempt(check)
     }
 
-    fn keep(check: &mut Ck<'s>, trial: Attempt) {
+    fn keep(check: &mut Ck<'s>, trial: Attempt<'s>) {
         keep(check, trial);
     }
 
-    fn give_up(check: &mut Ck<'s>, trial: Attempt) {
+    fn give_up(check: &mut Ck<'s>, trial: Attempt<'s>) {
         give_up(check, trial);
     }
 }
 
-/// Marks the state of the check and of the unknowns, to come back to.
-pub(crate) fn attempt(check: &mut Ck<'_>) -> Attempt {
+/// Marks the state of the check, of the unknowns and of the logs, to
+/// come back to.
+pub(crate) fn attempt<'s>(check: &mut Ck<'s>) -> Attempt<'s> {
     let kernel = check.checkpoint();
-    let unknowns = check.run_mut().unknowns.mark();
-    Attempt { kernel, unknowns }
+    let run = check.run_mut();
+    let unknowns = run.unknowns.mark();
+    let logs = run.logs.mark();
+    Attempt {
+        kernel,
+        unknowns,
+        logs,
+    }
 }
 
 /// Keeps what was done since an attempt started.
-pub(crate) fn keep(check: &mut Ck<'_>, attempt: Attempt) {
+pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
     check.commit(attempt.kernel);
-    check.run_mut().unknowns.keep(attempt.unknowns);
+    let run = check.run_mut();
+    run.unknowns.keep(attempt.unknowns);
+    run.logs.keep(attempt.logs);
 }
 
 /// Gives up what was done since an attempt started: the values made, the
-/// unknowns solved and the comparisons woken.
-pub(crate) fn give_up(check: &mut Ck<'_>, attempt: Attempt) {
+/// unknowns solved, the comparisons woken, and what was logged.
+pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
     let run = check.run_mut();
     run.unknowns.give_up(&mut run.writer, attempt.unknowns);
+    run.logs.truncate(attempt.logs);
     check.rollback(attempt.kernel);
 }
 

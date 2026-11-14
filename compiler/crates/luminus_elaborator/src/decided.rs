@@ -128,6 +128,7 @@ pub(crate) fn decided(
 ) -> Elab<Decided> {
     let kept = check
         .run()
+        .logs
         .kept_decisions
         .get(&own.unknown())
         .map(|kept| kept.hypotheses.clone());
@@ -251,8 +252,8 @@ fn lexicographic(
             };
             made.push(field);
             // A field is decided from the hypotheses of the hole.
-            if let Some(kept) = check.run().kept_decisions.get(&unknown).cloned() {
-                check.run_mut().kept_decisions.insert(field, kept);
+            if let Some(kept) = check.run().logs.kept_decisions.get(&unknown).cloned() {
+                check.run_mut().logs.kept_decisions.insert(field, kept);
             }
             // A `Lexicographic` of more measures nests one in another: a
             // level of the stack for each.
@@ -285,7 +286,7 @@ fn lexicographic(
         return Ok(Some(Decided::NotAGoal));
     }
     if asked == Asked::Waiting {
-        let hypotheses = match check.run().kept_decisions.get(&unknown) {
+        let hypotheses = match check.run().logs.kept_decisions.get(&unknown) {
             Some(kept) => kept.hypotheses.to_vec(),
             None => crate::unify::hypotheses_in_scope(check, own)?,
         };
@@ -574,7 +575,7 @@ fn wait_on(
 ) {
     let hole = own.unknown();
     let run = check.run_mut();
-    run.kept_decisions.entry(hole).or_insert_with(|| Kept {
+    run.logs.kept_decisions.insert_absent(hole, || Kept {
         hypotheses: hypotheses.into(),
     });
     let place = run.place(at);

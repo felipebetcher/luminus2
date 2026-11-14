@@ -139,7 +139,8 @@ pub(crate) fn named(
             // is an action.
             let run = check.run_mut();
             let place = run.place(at_node(node));
-            run.leans
+            run.logs
+                .leans
                 .extend(members.into_iter().map(|member| (member, place)));
             check.bound_since(mark);
             return Ok(typed);
@@ -469,7 +470,7 @@ fn bind<'s>(
     };
     // A message names a part bound with no name as it is written.
     if name.is_none() {
-        check.run_mut().as_written.insert(local, text);
+        check.run_mut().logs.as_written.insert(local, text);
     }
     decided_late(check, binding)?;
     writing.holds.join(verdict, members);
@@ -483,7 +484,7 @@ pub(crate) fn decided_late(check: &mut Ck<'_>, binding: Value<Unknown>) -> Elab<
     if let Some(late) = check.decide_late(binding)? {
         let run = check.run_mut();
         run.unknowns.entry_mut(late.unknown()).role = crate::unknowns::Role::Late;
-        run.late.push(late);
+        run.logs.late.push(late);
     }
     Ok(())
 }
@@ -553,10 +554,11 @@ pub(crate) fn settle(
     let run = check.run_mut();
     run.reservations_open.retain(|(_, open)| *open != unknown);
     if !run.sequences_ended[reservation.serial as usize] && verdict != Verdict::Term {
-        run.held_late
+        run.logs
+            .held_late
             .push((reservation.serial, verdict, members.clone()));
     }
-    run.reserved.insert(unknown, (verdict, members));
+    run.logs.reserved.insert(unknown, (verdict, members));
     Ok(())
 }
 

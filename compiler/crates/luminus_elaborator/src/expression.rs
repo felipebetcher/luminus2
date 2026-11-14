@@ -1059,7 +1059,7 @@ fn lifted<'s>(
     match walked {
         Ok((signature, type_, function)) => {
             run.writer.declare(member, &signature);
-            run.lifted.push((member, function));
+            run.logs.lifted.push((member, function));
             crate::definition::decide_by_type(check, member, type_);
             let mention = check.mention(Fresh::NEW, Target::Own(member))?;
             checked(check, node, mention, expected)
@@ -3264,7 +3264,7 @@ impl<'s> Writing<'s> {
         let run = check.run_mut();
         run.sequences_ended[self.serial as usize] = true;
         let serial = self.serial;
-        run.held_late.retain(|(of, verdict, members)| {
+        run.logs.held_late.retain(|(of, verdict, members)| {
             if *of == serial {
                 holds.join(*verdict, members);
             }
@@ -3377,7 +3377,7 @@ fn block_in<'s>(
             writing.statement = begun;
         }
         let since = Since::begin(check);
-        let thawed = check.run().thawed.len();
+        let thawed = check.run().logs.thawed.len();
         walked = statement(check, item)
             .and_then(|()| settle_statement(check, since))
             .and_then(|()| crate::tokens::refrozen(check, thawed))
@@ -4313,7 +4313,7 @@ fn warn_defaults(check: &mut Ck<'_>, binders: &[Item], type_: Value<Unknown>) {
         )
         .with_edit(equals, "")
         .with_edit(place, "");
-        run.diagnostics.push(diagnostic);
+        run.logs.diagnostics.push(diagnostic);
     }
 }
 

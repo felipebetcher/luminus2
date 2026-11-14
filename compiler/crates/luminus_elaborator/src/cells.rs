@@ -133,7 +133,7 @@ pub(crate) fn bind<'s>(
     let [at, _access, mark] = made[..] else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    check.run_mut().cells.insert(at, Cell { mark, held });
+    check.run_mut().logs.cells.insert(at, Cell { mark, held });
     write(check, item, at, move |check| {
         Ok(check.variable(Fresh::NEW, initial)?)
     })?;
@@ -149,7 +149,7 @@ pub(crate) fn bound_since(check: &Ck<'_>, depth: usize) -> bool {
 
 /// The cell a local is the address of; none for any other.
 pub(crate) fn cell_of(check: &Ck<'_>, local: Local<Unknown>) -> Option<Cell> {
-    check.run().cells.get(&local).copied()
+    check.run().logs.cells.get(&local).copied()
 }
 
 /// A read by name of a local with an address: where code runs, `read` or
@@ -320,7 +320,7 @@ pub(crate) fn written<'s>(
 pub(crate) fn ended<'s>(check: &mut Ck<'s>, node: Node, depth: usize) -> Elab<()> {
     let ending = ended_at(check, node, depth)?;
     for at in ending {
-        check.run_mut().cells.remove(&at);
+        check.run_mut().logs.cells.remove(&at);
     }
     Ok(())
 }

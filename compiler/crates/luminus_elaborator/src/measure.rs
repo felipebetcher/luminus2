@@ -524,7 +524,7 @@ fn library_applied(
 /// here on.
 pub(crate) fn begins(check: &mut Ck<'_>, join: Local<Unknown>, position: usize, made: Made) {
     let run = check.run_mut();
-    run.fueled.push((join, position));
+    run.logs.fueled.push((join, position));
     run.fuels.push(Fuel {
         join,
         position,
@@ -560,7 +560,7 @@ pub(crate) fn at_call(
     };
     let position = parameter.position;
     let run = check.run();
-    if !run.fueled.contains(&(join, position)) {
+    if !run.logs.fueled.contains(&(join, position)) {
         return None;
     }
     let inside = run
@@ -602,6 +602,7 @@ fn entry(
     let measure = measure_of(check, parameter.expected.type_())?;
     let maker = check
         .run()
+        .logs
         .fuel_makers
         .iter()
         .rev()
@@ -652,7 +653,7 @@ pub(crate) fn ends(
         for call in &fuel.calls {
             solve(check, call.fuel, Value::Local(binder))?;
         }
-        check.run_mut().fuel_makers.push((fuel.join, every));
+        check.run_mut().logs.fuel_makers.push((fuel.join, every));
         return Ok(order);
     }
     let mut best: Option<(usize, String, String)> = None;
@@ -663,7 +664,7 @@ pub(crate) fn ends(
         match decided {
             Ok(Down::Every) => {
                 crate::elaboration::keep(check, trial);
-                check.run_mut().fuel_makers.push((fuel.join, every));
+                check.run_mut().logs.fuel_makers.push((fuel.join, every));
                 return Ok(vec![fuel.position as u32]);
             }
             Ok(Down::Until { decided, fails }) => {
@@ -684,7 +685,7 @@ pub(crate) fn ends(
     }
     // Else an order of the measures, the first counting most.
     if let Some(maker) = order(check, &fuel, binder, (every, every_type), place)? {
-        check.run_mut().fuel_makers.push((fuel.join, maker));
+        check.run_mut().logs.fuel_makers.push((fuel.join, maker));
         return Ok(vec![fuel.position as u32]);
     }
     // A candidate a limit kept undecided is not ruled out.

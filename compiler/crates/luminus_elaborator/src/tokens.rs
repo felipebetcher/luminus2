@@ -1307,7 +1307,7 @@ fn thawed(
         ];
         let made = moved(check, node, Name::Thaw, operands, 2)?;
         let _ = at;
-        check.run_mut().thawed.push((address, node));
+        check.run_mut().logs.thawed.push((address, node));
         return Ok(Some(held_local(check, made[1])?));
     }
     Ok(None)
@@ -1317,7 +1317,7 @@ fn thawed(
 /// `Frozen` gave since `since`: each `freeze` at its address, a statement
 /// whose access the search finds, given back by the call that read it.
 pub(crate) fn refrozen<'s>(check: &mut Ck<'s>, since: usize) -> Elab<()> {
-    let thawed = check.run_mut().thawed.split_off(since);
+    let thawed = check.run_mut().logs.thawed.split_off(since);
     for (address, node) in thawed {
         let home = crate::cells::home(check, node)?;
         let freeze = crate::cells::library_in(check, node, Name::Freeze, home)?;
@@ -1706,7 +1706,7 @@ fn missing(check: &mut Ck<'_>, node: Node, went: Option<crate::names::Place>) ->
     if let Some(went) = went {
         diagnostic = diagnostic.with_note(went, Message::new("the token went here"));
     }
-    check.run_mut().diagnostics.push(diagnostic);
+    check.run_mut().logs.diagnostics.push(diagnostic);
     Stop::Reported
 }
 

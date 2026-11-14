@@ -1553,7 +1553,7 @@ fn dependents_of(
     local: luminus_kernel::Local<Unknown>,
 ) -> Elab<Vec<(usize, luminus_kernel::Local<Unknown>)>> {
     let run = check.run_mut();
-    let kept = run.indexed_standing(&run.dependents.indexed);
+    let kept = run.indexed_standing(&run.dependents.indexed, |&binder| binder);
     run.dependents.indexed.truncate(kept);
     for position in kept..check.run().scope.len() {
         let entry = &check.run().scope[position];

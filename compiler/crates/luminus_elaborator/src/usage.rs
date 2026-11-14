@@ -256,7 +256,7 @@ fn report(check: &mut Ck<'_>, faults: Vec<Fault<Unknown, Option<Place>>>, whole:
             };
             diagnostic = diagnostic.with_edit(at, replacement);
         }
-        check.run_mut().diagnostics.push(diagnostic);
+        check.run_mut().logs.diagnostics.push(diagnostic);
     }
     stands
 }

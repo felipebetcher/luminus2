@@ -59,7 +59,7 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
             own(member, &mut rank, &mut reached);
         }
     }
-    for (member, reason) in &run.reasons {
+    for (member, reason) in run.logs.reasons.iter() {
         match reason {
             Reason::Own => own(*member, &mut rank, &mut reached),
             Reason::Member(mentioned) => {
@@ -81,21 +81,21 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
     let rank = rank;
     // A statement reserved in front whose part was never walked stands in
     // a statement that failed, which says why.
-    let reserved = std::mem::take(&mut run.reserved);
+    let reserved = run.logs.reserved.take();
     let gives_new_value = |leaned| {
         crate::front::decided(&reserved, leaned, |member: Member| {
             Some(acts[member.index()])
         })
         .unwrap_or(false)
     };
-    for late in std::mem::take(&mut run.late) {
+    for late in run.logs.late.take() {
         // What waited on the value in its statement was kept apart
         // (`late_comparisons`): its statement's list of waits is gone.
         check.run_mut().unknowns.forget_waiting(late.unknown());
         check.settle_late(late, gives_new_value);
     }
     check.run_mut().unknowns.clear_ready();
-    for kept in std::mem::take(&mut check.run_mut().late_comparisons) {
+    for kept in check.run_mut().logs.late_comparisons.take() {
         let from = stand_under(check, kept.refined);
         let compared = check.convert_at_last(kept.found, kept.expected);
         stand_under(check, from);
@@ -109,9 +109,9 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
     }
 
     let run = check.run_mut();
-    for (leaned, place) in std::mem::take(&mut run.leans) {
+    for (leaned, place) in run.logs.leans.take() {
         if gives_new_value(leaned) {
-            run.diagnostics.push(Diagnostic::new(
+            run.logs.diagnostics.push(Diagnostic::new(
                 Code::CallIsNoTerm,
                 place,
                 Message::new(
@@ -126,7 +126,7 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
         .decided
         .keys()
         .copied()
-        .chain(run.reasons.iter().map(|(member, _)| *member))
+        .chain(run.logs.reasons.iter().map(|(member, _)| *member))
         .collect();
     for member in members {
         if let (Some(rank), Some(Declaration::Definition { .. })) = (

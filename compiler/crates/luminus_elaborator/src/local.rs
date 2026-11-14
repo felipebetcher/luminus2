@@ -165,7 +165,7 @@ pub(crate) fn function(check: &mut Ck<'_>, name: Token, node: Node) -> Elab<()> 
                 let signature = written.signature.ok_or(luminus_kernel::Wrong::Malformed)?;
                 let run = check.run_mut();
                 run.writer.declare(member, &signature);
-                run.lifted.push((member, written.typed));
+                run.logs.lifted.push((member, written.typed));
                 crate::definition::decide_by_type(check, member, written.type_);
                 Ok(member)
             }

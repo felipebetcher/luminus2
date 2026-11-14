@@ -20,6 +20,7 @@ mod judgment;
 mod library;
 mod literals;
 mod local;
+mod logs;
 mod loops;
 mod marks;
 mod measure;

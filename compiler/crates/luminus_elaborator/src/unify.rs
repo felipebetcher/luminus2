@@ -722,7 +722,14 @@ fn decided_here(
 /// entry for each hypothesis entered.
 #[derive(Default)]
 pub(crate) struct Hypotheses {
-    indexed: Vec<u32>,
+    indexed: Vec<Indexed>,
+    /// How many binders were ever entered: each entry is numbered, so
+    /// what was entered under a number that no longer stands at its
+    /// place is never read again, though its binder is entered anew.
+    entered: u32,
+    /// The fewest binders `indexed` held since the innermost mark
+    /// (`Log`).
+    lowest: usize,
     by_head: std::collections::HashMap<Option<(usize, u32)>, Vec<Hypothesis>>,
     /// The facts of function type that end in a type looked for in scope
     /// and no proposition, by the head of that result: a fact of a
@@ -741,12 +748,66 @@ pub(crate) struct Hypotheses {
     defined_under: std::collections::HashMap<luminus_kernel::Local<Unknown>, Vec<Linked>>,
 }
 
+/// A binder of the scope entered, and the number it was entered under.
+#[derive(Clone, Copy)]
+struct Indexed {
+    binder: u32,
+    entered: u32,
+}
+
+/// Whether what was entered under a number at a place of the scope
+/// still stands. O(1).
+fn standing(indexed: &[Indexed], position: u32, entered: u32) -> bool {
+    indexed
+        .get(position as usize)
+        .is_some_and(|indexed| indexed.entered == entered)
+}
+
+impl Hypotheses {
+    /// Leaves entered the first `kept` binders.
+    fn left(&mut self, kept: usize) {
+        self.indexed.truncate(kept);
+        self.lowest = self.lowest.min(kept);
+    }
+
+    /// Enters a binder; the number it is entered under.
+    fn enter(&mut self, binder: u32) -> u32 {
+        self.entered += 1;
+        self.indexed.push(Indexed {
+            binder,
+            entered: self.entered,
+        });
+        self.entered
+    }
+}
+
+/// An attempt given up drops what it entered: every binder entered since
+/// the mark, from the fewest the index held since, which no number left
+/// standing can read again. What the attempt entered holds values the
+/// kernel's rollback released. O(1).
+impl crate::logs::Log for Hypotheses {
+    type Mark = usize;
+
+    fn mark(&mut self) -> usize {
+        std::mem::replace(&mut self.lowest, self.indexed.len())
+    }
+
+    fn keep(&mut self, lowest: usize) {
+        self.lowest = self.lowest.min(lowest);
+    }
+
+    fn truncate(&mut self, lowest: usize) {
+        self.indexed.truncate(self.lowest);
+        self.lowest = self.lowest.min(lowest);
+    }
+}
+
 /// A link of the scope: the binder of the equation that makes it, with
 /// its place in the scope.
 #[derive(Clone, Copy)]
 struct Linked {
     position: u32,
-    binder: u32,
+    entered: u32,
     link: crate::addresses::Link,
 }
 
@@ -755,7 +816,7 @@ struct Linked {
 #[derive(Clone)]
 pub(crate) struct Token {
     position: u32,
-    binder: u32,
+    entered: u32,
     pub(crate) head: (usize, u32),
     pub(crate) local: luminus_kernel::Local<Unknown>,
     pub(crate) path: Vec<u32>,
@@ -767,7 +828,7 @@ pub(crate) struct Token {
 #[derive(Clone, Copy)]
 struct Hypothesis {
     position: u32,
-    binder: u32,
+    entered: u32,
     value: Value<Unknown>,
     type_: Value<Unknown>,
 }
@@ -804,12 +865,12 @@ fn enter_hypotheses(check: &mut Ck<'_>, _: &Own) -> Elab<()> {
 /// where the walk stands that are not entered yet.
 fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
     let run = check.run_mut();
-    let kept = run.indexed_standing(&run.hypotheses.indexed);
-    run.hypotheses.indexed.truncate(kept);
+    let kept = run.indexed_standing(&run.logs.hypotheses.indexed, |indexed| indexed.binder);
+    run.logs.hypotheses.left(kept);
     for position in kept..check.run().scope.len() {
         let entry = &check.run().scope[position];
         let (value, binder) = (entry.local, entry.binder);
-        check.run_mut().hypotheses.indexed.push(binder);
+        let entered = check.run_mut().logs.hypotheses.enter(binder);
         let Value::Local(local) = value else {
             continue;
         };
@@ -840,7 +901,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
             {
                 let found = Token {
                     position: position as u32,
-                    binder,
+                    entered,
                     head,
                     local,
                     path: path.clone(),
@@ -848,7 +909,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                 };
                 let address = crate::tokens::address_of(check, type_)?;
                 let root = crate::addresses::key(check, head, address)?;
-                let hypotheses = &mut check.run_mut().hypotheses;
+                let hypotheses = &mut check.run_mut().logs.hypotheses;
                 hypotheses
                     .by_root
                     .entry(root)
@@ -865,10 +926,10 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
             if let Some(link) = address_link(check, type_)? {
                 let linked = Linked {
                     position: position as u32,
-                    binder,
+                    entered,
                     link,
                 };
-                let hypotheses = &mut check.run_mut().hypotheses;
+                let hypotheses = &mut check.run_mut().logs.hypotheses;
                 hypotheses
                     .defined_by
                     .entry(link.defined)
@@ -884,12 +945,13 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                 let head = head_of(check, type_)?;
                 let found = Hypothesis {
                     position: position as u32,
-                    binder,
+                    entered,
                     value,
                     type_,
                 };
                 check
                     .run_mut()
+                    .logs
                     .hypotheses
                     .by_head
                     .entry(head)
@@ -900,12 +962,13 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
             if let Some(head) = result_head(check, type_)? {
                 let found = Hypothesis {
                     position: position as u32,
-                    binder,
+                    entered,
                     value,
                     type_,
                 };
                 check
                     .run_mut()
+                    .logs
                     .hypotheses
                     .by_result_head
                     .entry(head)
@@ -968,7 +1031,7 @@ pub(crate) fn defined_by(
     local: luminus_kernel::Local<Unknown>,
 ) -> Elab<Vec<crate::addresses::Link>> {
     enter_scope(check)?;
-    let hypotheses = &check.run().hypotheses;
+    let hypotheses = &check.run().logs.hypotheses;
     Ok(live_links(hypotheses, hypotheses.defined_by.get(&local)))
 }
 
@@ -977,7 +1040,7 @@ pub(crate) fn defined_under(
     root: luminus_kernel::Local<Unknown>,
 ) -> Elab<Vec<crate::addresses::Link>> {
     enter_scope(check)?;
-    let hypotheses = &check.run().hypotheses;
+    let hypotheses = &check.run().logs.hypotheses;
     Ok(live_links(hypotheses, hypotheses.defined_under.get(&root)))
 }
 
@@ -987,9 +1050,7 @@ fn live_links(hypotheses: &Hypotheses, links: Option<&Vec<Linked>>) -> Vec<crate
         .map(|links| {
             links
                 .iter()
-                .filter(|linked| {
-                    hypotheses.indexed.get(linked.position as usize) == Some(&linked.binder)
-                })
+                .filter(|linked| standing(&hypotheses.indexed, linked.position, linked.entered))
                 .collect()
         })
         .unwrap_or_default();
@@ -1002,15 +1063,16 @@ fn live_links(hypotheses: &Hypotheses, links: Option<&Vec<Linked>>) -> Vec<crate
 pub(crate) fn tokens_at(check: &mut Ck<'_>, root: crate::addresses::Root) -> Elab<Vec<Token>> {
     enter_scope(check)?;
     let run = check.run_mut();
-    let indexed = &run.hypotheses.indexed;
+    let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<Token> = run
+        .logs
         .hypotheses
         .by_root
         .get(&root)
         .map(|tokens| {
             tokens
                 .iter()
-                .filter(|token| indexed.get(token.position as usize) == Some(&token.binder))
+                .filter(|token| standing(indexed, token.position, token.entered))
                 .cloned()
                 .collect()
         })
@@ -1024,15 +1086,16 @@ pub(crate) fn tokens_at(check: &mut Ck<'_>, root: crate::addresses::Root) -> Ela
 pub(crate) fn tokens_here(check: &mut Ck<'_>, head: (usize, u32)) -> Elab<Vec<Token>> {
     enter_scope(check)?;
     let run = check.run_mut();
-    let indexed = &run.hypotheses.indexed;
+    let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<Token> = run
+        .logs
         .hypotheses
         .by_token_head
         .get(&head)
         .map(|tokens| {
             tokens
                 .iter()
-                .filter(|token| indexed.get(token.position as usize) == Some(&token.binder))
+                .filter(|token| standing(indexed, token.position, token.entered))
                 .cloned()
                 .collect()
         })
@@ -1050,15 +1113,16 @@ pub(crate) fn facts_here(
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
     enter_scope(check)?;
     let run = check.run();
-    let indexed = &run.hypotheses.indexed;
+    let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<&Hypothesis> = run
+        .logs
         .hypotheses
         .by_head
         .get(&Some(head))
         .map(|facts| {
             facts
                 .iter()
-                .filter(|fact| indexed.get(fact.position as usize) == Some(&fact.binder))
+                .filter(|fact| standing(indexed, fact.position, fact.entered))
                 .collect()
         })
         .unwrap_or_default();
@@ -1079,13 +1143,14 @@ pub(crate) fn live_tokens(
 ) -> Elab<Vec<(usize, luminus_kernel::Local<Unknown>)>> {
     enter_scope(check)?;
     let run = check.run();
-    let indexed = &run.hypotheses.indexed;
+    let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<(usize, luminus_kernel::Local<Unknown>, Vec<u32>)> = run
+        .logs
         .hypotheses
         .by_token_head
         .values()
         .flatten()
-        .filter(|token| indexed.get(token.position as usize) == Some(&token.binder))
+        .filter(|token| standing(indexed, token.position, token.entered))
         .map(|token| (token.position as usize, token.local, token.path.clone()))
         .collect();
     found.sort_by_key(|&(position, _, _)| position);
@@ -1115,13 +1180,14 @@ pub(crate) fn live_tokens(
 pub(crate) fn live_held(check: &mut Ck<'_>) -> Elab<Vec<(usize, crate::tokens::Held)>> {
     enter_scope(check)?;
     let run = check.run();
-    let indexed = &run.hypotheses.indexed;
+    let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<Token> = run
+        .logs
         .hypotheses
         .by_token_head
         .values()
         .flatten()
-        .filter(|token| indexed.get(token.position as usize) == Some(&token.binder))
+        .filter(|token| standing(indexed, token.position, token.entered))
         .cloned()
         .collect();
     found.sort_by_key(|token| (token.position, token.path.clone()));
@@ -1276,12 +1342,12 @@ fn hypothesis(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>) -> Elab<bool
     let mut candidates: Vec<Hypothesis> = Vec::new();
     for key in [head, None] {
         let run = check.run_mut();
-        let indexed = std::mem::take(&mut run.hypotheses.indexed);
-        if let Some(kept) = run.hypotheses.by_head.get_mut(&key) {
-            kept.retain(|found| indexed.get(found.position as usize) == Some(&found.binder));
+        let indexed = std::mem::take(&mut run.logs.hypotheses.indexed);
+        if let Some(kept) = run.logs.hypotheses.by_head.get_mut(&key) {
+            kept.retain(|found| standing(&indexed, found.position, found.entered));
             candidates.extend(kept.iter().copied());
         }
-        run.hypotheses.indexed = indexed;
+        run.logs.hypotheses.indexed = indexed;
         if head.is_none() {
             break;
         }
@@ -1325,10 +1391,10 @@ pub(crate) type Fact = (Value<Unknown>, Value<Unknown>, bool);
 pub(crate) fn facts_of_head(check: &mut Ck<'_>, own: &Own, head: (usize, u32)) -> Elab<Vec<Fact>> {
     enter_hypotheses(check, own)?;
     let run = check.run_mut();
-    let indexed = &run.hypotheses.indexed;
-    let stands = |found: &Hypothesis| indexed.get(found.position as usize) == Some(&found.binder);
+    let indexed = &run.logs.hypotheses.indexed;
+    let stands = |found: &Hypothesis| standing(indexed, found.position, found.entered);
     let mut found: Vec<(u32, Value<Unknown>, Value<Unknown>, bool)> = Vec::new();
-    if let Some(plain) = run.hypotheses.by_head.get(&Some(head)) {
+    if let Some(plain) = run.logs.hypotheses.by_head.get(&Some(head)) {
         found.extend(
             plain
                 .iter()
@@ -1336,7 +1402,7 @@ pub(crate) fn facts_of_head(check: &mut Ck<'_>, own: &Own, head: (usize, u32)) -
                 .map(|fact| (fact.position, fact.value, fact.type_, false)),
         );
     }
-    if let Some(over) = run.hypotheses.by_result_head.get(&head) {
+    if let Some(over) = run.logs.hypotheses.by_result_head.get(&head) {
         found.extend(
             over.iter()
                 .filter(|fact| stands(fact))
@@ -1360,15 +1426,16 @@ pub(crate) fn function_facts(
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
     enter_hypotheses(check, own)?;
     let run = check.run();
-    let indexed = &run.hypotheses.indexed;
-    let stands = |found: &Hypothesis| indexed.get(found.position as usize) == Some(&found.binder);
+    let indexed = &run.logs.hypotheses.indexed;
+    let stands = |found: &Hypothesis| standing(indexed, found.position, found.entered);
     let mut found: Vec<Hypothesis> = run
+        .logs
         .hypotheses
         .by_head
         .get(&None)
         .into_iter()
         .flatten()
-        .chain(run.hypotheses.by_result_head.values().flatten())
+        .chain(run.logs.hypotheses.by_result_head.values().flatten())
         .filter(|fact| stands(fact))
         .copied()
         .collect();
@@ -1390,13 +1457,14 @@ pub(crate) fn hypotheses_in_scope(
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
     enter_hypotheses(check, own)?;
     let run = check.run_mut();
-    let indexed = &run.hypotheses.indexed;
+    let indexed = &run.logs.hypotheses.indexed;
     let mut all: Vec<Hypothesis> = run
+        .logs
         .hypotheses
         .by_head
         .values()
         .flatten()
-        .filter(|found| indexed.get(found.position as usize) == Some(&found.binder))
+        .filter(|found| standing(indexed, found.position, found.entered))
         .copied()
         .collect();
     all.sort_by_key(|found| found.position);
@@ -1476,10 +1544,11 @@ fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
                 // either; two such calls are one where a comparison
                 // meets them, which is why a comparison is kept.
                 let run = check.run_mut();
-                if blames && run.late.iter().any(|late| late.unknown() == on) {
+                if blames && run.logs.late.iter().any(|late| late.unknown() == on) {
                     let refined = run.unknowns.step(kept as u32).refined;
                     run.unknowns.settle(kept as u32);
-                    run.late_comparisons
+                    run.logs
+                        .late_comparisons
                         .push(crate::elaboration::LateComparison {
                             found,
                             expected,
@@ -1556,7 +1625,11 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
             _ => run.writer.solution(entry.unknown).is_some(),
         };
         // A value the end of the block decides is not found yet.
-        let late = run.late.iter().any(|late| late.unknown() == entry.unknown);
+        let late = run
+            .logs
+            .late
+            .iter()
+            .any(|late| late.unknown() == entry.unknown);
         !entry.dead && !found && !late
     });
     let Some(index) = unsolved else {

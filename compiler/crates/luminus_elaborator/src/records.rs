@@ -19,33 +19,30 @@ use luminus_terms::Unknown;
 use crate::elaboration::{Ck, Elab, node as at_node, token as at_token};
 use crate::expression::Operand;
 
-/// The fields of a local written since it was bound: its local, and each
-/// field by its number with the local that holds what was written and
-/// its place in the scope, where it still stands.
+/// A field of a local written since it was bound: the local, the field
+/// by its number, and the local that holds what was written with its
+/// place in the scope, where it still stands.
 pub(crate) struct Written {
     of: Local<Unknown>,
-    fields: Vec<(u32, Local<Unknown>, usize)>,
+    field: u32,
+    held: Local<Unknown>,
+    at: usize,
 }
 
 /// The fields written of a local that still stand in scope.
 fn written_of(check: &Ck<'_>, local: Local<Unknown>) -> Vec<(u32, Local<Unknown>)> {
     let run = check.run();
-    let Some(written) = run
+    run.logs
         .written_fields
         .iter()
-        .find(|written| written.of == local)
-    else {
-        return Vec::new();
-    };
-    written
-        .fields
-        .iter()
-        .filter(|&&(_, held, at)| {
-            run.scope
-                .get(at)
-                .is_some_and(|entry| entry.local == Value::Local(held))
+        .filter(|written| {
+            written.of == local
+                && run
+                    .scope
+                    .get(written.at)
+                    .is_some_and(|entry| entry.local == Value::Local(written.held))
         })
-        .map(|&(field, held, _)| (field, held))
+        .map(|written| (written.field, written.held))
         .collect()
 }
 
@@ -126,18 +123,12 @@ pub(crate) fn field_written(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let at = check.run().scope.len() - 1;
-    let run = check.run_mut();
-    match run
-        .written_fields
-        .iter_mut()
-        .find(|written| written.of == local)
-    {
-        Some(written) => written.fields.push((number, held, at)),
-        None => run.written_fields.push(Written {
-            of: local,
-            fields: vec![(number, held, at)],
-        }),
-    }
+    check.run_mut().logs.written_fields.push(Written {
+        of: local,
+        field: number,
+        held,
+        at,
+    });
     let _ = item;
     Ok(())
 }
@@ -181,6 +172,7 @@ pub(crate) fn whole<'s>(
     };
     check
         .run_mut()
+        .logs
         .written_fields
         .retain(|written| written.of != local);
     Ok(Some(bound))

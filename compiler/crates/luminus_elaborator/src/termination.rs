@@ -199,7 +199,7 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
                 }),
                 None => {
                     failed = true;
-                    run.diagnostics.push(Diagnostic::new(
+                    run.logs.diagnostics.push(Diagnostic::new(
                         Code::RecursionNotStructural,
                         place,
                         Message::new(
@@ -219,7 +219,7 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
         match lists(members.len(), &calls) {
             Ok(lists) => Some(lists),
             Err(left) => {
-                run.diagnostics.push(not_smaller(&calls, &left));
+                run.logs.diagnostics.push(not_smaller(&calls, &left));
                 None
             }
         }
@@ -236,7 +236,7 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
                 .collect();
             run.writer.close_cycle(&cycle);
             for place in ends {
-                run.diagnostics.push(Diagnostic::new(
+                run.logs.diagnostics.push(Diagnostic::new(
                     Code::MayNotEndInErasedPosition,
                     place,
                     Message::new(
