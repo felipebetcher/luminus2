@@ -118,12 +118,12 @@ LUS4001.
 ## The trace
 
 The index of an `Effects` is its trace, a **log** that grows by `append`
-([Where paths meet](syntax.md#where-paths-meet)). A function with effects takes
+([Where paths meet](syntax.md#blocks)). A function with effects takes
 `done: List(Event) = _, effects: Effects(done) = _` and gives
 `effects: Effects(append(_, done)) = _`. The `_` is a field of the result with
 no name ([Application](syntax.md#application)), what the body did, which the
 checker finds at each exit by taking `done` off the front of the trace there
-([Where paths meet](syntax.md#where-paths-meet)). A caller learns only that its
+([Where paths meet](syntax.md#blocks)). A caller learns only that its
 trace came back with something in front. Nothing is inferred across functions.
 A function whose caller needs its events writes them, `->
 (effects: Effects(.Prepend(.Put("b"), .Prepend(.Put("a"), done))))`, and

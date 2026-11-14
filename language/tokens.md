@@ -32,7 +32,7 @@ value or a call of a loop leaves out is found
 fixes and the others unknown, is a **request**. The result of a function, an
 invariant of a loop, a token a loop takes at each call and exit, and the end of
 a branch ask the same way ([Functions](syntax.md#functions),
-[`loop`](values.md#loop) and [Where paths meet](syntax.md#where-paths-meet)). A
+[`loop`](values.md#loop) and [Where paths meet](syntax.md#blocks)). A
 found binder written by name, `access = mine`, is answered by that token alone;
 one written as a constructor, `nodes = .Prepend`, by the value it builds, whose
 `tracked` fields are requests.
@@ -279,7 +279,7 @@ value = larger.dereference;              // the access is found under each case:
 ```
 
 Where paths meet, a token is asked at the end of each path as
-[Where paths meet](syntax.md#where-paths-meet) says.
+[Where paths meet](syntax.md#blocks) says.
 
 **What the checker knows of the tokens it holds.** Five facts hold of the
 tokens in scope, and are hypotheses of every hole. The library states each as
@@ -389,7 +389,7 @@ names.
 **A function of a trait** takes the instance as a key,
 `decidable_order: constant DecidableOrder(T)`
 ([Constants and keys](values.md#constants-and-keys)), so every call through a
-field of it is direct ([Instances](compilation.md#instances)). Where the table
+field of it is direct ([Instances](compilation.md)). Where the table
 fills the instance, each is the operation of that type: `Less(i, count)` is
 `i < count`, and `minimum` at an integer type is one `min` instruction, whose
 equation a tuple pattern names, `(minimum = m, same = e) = minimum(a = x, b = y);`.
