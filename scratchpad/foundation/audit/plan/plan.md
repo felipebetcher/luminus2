@@ -316,8 +316,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   rule. So unit 8 names or reorders the entries of every program that
   exists when it lands:
   - `tests/`: 282 files, 18,300 lines;
-  - `library/` (29,400 lines) and `examples/` (2,600 lines), as far as
-    #965 has not already done it;
+  - `library/` is level already (`7e0868d`, by #965): 166 entry lists
+    reordered and 10 entries named, all in `system.lus`. `examples/`
+    (2,600 lines) follows from #965. What is left in the library is the
+    same change in `tests/std`, whose files are copies of a subset of
+    `library/`;
   - `scratchpad/foundation/audit/`: 733 files, 17,300 lines, those no
     unit has moved into `tests/` yet. At unit 8 that is nearly all of
     them.
@@ -333,14 +336,15 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 
   A call that reads by place at an erased callee keeps its meaning with
   no name.
-- **Library and model.** The names and orders above. #965's report counts
-  the calls of `library/` and `examples/`.
+- **Library and model.** `tests/std` takes the reorders of `7e0868d`
+  where it copies those files. Nothing in the model.
 - **Needs.** Nothing.
-- **Size.** L, about 3 hours: about 2,000 lines of compiler, and the fix
-  applied over about 1,000 files with its review.
-- **Risk.** Weak until #965's count is in. The fixes are mechanical, but
-  the hand cases scale with how often a bare name stands in another
-  binder's place.
+- **Size.** M, about 2.5 hours: about 2,000 lines of compiler, and the
+  fix applied over `tests/` and the audit's programs (about 1,000 files,
+  35,000 lines). The library's count sets the scale. In 29,400 lines,
+  166 lists were out of order and only 10 entries lacked a name, so the
+  fixes in the tests should be of the same order. The cases read by
+  hand should be few.
 
 #### 9. Constants and keys
 
@@ -1243,10 +1247,24 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - `Obligations` and its split by `spawn`;
   - signals with levels;
   - a wait only on a signal below every level owed;
-  - a turn that waits needs no measure;
+  - a turn that waits may give the next turn any measure below the
+    measure of the call that entered the loop, in the order of its
+    cycle. A loop entered from outside its cycle has no such bound. A
+    signal no longer counts as owed for the rest of the turn;
+  - a turn that waits is a call of its own loop's name from that loop's
+    own body. A call of an outer loop's name from an inner loop or a
+    lambda is an ordinary call of the cycle, and goes down;
   - `unbounded` entered only while owing nothing.
-- **Compiler.** A new `Measure` in `termination.rs`. `Below` is decided
-  by the arithmetic. `Obligations` is of its thread (unit 20).
+- **Compiler.**
+  - A new `Measure` in `termination.rs`. The checker keeps the
+    caller's measure as a ghost value (it already proves the entry
+    measure below the caller's at the entry call) and compares each
+    waiting turn against it.
+  - The ranks the compiler claims are the cycle's place in the order of
+    cycles, then the measure, then the position in the body. Every call
+    and every `spawn` goes down in them.
+  - `Below` is decided by the arithmetic. `Obligations` is of its thread
+    (unit 20).
 - **Rows.**
   - a2.20, a2.24, a3.33, a3.34, a5.32, a5.33, a5.34: programs over the
     new declarations: a lock, a join, a spin, a wait out of order.
@@ -1261,10 +1279,14 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
     `external` of the visibility of stores.
 - **Needs.**
   - Units 20, 40 (`spawn`'s environment) and 43.
-  - Rule 3 proved in the model, or its fallback chosen (section 3).
+  - The sentence of the rule in `language/concurrency.md`, Waits, which
+    #959 is writing. Until it lands, the text still says the signal
+    counts as owed for the rest of the turn.
 - **Size.** L+, about 3,500 lines with the library.
-- **Risk.** Weak: if the model's proof of rule 3 fails, the rule
-  becomes a degree on each function that waits, and the rows change.
+- **Risk.** The rule is proved over an abstract system of threads
+  (`model/theories/waits/`, `no_fair_infinite_run`; `model/README.md`
+  states it). The stage that ties it to the machine is still running
+  (#964).
 
 #### 45. Waits, part two: server loops and `main`
 
@@ -1650,10 +1672,11 @@ but none of these builds the compiler.
     tickets) before unit 44. It cannot check until unit 44, but its
     text and its model rows can be ready.
 - **The model.**
-  - **Rule 3 of the waits** (1.14), by route A in the copy of gpfsl.
-    This must finish before unit 44. If it fails, the fallback (a degree
-    on each function that waits) changes unit 44's rows, so the result
-    is needed first.
+  - **The rule of a turn that waits** (1.14). Its first stage stands:
+    `waits/termination.v` proves it over an abstract system of threads,
+    in the fixed form unit 44 builds, and `waits/counterexample.v` shows
+    that the turn with no bound does not end. The stage that ties it to
+    the machine is running (#964), before unit 44.
   - The lemma of `text_frozen` with no premise, for unit 9.
   - The laws of apartness of `memory.lus`, for unit 35.
   - The lemmas of the signals and of the visibility of stores, for
@@ -1688,8 +1711,9 @@ about 7 days around the clock.
    researched. Units 54 and 55 could each turn out to be two.
 3. **The library as the root (unit 51).** It is whatever remains, which
    is unknown until stage 2 is done.
-4. **Waits (unit 44).** It rests on a proof the model owes. The library's
-   threads change with it.
+4. **Waits (unit 44).** The rule is proved over an abstract system, and
+   its tie to the machine is still running. The library's threads change
+   with it.
 5. **The three L+ units: roles (17), loops carry types (41), the slice
    of code (56).** Each is at the edge of a session. Roles has a cut
    ready if its plan finds it over.
@@ -1764,9 +1788,9 @@ estimate).**
   the tests run programs, not only check them.
 
 **Beside the main line**, with no compiler work:
-- **The model.** Prove rule 3 of the waits, needed before piece 44; if
-  it fails, that rule changes. Also prove the lemmas of the `external`s
-  the pieces add.
+- **The model.** The rule of a turn that waits is proved over an
+  abstract system. Tying it to the machine is running, before piece 44.
+  Also prove the lemmas of the `external`s the pieces add.
 - **The library.** Name the entries of the calls of functions that run,
   which piece 8 will require, and find why five library files do not
   check.
