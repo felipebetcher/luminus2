@@ -1,5 +1,9 @@
 # Core theory
 
+A name of the library in this chapter, as `Equal`, `Unit`, `Natural` or
+`Computes`, stands for the role it plays ([Roles](library.md#roles)): the
+rule reads the declaration that plays the role, whatever its name.
+
 ## Classes
 
 Every type has a class, which answers two questions: is a value of it **in
@@ -19,7 +23,7 @@ type of class `proposition` is a **proposition** and its value a **proof**,
 held and counted as a `ghost` value is
 ([Conversion and equality](#conversion-and-equality)).
 
-The class comes from the type (rule 2 of [Rules](#rules)): `u64` and
+The class comes from the type ([The class](#the-class)): `u64` and
 `Pointer(u64)` are `free`, an `ArrayList` and a `Thread(R)` `linear`, `Access`
 and `Heap` `tracked`, `Natural` and every proof `ghost`. A variable is **held**
 at the class of its type wherever it is bound, unless a mark on its binder says
@@ -87,13 +91,13 @@ the binder holds the value:
   instance, or the call is LUS2019.
 
 On a type whose class is not known, a mark is read at each instance, and the
-generic body counts the type as `linear` (rule 2 of [Rules](#rules)). At an
-instance of class `ghost` the binder holds a fact and nothing is counted:
-`held: tracked match Writes(order) { .Yes { Q } .No { Unit } }` owns a `Q` or
-holds a `Unit` ([Atomics](concurrency.md#atomics)). At an instance of class
-`free`, `tracked` holds the value at `ghost`. A binder whose type is `Unit` at
-the instance is left out of the call, and a result field of type `Unit` is not
-given: the checker builds the value ([Application](syntax.md#application)).
+generic body counts the type as `linear` ([The class](#the-class)). At an
+instance of class `ghost` the binder holds an erased value and nothing is
+counted: `held: tracked match Writes(order) { .Yes { Q } .No { Unit } }` owns a
+`Q` or holds a `Unit` ([Atomics](concurrency.md#atomics)). At an instance of
+class `free`, `tracked` holds the value at `ghost`. At an instance where its
+type has one value, a binder is read as [Proofs](proofs.md) reads a type of
+one value.
 
 A mark that changes nothing changes no class, wherever it stands; on a
 binding, `ghost` still makes its value an erased position
@@ -111,8 +115,8 @@ payload or make `ghost u64` a type, and `-> ghost T` would leave unsaid whether
 the body runs. `ghost function` and `tracked function` state the kind of a
 function, and a result tuple marks a field, `-> (out: linear u64)`.
 
-The fields of the tuple a body ends in stand where the result stands, and what
-the result holds is the caller's
+The fields of the tuple the body of a function that runs ends in stand where
+the result stands, and what the result holds is the caller's
 ([Returning a token with a result](tokens.md#returning-a-token-with-a-result)).
 So a field in the program counts 1 there, whatever its class: `function (v:
 linear u64) -> (out: u64) { (out = v) }` uses `v` once. Any other value built
@@ -120,9 +124,11 @@ in the body holds its fields at their classes, inside the result too:
 `-> Option(u64) { .Some(value = v) }` copies `v` into a `free` field, which is
 LUS4001.
 
-A mark before `Type` selects a set of types (rule 2 of [Rules](#rules)), before
+A mark before `Type` selects a set of types ([The class](#the-class)), before
 `type` states its class ([Inductive types](syntax.md#inductive-types)), and
-before `function` states its kind (below). `proposition` before the type of a
+before `function` states its kind (below). Only `ghost` and `tracked` state a
+kind: `free` and `linear` before `function` state none, the function runs,
+and the mark is read as on any other type. `proposition` before the type of a
 binder changes nothing where the type is a proposition (rule 4 of
 [Rules](#rules)), and has no effect. Before any other type, one whose class is
 not known included, it is LUS2018: conversion skips arguments held as proofs
@@ -133,24 +139,33 @@ and prove `Equal(0, 1)`.
 **Three kinds of function.** A binder is **declared** of the class its type
 and its mark give. A function:
 
-- **is erased** when it is written `ghost function`, when its result is a type
-  (a type former, [Functions](syntax.md#functions)), or when its result is of
-  class `ghost` and no binder is declared of a type known to be used once (rule
-  2 of [Rules](#rules)). A binder of a class not known, `a: T` with `T: Type`,
-  does not make it run: `symmetry` of the prelude is erased. An erased function
-  counts nothing: every binder is held `ghost`. In a `ghost function`, a binder
-  of a type known to be used once that writes no mark is a warning (LUS2057),
-  whose fix writes `ghost`: the call does not take it.
+- **is erased** when it is written `ghost function`, when its result is a type,
+  or when its result is of class `ghost` and no binder is declared of a type
+  known to be used once ([The class](#the-class)). A binder of a class not
+  known, `a: T` with `T: Type`, does not make it run: `symmetry` of the prelude
+  is erased. An erased function counts nothing: every binder is held `ghost`.
+  A function whose result is a type is a **type former**: it unfolds where
+  types are compared, and stands only where nothing runs. In a `ghost
+  function`, a binder of a type known to be used once that writes no mark is a
+  warning (LUS2057), whose fix writes `ghost`: the call does not take it.
 - **is tracked** when it is written `tracked function`. It emits no code and
   counts its tokens. Its binders, the fields of its result and every binder of
   its body are held as the fields of a value held `tracked`
   ([Inductive types](syntax.md#inductive-types)): a `free` one at `ghost`, a
-  `linear` or `tracked` one `tracked`. Nothing in its body runs (rule 6 of
-  [Rules](#rules)), it admits any `match` (rule 5), and it ends
-  ([Termination](syntax.md#termination)).
+  `linear` or `tracked` one `tracked`. So a `free` field of its result is
+  erased, and a value given there is not counted. Nothing in its body runs
+  (rule 6 of [Rules](#rules)), it admits any `match` (rule 5), and it ends
+  ([Termination](syntax.md#termination)). It is called from a function that
+  runs or from another tracked function.
 - **runs** otherwise. A function whose result is of a class not known, a
   bare `T` with `T: Type`, runs: `ghost function` erases it, as it does
-  `nth`.
+  `nth`. A function type with no `->` runs. A definition that may not end
+  runs, whatever its result ([Termination](syntax.md#termination)).
+
+A declared function, an `external`, has the kind its type gives: one that
+runs is code ([Declared functions](compilation.md)), one that is tracked moves
+tokens and runs nothing, and an erased one is a lemma or a function of
+specification, as `natural`.
 
 These rules find the kind of a function where nothing is expected of it,
 as the value of a definition with no type. Where a function type is
@@ -163,10 +178,9 @@ binder does not change what the function is. So at `Two(Natural)`, with
 type of the field says. A kind mark written on the function asks for its
 kind, and where that is not the kind expected it is LUS2001.
 
-A definition or a binding that may not end runs, whatever its result
-([Termination](syntax.md#termination)). Written `ghost function`, what may not
-end in it stands in an erased position, which is LUS5003. An erased function is
-mentioned in erased positions only (LUS4002).
+An erased function is called and mentioned only in erased positions, and a
+tracked function is called only where code runs or is tracked. Neither has
+an address: used as a value where code runs, either is LUS4002.
 
 ## Rules
 
@@ -178,64 +192,16 @@ mentioned in erased positions only (LUS4002).
    with `item: ghost u64` is an error at `item`. In an erased position a
    local is its value, and a local with an address is the content of its
    cell ([Cells and paths](memory.md)).
-2. **Every type has a class**, a property of the type and not of a binder:
-   - a declared type or former writes its class in the place of `Type`
-     ([Definitions](syntax.md#definitions));
-   - a `type` or a tuple type has the class its fields give, unless a mark
-     before `type` states it ([Inductive types](syntax.md#inductive-types),
-     [Tuple types](syntax.md#tuple-types));
-   - a function type is `free` when the function runs, and `ghost` when it
-     is erased or tracked ([Functions](syntax.md#functions));
-   - `Type` is `ghost`;
-   - a type variable has the class its sort says: `T: free Type` is `free`
-     and `T: ghost Type` `ghost`; `T: linear Type` counts as `linear`, `T:
-     tracked Type` as `tracked`, and `T: Type` as `linear`;
-   - an application whose head is a variable or a projection that does not
-     reduce, and a call of a definition that does not reduce, have the class
-     of the sort that ends the declared type of the head, as a variable
-     does: `less(a, b)` with `less: function (a: T, b: T) -> ghost Type` is
-     `ghost`. A projection that does not reduce, to a field whose type is a
-     marked sort, has the class of that sort;
-   - a `match` that does not reduce has the class its branches share, a
-     branch that is the same `match` again not counting, and counts as
-     `linear` where they differ;
-   - anything else not known counts as `linear`.
-
-   A class is **known** when these rules give it whatever the type variables
-   stand for: `Pointer(T)` is `free`. "Counts as" is the class a generic body
-   is checked at; an instance may have another. A type is **known to be used
-   once** when its class is known to be `linear` or `tracked`, or a field is of
-   such a type, as `(a: T, access: Access(at, value))` is; it counts as
-   `linear`. A type that counts as `tracked` is read as known to be used once
-   wherever a binder or a result decides an action or a kind of function (rule
-   6, [System library](library.md),
-   [Where marks are written](#where-marks-are-written)). The classes of
-   `Pointer(T)` and `Array(T, n)` are in [Cells and paths](memory.md), those of
-   the tokens of the library in their declarations and
-   [The search for tokens](tokens.md#the-search-for-tokens).
-
-   The class of an applied type is computed after substitution:
-   `Option(u64)` is `free`, `Option(Thread(R))` `linear`,
-   `Option(NaturalLess(a, b))` `ghost`, and `Option(Access(at, value))`
-   `linear`, since it is used once and its constructors need a tag. There
-   are no class variables.
-
-   A mark on `Type` selects types: `free Type` the `free` ones, `linear Type`
-   those in the program, `tracked Type` those not in the program, `ghost
-   Type` the `ghost` ones, `proposition Type` the propositions, which belong
-   to `ghost Type` and `tracked Type` too, and `Type` all. An argument for a
-   binder of a marked sort must have a class the sort holds, checked at each
-   call (LUS2019). Where a sort is expected, a `match` is checked branch by
-   branch against it (LUS2019).
+2. **Every type has a class**, a property of the type and not of a binder.
+   [The class](#the-class) states it, as the first property of
+   [What a type is made of](#what-a-type-is-made-of).
 3. **Types are erased.** There are no type descriptors at runtime and no
-   `match` on a `Type`. Generic code is monomorphized
-   ([Compilation](compilation.md)).
+   `match` on a `Type`. Generic code is compiled once per instance
+   ([Instances](compilation.md)).
 4. **Proofs are values of propositions.** A proposition is a
    `proposition type`, a call of a former declared `-> proposition Type`,
    `Equal`, a function type to a proposition, or a tuple of propositions. A
-   proof, always erased, is a **fact**; so is a `ghost` value of a type that
-   states something without being a proposition, as an `Accessible`
-   ([`loop`](values.md#loop)).
+   proof is always erased.
 
    Which constructor proved a proposition is no data. A `match` on a proof of a
    proposition of several constructors gives a proof, or refutes with no
@@ -247,12 +213,6 @@ mentioned in erased positions only (LUS4002).
    is no proposition is taken apart only where a proof is expected. A field of
    a proof is read only where its type is a proposition. Data taken out of a
    proof is LUS2045.
-
-   `NaturalLessOrEqual` is defined by recursion on its two numbers, with no
-   index: `Unit` from `.Zero`, `Empty` from a successor to `.Zero`, and the
-   predecessors from two successors. `NaturalLess(m, n)` is
-   `NaturalLessOrEqual(.Successor(m), n)`. A lemma about it names its
-   numbers, since a proof of `Unit` says nothing of them.
 
    **What a proposition holds.** A proposition is objective by its sort
    ([`Objective`](proofs.md#objective)). So each field of each constructor of a
@@ -266,27 +226,34 @@ mentioned in erased positions only (LUS4002).
    the token twice. No fact of a thread is a proposition
    ([Atomics](concurrency.md#atomics)). An `external` declared
    `-> proposition Type` promises that its propositions are objective.
-5. **Matching with nothing to look at.** In an erased position and in a tracked
-   function, any `match` is allowed. In a function that runs, a `match` on a
-   value not in the program, erased or held `tracked`, is allowed only where at
-   most one constructor fits its type ([`match`](syntax.md#match)); otherwise
-   it is LUS4003. With none it is a refutation with no branch. With one it
-   binds the fields and compiles to its branch; it is no use of an erased
-   value, and the one use of a value held `tracked`. A type of several
-   constructors is so taken apart where its indices leave one, after a test
-   that runs has told which, as in `pop` of `chain.lus`. A value in the program
-   whose type has no tag ([No size](proofs.md#no-size),
-   [Compilation](compilation.md)) is taken apart the same way, and a type all
-   of whose constructors but one are never built has that one value
-   ([Compilation](compilation.md)). Any other `match` on a value in the program
-   is a jump on its tag and a use of it. A `match` whose value nothing keeps,
-   a statement whose value is dropped or the end of a function that gives
-   `Unit`, runs where one of its branches runs: uses a value used once, or
-   makes a new value. One whose branches run nothing runs nothing, and on a
-   value not in the program it is allowed whatever its constructors; one
-   whose branches run is LUS4003 there. A `match` on an address reads the tag
-   in the cell, and takes its erased content apart whatever its constructors
-   ([`match`](syntax.md#match)).
+5. **Matching with nothing to look at.** A constructor is **never built** when
+   a field of it is of a type no constructor of which can be built; a type with
+   no constructor has none that can be built. Only the declared constructors of
+   the head of the field's type are read, never its indices. A path that holds
+   a value of a type with no constructor that can be built, or such a value in
+   a field, has ended. A type with exactly one constructor that can be built
+   has that one value, for every value of it, in the program or erased.
+
+   In an erased position and in a tracked function, any `match` is allowed. In
+   a function that runs, a `match` on a value not in the program, erased or
+   held `tracked`, is allowed only where at most one constructor that can be
+   built fits its type ([`match`](syntax.md#match)); otherwise it is LUS4003.
+   With none it is a refutation with no branch. With one it binds the fields
+   and compiles to its branch; it is no use of an erased value, and the one use
+   of a value held `tracked`. A type of several constructors is so taken apart
+   where its indices leave one, after a test that runs has told which, as in
+   `pop` of `chain.lus`. A value in the program whose type has no tag
+   ([No size](proofs.md#no-size), [Compilation](compilation.md)) is taken apart
+   the same way. A `match` on a value of a type of one constructor that is a
+   proof or has no field takes that constructor's branch, whether the value
+   reduces or not ([Indexed types](#conversion-and-equality)). Any other
+   `match` on a value in the program is a jump on its tag and a use of it. A
+   `match` whose value nothing keeps, a statement whose value is dropped or the
+   end of a function that gives `Unit`, runs where one of its branches runs:
+   uses a value used once, or makes a new value. One whose branches run nothing
+   runs nothing, and on a value not in the program it is allowed whatever its
+   constructors; one whose branches run is LUS4003 there. A `match` on an
+   address is that of [A `match` on an address](syntax.md#match).
 6. **An action is not a term.** A function type **takes or gives a value used
    once** when the function runs or is tracked and a binder or the result is
    declared of a type known to be used once, or a binder is written `tracked`.
@@ -306,8 +273,9 @@ mentioned in erased positions only (LUS4002).
    the checker computes
    ([Constants and keys](values.md#constants-and-keys)). A binder or a result
    of a type not known to be used once makes no action, so `absurd` and `cast`
-   stand in types. The checker infers this, over a whole cycle of forward
-   declarations at once. A declared function is an action by its type alone.
+   stand in types. The actions are the least set these rules allow, over a
+   whole cycle of forward declarations. A declared function is an action by
+   its type alone.
 
    A call is a **term** only when its callee is no tracked function and no
    action, the type of its callee, whatever its head, neither takes nor gives a
@@ -316,9 +284,10 @@ mentioned in erased positions only (LUS4002).
    ([Constants and keys](values.md#constants-and-keys)) and holds no action as
    it computes. A key the caller passes on holds no action there. Any other
    call stands only in code, in a position that runs or is tracked, and never
-   in a type, a `ghost` binding or an erased function (LUS4021). It never
-   reduces, and gives new values that only its result type speaks of: two calls
-   of `memory.allocate` give two addresses. In a tracked function a call of an
+   in a type, a `ghost` binding, an erased function or the value of a
+   top-level definition, where nothing runs (LUS4021). It never reduces, and
+   gives new values that only its result type speaks of: two calls of
+   `memory.allocate` give two addresses. In a tracked function a call of an
    action that runs is LUS4021, and a call of a function that runs and is no
    action is a term.
 
@@ -326,15 +295,17 @@ mentioned in erased positions only (LUS4002).
    form ([Constants and keys](values.md#constants-and-keys)) and no action, and
    a projection of it reduces to that field: `memory.malloc.Owned` stands in a
    type, whether its other fields hold names or functions written in place. A
-   former applied to an action, `Kept(odd)`, only mentions it.
+   former applied to an action only mentions it.
 
    A call through a function value that is not known is no term: it is bound in
    front of its statement ([Blocks](syntax.md#blocks)) and gives a new value.
-   Two exceptions:
+   It is a term through a binder of one of these kinds:
 
    - A function value held at `ghost` is closed, so a call through it is a
      term unless its type takes or gives a value used once. So is a call
      through a `ghost` field of any value.
+   - A key ([Constants and keys](values.md#constants-and-keys)) is a closed
+     value of its type in the body, so a call through it is a term.
    - A binder held `linear` or `free` of a top-level definition, a declared
      function, a function type or a lambda, whose type takes and gives
      nothing used once, is a term where the type of its function calls
@@ -349,20 +320,141 @@ mentioned in erased positions only (LUS4002).
      };
      ```
 
-     Each call of `apply` gives `k` what may stand in a type: a definition
-     or a lambda that runs no action and ends, a `ghost` function value, a
-     key, or such a binder of its own. An action, a function value not known
-     or one that may not end is LUS4021 or LUS5003. A call of another
-     function given the binder, `h(k)`, is no call through it.
+   A binder of the last two kinds is given, at each call, only what may stand
+   in a type: a definition or a lambda that runs no action and ends, a `ghost`
+   function value, a key, or such a binder of its own; a code address in a
+   field of a record or in an element of a tuple given there obeys the same,
+   where the type of its place takes and gives nothing used once. An action or
+   a function value not known is LUS4021, and one that may not end LUS5003. A
+   call of another function given the binder, `h(k)`, is no call through it.
 
-   A call of a tracked function is no term. A function that calls through a
-   function value still reduces when given a known one: `twice(f =
-   successor, n = 1)` is `3` in a type.
+   A function that calls through a function value still reduces when given a
+   known one: `twice(f = successor, n = 1)` is `3` in a type.
 
    A declared function that runs and neither takes nor gives a value used once
    is a function of its arguments, so an effect takes a token, the `Effects`
    ([The trace](library.md#the-trace)). A token
    given where a value must exist is LUS4001.
+
+## What a type is made of
+
+A question about every part of a type is a **property of a type**. The
+properties are:
+
+- its class ([The class](#the-class));
+- whether it holds a code address
+  ([Declared functions](compilation.md));
+- whether it has one value, or none (rule 5 of [Rules](#rules));
+- whether a former is positive in an argument
+  ([Inductive types](syntax.md#inductive-types));
+- the judgments [Depth](proofs.md#depth), [`Splits`](proofs.md#splits),
+  [`Objective`](proofs.md#objective), `Capturable`
+  ([`Objective`](proofs.md#objective)), [No size](proofs.md#no-size),
+  `Plain` ([`Valid`](proofs.md#valid)) and `NoMask`
+  ([Masks](concurrency.md#masks));
+- whether it is of its thread, never stored
+  ([Masks](concurrency.md#masks)).
+
+Each property is read by one walk, and gives only its leaves and how the
+answers of the parts combine.
+
+- **Parts.** The walk reads a type at its head: the fields of each
+  constructor of a `type` at its parameters, the fields of a tuple type with
+  their marks, the branches of a `match` that waits, the binders and the
+  result of a function type, and the arguments of a declared former that its
+  declaration enters.
+- **Leaves.** A variable, an application of a variable, a projection and a
+  call that does not reduce are answered by a fact in scope at that part of
+  the asked type, or by the sort that ends their declared type. A sort or a
+  proposition is answered by the property itself. A declared former is
+  answered by what its declaration states.
+- **Cycles.** A `type` met again at the same parameters counts once. At
+  other parameters it is read again, within the budgets of
+  [Limits](errors.md#limits). A cycle reads as the least answer for the class
+  and as the greatest for the judgments.
+
+**A declared former.** A declared former is an `external` that gives a
+sort. `#[positive(T, ...)]` on it names each of its `Type` binders that the
+walk enters; it is positive in those and in no other. With none written, the
+walk enters no argument. `#[property(objective, of_thread, one_value)]` lists
+the properties that hold of it; one not listed does not hold. `Splits` holds
+where the former has a `Fractional` instance
+([`Splits`](proofs.md#splits)). What a declaration states is trusted as the
+`external` is: it is part of the assumption, and any module that may write an
+`external` may write it ([Attributes](syntax.md#definitions)).
+
+### The class
+
+The class of a type is found after substitution, on the type as applied:
+
+- a declared type or former writes its class in the place of `Type`
+  ([Definitions](syntax.md#definitions)); a declared `tracked Type` is a
+  token, and a declared `ghost Type` is not counted;
+- a `type` is used once when a field is, and in the program when a field is,
+  or when it is used once and needs a tag, having more than one constructor
+  whose result types unify ([No size](proofs.md#no-size)). So with no field in
+  the program or used once it is `ghost`. A mark before `type` states the
+  class instead ([Inductive types](syntax.md#inductive-types));
+- a tuple type has the class its fields give;
+- a field is read as its mark holds it: a field marked `tracked` over a
+  `ghost type` whose fields, as applied, may be used once is used once, as
+  the binder `nodes: tracked List(Entry)` is;
+- a function type is `free` when the function runs, since its value is a code
+  address, and `ghost` when it is erased or tracked: a lemma, a family or a
+  move of tokens. A function type carries the marks of its binders, and two
+  are one binder for binder, mark for mark, of one kind;
+- `Type` is `ghost`;
+- a type variable has the class its sort says: `T: free Type` is `free`
+  and `T: ghost Type` `ghost`; `T: linear Type` counts as `linear`, `T:
+  tracked Type` as `tracked`, and `T: Type` as `linear`;
+- an application whose head is a variable or a projection that does not
+  reduce, and a call of a definition that does not reduce, have the class
+  of the sort that ends the declared type of the head, as a variable
+  does: `less(a, b)` with `less: function (a: T, b: T) -> ghost Type` is
+  `ghost`. A projection that does not reduce, to a field whose type is a
+  marked sort, has the class of that sort;
+- a `match` that does not reduce has the class its branches share, a
+  branch that is the same `match` again not counting, and counts as
+  `linear` where they differ;
+- anything else not known counts as `linear`.
+
+A recursive type starts at `ghost` and is raised by its fields, so `Natural`,
+`type { Zero, Successor(predecessor: Self) }`, is `ghost`. A mention of the
+type inside its own fields adds nothing at its own arguments, and nothing at
+others where each argument that differs is a type of the same known class as
+the one in its place, since a field reads a type it is given by its class
+alone: `Nest(T)` that holds a `Nest((T, T))` has the class of `T`. Any other
+mention is read at its arguments.
+
+A class is **known** when these rules give it whatever the type variables
+stand for: `Pointer(T)` is `free`. "Counts as" is the class a generic body
+is checked at; an instance may have another. A type is **known to be used
+once** when its class is known to be `linear` or `tracked`, or a field is of
+such a type, as `(a: T, access: Access(at, value))` is; it counts as
+`linear`. A type that counts as `tracked` is read as known to be used once
+wherever a binder or a result decides an action or a kind of function (rule
+6 of [Rules](#rules), [System library](library.md),
+[Where marks are written](#where-marks-are-written)). The classes of
+`Pointer(T)` and `Array(T, n)` are in [Cells and paths](memory.md), those of
+the tokens of the library in their declarations and
+[The search for tokens](tokens.md#the-search-for-tokens).
+
+The class of an applied type is computed after substitution:
+`Option(u64)` is `free`, `Option(Thread(R))` `linear`,
+`Option(NaturalLess(a, b))` `ghost`, and `Option(Access(at, value))`
+`linear`, since it is used once and its constructors need a tag. A field of
+a trait at an instance has the class of its type there: the `sum` of
+`Addition(Natural)` is erased and that of `Addition(u64)` runs. There are no
+class variables.
+
+A mark on `Type` selects types: `free Type` the `free` ones, `linear Type`
+those in the program, `tracked Type` those not in the program, `ghost
+Type` the `ghost` ones, `proposition Type` the propositions, which belong
+to `ghost Type` and `tracked Type` too, and `Type` all. An argument for a
+binder of a marked sort must have a class the sort holds, checked at each
+call (LUS2019). Where a sort is expected, a `match` is checked branch by
+branch against it (LUS2019). `lowest` before a marked sort puts it at the
+lowest level ([Universes](#universes)).
 
 ## Universes
 
@@ -374,10 +466,12 @@ of its constructors, the lowest level for none; its parameters do not count. The
 of a binding left to inference, a parameter left out or a cell, count as the
 program's.
 
-There is a **lowest level**, below every level, put only where this section
-says: the content `P` of `Invariant` is at it
-([Invariants](concurrency.md#invariants)). A constraint that goes up a level
-into a level at most the lowest one closes a cycle.
+There is a **lowest level**, below every level. A sort marked `lowest`, as
+`lowest tracked Type`, is at it: its values hold no type at any depth, and a
+value of it that holds one is LUS2006. A declaration writes the mark on a
+binder whose content must stay at the lowest level, as the content of an
+invariant does ([Invariants](concurrency.md#invariants)). A constraint that
+goes up a level into a level at most the lowest one closes a cycle.
 
 **Blocks.** A statement of the top level **mentions** each statement that
 brought into scope a name it writes, a forward declaration and its
@@ -393,7 +487,7 @@ in its levels as one. A mention inside the block, `Self`, a recursive call,
 a member of the cycle or a local `type`, stands at the block's levels. Any
 other mention, by the program or the checker, is an **instance**: new
 levels under the block's constraints. Levels are erased, so every instance
-runs as the one definition. So `Z = X; W: Z = Z;` passes, and `List(u64)`
+runs as the one definition. So `Z = Type; W: Z = Z;` passes, and `List(u64)`
 and `List(Type)` share no level.
 
 The **constraints of a block** are those its terms need, with the types the
@@ -431,11 +525,11 @@ A function type or a tuple type stands at the `max` of the levels of its parts,
 as Lean's `max u v`: the least level that far above each, and the lowest level
 for none. A term fits the type asked of it where its own type is that type at
 levels as low or lower, a function type by its result. Conversion makes two
-sorts it meets one level. A mark on `Type` does not change its level, and
-belonging to `c Type` is by class (rule 2 of [Rules](#rules)), not by
-conversion. `proposition Type` has levels as `Type` has. No sort is
-impredicative. The equality a `cast` is along, and its `ap`, add no constraint:
-they are at every level, as in CIC^obs
+sorts it meets one level. A mark on `Type` other than `lowest` does not
+change its level, and belonging to `c Type` is by class
+([The class](#the-class)), not by conversion. `proposition Type` has levels
+as `Type` has. No sort is impredicative. The equality a `cast` is along, and
+its `ap`, add no constraint: they are at every level, as in CIC^obs
 ([Conversion and equality](#conversion-and-equality)).
 
 ## Conversion and equality
@@ -447,7 +541,8 @@ and no argument it goes down on waits
 constructor, calls a lambda, reads a field written out, and reduces the
 externals of [Constants and keys](values.md#constants-and-keys) on literals.
 The names of binders, their defaults, which are implicit and whether an entry
-is named are not compared; a mark is part of a type.
+is named are not compared; a mark is part of a type. A comparison works
+within the budgets of [Limits](errors.md#limits).
 
 **Eta.** `f` converts with `function (x) { f(x) }`. A value of a tuple type,
 or of a `type` of one constructor and no index other than a quotient,
@@ -455,7 +550,8 @@ converts with that constructor applied to its projections, where there is a
 field. A type of one constructor with no field, or a tuple type of none, has
 one value, which every value of it is: `u: Unit` is `Unit.()`.
 
-**Propositions.** Two proofs of one proposition convert. Conversion skips
+**Propositions.** Two proofs of one proposition convert, so two holes decided
+for one goal are one value. Conversion skips
 arguments, fields and items declared of a proposition, compares two
 `match`es on proofs of one proposition by motive and branches only, and
 compares two closures of one body by their captures, skipping those whose
@@ -470,6 +566,10 @@ call of it never unfolds: what uses it depends on its type alone.
 binders has the sort `tracked Type`, such as `Access`, `Allocation`, `Shell`
 or `Stake`, convert. Each is still used once.
 
+**Declared formers.** Two applications of one declared former are compared
+by their arguments, and unification takes them apart: a declared former is
+injective ([Equal types](proofs.md#equal-types)).
+
 **Equality.** `Equal(a, b)` at `T` is a proposition computed from the head of
 `T`, by the first row that applies:
 
@@ -478,7 +578,7 @@ or `Stake`, convert. Each is still used once.
 | a function type `function (x: A) -> B` | `function (x: A) -> Equal(a(x), b(x))` |
 | `proposition Type`, or any sort where `a` and `b` are propositions | `(to: function (p: a) -> b, back: function (q: b) -> a)` |
 | a proposition | `Unit` |
-| `FixedInteger(sign, width)` | `Equal(natural(a), natural(b))` where `sign` is unsigned, `Equal(integer(a), integer(b))` where it is signed or not known |
+| a type with a view `v` into a number system ([Decided arithmetic](proofs.md#decided-arithmetic)) | `Equal(v(a), v(b))` |
 | a tuple type | the tuple of the equalities of the fields, each under the earlier ones |
 | a `type`, `a` and `b` written with one constructor | the tuple of the equalities of its fields, each under the earlier ones |
 | a `type` of one constructor, `a` or `b` not written with it | the same, that side read by **Eta**, whatever indices the constructor refines |
@@ -498,11 +598,12 @@ side is written with the constructor and the type reaches itself through its
 fields, the equality stays as written, since reading both sides by **Eta**
 would never end. Two function types are
 of one kind where conversion makes them one, and where a computed class is not
-known yet their equality stays as written. Integers are compared by their
-numbers, injective at a fixed width, so an `Equal` of two words and one of
-their numbers convert. Floats, addresses and arrays are compared as the types
-they stand for ([Cells and paths](memory.md), [Literals](values.md#literals)).
-Any other two equalities are compared by their arguments.
+known yet their equality stays as written. A view is injective, so an `Equal`
+of two values of a type with a view and one of their numbers convert: two
+words at a fixed width are compared by their numbers. Floats, addresses and
+arrays are compared as the types they stand for ([Cells and paths](memory.md),
+[Literals](values.md#literals)). Any other two equalities are compared by
+their arguments.
 
 The equality of two types of one shape is a tuple with no names: for two
 function types, the equality of the type of each binder and then of the
@@ -512,8 +613,8 @@ Each is under the binders, or the fields, before it: `function (x: A) ->
 Equal(B(x), B'(cast(A, A', _, x)))`. It is never the equality of the
 arguments: `Equal(List(A), List(B))` gives `Equal(A, B)` because a field is of
 type `A`, and a `type` whose fields do not name a parameter says nothing of
-it. Two applications of a declared former are compared by their arguments, and
-unification takes them apart ([Equal types](proofs.md#equal-types)). The
+it. Two applications of a declared former are compared by their arguments
+(**Declared formers**). The
 equality of two applications of a `type` that holds itself holds itself: the
 two are compared one level at a time, and two equalities that are being
 compared are one where they are met again inside what they stand for.
@@ -523,18 +624,16 @@ the K rule of [`match`](syntax.md#match) rests on. Function and propositional
 extensionality are proofs, not externals: `same: Equal(f, g) = function (x) {
 add_zero(x) };`.
 
-**Quotients.** `Quotient = type (T: Type = _, Related: function (a: T, b: T) ->
-proposition Type, objective: Objective(T) = _)` of the prelude is the values of
-`T`, where related values are one. `.Class(value)` makes one, held as its value
-with no tag ([Compilation](compilation.md)). Two classes are equal where their
-values are `Equivalent(Related, u, v)`, the least equivalence that holds
-`Related`, a `proposition type` of the prelude with the constructors
-`.Step(related)`, `.Same`, `.Back(forth)` and `.Through(first, then)`.
-`.Through` holds a value no index fixes, so both ask `Objective(T)` (rule 4 of
-[Rules](#rules)). `.Class` is no record: no eta, path or index unification
-reads it, and two equal classes say nothing more of their values
-([Decided equality](proofs.md#decided-equality)). Only a `match` reads the
-value, and its result is one for related values ([`match`](syntax.md#match)).
+**Quotients.** `Quotient(T, Related, objective)` is the values of `T`, where
+related values are one. `.Class(value)` makes one, held as its value with no
+tag ([Compilation](compilation.md)). Two classes are equal where their values
+are `Equivalent(Related, u, v)`, the least equivalence that holds `Related`.
+Its constructor that joins two steps holds a value no index fixes, so both
+ask `Objective(T)` (rule 4 of [Rules](#rules)). `.Class` is no record: no
+eta, path or index unification reads it, and two equal classes say nothing
+more of their values ([Decided equality](proofs.md#decided-equality)). Only a
+`match` reads the value, and its result is one for related values
+([`match`](syntax.md#match)).
 
 **Cast.** `cast(A, B, e, x)`, with `e: Equal(A, B)` and `x: A`, is a
 primitive value of `B` that computes on the types and the value: between
@@ -572,50 +671,62 @@ has no field is that constructor's branch once the indices convert, whatever
 the value is: with `p: Equal(a, a)`, `match p { .Reflexivity { v } }` is `v`.
 Comparing indices there solves no unknown.
 
-**Arithmetic.** Two `Natural`s, or two `Integer`s, convert where they are one
-linear form, a constant plus atoms with coefficients. Literals and `.Zero` are
-constants, `.Successor(m)` is `m + 1`, `.NonNegative(m)` is `m` and
-`.Negative(p)` is `-(p + 1)`. `+`, the `-` of `Integer`, `signed_difference`,
-`integer_negation` and a `*` by a closed number are read as such, and
-`natural_difference(a, b, p)` is exactly `a - b`: its proof `p` of `b <= a`
-rules out truncation ([Operators](values.md#operators)). Anything else is an
-atom, compared by conversion. The rule reads no hypothesis: `Array(T, a + b)`
-is `Array(T, b + a)`, while `Array(T, n)` against `Array(T, m)` with
-`Equal(n, m)` in scope is a `cast` ([Equal types](proofs.md#equal-types)).
+**Arithmetic.** Two values of one number system, `Natural`, `Integer`, `Part`
+or `Rational`, convert where they are one linear form: a constant plus atoms
+with coefficients. The library states which function of a system is its sum,
+its difference, its negation and its product
+([Decided arithmetic](proofs.md#decided-arithmetic)), and conversion reads
+those: the sum, the difference and the negation as such, and a product only
+where a factor is closed, so the forms stay linear. A literal is a constant,
+and so is a constructor of the system on constants: `.Zero` is 0,
+`.Successor(m)` is `m + 1`, `.NonNegative(m)` is `m` and `.Negative(p)` is
+`-(p + 1)`. The difference of `Natural` that holds a proof of `b <= a` is
+exactly `a - b`: the proof rules out truncation
+([Operators](values.md#operators)). Anything else is an atom, compared by
+conversion. The rule reads no hypothesis: `Array(T, a + b)` is `Array(T, b +
+a)`, while `Array(T, n)` against `Array(T, m)` with `Equal(n, m)` in scope is
+a `cast` ([Equal types](proofs.md#equal-types)).
 
 **Rules of computation.** A definition whose type is a function to
-`Computes(lhs, rhs)` of the prelude is a lemma and a rule: a call that is
+`Computes(lhs, rhs)` is a lemma and a rule: a call that is
 stuck and matches `lhs` is read as `rhs`. `lhs` is a call of a definition or
 of a declared member on patterns: parameters of the lemma, each appearing,
 constructors, types or calls on patterns, and literals, a `Natural` literal
 matching `.Zero` and `.Successor`. A parameter that appears twice matches
-where its two values convert. A rule does not fire in evaluation. Conversion,
-whoever reads the head of a value, as the rule of a call does of the type of
-what is called, and the procedures of
-[Decided arithmetic](proofs.md#decided-arithmetic) and
-[Decided equality](proofs.md#decided-equality) read stuck calls by it: a call
-whose definition computes is computed, and one that waits is read by the
-rule, before what it waits on is looked at. The lemma of a rule stands in the
-file that defines the head of `lhs`. The rule computes in the
-[blocks](#universes) of that file that stand after the block of its lemma, and
-in every module that reaches the file. A block stands after the lemma where it
-ends after the lemma's block ends, which is the last statement among the lemma
-and all it mentions, or where it mentions the lemma: so no proof
-rests on the rule it proves, whatever the lemma is proved by, and the rules on
-a head are all in one file. Conversion then means the same in every module
-that sees the head, a term typed in one module is typed in another, and no two
-modules that know nothing of each other state rules whose left sides meet:
-every pair is checked where someone can change one of the two. A fact about a
-definition of another module is a lemma to `Equal`, used by `cast`
-([Equal types](proofs.md#equal-types)). A lemma that states a rule is refused,
-LUS2051, where the head of `lhs` is of another module. It is refused too
-unless the rule keeps conversion decidable:
+where its two values convert. A rule does not fire in evaluation.
+
+A rule with no condition is read by conversion, by whoever reads the head of
+a value, as the rule of a call does of the type of what is called, and by the
+procedures of [Decided arithmetic](proofs.md#decided-arithmetic) and
+[Decided equality](proofs.md#decided-equality): a call whose definition
+computes is computed, and one that waits is read by the rule, before what it
+waits on is looked at.
+
+A rule may have conditions: `function (..., condition: G) -> Computes(lhs,
+rhs)`, with `G` a goal of [Proofs](proofs.md). Such a rule is read only by
+the two decided procedures, never by conversion. Its condition is a hole,
+decided where the rule is read; where it is neither decided nor refuted, the
+goal is checked under each case.
+
+The lemma of a rule stands in the file that defines the head of `lhs`. The
+rule computes in the [blocks](#universes) of that file that stand after the
+block of its lemma, and in every module that reaches the file. A block stands
+after the lemma where it ends after the lemma's block ends, which is the last
+statement among the lemma and all it mentions, or where it mentions the
+lemma: so no proof rests on the rule it proves, whatever the lemma is proved
+by, and the rules on a head are all in one file. Conversion then means the
+same in every module that sees the head, a term typed in one module is typed
+in another, and no two modules that know nothing of each other state rules
+whose left sides meet: every pair is checked where someone can change one of
+the two. A fact about a definition of another module is a lemma to `Equal`,
+used by `cast` ([Equal types](proofs.md#equal-types)). A lemma that states a
+rule is refused, LUS2051, where the head of `lhs` is of another module. A
+rule with no condition is refused too unless it keeps conversion decidable:
 
 - it ends: `rhs` is below `lhs` in the recursive path order with multiset
   status, where a definition is above every one whose body is written before
-  its own and every one of a module that stands before its own in the order
-  of a run ([Errors](errors.md)), and constructors, types and literals are
-  below every definition.
+  its own and every definition of a module its own reaches, and
+  constructors, types and literals are below every definition.
   `rhs` is read as parameters and members applied: one that holds a
   function, a `match` or a parameter applied is not shown to end;
 - its pairs with the rules join: where `lhs` and a call inside the left side
@@ -631,10 +742,6 @@ unless the rule keeps conversion decidable:
 
 The pairs are compared by conversion with every rule in force, the new one
 too.
-
-**A bound.** The checker compares within a bound of the compiler. A
-comparison that reaches it is refused with an error that says so, never
-accepted.
 
 ## References
 
