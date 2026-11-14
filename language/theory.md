@@ -544,6 +544,10 @@ The names of binders, their defaults, which are implicit and whether an entry
 is named are not compared; a mark is part of a type. A comparison works
 within the budgets of [Limits](errors.md#limits).
 
+A definition written `#[unfold_closed]` unfolds only where its arguments are
+closed, or where conversion compares it with a value of another head:
+`bitwise` and `to_bytes` of the library are such definitions.
+
 **Eta.** `f` converts with `function (x) { f(x) }`. A value of a tuple type,
 or of a `type` of one constructor and no index other than a quotient,
 converts with that constructor applied to its projections, where there is a
