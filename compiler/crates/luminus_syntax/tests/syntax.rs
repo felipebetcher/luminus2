@@ -6,7 +6,7 @@ use std::path::Path;
 use luminus_structures::Lines;
 use luminus_syntax::{
     BinderForm, Children, Expression, Level, Node, NodeKind, Pattern, Postfix, Statement,
-    StatementForm, SyntaxErrorKind, SyntaxTree, TokenKind, parse,
+    StatementForm, SyntaxTree, TokenKind, parse,
 };
 
 fn tree(text: &str) -> SyntaxTree {
@@ -718,60 +718,29 @@ fn files(directory: &str) -> Vec<(String, String)> {
 
 #[test]
 fn the_library_and_the_examples_parse() {
-    // A loop written with no name, the form the language had before, is the
-    // one error these files have: `scratchpad/foundation/README.md`, to do 1.
-    let mut old_loops = Vec::new();
     for (name, text) in files("library").into_iter().chain(files("examples")) {
         let lines = Lines::new(&text);
         let tree = parse(text).unwrap();
-        let mut count = 0;
-        for error in tree.errors() {
+        if let Some(error) = tree.errors().first() {
             let line = lines.line_column(error.start).line;
-            assert_eq!(
-                error.kind,
-                SyntaxErrorKind::LoopWithoutName,
-                "{name}:{line}"
-            );
-            count += 1;
+            panic!("{name}:{line}: {:?}", error.kind);
         }
-        // The statements hold every token, and a file with no error holds
-        // no `Error` node.
+        // The statements hold every token, and no node is an `Error` one.
         let covered: usize = tree
             .statements()
             .map(|statement| statement.token_count(statement.root()))
             .sum();
         assert_eq!(covered, tree.token_count(), "{name}");
-        if count > 0 {
-            old_loops.push((name, count));
-        } else {
-            for statement in tree.statements() {
-                for index in 0..statement.node_count() {
-                    assert_ne!(
-                        statement.kind(Node::from_index(index)),
-                        NodeKind::Error,
-                        "{name}"
-                    );
-                }
+        for statement in tree.statements() {
+            for index in 0..statement.node_count() {
+                assert_ne!(
+                    statement.kind(Node::from_index(index)),
+                    NodeKind::Error,
+                    "{name}"
+                );
             }
         }
     }
-    let expected = [
-        ("library/arc.lus", 1),
-        ("library/chain.lus", 1),
-        ("library/mutex.lus", 1),
-        ("library/stream.lus", 4),
-        ("library/system.lus", 2),
-        ("examples/binary_search.lus", 1),
-        ("examples/flag.lus", 1),
-        ("examples/halves.lus", 1),
-        ("examples/table.lus", 2),
-        ("examples/words.lus", 1),
-    ];
-    let found: Vec<_> = old_loops
-        .iter()
-        .map(|(name, count)| (name.as_str(), *count))
-        .collect();
-    assert_eq!(found, expected);
 }
 
 #[test]
