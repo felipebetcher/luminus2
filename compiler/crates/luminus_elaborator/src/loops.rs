@@ -1117,7 +1117,7 @@ pub(crate) fn carried<'s>(
             false
         },
     );
-    handed_locals(check, named, &[], written)
+    handed_locals(check, named, &[], written, true)
 }
 
 /// A local a part in work hands on, as a binder of its join point or
@@ -1150,6 +1150,7 @@ fn handed_locals<'s>(
     read: Vec<&'s str>,
     also: &[Handed<'s>],
     bound: &[&'s str],
+    tokens: bool,
 ) -> Elab<Vec<Handed<'s>>> {
     let mut read_locals = Vec::new();
     let mut handed: Vec<(usize, Handed<'s>, luminus_kernel::Local<Unknown>)> = Vec::new();
@@ -1158,6 +1159,25 @@ fn handed_locals<'s>(
             read_locals.push(local);
             handed.push((position, also, local));
         }
+    }
+    // Each token of the scope, where asked: the search may take it
+    // inside, where no name reads it.
+    let live = if tokens {
+        crate::unify::live_tokens(check)?
+    } else {
+        Vec::new()
+    };
+    for (position, local) in live {
+        if handed.iter().any(|&(_, _, at)| at == local) {
+            continue;
+        }
+        let run = check.run();
+        let name = run.scope[position]
+            .name
+            .filter(|name| run.find_depth(name) == Some(position) && !bound.contains(name));
+        let origin = run.origin_of(local);
+        read_locals.push(local);
+        handed.push((position, Handed { origin, name }, local));
     }
     for name in read {
         if bound.contains(&name) {
@@ -1307,7 +1327,7 @@ pub(crate) fn used_once_in_rest<'s>(
         .map(|(name, _)| *name)
         .collect();
     read.sort_unstable();
-    handed_locals(check, read, &[], bound)
+    handed_locals(check, read, &[], bound, false)
 }
 
 /// The result of a part opened in front of the statement in work: each
@@ -1463,7 +1483,7 @@ fn handed_to_label<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Vec<&'s str>, Ve
         .collect();
     after.sort_unstable();
     after.dedup();
-    let carried = handed_locals(check, after, &also, &written)?;
+    let carried = handed_locals(check, after, &also, &written, false)?;
     Ok((written, carried))
 }
 

@@ -36,8 +36,3 @@ token_given: Type = function (token: Token, other: Token = token) -> Token; //~ 
 // A default has the type of its binder.
 wrong_default: Type = function (n: Natural = Sized.Make) -> Natural; //~ ERROR LUS2001
 
-// A token left out is found by the search, which the compiler does not
-// have yet.
-take = function (token: Token = _) -> Token { token };
-searched = function (token: Token) -> Token { take() }; //~ ERROR LUS9003
-asked_of_search = function (token: Token) -> Token { take(token = _) }; //~ ERROR LUS9003

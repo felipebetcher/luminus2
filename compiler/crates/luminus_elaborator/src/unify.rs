@@ -322,8 +322,8 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
 /// (`language/syntax.md`, What is left out, Defaults):
 ///
 /// 1. the value of its type, where the type has one;
-/// 2. the search, for a token: not built, so a token left out is refused
-///    here;
+/// 2. the search, for a token that waited where its call ended, which
+///    only a token as it stands answers here (`tokens.rs`);
 /// 3. the table of instances, for a binder of a trait of the table at a
 ///    number of it, then a hypothesis in scope; the decisions of proofs
 ///    are not built, so such an unknown stays open;
@@ -412,9 +412,25 @@ fn settle_token(check: &mut Ck<'_>, index: usize) -> Elab<()> {
     // The token is found, and used where its binder stood, in the scope
     // the unknown was made in.
     let found = in_own_scope(check, unknown, |check, _| {
-        let Some((local, path)) = crate::tokens::found(check, unknown, type_)? else {
+        let crate::names::At::Node(node) = at else {
             return Ok::<_, crate::elaboration::Stop>(false);
         };
+        let Some((local, path)) = crate::tokens::settled(check, node, type_)? else {
+            return Ok(false);
+        };
+        let mut value = Value::Local(local);
+        for &field in &path {
+            value = check.field_of(value, field)?;
+        }
+        let trial = crate::elaboration::attempt(check);
+        let held = check
+            .type_of_waiting(value)?
+            .unwrap_or(check.local_type(local));
+        if check.fits(held, type_).is_err() || check.solve_to(unknown, value, None)?.is_err() {
+            crate::elaboration::give_up(check, trial);
+            return Ok(false);
+        }
+        crate::elaboration::keep(check, trial);
         let _used = check.found_at(&later, |check| {
             let subjects: Vec<luminus_kernel::Subject> =
                 path.iter().map(|_| check.subject()).collect();
@@ -686,6 +702,20 @@ pub(crate) struct Hypotheses {
     /// judgment read off a type, `function (n: Natural) ->
     /// Splits(F(n))` (`language/proofs.md`, Proofs).
     by_result_head: std::collections::HashMap<(usize, u32), Vec<Hypothesis>>,
+    /// The tokens, by the head of their type: each a local or a field at
+    /// any depth of one (`tokens.rs`).
+    by_token_head: std::collections::HashMap<(usize, u32), Vec<Token>>,
+}
+
+/// A token of the scope: the binder it is, or is a field of, with its
+/// place in the scope, the path of fields from the local, and its type.
+#[derive(Clone)]
+pub(crate) struct Token {
+    position: u32,
+    binder: u32,
+    pub(crate) local: luminus_kernel::Local<Unknown>,
+    pub(crate) path: Vec<u32>,
+    pub(crate) type_: Value<Unknown>,
 }
 
 /// A hypothesis: the binder it is, or is a field of, with its place in
@@ -723,6 +753,12 @@ pub(crate) fn head_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<
 /// Enters the hypotheses of the binders of the scope that are not
 /// entered yet.
 fn enter_hypotheses(check: &mut Ck<'_>, _: &Own) -> Elab<()> {
+    enter_scope(check)
+}
+
+/// Enters the hypotheses and the tokens of the binders of the scope
+/// where the walk stands that are not entered yet.
+fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
     let run = check.run_mut();
     let kept = run.indexed_standing(&run.hypotheses.indexed);
     run.hypotheses.indexed.truncate(kept);
@@ -735,8 +771,28 @@ fn enter_hypotheses(check: &mut Ck<'_>, _: &Own) -> Elab<()> {
         };
         // The variable, then its fields at any depth, each a record met
         // once on the way down.
-        let mut work = vec![(value, check.local_type(local), Vec::new())];
-        while let Some((value, type_, inside)) = work.pop() {
+        let mut work = vec![(value, check.local_type(local), Vec::new(), Vec::new())];
+        while let Some((value, type_, inside, path)) = work.pop() {
+            if let Ok(class) = check.class_of(type_)
+                && class.in_program == luminus_kernel::Answer::No
+                && class.used_once == luminus_kernel::Answer::Yes
+                && let Some(head) = head_of(check, type_)?
+            {
+                let found = Token {
+                    position: position as u32,
+                    binder,
+                    local,
+                    path: path.clone(),
+                    type_,
+                };
+                check
+                    .run_mut()
+                    .hypotheses
+                    .by_token_head
+                    .entry(head)
+                    .or_default()
+                    .push(found);
+            }
             if matches!(check.found_in_scope(type_), Ok(true)) {
                 let head = head_of(check, type_)?;
                 let found = Hypothesis {
@@ -786,11 +842,74 @@ fn enter_hypotheses(check: &mut Ck<'_>, _: &Own) -> Elab<()> {
                 let field_type = check.parameter(&telescope)?;
                 let field_value = check.field_of(value, field as u32)?;
                 check.give(&mut telescope, field_value)?;
-                work.push((field_value, field_type, inside.clone()));
+                let mut deeper = path.clone();
+                deeper.push(field as u32);
+                work.push((field_value, field_type, inside.clone(), deeper));
             }
         }
     }
     Ok(())
+}
+
+/// The tokens in scope where the walk stands whose type has the head
+/// `head`, innermost first. O(the tokens of that head).
+pub(crate) fn tokens_here(check: &mut Ck<'_>, head: (usize, u32)) -> Elab<Vec<Token>> {
+    enter_scope(check)?;
+    let run = check.run_mut();
+    let indexed = &run.hypotheses.indexed;
+    let mut found: Vec<Token> = run
+        .hypotheses
+        .by_token_head
+        .get(&head)
+        .map(|tokens| {
+            tokens
+                .iter()
+                .filter(|token| indexed.get(token.position as usize) == Some(&token.binder))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort_by_key(|token| std::cmp::Reverse(token.position));
+    Ok(found)
+}
+
+/// The locals of the scope where the walk stands that hold a token no use
+/// on the path to here spent, each once with its place in the scope,
+/// innermost last: what a join point, a label or a loop is handed, since
+/// the search may take any of them inside it (`tokens.rs`). O(the tokens
+/// in scope).
+pub(crate) fn live_tokens(
+    check: &mut Ck<'_>,
+) -> Elab<Vec<(usize, luminus_kernel::Local<Unknown>)>> {
+    enter_scope(check)?;
+    let run = check.run();
+    let indexed = &run.hypotheses.indexed;
+    let mut found: Vec<(usize, luminus_kernel::Local<Unknown>, Vec<u32>)> = run
+        .hypotheses
+        .by_token_head
+        .values()
+        .flatten()
+        .filter(|token| indexed.get(token.position as usize) == Some(&token.binder))
+        .map(|token| (token.position as usize, token.local, token.path.clone()))
+        .collect();
+    found.sort_by_key(|&(position, _, _)| position);
+    let mut live: Vec<(usize, luminus_kernel::Local<Unknown>)> = Vec::new();
+    for (position, local, path) in found {
+        let origin = check.run().origin_of(local);
+        let innermost = check
+            .run()
+            .standing_for(origin)
+            .is_none_or(|(_, standing)| standing == local);
+        if live.last().is_some_and(|&(_, last)| last == local)
+            || !innermost
+            || check.local_value(local).is_some()
+            || check.spent(local, &path).is_some()
+        {
+            continue;
+        }
+        live.push((position, local));
+    }
+    Ok(live)
 }
 
 /// Fills an unknown with a hypothesis in scope, where its type is one

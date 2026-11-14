@@ -76,11 +76,20 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   walked at its own and cast. A list of cells where an array is expected
   (`expression.rs`, `fit_or_cast`, `checked`) is `Sized`, its length a
   hole decided at the end of the statement.
-- `tokens`: the base of the search for tokens: where an `Access` is
-  left out, the innermost local in scope, or field at any depth of one,
-  that is an access at the address asked, searched at the end of a
-  statement before the stages that read what it fixes, and used where
-  the binder stood (`Check::found_at`).
+- `tokens`: the search for tokens (`language/tokens.md`). A token of
+  one value a call leaves out is given last (`luminus_kernel`,
+  `Argument::Last`) and found once the call's other arguments are
+  walked, so what a call bound in front gave back is in scope: among the
+  tokens of its former in scope, a local or a field of one, that no use
+  on the path spent (`Check::spent`), the address, the first argument
+  of type `Pointer`, choosing by conversion and then decided equality.
+  Pieces at one address are joined, the part asked split off, and a
+  free content forgotten where `.Uninitialized` is asked, each a move
+  bound in front; the token is then written where its binder stood. A
+  request that waits on an unknown is answered at the end of its
+  statement, where only a token as it stands answers it. A loop and a
+  join point are handed every token the search could take inside
+  (`loops.rs`, `handed_locals`).
 - `expression`, `refined_path`: a `match` whose scrutinee is fields of
   records from a variable with no value opens each record on the way in
   front of its statement and is the `match` on the last name, so a path
@@ -248,7 +257,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   walks it.
 - `expression` reads `p.dereference` as `read(at = p)` or
   `move_out(at = p)` by the class of what `p` points to, bound in front
-  (`dereferenced`), and `p.dereference.pointer` as `p`; `loops` reads
+  and opened, its equation `same` taken apart so that the value read is
+  the content (`dereferenced`, `front::taken_apart`), and
+  `p.dereference.pointer` as `p`; `loops` reads
   `mutable p.dereference = e;` as the statement `write(at = p, value =
   e)`. Each leaves the access out for the search. A file that writes a
   step of Cells and paths reaches `std.memory` (`blocks.rs`,
@@ -331,8 +342,9 @@ that reads the hypotheses or the locals of a scope to decide one takes
 an `Own`, which only `unify.rs`, `in_own_scope`, makes, standing there:
 so no stage decides an unknown from another scope. A walk kept to be
 taken up and a call of a join point with a fuel stand where their
-unknown was made. The search for a token has no
-filler yet; the table is asked again when the definition ends, where
+unknown was made. A token is searched for where its call ends
+(`tokens.rs`), and the stage of the search answers one that waited
+there; the table is asked again when the definition ends, where
 the number it reads was open. Of the decisions of proofs, first the
 hypothesis in scope: an unknown whose type is a proposition, or a fact
 of a declared former, takes the innermost variable in scope, or field at
@@ -462,7 +474,7 @@ nothing where nothing runs or at the top level, a write to a local,
 and a function written in a body that calls itself by `self` or by its
 label.
 Any other form is LUS9003, "the compiler does not read this yet". Not
-there yet: a token a call leaves out, which waits for the search; the value unification
+there yet: the value unification
 would give, in the message of LUS2021; a write through a field or an
 index of a local with an address, a jump out of a block that holds a
 cell and the loop that carries one (phase 24); a part whose walk waited on an unknown and that then gives a

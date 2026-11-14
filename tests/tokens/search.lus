@@ -1,0 +1,57 @@
+// The search for tokens (`language/tokens.md`): a token a call leaves out
+// is found in scope, the address choosing among accesses.
+
+(Pointer, Access) = std.memory;
+
+external Token: tracked Type;
+external Stake: function (name: u64) -> tracked Type;
+
+// The one token of its type answers.
+take = function (token: Token = _) -> Token { token };
+searched = function (token: Token) -> Token { take() };
+asked_of_search = function (token: Token) -> Token { take(token = _) };
+
+// None answers: there is no token here, and where one went is said.
+none = function () -> Token { take() }; //~ ERROR LUS4018
+twice = function (token: Token) -> (first: Token, second: Token) {
+    first = take();
+    (first = first, second = take()) //~ ERROR LUS4018
+};
+
+// Two answer: the call names the one it means.
+both = function (one: Token, other: Token) -> (one: Token, other: Token) {
+    (one = take(), other = take()) //~ ERROR LUS4020
+};
+named = function (one: Token, other: Token) -> (one: Token, other: Token) {
+    (one = take(token = one), other = take(token = other))
+};
+
+// A former with no address is told apart by its arguments.
+staked = function (name: u64, stake: Stake(name) = _) -> Stake(name) { stake };
+by_name = function (a: Stake(1), b: Stake(2)) -> (a: Stake(1), b: Stake(2)) {
+    (b = staked(name = 2), a = staked(name = 1))
+};
+
+// An access is found by its address, and what a read gives back is found
+// by the call after it in the same statement.
+peek = function (at: Pointer(u64), value: ghost u64, held: Access(at, value)) -> (got: u64, held: Access(at, value)) {
+    got = at.dereference;
+    (got = got, held = _)
+};
+bump = function (at: Pointer(u64), value: ghost u64, small: natural(value) < 100, held: Access(at, value))
+    -> (held: Access(at, _)) {
+    mutable at.dereference = at.dereference + 1;
+    (held = _)
+};
+
+// Two accesses at addresses proved apart: each read finds its own.
+two = function (a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
+                left: Access(a, x), right: Access(b, y), apart: Not(Equal(a, b)))
+    -> (first: u64, second: u64, left: Access(a, x), right: Access(b, y)) {
+    (first = a.dereference, second = b.dereference, left = _, right = _)
+};
+
+// Two addresses neither proved the same nor apart.
+doubt = function (a: Pointer(u64), b: Pointer(u64), x: ghost u64, left: Access(a, x)) -> u64 {
+    b.dereference //~ ERROR LUS4008
+};

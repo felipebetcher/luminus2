@@ -213,6 +213,112 @@ pub(crate) fn bound_local(
     Ok(Some(local))
 }
 
+/// A part bound in front of the statement in work and opened there into
+/// `count` names with none written, or bound as one name where `count`
+/// is 1 and it gives no tuple: what a call gives back comes into scope,
+/// where the search for tokens finds it. None where no sequence stands to
+/// take the statement.
+pub(crate) fn opened(
+    check: &mut Ck<'_>,
+    node: Node,
+    began: &Began,
+    typed: Typed<Unknown>,
+    count: usize,
+) -> Elab<Option<Vec<luminus_kernel::Local<Unknown>>>> {
+    let tuple = matches!(check.weak_head(typed.type_())?, Value::TupleType(_));
+    let Some(local) = bound_local(check, node, began, typed)? else {
+        return Ok(None);
+    };
+    if !tuple {
+        return Ok(Some(vec![local]));
+    }
+    let Some(mut writing) = take(check) else {
+        return Ok(None);
+    };
+    writing.reserve(check, count);
+    let mut bindings = Vec::with_capacity(count);
+    let statement = writing.statement;
+    let outcome = check.in_front(statement, (), |check, ()| {
+        let subject = check.subject();
+        let whole = check.variable(Fresh::NEW, local)?;
+        Ok::<_, Stop>(check.open_statement(
+            &mut writing.sequence,
+            whole,
+            &subject,
+            count,
+            |_, _, binding| {
+                bindings.push(binding);
+                None
+            },
+        )?)
+    });
+    for binding in &bindings {
+        writing.entered(check, None, *binding);
+    }
+    put(check, writing);
+    outcome?;
+    check.bound_since(began.raised());
+    stand_at(check, at_node(node));
+    let mut locals = Vec::with_capacity(bindings.len());
+    for binding in bindings {
+        let Value::Local(local) = binding else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        locals.push(local);
+    }
+    Ok(Some(locals))
+}
+
+/// Takes apart, in front of the statement in work, a proof of a `type` of
+/// one constructor that is a local: an equation the checker was given,
+/// as the `same` of a read, so that what its unification learns, the
+/// value read being the content, holds to the end of the sequence
+/// (`language/memory.md`, A cell and its content). Nothing where no
+/// sequence with a type stands to take the statement, since only a
+/// sequence of a known type holds one. The answer says whether it was.
+pub(crate) fn taken_apart(
+    check: &mut Ck<'_>,
+    node: Node,
+    proof: luminus_kernel::Local<Unknown>,
+) -> Elab<bool> {
+    let Some(mut writing) = take(check) else {
+        return Ok(false);
+    };
+    if writing.sequence.expected().is_none() {
+        put(check, writing);
+        return Ok(false);
+    }
+    let mut bindings = Vec::new();
+    let statement = writing.statement;
+    let outcome = check.in_front(statement, (), |check, ()| {
+        let subject = check.subject();
+        let whole = check.variable(Fresh::NEW, proof)?;
+        check.take_statement(
+            &mut writing.sequence,
+            whole,
+            &subject,
+            0,
+            &[],
+            false,
+            |check, _, expected| Ok::<_, Stop>(check.written_typed(expected)?),
+            |_, _, binding| {
+                bindings.push(binding);
+                None
+            },
+            |check, hypothesis| crate::rows::stated(check, node, &hypothesis),
+            |_, _| Err(luminus_kernel::Wrong::Malformed.into()),
+            |_, _| luminus_kernel::Wrong::Malformed.into(),
+        )
+    });
+    for binding in &bindings {
+        writing.entered(check, None, *binding);
+    }
+    put(check, writing);
+    outcome?;
+    crate::elaboration::sync_refinement(check);
+    Ok(true)
+}
+
 /// Binds a part in front of the statement in work whatever it gives,
 /// and answers its name: an operator of the machine is bound so, and its
 /// equation is then a field of a name in scope

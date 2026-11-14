@@ -378,6 +378,28 @@ pub struct Parameter<U> {
     /// under the arguments before it. A driver that is shown every
     /// argument does not read it.
     pub default: DefaultShape<U>,
+    /// Whether the rule asks it again, once every other argument is
+    /// walked, where the driver answered `Argument::Last` the first time.
+    pub last: bool,
+}
+
+/// What a driver answers for a binder of a call, a constructor or a
+/// tuple: its part, or that it gives it last. A binder whose type is a
+/// token of one value may be given last: the rule gives the binders
+/// after it a variable of that type, which is that token by conversion,
+/// and asks the part again, where the binder stood, once the others are
+/// walked. So what a later argument gives back, bound in front of the
+/// statement, is in scope of the part (`language/tokens.md`, Where the
+/// search runs).
+pub enum Argument<U> {
+    Given(Typed<U>),
+    Last,
+}
+
+impl<U> From<Typed<U>> for Argument<U> {
+    fn from(typed: Typed<U>) -> Self {
+        Self::Given(typed)
+    }
 }
 
 /// A binder of a call handed to its driver, where its argument stands,
@@ -1112,13 +1134,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `NotAFunction`, `ArgumentCount`, `NewValueInsideExpression`, the
     /// unknown the function type waits on, and what `argument` refuses.
-    pub fn call<E: From<Refusal<R::Unknown>>>(
+    pub fn call<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
         &mut self,
         node: Over<'s, R>,
         function: Typed<R::Unknown>,
         subject: &Subject,
         count: usize,
-        argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
+        argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         let holding = self.take_passing(&function).map_err(refusal)?;
         let function_type = function.type_();
@@ -1168,12 +1190,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The application of a constructor or of a former, from its
     /// arguments on, apart from `call` as `call_of_function` is.
     #[inline(never)]
-    fn call_that_builds<E: From<Refusal<R::Unknown>>>(
+    fn call_that_builds<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
         &mut self,
         mut telescope: Telescope,
         builds: Builds,
-        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>
-        + Send,
+        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
     ) -> Result<Called<R::Unknown>, E> {
         let erased = self.telescope_kind(&telescope)? == Kind::Erased;
         let (parts, held) = self.fill(
@@ -1192,14 +1213,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// so that building a value, which nests once for each level of a
     /// term, holds none of its locals.
     #[inline(never)]
-    fn call_of_function<E: From<Refusal<R::Unknown>>>(
+    fn call_of_function<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
         &mut self,
         function: Value<R::Unknown>,
         function_type: Value<R::Unknown>,
         mut telescope: Telescope,
         in_cycle: Option<usize>,
-        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>
-        + Send,
+        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
     ) -> Result<Called<R::Unknown>, E> {
         let kind = self.telescope_kind(&telescope)?;
         let erased = kind == Kind::Erased;
@@ -1330,12 +1350,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// each holds that may not end where it builds a value: a field of a
     /// constructor or a tuple holds it below the value (`holds.rs`), and
     /// an argument of a former stands, so it holds nothing then.
-    fn fill<E: From<Refusal<R::Unknown>>>(
+    fn fill<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
         &mut self,
         telescope: &mut Telescope,
         (erased, builds): (bool, Option<Builds>),
         to: Given,
-        argument: &mut impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+        argument: &mut (impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send),
         given: &mut impl FnMut(
             &mut Self,
             usize,
@@ -1352,8 +1372,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => 0,
         };
         let first = telescope.given as usize;
-        let mut parts = Vec::with_capacity(count);
+        let mut parts: Vec<Option<Typed<R::Unknown>>> = Vec::with_capacity(count);
         let mut held = Vec::new();
+        let mut last = Vec::new();
         let frame_binder = self.frame_binder.take();
         for position in 0..count {
             let erased = erased || first + position < parameters;
@@ -1361,7 +1382,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .argument_begins(telescope, position, erased, to)
                 .map_err(refusal)?;
             let (mark, expected) = (parameter.mark, parameter.expected);
-            let mut part = argument(self, parameter)?;
+            let asked = parameter;
+            let mut part = match argument(self, parameter)?.into() {
+                Argument::Given(part) => part,
+                Argument::Last => {
+                    // A token of one value: a variable of its type stands
+                    // for it until it is given.
+                    if computed.is_some()
+                        || !self.class_of(expected.type_()).map_err(E::from)?.token
+                    {
+                        return Err(refusal(Wrong::Malformed));
+                    }
+                    let value = self.new_variable(expected.type_());
+                    self.argument_ends(raised).map_err(refusal)?;
+                    given(self, position, mark, expected.type_(), value)?;
+                    if let Some(Builds::Constructor { .. }) = builds {
+                        held.push(None);
+                    }
+                    self.give(telescope, value).map_err(refusal)?;
+                    last.push((position, asked, erased));
+                    parts.push(None);
+                    continue;
+                }
+            };
             self.frame_taken = frame_binder == Some(first + position);
             // What a field holds that may not end is the value's, under
             // the field; an argument of a former stands (`holds.rs`).
@@ -1387,8 +1430,36 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .map_err(refusal)?;
             }
             self.give(telescope, value).map_err(refusal)?;
-            parts.push(part);
+            parts.push(Some(part));
         }
+        // What is given last is walked after the others, in a position of
+        // its binder: what they bound in front stands before it.
+        for (position, asked, erased) in last {
+            let expected = asked.expected;
+            let raised = self.raised();
+            if erased {
+                self.enter_erased();
+            } else {
+                self.enter_held(expected.type_(), asked.mark, to)
+                    .map_err(refusal)?;
+            }
+            self.given_starts(matches!(to, Given::Built | Given::Field));
+            let parameter = Parameter {
+                last: true,
+                ..asked
+            };
+            let Argument::Given(part) = argument(self, parameter)?.into() else {
+                return Err(refusal(Wrong::Malformed));
+            };
+            self.part_at::<E>(&part, expected)?;
+            self.argument_ends(raised).map_err(refusal)?;
+            parts[position] = Some(part);
+        }
+        let parts = parts
+            .into_iter()
+            .map(|part| part.ok_or(Wrong::Malformed))
+            .collect::<Result<_, _>>()
+            .map_err(refusal)?;
         Ok((parts, held))
     }
 
@@ -1534,6 +1605,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             mark,
             erased,
             default,
+            last: false,
         };
         Ok((parameter, self.raised(), computed))
     }
@@ -1559,12 +1631,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `TupleUnexpected`, `FieldCount`, the unknown the type waits on, and
     /// what `field` refuses.
-    pub fn tuple<E: From<Refusal<R::Unknown>>>(
+    pub fn tuple<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
         &mut self,
         node: Over<'s, R>,
         expected: Expected<R::Unknown>,
         count: usize,
-        mut field: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
+        mut field: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         let mut telescope = match self.weak_head(expected.type_()).map_err(refusal)? {
             Value::TupleType(closure) => self.telescope_of(closure).map_err(refusal)?,

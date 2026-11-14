@@ -113,7 +113,13 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - A call is shown every argument. Its rule hands the driver each binder
   as a `Parameter`, with its default as a value under the arguments
   before it, so a driver that reads a source which leaves a binder out
-  has what to write; the kernel's reads none of it. A default is checked
+  has what to write; the kernel's reads none of it. A driver may answer
+  a binder whose type is a token of one value `Argument::Last`: the
+  rule gives the binders after it a variable of that type, which is any
+  token of the type by conversion, and asks the part again once the
+  others are walked, in a position of its binder (`typing.rs`, `fill`).
+  So what a later argument bound in front of the statement stands
+  before it, as the kernel's walk of the finished term has it. A default is checked
   against its binder by the rules of a function type and of a tuple
   type.
 - A function type holds its kind, and the rules read it as stated: the
@@ -161,7 +167,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `match` are joined on a trail of the slots they filled. A driver that
   walks a part later than where it stands marks the place
   (`Check::later`) and walks it inside `Check::resume`: its events are
-  replayed where the part stands.
+  replayed where the part stands. Whether the path to what is walked now
+  used a local, or a field of it, is answered from an index of its uses
+  in the log and the `match`es open (`Check::spent`), for a driver that
+  searches what is left.
 - `action.rs` is rule 6 of Rules. A block states on each definition
   whether it is an action, with a rank; the rule of a mention and the rule
   of a call log the reasons a body gives, the replay of the count keeps

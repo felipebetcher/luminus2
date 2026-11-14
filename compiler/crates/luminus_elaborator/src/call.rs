@@ -26,7 +26,7 @@ use std::collections::HashMap;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{
-    Asked, DefaultShape, Expected, Held, Parameter, Refusal, Sign, Standing, Typed,
+    Argument, Asked, DefaultShape, Expected, Held, Parameter, Refusal, Sign, Standing, Typed,
 };
 use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
 use luminus_terms::{Class, Unknown};
@@ -170,16 +170,41 @@ pub(crate) fn argument(
     entry: Option<Node>,
     parameter: Parameter<Unknown>,
     sign: &Sign,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Argument<Unknown>> {
     match entry {
+        // A `_` given to a token is the token left out.
+        Some(entry)
+            if matches!(check.run().statement.expression(entry), Expression::Hole)
+                && one_token(check, &parameter)? =>
+        {
+            left_out(check, entry, parameter, sign)
+        }
         Some(entry) => {
             let began = check.began();
             let typed = check_against(check, entry, parameter.expected)?;
             // An argument that gives a new value is bound in front of the
             // statement, and its name is given.
-            crate::front::named(check, entry, &began, typed)
+            Ok(Argument::Given(crate::front::named(
+                check, entry, &began, typed,
+            )?))
         }
         None => left_out(check, call, parameter, sign),
+    }
+}
+
+/// Whether a binder is a token of one value, which a call that leaves it
+/// out gives last, for the search to find once the call's other
+/// arguments are walked.
+fn one_token(check: &mut Ck<'_>, parameter: &Parameter<Unknown>) -> Elab<bool> {
+    if parameter.erased {
+        return Ok(false);
+    }
+    match check.class_of(parameter.expected.type_()) {
+        Ok(class) => Ok(class.token
+            && class.in_program == luminus_kernel::Answer::No
+            && class.used_once == luminus_kernel::Answer::Yes),
+        Err(Refusal::Stuck(_)) => Ok(false),
+        Err(Refusal::Wrong(wrong)) => Err(wrong.into()),
     }
 }
 
@@ -191,7 +216,7 @@ fn left_out(
     call: Node,
     parameter: Parameter<Unknown>,
     sign: &Sign,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Argument<Unknown>> {
     let held = if parameter.erased {
         Ok(Held::Ghost)
     } else {
@@ -203,6 +228,15 @@ fn left_out(
         DefaultShape::Written | DefaultShape::Found => None,
     };
     let role = match held {
+        // A token of one value is given last, and searched for then.
+        Ok(Held::Tracked) if one_token(check, &parameter)? => {
+            if !parameter.last {
+                return Ok(Argument::Last);
+            }
+            return Ok(Argument::Given(crate::tokens::answer(
+                check, call, parameter, name,
+            )?));
+        }
         Ok(Held::Tracked) => Role::Token {
             name,
             later: check.later(),
@@ -230,7 +264,9 @@ fn left_out(
         },
         Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
     };
-    Ok(crate::expression::unknown_at(check, parameter.expected, at_node(call), role)?.1)
+    Ok(Argument::Given(
+        crate::expression::unknown_at(check, parameter.expected, at_node(call), role)?.1,
+    ))
 }
 
 /// A `_` in the place of an expression: an unknown, where it stands in an

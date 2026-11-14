@@ -2055,7 +2055,7 @@ fn respected(
 /// (`language/syntax.md`, The hypothesis of a branch). It is made as a
 /// value: the names the branch binds are not open in the builder yet, and
 /// `hypothesis_type` writes it once they are.
-fn stated(
+pub(crate) fn stated(
     check: &mut Ck<'_>,
     node: Node,
     hypothesis: &Hypothesis<'_, Unknown>,

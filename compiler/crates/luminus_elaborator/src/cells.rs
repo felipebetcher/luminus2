@@ -274,46 +274,16 @@ fn opened_in_front(
     call: luminus_kernel::Typed<Unknown>,
     count: usize,
 ) -> Elab<luminus_kernel::Typed<Unknown>> {
-    let stands = || {
-        Message::new(
-            "this takes an access, and no statement stands here to bind it in front: write it in the body of a function",
-        )
+    let Some(bindings) = crate::front::opened(check, node, began, call, count)? else {
+        return Err(check.run_mut().error(
+            Code::OperatorCannotBeUsed,
+            at_node(node),
+            Message::new(
+                "this takes an access, and no statement stands here to bind it in front: write it in the body of a function",
+            ),
+        ));
     };
-    let Some(local) = crate::front::bound_local(check, node, began, call)? else {
-        return Err(check
-            .run_mut()
-            .error(Code::OperatorCannotBeUsed, at_node(node), stands()));
-    };
-    let Some(mut writing) = crate::front::take(check) else {
-        return Err(check
-            .run_mut()
-            .error(Code::OperatorCannotBeUsed, at_node(node), stands()));
-    };
-    writing.reserve(check, count);
-    let mut bindings = Vec::with_capacity(count);
-    let statement = writing.statement;
-    let outcome = check.in_front(statement, (), |check, ()| {
-        let subject = check.subject();
-        let whole = check.variable(Fresh::NEW, local)?;
-        Ok::<_, Stop>(check.open_statement(
-            &mut writing.sequence,
-            whole,
-            &subject,
-            count,
-            |_, _, binding| {
-                bindings.push(binding);
-                None
-            },
-        )?)
-    });
-    for binding in &bindings {
-        writing.entered(check, None, *binding);
-    }
-    crate::front::put(check, writing);
-    outcome?;
-    check.bound_since(began.raised());
-    crate::expression::stand_at(check, at_node(node));
-    let Some(Value::Local(value)) = bindings.first().copied() else {
+    let Some(&value) = bindings.first() else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     Ok(check.variable(Fresh::NEW, value)?)
@@ -488,19 +458,24 @@ fn opened_call<'s>(
 
 /// A member of the library found once and walked at each call.
 #[derive(Clone, Copy)]
-struct Library<'s> {
+pub(crate) struct Library<'s> {
     block: &'s std::sync::Arc<luminus_terms::Block>,
     member: luminus_terms::Member,
 }
 
 impl<'s> Library<'s> {
-    fn clone_walked(self, check: &mut Ck<'s>) -> Elab<luminus_kernel::Typed<Unknown>> {
+    pub(crate) fn clone_walked(self, check: &mut Ck<'s>) -> Elab<luminus_kernel::Typed<Unknown>> {
         crate::resolve::member(check, self.block, self.member)
     }
 }
 
 /// The member `name` of the module of `Pointer`.
-fn library_in<'s>(check: &mut Ck<'s>, node: Node, name: Name, home: usize) -> Elab<Library<'s>> {
+pub(crate) fn library_in<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    name: Name,
+    home: usize,
+) -> Elab<Library<'s>> {
     match check.run_mut().library_member_in(name, home) {
         Some((block, member)) => Ok(Library { block, member }),
         None => Err(crate::literals::missing(
@@ -514,7 +489,7 @@ fn library_in<'s>(check: &mut Ck<'s>, node: Node, name: Name, home: usize) -> El
 
 /// The address of a block of the module of `Pointer`: the file's own
 /// where it is that module, or the module of memory the run reached.
-fn home(check: &mut Ck<'_>, node: Node) -> Elab<usize> {
+pub(crate) fn home(check: &mut Ck<'_>, node: Node) -> Elab<usize> {
     let now = check.run().statement_index;
     let found = check
         .run_mut()

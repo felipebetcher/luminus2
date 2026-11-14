@@ -1101,6 +1101,10 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::ContentsKeepLength
         | Name::FrameCell
         | Name::Forget
+        | Name::SplitPart
+        | Name::JoinPart
+        | Name::Thaw
+        | Name::Freeze
         | Name::ReadAt
         | Name::MoveOutAt
         | Name::WriteAt

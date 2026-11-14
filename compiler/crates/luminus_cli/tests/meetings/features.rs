@@ -157,7 +157,9 @@ impl Feature {
             Self::Constant => &["constants"],
             Self::Trait => &["traits"],
             Self::Loop | Self::Write => &["loops"],
-            Self::Memory => &["memory"],
+            // A token a call leaves out is found by the search: an access
+            // a read or a write of a cell takes.
+            Self::Memory => &["memory", "tokens"],
         }
     }
 }

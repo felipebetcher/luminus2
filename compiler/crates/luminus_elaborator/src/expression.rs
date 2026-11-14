@@ -60,8 +60,8 @@
 use luminus_diagnostics::{Code, Message, Value as Named};
 
 use luminus_kernel::{
-    Asked, BinderPart, Binds, DefaultPart, Expected, Fresh, Refusal, Sequence, Shape, Sign,
-    Standing, Subject, Typed, Value,
+    Argument, Asked, BinderPart, Binds, DefaultPart, Expected, Fresh, Refusal, Sequence, Shape,
+    Sign, Standing, Subject, Typed, Value,
 };
 use luminus_syntax::{
     BinderForm, Children, Expression, Node, Pattern, Postfix, StatementForm, Token,
@@ -844,19 +844,24 @@ fn dereferenced(check: &mut Ck<'_>, node: Node, primary: Node) -> Elab<Typed<Unk
     };
     let function = crate::resolve::member(check, block, member)?;
     let read = call_written(check, node, function, vec![(Some("at"), at)])?;
-    let read = match crate::front::bound(check, node, &began, read)? {
-        Ok(name) => name,
-        Err(_) => {
-            return Err(check.run_mut().error(
-                Code::OperatorCannotBeUsed,
-                at_node(node),
-                Message::new(
-                    "a read of a cell takes its access, and no statement stands here to bind it in front: write it in the body of a function",
-                ),
-            ));
-        }
+    // What the read gives is opened into names with none written: the
+    // access it gives back comes into scope, and the value is the first.
+    let Some(names) = crate::front::opened(check, node, &began, read, 3)? else {
+        return Err(check.run_mut().error(
+            Code::OperatorCannotBeUsed,
+            at_node(node),
+            Message::new(
+                "a read of a cell takes its access, and no statement stands here to bind it in front: write it in the body of a function",
+            ),
+        ));
     };
-    field_written(check, read, 0)
+    let (Some(&value), Some(&same)) = (names.first(), names.get(1)) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    // The equation of the read is taken apart: the value read is the
+    // content, by conversion.
+    crate::front::taken_apart(check, node, same)?;
+    Ok(check.variable(Fresh::NEW, value)?)
 }
 
 /// A `T` where a `Content(T)` is expected is its `.Initialized`
@@ -1707,7 +1712,7 @@ pub(crate) fn call<'s>(
         if filled[position].is_none()
             && let Some(fuel) = crate::measure::at_call(check, called, &parameter, at_node(node))
         {
-            return fuel;
+            return fuel.map(Argument::from);
         }
         argument(check, node, filled[position], parameter, &signs[position])
     })
@@ -1838,7 +1843,7 @@ fn fill_and_call(
         if filled[position].is_none()
             && let Some(fuel) = crate::measure::at_call(check, callee, &parameter, at_node(node))
         {
-            return fuel;
+            return fuel.map(Argument::from);
         }
         match filled[position].take() {
             Some(Operand::Node(entry)) => {
@@ -1846,7 +1851,7 @@ fn fill_and_call(
             }
             Some(Operand::Walked { node: at, part }) => {
                 stand_at(check, at_node(at));
-                checked(check, at, part.part(), parameter.expected)
+                checked(check, at, part.part(), parameter.expected).map(Argument::from)
             }
             None => argument(check, node, None, parameter, &signs[position]),
         }
@@ -1941,7 +1946,9 @@ fn construct<'s>(
         match parameters.filter(|_| position < count) {
             Some(parameters) => {
                 let value = check.argument_at(parameters, position)?;
-                Ok(check.written_back(value, parameter.expected)?)
+                Ok(Argument::Given(
+                    check.written_back(value, parameter.expected)?,
+                ))
             }
             None => argument(
                 check,
@@ -4446,7 +4453,7 @@ fn argument_on(check: &mut Ck<'_>, type_: Value<Unknown>, path: &[u32]) -> Elab<
 /// variable or a value that waits, which a family is written over.
 ///
 /// O(the arguments) comparisons, each with O(the scope) for its proof.
-fn cast_where_equal(
+pub(crate) fn cast_where_equal(
     check: &mut Ck<'_>,
     node: Node,
     typed: Typed<Unknown>,

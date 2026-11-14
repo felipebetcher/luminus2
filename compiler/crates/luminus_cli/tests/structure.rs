@@ -332,9 +332,14 @@ const DECIDERS: &[Decider] = &[
                  refined as it stands",
             ),
             (
-                "luminus_elaborator/src/cells.rs free opened_in_front",
-                "a read of a local with an address or of an element, bound in front and opened, \
-                 its tokens given back into scope",
+                "luminus_elaborator/src/front.rs free opened",
+                "a call bound in front and opened, the tokens it gives back into scope: a read, \
+                 and a move of the search for tokens",
+            ),
+            (
+                "luminus_elaborator/src/front.rs free taken_apart",
+                "the equation a read gives, taken apart in front so that the value read is the \
+                 content",
             ),
             (
                 "luminus_elaborator/src/front.rs free bind",
@@ -419,9 +424,14 @@ const DECIDERS: &[Decider] = &[
                  unknowns the fit solves, some through the unknowns quote made of them",
             ),
             (
-                "luminus_elaborator/src/tokens.rs free found",
-                "a fit tried and given up: whether an access at the address asked is the token \
-                 asked, its content and part the unknowns the fit solves",
+                "luminus_elaborator/src/tokens.rs free by_arguments",
+                "a fit tried and given up: whether a token of a former with no address is the one \
+                 asked, its arguments the unknowns the fit solves",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free settle_token",
+                "the fit of the token found for a request that waited, which solves its open \
+                 arguments before the token stands for it",
             ),
             (
                 "luminus_elaborator/src/judgment.rs free bound_at",

@@ -39,7 +39,8 @@ pub use rules::termination::{CycleMention, Passed, goes_down};
 pub use rules::typed::{Expected, Mismatched, Over, Reads, Typed, Walked, Writing};
 pub use rules::typing::Statements;
 pub use rules::typing::{
-    BinderPart, Binding, Binds, DefaultPart, Fields, Numeric, Parameter, Sequence, Telescope,
+    Argument, BinderPart, Binding, Binds, DefaultPart, Fields, Numeric, Parameter, Sequence,
+    Telescope,
 };
 pub use rules::unify::Equation;
 pub use rules::value::{

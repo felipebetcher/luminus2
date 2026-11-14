@@ -66,6 +66,15 @@
 //! from the first and passes over them at the second, so the log is still
 //! replayed once, in the order of the source.
 //!
+//! **What a path used.** Beside the log, each use is kept by its local,
+//! with the event it stands at, and the `match`es whose branches are being
+//! walked keep where each branch began: a use stands on the path to what
+//! is walked now unless it is in an earlier branch of one of them. So
+//! whoever searches what is left of a value used once asks it in O(the
+//! uses of that local) (`Check::spent`), with no replay. A use the replay
+//! finds erased is taken as one: the answer steers a search, which the
+//! replay checks.
+//!
 //! **What runs.** The log also holds what rule 6 of Rules reads of where
 //! a part stands (`action.rs`): each reason a mention or a call gives the
 //! member in work to be an action, kept by the replay where code runs,
@@ -355,6 +364,36 @@ pub struct Later<U, P> {
     serial: u32,
     standing: Standing<U>,
     place: P,
+}
+
+impl<U, P> Later<U, P> {
+    /// Whether the part stands in the log at or after `event`: inside a
+    /// part or a statement that began there. A part that is erased stands
+    /// nowhere.
+    #[must_use]
+    pub fn stands_from(&self, event: Option<u32>) -> bool {
+        match (self.splice, event) {
+            (Some(splice), Some(event)) => splice >= event,
+            (Some(_), None) => true,
+            (None, _) => false,
+        }
+    }
+}
+
+impl Began {
+    /// The event the walk of the part began at; none where it is erased.
+    #[must_use]
+    pub fn event(&self) -> Option<u32> {
+        self.0.0
+    }
+}
+
+impl StatementDepth {
+    /// The event the statement began at; none where it is erased.
+    #[must_use]
+    pub fn event(&self) -> Option<u32> {
+        self.0
+    }
 }
 
 /// What a subject is, once its rule knows.
@@ -715,6 +754,16 @@ pub(crate) struct Count<U, P> {
     /// What a rule owes of a class that read a `type` that lacked
     /// constructors, asked again when the block ends.
     owed: Vec<(Obligation<U>, P)>,
+    /// Each use logged, by its local: the event of the use and the event
+    /// it stands at, which differ for a part walked later (`resume`), for
+    /// whoever asks whether a path used a value (`Check::spent`).
+    uses: std::collections::HashMap<Local<U>, Vec<(u32, u32)>, luminus_structures::WordBuildHasher>,
+    /// Where a part walked later stands while it is walked: the uses
+    /// logged then stand there.
+    standing_at: Option<u32>,
+    /// The `match`es whose branches are being walked, outermost first:
+    /// the event that began each, and that of each of its branches.
+    open_branches: Vec<(u32, Vec<u32>)>,
 }
 
 /// A function type that states no kind, read while a `type` of the block
@@ -752,6 +801,9 @@ impl<U, P: Default> Count<U, P> {
             declaring: false,
             owed_kinds: Vec::new(),
             owed: Vec::new(),
+            uses: std::collections::HashMap::default(),
+            standing_at: None,
+            open_branches: Vec::new(),
         }
     }
 
@@ -761,6 +813,14 @@ impl<U, P: Default> Count<U, P> {
 
     pub(crate) fn truncate(&mut self, written: usize) {
         self.events.truncate(written);
+        let written = written as u32;
+        for uses in self.uses.values_mut() {
+            uses.retain(|&(event, _)| event < written);
+        }
+        self.open_branches.retain(|(began, _)| *began < written);
+        for (_, branches) in &mut self.open_branches {
+            branches.retain(|&branch| branch < written);
+        }
     }
 }
 
@@ -1563,7 +1623,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if later.splice.is_some() {
             self.count.events.push(Event::Spliced { count: 0 });
         }
+        let stands = later.splice.or(self.count.standing_at);
+        let standing = std::mem::replace(&mut self.count.standing_at, stands);
         let answer = walk(self, kept);
+        self.count.standing_at = standing;
         if let Some(splice) = later.splice {
             let end = self.count.events.len();
             self.count.events[head] = Event::Spliced {
@@ -1865,6 +1928,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// used where it stands.
     pub(crate) fn mention_local(&mut self, local: Local<R::Unknown>) -> Value<R::Unknown> {
         let place = self.count.place;
+        if self.count.erased == 0 {
+            let event = self.count.events.len() as u32;
+            let stands = self.count.standing_at.unwrap_or(event);
+            self.count
+                .uses
+                .entry(local)
+                .or_default()
+                .push((event, stands));
+        }
         self.log(Event::Use { local, place });
         self.state.region.locals[local.0].type_
     }
@@ -2025,11 +2097,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     pub(crate) fn branches_begin(&mut self) {
+        if self.count.erased == 0 {
+            let event = self.count.events.len() as u32;
+            self.count.open_branches.push((event, Vec::new()));
+        }
         self.log(Event::Branches);
     }
 
     pub(crate) fn branch_begins(&mut self) {
+        self.branch_opens();
         self.log(Event::Branch);
+    }
+
+    /// Notes that a branch of the innermost `match` begins here.
+    fn branch_opens(&mut self) {
+        if self.count.erased == 0 {
+            let event = self.count.events.len() as u32;
+            if let Some((_, branches)) = self.count.open_branches.last_mut() {
+                branches.push(event);
+            }
+        }
     }
 
     /// The function of the join point `local` ended.
@@ -2045,6 +2132,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A branch no value reaches: of a constructor that does not fit, or
     /// a default that stands for none.
     pub(crate) fn unreached_branch_begins(&mut self) {
+        self.branch_opens();
         self.log(Event::Branch);
         self.log(Event::Unreached);
     }
@@ -2096,7 +2184,58 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     pub(crate) fn branches_end(&mut self) {
+        if self.count.erased == 0 {
+            self.count.open_branches.pop();
+        }
         self.log(Event::EndBranches);
+    }
+
+    /// Where the path to what is walked now used `local`, or a part of
+    /// it that holds the field path `path`: a use of the local, or of a
+    /// field read of it on the way to the path, that stands on the path
+    /// and not in an earlier branch of a `match` whose branches are still
+    /// being walked. A use whose position the replay finds erased is
+    /// taken as one too: what asks is a search, which the replay checks.
+    /// O(the uses of the local, each the fields read of it).
+    #[must_use]
+    pub fn spent(&self, local: Local<R::Unknown>, path: &[u32]) -> Option<R::Place> {
+        let uses = self.count.uses.get(&local)?;
+        'uses: for &(event, stands) in uses.iter().rev() {
+            for (_, branches) in &self.count.open_branches {
+                if let Some(&current) = branches.last()
+                    && branches.first().is_some_and(|&first| first <= stands)
+                    && stands < current
+                {
+                    continue 'uses;
+                }
+            }
+            let Some(&Event::Use { place, .. }) = self.count.events.get(event as usize) else {
+                continue;
+            };
+            // The fields read of it, the first read first: the subjects
+            // around the use, innermost first.
+            let mut read = Vec::new();
+            let mut at = event as usize;
+            while let Some(before) = at.checked_sub(1) {
+                match self.count.events[before] {
+                    Event::EnterSubject {
+                        kind: SubjectKind::Project { field, .. },
+                        ..
+                    } => read.push(field),
+                    // A record a pattern opens is not used: its names are.
+                    Event::EnterSubject {
+                        kind: SubjectKind::Opened { .. },
+                        ..
+                    } => continue 'uses,
+                    _ => break,
+                }
+                at = before;
+            }
+            if read.iter().zip(path).all(|(one, other)| one == other) && read.len() <= path.len() {
+                return Some(place);
+            }
+        }
+        None
     }
 
     /// Asks what a rule owes of a class: now where the class is known, at
@@ -2433,6 +2572,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn discard_count(&mut self) {
         self.count.declaring = false;
         self.count.events.clear();
+        self.count.uses.clear();
+        self.count.open_branches.clear();
+        self.count.standing_at = None;
         self.count.faults.clear();
         self.count.flows.clear();
         self.count.held.clear();
@@ -2487,6 +2629,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn settle(&mut self) -> Result<Faults<'s, R>, Wrong> {
         let mut events = std::mem::take(&mut self.count.events);
         self.count.flows.clear();
+        self.count.uses.clear();
+        self.count.open_branches.clear();
         self.count.erased = 0;
         self.count.new_values = 0;
         self.count.undecided.clear();
