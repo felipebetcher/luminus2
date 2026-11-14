@@ -33,7 +33,8 @@
 //! equation of an external, `computation.rs`), then a constructor gives
 //! its parameters and the fields it holds in the program, a tuple its
 //! fields, a list its items and a former its arguments, since a type
-//! given to a key is compared by them. A field of class `ghost` is
+//! given to a key is compared by them. A float literal is a value form
+//! as it stands (`floats.rs`). A field of class `ghost` is
 //! dropped (`language/values.md`, Value forms). A function, a sort, a
 //! function type and a tuple type are value forms as they stand.
 //!
@@ -129,6 +130,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         }
                     }
                 },
+                // A float literal is a value form (`floats.rs`).
+                Value::Neutral(_) if self.float_literal(value)?.is_some() => {}
                 Value::Neutral(neutral) => {
                     let node = self.state.region.neutrals[neutral.0];
                     match (node.head, node.elimination) {

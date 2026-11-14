@@ -144,8 +144,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) {
             return Ok(None);
         }
-        if self.known_name(member.global()) == Some(Known::Layout) {
-            return self.layout_call(member, runs);
+        match self.known_name(member.global()) {
+            Some(Known::Layout) => return self.layout_call(member, runs),
+            // Its result is the float literal itself.
+            Some(Known::FromBits { .. }) => return Ok(None),
+            _ => {}
         }
         let type_ = self.state.declared_type(&self.run, member.mention)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
@@ -192,6 +195,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 signed: Some(signed),
                 bits: Some(bits),
             }) => (signed, bits),
+            Ok(Numeric::Float { double: Some(_) }) => {
+                return self.float_by_equation(closure, word_type);
+            }
             // A sign or a width not known yet: a comparison that asked
             // waits on it.
             Err(crate::rules::run::Refusal::Stuck(unknown)) => {
@@ -255,6 +261,55 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(Some(self.state.region.tuple(fields)))
     }
 
+    /// The value of a result type `(r: Float(p), same: P(r))` whose
+    /// equation names the bits of `r`: the float literal of those bits
+    /// (`floats.rs`).
+    fn float_by_equation(
+        &mut self,
+        closure: crate::rules::value::Closure,
+        float_type: Value<R::Unknown>,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let mut telescope = self.telescope_of(closure)?;
+        let variable = self.bind(&mut telescope)?;
+        let equation = self.parameter(&telescope)?;
+        let Some(equal) = self.equality(equation)? else {
+            return Ok(None);
+        };
+        let (from_bits, number) = match self.reads_bits_of(equal.left, variable)? {
+            Some(from_bits) => (from_bits, equal.right),
+            None => match self.reads_bits_of(equal.right, variable)? {
+                Some(from_bits) => (from_bits, equal.left),
+                None => return Ok(None),
+            },
+        };
+        let Some((false, magnitude)) = self.closed_integer(number)? else {
+            if let Some(unknown) = self.unknown_held(number)? {
+                self.rule_waits.get_or_insert(unknown);
+            }
+            return Ok(None);
+        };
+        let Value::Rigid(float) = self.weak_head(float_type)? else {
+            return Ok(None);
+        };
+        let given = self.state.region.rigids[float.0]
+            .arguments
+            .unwrap_or(crate::rules::value::Arguments::NONE);
+        let precision = self
+            .state
+            .region
+            .value(given.start)
+            .ok_or(Wrong::Malformed)?;
+        let Some(literal) = self.float_of_bits(from_bits, precision, &magnitude)? else {
+            return Ok(None);
+        };
+        let mut at_value = self.telescope_of(closure)?;
+        self.give(&mut at_value, literal)?;
+        let proof_type = self.parameter(&at_value)?;
+        let proof = self.state.region.local(proof_type);
+        let fields = self.state.run_of(&[literal, proof]);
+        Ok(Some(self.state.region.tuple(fields)))
+    }
+
     /// The value of a result type of two constructors of one field each,
     /// `Decision(P)` or a checked form's `Result(T, E)`: the first whose
     /// field computes, a record whose equation names its value
@@ -311,21 +366,140 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(None)
     }
 
-    /// Whether a proposition holds on closed numbers alone: it computes
-    /// to `Unit`, or the reading of it with no hypothesis has no unknown
-    /// and what it says, negated, cannot hold. A proposition that reads a
-    /// number not closed is not proved here.
+    /// Whether a proposition holds on closed values alone: it computes
+    /// to `Unit`; it is an `Equal` whose row is `Unit`, or the negation
+    /// of one `refuted_closed` refutes, as two constructors written out;
+    /// it is a tuple of such, each under the fields before it; or the
+    /// reading of it with no hypothesis has no unknown and what it says,
+    /// negated, cannot hold. A proposition that reads a number not closed
+    /// is not proved here. O(the fields, each a row or a reading).
     fn proved_closed(&mut self, proposition: Value<R::Unknown>) -> Result<bool, Wrong> {
-        if let Value::Rigid(rigid) = self.weak_head(proposition)? {
-            let node = self.state.region.rigids[rigid.0];
-            if matches!(self.known_name(node.global()), Some(Known::Unit)) {
+        self.nested(|check| check.proved_closed_here(proposition))
+    }
+
+    fn proved_closed_here(&mut self, proposition: Value<R::Unknown>) -> Result<bool, Wrong> {
+        let known = |check: &mut Self,
+                     row: Option<crate::rules::equality::Row<R::Unknown>>,
+                     wanted| {
+            Ok::<_, Wrong>(match row {
+                Some(crate::rules::equality::Row::Type(type_)) => match check.weak_head(type_)? {
+                    Value::Rigid(rigid) => {
+                        let node = check.state.region.rigids[rigid.0];
+                        check.known_name(node.global()) == Some(wanted)
+                    }
+                    _ => false,
+                },
+                _ => false,
+            })
+        };
+        match self.weak_head(proposition)? {
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                if matches!(self.known_name(node.global()), Some(Known::Unit)) {
+                    return Ok(true);
+                }
+                if let Some(equal) = self.equality(proposition)? {
+                    let row = self.row(equal)?;
+                    if known(self, row, Known::Unit)? {
+                        return Ok(true);
+                    }
+                }
+            }
+            Value::TupleType(closure) => {
+                let mut telescope = self.telescope_of(closure)?;
+                while telescope.given() < telescope.count() {
+                    let field = self.parameter(&telescope)?;
+                    if !self.proved_closed(field)? {
+                        return Ok(false);
+                    }
+                    self.bind(&mut telescope)?;
+                }
                 return Ok(true);
             }
+            // `Not(P)`: a function of one binder to `Empty`.
+            Value::FunctionType(closure) => {
+                let mut telescope = self.telescope_of(closure)?;
+                if telescope.count() == 1 {
+                    let negated = self.parameter(&telescope)?;
+                    self.bind(&mut telescope)?;
+                    let result = self.result(&telescope)?;
+                    let empty = match self.weak_head(result)? {
+                        Value::Rigid(rigid) => {
+                            let node = self.state.region.rigids[rigid.0];
+                            self.known_name(node.global()) == Some(Known::Empty)
+                        }
+                        _ => false,
+                    };
+                    if empty && self.refuted_closed(negated)? {
+                        return Ok(true);
+                    }
+                }
+            }
+            _ => {}
         }
         let Some(reading) = self.read_hole(&[], proposition)? else {
             return Ok(false);
         };
         Ok(reading.problem.unknowns == 0 && !reading.problem.holds(&[]))
+    }
+
+    /// Whether a proposition fails on closed values alone: it is
+    /// `Empty`, an `Equal` whose row is `Empty`, the negation of one
+    /// `proved_closed` proves, a tuple with such a field, or the reading
+    /// of it with no hypothesis has no unknown and what it says, negated,
+    /// holds. O(the fields, each a row or a reading).
+    fn refuted_closed(&mut self, proposition: Value<R::Unknown>) -> Result<bool, Wrong> {
+        self.nested(|check| check.refuted_closed_here(proposition))
+    }
+
+    fn refuted_closed_here(&mut self, proposition: Value<R::Unknown>) -> Result<bool, Wrong> {
+        match self.weak_head(proposition)? {
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                if matches!(self.known_name(node.global()), Some(Known::Empty)) {
+                    return Ok(true);
+                }
+                if let Some(equal) = self.equality(proposition)?
+                    && let Some(crate::rules::equality::Row::Type(type_)) = self.row(equal)?
+                    && let Value::Rigid(row) = self.weak_head(type_)?
+                {
+                    let row = self.state.region.rigids[row.0];
+                    if self.known_name(row.global()) == Some(Known::Empty) {
+                        return Ok(true);
+                    }
+                }
+            }
+            Value::TupleType(closure) => {
+                let mut telescope = self.telescope_of(closure)?;
+                while telescope.given() < telescope.count() {
+                    let field = self.parameter(&telescope)?;
+                    if self.refuted_closed(field)? {
+                        return Ok(true);
+                    }
+                    self.bind(&mut telescope)?;
+                }
+                return Ok(false);
+            }
+            Value::FunctionType(closure) => {
+                let mut telescope = self.telescope_of(closure)?;
+                if telescope.count() == 1 {
+                    let negated = self.parameter(&telescope)?;
+                    self.bind(&mut telescope)?;
+                    let result = self.result(&telescope)?;
+                    if let Value::Rigid(rigid) = self.weak_head(result)? {
+                        let node = self.state.region.rigids[rigid.0];
+                        if self.known_name(node.global()) == Some(Known::Empty) {
+                            return self.proved_closed(negated);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        let Some(reading) = self.read_hole(&[], proposition)? else {
+            return Ok(false);
+        };
+        Ok(reading.problem.unknowns == 0 && reading.problem.holds(&[]))
     }
 
     /// How one side of an equation reads the number of a variable of a

@@ -233,6 +233,15 @@ pub trait Run<'s>: Sized {
         None
     }
 
+    /// Asked for the mention, in the block in work, of the member stated
+    /// `FromBits` of the member `bits_of` of the block `of`: what writes
+    /// the float literal of bits the checker computed (`floats.rs`).
+    /// None where the block states no such mention, and the call that
+    /// asked is then not computed.
+    fn literal_of_bits(&mut self, _of: &'s Arc<Block>, _bits_of: Member) -> Option<Term> {
+        None
+    }
+
     /// Asked for the member stated `Fraction` of the former `former` of
     /// the block `of`, none for the block in work, that a hole reads
     /// (`reading.rs`): its mention, which the block in work states among

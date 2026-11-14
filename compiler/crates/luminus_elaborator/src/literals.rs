@@ -178,8 +178,97 @@ pub(crate) fn number(
             let typed = fraction_of(check, node, Name::RationalFraction, domain)?;
             crate::expression::checked(check, node, typed, expected)
         }
+        Numeric::Float { double } => float_at(check, node, expected, double),
         Numeric::Other => Err(Stop::from(luminus_kernel::Wrong::NoNumber)),
     }
+}
+
+/// A float literal, `1.5` or `6.02e23`, against the type expected of it;
+/// it waits on that type as a number does.
+pub(crate) fn float(
+    check: &mut Ck<'_>,
+    node: Node,
+    expected: Option<Expected<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    let expected = match expected {
+        Some(expected) => expected,
+        None => crate::expression::unknown_expected(check, node)?,
+    };
+    if let Some(on) = check.waits_on(expected.type_())? {
+        let step = Step::Check { node, expected };
+        return postpone(check, step, Some(expected), on, at_node(node));
+    }
+    match check.numeric(expected.type_())? {
+        Numeric::Float { double } => float_at(check, node, expected, double),
+        _ => Err(check.run_mut().error(
+            Code::TypeMismatch,
+            at_node(node),
+            Message::new("a float stands where no float is expected"),
+        )),
+    }
+}
+
+/// The float of a decimal at a float type (`language/values.md`,
+/// Literals, Floats): the nearest float, ties to the even last digit, an
+/// infinity past the largest, which Rust's reading of `f32` and `f64`
+/// gives. It stands as `from_bits(precision, bits).x`, a value form, so
+/// the kernel reads nothing of the decimal.
+fn float_at(
+    check: &mut Ck<'_>,
+    node: Node,
+    expected: Expected<Unknown>,
+    double: Option<bool>,
+) -> Elab<Typed<Unknown>> {
+    let Some(double) = double else {
+        return Err(not_read(
+            check,
+            node,
+            "a float at a precision that is a key",
+        ));
+    };
+    let statement = check.run().statement;
+    let text: String = statement
+        .token_text(statement.first_token(node))
+        .chars()
+        .filter(|&character| character != '_')
+        .collect();
+    let bits = if double {
+        text.parse::<f64>().map(f64::to_bits)
+    } else {
+        text.parse::<f32>().map(|x| u64::from(x.to_bits()))
+    };
+    let bits = bits.map_err(|_| Stop::from(luminus_kernel::Wrong::Malformed))?;
+    let domain = crate::operators::Domain::of(
+        check,
+        Numeric::Float {
+            double: Some(double),
+        },
+        expected.type_(),
+    )?
+    .ok_or(Stop::from(luminus_kernel::Wrong::Malformed))?;
+    let form = "a float";
+    let function = crate::operators::library_in(check, node, Name::FromBits, form, domain)?;
+    let weak = check.weak_head(expected.type_())?;
+    let precision = match check.shape(weak)?.0 {
+        luminus_kernel::Shape::Rigid(_, Some(arguments)) if arguments.count() == 1 => {
+            check.argument_at(arguments, 0)?
+        }
+        _ => return Err(Stop::from(luminus_kernel::Wrong::Malformed)),
+    };
+    let words = natural::from_word(bits);
+    let subject = check.subject();
+    let built = check.call(
+        Fresh::NEW,
+        function,
+        &subject,
+        2,
+        |check, parameter| match parameter.position {
+            0 => Ok::<_, Stop>(check.written_back(precision, parameter.expected)?),
+            _ => Ok(check.number(Fresh::NEW, parameter.expected, false, &words)?),
+        },
+    )?;
+    let float = crate::expression::field_written(check, built, 0)?;
+    crate::expression::checked(check, node, float, expected)
 }
 
 /// A number where a part or a rational is expected (`language/values.md`,

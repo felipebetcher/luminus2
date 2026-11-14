@@ -1,0 +1,68 @@
+// A float literal is the float nearest the decimal, at the float type
+// expected: `from_bits` of its bits, a value form.
+
+(f32, f64, Float, bits_of, from_bits) = std.floats;
+
+tenth: f64 = 0.1;
+tenth_bits: Equal(bits_of(tenth), 4591870180066957722) = .Reflexivity;
+negative_zero: f64 = -0.0;
+negative_zero_bits: Equal(bits_of(negative_zero), 9223372036854775808) = .Reflexivity;
+half_single: f32 = 1.5;
+half_single_bits: Equal(bits_of(half_single), 1069547520) = .Reflexivity;
+large: f64 = 6.02e23;
+large_bits: Equal(bits_of(large), 4962930089146241889) = .Reflexivity;
+past_the_largest: f32 = 1e39;
+infinite: Equal(bits_of(past_the_largest), 2139095040) = .Reflexivity;
+
+// A number with no point where a float is expected is the float of it.
+three: f64 = 3;
+three_bits: Equal(bits_of(three), 4613937818241073152) = .Reflexivity;
+
+// It is `from_bits` of those bits.
+spelled: Equal(tenth, from_bits(precision = .Double, bits = 4591870180066957722).x) = .Reflexivity;
+
+// Two literals are one where their bits are, and differ otherwise.
+half: f64 = 0.5;
+also_half: f64 = 0.50;
+zero: f64 = 0.0;
+same: Equal(half, also_half) = .Reflexivity;
+apart = function (equal: Equal(zero, negative_zero)) -> Empty { equal };
+
+// Where no float is expected, a float literal is a type error.
+wrong: u32 = 1.5; //~ ERROR LUS2001
+
+// The operators of the machine on floats compute on literals to the
+// literal of the bits their outcome gives: the rounding of the exact
+// result.
+quarter: f64 = 0.25;
+three_quarters = half + quarter;
+three_quarters_bits: Equal(bits_of(three_quarters), 4604930618986332160) = .Reflexivity;
+fifth: f64 = 0.2;
+rounded = tenth + fifth;
+rounded_bits: Equal(bits_of(rounded), 4599075939470750516) = .Reflexivity;
+product = half * quarter;
+product_bits: Equal(bits_of(product), 4593671619917905920) = .Reflexivity;
+
+// A comparison decides, IEEE 754's: `0.0 == -0.0`, and with a NaN only
+// `!=` holds.
+side = function (P: proposition Type = _, decision: Decision(P)) -> Natural {
+    match decision {
+        .Yes { 1 }
+        .No { 0 }
+    }
+};
+smaller = quarter < half;
+smaller_holds: Equal(side(smaller), 1) = .Reflexivity;
+larger = half < quarter;
+larger_fails: Equal(side(larger), 0) = .Reflexivity;
+zeros = zero == negative_zero;
+zeros_hold: Equal(side(zeros), 1) = .Reflexivity;
+nan: f64 = from_bits(precision = .Double, bits = 9221120237041090560).x;
+nan_same = nan == nan;
+nan_same_fails: Equal(side(nan_same), 0) = .Reflexivity;
+nan_differs = nan != nan;
+nan_differs_holds: Equal(side(nan_differs), 1) = .Reflexivity;
+
+// In code that runs, an operator is the instruction, bound in front.
+scaled = function (x: f64, y: f64) -> f64 { x * y + x };
+less = function (x: f32, y: f32) -> Decision(x < y) { x < y };

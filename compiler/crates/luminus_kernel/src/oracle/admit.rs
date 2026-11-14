@@ -473,13 +473,17 @@ pub(crate) struct Admission<'s> {
 /// lemma; the members that read the number of an integer of a fixed
 /// type, by the former of that type and by whether the number has a
 /// sign; the members stated `Fraction` its holes read, by the former of
-/// their type; and the laws of those, by the member and the kind.
+/// their type; the laws of those, by the member and the kind; and the
+/// members stated `FromBits`, by the member `bits_of` they name.
 pub(crate) struct Stated {
     rules: Rules,
     mentions: HashMap<Symbol, Term>,
     numbers: HashMap<(Symbol, bool), Term>,
     /// The members stated `Fraction`, by the former of their type.
     fractions: HashMap<Symbol, Term>,
+    /// The members stated `FromBits`, by the member stated `BitsOf` they
+    /// name.
+    floats: HashMap<Symbol, Term>,
     /// The laws of fraction types, by the member stated `Fraction` and
     /// the kind.
     laws: HashMap<(Symbol, crate::rules::reading::LawKind), luminus_terms::FractionLaw>,
@@ -501,6 +505,7 @@ impl Stated {
             mentions: HashMap::new(),
             numbers: HashMap::new(),
             fractions: HashMap::new(),
+            floats: HashMap::new(),
             laws: HashMap::new(),
         };
         for &mention in block.rules() {
@@ -517,6 +522,11 @@ impl Stated {
                 stated
                     .numbers
                     .insert((Symbol::of(of, former), signed), mention);
+                continue;
+            }
+            if let Some(Known::FromBits { bits_of }) = lemma.known(member) {
+                let (of, read) = crate::rules::rules_in_force::named(lemma, bits_of);
+                stated.floats.insert(Symbol::of(of, read), mention);
                 continue;
             }
             if let Some(Known::Fraction { of, .. }) = lemma.known(member) {
@@ -628,6 +638,11 @@ impl<'s> Run<'s> for Admission<'s> {
         let stated = self.stated?;
         let key = (Symbol::of(fixed, former), signed);
         stated.numbers.get(&key).copied()
+    }
+
+    fn literal_of_bits(&mut self, of: &'s Arc<Block>, bits_of: Member) -> Option<Term> {
+        let stated = self.stated?;
+        stated.floats.get(&Symbol::of(of, bits_of)).copied()
     }
 
     fn fraction(&mut self, of: Option<&'s Arc<Block>>, former: Member) -> Option<Term> {

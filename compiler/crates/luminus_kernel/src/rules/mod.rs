@@ -17,6 +17,7 @@ pub(crate) mod decided;
 pub(crate) mod equality;
 pub(crate) mod equation;
 pub(crate) mod evaluate;
+pub(crate) mod floats;
 pub(crate) mod holds;
 pub(crate) mod join;
 pub(crate) mod judgment;

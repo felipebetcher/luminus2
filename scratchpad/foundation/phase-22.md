@@ -227,3 +227,11 @@ its tests. A needs the reads of E.
   bytes.
 - `memory.lus` `offset_zero_is_retype` wrote `T: Type` where `Array` asks
   `linear Type`; fixed in the library.
+- **Floats built.** A literal is `from_bits(p, bits).x`; `bits_of` is a
+  step of the machine (`Computed::BitsOf`), not a step of comparison: as
+  a step of comparison the class of a result `(r, same: Gives(...))`
+  evaluated `sum_outcome` on calls of `bits_of` that never opened, and
+  went down a closed number one at a time to the bound. `from_bits` is
+  declared after `bits_of`, so it is found as the block states it read
+  (`Run::literal_of_bits`), as `natural` is. The table of instances at a
+  `Part` was already whole.

@@ -1384,6 +1384,23 @@ impl<'s> Run<'s> for Elaboration<'s> {
         Some(self.stated_read(block, member))
     }
 
+    fn literal_of_bits(&mut self, of: &'s Arc<Block>, bits_of: Member) -> Option<Term> {
+        // `from_bits` of the module of `bits_of`, whatever it exports.
+        let home = Arc::as_ptr(of) as usize;
+        let (block, member) = self.library_member_in(crate::library::Name::FromBits, home)?;
+        let luminus_terms::Known::FromBits { bits_of: stated } = block.known(member)? else {
+            return None;
+        };
+        let (named, stated) = match stated {
+            Target::Own(stated) => (block, stated),
+            Target::Imported(import) => block.imported(import),
+        };
+        if !Arc::ptr_eq(named, of) || stated != bits_of {
+            return None;
+        }
+        Some(self.stated_read(block, member))
+    }
+
     fn fraction(&mut self, of: Option<&'s Arc<Block>>, former: Member) -> Option<Term> {
         let of = of?;
         let names = [

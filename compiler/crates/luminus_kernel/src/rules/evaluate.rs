@@ -2016,12 +2016,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     let called = Elimination::Apply(arguments);
                     return Ok(Control::Return(self.eliminated(function, called)?));
                 }
-                // The number of an integer of a fixed type computes on
-                // a literal, so its call is a neutral that may open.
+                // The number of an integer of a fixed type, and the bits
+                // of a float, compute on a literal, so the call is a
+                // neutral that may open.
                 if matches!(
                     self.known(run, node.global()),
                     Some(Known::Computed(
-                        Computed::NaturalOf { .. } | Computed::IntegerOf { .. }
+                        Computed::NaturalOf { .. }
+                            | Computed::IntegerOf { .. }
+                            | Computed::BitsOf { .. }
                     ))
                 ) {
                     let called = Elimination::Apply(arguments);

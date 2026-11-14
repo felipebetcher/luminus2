@@ -109,6 +109,11 @@ pub enum Numeric {
     Part,
     /// The `Rational`.
     Rational,
+    /// A float type, `Float(precision)`: whether it is of double
+    /// precision, where the precision is closed.
+    Float {
+        double: Option<bool>,
+    },
     Other,
 }
 
@@ -1567,6 +1572,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     bits: numbers[1].map(|width| 8 << width),
                 }
             }
+            Some(Known::Former {
+                table: Some(luminus_terms::Table::Float),
+                ..
+            }) if arguments.count == 1 => {
+                let precision = self
+                    .state
+                    .region
+                    .value(arguments.start)
+                    .ok_or(Wrong::Malformed)?;
+                let precision = self.weak_head(precision)?;
+                Numeric::Float {
+                    double: self
+                        .state
+                        .constructor_of(&self.run, precision)?
+                        .map(|(_, number)| number == 1),
+                }
+            }
             _ => Numeric::Other,
         })
     }
@@ -1674,6 +1696,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             | Numeric::Fixed { .. }
             | Numeric::Part
             | Numeric::Rational
+            | Numeric::Float { .. }
             | Numeric::Other => Err(Wrong::NoNumber.into()),
         }
     }

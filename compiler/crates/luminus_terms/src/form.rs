@@ -416,6 +416,11 @@ pub enum Known {
         depth: Reach,
         table: Option<Table>,
     },
+    /// `from_bits(precision, bits)` of `floats.lus`: a declared function
+    /// of a precision and an unsigned word to the tuple of a float and a
+    /// proof, whose bits `bits_of` (`Computed::BitsOf`) reads. A call of it at a closed word, projected to
+    /// its float, is a float literal (`language/values.md`, Literals).
+    FromBits { bits_of: Target },
     /// `layout(T)`, a declared function of one type to `Layout`, a `type`
     /// of no binder whose twelve constructors are those of
     /// `language/memory.md`, Layout: the checker computes it
@@ -603,6 +608,9 @@ impl Known {
                 width: target(width),
             },
             Self::Computed(computed) => Self::Computed(computed.renamed(target)),
+            Self::FromBits { bits_of } => Self::FromBits {
+                bits_of: target(bits_of),
+            },
             Self::Interpreted { function, number } => Self::Interpreted {
                 function,
                 number: target(number),
@@ -727,6 +735,10 @@ pub enum Computed {
     /// The number of an integer of a fixed sign and width, a declared
     /// function to `integer`.
     IntegerOf { integer: Target, fixed: Target },
+    /// The number the bits of a float spell, `bits_of` of `floats.lus`, a
+    /// declared function of a precision and a float to `natural`: the
+    /// bits of a float literal (`luminus_kernel`, `floats.rs`).
+    BitsOf { natural: Target },
 }
 
 impl Computed {
@@ -778,6 +790,9 @@ impl Computed {
                 integer: target(integer),
                 fixed: target(fixed),
             },
+            Self::BitsOf { natural } => Self::BitsOf {
+                natural: target(natural),
+            },
         }
     }
 
@@ -795,7 +810,8 @@ impl Computed {
             | Self::RemainderCount { natural }
             | Self::LessOrEqual { natural, .. }
             | Self::SignedDifference { natural, .. }
-            | Self::NaturalOf { natural, .. } => Some(natural),
+            | Self::NaturalOf { natural, .. }
+            | Self::BitsOf { natural } => Some(natural),
             Self::IntegerOf { .. } => None,
         }
     }

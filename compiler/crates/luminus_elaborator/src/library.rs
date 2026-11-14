@@ -210,6 +210,21 @@ names! {
     DecidePartLess = "decide_part_less",
     DecidePartLessOrEqual = "decide_part_less_or_equal",
     DecidePartEqual = "decide_part_equal",
+    // The floats of `floats.lus`: a literal, its bits, the operators, the
+    // propositions and the decisions of a comparison.
+    FromBits = "from_bits",
+    BitsOf = "bits_of",
+    FloatSum = "float_sum",
+    FloatDifference = "float_difference",
+    FloatProduct = "float_product",
+    FloatQuotient = "float_quotient",
+    Before = "Before",
+    BeforeOrSame = "BeforeOrSame",
+    Same = "Same",
+    DecideBefore = "decide_before",
+    DecideBeforeOrSame = "decide_before_or_same",
+    DecideSame = "decide_same",
+    DecideNotSame = "decide_not_same",
     // The traits of the table of instances (`language/tokens.md`).
     Order = "Order",
     DecidableOrder = "DecidableOrder",
@@ -248,6 +263,10 @@ names! {
     SubtractionOfRational = "subtraction_of_rational",
     MultiplicationOfRational = "multiplication_of_rational",
     DivisionOfRational = "division_of_rational",
+    AdditionOfFloat = "addition_of_float",
+    SubtractionOfFloat = "subtraction_of_float",
+    MultiplicationOfFloat = "multiplication_of_float",
+    DivisionOfFloat = "division_of_float",
     // The function of each operation, which reads an instance of its
     // trait.
     Less = "Less",

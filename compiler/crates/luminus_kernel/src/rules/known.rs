@@ -142,6 +142,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 table,
             } => self.is_judged_former(global, [objective, splits], depth, table)?,
             Known::Layout => self.is_layout(global)?,
+            Known::FromBits { bits_of } => {
+                let bits_of = self.companion(global, bits_of)?;
+                self.is_known(bits_of, |known| {
+                    matches!(known, Known::Computed(Computed::BitsOf { .. }))
+                }) && self.is_from_bits(global)?
+            }
             Known::Depth { natural } => {
                 let natural = self.companion(global, natural)?;
                 self.is_known(natural, |known| known == Known::Natural)
@@ -216,6 +222,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `.Zero` and `.Successor` (`numbers.rs`), each compared on
     /// variables by conversion while nothing is computed in binary.
     fn stated_computed(&mut self, global: Global, computed: Computed) -> Rule<'s, bool, R> {
+        if let Computed::BitsOf { natural } = computed {
+            // Declared, from a precision and a float to the `Natural`.
+            let natural = self.companion(global, natural)?;
+            return Ok(self.is_known(natural, |known| known == Known::Natural)
+                && self.is_bits_of(global)?);
+        }
         let type_ = self.state.type_by_rule(&self.run, global)?;
         if let Computed::NaturalOf { fixed, .. } | Computed::IntegerOf { fixed, .. } = computed {
             // Declared, from an integer of a fixed type to its number.
@@ -481,7 +493,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     at(self, function, &[a, b])?,
                 ));
             }
-            Computed::NaturalOf { .. } | Computed::IntegerOf { .. } => return Ok(false),
+            Computed::NaturalOf { .. } | Computed::IntegerOf { .. } | Computed::BitsOf { .. } => {
+                return Ok(false);
+            }
         }
         for (left, right) in equations {
             if !self.same(left, right)? {
@@ -1297,6 +1311,61 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         Ok(true)
+    }
+
+    /// Whether a type is `Float(precision)` of a former the table lays
+    /// out as a float.
+    fn is_float_type(&mut self, type_: Value<R::Unknown>) -> Result<bool, Wrong> {
+        Ok(matches!(
+            self.known_head(type_)?,
+            Some(Known::Former {
+                table: Some(Table::Float),
+                ..
+            })
+        ))
+    }
+
+    /// `from_bits`: a declared function of a precision and an integer
+    /// type to a tuple of a float and a proof.
+    fn is_from_bits(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
+            return Ok(false);
+        };
+        if !matches!(self.known_head(types[1])?, Some(Known::FixedInteger { .. })) {
+            return Ok(false);
+        }
+        let Value::TupleType(closure) = self.weak_head(result)? else {
+            return Ok(false);
+        };
+        let telescope = self.telescope_of(closure)?;
+        if telescope.count() != 2 {
+            return Ok(false);
+        }
+        let float = self.parameter(&telescope)?;
+        Ok(self.is_float_type(float)?)
+    }
+
+    /// `bits_of`: a declared function of a precision and a float to the
+    /// `Natural`.
+    fn is_bits_of(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
+            return Ok(false);
+        };
+        Ok(self.is_float_type(types[1])? && self.known_head(result)? == Some(Known::Natural))
     }
 }
 

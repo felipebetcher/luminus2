@@ -884,6 +884,8 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::Unaligned
         | Name::Float => Some(judged_former(name)),
         Name::LayoutOf => Some(Known::Layout),
+        Name::BitsOf => computed(&|natural| Computed::BitsOf { natural }),
+        Name::FromBits => companion(Name::BitsOf).map(|bits_of| Known::FromBits { bits_of }),
         Name::Natural => Some(Known::Natural),
         Name::List => Some(Known::List),
         Name::Sign => Some(Known::Sign),
@@ -1092,6 +1094,21 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::DecideFixedIntegerLessOrEqual
         | Name::DecideFixedIntegerEqual
         | Name::DecideFixedIntegerNotEqual
+        | Name::FloatSum
+        | Name::FloatDifference
+        | Name::FloatProduct
+        | Name::FloatQuotient
+        | Name::Before
+        | Name::BeforeOrSame
+        | Name::Same
+        | Name::DecideBefore
+        | Name::DecideBeforeOrSame
+        | Name::DecideSame
+        | Name::DecideNotSame
+        | Name::AdditionOfFloat
+        | Name::SubtractionOfFloat
+        | Name::MultiplicationOfFloat
+        | Name::DivisionOfFloat
         | Name::Order
         | Name::DecidableOrder
         | Name::DecidableEquality

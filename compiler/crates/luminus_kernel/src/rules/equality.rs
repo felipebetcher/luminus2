@@ -20,6 +20,7 @@
 //! | a `type`, both written with one constructor | the tuple of the equalities of its fields |
 //! | a `type` of one constructor | the same, a side not written read by its fields |
 //! | a `type`, written with two constructors | `Empty` |
+//! | a float type, two float literals | `Unit` where their bits are one, `Empty` otherwise (`floats.rs`) |
 //! | a quotient, both written as classes | `Equivalent` of the two values |
 //! | a sort, two types of two heads | `Empty` |
 //! | a sort, two function types of one kind and one count | a tuple: for each binder and for the result, the equality of the two types |
@@ -344,6 +345,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             _ => return self.row_of_numbers(equality, of),
                         }
                     }
+                    // Two float literals are one where their bits are.
+                    Some(Known::Former {
+                        table: Some(luminus_terms::Table::Float),
+                        ..
+                    }) => self.same_float(equality.left, equality.right)?,
                     _ => None,
                 };
                 match closed {

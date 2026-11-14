@@ -929,8 +929,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The steps that open a neutral by comparing, in their one order:
     /// a cast by the heads of its two types (`cast.rs`), a `match` on a
-    /// proof by its indices (`proposition.rs`), and a call of a
-    /// declared function whose result names its value (`equation.rs`).
+    /// proof by its indices (`proposition.rs`), a call of a declared
+    /// function whose result names its value (`equation.rs`), and a call
+    /// of a function the rules compute whose operand one of those opens.
     /// `Check::weak_head` and conversion both ask here, so the two open
     /// the same. Each reads the weak head of a type, which may come
     /// back here.
@@ -944,7 +945,50 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some(stepped) = self.nested(|check| check.match_step(neutral))? {
             return Ok(Some(stepped));
         }
-        self.nested(|check| check.equation_step(neutral))
+        if let Some(stepped) = self.nested(|check| check.equation_step(neutral))? {
+            return Ok(Some(stepped));
+        }
+        self.nested(|check| check.operands_step(neutral))
+    }
+
+    /// A call of a function the rules compute whose operand a rule that
+    /// compares opens, as a float that a declared function gives
+    /// (`equation.rs`): the call again at the operands opened, which the
+    /// machine then computes. None where no operand opens to a number,
+    /// a word or a float literal.
+    fn operands_step(
+        &mut self,
+        neutral: Neutral<R::Unknown>,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let Some(call) = self.state.computed_call(&self.run, neutral) else {
+            return Ok(None);
+        };
+        let given = crate::rules::evaluate::State::arguments_given(&call);
+        let mut values = Vec::with_capacity(given as usize);
+        let mut opened = false;
+        for position in 0..given {
+            let mut value = self.state.argument_of(&call, position)?;
+            if (call.first..call.first + call.operands).contains(&position) {
+                let head = self.weak_head(value)?;
+                if !matches!(head, Value::Neutral(_))
+                    || self.state.float_bits(&self.run, head).is_some()
+                {
+                    opened |= head != self.state.force(&self.run, value)?;
+                    value = head;
+                }
+            }
+            values.push(value);
+        }
+        if !opened {
+            return Ok(None);
+        }
+        let node = self.state.region.neutrals[neutral.0];
+        let arguments = self.state.run_of(&values);
+        Ok(Some(self.state.region.neutral(
+            node.head,
+            node.of,
+            Some(Elimination::Apply(arguments)),
+        )))
     }
 
     /// A neutral with its head opened; none where its head does not

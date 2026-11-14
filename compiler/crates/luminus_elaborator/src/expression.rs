@@ -307,6 +307,7 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
         }
         Expression::Tuple { entries } => tuple_of_its_fields(check, node, entries),
         Expression::Number(token) => crate::literals::number(check, node, token, None, false),
+        Expression::Float(_) => crate::literals::float(check, node, None),
         Expression::Operation { operands, .. } => {
             crate::operators::operation(check, node, operands, None, crate::operators::Read::Value)
         }
@@ -454,6 +455,7 @@ fn check_form<'s>(
         Expression::Number(token) => {
             crate::literals::number(check, node, token, Some(expected), false)
         }
+        Expression::Float(_) => crate::literals::float(check, node, Some(expected)),
         Expression::List { items } => crate::literals::list(check, items, expected),
         Expression::Operation { operands, .. } => crate::operators::operation(
             check,

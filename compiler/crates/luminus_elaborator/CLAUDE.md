@@ -52,7 +52,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   pattern as a binder of a lambda is a binding of the binder at the
   head of the body.
 - `literals`: a number and a list, each one node at the type expected
-  of it. A number whose type is an unknown, or an integer type whose
+  of it, and a float, `from_bits(p, bits).x` of the bits Rust's reading
+  of the decimal gives at `f32` or `f64` (a float at a precision that
+  is a key is not read). A number whose type is an unknown, or an integer type whose
   sign or width is, waits as a step of the walk; when its definition
   ends it is of the `Natural`, or of the `Integer` below zero, where
   nothing runs, and LUS2002 where code runs. `[e; n]` at a `List` is
@@ -387,8 +389,8 @@ top level, a function that calls itself or others of its cycle,
 as a binder of a lambda, a mark before the type of a declaration, a
 some-type whose former leaves out a parameter with a default, a number
 at the `Natural`, the `Integer` and an integer type, a list, `[e; n]`
-at a `List`, every operator at the numbers and at the integer
-types, the table of instances and the functions of operations of the
+at a `List`, every operator at the numbers, at the integer
+types and at the floats, a float literal, the table of instances and the functions of operations of the
 prelude at those numbers, a name of a member standing unapplied where a
 function is expected, a key `name: constant T` on a binder of a definition or of a
 declared function, `constant` at the head of the type of a statement,
@@ -407,10 +409,9 @@ any scrutinee that is no name; a part whose walk waited on an unknown and that t
 new value, which has no statement to be bound in front of (LUS2002);
 a loop whose carried token changes its type,
 which waits for the search for tokens; the edge to `std.memory` of a file that writes a
-step of Cells and paths, which waits for those forms; a float, a
-string, an array and a vector, whose values are of `floats.lus` and
-`memory.lus`, with the operators on floats and on addresses; the rows of the
-table of instances at the floats; a function the
+step of Cells and paths, which waits for those forms; a
+string, an array and a vector, whose values are of `memory.lus`, with the
+operators on addresses; a function the
 checker runs, `-> constant U`, which waits for the checker's memory
 (phase 22); a name of a binder standing unapplied, which is checked
 as it stands. A term in a message is not

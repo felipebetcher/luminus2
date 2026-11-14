@@ -464,7 +464,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
             Computed::Half { .. } | Computed::PowerOfTwo { .. } => (0, 1),
             Computed::QuotientCount { .. } => (0, 4),
             Computed::RemainderCount { .. } => (0, 3),
-            Computed::NaturalOf { .. } | Computed::IntegerOf { .. } => {
+            Computed::NaturalOf { .. } | Computed::IntegerOf { .. } | Computed::BitsOf { .. } => {
                 (arguments.count.checked_sub(1)?, 1)
             }
         };
@@ -480,6 +480,11 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
 
     /// The argument of a call at an operand.
     /// An argument of a call, a number or not, by its place.
+    /// How many arguments a call is given.
+    pub(crate) fn arguments_given(call: &Call<U>) -> u32 {
+        call.arguments.count
+    }
+
     pub(crate) fn argument_of(&self, call: &Call<U>, position: u32) -> Result<Value<U>, Wrong> {
         self.region
             .value(call.arguments.start + position)
@@ -573,6 +578,17 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 (call.computed, value)
             {
                 return self.number_of_word(run, call, word);
+            }
+            if let Computed::BitsOf { natural } = call.computed {
+                // The bits of a float literal; any other float waits.
+                return Ok(match self.float_bits(run, value) {
+                    Some(bits) => {
+                        let natural = self.companion(run, call.global, natural)?;
+                        let of = self.bare(natural)?;
+                        Some(self.number(of, &bits))
+                    }
+                    None => None,
+                });
             }
             layers.push(self.layer(run, value));
         }
@@ -711,7 +727,9 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 };
                 Some(self.number(of, &words))
             }
-            Computed::NaturalOf { .. } | Computed::IntegerOf { .. } => None,
+            Computed::NaturalOf { .. } | Computed::IntegerOf { .. } | Computed::BitsOf { .. } => {
+                None
+            }
         })
     }
 

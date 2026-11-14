@@ -411,7 +411,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   members are `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient`,
   `Objective`, `Splits`, `Capturable` and `Computes`, a declared former
   the judgments or `layout` read otherwise than by its class (`Former`),
-  `layout` (`Layout`), the types of numbers `Natural`, `Integer`,
+  `layout` (`Layout`), `from_bits` (`FromBits`), the types of numbers
+  `Natural`, `Integer`,
   `List`, `Sign`, `Width` and `FixedInteger`, and the functions computed
   in binary (`Computed`), each with the members its rule produces, and
   `stated_known` checks the shape the rule reads: nothing is taken on
@@ -540,6 +541,18 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   takes for another constructor is another (`other_arm`); whether a
   value is written with a constructor at all, for a cast and a row of
   `Equal`, is `State::constructor_of`.
+- `floats.rs` is floats as values. A float literal is `from_bits(p,
+  bits).x` at a closed word (`Known::FromBits`), a value form nothing
+  opens; `bits_of` of one is its bits, a step of the machine
+  (`Computed::BitsOf`). A declared function whose result is a float
+  named by its bits at a closed number is the float literal of them
+  (`equation.rs`), with `from_bits` found as the block states it read
+  (`Run::literal_of_bits`). The row of `Equal` at two literals is `Unit` or
+  `Empty` by their bits. A call of a function the rules compute whose
+  operand a rule that compares opens is opened there
+  (`convert.rs`, `operands_step`), and a decision on closed values
+  takes the side proved or refuted by rows, tuples and negations as
+  well as by the reading (`equation.rs`, `proved_closed`).
 - `layout.rs` is `layout(T)` (`Known::Layout`): the layout of a type as
   a value of `Layout`, read where a rule that compares opens the call,
   as the equation of an external is (`equation.rs`, `called_value`).
@@ -738,5 +751,6 @@ atoms, orders, equations, the functions of it stated, closed values and
 values over a field of another fraction type; a closed value is a
 rational coefficient, and a form is made whole by the least common
 multiple of its denominators.
-The layout of a type and its niches are there. Not there yet: floats,
+The layout of a type and its niches are there, and floats as values
+with their row and their arithmetic on literals. Not there yet:
 addresses and arrays as values, with their rows, and `#[tagged(W)]`.

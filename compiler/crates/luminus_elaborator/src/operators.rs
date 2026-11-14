@@ -72,8 +72,14 @@
 //! whose `Objective` of the proposition is a hole the checker decides
 //! (`judgment.rs`).
 //!
-//! Not read yet: the operators on floats and on addresses, the rows and
-//! the instances at the floats, whose domain comes with `floats.lus`.
+//! **Floats.** Two floats of one type (`Numeric::Float`) are a number of
+//! the table: `+`, `-`, `*` and `/` are externals of `floats.lus` that
+//! give their result and its `Gives`, as an operator of the machine
+//! does, and `<`, `<=` and `==` are `Before`, `BeforeOrSame` and `Same`,
+//! IEEE 754's, decided by the externals of the module of `Float`.
+//! Floats have no order trait.
+//!
+//! Not read yet: the operators on addresses.
 //!
 //! Time: O(1) beside the walk of the operands and the rule of the call;
 //! a row and an instance are each one match and one lookup of a name,
@@ -107,6 +113,17 @@ pub(crate) enum Domain {
     Part(Option<usize>),
     /// Two rationals, their names those of the module of `Rational`.
     Rational(Option<usize>),
+    /// Two floats of one type, their names those of the module of
+    /// `Float`.
+    Float(Option<usize>),
+}
+
+impl Domain {
+    /// Whether an operator here is an external of the machine, which
+    /// gives a tuple of its result and its equation.
+    fn gives_tuple(self) -> bool {
+        matches!(self, Self::Machine | Self::Float(_))
+    }
 }
 
 impl Domain {
@@ -121,16 +138,16 @@ impl Domain {
             Numeric::Natural => Some(Self::Natural),
             Numeric::Integer => Some(Self::Integer),
             Numeric::Fixed { .. } => Some(Self::Machine),
-            Numeric::Part | Numeric::Rational => {
+            Numeric::Part | Numeric::Rational | Numeric::Float { .. } => {
                 let weak = check.weak_head(type_)?;
                 let home = match check.shape(weak)?.0 {
                     Shape::Rigid(mentioned, _) => crate::expression::address(mentioned.block),
                     _ => None,
                 };
-                Some(if numeric == Numeric::Part {
-                    Self::Part(home)
-                } else {
-                    Self::Rational(home)
+                Some(match numeric {
+                    Numeric::Part => Self::Part(home),
+                    Numeric::Rational => Self::Rational(home),
+                    _ => Self::Float(home),
                 })
             }
             Numeric::Other => None,
@@ -151,7 +168,7 @@ pub(crate) fn member_for<'s>(
 )> {
     let run = check.run_mut();
     match domain {
-        Domain::Part(Some(home)) | Domain::Rational(Some(home)) => {
+        Domain::Part(Some(home)) | Domain::Rational(Some(home)) | Domain::Float(Some(home)) => {
             run.library_member_in(name, home)
         }
         _ => run.library_member(name, None),
@@ -167,7 +184,10 @@ pub(crate) fn library_in(
     form: &'static str,
     domain: Domain,
 ) -> Elab<Typed<Unknown>> {
-    if !matches!(domain, Domain::Part(Some(_)) | Domain::Rational(Some(_))) {
+    if !matches!(
+        domain,
+        Domain::Part(Some(_)) | Domain::Rational(Some(_)) | Domain::Float(Some(_))
+    ) {
         return library(check, node, name, form);
     }
     match member_for(check, name, domain) {
@@ -315,6 +335,15 @@ fn row(operation: Operation, domain: Domain) -> Option<Name> {
             Operation::LessOrEqual => Some(Name::RationalLessOrEqual),
             Operation::Remainder | Operation::Minimum | Operation::Maximum => None,
         },
+        Domain::Float(_) => match operation {
+            Operation::Sum => Some(Name::FloatSum),
+            Operation::Difference => Some(Name::FloatDifference),
+            Operation::Product => Some(Name::FloatProduct),
+            Operation::Quotient => Some(Name::FloatQuotient),
+            Operation::Less => Some(Name::Before),
+            Operation::LessOrEqual => Some(Name::BeforeOrSame),
+            Operation::Remainder | Operation::Minimum | Operation::Maximum => None,
+        },
         Domain::Machine => Some(match operation {
             Operation::Sum => Name::FixedIntegerSum,
             Operation::Difference => Name::FixedIntegerDifference,
@@ -427,6 +456,16 @@ pub(crate) fn instance(trait_: Trait, domain: Domain) -> Option<Name> {
                 None
             }
         },
+        // IEEE 754's `<=` is no order: floats have no order trait.
+        Domain::Float(_) => match trait_ {
+            Trait::Addition => Some(Name::AdditionOfFloat),
+            Trait::Subtraction => Some(Name::SubtractionOfFloat),
+            Trait::Multiplication => Some(Name::MultiplicationOfFloat),
+            Trait::Division => Some(Name::DivisionOfFloat),
+            Trait::Order | Trait::DecidableOrder | Trait::DecidableEquality | Trait::Remainder => {
+                None
+            }
+        },
         Domain::Machine => Some(match trait_ {
             Trait::Order => Name::OrderOfFixedInteger,
             Trait::DecidableOrder => Name::DecidableOrderOfFixedInteger,
@@ -534,6 +573,12 @@ fn decision(relation: Relation, domain: Domain) -> Option<Name> {
         },
         // A rational is decided nowhere: it is never in the program.
         Domain::Rational(_) => None,
+        Domain::Float(_) => Some(match relation {
+            Relation::Less => Name::DecideBefore,
+            Relation::LessOrEqual => Name::DecideBeforeOrSame,
+            Relation::Equal => Name::DecideSame,
+            Relation::NotEqual => Name::DecideNotSame,
+        }),
         Domain::Machine => Some(match relation {
             Relation::Less => Name::DecideFixedIntegerLess,
             Relation::LessOrEqual => Name::DecideFixedIntegerLessOrEqual,
@@ -549,6 +594,12 @@ fn decision(relation: Relation, domain: Domain) -> Option<Name> {
 /// of the table at that number.
 fn related(relation: Relation, domain: Option<Domain>, proposition: bool) -> Option<Name> {
     match (proposition, relation) {
+        // IEEE 754's `==` of two floats, where `0.0 == -0.0`.
+        (true, Relation::Equal | Relation::NotEqual)
+            if matches!(domain, Some(Domain::Float(_))) =>
+        {
+            Some(Name::Same)
+        }
         (true, Relation::Equal | Relation::NotEqual) => Some(Name::Equal),
         (true, Relation::Less) => row(Operation::Less, domain?),
         (true, Relation::LessOrEqual) => row(Operation::LessOrEqual, domain?),
@@ -602,7 +653,9 @@ fn is_literal(check: &Ck<'_>, operand: &Operand) -> Option<bool> {
     };
     let statement = check.run().statement;
     match statement.expression(*node) {
-        Expression::Number(token) => Some(statement.token_text(token).starts_with('-')),
+        Expression::Number(token) | Expression::Float(token) => {
+            Some(statement.token_text(token).starts_with('-'))
+        }
         Expression::Constructor { .. } | Expression::UnnamedConstructor { .. } => Some(false),
         Expression::Operand { primary, .. }
             if matches!(
@@ -850,7 +903,7 @@ fn arithmetic<'s>(
         function,
         vec![(Some("a"), left), (Some("b"), right)],
     )?;
-    if domain != Domain::Machine || tuple_expected {
+    if !domain.gives_tuple() || tuple_expected {
         return Ok(typed);
     }
     machine_result(check, node, &began, typed)
@@ -1086,8 +1139,9 @@ fn comparison<'s>(
         || arithmetic.contains(&true)
         || two_types;
     let untyped = kinds.iter().all(Option::is_none);
-    // Two parts are compared as parts; a part meets no other number. A
-    // leaf of an operator of arithmetic says so too.
+    // Two parts are compared as parts, and two floats as floats; neither
+    // meets another number. A leaf of an operator of arithmetic says so
+    // too.
     let mut part = None;
     let mut work: Vec<&Operand> = operands.iter().collect();
     let mut chains: Vec<&Sum> = sums.iter().flatten().collect();
@@ -1099,7 +1153,7 @@ fn comparison<'s>(
     }
     for operand in work {
         if let (
-            Some(numeric @ (Numeric::Part | Numeric::Rational)),
+            Some(numeric @ (Numeric::Part | Numeric::Rational | Numeric::Float { .. })),
             Operand::Walked { part: walked, .. },
         ) = (numeric_of(check, operand)?, operand)
         {
@@ -1213,12 +1267,12 @@ fn comparison<'s>(
         let decided = Operand::Walked { node, part };
         return call_written(check, node, function, vec![(Some("decided"), decided)]);
     }
-    if relation != Relation::NotEqual || name != Name::Equal {
+    if relation != Relation::NotEqual || !matches!(name, Name::Equal | Name::Same) {
         return called(check);
     }
     // The `Equal` is a part of the `Not`: its events stand there.
     let part = check.walked_apart(called)?;
-    // `a != b` is `Not(Equal(a, b))`.
+    // `a != b` is `Not(Equal(a, b))`, and of two floats `Not(Same(a, b))`.
     let function = library(check, node, Name::Not, spelling.form())?;
     let equal = Operand::Walked { node, part };
     call_written(check, node, function, vec![(Some("P"), equal)])
