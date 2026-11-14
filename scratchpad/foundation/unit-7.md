@@ -14,10 +14,14 @@ Rows: a1.21 (`symbol_bad`), a1.4 (`a1/p2/variadic`), a7.31
 
 ## Design
 
-1. **The symbol, in `luminus_syntax`.** Where `ExternalType` takes the
-   string: its bytes are letters, digits and `_`, at least one, not first
-   a digit, else LUS0001 at the string. An escape is a `\`, so refused.
-   A few lines in the frame unit 1 also touches; nothing else there.
+1. **The symbol, in `luminus_syntax`.** The symbol is the bytes of the
+   string after its escapes: at least one, and no zero byte, else
+   LUS0001 at the string. That is what the object formats hold (ELF and
+   Mach-O string tables end a name at the zero byte), what LLVM takes in
+   a quoted `@"..."`, and what Rust refuses for `export_name` (E0648).
+   `fstat$INODE64` and versioned ELF names pass. `syntax.md` narrows it
+   to letters, digits and `_` with no reason: the text changes, and
+   `symbol_bad` tests the empty string and `\0`.
 
 2. **`...` in the elaborator.** The binder list of an external's type
    skips the `Variadic` node; the function type in the core is the one of
@@ -46,10 +50,11 @@ Rows: a1.21 (`symbol_bad`), a1.4 (`a1/p2/variadic`), a7.31
    the data the backend writes the prototype from, so it is computed
    once, where the declaration is checked, and stays with the block.
 
-   Where this lives is the one thing I will settle while building: in
-   the kernel beside `layout.rs` if reading a `type`'s fields at its
-   arguments needs the kernel's walk, else in the elaborator beside
-   `valid.rs`, which already reads layouts.
+   This is a rule of the language, so it is in the kernel, beside
+   `layout.rs` (`crossing.rs`): it reads the declaration in the core, and
+   the elaborator runs it to report, and the backend later to write the
+   prototype. The core's external then holds what the rule reads beyond
+   the type: its symbol and the place of `...`.
 
 4. **The refusals of one declaration**, at the binder, from its C type:
    - LUS6010: a binder or the result whose C type is an array (the
@@ -60,15 +65,19 @@ Rows: a1.21 (`symbol_bad`), a1.4 (`a1/p2/variadic`), a7.31
    LUS6015 stays unit 49's, but falls out of the same walk; I leave the
    hook named where it goes, no code.
 
-5. **LUS6006, a table across the run, in `luminus_cli`.** Each elaborated
-   block gives its externals that run: symbol (the string, or the name),
-   C prototype, place. The run gathers them, modules from the base
-   included, in the order the run reports (modules after what they
-   reach, then position). The first declaration of a symbol sets its C
-   type; a later one that disagrees is LUS6006 at it, with a note at the
-   first. That order is stable under the rewrite `another-module`, which
-   moves the first statements into a module the rest reaches. The table
-   is one map from symbol to the first prototype: O(externals) per run.
+5. **LUS6006, a table across the run, in `luminus_cli`.** A symbol is a
+   property of the program, not of a module, so the module's check keeps
+   no part of it: its answer still depends only on what it reaches. Each
+   module's check keeps the prototypes of its externals that run (symbol,
+   prototype, place) with its result, so a module taken from a base has
+   them as one checked now does. After the queue is done, the run walks
+   the modules in the order it reports them (modules after what they
+   reach, ties by path, then position), which no thread changes. The
+   first declaration of a symbol in that order sets its C type; a later
+   one that disagrees is LUS6006 at it, with a note at the first. The
+   rewrite `another-module` moves the first statements into a module the
+   rest reaches, so it keeps that order. One map from symbol to its first
+   prototype: O(the externals of the run).
 
 6. **Programs**, in `tests/`, in the folder of what they are about:
    `syntax/` for the symbol (it is a syntax error), and a new folder for
