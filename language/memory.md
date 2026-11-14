@@ -104,16 +104,17 @@ public external write: function (T: linear Type = _, at: Pointer(T), access: Acc
 
 A read at a `free` type is `read`, at any other `move_out`. `part` of `read`
 is fixed only by the access found, so a read takes all that is held and gives
-it back. A cell ends at the end of the scope of its local (below) or at a
-`deallocate` of `memory.lus`, and its end asks the whole access with a content
+it back. Each takes the access, so is no term, bound in front of its
+statement ([Blocks](syntax.md#blocks)). The equation `same` is taken apart
+where the value is bound, so the value read is the content, by conversion:
+reading is knowing. A type speaks of what a cell holds only through the
+content of its access.
+
+A cell ends at the end of the scope of its local (below) or at a `deallocate`
+of `memory.lus`, and its end asks the whole access with a content
 `.Uninitialized`, as a write does. Reading a content that is not full is
 LUS4005; overwriting or ending a full content of class `linear` is LUS4006; no
 access in scope is LUS4018; less than part 1 where part 1 is asked is LUS4019.
-Each takes the access, so is no term, bound in front of its statement
-([Blocks](syntax.md#blocks)). The equation `same` is taken apart where the
-value is bound, so the value read is the content, by conversion: reading is
-knowing. A type speaks of what a cell holds only through the content of its
-access.
 
 A cell has the one type of its `Pointer(T)`. A cell of a some-type
 ([Application](syntax.md#application)) takes any value of it, and the access
@@ -223,12 +224,12 @@ stand. When the search cuts and mends is
 its type left out, that occurs in its type after evaluation with definitions
 folded, directly or through a field it mentions. The cell of a field that
 mentions others has its type with those left out, a some-type
-([Application](syntax.md#application)) whose erased fields are, in order, the
-parameters left out, the fields mentioned, and the field itself as `self`. So
+([Some value of a type](syntax.md#application)) that leaves out, in order,
+the parameters left out and the fields mentioned, then holds the field. So
 the cell of `buffer: Pointer(Array(T, natural(capacity)))` in an `ArrayList`
 takes a buffer of any capacity, and the mend checks the fields against each
 other. The cut of a cell of a some-type goes through to the fields of its
-`self`.
+value.
 
 **Views.** A field whose type mentions erased fields only is at the values
 the access to the record, or the shell its cut left, states:
@@ -272,9 +273,8 @@ as itself at part 1; below it, only where its former has a `Fractional`
 instance ([The search for tokens](tokens.md#the-search-for-tokens)), at its
 part scaled by `part_product(outer, inner)`. A content that holds another
 token is not cut below 1 ([`Splits`](proofs.md#splits), LUS4019). An empty
-access is cut into empty
-accesses and no token, so a record is built in its cell field by field. Where
-the constructor is not visible there is no cut
+access is cut into empty accesses and no token, so a record is built in its
+cell field by field. Where the constructor is not visible there is no cut
 ([The search for tokens](tokens.md#the-search-for-tokens), LUS4022).
 
 **The mend** takes the shell, the access to each field and the `tracked` fields
@@ -291,11 +291,10 @@ where it is in scope. There are two mends:
    that content back, at any part, and owes nothing more.
 2. Otherwise it asks part 1 (LUS4019) and is a use of the whole: below part 1 a
    shared record is never changed, and a `tracked` field must be the one the
-   shell names. It
-   gives the content asked, compared field by field by conversion and then
-   [Decided equality](proofs.md#decided-equality), or, if none is asked, the
-   constructor applied to the fields as they are, with each `tracked` field
-   that is the named token read from the shell's content. An erased field whose
+   shell names. It gives the content asked, compared field by field by
+   conversion and then [Decided equality](proofs.md#decided-equality), or, if
+   none is asked, the constructor applied to the fields as they are, with each
+   `tracked` field that is the named token read from the shell's content. An erased field whose
    type has not changed is the shell's where nothing else fixes it or it is a
    proposition of the constructor; any other is found or decided at the new
    content ([Application](syntax.md#application)). The mend is checked in one
@@ -346,19 +345,18 @@ of one constructor, at the offsets of [Compilation](compilation.md).
 - `p.f.pointer` names field `f` of `.C` whatever the cell holds. Where no
   token at `p` states a constructor, `p.f` is at the constructor of the
   innermost branch around it of a `match` on `p`, or on the value the access
-  at `p` states.
-  Fields of two constructors may share an offset, and no law relates their
-  addresses. A field path where no constructor is stated either way is
+  at `p` states. Fields of two constructors may share an offset, and no law
+  relates their addresses. A field path where no constructor is stated either way is
   LUS2011; a read or write needs an access cut at `.C` (LUS4018).
 - The tag is read by a `match` on the address
-  ([`match`](syntax.md#match), A match on an address) and written by a write of the
-  whole cell, `mutable p.dereference = .D(...);`, which asks the whole
+  ([`match`](syntax.md#match), A match on an address) and written by a write
+  of the whole cell, `mutable p.dereference = .D(...);`, which asks the whole
   access emptied or forgettable: a field moved out or lent keeps the tag
   from being written (LUS4006, LUS4018).
 - In that write a field may be `.Uninitialized` at any depth. The write
   **starts** `.D`: it stores the tag where the layout has one (nothing at
-  the niche shape or for a record), and leaves the cell cut at `.D`, with a shell that keeps `.D` and an empty access per
-  field. Fields given values are written in order; the program fills the
+  the niche shape or for a record), and leaves the cell cut at `.D`, with a
+  shell that keeps `.D` and an empty access per field. Fields given values are written in order; the program fills the
   rest in place, and the cell is mended where the whole is asked: `.D` of
   what the cells hold, or `.Uninitialized` if all are empty; an empty cell
   beside a full one is LUS4005. A record and a local
@@ -367,10 +365,10 @@ of one constructor, at the offsets of [Compilation](compilation.md).
   `mutable header.dereference = .(length = 0, kind = .Uninitialized);`.
   An erased or `tracked` field given there has no cell: its value comes into
   scope with no name, and the mend takes it for that field where it is in
-  scope, checked against the fields as they are then. A cell of an array is started the same
-  way, `mutable a[i] = .D(f = .Uninitialized);`: the access to the array is
-  cut at that cell (below), and mended with `update(cells, i, c)` once that
-  cell is mended.
+  scope, checked against the fields as they are then. A cell of an array is
+  started the same way, `mutable a[i] = .D(f = .Uninitialized);`: the access
+  to the array is cut at that cell (below), and mended with
+  `update(cells, i, c)` once that cell is mended.
 - A `match` on the address reads the tag through `Shell(p, .Initialized(v))`,
   at any part, where no access at `p` is in scope and the known layout has
   the tag shape (tag bytes at offset 0 that no field covers) or no tag. With
@@ -807,23 +805,17 @@ public external Byte: free Type;
   proof `valid: Valid(T, bytes)` holds ([`Valid`](proofs.md#valid)), with
   `bytes` implicit; `from_to_bytes` says it undoes `to_bytes` of a filled
   value.
-- `bytes_of(at)` is `retype` of `at` to `Array(Byte, size(T))`; the access to a
-  cell is an access there with content `content_bytes` of its content, an
-  `Access` like any other
-  ([The search for tokens](tokens.md#the-search-for-tokens)). `value_at(raw)`
-  is `retype` back to `T`; an access at `raw` with content `bytes` is an access
-  to a cell of `T` with content `from_bytes(valid)` where `Valid(T, bytes)`,
-  `Aligned(T, raw)` and `Kept(T, bytes, part)` hold; all-`.Uninitialized` bytes
-  are an empty cell and owe no `Valid`. The two undo each other, and the
-  checker goes between them where bytes or the value are asked.
+- `bytes_of(at)` is `retype` of `at` to `Array(Byte, size(T))`, and
+  `value_at(raw)` is `retype` back to `T`. An access to a cell is an access
+  to its bytes, with content `content_bytes` of its content, and an access to
+  bytes is an access to a cell of `T`. The moves between them, and what each
+  direction owes, are [The search for tokens](tokens.md#the-search-for-tokens),
+  Bytes.
 - `Aligned(T, at)` of `memory.lus` is
   `Equal(natural_total_remainder(natural(address(at)), align(T)), 0)`;
   `placed` gives it of an access, and `bytes_of` keeps it.
 - A **narrower cell** `retype(U, at)` is the first `size(U)` bytes of the
-  cell at `at` taken as a `U`, as the bytes give a cell, when
-  `Valid(U, bytes)` and `Kept(U, bytes, part)` hold; it is mended back from
-  them (`prefix_is_retype`, `bytes_of_retype_is_prefix`,
-  `bytes_of_valid_value`).
+  cell at `at` taken as a `U`, by the same moves at those bytes.
 - Only the eight pieces of one address, in order, are `Valid` at a
   `Pointer`, where the address is not null and a cell of `T` there ends
   below `2^64`; a number becomes an address only by `with_address` or
@@ -844,9 +836,8 @@ LLVM says of `load`, `store`, `memcpy` and `freeze`, and IEEE-754.
 ([Principle](README.md#principle)): the address of a field, and the cut of an
 access by field, with its shell and mend. `Pointer` and `Array` name them, and
 a new record adds no `external`. The cell of a local with an address is the
-checker's call of `cell` and `end_cell` of `memory.lus`, which are not public,
-with the rule of its mark above. `Access`, `Shell` and `Frame` are `tracked` by
-their type ([Where marks are written](theory.md#where-marks-are-written)).
+checker's too. `Access` and `Shell` are `tracked` by their type
+([Where marks are written](theory.md#where-marks-are-written)).
 Everything else of this section is an `external` of the library.
 
 ## References
