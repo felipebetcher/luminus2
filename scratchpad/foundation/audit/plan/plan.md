@@ -266,44 +266,59 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 
 #### 8. Entries of calls, tuples and patterns
 
-- **Subject.** One reading of entries at every callee (`call.rs`):
-  - every entry not written `name = e` is read by position, at every
-    callee, in a pattern and in a lambda's parameter list;
-  - an entry by position that is a bare name of a binder of the callee,
-    written or implicit, other than the one it fills, is LUS2058. The
-    error writes both readings and has no fix. `join(b, a)` at `join:
-    function (a: M, b: M)` is LUS2058, written `join(a = b, b = a)` or
-    `join(a, b)`, and so is the pattern `.(second, first)` against
-    `(first, second)`. A bare name that is the binder it fills, or that
-    names no binder, reads by position with no error;
+- **Subject.** One order of entries at every callee, and names where the
+  callee runs (`call.rs`):
+  - the entries of a call, a constructor, a tuple value and a pattern
+    stand in the order of the declaration, and a name never moves one.
+    An entry before one declared earlier is LUS2058, whose fix reorders
+    them: `array_list.get(index = mid, vector)`;
+  - at a counted callee (a function that runs, a tracked function, a
+    constructor or tuple of a type not `ghost`, a loop) each written
+    binder is given under its name, `name = e` or the bare `name` of a
+    variable of that name. An entry with no name there is LUS2059, whose
+    fix writes the name its place fills: `minimum(x, y)`. Where the entry
+    is the bare name of another binder, `read(access, at)` against `(at,
+    access)`, the error has no fix;
+  - at an erased callee an entry is read by its place and may be named in
+    its place: `join(b, a)` is `join(a = b, b = a)`;
+  - an implicit binder is left out or named at its place;
+  - a pattern follows its constructor: `.Some(value = x)` or
+    `.Some(value)`, and `.Some(x)` is LUS2059; `.Prepend(head, tail)` by
+    place. A lambda's list names its binders as it likes, in order;
   - one entry `(name)` names a field, else LUS2011;
   - LUS2023 and LUS2036;
   - a tuple's holders;
   - a proposition left out (an unmarked `ghost` type with an index,
     `type { }`, a type with an unknown answered innermost first).
-- **Compiler.** `call.rs` reads every unlabelled entry by position and
-  refuses LUS2058. `luminus_diagnostics` gains the code. `unify.rs`
-  takes hypotheses for a proposition with an unknown.
-- **Text.** `language/syntax.md`, Application, "A name in the place of
-  another"; Patterns; Lambdas (`3f93b5a`).
+- **Compiler.** `call.rs` reads every entry by its place, refuses
+  LUS2058 and, at a counted callee, LUS2059. `luminus_diagnostics`
+  gains LUS2059, and LUS2058 takes its new meaning. `unify.rs` takes
+  hypotheses for a proposition with an unknown.
+- **Text.** `language/syntax.md`, Application, "One order" and "Names at
+  a callee that runs"; Patterns; Lambdas; Tuple types (`be49ac3`).
 - **Rows.**
-  - a1.23, a defect: `a1/p2/bare_names_one_reading.lus`. A swapped bare
-    name is LUS2058 at a callee that runs, at an erased one, in a pattern
-    and in a lambda's parameters.
-  - a2.31, a defect: `a2/p2/names_in_place.lus`. LUS2058 in a tuple
-    value, a tuple pattern, a record pattern and a lambda's parameters.
+  - a1.23, a defect: `a1/p2/bare_names_one_reading.lus`.
+  - a2.31, a defect: `a2/p2/names_in_place.lus`.
+  - Both rows and their programs still state the withdrawn rule (a bare
+    name in another binder's place is LUS2058). They are judged again
+    against `be49ac3` before the unit starts. The programs are then: the
+    examples of the text above, at a callee that runs, at an erased
+    one, in a constructor, a tuple value, a pattern and a lambda.
   - a2.32, a defect: `a2/p2/tuple_one_entry.lus`.
   - a2.33: `a2/p2/tuple_codes.lus`.
   - a2.30: `a2/p2/tuple_holders.lus`.
   - a1.24: `a1/p2/prop_unmarked.lus`.
   - a1.25: `a1/p2/prop_unknown.lus`.
-- **Library and model.** About 200 calls of `library/` are refused, not
-  reread. Each gets the label of what the compiler reads today: by
-  position at an erased callee, by name at a counted one. That keeps
-  its meaning. #965 labels them ahead (section 3).
+- **Library and model.** The calls that read positionally at an erased
+  callee keep their meaning with no label. A call of `library/` or
+  `tests/std` at a counted callee with an unnamed entry, or with entries
+  out of order, is refused, and gets the names or the order the text
+  asks. How many there are is counted beside, before the unit (section
+  3).
 - **Needs.** Nothing.
-- **Size.** M, about 2,000 lines. The labels are counted and done
-  beside.
+- **Size.** M, about 2,000 lines, plus the names the library owes.
+- **Risk.** Weak until the count of counted calls with unnamed entries is
+  known: every call of a function that runs must now name its entries.
 
 #### 9. Constants and keys
 
@@ -1600,10 +1615,11 @@ but none of these builds the compiler.
     Access) = std.memory;` (a3, defects).
   - None of these needs a program; each is a sentence and its argument.
 - **The library.**
-  - Label the about 200 calls that unit 8 refuses (LUS2058), before
-    unit 8, each as the compiler reads it today: by position at an
-    erased callee, by name at a counted one. Labels are read the same
-    today, so this is safe ahead.
+  - Count, before unit 8, the calls of `library/` and `tests/std` at a
+    counted callee with an unnamed entry or entries out of order, which
+    unit 8 refuses (LUS2059, LUS2058). Naming them ahead is safe: a name
+    at its place is read the same today. This removes unit 8's weakest
+    estimate.
   - Find what keeps `logical.lus`, `memory.lus`, `atomic.lus`,
     `threads.lus` and `device.lus` from checking with the library root,
     and fix what is a defect of the library (a5.38). What is a defect of
@@ -1729,9 +1745,9 @@ estimate).**
 - **The model.** Prove rule 3 of the waits, needed before piece 44; if
   it fails, that rule changes. Also prove the lemmas of the `external`s
   the pieces add.
-- **The library.** Label the about 200 calls that piece 8 will refuse,
-  where a bare name stands in the place of another, and find why five
-  library files do not check.
+- **The library.** Name the entries of the calls of functions that run,
+  which piece 8 will require, and find why five library files do not
+  check.
 - **The text.** Settle four small points it leaves open, each before
   the piece that needs it.
 
