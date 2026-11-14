@@ -1,0 +1,1 @@
+public external write: function (handle: u32, count: u64) -> i64;

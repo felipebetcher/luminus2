@@ -19,7 +19,10 @@ The program `luminus`, and the library it is made of.
   `check_within` takes the bounds of each check. A `Base` is modules
   checked once; a run over it takes each that is the same (its name,
   its text, and each path reaching the same module) and checks the
-  rest.
+  rest. Once every module is checked, the run reads the externals each
+  kept, in the order it reports, and a symbol whose C type differs
+  from its first declaration is LUS6006 (`symbols_agree`): a symbol is
+  of the program, so no module's answer holds it.
 - `arguments`: the command line, read by hand. A command is a variant of
   `Command` and a line of `USAGE`.
 - `command`: `run`, from the arguments to what is written and the exit

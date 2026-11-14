@@ -649,6 +649,16 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   by `language/compilation.md`, with the niche of each scalar. It is
   stuck where a part is, and at a `type` that holds itself in a field
   not behind an address, read on the field as declared.
+- `crossing.rs` is the C boundary: the prototype of a declared function
+  that runs (`Check::crossing`), read by the walk of `layout.rs` as it
+  lays each binder out (`Words::crossing`), so a C type is the layout
+  with its floats told apart and an address with no pointee; what does
+  not cross (`Prototype::refusals`, LUS6010 and LUS6013) and when two
+  declarations of one symbol agree (`Prototype::agrees`, LUS6006). An
+  external states how many binders stand before its `...`; admission
+  checks it is among the binders of a function type that runs. The
+  elaborator runs it to report, and the backend will to write the
+  prototype.
 - `rep.rs` is `rep(T, value)` (`Known::Rep`): a value seen through the
   layout of its type, read where a rule that compares opens the call, as
   `layout` is. An integer, an address and the cells of an array are a

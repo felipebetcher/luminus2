@@ -599,9 +599,7 @@ impl Parser {
     /// a symbol (`language/syntax.md`, Top-level statements). Else LUS0001,
     /// and the statement is whole.
     fn symbol(&mut self) {
-        let range = self
-            .tree
-            .bytes_of_tokens(self.position, self.position + 1);
+        let range = self.tree.bytes_of_tokens(self.position, self.position + 1);
         let bytes =
             crate::lexer::string_bytes(&self.tree.text()[range.start as usize..range.end as usize]);
         if bytes.is_empty() || bytes.contains(&0) {

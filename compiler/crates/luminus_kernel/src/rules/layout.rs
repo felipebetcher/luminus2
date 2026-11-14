@@ -54,8 +54,8 @@ use luminus_structures::natural;
 use luminus_terms::{Class, Computed, Declaration, Kind, Known, Table};
 
 use crate::rules::check::Check;
-use crate::rules::crossing::CType;
 use crate::rules::class::Answer;
+use crate::rules::crossing::CType;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::typing::{Numeric, Telescope};
 use crate::rules::value::{Arguments, Elimination, Global, Head, Rigid, RigidNode, Value};
@@ -501,7 +501,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             Some(niche),
                             CType::Address,
                         )
-                            .map(Some)
+                        .map(Some)
                     }
                     (Table::Array, 2) => {
                         let count = argument(self, 1)?;
@@ -1126,13 +1126,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 /// How a value of several constructors crosses to C, where `words` asks:
 /// the C struct of its layout, read off the records, the bytes and the
 /// tag that fix it.
-fn variant<U>(
-    words: Words,
-    records: &[Laid<U>],
-    size: u64,
-    align: u64,
-    tag: u32,
-) -> Option<CType> {
+fn variant<U>(words: Words, records: &[Laid<U>], size: u64, align: u64, tag: u32) -> Option<CType> {
     if !words.crossing {
         return None;
     }

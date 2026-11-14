@@ -270,11 +270,15 @@ struct Place {
 }
 
 /// Whether a stated type can be written again where a type stands: a
-/// `_` written again is another unknown.
+/// `_` written again is another unknown, and `...` stands only in the
+/// whole type of an `external`.
 fn written_again(statement: Statement<'_>, stated: luminus_syntax::Node) -> bool {
-    let hole = statement
-        .tokens(stated)
-        .any(|token| statement.token_kind(token) == luminus_syntax::TokenKind::Underscore);
+    let hole = statement.tokens(stated).any(|token| {
+        matches!(
+            statement.token_kind(token),
+            luminus_syntax::TokenKind::Underscore | luminus_syntax::TokenKind::Ellipsis
+        )
+    });
     if hole {
         return false;
     }

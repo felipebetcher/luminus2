@@ -51,7 +51,7 @@
 
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
 use luminus_elaborator::{Below, Header, Module, Names, Program, blocks, elaborate};
-use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Region};
+use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Prototype, Region};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -117,6 +117,16 @@ impl Report {
 struct Found {
     diagnostics: Vec<Diagnostic<Location>>,
     not_checked: Vec<NotChecked>,
+    /// Its externals that cross to C, in the order they are written.
+    symbols: Vec<Symbol>,
+}
+
+/// An `external` that crosses to C, where it is written.
+#[derive(Clone)]
+struct Symbol {
+    symbol: Vec<u8>,
+    prototype: Prototype,
+    place: Location,
 }
 
 /// Reads the files and goes no further: the syntax errors of every file.
@@ -328,6 +338,18 @@ impl Base {
                     ..left.clone()
                 })
                 .collect(),
+            symbols: kept
+                .found
+                .symbols
+                .iter()
+                .map(|symbol| Symbol {
+                    place: Location {
+                        file,
+                        ..symbol.place
+                    },
+                    ..symbol.clone()
+                })
+                .collect(),
         };
         Some((found, Arc::clone(&kept.module)))
     }
@@ -353,6 +375,7 @@ impl Run {
             diagnostics.extend(found.diagnostics.iter().cloned());
             not_checked.extend(found.not_checked.iter().cloned());
         }
+        symbols_agree(sources, &self.order, &self.found, &mut diagnostics);
         let mut report = sorted(sources, &self.order, diagnostics, not_checked);
         report.taken = self.taken;
         report
@@ -597,6 +620,53 @@ fn graph_errors(
 /// What elaborating the blocks of a file finds, and the module the file
 /// is. Each block that is whole goes to the kernel as soon as it is
 /// frozen.
+/// A symbol has one C type (LUS6006, `language/compilation.md`, Declared
+/// functions). A symbol is of the program, not of a module, so no
+/// module's check keeps any of this: the run reads the externals each
+/// module kept, one taken from a base too, in the order it reports them,
+/// which no thread changes. The first declaration of a symbol fixes its
+/// C type, and a later one that differs is LUS6006 with a note at the
+/// first. A declared function of the library is an instruction of the
+/// backend's table and no symbol of C, so the table holds none.
+/// O(the externals of the run), with one map from a symbol to the first.
+fn symbols_agree(
+    sources: &Sources,
+    order: &Order,
+    found: &[Found],
+    diagnostics: &mut Vec<Diagnostic<Location>>,
+) {
+    let mut first: HashMap<&[u8], &Symbol> = HashMap::new();
+    for file in order.files.iter().filter(|file| !sources.knows(**file)) {
+        let mut symbols: Vec<&Symbol> = found[file.index()].symbols.iter().collect();
+        symbols.sort_by_key(|symbol| symbol.place.start);
+        for symbol in symbols {
+            let Some(before) = first.get(&symbol.symbol[..]) else {
+                first.insert(&symbol.symbol, symbol);
+                continue;
+            };
+            if !before.prototype.agrees(&symbol.prototype) {
+                diagnostics.push(
+                    Diagnostic::new(
+                        Code::SymbolWithTwoTypes,
+                        symbol.place,
+                        Message::new(
+                            "its C type is not that of the first declaration of `{symbol}`",
+                        )
+                        .with(
+                            "symbol",
+                            Value::Text(String::from_utf8_lossy(&symbol.symbol).into_owned()),
+                        ),
+                    )
+                    .with_note(
+                        before.place,
+                        Message::new("the first declaration of the symbol"),
+                    ),
+                );
+            }
+        }
+    }
+}
+
 fn check_file(
     sources: &Sources,
     file: File,
@@ -632,6 +702,13 @@ fn check_file(
         };
         for diagnostic in &elaborated.diagnostics {
             found.diagnostics.push(diagnostic.clone().map_places(place));
+        }
+        for symbol in &elaborated.symbols {
+            found.symbols.push(Symbol {
+                symbol: symbol.symbol.clone(),
+                prototype: symbol.prototype.clone(),
+                place: place(symbol.place),
+            });
         }
         for left in &elaborated.not_checked {
             found.not_checked.push(NotChecked {

@@ -1,0 +1,5 @@
+// A symbol has one C type across the modules of a run (LUS6006): the
+// declaration the run reports first fixes it.
+(write) = app.c;
+external write_wide: function (handle: u32, count: u64) -> i64 = "write";
+external write_narrow: function (handle: u32, count: u32) -> i64 = "write"; //~ ERROR LUS6006

@@ -230,7 +230,9 @@ struct, as the C of the target passes one of that size: `uint32x2_t` and
 array (LUS6010) and a vector of any other size (LUS6015) do not cross by
 value. The symbol is the name written after `=` in the declaration, or else
 the name of the `external`; several declarations may name one symbol where
-they agree, and a symbol has one C type (LUS6006). A declared function used
+they agree, and a symbol has one C type (LUS6006): what a pointer points
+at is no part of it, since it changes no call and no link, as C's own
+`void *` shows. A declared function used
 as a function value is the lambda that calls it
 ([Operators](values.md#operators), A name standing unapplied), so a C symbol
 is passed as a C function pointer and an instruction as the function that

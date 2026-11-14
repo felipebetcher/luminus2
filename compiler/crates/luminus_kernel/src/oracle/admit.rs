@@ -151,7 +151,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         return Err(Wrong::Malformed.into());
                     };
                     let telescope = self.telescope_of(closure)?;
-                    if telescope.kind() != Some(luminus_terms::Kind::Runs) || before > telescope.count() {
+                    if telescope.kind() != Some(luminus_terms::Kind::Runs)
+                        || before > telescope.count()
+                    {
                         return Err(Wrong::Malformed.into());
                     }
                 }

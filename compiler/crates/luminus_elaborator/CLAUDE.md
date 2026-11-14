@@ -17,6 +17,12 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   former states; LUS1014 for a name that is no attribute, LUS1015 for
   `tagged` out of its place. The effects of `inline`, `noinline`,
   `cold` and `budget(n)` are not read yet.
+- `crossing`: an `external` at the C boundary: the kernel's prototype of
+  it (`luminus_kernel`, `crossing.rs`), LUS6010 and LUS6013 at the
+  binder written, and its symbol and prototype kept in
+  `Elaborated::symbols` for the table of the run (LUS6006,
+  `luminus_cli`). `...` is no binder of the signature; where it stands
+  is stated on the declaration (`expression.rs`, `variadic_place`).
 - `blocks`: the statements of a file grouped into the blocks of
   `language/theory.md`, the strongly connected parts of what each
   statement mentions, each after those it mentions and in the order of
@@ -540,7 +546,7 @@ type names, states after the last of them that each other one equals the
 first.
 
 What is read of the language: definitions with and without a type, forward
-declarations, `external`, `type` with parameters, function types,
+declarations, `external` with `...` and its symbol, `type` with parameters, function types,
 functions, lambdas, calls, constructors with and without their type before
 the dot, entries by name and by position by the class of the callee,
 implicit binders and their defaults, binders left out, `_` as a hole and
@@ -610,7 +616,8 @@ for `Objective`, `Splits` and `Capturable`, of `tests/operators/` for the operat
 propositions and at the integer types, of `tests/equality/` for the rows of
 `Equal`, casts, quotients, equal types and decided equality, of `tests/constants/` for
 keys, constants and what the checker computes, of `tests/memory/` for
-layouts, addresses and cells, of `tests/traits/` for
+layouts, addresses and cells, of `tests/externals/` for what crosses to
+C and one C type for each symbol, of `tests/traits/` for
 the table of instances, the functions of operations and a name standing
 unapplied, and of
 `tests/termination/` for recursion, cycles, a fuel and when a definition

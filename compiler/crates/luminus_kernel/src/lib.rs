@@ -12,11 +12,11 @@ pub use rules::cells::{FieldCell, Piece};
 pub use rules::certificate::{Unrefuted, refutes};
 pub use rules::check::Check;
 pub use rules::class::{Answer, Answered, Held, TypeClass};
-pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::count::{
     Apart, Began, Fault, FaultKind, Faults, Holds, KeptSubject, Later, Raised, Standing,
     StatementDepth, StuckAt, Subject,
 };
+pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::evaluate::Arm;
 pub use rules::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use rules::join::JoinBinding;

@@ -1,0 +1,17 @@
+// compilation.md, Declared functions: a declaration written with `...`, and
+// what C promotes after it (LUS6013).
+(Pointer, Text) = std.memory;
+(f32, f64) = std.floats;
+external printf: function (format: Pointer(Text), ..., value: u64) -> i32;
+external printf_wide: function (format: Pointer(Text), ..., a: i32, b: f64, c: Pointer(u8)) -> i32 = "printf";
+// Before `...` nothing is promoted.
+external narrow_first: function (a: u8, ..., b: u32) -> i32;
+// A binder with no bytes is no argument of C.
+external erased_after: function (format: Pointer(Text), ..., n: ghost Natural) -> i32 = "printf";
+external none_after: function (format: Pointer(Text), ...) -> i32 = "printf";
+external printf_byte: function (format: Pointer(Text), ..., value: u8) -> i32 = "printf"; //~ ERROR LUS6013
+external printf_short: function (format: Pointer(Text), ..., value: i16) -> i32 = "printf"; //~ ERROR LUS6013
+external printf_float: function (format: Pointer(Text), ..., value: f32) -> i32 = "printf"; //~ ERROR LUS6013
+external printf_raw: function (format: Pointer(Text), ..., value: Byte) -> i32 = "printf"; //~ ERROR LUS6013
+Choice = free type { First, Second };
+external printf_choice: function (format: Pointer(Text), ..., value: Choice) -> i32 = "printf"; //~ ERROR LUS6013

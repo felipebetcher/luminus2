@@ -1,0 +1,28 @@
+// compilation.md, Declared functions: what crosses to C, and one C type for
+// each symbol.
+(Pointer, Text) = std.memory;
+external takes_array: function (a: Array(u8, 4)) -> u8; //~ ERROR LUS6010
+external gives_array: function (a: u8) -> Array(u8, 4); //~ ERROR LUS6010
+// An array inside a record crosses as the bytes of the record.
+Wrapped = free type { Wrap(bytes: Array(u8, 4)) };
+external takes_wrapped: function (a: Wrapped) -> u8;
+external open_a: function (flags: u32) -> u32 = "open";
+external open_b: function (flags: u64) -> u32 = "open"; //~ ERROR LUS6006
+external open_c: function (flags: u32) -> u64 = "open"; //~ ERROR LUS6006
+// A symbol with no `=` is the name.
+external close: function (handle: u32) -> u32;
+external close_again: function (handle: u64) -> u32 = "close"; //~ ERROR LUS6006
+// An address is an address, whatever it points at, null or not.
+external read_a: function (at: Pointer(u8)) -> u32 = "read";
+external read_b: function (at: Pointer(u64)) -> u32 = "read";
+external read_c: function (at: Option(Pointer(Text))) -> u32 = "read";
+// A binder with no bytes is no parameter of C.
+external read_d: function (n: ghost Natural, at: Pointer(u8)) -> u32 = "read";
+// A function value crosses as a C function pointer.
+external sort: function (compare: function (a: u64, b: u64) -> i32) -> u8;
+by_value = function (a: u64, b: u64) -> i32 { 0 };
+sorted = function () -> u8 { sort(by_value) };
+// A declared function used as a value is the lambda that calls it.
+external get: function (x: u8) -> u8;
+apply = function (f: function (x: u8) -> u8, x: u8) -> u8 { f(x) };
+applied = function (x: u8) -> u8 { apply(get, x) };

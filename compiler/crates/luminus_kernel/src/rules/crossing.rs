@@ -20,8 +20,9 @@
 //!
 //! **The prototype** is the binders that have bytes, in order, how many
 //! of them stand before `...`, and the result where it has bytes. Two
-//! declarations of one symbol agree where their prototypes are equal
-//! (LUS6006, `luminus_cli`).
+//! declarations of one symbol agree where they are equal but after `...`,
+//! where each call passes what it passes (`Prototype::agrees`; LUS6006,
+//! `luminus_cli`).
 //!
 //! **What does not cross** (`refusals`): an array by value, as a binder
 //! or the result (LUS6010), and after `...` what C promotes there, an
@@ -110,6 +111,21 @@ pub enum CrossingRefused {
 }
 
 impl Prototype {
+    /// The parameters before `...`, all where none is written.
+    fn named(&self) -> &[CType] {
+        &self.parameters[..self.variadic.unwrap_or(self.parameters.len())]
+    }
+
+    /// Whether two declarations of one symbol agree: on the parameters
+    /// before `...`, all where none is written, on where `...` stands and
+    /// on the result. What a call gives after `...` is its own.
+    #[must_use]
+    pub fn agrees(&self, other: &Self) -> bool {
+        self.variadic == other.variadic
+            && self.named() == other.named()
+            && self.result == other.result
+    }
+
     /// What does not cross, with where it stands, in order.
     #[must_use]
     pub fn refusals(&self) -> Vec<(Place, CrossingRefused)> {
@@ -117,8 +133,7 @@ impl Prototype {
         for (number, parameter) in self.parameters.iter().enumerate() {
             if matches!(parameter, CType::Array(..)) {
                 refused.push((Place::Parameter(number), CrossingRefused::Array));
-            } else if self.variadic.is_some_and(|before| number >= before) && parameter.promoted()
-            {
+            } else if self.variadic.is_some_and(|before| number >= before) && parameter.promoted() {
                 refused.push((Place::Parameter(number), CrossingRefused::Promoted));
             }
         }
