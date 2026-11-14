@@ -577,7 +577,11 @@ closed, or where conversion compares it with a value of another head:
 or of a `type` of one constructor and no index other than a quotient,
 converts with that constructor applied to its projections, where there is a
 field. A type of one constructor with no field, or a tuple type of none, has
-one value, which every value of it is: `u: Unit` is `Unit.()`.
+one value, which every value of it is: `u: Unit` is `Unit.()`. So has a
+function type into a type of one value, by eta: `f` is `function (x) { f(x)
+}`, and `f(x)` is that one value. Having one value is one property of a type
+([What a type is made of](#what-a-type-is-made-of)), read the same wherever
+it is asked.
 
 **Propositions.** Two proofs of one proposition convert, so two holes decided
 for one goal are one value. Conversion skips

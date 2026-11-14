@@ -205,6 +205,15 @@ library itself.
 |---|---|---|---|---|---|---|
 | 88 | Who owns a `type` that nothing binds (`syntax.md`, A `type` inside another value) | Not stated (row 9): such a type was a former over what it mentions, and two written alike were one type; nothing said which module may build or take apart its values, nor what `public` on its constructor means. | It belongs to no module: every module builds its values and takes them apart, so it holds no invariant, which a named `type` does; `public` before one of its constructors is LUS0005. The names of its constructors and fields are part of its shape. One that names a member of its own cycle, as the label of the `type` around it, is a type of that cycle. `tests/inductive/unbound.lus`: `Public = type { (inner: type { public A }) };` is LUS0005, `Differs`, with other constructor names, is another type (LUS2001), and `Rose` through its label is accepted. | new (unit 6) | yes, for the new rule: a type no module names has no module to keep an invariant, so a program that needs one names the type | unit 6 (`f31736a`) |
 
+## Unit 3: the walk of a type and polarity
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 89 | `positive` in `#[polarity]` (`theory.md`, A declared former) | `positive` and `negative` read "as a function type holds its result and its binders": a former whose values hold the argument to the left of two arrows, `(T -> R) -> R`, could state it `positive`. | `positive` is strictly positive, as the result of a function type is: such a former does not state `positive`, and `Self` there is LUS5004. `tests/inductive/positivity.lus`, `positivity_errors.lus`. | new (unit 3) | yes, for the new rule: no result that such types are consistent with elimination into a sort is known (Coquand and Paulin, COLOG-88), and positivity rests on none | unit 3 (`790a07c`) |
+| 90 | A type met again at other parameters, in the walk (`theory.md`, Cycles) | Read again, within the budgets of Limits: `Nest(T)` holding `Nest((T, T))` is expanded until a budget, and refused there. | Counts once where each argument that differs is a type with the same answer of the property as the one in its place; a mention made of the arguments above it, and a reach of `depth`, are still read again. `tests/usage/tracked_ghost_type.lus`, `tests/inductive/`. | new (unit 3) | yes, for the new rule: "no rule takes a type apart, so a field reads a type it is given through the same property alone" | unit 3 (`43ac872`) |
+| 91 | A polarity the library states | An assumption with nothing beside it. | Each is paired with a lemma on the reading of its former in `model/README.md`, as each `external` is. | (the library and the model) | no | unit 3 (`790a07c`) |
+| 92 | A function type into a type of one value (`theory.md`, Eta) | Not said: one walk answered it has one value (for eta), another that it has none (to build the value) (`s1 f1`). | It has one value, by eta; "has one value" is one property, read the same wherever it is asked. | new (unit 3) | no | unit 3; 1.2, 1.9 |
+
 ## Only the code changed
 
 The same programs are refused, under another code: a budget passed is
@@ -225,6 +234,6 @@ compiler says LUS2001; a form not built yet is LUS9004.
   narrower words than the text. The rule that an element of filled
   contents is filled, lost in the rewrite, is back in `proofs.md`,
   `Filled`, as a rule the library states.
-- Of the 87 rows, the compiler follows the old text in 43, the new in 15,
+- Of the 91 rows, the compiler follows the old text in 43, the new in 18,
   neither in 23, part of the new in 1, 4 could not be run, and 1 is not
-  built.
+  built; row 91 is of the library and the model.
