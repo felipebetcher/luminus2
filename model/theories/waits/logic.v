@@ -407,4 +407,105 @@ Section logic.
     - iFrame "Hσ". rewrite /after_turn /taken /waits_interp /replace /status_map /=. done.
     - iApply ("HΦ" $! (config_next_frame c) with "Ht").
   Qed.
+
+  (** * Observations *)
+
+  Lemma observation_in c obs t sg :
+    waits_interp c obs -∗ observation t sg -∗ ⌜(t, sg) ∈ obs⌝.
+  Proof.
+    iIntros "(_ & _ & _ & _ & Hob & _) Ho".
+    iDestruct (own_valid_2 with "Hob Ho") as %[Hincl _]%auth_both_valid_discrete.
+    iPureIntro. apply gmultiset_included in Hincl.
+    apply elem_of_list_to_set_disj. multiset_solver.
+  Qed.
+
+  Lemma observation_spend obs1 obs2 t sg :
+    own waits_observed_name (● (list_to_set_disj (obs1 ++ (t, sg) :: obs2))) -∗
+    observation t sg ==∗ own waits_observed_name (● (list_to_set_disj (obs1 ++ obs2))).
+  Proof.
+    iIntros "Hob Ho". iMod (own_update_2 with "Hob Ho") as "$"; [|done].
+    apply auth_update_dealloc. apply gmultiset_local_update.
+    rewrite !list_to_set_disj_app list_to_set_disj_cons. multiset_solver.
+  Qed.
+
+  Lemma activation_lookup c obs a A :
+    waits_interp c obs -∗ activation_is a A -∗ ⌜config_activations c !! a = Some A⌝.
+  Proof.
+    iIntros "(_ & _ & _ & Hac & _) Ha". iDestruct (ghost_map_lookup with "Hac Ha") as %Hlk.
+    by rewrite lookup_map_seq_0 in Hlk.
+  Qed.
+
+  Lemma level_lookup c obs sg l :
+    waits_interp c obs -∗ level_is sg l -∗ ⌜config_levels c !! sg = Some l⌝.
+  Proof.
+    iIntros "(_ & Hlv & _) Hl". iDestruct (ghost_map_lookup with "Hlv Hl") as %Hlk.
+    by rewrite lookup_map_seq_0 in Hlk.
+  Qed.
+
+  Lemma owed_below c obs l (owed : list nat) :
+    waits_interp c obs -∗ ([∗ list] o ∈ owed, ∃ lo, level_is o lo ∗ ⌜shortlex l lo⌝) -∗
+    ⌜∀ o lo, o ∈ owed → config_levels c !! o = Some lo → shortlex l lo⌝.
+  Proof.
+    iIntros "Hw Ho". iInduction owed as [|o owed] "IH".
+    { iPureIntro. intros ?? []%elem_of_nil. }
+    iDestruct "Ho" as "[(%lo & Hl & %Hlt) Ho]".
+    iDestruct (level_lookup with "Hw Hl") as %Hlo.
+    iDestruct ("IH" with "Hw Ho") as %Hrest. iPureIntro.
+    intros o' lo' [->|Hin]%elem_of_cons Hlk; [|by eapply Hrest].
+    rewrite Hlo in Hlk. by injection Hlk as <-.
+  Qed.
+
+  Lemma wp_wait s E t 𝓥 f fs owed fb xl body args body' sg A l (rest r : list nat) Φ :
+    Closed (fb :b: xl +b+ []) body → program body →
+    Forall (λ a, is_Some (to_val a)) args →
+    subst_l (fb :: xl) (Rec fb xl body :: args) body = Some body' →
+    sg ∈ activation_signals A →
+    shortlex rest (frame_rank f) → shortlex r (activation_ceiling A) →
+    thread_is t (Thread (f :: fs) owed) -∗
+    activation_is (frame_activation f) A -∗
+    observation t sg -∗ level_is sg l -∗
+    ([∗ list] o ∈ owed, ∃ lo, level_is o lo ∗ ⌜shortlex l lo⌝) -∗
+    ▷ (∀ id, thread_is t (Thread (Frame id (frame_id f :: frame_ancestors f)
+          (frame_activation f) r :: with_rank f rest :: fs) owed) -∗
+        WP (WExpr t (mkExpr body' 𝓥)) @ s; E {{ Φ }}) -∗
+    WP (WExpr t (mkExpr (Ghost GhostWait [length args; length rest; length r]
+      (Rec fb xl body :: args ++ literals rest ++ literals r ++ [literal sg])) 𝓥)) @ s; E {{ Φ }}.
+  Proof.
+    iIntros (Hc Hb Hargs Hsub Hsg Hrest Hr) "Ht Ha Ho Hl Howed HΦ".
+    iApply wp_lift_base_step; [done|].
+    iIntros ([ρ c obs lab] ns κ κs nt) "[Hσ Hw]".
+    iDestruct (thread_lookup with "Hw Ht") as %Hlk.
+    iDestruct (activation_lookup with "Hw Ha") as %HA.
+    iDestruct (level_lookup with "Hw Hl") as %Hlv.
+    iDestruct (owed_below with "Hw Howed") as %Hbelow.
+    iDestruct (observation_in with "Hw Ho") as %Hin.
+    simpl in Hlk, HA, Hlv, Hbelow, Hin.
+    destruct (list_elem_of_split _ _ Hin) as (obs1 & obs2 & ->).
+    assert (ceiling_of c f = Some (activation_ceiling A)) as Hceil.
+    { by rewrite /ceiling_of HA. }
+    assert (sg ∈ signals_of c f) as Hsig by (by rewrite /signals_of HA).
+    assert (below shortlex c sg owed) as Hbel by (exists l; split; [done|done]).
+    iApply fupd_mask_intro; [set_solver|]. iIntros "Hclose". iSplit.
+    { iPureIntro. eexists _, _, _, _. by eapply wait_step. }
+    iNext. iIntros (e2 σ2 efs Hstep) "_". iMod "Hclose" as "_".
+    inversion Hstep as [????????? Hp| | | | | | | | ]; subst;
+      [by destruct (proph_step_ghost _ _ _ _ _ _ _ _ _ Hp)|].
+    rewrite Hlk in H. injection H as <- <- <-.
+    apply app_inj_1 in H16 as [-> H]; [|done].
+    apply app_inj_1 in H as [Hrs H]; [|by rewrite /literals !length_fmap].
+    apply app_inj_1 in H as [Hrr Hs]; [|by rewrite /literals !length_fmap].
+    apply literals_inj in Hrs, Hrr. injection Hs as Hs.
+    assert (s0 = sg) as -> by lia. subst.
+    match goal with H : subst_l _ _ _ = Some _ |- _ => rewrite Hsub in H; injection H as <- end.
+    iDestruct "Hw" as "(Hth & Hlv & Hst & Hac & Hob & %Hset)".
+    iMod (ghost_map_update (Thread (child c f (frame_activation f) r
+      :: with_rank f rest :: fs) owed) with "Hth Ht") as "[Hth Ht]".
+    iMod (observation_spend obs0 obs3 t sg with "Hob Ho") as "Hob".
+    iMod (step_interp with "Hσ") as "Hσ". iModIntro.
+    iSplitR "HΦ Ht"; [|iSplitL; [|done]].
+    - iFrame "Hσ". rewrite /after_turn /taken /waits_interp /replace /status_map /=.
+      assert (t < length (config_threads c)) by (by eapply lookup_lt_Some).
+      rewrite map_seq_insert; [|done]. by iFrame.
+    - iApply ("HΦ" $! (config_next_frame c) with "Ht").
+  Qed.
 End logic.
