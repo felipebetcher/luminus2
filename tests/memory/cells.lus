@@ -44,3 +44,9 @@ other = function (at: Pointer(Array(u64, 3)), held: Access(at, [.Uninitialized; 
 };
 stepped = function (i: Natural, j: Natural, apart: i != j, within: j < 3)
     -> Equal(content_at(update([.Uninitialized; 3], i, 5), j), .Uninitialized) { _ };
+// The same read through a local bound to the cells as an array.
+named = function (i: Natural, j: Natural, apart: i != j, within: j < 3) -> Unit {
+    cells: ghost Array(u64, 3) = update([.Uninitialized; 3], i, 5);
+    empty: Equal(content_at(cells, j), .Uninitialized) = _;
+    .()
+};

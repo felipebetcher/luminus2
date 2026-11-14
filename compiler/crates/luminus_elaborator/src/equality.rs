@@ -1365,9 +1365,10 @@ fn intern_level<'s>(
 /// A value computed as far as it goes, a call opened one step at a time:
 /// where what a call opens to is stuck, the last call met, as it stands,
 /// whose arguments are then read (`language/proofs.md`, Decided
-/// arithmetic, Terms: a stuck call is an atom).
+/// arithmetic, Terms: a stuck call is an atom). A list seen as an array
+/// is the list (`Check::through_sized`).
 fn computed(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Value<Unknown>> {
-    let mut at = check.force(value)?;
+    let mut at = check.through_sized(value)?;
     let mut last_call = None;
     loop {
         match at {
@@ -1397,7 +1398,7 @@ fn computed(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Value<Unknown>> {
             Value::Local(local) => {
                 // A binding is its value, one step.
                 if let Some(next) = check.local_value(local) {
-                    at = check.force(next)?;
+                    at = check.through_sized(next)?;
                     continue;
                 }
                 let weak = check.weak_head(at)?;
