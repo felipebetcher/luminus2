@@ -490,7 +490,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Needs.** Unit 9.
 - **Size.** L, about 3,000 lines. No precedent: it is a new pass.
 
-#### 11. Elaboration by lifetime
+#### 11. Elaboration by lifetime (done)
 
 - **Subject.** `s2 f4`, with `s2 f7`. The 90 fields of `Elaboration` are
   split by how long they live:
