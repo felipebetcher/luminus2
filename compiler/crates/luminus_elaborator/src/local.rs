@@ -347,7 +347,20 @@ fn over_locals<'s>(
         depth: 0,
         parts: Parts::Apart,
     };
-    let written = elsewhere(check, top, |check| write(check, prefix));
+    // The labels of the `type`s around name them inside it too, though
+    // it is written apart from the parts in work.
+    let labels: Vec<TypeLabel<'s>> = check
+        .run()
+        .context
+        .iter::<TypeLabel<'s>>()
+        .map(|(_, label)| label.clone())
+        .collect();
+    let written = elsewhere(check, top, |check| {
+        for label in labels.into_iter().rev() {
+            check.run_mut().context.push(label);
+        }
+        write(check, prefix)
+    });
     let run = check.run_mut();
     run.closed.truncate(first);
     let member = written?;
