@@ -437,7 +437,11 @@ impl<'b> Copy<'b> {
                 termination: _,
                 known,
                 gives_proof,
+                budget,
             } = &stated[&member];
+            if let Some(budget) = budget {
+                self.builder.state_budget(member, *budget);
+            }
             let acts = match self.change {
                 Change::Acts(changed, acts) if changed == member => acts,
                 _ => *acts,

@@ -806,10 +806,15 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   runs and changes no answer: the programs of `tests/` and the tests of
   the elaborator are checked again with one at every turn, and with one
   at every turn it may run at, and must say the same.
-- `Limits` holds the bounds of a check, which only refuse, and its
-  `Tuning`, which changes no answer: when a collection runs, the sizes
-  of the stacks a walk grows, and the shortcuts (`Shortcuts`), each
-  read at the one place it is taken. A shortcut that is off takes the
+- `Limits` holds the bounds of a check, which only refuse, each a
+  `Budget` of the run that `Wrong::Bound` names, and its `Tuning`, which
+  changes no answer. A check spends them one definition at a time:
+  whoever drives it calls `Check::within` as each begins, with the run's
+  times the `budget(n)` the block states on the member
+  (`Stated::budget`, `Limits::times`); `Kernel::admit` does so for the
+  declaration, the class and the body of each. The tuning is when a
+  collection runs, the sizes of the stacks a walk grows, and the
+  shortcuts (`Shortcuts`), each read at the one place it is taken. A shortcut that is off takes the
   plain path it stands for, and the programs of `tests/` are checked
   again with each off (`luminus_cli/tests/runner`). A new memo or a new
   shortcut gets its switch there.

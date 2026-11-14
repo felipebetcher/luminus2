@@ -80,8 +80,8 @@ pub enum RuleRefused {
     /// Its left side computes, by the definitions, to a value that does
     /// not convert with its right side.
     DoesNotJoin,
-    /// The check reached its bound.
-    Bound,
+    /// The check passed this budget.
+    Bound(crate::Budget),
 }
 
 /// Where a definition stands in the order of the program: the place of
@@ -113,7 +113,7 @@ pub fn rule_stands<'a>(
     match ends(&rule, precedence, limits) {
         Ok(true) => {}
         Ok(false) => return Err(RuleRefused::MayNotEnd),
-        Err(Stopped) => return Err(RuleRefused::Bound),
+        Err(Stopped) => return Err(RuleRefused::Bound(crate::Budget::Stack)),
     }
     let rule = Arc::new(rule);
     let with = scope.with(Arc::clone(&rule));
@@ -138,7 +138,7 @@ pub fn rule_stands<'a>(
     match outcome {
         Ok(None) => Ok(rule),
         Ok(Some(refused)) => Err(refused),
-        Err(Refusal::Wrong(Wrong::Bound)) => Err(RuleRefused::Bound),
+        Err(Refusal::Wrong(Wrong::Bound(budget))) => Err(RuleRefused::Bound(budget)),
         Err(_) => Err(RuleRefused::DoesNotJoin),
     }
 }

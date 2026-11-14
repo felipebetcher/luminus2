@@ -31,7 +31,8 @@ pub use rules::reading::{
 };
 pub use rules::rules_in_force::{Rule, Rules, Symbol};
 pub use rules::run::{
-    Collection, Conversion, KindQuestion, Limits, Part, Refusal, Run, Shortcuts, Tuning, Wrong,
+    Budget, Collection, Conversion, KindQuestion, Limits, Part, Refusal, Run, Shortcuts, Tuning,
+    Wrong,
 };
 pub use rules::shape::{
     Arms, Asked, BinderShape, Body, BodyShape, DefaultShape, Differs, EliminationShape, HeadShape,

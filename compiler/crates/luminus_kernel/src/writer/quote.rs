@@ -12,7 +12,7 @@
 //! again, so each is opened once; and the definitions opened one inside
 //! another are bounded (`Limits::unfoldings`), since one that recurses
 //! on what stays in the scope keeps the variable at every opening, and
-//! past the bound the quote is refused (`Wrong::Bound`). A mention keeps the site its value stands at: the site as
+//! past the bound the quote is refused (`Wrong::Bound`, `Budget::Unfoldings`). A mention keeps the site its value stands at: the site as
 //! written for a mention of the block in work, and for a mention read
 //! inside another block the path of that reading and the site; none
 //! where the reading stands under a mention with no site, which is of a
@@ -422,8 +422,8 @@ impl Quote {
                     if let (Some(count), [item]) = (repeated, &terms[..]) {
                         let count = luminus_structures::natural::to_word(&count)
                             .and_then(|count| usize::try_from(count).ok())
-                            .filter(|count| count.saturating_mul(4) <= check.state.space)
-                            .ok_or(Escape::Wrong(Wrong::Bound))?;
+                            .filter(|count| count.saturating_mul(4) <= check.state.limits.space)
+                            .ok_or(Escape::Wrong(Wrong::Bound(crate::Budget::Space)))?;
                         terms = vec![*item; count];
                     }
                     Ok(Self::builder(check).list(type_, &terms))
@@ -458,8 +458,8 @@ impl Quote {
                         self.bound.truncate(bound);
                         let opened = match check.unfold(neutral)? {
                             Some(opened) => {
-                                if self.unfolding >= check.state.unfoldings {
-                                    return Err(Wrong::Bound.into());
+                                if self.unfolding >= check.state.limits.unfoldings {
+                                    return Err(Wrong::Bound(crate::Budget::Unfoldings).into());
                                 }
                                 self.unfolding += 1;
                                 let opened = self.value(check, opened);

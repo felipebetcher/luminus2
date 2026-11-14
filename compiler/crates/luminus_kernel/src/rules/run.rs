@@ -433,9 +433,8 @@ impl<U: Copy> KindQuestion<U> {
 /// Why a rule refuses.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Wrong {
-    /// The check reached its bound of steps or of stack. Nothing is
-    /// accepted at the bound.
-    Bound,
+    /// The check passed this budget. Nothing is accepted at the bound.
+    Bound(Budget),
     /// A term that no typed term reduces to: a variable with no binder, a
     /// call of what is no function, a `match` on what is no constructor.
     Malformed,
@@ -575,8 +574,65 @@ impl<U> From<Wrong> for Refusal<U> {
     }
 }
 
+/// One budget of the run (`language/errors.md`, Limits): a field of
+/// `Limits`, and a name the command sets it by. Passing one is LUS9002,
+/// and the diagnostic names it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Budget {
+    /// `Limits::steps`.
+    Steps,
+    /// `Limits::stack`.
+    Stack,
+    /// `Limits::space`.
+    Space,
+    /// `Limits::unfoldings`.
+    Unfoldings,
+    /// `Limits::pivots`.
+    Pivots,
+    /// `Limits::merges`.
+    Merges,
+    /// `Limits::splits`.
+    Splits,
+}
+
+impl Budget {
+    /// Every budget, in the order of the fields of `Limits`.
+    pub const ALL: [Self; 7] = [
+        Self::Steps,
+        Self::Stack,
+        Self::Space,
+        Self::Unfoldings,
+        Self::Pivots,
+        Self::Merges,
+        Self::Splits,
+    ];
+
+    /// The name the command sets it by: `--budget steps=N`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Steps => "steps",
+            Self::Stack => "stack",
+            Self::Space => "space",
+            Self::Unfoldings => "unfoldings",
+            Self::Pivots => "pivots",
+            Self::Merges => "merges",
+            Self::Splits => "splits",
+        }
+    }
+
+    /// The budget of a name, where there is one.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|budget| budget.name() == name)
+    }
+}
+
 /// The bounds of one check, and how it runs within them. A bound only
 /// refuses: no answer depends on one, and none depends on the tuning.
+/// Each bound is a budget of the run (`Budget`), spent on one definition
+/// at a time: a definition marked `budget(n)` is checked within `n`
+/// times each (`Limits::times`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// The steps of evaluation and of conversion.
@@ -596,8 +652,61 @@ pub struct Limits {
     /// meet another such call, without end where a definition recurses
     /// on what stays out of the scope. A quote past it is refused.
     pub unfoldings: u32,
+    /// The pivots the search of one goal of decided arithmetic makes
+    /// (`luminus_decide`, `simplex.rs`), the branches and cuts included.
+    pub pivots: u64,
+    /// The merges the closure of decided equality makes for one goal
+    /// (`luminus_decide`, `closure.rs`).
+    pub merges: u64,
+    /// The branches a proof by cases of decided equality makes for one
+    /// goal, at every depth (`luminus_elaborator`, `equality.rs`).
+    pub splits: u32,
     /// How the check runs. It is no bound: no answer depends on it.
     pub tuning: Tuning,
+}
+
+impl Limits {
+    /// The value of a budget.
+    #[must_use]
+    pub fn of(&self, budget: Budget) -> u64 {
+        match budget {
+            Budget::Steps => self.steps,
+            Budget::Stack => u64::try_from(self.stack).unwrap_or(u64::MAX),
+            Budget::Space => u64::try_from(self.space).unwrap_or(u64::MAX),
+            Budget::Unfoldings => u64::from(self.unfoldings),
+            Budget::Pivots => self.pivots,
+            Budget::Merges => self.merges,
+            Budget::Splits => u64::from(self.splits),
+        }
+    }
+
+    /// The same limits with a budget set to `value`, or to the most its
+    /// field holds.
+    #[must_use]
+    pub fn with(mut self, budget: Budget, value: u64) -> Self {
+        let size = |value: u64| usize::try_from(value).unwrap_or(usize::MAX);
+        let small = |value: u64| u32::try_from(value).unwrap_or(u32::MAX);
+        match budget {
+            Budget::Steps => self.steps = value,
+            Budget::Stack => self.stack = size(value),
+            Budget::Space => self.space = size(value),
+            Budget::Unfoldings => self.unfoldings = small(value),
+            Budget::Pivots => self.pivots = value,
+            Budget::Merges => self.merges = value,
+            Budget::Splits => self.splits = small(value),
+        }
+        self
+    }
+
+    /// Each budget `factor` times, or the most its field holds: those of
+    /// a definition marked `budget(factor)` (`language/syntax.md`,
+    /// Definitions).
+    #[must_use]
+    pub fn times(self, factor: u64) -> Self {
+        Budget::ALL.into_iter().fold(self, |limits, budget| {
+            limits.with(budget, limits.of(budget).saturating_mul(factor))
+        })
+    }
 }
 
 /// What changes the work of a check and none of its answers. The tests
@@ -702,6 +811,9 @@ impl Default for Limits {
             stack: 2 << 30,
             space: 16 << 30,
             unfoldings: 1 << 10,
+            pivots: 1_000_000,
+            merges: 1_000_000,
+            splits: 64,
             tuning: Tuning::default(),
         }
     }

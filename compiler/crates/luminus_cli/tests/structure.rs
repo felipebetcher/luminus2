@@ -626,17 +626,6 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          facts; past it a product brings none, and a goal it decided is LUS3008",
     ),
     (
-        "luminus_elaborator/src/decided.rs",
-        &["PIVOTS"],
-        "a bound: the pivots a search makes, past which it refuses with LUS9002",
-    ),
-    (
-        "luminus_elaborator/src/equality.rs",
-        &["MERGES", "SPLITS"],
-        "a bound: the merges the closure of one goal makes, and the branches of its proof by \
-         cases, past which it refuses with LUS9002",
-    ),
-    (
         "luminus_terms/src/form.rs",
         &["ABSOLUTE"],
         "a mark: a start of the sites that is absolute, not relative",

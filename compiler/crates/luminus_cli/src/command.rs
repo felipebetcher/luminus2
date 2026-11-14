@@ -6,7 +6,7 @@ use std::io::Write;
 use luminus_diagnostics::{Code, Severity, write_json, write_json_string, write_text};
 
 use crate::arguments::{self, Command, Format, USAGE};
-use crate::{Sources, available_threads, check};
+use crate::{Sources, available_threads, check_within};
 
 /// The run has no error.
 const PASSED: u8 = 0;
@@ -51,7 +51,7 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
                     return WRONG_USE;
                 }
             };
-            let report = check(&sources);
+            let report = check_within(&sources, arguments.limits);
             for (index, diagnostic) in report.diagnostics().iter().enumerate() {
                 match arguments.format {
                     Format::Text => {

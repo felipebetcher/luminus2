@@ -424,7 +424,7 @@ impl<'s> Facts<'s> {
                 |facts| &mut facts.stack,
                 |facts| facts.keep(ranks, Some(lower), 0, Some(upper)),
             )
-            .unwrap_or(Err(Wrong::Bound))
+            .unwrap_or(Err(Wrong::Bound(crate::Budget::Stack)))
         };
         if !keep(self, ranks, lower, upper)? {
             return Ok(false);
@@ -546,7 +546,7 @@ impl<'s> Facts<'s> {
                         |solver| &mut solver.stack,
                         |solver| solver.defined(lower, inside),
                     )
-                    .unwrap_or(Err(Wrong::Bound))?
+                    .unwrap_or(Err(Wrong::Bound(crate::Budget::Stack)))?
                 }
                 other => vec![(other, 0)],
             };

@@ -359,6 +359,20 @@ impl TermBuilder {
             .gives_proof = gives_proof;
     }
 
+    /// States the `n` of `budget(n)` a member is checked within: each
+    /// budget of the run `n` times (`language/syntax.md`, Definitions).
+    ///
+    /// # Panics
+    ///
+    /// When the member is not declared.
+    pub fn state_budget(&mut self, member: Member, budget: std::num::NonZeroU64) {
+        self.store.members[member.index()]
+            .as_mut()
+            .expect("a member is declared before it is stated a budget")
+            .stated
+            .budget = Some(budget);
+    }
+
     /// States that a member is a name the rules know, or none. The
     /// kernel checks its shape.
     ///

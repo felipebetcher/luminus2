@@ -162,7 +162,7 @@ codes! {
     DeclaredFunctionAsValue = 6014, Error, "a declared C function is used as a function value", ["compilation.md"];
     VectorCrosses = 6015, Error, "a vector of other than 8 or 16 bytes crosses to C", ["compilation.md"];
     KernelRefuses = 7001, Error, "the kernel refuses a definition the checker accepted, a defect of the compiler", ["README.md#principle"];
-    BudgetPassed = 9002, Error, "a budget of the run is passed", ["errors.md#errors", "values.md#loop", "proofs.md#decided-arithmetic", "proofs.md#decided-equality", "proofs.md#no-size", "proofs.md#depth", "tokens.md#the-search-for-tokens"];
+    BudgetPassed = 9002, Error, "a budget of the run is passed", ["errors.md#limits"];
     CompilerFault = 9003, Error, "a fault of the compiler", ["errors.md#errors"];
     NotBuiltYet = 9004, Error, "a form the compiler does not build yet", ["errors.md#errors"];
     ConstantCutShort = 9005, Error, "the evaluation of a `constant` was cut short", ["values.md#constants-and-keys"];

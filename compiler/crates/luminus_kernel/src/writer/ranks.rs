@@ -101,7 +101,10 @@ impl LeastRanks {
             if Some(level) == origin || self.lowest[level as usize] {
                 return Ok(false);
             }
-            self.budget = self.budget.checked_sub(1).ok_or(Wrong::Bound)?;
+            self.budget = self
+                .budget
+                .checked_sub(1)
+                .ok_or(Wrong::Bound(crate::Budget::Steps))?;
             let before = self.ranks[level as usize];
             self.ranks[level as usize] = Some(rank);
             self.trail.push(Undo::Raised(level, before));
@@ -125,7 +128,9 @@ impl LeastRanks {
                 }
             }
             for (upper, steps) in above {
-                let needed = rank.checked_add(steps).ok_or(Wrong::Bound)?;
+                let needed = rank
+                    .checked_add(steps)
+                    .ok_or(Wrong::Bound(crate::Budget::Steps))?;
                 match upper {
                     // The level is at most the lowest in the block read.
                     None => return Ok(false),
@@ -150,7 +155,7 @@ impl Ranks for LeastRanks {
             Some(lower) => self.rank(facts, lower)?,
         };
         let Some(needed) = from.checked_add(steps) else {
-            return Err(Wrong::Bound);
+            return Err(Wrong::Bound(crate::Budget::Steps));
         };
         match upper {
             // At most the lowest level: its rank is zero and stays so.

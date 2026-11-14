@@ -78,8 +78,8 @@ use luminus_decide::closure::{
 };
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
-    EliminationShape, Escape, HeadShape, Local, Numeric, ProofCase, ProofPart as Part, ProofStep,
-    Refusal, Shape, Value,
+    Budget, EliminationShape, Escape, HeadShape, Local, Numeric, ProofCase, ProofPart as Part,
+    ProofStep, Refusal, Shape, Value,
 };
 use luminus_terms::{Member, Read as _, Target as Import, Unknown};
 
@@ -87,14 +87,6 @@ use crate::decided::{Asked, Decided};
 use crate::elaboration::{Ck, Elab};
 use crate::library::Name;
 use crate::names::At;
-
-/// The merges the closure may make for one goal: a budget of the run,
-/// which only refuses (LUS9002).
-const MERGES: u64 = 1_000_000;
-
-/// The branches a proof by cases may make for one goal, at every depth:
-/// a limit of the compiler, which only refuses (LUS9002).
-const SPLITS: u32 = 64;
 
 /// The form of a goal: an equation, `Empty`, or any other goal, which
 /// only a contradiction of the equations decides: two constructors that
@@ -284,17 +276,17 @@ fn decided_as(
                 _ => Ok(Some(Decided::NotAGoal)),
             }
         }
-        Outcome::Stopped if asked == Asked::Quietly => Ok(Some(Decided::Stopped)),
-        Outcome::Stopped if report => Err(check.run_mut().error(
+        // Where another stage answers after this one, it is told the
+        // budget stopped this one, so that its failure is no answer.
+        Outcome::Stopped(budget) if asked == Asked::Quietly || !report => {
+            Ok(Some(Decided::Stopped(budget)))
+        }
+        Outcome::Stopped(budget) if report => Err(check.run_mut().error(
             Code::BudgetPassed,
             at,
-            Message::new(
-                "the closure of the equations for this goal passed its budget; this says nothing of the program",
-            ),
+            crate::elaboration::passed("the closure of the equations for this goal", budget),
         )),
-        Outcome::Unproved(_) if asked == Asked::Quietly => {
-            Ok(Some(Decided::Fails(String::new())))
-        }
+        Outcome::Unproved(_) if asked == Asked::Quietly => Ok(Some(Decided::Fails(String::new()))),
         Outcome::Unproved(_)
             if report
                 && asked == Asked::Waiting
@@ -312,11 +304,9 @@ fn decided_as(
                     Message::new("the hypotheses in scope do not contradict each other")
                 }
             };
-            Err(check
-                .run_mut()
-                .error(Code::EqualityHoleFails, at, message))
+            Err(check.run_mut().error(Code::EqualityHoleFails, at, message))
         }
-        Outcome::Stopped | Outcome::Unproved(_) => Ok(None),
+        Outcome::Stopped(_) | Outcome::Unproved(_) => Ok(None),
     }
 }
 
@@ -380,7 +370,10 @@ pub(crate) fn of_atoms(
     for (proof, type_) in equations {
         given(check, &mut reader, proof, type_)?;
     }
-    if !matches!(reader.closure.close(MERGES), Closed::Consistent) {
+    if !matches!(
+        reader.closure.close(check.limits().merges),
+        Closed::Consistent
+    ) {
         return Ok(Vec::new());
     }
     // The pairs to state: of each atom, the first atom of its class, or a
@@ -623,7 +616,8 @@ enum Outcome {
     Proved,
     /// The proof would hold the hole itself.
     Occurs,
-    Stopped,
+    /// This budget was spent: nothing is known.
+    Stopped(Budget),
     /// Not proved: where the two sides differ, as a message says it.
     Unproved(String),
 }
@@ -717,10 +711,10 @@ fn proved(
     opened: &Opened,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Elab<Outcome> {
-    let mut splits = SPLITS;
+    let mut splits = check.limits().splits;
     let (steps, result) = match search(check, lemmas, opened, hypotheses, &mut splits)? {
         Searched::Found(steps, result) => (steps, result),
-        Searched::Stopped => return Ok(Outcome::Stopped),
+        Searched::Stopped(budget) => return Ok(Outcome::Stopped(budget)),
         Searched::Unproved(place) => return Ok(Outcome::Unproved(place)),
     };
     match check.solve_proof(unknown, &opened.parameters, &steps, &result) {
@@ -740,8 +734,8 @@ fn proved(
 enum Searched {
     /// The proof: its steps and its value.
     Found(Vec<ProofStep>, Part),
-    /// A budget was spent: nothing is known.
-    Stopped,
+    /// This budget was spent: nothing is known.
+    Stopped(Budget),
     /// Not proved: where the two sides differ, as a message says it.
     Unproved(String),
 }
@@ -776,8 +770,8 @@ fn search(
     // new.
     let mut tried: Vec<(Node, Node)> = Vec::new();
     loop {
-        match reader.closure.close(MERGES) {
-            Closed::Stopped => return Ok(Searched::Stopped),
+        match reader.closure.close(check.limits().merges) {
+            Closed::Stopped => return Ok(Searched::Stopped(Budget::Merges)),
             Closed::Contradiction(_) => break,
             Closed::Consistent => {}
         }
@@ -809,9 +803,9 @@ fn search(
             break;
         }
     }
-    let conflict = match reader.closure.close(MERGES) {
+    let conflict = match reader.closure.close(check.limits().merges) {
         Closed::Contradiction(conflict) => Some(conflict),
-        Closed::Stopped => return Ok(Searched::Stopped),
+        Closed::Stopped => return Ok(Searched::Stopped(Budget::Merges)),
         Closed::Consistent => None,
     };
     let mut writing = Writing {
@@ -925,7 +919,7 @@ fn split_variable(
     let mut branches = Vec::with_capacity(count);
     for number in 0..count as u32 {
         if *splits == 0 {
-            return Ok(Searched::Stopped);
+            return Ok(Searched::Stopped(Budget::Splits));
         }
         *splits -= 1;
         let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {

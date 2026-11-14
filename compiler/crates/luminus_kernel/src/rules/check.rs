@@ -112,6 +112,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.commit();
     }
 
+    /// The limits of the definition in work: each budget of the run, or
+    /// `n` times each under `budget(n)`.
+    #[must_use]
+    pub fn limits(&self) -> Limits {
+        self.state.limits
+    }
+
+    /// From here on, the check spends within `limits`, each budget whole
+    /// again: whoever drives it calls this as each definition begins.
+    pub fn within(&mut self, limits: Limits) {
+        self.state.within(limits);
+    }
+
     /// One level of a walk of the rules, or of whoever drives them,
     /// that nests once for each level of what it reads. It runs on a
     /// stack that grows, so its depth is bounded by `Limits::stack`.
@@ -125,6 +138,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         inside: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
         deeper(self, |check| &mut check.state.stack, inside)
-            .unwrap_or_else(|| Err(Wrong::Bound.into()))
+            .unwrap_or_else(|| Err(Wrong::Bound(crate::Budget::Stack).into()))
     }
 }

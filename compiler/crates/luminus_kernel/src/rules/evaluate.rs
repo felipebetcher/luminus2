@@ -106,18 +106,16 @@ pub(crate) struct State<'s, U> {
     sources: Vec<SourceNode<'s>>,
     /// The reading of the block in work.
     pub(crate) root: Instance,
+    /// The limits of the definition in work (`within`): its budgets,
+    /// which only refuse, and the tuning.
+    pub(crate) limits: Limits,
+    /// The steps left of `limits.steps`.
     steps: u64,
     /// The stack the walks of the check nest on (`nested`).
     pub(crate) stack: GrowingStack,
     /// The stack of the machine of evaluation: empty between two runs
     /// of it.
     pending: Vec<Pending<U>>,
-    /// The bytes the region and the stack of the machine may hold after
-    /// a collection, and when a collection runs.
-    pub(crate) space: usize,
-    /// How many definitions a quote may open one inside another
-    /// (`Limits::unfoldings`).
-    pub(crate) unfoldings: u32,
     /// Whether a function the rules compute is read as one: computed in
     /// binary, and a head of the arithmetic of conversion. The check of
     /// the equations that define such a function turns it off, so that
@@ -363,11 +361,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 resolved: Vec::new(),
             }],
             root,
+            limits,
             steps: limits.steps,
             stack: GrowingStack::new(limits.stack, limits.tuning.stacks),
             pending: Vec::new(),
-            space: limits.space,
-            unfoldings: limits.unfoldings,
             computing: true,
             checker: false,
             shortcuts: limits.tuning.shortcuts,
@@ -384,8 +381,23 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
+    /// From here on, the check spends within `limits`: each budget
+    /// whole again, as a definition begins (`language/errors.md`,
+    /// Limits). The tuning stays that of the check.
+    pub(crate) fn within(&mut self, limits: Limits) {
+        self.limits = Limits {
+            tuning: self.limits.tuning,
+            ..limits
+        };
+        self.steps = limits.steps;
+        self.stack.limit(limits.stack);
+    }
+
     pub(crate) fn step(&mut self) -> Result<(), Wrong> {
-        self.steps = self.steps.checked_sub(1).ok_or(Wrong::Bound)?;
+        self.steps = self
+            .steps
+            .checked_sub(1)
+            .ok_or(Wrong::Bound(crate::Budget::Steps))?;
         Ok(())
     }
 
@@ -395,7 +407,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         &mut self,
         inside: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
-        deeper(self, |state| &mut state.stack, inside).unwrap_or_else(|| Err(Wrong::Bound.into()))
+        deeper(self, |state| &mut state.stack, inside)
+            .unwrap_or_else(|| Err(Wrong::Bound(crate::Budget::Stack).into()))
     }
 
     pub(crate) fn block(&self, instance: Instance) -> Option<&'s Block> {
@@ -1143,15 +1156,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// not depend on it either.
     fn collect_at(&mut self, turn: u32, control: &mut Control<U>) -> Result<(), Wrong> {
         const EVERY: u32 = 256;
-        let over = turn.is_multiple_of(EVERY) && self.held() > self.space;
+        let over = turn.is_multiple_of(EVERY) && self.held() > self.limits.space;
         let due = self.collection.during == 0
             || (turn.is_multiple_of(EVERY)
                 && self.region.young_nodes() >= self.collection.during.max(4 * self.alive));
         if over || due {
             self.collect(control);
         }
-        if over && self.held() > self.space {
-            return Err(Wrong::Bound);
+        if over && self.held() > self.limits.space {
+            return Err(Wrong::Bound(crate::Budget::Space));
         }
         Ok(())
     }

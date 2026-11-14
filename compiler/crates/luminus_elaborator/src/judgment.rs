@@ -165,8 +165,8 @@ fn instance(
         }
         match check.fits(of, part) {
             Ok(()) => {}
-            Err(Refusal::Wrong(luminus_kernel::Wrong::Bound)) => {
-                return Err(luminus_kernel::Wrong::Bound.into());
+            Err(Refusal::Wrong(luminus_kernel::Wrong::Bound(budget))) => {
+                return Err(luminus_kernel::Wrong::Bound(budget).into());
             }
             Err(_) => return Ok(None),
         }
@@ -307,8 +307,8 @@ fn bound_at(
         };
         match check.fits(bounded, part) {
             Ok(()) => {}
-            Err(Refusal::Wrong(luminus_kernel::Wrong::Bound)) => {
-                return Err(luminus_kernel::Wrong::Bound.into());
+            Err(Refusal::Wrong(luminus_kernel::Wrong::Bound(budget))) => {
+                return Err(luminus_kernel::Wrong::Bound(budget).into());
             }
             Err(_) => return Ok(None),
         }

@@ -22,18 +22,21 @@
 //! tag of the bytes of `W`: the former states it (`Declaration::Former`)
 //! and `layout` reads it (`luminus_kernel`, `layout.rs`). `inline`,
 //! `noinline` and `cold` say how code is made, and there is no backend;
-//! `budget(n)` multiplies the budgets of the run, which is not read yet;
-//! `polarity` gives the
-//! polarity of each binder it names to the declaration of the former
-//! (`Declaration::External`), which the walk of a type reads; a binder
-//! named twice, or past `Polarities::BINDERS`, is LUS1015. The others are
-//! checked and change nothing else. `role`, `instance`,
-//! `unfold_closed`, `property`, `reaches` and `log` are checked by the
-//! form of the statement and their arguments, and are then not built yet
-//! (LUS9004, with the section of the rule of each).
+//! `polarity` gives the polarity of each binder it names to the
+//! declaration of the former (`Declaration::External`), which the walk
+//! of a type reads; a binder named twice, or past `Polarities::BINDERS`,
+//! is LUS1015. `budget(n)` multiplies each budget of the run for the
+//! definition: the checker spends `n` times each from the attribute on,
+//! and the block states `n` on what the statement defines, which the
+//! kernel reads. The others are checked and change nothing else.
+//! `role`, `instance`, `unfold_closed`, `property`, `reaches` and `log`
+//! are checked by the form of the statement and their arguments, and are
+//! then not built yet (LUS9004, with the section of the rule of each).
 //!
 //! Time: O(the attributes and their arguments), and the binders of the
 //! type where `polarity` names some.
+
+use std::num::NonZeroU64;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::Declared;
@@ -325,6 +328,14 @@ pub(crate) fn read(
             }
             _ => {}
         }
+        // `budget(n)`: the rest of the statement is checked within `n`
+        // times each budget of the run, and the block states `n` on
+        // what the statement defines (`definition.rs`, `elaborate`).
+        if let Argument::Number(factor) = argument {
+            check.run_mut().of_statement.budget = Some(factor);
+            let limits = check.run().kernel.limits().times(factor.get());
+            check.within(limits);
+        }
     }
     Ok(read)
 }
@@ -375,6 +386,8 @@ pub(crate) fn placed(
 #[derive(Clone, Copy)]
 enum Argument<'s> {
     Name(&'s str),
+    /// A number above zero, or the most a word holds where it is more.
+    Number(NonZeroU64),
     Other,
 }
 
@@ -404,7 +417,9 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
                 Expression::Number(token) => {
                     let (negative, magnitude) =
                         luminus_syntax::number_value(statement.token_text(token));
-                    (!negative && !magnitude.is_empty()).then_some(Argument::Other)
+                    let number = luminus_structures::natural::to_word(&magnitude);
+                    let number = NonZeroU64::new(number.unwrap_or(u64::MAX));
+                    number.filter(|_| !negative).map(Argument::Number)
                 }
                 _ => None,
             },

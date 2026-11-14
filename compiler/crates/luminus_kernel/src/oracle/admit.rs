@@ -1127,11 +1127,18 @@ impl Kernel {
                 reason: Wrong::Position,
             })
         };
+        // Each member is checked within the budgets of the run, or `n`
+        // times each where the block states `budget(n)` on it.
+        let run = check.limits();
+        let within = |check: &mut Check<'s, Admission<'s>>, member| {
+            check.within(run.times(block.budget(member)));
+        };
         check.declaring(true);
         // What the declared type of each member mentions of its own
         // cycle, read against its binders, beside what its body does.
         let mut mentioned = Vec::new();
         for member in block.members() {
+            within(check, member);
             check.run_mut().position = position(member)?.declared;
             check.position_moved();
             check.declare(member).map_err(refused(member))?;
@@ -1165,6 +1172,7 @@ impl Kernel {
         // The class a `type` states is read off all its constructors,
         // and so is the shape of a name the rules know.
         for member in block.members() {
+            within(check, member);
             check.stated_class_fits(member).map_err(refused(member))?;
             check.proposition_holds(member).map_err(refused(member))?;
             check.stated_known(member).map_err(refused(member))?;
@@ -1172,6 +1180,7 @@ impl Kernel {
         // A declared type runs nothing.
         check.take_reasons();
         for (member, mut mentions) in block.members().zip(mentioned) {
+            within(check, member);
             check.run_mut().position = position(member)?.defined;
             check.position_moved();
             check.define(member).map_err(refused(member))?;

@@ -96,10 +96,15 @@ pub fn elaborate<'s>(
     let mut whole = true;
     for &index in &source.statements {
         check.run_mut().start(statements[index as usize], index);
+        // Each statement spends within the budgets of the run, and its
+        // `budget(n)` raises them from the attribute on.
+        let run = check.run().kernel.limits();
+        check.within(run);
         let diagnostics = check.run().logs.diagnostics.len();
         let declared = check.run().places.len();
         let outcome = statement(&mut check, &mut exports);
         check.declaring(false);
+        state_budget(&mut check, declared);
         if outcome.is_ok() {
             crate::root_module::defined(&mut check);
         }
@@ -465,7 +470,13 @@ fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Pla
         RuleRefused::DoesNotJoin => "its left side computes, by the definitions, to a value \
                                      that does not convert with its right side"
             .to_owned(),
-        RuleRefused::Bound => "the check reached its bound".to_owned(),
+        RuleRefused::Bound(budget) => {
+            return Diagnostic::new(
+                Code::BudgetPassed,
+                place,
+                crate::elaboration::passed("the check of the rule", *budget),
+            );
+        }
     };
     Diagnostic::new(
         Code::LemmaIsNoRuleOfComputation,
@@ -503,10 +514,10 @@ pub(crate) fn kernel_refused(
             let place = written.map_or(place, |(_, place)| *place);
             Diagnostic::new(Code::UniverseCycle, place, Message::new(""))
         }
-        Wrong::Bound => Diagnostic::new(
+        Wrong::Bound(budget) => Diagnostic::new(
             Code::BudgetPassed,
             place,
-            Message::new("the kernel passed its bound of stack or of steps"),
+            crate::elaboration::passed("the kernel", budget),
         ),
         reason => Diagnostic::new(
             Code::KernelRefuses,
@@ -907,6 +918,24 @@ fn module_pattern<'s>(
 /// States, of each member a statement declared, whether it gives a proof
 /// at any arguments: the result of its type is known to be a proposition.
 /// `declared` is how many members the block had before the statement.
+/// States the `budget(n)` of the statement on what it declared from
+/// `declared` on and on the member it defined, which the kernel reads.
+fn state_budget(check: &mut Ck<'_>, declared: usize) {
+    let run = check.run_mut();
+    let Some(budget) = run.of_statement.budget else {
+        return;
+    };
+    let members: Vec<Member> = run
+        .writer
+        .members()
+        .skip(declared)
+        .take(run.places.len() - declared)
+        .collect();
+    for member in members.into_iter().chain(run.of_statement.defining) {
+        run.writer.state_budget(member, budget);
+    }
+}
+
 fn state_proofs(check: &mut Ck<'_>, declared: usize) {
     for index in declared..check.run().places.len() {
         let member = check

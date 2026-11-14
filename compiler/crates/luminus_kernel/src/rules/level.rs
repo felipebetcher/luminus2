@@ -588,7 +588,9 @@ pub fn read_whole(
 ) -> Result<(), Wrong> {
     let mut work = vec![(sites.to_vec(), steps)];
     while let Some((sites, steps)) = work.pop() {
-        *budget = budget.checked_sub(1).ok_or(Wrong::Bound)?;
+        *budget = budget
+            .checked_sub(1)
+            .ok_or(Wrong::Bound(crate::Budget::Steps))?;
         let Some((read, atoms)) = defined_at(block, &sites)? else {
             part(Some(sites), steps);
             continue;

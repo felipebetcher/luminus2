@@ -79,17 +79,13 @@
 use crate::unify::Own;
 use luminus_decide::{Answer, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_kernel::{Escape, Reading, Refusal, Source, StandsFor, Value};
+use luminus_kernel::{Budget, Escape, Reading, Refusal, Source, StandsFor, Value};
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Certificate, FactRef, Step};
 use luminus_terms::{Read as _, Unknown};
 
 use crate::elaboration::{Ck, Elab, Stop, blame};
 use crate::names::At;
-
-/// The pivots a search may make: a budget of the run, which only refuses
-/// (`language/errors.md`, LUS9002).
-const PIVOTS: u64 = 1_000_000;
 
 /// What the stage did with an unknown.
 pub(crate) enum Decided {
@@ -101,9 +97,9 @@ pub(crate) enum Decided {
     /// Asked quietly, the goal does not hold: the values under which it
     /// fails, as a message shows them.
     Fails(String),
-    /// Asked quietly, the search spent its budget: nothing is known of
+    /// Asked quietly, the search spent this budget: nothing is known of
     /// the goal.
-    Stopped,
+    Stopped(Budget),
 }
 
 /// What a goal that does not hold gives.
@@ -384,7 +380,7 @@ fn decided_from(
         };
         made = crate::contents::length_steps(check, &reading, &mut stepped)?;
     }
-    let mut answer = decide(&reading.problem, PIVOTS);
+    let mut answer = decide(&reading.problem, check.limits().pivots);
     // What the closure of the equations proves of the atoms read, where
     // the problem is not refuted without it: it only adds facts, so it is
     // asked where it can change the answer (`equality.rs`, `of_atoms`).
@@ -403,7 +399,7 @@ fn decided_from(
             hypotheses.extend(of_closure);
             let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
             if let Some(again) = check.read_hole(&types, goal)? {
-                answer = decide(&again.problem, PIVOTS);
+                answer = decide(&again.problem, check.limits().pivots);
                 reading = again;
             }
         }
@@ -413,14 +409,20 @@ fn decided_from(
     // equations may: constructors that meet, a difference whose sides it
     // makes equal, or an equation it proves; of a goal of no decided
     // equality, a contradiction of the equations alone.
+    // A budget that stopped the search or the closure leaves the goal
+    // undecided: where nothing proves it, that is LUS9002, never a
+    // failure of the goal (`language/errors.md`, Limits).
+    let mut stopped = matches!(answer, Answer::Stopped).then_some(Budget::Pivots);
     if !matches!(answer, Answer::Refuted(_)) {
         let closed =
             match crate::equality::decided(check, own, goal, at, asked, Some(scope), false)? {
                 None => crate::equality::contradicted(check, own, goal, (at, asked), Some(scope))?,
                 decided => decided,
             };
-        if let Some(Decided::Filled) = closed {
-            return Ok(Ok(Decided::Filled));
+        match closed {
+            Some(Decided::Filled) => return Ok(Ok(Decided::Filled)),
+            Some(Decided::Stopped(budget)) => stopped = stopped.or(Some(budget)),
+            _ => {}
         }
     }
     match answer {
@@ -452,7 +454,7 @@ fn decided_from(
                 used.iter().map(|&place| hypotheses[place].1).collect();
             // The hypotheses used, read alone, are what the term holds.
             let words = match check.read_hole(&types, goal)? {
-                Some(alone) => match decide(&alone.problem, PIVOTS) {
+                Some(alone) => match decide(&alone.problem, check.limits().pivots) {
                     Answer::Refuted(certificate) => certificate.to_words(),
                     _ => return Err(fault(check, at)),
                 },
@@ -473,14 +475,16 @@ fn decided_from(
                 Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
             }
         }
-        Answer::Holds(values) if asked == Asked::Quietly => {
+        Answer::Holds(values) if asked == Asked::Quietly && stopped.is_none() => {
             Ok(Ok(Decided::Fails(shown(check, &reading, &values))))
         }
-        Answer::Stopped if asked == Asked::Quietly => Ok(Ok(Decided::Stopped)),
+        Answer::Holds(_) | Answer::Stopped if asked == Asked::Quietly => {
+            Ok(Ok(Decided::Stopped(stopped.unwrap_or(Budget::Pivots))))
+        }
         Answer::Holds(_) if asked == Asked::Waiting && waits(check, own, scope, at)? => {
             Ok(Ok(Decided::NotAGoal))
         }
-        Answer::Holds(values) => {
+        Answer::Holds(values) if stopped.is_none() => {
             let undecided = products_broken(&reading, &values);
             let shown = shown(check, &reading, &values);
             let (code, message) = if reading.depth && !undecided {
@@ -505,11 +509,12 @@ fn decided_from(
                 Message::new(message).with("shown", Named::Text(shown)),
             ))
         }
-        Answer::Stopped => Err(check.run_mut().error(
+        Answer::Holds(_) | Answer::Stopped => Err(check.run_mut().error(
             Code::BudgetPassed,
             at,
-            Message::new(
-                "the search for this goal passed its budget; this says nothing of the program",
+            crate::elaboration::passed(
+                "the search for this goal",
+                stopped.unwrap_or(Budget::Pivots),
             ),
         )),
     }

@@ -98,7 +98,7 @@
 //! is one call.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_kernel::{Fresh, Local, Parameter, Shape, Typed, Value};
+use luminus_kernel::{Budget, Fresh, Local, Parameter, Shape, Typed, Value};
 use luminus_syntax::Node;
 use luminus_terms::Unknown;
 
@@ -635,8 +635,8 @@ enum Same {
     Apart,
     /// Neither is proved: what the arithmetic found.
     Doubt(String),
-    /// A budget stopped the decision.
-    Stopped,
+    /// This budget stopped the decision.
+    Stopped(Budget),
 }
 
 /// The answer of a former with an address.
@@ -824,7 +824,7 @@ fn compare(
         Same::Doubt(why) => {
             doubt.get_or_insert(why);
         }
-        Same::Stopped => return Err(budget(check, node)),
+        Same::Stopped(spent) => return Err(budget(check, node, spent)),
     }
     Ok(())
 }
@@ -1197,7 +1197,7 @@ fn decided_address(
     let goal = crate::expression::equal_in_file(check, node, [of, theirs, address])?;
     let why = match prove(check, node, goal)? {
         Proved::Yes(proof) => return Ok(Same::Proved(proof)),
-        Proved::Stopped => return Ok(Same::Stopped),
+        Proved::Stopped(budget) => return Ok(Same::Stopped(budget)),
         Proved::No(why) => why,
     };
     let Some(apart) = crate::contents::library_value(check, Name::Not, &[goal])? else {
@@ -1205,7 +1205,7 @@ fn decided_address(
     };
     Ok(match prove(check, node, apart)? {
         Proved::Yes(_) => Same::Apart,
-        Proved::Stopped => Same::Stopped,
+        Proved::Stopped(budget) => Same::Stopped(budget),
         Proved::No(_) => Same::Doubt(why),
     })
 }
@@ -1214,7 +1214,7 @@ fn decided_address(
 pub(crate) enum Proved {
     Yes(Value<Unknown>),
     No(String),
-    Stopped,
+    Stopped(Budget),
 }
 
 /// Decides a goal quietly, from the hypotheses where the search stands:
@@ -1246,9 +1246,9 @@ pub(crate) fn prove(check: &mut Ck<'_>, node: Node, goal: Value<Unknown>) -> Ela
             crate::elaboration::give_up(check, trial);
             Ok(Proved::No(why))
         }
-        Ok((crate::decided::Decided::Stopped, _)) => {
+        Ok((crate::decided::Decided::Stopped(budget), _)) => {
             crate::elaboration::give_up(check, trial);
-            Ok(Proved::Stopped)
+            Ok(Proved::Stopped(budget))
         }
         Ok((crate::decided::Decided::NotAGoal, _)) | Err(Stop::Refusal(_)) => {
             crate::elaboration::give_up(check, trial);
@@ -1340,7 +1340,7 @@ fn thawed(
         let theirs = frozen.arguments[position];
         let same = match same_address(check, node, asked, theirs, address)? {
             Same::Converts => true,
-            Same::Stopped => return Err(budget(check, node)),
+            Same::Stopped(spent) => return Err(budget(check, node, spent)),
             _ => false,
         };
         if !same {
@@ -1783,11 +1783,11 @@ fn named(check: &Ck<'_>, held: &Held) -> String {
 }
 
 /// The error of a budget passed while a request was decided.
-fn budget(check: &mut Ck<'_>, node: Node) -> Stop {
+fn budget(check: &mut Ck<'_>, node: Node, budget: Budget) -> Stop {
     check.run_mut().error(
         Code::BudgetPassed,
         at_node(node),
-        Message::new("a budget of the decision passed while a token was searched for"),
+        crate::elaboration::passed("the decision of a token searched for", budget),
     )
 }
 

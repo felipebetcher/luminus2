@@ -741,8 +741,8 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 }
                 // A power the bytes of the check cannot hold is refused.
                 let exponent = natural::to_word(&layer.closed)
-                    .filter(|exponent| exponent / 8 < self.space as u64)
-                    .ok_or(Wrong::Bound)?;
+                    .filter(|exponent| exponent / 8 < self.limits.space as u64)
+                    .ok_or(Wrong::Bound(crate::Budget::Space))?;
                 Some(self.number(of, &natural::shifted_left(&[1], exponent)))
             }
             Computed::QuotientCount { .. } | Computed::RemainderCount { .. } => {

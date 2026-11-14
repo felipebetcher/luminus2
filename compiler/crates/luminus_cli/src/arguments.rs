@@ -2,16 +2,20 @@
 
 use std::path::PathBuf;
 
+use luminus_kernel::{Budget, Limits};
+
 /// How the command is used. A command to come, as `build` or `run`, is one
 /// more line here and one more variant of `Command`.
 pub const USAGE: &str = "\
-usage: luminus check [--root NAME=DIRECTORY]... [--format text|json]
-                     [--deny-warnings] PATH...
+usage: luminus check [--root NAME=DIRECTORY]... [--budget NAME=N]...
+                     [--format text|json] [--deny-warnings] PATH...
        luminus codes
 
 check   reports the errors and the warnings of the files; a PATH that is a
         directory names every .lus file under it, and a root names a
-        directory whose files a path NAME.folder.file reaches
+        directory whose files a path NAME.folder.file reaches; a budget
+        of the run is set to N, NAME one of steps, stack, space,
+        unfoldings, pivots, merges and splits, and passing one is LUS9002
 codes   lists every code with what it names and the sections of its rule
 
 exit status: 0 with no error, 1 with an error in the files, 2 on a wrong use
@@ -29,6 +33,8 @@ pub struct Check {
     pub deny_warnings: bool,
     /// The roots, each a name and a directory, in the order given.
     pub roots: Vec<(String, PathBuf)>,
+    /// The budgets of the run: the default of each, but those given.
+    pub limits: Limits,
     pub paths: Vec<PathBuf>,
 }
 
@@ -57,6 +63,7 @@ pub fn read(arguments: &[String]) -> Result<Command, WrongUse> {
                 format: Format::Text,
                 deny_warnings: false,
                 roots: Vec::new(),
+                limits: Limits::default(),
                 paths: Vec::new(),
             };
             let mut rest = rest.iter();
@@ -72,6 +79,24 @@ pub fn read(arguments: &[String]) -> Result<Command, WrongUse> {
                                     .push((name.to_owned(), PathBuf::from(directory)));
                             }
                             _ => return wrong("`--root` takes `NAME=DIRECTORY`".to_owned()),
+                        }
+                    }
+                    "--budget" => {
+                        let budget = rest.next().and_then(|budget| budget.split_once('='));
+                        let read = budget.and_then(|(name, value)| {
+                            Some((Budget::named(name)?, value.parse::<u64>().ok()?))
+                        });
+                        match read {
+                            Some((budget, value)) => {
+                                check.limits = check.limits.with(budget, value);
+                            }
+                            None => {
+                                return wrong(
+                                    "`--budget` takes `NAME=N`, NAME one of steps, stack, space, \
+                                     unfoldings, pivots, merges and splits"
+                                        .to_owned(),
+                                );
+                            }
                         }
                     }
                     "--format" => {

@@ -160,6 +160,12 @@ impl GrowingStack {
         }
     }
 
+    /// From here on, the stacks grown may sum to `limit` bytes. The
+    /// stacks grown before stay.
+    pub fn limit(&mut self, limit: usize) {
+        self.limit = limit;
+    }
+
     /// Whether the stack in use is near its end.
     #[inline]
     fn is_low(&self) -> bool {

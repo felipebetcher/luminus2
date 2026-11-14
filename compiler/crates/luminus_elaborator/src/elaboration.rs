@@ -63,8 +63,8 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
-    Check, Checkpoint, Conversion, Environment, KindQuestion, Local, Part, Refinement, Refusal,
-    Rule, Rules, Run, Symbol, Value, Writer, Writes, Writing, Wrong,
+    Budget, Check, Checkpoint, Conversion, Environment, KindQuestion, Local, Part, Refinement,
+    Refusal, Rule, Rules, Run, Symbol, Value, Writer, Writes, Writing, Wrong,
 };
 use luminus_structures::{PersistentMap, WordBuildHasher};
 use luminus_syntax::{Node, Statement, Token};
@@ -369,6 +369,9 @@ pub(crate) struct OfStatement<'s> {
     /// Each `_` of the signatures in work that is a binder with no name:
     /// its node, the level of its binder and its variable.
     pub(crate) signature_holes: Vec<(Node, u32, Local<Unknown>)>,
+    /// The `n` of `budget(n)` on the statement, which the block states
+    /// on what it defines.
+    pub(crate) budget: Option<std::num::NonZeroU64>,
     /// The member `self` names, inside the function of a definition.
     pub(crate) self_value: Option<Member>,
     /// The function that is the value of a definition whose type is
@@ -1388,6 +1391,17 @@ pub(crate) fn stand_under(
     from
 }
 
+/// The message of a budget passed (LUS9002, `language/errors.md`,
+/// Limits): what passed it, the budget, and how it is raised. Every
+/// LUS9002 is written by this one text.
+pub(crate) fn passed(what: &str, budget: Budget) -> Message {
+    Message::new(
+        "{what} passed the budget `{budget}` of the run; `--budget {budget}=N` raises it for the run and `#[budget(n)]` for one definition. This says nothing of the program",
+    )
+    .with("what", luminus_diagnostics::Value::Text(what.to_owned()))
+    .with("budget", luminus_diagnostics::Value::Text(budget.name().to_owned()))
+}
+
 /// The error of a rule that refused, at the place blamed: its code by the
 /// rule, and what it waits on as a thing that cannot be inferred.
 pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
@@ -1397,10 +1411,11 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
     let (code, message) = match refusal {
         Refusal::Stuck(_) => (Code::CannotInfer, ""),
         Refusal::Wrong(wrong) => match wrong {
-            Wrong::Bound => (
-                Code::BudgetPassed,
-                "the check passed its bound of stack or of steps",
-            ),
+            Wrong::Bound(budget) => {
+                return check
+                    .run_mut()
+                    .error(Code::BudgetPassed, at, passed("the check", budget));
+            }
             Wrong::Mismatch => (Code::TypeMismatch, ""),
             Wrong::NotRefuted => (
                 Code::CompilerFault,

@@ -25,7 +25,7 @@ pub enum Reach {
 pub fn reached(reason: Wrong) -> (usize, Reach) {
     use Reach::{Mutant, Never, Owed};
     match reason {
-        Wrong::Bound => (0, Mutant),
+        Wrong::Bound(_) => (0, Mutant),
         Wrong::Malformed => (1, Mutant),
         Wrong::Undeclared => (2, Mutant),
         Wrong::Misplaced => (
@@ -234,7 +234,7 @@ pub fn reasons() -> Vec<Wrong> {
         F::Waits,
     ];
     let mut reasons = vec![
-        Wrong::Bound,
+        Wrong::Bound(luminus_kernel::Budget::Steps),
         Wrong::Malformed,
         Wrong::Undeclared,
         Wrong::NotAdmitted,

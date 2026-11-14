@@ -451,7 +451,7 @@ fn block(unit: &Unit, options: &Options, found: &mut Found) {
         };
         let verdict = shown(kernel, block, &Change::Nothing, others, at_no_step, None);
         record(found, Operator::Bound, &[verdict]);
-        if verdict != Err(Wrong::Bound) {
+        if verdict != Err(Wrong::Bound(luminus_kernel::Budget::Steps)) {
             fail(
                 found,
                 format!("at a bound of no step it answers {verdict:?}"),

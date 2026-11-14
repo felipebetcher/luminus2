@@ -213,6 +213,10 @@ impl Writer {
         self.builder.state_gives_proof(member, gives_proof);
     }
 
+    pub fn state_budget(&mut self, member: Member, budget: std::num::NonZeroU64) {
+        self.builder.state_budget(member, budget);
+    }
+
     pub fn state_known(&mut self, member: Member, known: Option<Known>) {
         self.builder.state_known(member, known);
     }

@@ -60,7 +60,7 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{
-    BinderPart, DefaultPart, DefaultShape, Local, Parameter, Passed, Shape, Typed, Value,
+    BinderPart, Budget, DefaultPart, DefaultShape, Local, Parameter, Passed, Shape, Typed, Value,
 };
 use luminus_terms::{Member, Unknown};
 
@@ -672,9 +672,9 @@ pub(crate) fn ends(
                     best = Some((decided, candidate.text.clone(), fails));
                 }
             }
-            Ok(Down::Stopped) => {
+            Ok(Down::Stopped(budget)) => {
                 crate::elaboration::give_up(check, trial);
-                stopped = stopped.or(Some(candidate.text.clone()));
+                stopped = stopped.or(Some((candidate.text.clone(), budget)));
             }
             Err(stop) => {
                 crate::elaboration::give_up(check, trial);
@@ -688,14 +688,14 @@ pub(crate) fn ends(
         return Ok(vec![fuel.position as u32]);
     }
     // A candidate a limit kept undecided is not ruled out.
-    if let Some(stopped) = stopped {
+    if let Some((measure, budget)) = stopped {
+        let what = format!(
+            "the search for whether `{measure}` goes down at each call, where no other measure goes down,"
+        );
         return Err(check.run_mut().error(
             Code::BudgetPassed,
             place.at,
-            Message::new(
-                "the search for whether `{measure}` goes down at each call passed its budget, and no other measure goes down; this says nothing of the program",
-            )
-            .with("measure", Named::Text(stopped)),
+            crate::elaboration::passed(&what, budget),
         ));
     }
     let tried: Vec<String> = fuel
@@ -732,8 +732,8 @@ enum Down {
         decided: usize,
         fails: String,
     },
-    /// The search for whether it goes down at a call spent its budget.
-    Stopped,
+    /// The search for whether it goes down at a call spent this budget.
+    Stopped(Budget),
 }
 
 /// The measure is `measure`, the fuel's type what `maker_type` gives at
@@ -761,8 +761,8 @@ fn goes_down(
         })?;
         match below {
             Ok(()) => {}
-            Err(Some(fails)) => return Ok(Down::Until { decided, fails }),
-            Err(None) => return Ok(Down::Stopped),
+            Err(Err(fails)) => return Ok(Down::Until { decided, fails }),
+            Err(Ok(budget)) => return Ok(Down::Stopped(budget)),
         }
     }
     Ok(Down::Every)
@@ -775,7 +775,7 @@ fn below(
     check: &mut Ck<'_>,
     binder: Local<Unknown>,
     call: &Call,
-) -> Elab<Result<(), Option<String>>> {
+) -> Elab<Result<(), Result<Budget, String>>> {
     let Some(asked) = check.run().unknowns.entry(call.fuel).type_ else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -799,9 +799,9 @@ fn below(
     })?;
     match decided {
         Decided::Filled => {}
-        Decided::Fails(values) => return Ok(Err(Some(values))),
-        Decided::NotAGoal => return Ok(Err(Some(String::new()))),
-        Decided::Stopped => return Ok(Err(None)),
+        Decided::Fails(values) => return Ok(Err(Err(values))),
+        Decided::NotAGoal => return Ok(Err(Err(String::new()))),
+        Decided::Stopped(budget) => return Ok(Err(Ok(budget))),
     }
     let smaller = check.value(&typed)?;
     let passed = check.value_applied(below, &[smaller_measure, smaller])?;
@@ -1028,7 +1028,7 @@ fn ordered(
     };
     Ok(match goes_down(check, fuel, binder, maker_type, measure)? {
         Down::Every => Some(maker),
-        Down::Until { .. } | Down::Stopped => None,
+        Down::Until { .. } | Down::Stopped(_) => None,
     })
 }
 

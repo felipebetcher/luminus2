@@ -358,7 +358,9 @@ impl Termination {
 
 /// What a block states of a member beside its terms, which the kernel
 /// checks: whether it is an action, how it ends, the name of the
-/// language it is, and whether it gives a proof. It names members by
+/// language it is, and whether it gives a proof; and the `n` of
+/// `budget(n)` it is checked within, which the kernel reads and need not
+/// check, since a budget only refuses. It names members by
 /// the imports of its block, so a copy into another block goes through
 /// `renamed`, which takes each table apart whole: a table added here,
 /// or a member named in one, does not compile until the copy renames
@@ -369,6 +371,7 @@ pub struct Stated {
     pub termination: Option<Termination>,
     pub known: Option<Known>,
     pub gives_proof: bool,
+    pub budget: Option<std::num::NonZeroU64>,
 }
 
 impl Stated {
@@ -380,6 +383,7 @@ impl Stated {
             termination,
             known,
             gives_proof,
+            budget,
         } = self;
         Self {
             acts: *acts,
@@ -388,6 +392,7 @@ impl Stated {
                 .map(|termination| termination.renamed(target)),
             known: known.map(|known| known.renamed(target)),
             gives_proof: *gives_proof,
+            budget: *budget,
         }
     }
 }
@@ -1970,6 +1975,14 @@ pub trait Read {
     /// equality).
     fn gives_proof(&self, member: Member) -> bool {
         self.stated(member).is_some_and(|stated| stated.gives_proof)
+    }
+
+    /// The `n` of `budget(n)` a member is stated to be checked within:
+    /// 1 where none is stated.
+    fn budget(&self, member: Member) -> u64 {
+        self.stated(member)
+            .and_then(|stated| stated.budget)
+            .map_or(1, std::num::NonZeroU64::get)
     }
 
     /// The name of the language a member is stated to be.

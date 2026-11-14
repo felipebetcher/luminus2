@@ -467,7 +467,10 @@ fn a_block_that_mentions_a_block_not_admitted_is_refused() {
 /// megabytes it is refused, and nothing else changes.
 #[test]
 fn a_term_nests_as_deep_as_the_stack_may_grow() {
-    for (stack, answer) in [(2 << 30, None), (8 << 20, Some(Wrong::Bound))] {
+    for (stack, answer) in [
+        (2 << 30, None),
+        (8 << 20, Some(Wrong::Bound(luminus_kernel::Budget::Stack))),
+    ] {
         let mut kernel = Kernel::new(Limits {
             stack,
             ..Limits::default()
