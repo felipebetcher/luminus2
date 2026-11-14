@@ -20,8 +20,7 @@
 
     [wait_bound] is a parameter. [termination.v] proves that no fair run is
     infinite where the next turn of a wait stays below the ceiling.
-    [counterexample.v] gives a fair infinite run where it is free, which is
-    the rule as [values.md] wrote it before.
+    [counterexample.v] gives a fair infinite run where it is free.
 
     A wait does not check that its signal is unset. That a thread observes a
     set signal as unset only finitely often is a premise on runs, [visible]:

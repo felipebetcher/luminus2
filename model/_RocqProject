@@ -111,3 +111,5 @@ theories/std/assumptions.v
 theories/waits/system.v
 theories/waits/runs.v
 theories/waits/termination.v
+theories/waits/counterexample.v
+theories/waits/assumptions.v

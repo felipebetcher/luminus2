@@ -98,8 +98,8 @@ A cell that a value moved out of still holds its byte, so the machine does
 not see that it is empty. That no program reads it is what the logic says:
 `read` and `move_out` ask a full content.
 
-**Axioms.** `assumptions.v`, `atomics/assumptions.v`, `threads/assumptions.v`
-and `std/assumptions.v` run `Print Assumptions` on each lemma named in this
+**Axioms.** `assumptions.v`, `atomics/assumptions.v`, `threads/assumptions.v`,
+`std/assumptions.v` and `waits/assumptions.v` run `Print Assumptions` on each lemma named in this
 file. Each prints "Closed under the global context", but eight lemmas of
 `rounding.v`, the seven of the arithmetic of floats and `root_bits_spec`
 under the square root, which stand on the axioms of the real numbers of
@@ -115,10 +115,23 @@ has its length. Bytes alone do not fix that: `Reads` holds of the bytes of
 not lie apart. A value of the library is a value of its type, as
 `length_of_bytes_is_size` of `bytes.lus` reads it.
 
+**The rule of waits.** `waits/` proves the rule of a turn that waits
+([Waits](../language/concurrency.md#waits)) over an abstract system of
+threads, frames, activations and signals, not over the machine.
+
+- `no_fair_infinite_run` of `waits/termination.v`: no run that is fair, and in
+  which every set signal becomes visible, is infinite. A turn that waits
+  gives the next turn of its loop a rank below the ceiling of the loop: the
+  rank of the frame that entered it.
+- `rule_as_written_does_not_end` of `waits/counterexample.v`: where the next
+  turn of a wait has no bound, a run is fair, waits only on unset signals,
+  and never ends.
+
 **What the model does not cover.**
 
-- Liveness: that a loop ends, that a wait comes back. A wait on another
-  agent is no step of the machine.
+- Liveness of the machine: that a loop of a program ends, that a wait comes
+  back. A wait on another agent is no step of the machine, and that a
+  program of the machine is a run of the system of `waits/` is not proved.
 - The system: no descriptor, no clock, no environment, no step the system
   or the kernel takes. The externals of `system.lus` have no lemma; its
   section says what each owes.
