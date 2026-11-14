@@ -1,2 +1,0 @@
-// A label on a `type` that nothing binds names it in its own body.
-Tree = type { Leaf, Node(children: type Forest { Nil, Cons(head: u64, rest: Forest) }) };

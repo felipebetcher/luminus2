@@ -226,6 +226,7 @@ impl Node {
 }
 
 /// A member of a block with what freezing derives of it.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Entry {
     pub(crate) declaration: Declaration,
     pub(crate) constructors: Vec<Member>,

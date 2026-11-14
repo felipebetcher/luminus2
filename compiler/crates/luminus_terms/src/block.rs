@@ -165,15 +165,7 @@ pub struct Shape {
     words: Vec<u32>,
     names: (String, Vec<u32>),
     imports: Vec<(usize, Member)>,
-    members: Vec<
-        Option<(
-            Declaration,
-            Vec<Member>,
-            u32,
-            crate::form::Written,
-            crate::form::Stated,
-        )>,
-    >,
+    members: Vec<Option<Entry>>,
 }
 
 impl Block {
@@ -220,21 +212,7 @@ impl Block {
                 .iter()
                 .map(|(block, member)| (Arc::as_ptr(block) as usize, *member))
                 .collect(),
-            members: store
-                .members
-                .iter()
-                .map(|entry| {
-                    entry.as_ref().map(|entry| {
-                        (
-                            entry.declaration,
-                            entry.constructors.clone(),
-                            entry.height,
-                            entry.written,
-                            entry.stated.clone(),
-                        )
-                    })
-                })
-                .collect(),
+            members: store.members.clone(),
         }
     }
 }

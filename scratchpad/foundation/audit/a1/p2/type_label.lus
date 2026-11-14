@@ -1,3 +1,0 @@
-// `type Name (params) { ... }` binds the label `Name` in its body.
-Natural = type N { Zero, Successor(predecessor: N) };
-List = type L (T: Type) { Nil, Prepend(head: T, rest: L(T)) };

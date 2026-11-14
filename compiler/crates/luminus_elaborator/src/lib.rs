@@ -43,7 +43,7 @@ mod usage;
 mod valid;
 mod walk;
 
-pub use blocks::{BlockSource, PathWritten, blocks, reaches, writes_cells};
+pub use blocks::{BlockSource, PathWritten, blocks, exported, reaches, writes_cells};
 pub use definition::elaborate;
 pub use names::{
     At, Below, Constructor, Elaborated, Export, ExternalSymbol, Found, Gives, Header,

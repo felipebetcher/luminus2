@@ -16,8 +16,9 @@ runs = function (word: Word) -> Word { page }; //~ ERROR LUS4002
 external resource: Resource; //~ ERROR LUS2031
 external held: tracked Resource; //~ ERROR LUS2031
 
-// A declared value of `Empty` would prove anything.
-external nothing: Empty; //~ ERROR LUS2031
+// A declared value of class `ghost` is assumed, as every declaration
+// is, of `Empty` too.
+external stop: Empty;
 
 // A function declared to `Empty` states that its binders never hold
 // together.

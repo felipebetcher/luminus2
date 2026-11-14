@@ -190,8 +190,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What the class of its type asks of a declared member or of a
     /// definition (`language/syntax.md`, Definitions): a declared type
     /// writes its class, and no value used once stands at the top level,
-    /// where nothing could use it once, nor a declared value of `Empty`,
-    /// nor one in the program that is no address.
+    /// where nothing could use it once, nor a declared value in the
+    /// program that is no address. A declared value of class `ghost` is
+    /// assumed as every declaration is, of `Empty` too.
     /// `mark` is the mark a declaration writes before its type: it fits
     /// the type as on a binder, and the class is the one the name then
     /// holds the value at.
@@ -244,15 +245,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(mark) => self.held(Some(mark), type_, Held::Linear)?.once(),
             None => self.class_of(type_)?.used_once != Answer::No,
         };
-        // A declared value of `Empty` proves anything.
-        let empty = external
-            && match result {
-                Value::Rigid(rigid) => {
-                    let node = self.state.region.rigids[rigid.0];
-                    self.known_name(node.global()) == Some(luminus_terms::Known::Empty)
-                }
-                _ => false,
-            };
         // A declared value in the program is an address the linker
         // gives; of any other `free` type, each mention would be a
         // hidden load.
@@ -271,7 +263,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 ..
             })
         );
-        if nothing_gives || empty || (external && in_program && !address) {
+        if nothing_gives || (external && in_program && !address) {
             return Err(Wrong::Fault(FaultKind::DeclaredValueNothingGives).into());
         }
         Ok(Declared::Value)

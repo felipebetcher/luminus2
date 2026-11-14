@@ -6,7 +6,10 @@ The program `luminus`, and the library it is made of.
   the paths name are read, each is scanned for the paths it writes from a
   root, and the files those end in are read in turn, a wave at a time on
   every thread. It reports a path that reaches no file (LUS1002) and a
-  clash of roots or of a file with a folder (LUS1013). A run is a build
+  clash of roots or of a file with a folder (LUS1013). The modules bare
+  in every file are read before any other, and a root named as one of
+  their `public` names is refused (LUS1013) before a path is followed
+  through it (`luminus_elaborator::exported`). A run is a build
   where `Sources::build` names its root module, the file whose `main`
   the program runs.
 - `order`: the order of the modules, by height and then by path, and the

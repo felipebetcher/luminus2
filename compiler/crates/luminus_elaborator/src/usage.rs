@@ -125,7 +125,7 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         FaultKind::ClassDoesNotBelong => "the class of this type is not one asked here",
         FaultKind::BareType => "declare the class: write a mark before `Type`",
         FaultKind::DeclaredValueNothingGives => {
-            "a value used once at the top level, which a module hands out through a function; a declared value of `Empty`; or a declared value in the program that is no address, each mention of which would be a hidden load: declare its address, a `Pointer`"
+            "a value used once at the top level, which a module hands out through a function; or a declared value in the program that is no address, each mention of which would be a hidden load: declare its address, a `Pointer`"
         }
         FaultKind::DefaultWhereItRuns => {
             "a default stands on a binder that does not run, and a token takes `= _` alone: a call would get a hidden argument"

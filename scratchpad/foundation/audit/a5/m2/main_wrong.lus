@@ -1,4 +1,0 @@
-// library.md, main: one of three types (LUS6005); a call of `main` is
-// LUS2041. Checked as the root module.
-main = function (x: u64) -> u64 { x }; //~ ERROR LUS6005
-again = function (x: u64) -> u64 { main(x) }; //~ ERROR LUS2041

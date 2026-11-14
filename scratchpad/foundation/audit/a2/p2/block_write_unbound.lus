@@ -1,5 +1,0 @@
-// A write to a name no scope binds is an unknown name (LUS1004), not a write
-// to a top-level definition (syntax.md, Blocks, Writes; Modules).
-top: u64 = 1;
-unbound = function (b: u64) -> u64 { mutable d = b; 0 }; //~ ERROR LUS1004
-written = function (b: u64) -> u64 { mutable top = b; 0 }; //~ ERROR LUS2040

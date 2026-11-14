@@ -2404,7 +2404,12 @@ fn constructing(
         .constructors(mentioned.block, mentioned.member)
         .map(<[Constructor]>::to_vec)
     else {
-        return Err(unknown_constructor(check, node, written, &[]));
+        // A declared former: no constructor, and no value of every
+        // entry left out.
+        return Err(match which {
+            Which::Only => no_value(check, node),
+            Which::Name(_) | Which::Numbered(_) => unknown_constructor(check, node, written, &[]),
+        });
     };
     let number = match which {
         Which::Name(_) => constructors

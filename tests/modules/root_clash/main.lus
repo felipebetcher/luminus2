@@ -3,3 +3,5 @@
 // A root named as a `public` name bare in every file is LUS1013 (syntax.md,
 // Modules and visibility, Roots and paths).
 one: Natural = 1;
+// `fixed_integers` reads `Natural.Successor`, which no root hides.
+two: u64 = 2;

@@ -107,6 +107,8 @@ struct Root {
     shown: PathBuf,
     /// As the file system names it.
     directory: PathBuf,
+    /// Where it stands in the text of the roots.
+    place: Range<u32>,
 }
 
 /// The files of a run.
@@ -172,6 +174,9 @@ struct Entry {
 /// The loading of the files of a run.
 struct Loader<'run> {
     roots: &'run [Root],
+    /// Files read before the waves, by their real path: the modules bare
+    /// in every file, whose names the roots are checked against.
+    ready: HashMap<PathBuf, SourceFile>,
     texts: &'run HashMap<PathBuf, String>,
     threads: usize,
     files: Vec<SourceFile>,
@@ -201,10 +206,46 @@ impl Sources {
         threads: usize,
     ) -> Result<Self, ReadError> {
         let Given {
-            roots,
+            mut roots,
             command,
-            clashes,
+            mut clashes,
         } = read_roots(roots);
+        // The modules bare in every file are read first: a root named as
+        // one of their `public` names is refused (LUS1013) before any
+        // path is followed through it.
+        let mut ready = HashMap::new();
+        let mut bare_names = HashSet::new();
+        if let Some(library) = roots.iter().find(|root| root.name == LIBRARY) {
+            for name in BARE {
+                let file = format!("{name}.lus");
+                let real = library.directory.join(&file);
+                if !real.is_file() {
+                    continue;
+                }
+                let shown = library.shown.join(&file);
+                let text = read_text(texts, &shown, &real)?;
+                let shown = shown.to_string_lossy().into_owned();
+                let read = SourceFile::new(shown, format!("{LIBRARY}.{name}"), text)?;
+                for statement in whole_statements(&read.tree) {
+                    for name in luminus_elaborator::exported(statement) {
+                        bare_names.insert(statement.token_text(name).to_owned());
+                    }
+                }
+                ready.insert(real, read);
+            }
+        }
+        roots.retain(|root| {
+            if !bare_names.contains(&root.name) {
+                return true;
+            }
+            let message = Message::new(
+                "the root `{name}` is named as a `public` name bare in every file, which it would hide",
+            )
+            .with("name", Value::Text(root.name.clone()));
+            clashes.push((root.place.clone(), message));
+            false
+        });
+        clashes.sort_by_key(|(place, _)| place.start);
         let mut named = Vec::new();
         for path in paths {
             collect(path, true, &mut named)?;
@@ -212,6 +253,7 @@ impl Sources {
         named.sort();
         let mut loader = Loader {
             roots: &roots,
+            ready,
             texts,
             threads,
             files: Vec::new(),
@@ -457,6 +499,28 @@ struct Given {
     clashes: Vec<(Range<u32>, Message)>,
 }
 
+/// The text of a file: the one given for its real path, or the one on
+/// disk.
+fn read_text(
+    texts: &HashMap<PathBuf, String>,
+    shown: &Path,
+    real: &Path,
+) -> Result<String, ReadError> {
+    if let Some(text) = texts.get(real) {
+        return Ok(text.clone());
+    }
+    let bytes = std::fs::read(real).map_err(|error| ReadError::Unreadable {
+        path: shown.to_string_lossy().into_owned(),
+        error,
+    })?;
+    // A byte that is no UTF-8 becomes U+FFFD, which starts no token, so
+    // the lexer reports it where it stands.
+    Ok(match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
+    })
+}
+
 /// Reads the roots of a run: a root that is not a directory, two roots
 /// with one name and one directory under two names are clashes.
 fn read_roots(given: &[(String, PathBuf)]) -> Given {
@@ -491,6 +555,7 @@ fn read_roots(given: &[(String, PathBuf)]) -> Given {
                         name: name.clone(),
                         shown: shown.clone(),
                         directory,
+                        place: start..end,
                     });
                     None
                 }
@@ -561,27 +626,22 @@ impl Loader<'_> {
         let names: HashSet<&str> = self.roots.iter().map(|root| root.name.as_str()).collect();
         let modules: Vec<String> = wave.iter().map(|wanted| self.module(wanted)).collect();
         let texts = self.texts;
-        let items: Vec<(&Wanted, &String)> = wave.iter().zip(&modules).collect();
-        let read = in_parallel(&items, self.threads, |(wanted, module)| {
-            let shown = wanted.shown.to_string_lossy().into_owned();
-            let text = match texts.get(&wanted.real) {
-                Some(text) => text.clone(),
+        let ready: Vec<std::sync::Mutex<Option<SourceFile>>> = wave
+            .iter()
+            .map(|wanted| std::sync::Mutex::new(self.ready.remove(&wanted.real)))
+            .collect();
+        let items: Vec<((&Wanted, &String), &std::sync::Mutex<Option<SourceFile>>)> =
+            wave.iter().zip(&modules).zip(&ready).collect();
+        let read = in_parallel(&items, self.threads, |((wanted, module), ready)| {
+            let read = ready.lock().expect("each file is read once").take();
+            let file = match read {
+                Some(file) => file,
                 None => {
-                    let bytes =
-                        std::fs::read(&wanted.real).map_err(|error| ReadError::Unreadable {
-                            path: shown.clone(),
-                            error,
-                        })?;
-                    // A byte that is no UTF-8 becomes U+FFFD, which
-                    // starts no token, so the lexer reports it where it
-                    // stands.
-                    match String::from_utf8(bytes) {
-                        Ok(text) => text,
-                        Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
-                    }
+                    let text = read_text(texts, &wanted.shown, &wanted.real)?;
+                    let shown = wanted.shown.to_string_lossy().into_owned();
+                    SourceFile::new(shown, (*module).clone(), text)?
                 }
             };
-            let file = SourceFile::new(shown, (*module).clone(), text)?;
             // A file with a syntax error is not checked, and reaches what
             // its statements that parsed whole write, so that the errors
             // of the files only it reaches are reported too

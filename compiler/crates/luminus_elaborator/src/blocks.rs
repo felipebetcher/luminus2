@@ -736,6 +736,39 @@ fn names_an_array(statement: Statement<'_>, declared: Node) -> bool {
     false
 }
 
+/// The names a statement of the top level makes `public`: its name where
+/// it is written `public`, and each entry of a pattern on a module written
+/// `public`. Read from its syntax alone, which is how a run knows the
+/// names bare in every file before it checks any (LUS1013).
+#[must_use]
+pub fn exported(statement: Statement<'_>) -> Vec<Token> {
+    match statement.statement(statement.root()) {
+        StatementForm::Definition { name, public, .. }
+        | StatementForm::Declaration { name, public, .. }
+        | StatementForm::External { name, public, .. } => {
+            if public {
+                vec![name]
+            } else {
+                Vec::new()
+            }
+        }
+        StatementForm::Binding { pattern, .. } => match statement.pattern(pattern) {
+            Pattern::Tuple { fields } => fields
+                .map(|field| statement.entry(field))
+                .filter(|entry| entry.public)
+                .filter_map(|entry| {
+                    entry.name.or(match statement.pattern(entry.value) {
+                        Pattern::Name(name) => Some(name),
+                        _ => None,
+                    })
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
+}
+
 /// The names a statement of the top level writes: the name of a
 /// definition or of a declaration, and each name of a pattern on a
 /// module. Each is in scope from the statement after, and hides a root
