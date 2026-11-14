@@ -1,7 +1,10 @@
 #!/bin/sh
-# A commit is refused when rustfmt would change a Rust file it holds.
-# Only the files staged are read: other sessions may have work in progress
-# in the same tree.
+# A commit is refused where an external of library/ has no row in
+# model/README.md, or a row names one that is gone, and where rustfmt would
+# change a Rust file it holds. Only the files staged are read: other sessions
+# may have work in progress in the same tree.
+sh model/rows.sh --staged || exit 1
+
 files=$(git diff --cached --name-only --diff-filter=ACMR | grep '^compiler/.*\.rs$')
 [ -z "$files" ] && exit 0
 PATH="$HOME/.cargo/bin:$PATH"

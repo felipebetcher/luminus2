@@ -70,7 +70,8 @@ atomics/views.v sees_forget a4443e6e438e548a
 atomics/views.v sees_intro 36cfa2187fdac7d5
 builtin.v alloca 75f4492b2b2528a6
 builtin.v at_field 0d37c6e4994b63cb
-builtin.v local_end 7cc245d7ac086eb7
+builtin.v local_begin cd3327642070c429
+builtin.v local_end e609944860784d5e
 erasure.v prophecy_erasure f9f9c6c0a1d691ca
 floats.v abs_spec 344fb02af454a0bd
 floats.v bits_inj bd3eed3790f3b389
@@ -244,6 +245,8 @@ std/moves.v make_permanent ab3c91b99e6c95d1
 std/moves.v open 6c3c2f0631207cc7
 std/moves.v open_permanent 46d81ffdc9180f5e
 std/moves.v split_stake 443c0b5e55596394
+std/static.v constant_spec fa3965f2504c3d72
+std/static.v text_spec db71270b9fccf633
 std/trade.v make 017b2f0d8dc8b2f9
 std/trade.v use 0a9be0f8b22133b4
 threads/spawn.v join_spec 1b8935fbddfb005e
@@ -271,9 +274,9 @@ widths.v div_exact_spec 6edd1cd93dfa7883
 widths.v eq_spec 62931cfb04c9b1c2
 widths.v int_inj 7adbec736055b966
 widths.v int_nat 14668def98c24ad1
-widths.v int_of 660b6ea174e5ef27
 widths.v int_range_high 28cb56690161032b
 widths.v int_range_low b70ec62d0ff308f8
+widths.v low_byte c863affa6d04fc89
 widths.v lt_spec 18676d9e9cb08bc8
 widths.v max_spec e59b85a5beda4331
 widths.v min_spec 2f2687cda476749f
@@ -282,7 +285,6 @@ widths.v mul_exact_spec fcdd2dfb984e19ad
 widths.v mul_wide_spec 32fc14df91b43094
 widths.v mul_wrap_spec f6f7f1b9f3f5b169
 widths.v nat_low_byte 68d88eced7451010
-widths.v nat_of 3e210adb67dce5d0
 widths.v not_spec 540615983552bfa0
 widths.v or_spec d101df4c1ca3b19a
 widths.v popcount_spec bfe7fc247aecd7d9
@@ -296,7 +298,7 @@ widths.v shl_spec 5f86596c6b67877a
 widths.v shr_checked_spec 6aa3d4a7d8ceb882
 widths.v shr_spec 842b173bcbaa2cd7
 widths.v srem_spec dced8005a8f7eb1b
-widths.v sub_borrow_spec a5638a7b991bcb13
+widths.v sub_borrow_spec eb3db85925f765ca
 widths.v sub_checked_spec e0c6aecaf3969339
 widths.v sub_exact_spec bfbce7fdedc080d1
 widths.v sub_wrap_spec 6d344f5bcd6d61d6

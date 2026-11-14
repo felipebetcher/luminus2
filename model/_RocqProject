@@ -101,6 +101,7 @@ theories/std/atomic.v
 theories/std/ghost.v
 theories/std/trade.v
 theories/std/device.v
+theories/std/static.v
 theories/std/effects.v
 theories/std/memory.v
 theories/std/bytes.v

@@ -1,6 +1,7 @@
-(** The three forms of memory that the checkers have built in: the cell of
-    a local, the address of a field, and the cut of the access to a record
-    by field, with its shell and its mend. *)
+(** The cell of a local, [cell] and [end_cell] of [library/memory.lus] with
+    its [Frame], and the two forms of memory that the checker has built in:
+    the address of a field, and the cut of the access to a record by field,
+    with its shell and its mend. *)
 
 From iris.bi Require Import fractional.
 From iris.proofmode Require Import proofmode.
@@ -17,12 +18,13 @@ Section builtin.
 
   (** * The cell of a local *)
 
-  (** The frame mark of a local with an address: the right to end its
-      cell. It is made with the cell and used once, where the cell ends. *)
+  (** [Frame(at)], the frame mark of a local with an address: the right to
+      end its cell. It is made with the cell and used once, where the cell
+      ends. *)
   Definition frame T l : vProp := block l (ty_size T) 1.
 
-  (** The binder gives an address, the whole access to its empty cell, and
-      the frame mark. The first value is a write. The cell is at the
+  (** [cell]: an address, the whole access to its empty cell, and the
+      frame mark. The first value is a write. The cell is at the
       alignment of [T]. *)
   Lemma local_begin T tid E :
     ↑histN ⊆ E →
@@ -38,17 +40,15 @@ Section builtin.
     iModIntro. iApply "Post". iFrame.
   Qed.
 
-  (** The end of the cell takes the access back, whole, with the frame
-      mark. The checker asks a content that may die: empty, or of class
-      [*]. The premise is not used: the machine frees the cell whatever it
-      holds. *)
-  Lemma local_end T tid E l (c : content T) :
-    ↑histN ⊆ E → c = Uninit ∨ Copy T →
-    {{{ access T l c 1 ∗ frame T l }}}
+  (** [end_cell]: the end of the cell takes the access back, whole and empty, with the
+      frame mark. *)
+  Lemma local_end T tid E l :
+    ↑histN ⊆ E →
+    {{{ access T l Uninit 1 ∗ frame T l }}}
       delete [ #(ty_size T); #l ] @ tid; E
     {{{ RET #☠; True }}}.
   Proof.
-    iIntros (? _ Φ) "[Hl Hb] Post".
+    iIntros (? Φ) "[Hl Hb] Post".
     iApply (free_any with "[$Hl Hb]"); [done| |].
     { rewrite /heap /alloc /frame. by iFrame. }
     iIntros "!> _". by iApply "Post".

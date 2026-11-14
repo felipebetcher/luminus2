@@ -59,8 +59,10 @@ An `external` added to `library/`, or one whose signature changes, owes:
 - a row in `README.md`, in the section of its library file: its kind, its
   lemma and file, the statement against the external (same, less with what
   differs, or none with what it owes), and the premises the proof does not
-  use. A name owes its reading in the paragraph of the names of its file.
-  The count table follows.
+  use. A name has a row of the kind `name`, with its reading where the lemma
+  stands. `rows.sh` fails where an external has no row or a row names one
+  that is gone, and the hook in `.githooks/` runs it on every commit;
+  `sh model/rows.sh --count` prints the count.
 - the lemma, in the form `README.md` gives under "How a row is read": the
   binders and the premises of the signature, all of them and no other.
 - a `Print Assumptions` line in the `assumptions.v` of its folder, which
@@ -76,11 +78,11 @@ heading.
 ## `statements.txt`
 
 For each declaration that the column "Lemma" of a table of `README.md` names
-(a table whose first column is `External`; "the same names" stands for the
-externals of its row), it holds the file, the name and a 64-bit FNV-1a hash
-of the text from the keyword to `Proof` (to `:=` for a definition, to the end
-of the sentence for an inductive or a record), each run of white space one
-space. A line that changes is a statement to read again against its external.
+(a table whose first column is `External`, in a row whose kind is not
+`name`; "the same names" stands for the externals of its row), it holds the
+file, the name and a 64-bit FNV-1a hash of the text from the keyword to
+`Proof` (to `:=` for a definition, to the end of the sentence for an
+inductive or a record), each run of white space one space. A line that changes is a statement to read again against its external.
 No test of this repository computes it; write it again with the rows.
 
 ## The copy of gpfsl

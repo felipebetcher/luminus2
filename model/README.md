@@ -130,10 +130,14 @@ not lie apart. A value of the library is a value of its type, as
 
 ## How a row is read
 
-An `external` is of one of these kinds:
+Every `external` of `library/` has one row, in the section of its file, and
+`rows.sh` holds it: it fails where an external has no row or a row names one
+that is gone, and the hook in `.githooks/` runs it on what each commit
+stages. An `external` is of one of these kinds:
 
 - **a name**: a type, a token or an erased function. It has no statement to
-  prove. The model gives it a reading, a definition.
+  prove. The model gives it a reading, a definition, which the column
+  "Lemma" of its row gives.
 - **an instruction**: it runs, and the backend emits it.
 - **a call to C**.
 - **a fact**: an erased function whose result is an equation or an order.
@@ -211,41 +215,11 @@ it agrees with the functions the library defines:
 
 ## The count
 
-| | Externals | Names | The checker | Assumed | same | less | none |
-|---|---|---|---|---|---|---|---|
-| `memory.lus` | 63 | 8 | 1 | 54 | 52 | 1 | 1 |
-| `atomic.lus` | 56 | 11 | | 45 | 45 | | |
-| `invariant.lus` | 15 | 7 | | 8 | 8 | | |
-| `logical.lus` | 8 | 2 | | 6 | 6 | | |
-| `prophecy.lus` | 4 | 1 | | 3 | 3 | | |
-| `threads.lus` | 3 | 1 | | 2 | 1 | 1 | |
-| `trade.lus` | 3 | 1 | | 2 | 2 | | |
-| `device.lus` | 2 | | | 2 | 2 | | |
-| `effects.lus` | 7 | 3 | | 4 | 2 | 2 | |
-| `bytes.lus` | 26 | 5 | | 21 | 21 | | |
-| `fixed_integers.lus` | 47 | 3 | | 44 | 42 | | 2 |
-| `floats.lus` | 26 | 2 | | 24 | 16 | 7 | 1 |
-| `simd.lus` | 39 | 2 | | 37 | 37 | | |
-| `prelude.lus` | 12 | 10 | | 2 | 2 | | |
-| `system.lus` | 27 | | | 27 | | | 27 |
-| `classical.lus` | 1 | | | 1 | | | 1 |
-| all | 339 | 56 | 1 | 282 | 239 | 11 | 32 |
-
-**Less:** `size_word` of `memory.lus`; `spawn` of `threads.lus`;
-`fork_effects` and `join_effects` of `effects.lus`; `float_sum`,
-`float_difference`, `float_product`, `float_quotient`, `square_root`,
-`fused_multiply_add` and `to_precision` of `floats.lus`. **None:** `decide_address_not_equal`;
-`decide_fixed_integer_less_or_equal` and `decide_fixed_integer_not_equal`;
-`decide_not_same`; `choice`; every external of `system.lus`. Each row below
-says why.
+`sh model/rows.sh --count` prints the count of the externals of each file,
+by kind and by statement, and the externals whose statement is less or none.
+Each row below says why.
 
 ## `memory.lus`
-
-Names: `Pointer` (a location), `Access` (`access`), `Frozen` (`frozen`),
-`Shell` (`shell_named`, at a record), `at_offset`, `Exposed` (`exposed`: the
-address is in the set the machine exposed, and its type has a size),
-`Allocation` (`alloc`), `heap_instance` (a `gname` at which no ghost state is
-allocated). The checker: `static`.
 
 `size` and `align` are definitions of the library over `layout`, read as
 `ty_size` and `ty_align`. `retype` is the identity on locations: a location
@@ -254,6 +228,18 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
 
 | External | Kind | Lemma | File | Statement | Not used |
 |---|---|---|---|---|---|
+| `Pointer` | name | `ref T`: a location, where a cell of `T` ends below `2^64` (`fits_at`) | `types.v` | | |
+| `Access` | name | `access` | `types.v` | | |
+| `Frozen` | name | `frozen` | `frozen.v` | | |
+| `Shell` | name | `shell_named`, at a record | `builtin.v` | | |
+| `at_offset` | name | `at_offset` | `types.v` | | |
+| `Exposed` | name | `exposed`: the address is in the set the machine exposed, and its type has a size | `numbers.v` | | |
+| `Allocation` | name | `alloc` | `types.v` | | |
+| `heap_instance` | name | a `gname` at which no ghost state is allocated | | | |
+| `Frame` | name | `frame` | `builtin.v` | | |
+| `Text` | name | `str`, the bytes before the zero that ends them; at an access `str_access`, at a `Frozen` `str_frozen` | `std/static.v` | | |
+| `text_of` | name | `text_of`: the bytes before the first zero | `std/static.v` | | |
+| `static` | the checker | | | | |
 | `read` | instruction | `read` | `instructions.v` | same | that the value of `full` is filled |
 | `move_out` | instruction | `move_out` | `instructions.v` | same | that the value of `full` is filled |
 | `write` | instruction | `write` | `instructions.v` | same | |
@@ -291,6 +277,8 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
 | `deallocate_array` | call to C | `free_array` | `heap.v` | same | `instance` |
 | `deallocate_libc` | call to C | `free_libc` | `heap.v` | same | |
 | `move_array` | call to C | `move_array` | `heap.v` | same | |
+| `cell` | instruction | `local_begin` | `builtin.v` | same | |
+| `end_cell` | instruction | `local_end` | `builtin.v` | same | |
 | `alloca` | instruction | `alloca`: the cell of a local of `Array(T, nat(count))`, empty, ended by `local_end` | `builtin.v` | same | |
 | `forget` | move | `forget` | `access.v` | same | that `T` is of class `free` |
 | `spread` | move | `spread` | `access.v` | same | |
@@ -308,6 +296,10 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
 | `agree` | move | `agree` | `access.v` | same | |
 | `below_frozen` | move | `below_frozen` | `frozen.v` | same | |
 | `placed` | move | `placed` | `numbers.v` | same | |
+| `text_address` | instruction | `text_spec` | `std/static.v` | less: as `text_frozen` | |
+| `text_frozen` | fact | `text_spec` | `std/static.v` | less: the lemma asks that the bytes hold a zero | |
+| `constant_address` | instruction | `constant_spec` | `std/static.v` | same | |
+| `constant_frozen` | fact | `constant_spec` | `std/static.v` | same | |
 
 - `retype` gives the word it is given, which is no step: its lemma is an
   entailment between two readings of the words. `fits` is used there: the
@@ -331,6 +323,19 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
   `2^64`, which the reading of `Pointer(T)` carries (`fits_at`): without
   them a field of a record at `2^64 - 8` would have the number zero, and
   `.Some` of it would be the word of `.None`.
+- Static data is the work of the loader before the first step. The model
+  has no loader, so that work is a program: `text_spec` and `constant_spec`
+  allocate the cells, store the bytes or the words, and freeze the access,
+  and the address is the result. The address is a function of its key: the
+  backend lays out each key once, and every mention is that one address.
+  `constant_spec` takes the words of the value with `ty_rep`, as every
+  value a function takes.
+- `text_frozen` gives its `Frozen` for every list of bytes. A string is the
+  bytes before the first zero, so of a list with no zero there is no string
+  at its address, and `text_spec` asks a zero among the bytes. The checker
+  writes `text_frozen` only for a literal, whose bytes it ends with a zero.
+  The external states it of every list, which needs a lowering that lays a
+  zero after the bytes, or a premise of the external.
 - `split_part` and `thaw` take `Splits T`. `bounded`, `apart`, `agree` and
   `below_frozen` take a cell, `0 < ty_size T`: an access to no cell is
   nothing but the facts of its address. `unbounded_empty` gives the access to
@@ -348,22 +353,27 @@ model keeps a lemma of the last law, `at_cell_at_offset` of `access.v`, which
 
 ## `atomic.lus`
 
-Names: `In` (`⌜canonical v⌝ ∗ ⊒V`), `Sees` (the same, as a token, `TIn`, not
-objective), `Acquires`, `Releases`, `At` (`@{V} P`), `Cell` (`acell`), `Seen`
-(`aseen`), `Turn` (`turn`), `Wrote` (`wrote`), `SequentialCell` (`seqcell`,
-objective: `seqcell_objective`), `RiseCell` (`rcell`, objective:
-`rcell_objective`). `Cell`, `Wrote` and `Turn` read their `Write` as
-`cell_data`, `wrote_data` and `turn_data`. `Pending(P, thread)` and
-`Released(P, thread)` are tuples of the library, read as `▽{tid} P` and
-`△{tid} P`: `pending_tuple_thread` and `released_tuple_thread` prove that the
-tuple and the modality are the same, both ways. `swapped` of `std/atomic.v`
-is the function of the library.
+`Cell`, `Wrote` and `Turn` read their `Write` as `cell_data`, `wrote_data` and
+`turn_data`. `Pending(P, thread)` and `Released(P, thread)` are tuples of the
+library, read as `▽{tid} P` and `△{tid} P`: `pending_tuple_thread` and
+`released_tuple_thread` prove that the tuple and the modality are the same,
+both ways. `swapped` of `std/atomic.v` is the function of the library.
 
 The lemmas of `std/atomic.v` name the thread and take the `Mask`. Each stands
 on a lemma of `atomics/cell.v` or `atomics/views.v` for a free `tid`.
 
 | External | Kind | Lemma | File | Statement |
 |---|---|---|---|---|
+| `In` | name | `⌜canonical v⌝ ∗ ⊒V` | `atomics/views.v` | |
+| `Sees` | name | the same, as a token, `TIn`, not objective | `atomics/views.v` | |
+| `Acquires`, `Releases` | name | `▽{tid}` and `△{tid}` of `⊒V` | `atomics/views.v` | |
+| `At` | name | `@{V} P` | `atomics/views.v` | |
+| `Cell` | name | `acell` | `atomics/cell.v` | |
+| `Seen` | name | `aseen` | `atomics/cell.v` | |
+| `Turn` | name | `turn` | `atomics/cell.v` | |
+| `Wrote` | name | `wrote` | `atomics/cell.v` | |
+| `SequentialCell` | name | `seqcell`, objective: `seqcell_objective` | `atomics/cell.v` | |
+| `RiseCell` | name | `rcell`, objective: `rcell_objective` | `atomics/cell.v` | |
 | `in_none`, `in_mono`, `in_join` | move | the same names | `atomics/views.v` | same |
 | `sees_introduction`, `sees_elimination`, `sees_forget` | move | `sees_intro`, `sees_elim`, `sees_forget` | `atomics/views.v` | same |
 | `at_introduction`, `at_elimination`, `at_mono` | move | `at_intro`, `at_elim`, `at_mono` | `atomics/views.v` | same |
@@ -446,12 +456,17 @@ of `Natural`. The model has a lemma of each still, which no external asks.
 
 ## `invariant.lus`
 
-Names: `ThreadId` (`thread`), `first`, `Invariant`, `Stake`, `Permanent`,
-`Mask`, `Opened`. `Bound` and `Below` are definitions of the library, read as
-`bound` and `Below` of `std/invariant.v`.
+`Bound` and `Below` are definitions of the library, read as `bound` and
+`Below` of `std/invariant.v`.
 
 | External | Kind | Lemma | File | Statement |
 |---|---|---|---|---|
+| `ThreadId` | name | `thread`, the name of the view of a thread | `std/invariant.v` | |
+| `first` | name | the `thread` whose key is 0, for which `soundness_threads` holds at every name | `std/invariant.v` | |
+| `Invariant` | name | `Invariant` | `std/moves.v` | |
+| `Stake`, `Permanent` | name | `Stake`, `Permanent` | `std/moves.v` | |
+| `Mask` | name | `Mask` | `std/invariant.v` | |
+| `Opened` | name | `Opened` | `std/moves.v` | |
 | `split_stake`, `join_stake` | move | the same names | `std/moves.v` | same |
 | `create` | move | `create` | `std/moves.v` | same |
 | `open` | move | `open` | `std/moves.v` | same |
@@ -465,12 +480,13 @@ concurrency.
 
 ## `logical.lus`, `trade.lus`, `prophecy.lus`, `threads.lus`
 
-Names: `Name` (`gname`), `Own` (`Own A γ a`), `Trade` (the code
-`CTrade give get`, read as `Trade M give get`), `Prophecy`
-(`Prophecy p vs`), `Thread` (`thread ns nr h Q`).
-
 | External | Kind | Lemma | File | Statement | Not used |
 |---|---|---|---|---|---|
+| `Name` | name | `gname` | | | |
+| `Own` | name | `Own A γ a` | `std/ghost.v` | | |
+| `Trade` | name | the code `CTrade give get`, read as `Trade M give get` | `std/trade.v` | | |
+| `Prophecy` | name | `Prophecy p vs` | `atomics/prophecy.v` | | |
+| `Thread` | name | `thread ns nr h Q` | `threads/spawn.v` | | |
 | `logical.make` | move | `make` | `std/ghost.v` | same | |
 | `logical.cut`, `logical.join` | move | `cut`, `join` | `std/ghost.v` | same | |
 | `logical.valid` | move | `valid` | `std/ghost.v` | same | `objective` |
@@ -510,24 +526,25 @@ Names: `Name` (`gname`), `Own` (`Own A γ a`), `Trade` (the code
 
 ## `bytes.lus`, `device.lus`, `effects.lus`
 
-Names of `bytes.lus`: `piece` (`Piece`, which names an address and no type),
-`low_byte`, `from_numbers`, `address_as` (the identity), `Unaligned`
-(`unaligned`). `Byte` of the prelude is `byte_ty`. `Filled`, `Bounded`,
-`whole`, `laid_apart`, `to_bytes`, `Valid`, `from_bytes` and `Kept` are
-definitions of the library, which `layout.v` transcribes line against line;
-the lemmas read them at `ty_layout T` and `ty_view T`. `to_bytes(item)` is
-`ty_bytes T item` (`ty_to_bytes`), `Valid` is `valid_bytes`, `Kept` is
-`kept_bytes`. `bytes_of` and `value_at` are `retype` of their address.
-Names of `effects.lus`: `Effects` and `Blocking`, which have no reading, and
-`Text`, read at an access as `str_access`.
+`Filled`, `Bounded`, `whole`, `laid_apart`, `to_bytes`, `Valid`, `from_bytes`
+and `Kept` are definitions of the library, which `layout.v` transcribes line
+against line; the lemmas read them at `ty_layout T` and `ty_view T`.
+`to_bytes(item)` is `ty_bytes T item` (`ty_to_bytes`), `Valid` is
+`valid_bytes`, `Kept` is `kept_bytes`. `bytes_of` and `value_at` are `retype`
+of their address.
 
 | External | Kind | Lemma | File | Statement | Not used |
 |---|---|---|---|---|---|
+| `piece` | name | `Piece`, which names an address and no type | `layout.v` | | |
+| `from_numbers` | name | `from_numbers` | `widths.v` | | |
+| `address_as` | name | the identity | | | |
+| `Unaligned` | name | `unaligned` | `types.v` | | |
+| `Effects`, `Blocking` | name | none: each lemma holds whatever they are | | | |
 | `number` | instruction | `number` | `std/bytes.v` | same | |
 | `value` | instruction | `value`, `NumOp` | `std/bytes.v` | same | |
 | `value_number` | fact | `value_number` | `std/bytes.v` | same | |
 | `value_piece` | fact | `value_piece`: `value_of` of a piece is the byte at its index of the number of its address | `std/bytes.v` | same | |
-| `natural_low_byte` | fact | `nat_low_byte` | `widths.v` | same | |
+| `low_byte` | fact | `low_byte`, with `nat_low_byte` | `widths.v` | same | |
 | `bytes_from_numbers` | fact | `bytes_from_numbers` | `widths.v` | same | |
 | `address_as_number`, `address_as_pieces` | fact | the same names | `std/bytes.v` | same | |
 | `held_bounded` | fact | `held_bounded` | `std/bytes.v` | same | that the value is filled |
@@ -589,11 +606,6 @@ Names of `effects.lus`: `Effects` and `Blocking`, which have no reading, and
   that the child's events stand between `.Spawned` and `.Joined(did)`, has
   no counterpart in the model. So the two lemmas state less than the
   externals.
-- A string literal is `Frozen(literal, bytes)` with nothing written
-  ([Literals](../language/values.md#literals)). The model has no static
-  data: a literal is the work of the loader before the first step,
-  `literal_spec`, which gives `str_frozen l s`, the reading of `Frozen` at
-  `Text`.
 - `held` of the prelude, `held_bounded` and `layout_apart` speak of a value
   the program holds: `ty_rep` makes it well formed, and `ty_view_filled`,
   `ty_view_bounded` and `ty_view_apart` give the three facts.
@@ -605,14 +617,13 @@ The model has no lemma for `value_at_of_bytes_is_itself`,
 
 ## `fixed_integers.lus`, `prelude.lus`
 
-Names of `fixed_integers.lus`: `FixedInteger` (`integer`), `natural`
-(`nat_of`), `integer` (`int_of`). The definition `pattern` of the library is
-`pattern` of `widths.v`, with `pattern_bound` and `pattern_unsigned`. Each
-operation is a program over the pure operators of the machine, generic in
-the sign and the width (`widths.v`).
+The definition `pattern` of the library is `pattern` of `widths.v`, with
+`pattern_bound` and `pattern_unsigned`. Each operation is a program over the
+pure operators of the machine, generic in the sign and the width (`widths.v`).
 
 | External | Kind | Lemma | File | Statement | Not used |
 |---|---|---|---|---|---|
+| `FixedInteger` | name | `integer` | `widths.v` | | |
 | `natural`, `integer` | name | `nat_of`, `int_of` | `widths.v` | | |
 | `integer_natural`, `integer_range_low`, `integer_range_high`, `integer_injective` | fact | `int_nat`, `int_range_low`, `int_range_high`, `int_inj` | `widths.v` | same | |
 | `fixed_integer_sum`, `fixed_integer_difference`, `fixed_integer_product` | instruction | `add_exact_spec`, `sub_exact_spec`, `mul_exact_spec` | `widths.v` | same | |
@@ -634,6 +645,16 @@ the sign and the width (`widths.v`).
 | `fixed_integer_minimum`, `fixed_integer_maximum` | instruction | `min_spec`, `max_spec` | `widths.v` | same | |
 | `rotate_left`, `rotate_right` | instruction | `rotate_left_spec`, `rotate_right_spec` | `widths.v` | same | |
 | `wide_product`, `sum_with_carry`, `difference_with_borrow` | instruction | `mul_wide_spec`, `add_carry_spec`, `sub_borrow_spec` | `widths.v` | same | |
+| `Splits` | name | `Splits T` | `types.v` | | |
+| `Objective` | name | `Objective P`, and `objective c` on a code | `invariants/tokens.v` | | |
+| `NoMask` | name | `True`: a content of the model may hold a mask, and the rule that none is stored is the checker's | | | |
+| `Capturable` | name | `True`: what a lambda captures is held at 0, which the model erases, and the rule that it is objective is the checker's | | | |
+| `depth` | name | `below c l` | | | |
+| `nodes` | name | none: a recursion that goes down in it goes down in its fuel, which the model reads as structural | | | |
+| `Array` | name | `array T n` | `types.v` | | |
+| `Byte` | name | `byte_ty` | `types.v` | | |
+| `layout` | name | `ty_layout T` | `layout.v` | | |
+| `rep` | name | `ty_view T` | `layout.v` | | |
 | `held` | fact | `held` | `std/bytes.v` | same | |
 | `array_length` | fact | `array_len` | `access.v` | same | |
 
@@ -651,15 +672,7 @@ the sign and the width (`widths.v`).
   `equal_naturals_give_equal_unsigned` are proved in Luminus from the facts
   above; the model has a lemma of each still (`nat_bound`, `nat_inj`).
 
-The names of `prelude.lus`: `Splits` (`Splits T`), `Objective` (`Objective P`,
-and `objective c` on a code), `NoMask` (`True`: a content of the model may
-hold a mask, and the rule that none is stored is the checker's),
-`Capturable` (`True`: what a lambda captures is held at 0, which the model
-erases, and the rule that it is objective is the checker's), `depth`
-(`below c l`), `nodes` (no lemma reads it: a recursion that goes down in it
-goes down in its fuel, which the model reads as structural), `Array`
-(`array T n`), `Byte` (`byte_ty`), `layout` (`ty_layout T`) and `rep`
-(`ty_view T`). `NoSize(T)` is `ty_size T = 0`, and `Filled(value)` is
+Of `prelude.lus`, `NoSize(T)` is `ty_size T = 0`, and `Filled(value)` is
 `ty_filled T v`, which is `FilledRep` of the view of a well formed value at
 every type (`ty_view_filled_iff`). `Full(content)` is `Init v` with
 `ty_filled T v`. One type of the model has no filled value: `word`, the
@@ -667,12 +680,14 @@ state of a thread in `threads/spawn.v`.
 
 ## `floats.lus`
 
-Names: `Float` (`float`), `bits_of`. A float is its bits: the word of the
-unsigned integer of its width. LLVM keeps every bit of a float through a
-load, a store and a `bitcast`, so a float in memory is read as that integer.
+A float is its bits: the word of the unsigned integer of its width. LLVM keeps
+every bit of a float through a load, a store and a `bitcast`, so a float in
+memory is read as that integer.
 
 | External | Kind | Lemma | File | Statement |
 |---|---|---|---|---|
+| `Float` | name | `float` | `floats.v` | |
+| `bits_of` | name | `bits_of` | `floats.v` | |
 | `to_bits`, `from_bits` | instruction | `to_bits_spec`, `from_bits_spec` | `floats.v` | same |
 | `equal_bits_give_equal_naturals` | fact | `bits_inj` | `floats.v` | same |
 | `negation`, `absolute`, `copy_sign` | instruction | `negate_spec`, `abs_spec`, `copysign_spec` | `floats.v` | same |
@@ -699,13 +714,15 @@ axioms of the real numbers of Rocq's library.
 
 ## `simd.lus`
 
-Names: `Vector` (`vector`), `lane`. A vector is its lanes. An operation that
-gives a vector ends in a call of `ok` with the words of its lanes, lane 0
-first, each the program of `widths.v` for the scalar operation on that lane,
-as LLVM states each instruction on a vector lane by lane.
+A vector is its lanes. An operation that gives a vector ends in a call of `ok`
+with the words of its lanes, lane 0 first, each the program of `widths.v` for
+the scalar operation on that lane, as LLVM states each instruction on a vector
+lane by lane.
 
 | External | Kind | Lemma | File | Statement | Not used |
 |---|---|---|---|---|---|
+| `Vector` | name | `vector` | `simd.v` | | |
+| `lane` | name | `lane` | `simd.v` | | |
 | `lane_bound`, `vector_injective` | fact | `lane_bound`, `vector_inj` | `simd.v` | same | |
 | `splat` | instruction | `vector_splat_spec` | `simd.v` | same | |
 | `extract` | instruction | `vector_extract_spec` | `simd.v` | same | |
@@ -777,7 +794,6 @@ The checker trusts these forms of memory
 | Form | Lemma | File | Not used |
 |---|---|---|---|
 | `size` of an array | `array_sized` | `access.v` | |
-| the cell of a local | `local_begin`, `local_end` | `builtin.v` | the content of the end |
 | the address of a field | `field`, with `at_field` | `builtin.v` | |
 | the cut of a record by field | `record_cut_mend`, `record_uninit_cut_mend`, left to right | `builtin.v` | |
 | the tokens of a record, at its cut | `accesses_token`, `accesses_whole_token`, `accesses_erased` | `builtin.v` | |

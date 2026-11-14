@@ -2071,7 +2071,7 @@ Section widths.
   Lemma sub_borrow_spec {w} (a b c : integer Unsigned w) ok tid E Φ :
     (nat_of c ≤ 1)%nat →
     (∀ diff borrow : integer Unsigned w,
-        ⌜(nat_of diff + (nat_of b + nat_of c) =
+        ⌜(nat_of diff + nat_of b + nat_of c =
           nat_of a + nat_of borrow * Z.to_nat (pow2_bits w))%nat⌝ -∗
         vlwp tid E (App (of_val ok) [ #(int_of diff); #(int_of borrow)]) Φ) ⊢
     vlwp tid E (sub_borrow w #(int_of a) #(int_of b) #(int_of c) ok) Φ.

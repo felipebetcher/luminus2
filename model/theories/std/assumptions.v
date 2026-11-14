@@ -2,7 +2,7 @@
     under the global context": no axiom, and nothing admitted. *)
 
 From luminus.std Require Import invariant atomic moves.
-From luminus.std Require ghost trade device effects memory bytes parts.
+From luminus.std Require ghost trade device static effects memory bytes parts.
 From luminus.invariants Require Import world.
 
 (** The thread that runs. *)
@@ -126,13 +126,16 @@ Print Assumptions effects.puts_spec.
 Print Assumptions effects.exit_spec.
 Print Assumptions effects.fork_effects.
 Print Assumptions effects.join_effects.
-Print Assumptions effects.str_access_split.
-Print Assumptions effects.str_access_agree.
-Print Assumptions effects.str_access_bounded.
-Print Assumptions effects.str_freeze.
-Print Assumptions effects.str_thaw.
-Print Assumptions effects.str_below_frozen.
-Print Assumptions effects.literal_spec.
+
+(** The read-only static data of [library/memory.lus]. *)
+Print Assumptions static.text_spec.
+Print Assumptions static.constant_spec.
+Print Assumptions static.str_access_split.
+Print Assumptions static.str_access_agree.
+Print Assumptions static.str_access_bounded.
+Print Assumptions static.str_freeze.
+Print Assumptions static.str_thaw.
+Print Assumptions static.str_below_frozen.
 
 (** The same address at another type, of [library/memory.lus]. *)
 Print Assumptions luminus.std.memory.retype_spec.
