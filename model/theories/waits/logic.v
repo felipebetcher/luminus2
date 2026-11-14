@@ -52,7 +52,9 @@ Section logic.
     ghost_map_auth waits_levels_name (DfracOwn 1) (map_seq 0 (config_levels c)) ∗
     ghost_map_auth waits_status_name (DfracOwn 1) (status_map c) ∗
     ghost_map_auth waits_activations_name (DfracOwn 1) (map_seq 0 (config_activations c)) ∗
-    own waits_observed_name (● (list_to_set_disj obs)).
+    own waits_observed_name (● (list_to_set_disj obs)) ∗
+    (** A signal set was made. *)
+    ⌜Forall (λ s, s < length (config_levels c)) (config_set c)⌝.
 
   Definition thread_is (t : nat) (th : wthread) : iProp Σ :=
     t ↪[waits_threads_name] th.
@@ -200,7 +202,7 @@ Section logic.
     waits_interp (replace c t th') obs ∗ thread_is t th'.
   Proof.
     iIntros "Hw Ht". iDestruct (thread_lookup with "Hw Ht") as %Hlk.
-    iDestruct "Hw" as "(Hth & $ & Hs & $ & $)".
+    iDestruct "Hw" as "(Hth & $ & Hs & $ & $ & $)".
     iMod (ghost_map_update th' with "Hth Ht") as "[Hth $]".
     rewrite /replace /status_map /=. iFrame "Hs".
     rewrite map_seq_insert; [|by eapply lookup_lt_Some]. done.
@@ -244,5 +246,67 @@ Section logic.
     iMod (step_interp with "Hσ") as "Hσ". iModIntro. iSplit; [done|]. iFrame "Hσ Hw".
     repeat match goal with H : of_val _ = of_val _ |- _ => apply (inj of_val) in H; subst end.
     rewrite waits_to_val. by iApply "HΦ".
+  Qed.
+
+  Lemma literals_inj ns1 ns2 : literals ns1 = literals ns2 → ns1 = ns2.
+  Proof.
+    revert ns2. induction ns1 as [|n ns1 IH]; intros [|m ns2]; try done.
+    simpl. intros [= Hnm Hrest]. f_equal; [lia|]. by apply IH.
+  Qed.
+
+  Lemma status_map_make c c' (l : list nat) :
+    config_levels c' = config_levels c ++ [l] → config_set c' = config_set c →
+    Forall (λ s, s < length (config_levels c)) (config_set c) →
+    status_map c' = <[length (config_levels c) := false]> (status_map c).
+  Proof.
+    intros Hl Hs Hset. rewrite /status_map Hl Hs length_app /= Nat.add_1_r seq_S fmap_app /=.
+    rewrite map_seq_snoc length_fmap length_seq /=. f_equal.
+    rewrite bool_decide_false; [done|]. intros Hin.
+    rewrite Forall_forall in Hset. specialize (Hset _ Hin). lia.
+  Qed.
+
+  Lemma wp_make s E t 𝓥 f fs owed (l rest : list nat) Φ :
+    shortlex rest (frame_rank f) →
+    thread_is t (Thread (f :: fs) owed) -∗
+    ▷ (∀ sg, thread_is t (Thread (with_rank f rest :: fs) (sg :: owed)) -∗
+       level_is sg l -∗ unset sg -∗ Φ (WVal t (mkVal (LitV (LitInt (Z.of_nat sg))) 𝓥))) -∗
+    WP (WExpr t (mkExpr (Ghost GhostMake [length rest; length l]
+      (literals rest ++ literals l)) 𝓥)) @ s; E {{ Φ }}.
+  Proof.
+    iIntros (Hrest) "Ht HΦ".
+    iApply wp_lift_atomic_base_step_no_fork; [done|].
+    iIntros ([ρ c obs lab] ns κ κs nt) "[Hσ Hw]".
+    iDestruct (thread_lookup with "Hw Ht") as %Hlk.
+    iModIntro. iSplit.
+    { iPureIntro. eexists _, _, _, _. by eapply make_step. }
+    iNext. iIntros (e2 σ2 efs Hstep) "_".
+    inversion Hstep as [????????? Hp| | | | | | | | ]; subst;
+      [by destruct (proph_step_ghost _ _ _ _ _ _ _ _ _ Hp)|].
+    match goal with H : config_threads c !! t = Some _ |- _ =>
+      rewrite Hlk in H; injection H as <- <- <- end.
+    match goal with H : literals _ ++ literals _ = literals _ ++ literals _ |- _ =>
+      apply app_inj_1 in H as [Hr Hl]; [|by rewrite /literals !length_fmap; congruence] end.
+    apply literals_inj in Hr, Hl. subst. simpl.
+    iDestruct "Hw" as "(Hth & Hlv & Hst & Hac & Hob & %Hset)".
+    iMod (ghost_map_update (Thread (with_rank f rest :: fs) (length (config_levels c) :: owed)) with "Hth Ht")
+      as "[Hth Ht]".
+    iMod (ghost_map_insert_persist (length (config_levels c)) l with "Hlv") as "[Hlv #Hl]".
+    { rewrite lookup_map_seq_0. by apply lookup_ge_None_2. }
+    iMod (ghost_map_insert (length (config_levels c)) false with "Hst") as "[Hst Hu]".
+    { rewrite /status_map lookup_map_seq_0. apply lookup_ge_None_2.
+      by rewrite length_fmap length_seq. }
+    iMod (step_interp with "Hσ") as "Hσ". iModIntro. iSplit; [done|].
+    iSplitR "HΦ Ht Hu".
+    { iFrame "Hσ". rewrite /waits_interp /=.
+      rewrite (status_map_make c (after_make c t f fs owed l rest) l);
+        [|reflexivity|reflexivity|exact Hset].
+      rewrite /after_make /=.
+      assert (t < length (config_threads c)) by (simpl in Hlk; by eapply lookup_lt_Some).
+      rewrite map_seq_insert; [|done]. rewrite map_seq_snoc.
+      iFrame. iPureIntro.
+      eapply Forall_impl; [exact Hset|]. intros s' Hs'. rewrite length_app /=.
+      simpl in Hs'. lia. }
+    iApply ("HΦ" with "Ht Hl Hu").
+  Unshelve. exact 0.
   Qed.
 End logic.
