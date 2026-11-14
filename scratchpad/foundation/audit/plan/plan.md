@@ -60,7 +60,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 
 ### Stage 1: defects, and the structures their fixes need
 
-#### 1. Attributes and the grammar
+#### 1. Attributes and the grammar (done)
 
 - **Subject.** What the parser reads, and one table of attributes: each
   attribute's arguments and where it may stand.
