@@ -73,6 +73,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `pieces`: the cut and the mend of an access to a record by field.
 - `records`: a write to one field of a local with no address.
 - `resolve`: what a name and a path of the source stand for.
+- `root_module`: `main` of the root module of a build, its type and
+  where it may be named.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
   the one level of constructors the core sees.
 - `some`: some value of a type, which is a tuple type to the kernel.

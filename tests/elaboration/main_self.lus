@@ -1,0 +1,7 @@
+//~ BUILD
+// `self` inside `main` would run it again (library.md, main).
+(Effects) = std.effects;
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_)) {
+    again = self; //~ ERROR LUS2041 //~ ERROR LUS5001
+    (effects = effects)
+};

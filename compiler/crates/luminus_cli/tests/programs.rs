@@ -58,7 +58,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use luminus_cli::{Report, Sources, available_threads, check_with, in_parallel};
+use luminus_cli::{Report, available_threads, check_with, in_parallel};
 use luminus_diagnostics::{Diagnostic, FixRound, Location, Sources as _};
 use luminus_kernel::Limits;
 use runner::{
@@ -292,8 +292,7 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
         }
         return Ok(());
     }
-    let sources = Sources::load(&program.roots, &program.paths, &HashMap::new(), 1)
-        .map_err(|error| format!("  {error}\n"))?;
+    let sources = program.sources(&HashMap::new())?;
     let base = runner::base(Limits::default());
     let mut kernel = base.kernel();
     let poison = run.nets.oracle.then(|| oracle::poison(&mut kernel));
@@ -331,8 +330,7 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
 fn tuned(program: &Program, report: &Report, run: Tunings, tuning: usize) -> String {
     let (limits, said) = tunings(run, &program.name)[tuning];
     let holds = caught(|| {
-        let sources = Sources::load(&program.roots, &program.paths, &HashMap::new(), 1)
-            .map_err(|error| format!("  {error}\n"))?;
+        let sources = program.sources(&HashMap::new())?;
         tuning_holds(program, &sources, report, limits, said)
     })
     .unwrap_or_else(|message| Err(format!("  the compiler panicked {said}: {message}\n")));

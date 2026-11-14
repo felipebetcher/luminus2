@@ -51,6 +51,10 @@ one on a line, relative to the folder, and the run has exactly those:
 
 An error of a root is marked on the line that lists it.
 
+**A build.** A program marked `//~ BUILD`, in its `main.lus` where it
+has several files, is checked as the root module of a build: it defines
+`main`, of one of its three types (`language/library.md`, `main`).
+
 **The prelude.** Every test has the root `std` at `tests/std`, unless
 its folder has a folder `std` of its own or lists its roots. So a
 program writes `Equal`, `Unit` and the other names of the prelude bare
@@ -67,7 +71,9 @@ their keys and what each owes. `tests/std/memory.lus` holds the
 the moves by part, `Text` and what the checker writes for read-only data, which a program imports as `(Part) =
 std.memory;`, and
 `tests/std/rationals.lus` the `Rational` of `library/rationals.lus` the
-same way, and `tests/std/floats.lus` is `library/floats.lus` whole.
+same way, and `tests/std/floats.lus` is `library/floats.lus` whole, and
+`tests/std/effects.lus` holds `Event`, `Effects` and `Exited` of
+`library/effects.lus`, which the type of `main` names.
 `tests/std/bytes.lus` holds `library/bytes.lus` as it is written there
 but the moves over cells (`bytes_of` to `copy_bytes`, `freeze_bytes`),
 `array_of_plain_is_plain` and `Unaligned`, which the compiler does not

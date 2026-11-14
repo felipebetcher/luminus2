@@ -234,6 +234,9 @@ pub struct Header {
     pub bare: Vec<Arc<Module>>,
     /// What the modules the file reaches hold below it.
     pub below: Below,
+    /// Whether the file is the root module of a build, whose `main` the
+    /// program runs (`language/library.md`, `main`).
+    pub root_module: bool,
 }
 
 /// What a file reads of the modules below it, directly or through one
@@ -347,6 +350,12 @@ impl Names {
                     stands,
                 });
         }
+    }
+
+    /// Whether a block added gives the file a name.
+    #[must_use]
+    pub fn defines(&self, name: &str) -> bool {
+        self.entries.contains_key(name)
     }
 
     /// The module the file is, once every block is added.
@@ -503,6 +512,8 @@ pub enum LibraryModule {
     Memory,
     /// `bytes.lus`: the bytes of a value, and `Valid`.
     Bytes,
+    /// `effects.lus`: the effects of a run, which `main` is given.
+    Effects,
 }
 
 impl Program {

@@ -110,6 +110,11 @@ names! {
     Shell = "Shell",
     NamedPiece = "Piece",
     Option = "Option",
+    // What `main` is (`language/library.md`, `main`).
+    Effects = "Effects",
+    Event = "Event",
+    Exited = "Exited",
+    Result = "Result",
     Access = "Access",
     Mask = "Mask",
     Trade = "Trade",

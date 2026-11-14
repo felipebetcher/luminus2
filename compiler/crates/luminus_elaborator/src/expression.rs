@@ -296,6 +296,7 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
                 .of_statement
                 .self_value
                 .ok_or(luminus_kernel::Wrong::Malformed)?;
+            crate::root_module::named_inside(check, member, at_node(node));
             own(check, member)
         }
         _ => infer_other(check, node),
@@ -1206,6 +1207,7 @@ fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknow
         && label == written
         && check.run().find(written).is_none()
     {
+        crate::root_module::named_inside(check, member, at_token(name));
         return own(check, member);
     }
     // The label of a `type` being written names it, as `Self` does.
@@ -1222,6 +1224,7 @@ fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknow
         Some(false) => return Err(crate::local::not_called(check, name)),
         None => {}
     }
+    crate::root_module::mentioned(check, name);
     let run = check.run_mut();
     let stands = match resolve(run, written, false) {
         Resolved::Local(local) => {

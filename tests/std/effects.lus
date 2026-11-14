@@ -1,0 +1,13 @@
+public Text = std.memory.Text;
+
+public Event = ghost type {
+    public Read(descriptor: i32, bytes: List(u8)),
+    public Wrote(descriptor: i32, bytes: List(u8)),
+    public Put(text: Text),
+    public Spawned,
+    public Joined(did: List(Self)),
+};
+
+public external Effects: function (done: List(Event)) -> tracked Type;
+
+public Exited = tracked type { };

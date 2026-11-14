@@ -475,6 +475,7 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
                 .map(|(library, _)| *library),
             bare: sources.bare(file).iter().map(module).collect(),
             below: Below::of(&reached),
+            root_module: sources.root_module(file),
         };
         Taken {
             file,
@@ -489,7 +490,9 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
         }
     };
     let work = |taken: Taken| {
+        // A root module is checked for its `main`, which no base was.
         let from_base = base
+            .filter(|_| !taken.header.root_module)
             .zip(taken.reached.as_deref())
             .and_then(|(base, reached)| base.taken(sources, taken.file, reached));
         match from_base {
@@ -683,6 +686,7 @@ fn check_file(
     };
     let mut found = Found::default();
     let statements: Vec<_> = tree.statements().collect();
+    let root_module = header.root_module;
     let mut names = Names::new(header);
     let mut region = Region::new();
     let mut kernel = kernel.beside();
@@ -719,6 +723,14 @@ fn check_file(
             });
         }
         names.add(&elaborated);
+    }
+    // A root module built with no `main` is said at its start.
+    if root_module && !names.defines(luminus_elaborator::MAIN) {
+        found.diagnostics.push(Diagnostic::new(
+            Code::WrongMain,
+            at(0..0),
+            Message::new("the root module of a build defines `main`, which the program runs"),
+        ));
     }
     (found, names.finish())
 }

@@ -1,0 +1,11 @@
+//~ BUILD
+// `main` has one of three types (LUS6005), and a call of it, or its
+// name as a value in code that runs, is LUS2041 (library.md, main).
+main = function (x: u64) -> u64 { x }; //~ ERROR LUS6005
+again = function (x: u64) -> u64 { main(x) }; //~ ERROR LUS2041
+named = function (x: u64) -> u64 {
+    run = main; //~ ERROR LUS2041
+    run(x)
+};
+// Where nothing runs, `main` may be named.
+same: main(1) == main(1) = .Reflexivity;

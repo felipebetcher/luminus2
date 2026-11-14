@@ -160,18 +160,32 @@ pub struct Program {
     pub listed: Vec<(PathBuf, u32)>,
     pub paths: Vec<PathBuf>,
     pub files: Vec<PathBuf>,
+    /// The path the program is built from, the root module whose `main`
+    /// runs, where it is marked `//~ BUILD`.
+    pub built: Option<PathBuf>,
 }
+
+/// Whether a text marks its file the root module of a build.
+fn marks_build(text: &str) -> bool {
+    text.lines()
+        .any(|line| line.split("//~").skip(1).any(|mark| mark.trim() == BUILD))
+}
+
+/// The mark of the root module of a build.
+const BUILD: &str = "BUILD";
 
 impl Program {
     pub fn new(name: &str, path: &Path) -> Result<Self, String> {
         let library = tests().join(LIBRARY);
         if !path.is_dir() {
+            let text = std::fs::read_to_string(path).map_err(|error| format!("  {error}\n"))?;
             return Ok(Self {
                 name: name.to_owned(),
                 roots: vec![(LIBRARY.to_owned(), library)],
                 listed: Vec::new(),
                 paths: vec![path.to_owned()],
                 files: vec![path.to_owned()],
+                built: marks_build(&text).then(|| path.to_owned()),
             });
         }
         let mut files = Vec::new();
@@ -222,7 +236,22 @@ impl Program {
             listed,
             paths,
             files,
+            built: marks_build(&text).then_some(main),
         })
+    }
+
+    /// The files of the program, with the text of a file, by its path as
+    /// the file system names it, where it is not the one on disk; a
+    /// build where the program is marked one.
+    pub fn sources(&self, texts: &HashMap<PathBuf, String>) -> Result<Sources, String> {
+        let mut sources = Sources::load(&self.roots, &self.paths, texts, 1)
+            .map_err(|error| format!("  {error}\n"))?;
+        if let Some(built) = &self.built
+            && !sources.build(built)
+        {
+            return Err(format!("  {} is built and no path names it\n", built.display()));
+        }
+        Ok(sources)
     }
 }
 
@@ -259,8 +288,7 @@ impl<'program> Checked<'program> {
             let report = check_syntax(&sources);
             (sources, report)
         } else {
-            let sources =
-                Sources::load(&program.roots, &program.paths, texts, 1).map_err(failed)?;
+            let sources = program.sources(texts)?;
             let report = base(Limits::default()).check(&sources);
             (sources, report)
         };
@@ -373,8 +401,8 @@ pub fn marks(file: &Path, text: &str) -> Result<Vec<Expected>, String> {
         let number = index as u32 + 1;
         for mark in line.split("//~").skip(1) {
             let mut words = mark.split_whitespace();
-            // A root the program lists is no mark.
-            if mark.trim_start().starts_with("ROOT ") {
+            // A root the program lists, and a build, are no marks.
+            if mark.trim_start().starts_with("ROOT ") || mark.trim() == BUILD {
                 continue;
             }
             let severity = match words.next() {

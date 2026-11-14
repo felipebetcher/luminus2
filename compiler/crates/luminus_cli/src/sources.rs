@@ -48,10 +48,13 @@ const MEMORY: &str = "memory";
 /// The module of that root that holds the bytes of a value.
 const BYTES: &str = "bytes";
 
+/// The module of that root that holds the effects `main` is given.
+const EFFECTS: &str = "effects";
+
 /// The modules of the library the compiler reads by their names, each
 /// with its path.
 #[must_use]
-pub fn library_paths() -> [(luminus_elaborator::LibraryModule, String); 2] {
+pub fn library_paths() -> [(luminus_elaborator::LibraryModule, String); 3] {
     [
         (
             luminus_elaborator::LibraryModule::Memory,
@@ -60,6 +63,10 @@ pub fn library_paths() -> [(luminus_elaborator::LibraryModule, String); 2] {
         (
             luminus_elaborator::LibraryModule::Bytes,
             format!("{LIBRARY}.{BYTES}"),
+        ),
+        (
+            luminus_elaborator::LibraryModule::Effects,
+            format!("{LIBRARY}.{EFFECTS}"),
         ),
     ]
 }
@@ -87,6 +94,9 @@ struct SourceFile {
     module: String,
     /// Whether a path of the run names it.
     named: bool,
+    /// Whether it is the root module of a build (`language/library.md`,
+    /// `main`).
+    root_module: bool,
     edges: Vec<Edge>,
 }
 
@@ -332,6 +342,30 @@ impl Sources {
         &self.files[file.index()].module
     }
 
+    /// Checks the run as a build whose root module is the file a path
+    /// names: the file that holds `main` (`language/library.md`,
+    /// `main`). False where no path names that file.
+    pub fn build(&mut self, path: &Path) -> bool {
+        let shown = path.to_string_lossy();
+        let found = self
+            .files
+            .iter_mut()
+            .find(|file| file.named && file.path == shown);
+        match found {
+            Some(file) => {
+                file.root_module = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Whether the file is the root module of a build.
+    #[must_use]
+    pub fn root_module(&self, file: File) -> bool {
+        self.files.get(file.index()).is_some_and(|file| file.root_module)
+    }
+
     /// Whether a path of the run names the file.
     #[must_use]
     pub fn named(&self, file: File) -> bool {
@@ -402,6 +436,7 @@ impl SourceFile {
                 lines,
                 module,
                 named: false,
+                root_module: false,
                 edges: Vec::new(),
             }),
             Err(_) => Err(ReadError::TooLong { path }),

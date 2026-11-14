@@ -1,0 +1,4 @@
+//~ BUILD
+// `main` gives back its `Effects` (library.md, main).
+(Effects) = std.effects;
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_)) { (effects = effects) };

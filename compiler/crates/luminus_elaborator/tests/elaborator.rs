@@ -95,6 +95,7 @@ fn checked(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel, Region<Unkno
         library: None,
         bare: Vec::new(),
         below: Below::default(),
+        root_module: false,
     });
     let program = Program::new();
     let mut region = Region::new();

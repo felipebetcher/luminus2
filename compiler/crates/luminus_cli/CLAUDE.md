@@ -6,7 +6,9 @@ The program `luminus`, and the library it is made of.
   the paths name are read, each is scanned for the paths it writes from a
   root, and the files those end in are read in turn, a wave at a time on
   every thread. It reports a path that reaches no file (LUS1002) and a
-  clash of roots or of a file with a folder (LUS1013).
+  clash of roots or of a file with a folder (LUS1013). A run is a build
+  where `Sources::build` names its root module, the file whose `main`
+  the program runs.
 - `order`: the order of the modules, by height and then by path, and the
   cycles among them, by strongly connected parts with a stack of its
   own.
@@ -14,7 +16,8 @@ The program `luminus`, and the library it is made of.
   of a run: what the graph refuses (LUS1003, and each file not checked
   for the module it imports), then a queue of the modules whose imports
   are done, each file into its blocks, each block elaborated and shown
-  to the kernel where it was elaborated. A stage of the compiler enters
+  to the kernel where it was elaborated, and a root module with no
+  `main` (LUS6005). A stage of the compiler enters
   here. `check_syntax` reads the files and goes no further, and
   `check_within` takes the bounds of each check. A `Base` is modules
   checked once; a run over it takes each that is the same (its name,

@@ -1,0 +1,4 @@
+//~ BUILD //~ ERROR LUS6005
+// A root module built with no `main` is LUS6005, at the start of the
+// file (library.md, main).
+f = function (x: u64) -> u64 { x };

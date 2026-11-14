@@ -32,6 +32,7 @@ mod paths;
 mod pieces;
 mod records;
 mod resolve;
+mod root_module;
 mod rows;
 mod some;
 mod termination;
@@ -44,6 +45,7 @@ mod walk;
 
 pub use blocks::{BlockSource, PathWritten, blocks, reaches, writes_cells};
 pub use definition::elaborate;
+pub use root_module::MAIN;
 pub use names::{
     At, Below, Constructor, Elaborated, Export, ExternalSymbol, Found, Gives, Header,
     LibraryModule, Module, NameRead, Names, NotChecked, Place, Program, Reached, ReadOf, Stands,

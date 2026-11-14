@@ -99,6 +99,9 @@ pub fn elaborate<'s>(
         let declared = check.run().places.len();
         let outcome = statement(&mut check, &mut exports);
         check.declaring(false);
+        if outcome.is_ok() {
+            crate::root_module::defined(&mut check);
+        }
         state_proofs(&mut check, declared);
         if outcome.is_ok() {
             whole &= crate::usage::settle(&mut check);
@@ -1309,7 +1312,11 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::QuotientOf
         | Name::RemainderOf
         | Name::NamedPiece
-        | Name::Option => None,
+        | Name::Option
+        | Name::Effects
+        | Name::Event
+        | Name::Exited
+        | Name::Result => None,
     };
     if known.is_none() {
         return;
