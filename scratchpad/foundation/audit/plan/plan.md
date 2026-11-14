@@ -492,6 +492,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 
 #### 11. Elaboration by lifetime (done)
 
+- **Done**, on `main`. What it left is placed in units 18 and 41.
 - **Subject.** `s2 f4`, with `s2 f7`. The 90 fields of `Elaboration` are
   split by how long they live:
   - one `Context` of frames (block, function, loop, label, branch,
@@ -778,6 +779,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   binder a decider answers (`Full`, `Filled`, `NoMask`, `Plain`, `Valid`,
   `Kept`, `Pads`): it warns only where no stage of What is left out
   answers the binder (`syntax.md`, `7dfe977`).
+- **From unit 11.** `unsettled` restores only what an attempt appended.
+  A statement end inside an attempt that cuts below its mark would not be
+  restored. The suite never does it. The driver that owns the end of a
+  statement here makes the mark part of the type, so a cut below it
+  cannot be written.
 - **Library and model.** None.
 - **Needs.** Unit 17: deciders are chosen by the role of a goal's head.
 - **Size.** L, about 3,000 lines.
@@ -1338,6 +1344,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a3.18: `a3/p2/token_invariant.lus`.
   - a2.13: `a2/p2/meet_loop_exit.lus`.
   - a3.29: `a3/p2/fill.lus`.
+- **From unit 11.** `Dependents` in `loops.rs` uses the same
+  prefix-of-scope test the hypotheses index used. It was left out of
+  `Logs` because it holds no values. It goes with the split of
+  `loops.rs`: it is read from the `Context` of frames, or kept in `Logs`
+  if an attempt can change it.
 - **Library and model.** None.
 - **Needs.** Units 15, 16 and 28 (for `fill`).
 - **Size.** L+, about 4,000 lines (`s3 f5`: "large, but it replaces the
