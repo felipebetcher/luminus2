@@ -1694,7 +1694,8 @@ pub(crate) fn project<'s>(
 /// whose constructor its module does not export (LUS4022): the module
 /// alone opens its resources. A field that is copied is read through
 /// any constructor. A field whose class is not known, as one of a type
-/// parameter, is refused with those used once.
+/// parameter, is refused with those used once: the same program is
+/// written with the parameter `free Type`, which the error says.
 fn taken_out(
     check: &mut Ck<'_>,
     type_: Value<Unknown>,
@@ -1716,14 +1717,23 @@ fn taken_out(
         Ok(class) if class.used_once != luminus_kernel::Answer::No => {}
         _ => return Ok(()),
     }
+    // A field whose type is a type parameter is copied where the
+    // parameter is declared so.
+    let message = match check.weak_head(field_type)? {
+        Value::Local(_) => Message::new(
+            "this field may be used once, as its type is a type parameter, and `{module}` \
+             does not export the constructor that holds it: declare the parameter `free \
+             Type`, or call a function of the module",
+        ),
+        _ => Message::new(
+            "this field is used once, and `{module}` does not export the constructor that \
+             holds it: call a function of the module",
+        ),
+    };
     Err(check.run_mut().error(
         Code::TokensOpenedOutsideModule,
         at_token(name),
-        Message::new(
-            "this field is used once, and `{module}` does not export the constructor that \
-             holds it: call a function of the module",
-        )
-        .with("module", text(module.name())),
+        message.with("module", text(module.name())),
     ))
 }
 
@@ -1770,7 +1780,10 @@ pub(crate) fn call<'s>(
     crate::tokens::calling(check, &telescope, &left_out, |check| {
         check.call(Fresh::NEW, function, &subject, count, |check, parameter| {
             let position = parameter.position;
+            // The fuel of a loop that reads a binder given last is given
+            // last too.
             if filled[position].is_none()
+                && (parameter.last || !crate::tokens::goes_last(check, position))
                 && let Some(fuel) =
                     crate::measure::at_call(check, called, &parameter, at_node(node))
             {
@@ -1805,13 +1818,16 @@ pub(crate) enum Operand {
         node: Node,
         part: luminus_kernel::Walked<Unknown>,
     },
+    /// No part: the binder is left out, as a call that does not give it
+    /// leaves it, at the node it is blamed at.
+    LeftOut(Node),
 }
 
 impl Operand {
     /// The node of the source it stands for.
     pub(crate) fn node(&self) -> Node {
         match self {
-            Self::Node(node) | Self::Walked { node, .. } => *node,
+            Self::Node(node) | Self::Walked { node, .. } | Self::LeftOut(node) => *node,
         }
     }
 }
@@ -1914,11 +1930,17 @@ fn fill_and_call(
     let count = signs.len();
     let callee = check.value(&function)?;
     let telescope = check.telescope(function.type_())?;
-    let left_out: Vec<bool> = filled.iter().map(Option::is_none).collect();
+    let left_out: Vec<bool> = filled
+        .iter()
+        .map(|operand| matches!(operand, None | Some(Operand::LeftOut(_))))
+        .collect();
     crate::tokens::calling(check, &telescope, &left_out, |check| {
         check.call(Fresh::NEW, function, &subject, count, |check, parameter| {
             let position = parameter.position;
+            // The fuel of a loop that reads a binder given last is given
+            // last too.
             if filled[position].is_none()
+                && (parameter.last || !crate::tokens::goes_last(check, position))
                 && let Some(fuel) =
                     crate::measure::at_call(check, callee, &parameter, at_node(node))
             {
@@ -1932,7 +1954,9 @@ fn fill_and_call(
                     stand_at(check, at_node(at));
                     checked(check, at, part.part(), parameter.expected).map(Argument::from)
                 }
-                None => argument(check, node, None, parameter, &signs[position]),
+                None | Some(Operand::LeftOut(_)) => {
+                    argument(check, node, None, parameter, &signs[position])
+                }
             }
         })
     })
@@ -2959,6 +2983,8 @@ pub(crate) struct Writing<'s> {
     /// Which sequence of the definition it is: a statement reserved in
     /// front in it is settled once its part is walked (`front::settle`).
     pub(crate) serial: u32,
+    /// How deep the scope was where it began.
+    pub(crate) depth: usize,
 }
 
 impl<'s> Writing<'s> {
@@ -2978,6 +3004,7 @@ impl<'s> Writing<'s> {
             holds: luminus_kernel::Holds::default(),
             statement: check.statement_depth(),
             serial,
+            depth: check.run().scope.len(),
         }
     }
 
@@ -3304,6 +3331,31 @@ fn ended_value<'s>(
         Some(_) => Err(luminus_kernel::Wrong::Malformed.into()),
         None => block_value(check, node, None, expected),
     }
+}
+
+/// A part that gives the value of a block that bound cells, on a path
+/// that leaves the block (a branch after `else`): the part bound as a
+/// statement with no name, the cells bound since `depth` ended on this
+/// path, and the name of the value. An end of a part in work ends them
+/// itself (`loops.rs`, `end`).
+pub(crate) fn ending_cells(
+    check: &mut Ck<'_>,
+    node: Node,
+    expected: Expected<Unknown>,
+    depth: usize,
+) -> Elab<Typed<Unknown>> {
+    if crate::loops::ends_of(check, Some(expected)).is_some() {
+        return check_against(check, node, expected);
+    }
+    let declared = Declared::Of(expected.type_(), false);
+    let since = Since::begin(check);
+    let bound = bind(check, None, Some(declared), node)?.1;
+    settle_statement(check, since)?;
+    crate::cells::ended_at(check, node, depth)?;
+    let Value::Local(local) = bound else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    Ok(check.variable(Fresh::NEW, local)?)
 }
 
 /// The sequence of the block in work, taken to add a statement to it.

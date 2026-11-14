@@ -153,6 +153,10 @@ pub(crate) struct Rows {
     /// How many branches around the walk are for a constructor that does
     /// not fit: a leaf there is no code, and is written in place.
     dead: u32,
+    /// Of a binding with `else`, how deep the scope was where its block
+    /// began: a branch after `else` gives the block's value, so the cells
+    /// the block bound end first on that path.
+    block: Option<usize>,
 }
 
 /// The join point of a body that several leaves take: its name, the
@@ -237,6 +241,7 @@ pub(crate) fn match_rows<'s>(
         joins: HashMap::new(),
         rest: None,
         dead: 0,
+        block: None,
     };
     let written: Vec<Row> = branches
         .iter()
@@ -290,6 +295,7 @@ pub(crate) fn bind_rows<'s>(
         joins: HashMap::new(),
         rest: None,
         dead: 0,
+        block: Some(writing.depth),
     };
     let sides = has_sides(check, pattern);
     if sides && others.is_empty() {
@@ -1052,7 +1058,12 @@ impl Rows {
                 }
                 _ => {
                     self.name_places(check, row)?;
-                    check_against(check, body, expected)
+                    match self.block {
+                        Some(depth) if crate::cells::bound_since(check, depth) => {
+                            crate::expression::ending_cells(check, body, expected, depth)
+                        }
+                        _ => check_against(check, body, expected),
+                    }
                 }
             },
             Gives::Names => self.names(check, row, expected),

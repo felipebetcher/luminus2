@@ -1628,8 +1628,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Which binders of a telescope, from where it is, a driver gives
     /// last, given which it leaves out: each binder of class `tracked`
-    /// left out,
-    /// and each binder left out that the type of one given last reads,
+    /// left out, each binder left out that the type of one given last
+    /// reads, and each binder left out whose type reads one given last,
     /// but none that a binder given in its turn reads. None where no
     /// binder of class `tracked` is left out, which costs a walk of the
     /// types;
@@ -1685,6 +1685,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         last[read] = true;
                     }
                 }
+            }
+        }
+        // A binder left out whose type reads one given last is asked
+        // after it.
+        for position in 0..types.len() {
+            if !last[position]
+                && left_out.get(position) == Some(&true)
+                && reads[position].iter().any(|&read| last[read])
+            {
+                last[position] = true;
             }
         }
         // None that a binder given in its turn reads.

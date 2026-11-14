@@ -8,3 +8,6 @@ public lock = function (word: Word, token: Token) -> Vault {
     .(word = word, token = token)
 };
 public unlock = function (vault: Vault) -> Token { vault.token };
+
+public Box = type (T: Type) { (held: T, count: Word) };
+public Plain = type (T: free Type) { (held: T, count: Word) };

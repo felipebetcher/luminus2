@@ -81,6 +81,29 @@ fn solved_with(
     flexible: Value<Unknown>,
     other: Value<Unknown>,
 ) -> Result<Conversion<Unknown>, Wrong> {
+    // One unknown read in two environments that hold the same values for
+    // its scope is one value, whatever it is solved to.
+    if let (Shape::Unknown { environment, .. }, _) = check.shape(flexible)?
+        && let (
+            Shape::Unknown {
+                unknown: found,
+                environment: read_in,
+            },
+            _,
+        ) = check.shape(other)?
+        && found == unknown
+    {
+        let depth = check.run().writer.unknown_depth(unknown);
+        let same = read_in == environment
+            || check
+                .differing(environment, read_in, depth)
+                .is_some_and(|differ| differ.is_empty());
+        return Ok(if same {
+            Conversion::Equal
+        } else {
+            Conversion::Stuck(unknown)
+        });
+    }
     let entry = &check.run().unknowns[unknown.index()];
     if let Role::Token { .. } | Role::Late = entry.role {
         // A token is found by the search alone, and the value of a
@@ -117,16 +140,7 @@ fn solved_with(
         Shape::Unknown {
             unknown: found,
             environment: read_in,
-        } => {
-            if found == unknown {
-                return Ok(if read_in == environment {
-                    Conversion::Equal
-                } else {
-                    Conversion::Stuck(unknown)
-                });
-            }
-            (read_in == check.run().unknowns[found.index()].standing.environment).then_some(found)
-        }
+        } => (read_in == check.run().unknowns[found.index()].standing.environment).then_some(found),
         _ => None,
     };
     match check.solve_to(unknown, other, None)? {
@@ -799,8 +813,13 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
         )];
         while let Some((value, type_, inside, path, hidden)) = work.pop() {
             // A token inside a constructor the module may not write is no
-            // token of the search (`language/tokens.md`, Opening).
+            // token of the search (`language/tokens.md`, Opening), and the
+            // mark of a cell in the frame is taken by its end alone.
             if !hidden
+                && !matches!(
+                    check.known_head(type_),
+                    Ok(Some(luminus_terms::Known::Frame))
+                )
                 && let Ok(class) = check.class_of(type_)
                 && class.in_program == luminus_kernel::Answer::No
                 && class.used_once == luminus_kernel::Answer::Yes

@@ -1082,7 +1082,7 @@ fn comparison<'s>(
     // it is walked as any operand, and is the machine's on two words.
     let arithmetic = [&left, &right].map(|operand| match operand {
         Operand::Node(node) => proposition && is_arithmetic(check, *node),
-        Operand::Walked { .. } => false,
+        Operand::Walked { .. } | Operand::LeftOut(_) => false,
     });
     let mut negative = [&left, &right]
         .iter()

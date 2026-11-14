@@ -220,11 +220,6 @@ built yet, and what is open.
     rules of every module imported and checks confluence against the
     imported module's own rules alone (`Interaction/Imports.hs`,
     `mergeInterface`; issue #8273).
-  - A field path through a private constructor is refused where the
-    class of the field is not known, as a field of a type parameter
-    (LUS4022): at an instance where the field is copied it is a valid
-    program the compiler refuses. The exact rule is the search's
-    (phase 24).
   - Nothing of visibility is checked by the kernel
     (`compiler/architecture.md`, Modules), so that a private
     constructor stays private rests on the elaborator's lookup.

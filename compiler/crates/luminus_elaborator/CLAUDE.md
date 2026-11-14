@@ -100,7 +100,13 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   request that waits on an unknown is answered at the end of its
   statement, where only a token as it stands answers it. A loop and a
   join point are handed every token the search could take inside
-  (`loops.rs`, `handed_locals`).
+  (`loops.rs`, `handed_locals`, never the mark of a cell); at a call of
+  a loop and at an end, one a use on the path spent is asked of the
+  search, as a call asks one it leaves out (`carried_operand`), and the
+  access to a cell comes back out of the loop. A loop that writes a
+  local with an address hands on the value of the cell as an erased
+  binder with no name, before the access, which holds
+  `.Initialized(v)` of it (`with_cells`).
 - `expression`, `refined_path`: a `match` whose scrutinee is fields of
   records from a variable with no value opens each record on the way in
   front of its statement and is the `match` on the last name, so a path
@@ -111,8 +117,10 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   its frame mark, then the write of its value; a read by name,
   `mutable x = e;`, `x.pointer` and `x[i]` through its address; at the
   end of its block, before the value, `end_cell`, the search forgetting
-  a free content; at a jump out of the block, or an end of a part around
-  it, the cell ends first on that path (`loops.rs`, `end`).
+  a free content; at a jump out of the block, an end of a part around
+  it, or a branch after `else` that gives the block's value, the cell
+  ends first on that path (`loops.rs`, `end`; `expression.rs`,
+  `ending_cells`).
 - `library`: the names of the library the compiler knows, each a
   variant of `Name` with its spelling written once, and the one lookup
   of each: the names the rules know, what an operator, a literal or a
@@ -490,12 +498,11 @@ label.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: the value unification
 would give, in the message of LUS2021; a write through a field or an
-index of a local with an address and the loop that carries one (phase
-24); a part whose walk waited on an unknown and that then gives a
-new value, which has no statement to be bound in front of (LUS2002);
-a loop whose carried token changes its type,
-which waits for the search for tokens; a
-string and a vector, whose values are of `memory.lus`; a name
+index of a local with an address; a part whose walk waited on an
+unknown and that then gives a new value, which has no statement to be
+bound in front of (LUS2002); a loop whose carried token changes its
+type other than by a write to a cell, whose rounds open what differs
+(`language/values.md`, The carried type); a vector; a name
 of a binder standing unapplied, which is checked
 as it stands. A term in a message is not
 written: a mismatch says no more than its code and its place, and a

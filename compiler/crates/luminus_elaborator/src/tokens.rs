@@ -117,11 +117,11 @@ enum Answer {
 /// Walks a call, knowing which binders it leaves out: the tokens of one
 /// value among them, and the binders their types read, are given last
 /// (`luminus_kernel`, `Check::given_last`).
-pub(crate) fn calling<T>(
-    check: &mut Ck<'_>,
+pub(crate) fn calling<'s, T>(
+    check: &mut Ck<'s>,
     telescope: &luminus_kernel::Telescope,
     left_out: &[bool],
-    walk: impl FnOnce(&mut Ck<'_>) -> Elab<T>,
+    walk: impl FnOnce(&mut Ck<'s>) -> Elab<T>,
 ) -> Elab<T> {
     let last = if left_out.contains(&true) {
         check.given_last(telescope, left_out)?.unwrap_or_default()
@@ -1269,6 +1269,51 @@ pub(crate) fn held_at(check: &mut Ck<'_>, address: Value<Unknown>) -> Elab<Optio
         }
     }
     Ok(None)
+}
+
+/// The type of an `Access` with its content `.Initialized(value)` in
+/// place of the one it has, the content held of type `held`; none for
+/// any other type.
+pub(crate) fn access_holding(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+    held: Value<Unknown>,
+    value: Value<Unknown>,
+) -> Elab<Option<Value<Unknown>>> {
+    if access_parts(check, type_)?.is_none() {
+        return Ok(None);
+    }
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    let mut values = Vec::with_capacity(arguments.count());
+    for position in 0..arguments.count() {
+        values.push(check.argument_at(arguments, position)?);
+    }
+    let now = check.run().statement_index;
+    let Some((block, member)) = check.run_mut().library_member(Name::Content, Some(now)) else {
+        return Ok(None);
+    };
+    let Some(initialized) = check
+        .run()
+        .constructors(Some(block), member)
+        .and_then(|constructors| constructors.get(1))
+        .map(|constructor| constructor.member)
+    else {
+        return Ok(None);
+    };
+    let target = check.run_mut().import(block, initialized);
+    values[2] = check.member_at(target, &[held, value])?;
+    memory_value(check, Name::Access, &values)
+}
+
+/// The address of an `Access`; none for any other type.
+pub(crate) fn access_address(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+) -> Elab<Option<Value<Unknown>>> {
+    Ok(access_parts(check, type_)?.map(|(at, _)| at))
 }
 
 /// The address and the content of an `Access`; none for any other type.

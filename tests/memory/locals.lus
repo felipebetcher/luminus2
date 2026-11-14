@@ -59,3 +59,72 @@ counted = function (n: u64, small: n < 100) -> u64 {
         step()
     }
 };
+
+// A path that leaves the block by `else` ends the cell first.
+early = function (n: u64) -> u64 {
+    total: u64 = 0;
+    p = total.pointer;
+    .Yes = n < 100 else { .No { 0 } };
+    total
+};
+
+// A loop that writes a local with an address carries its cell: the
+// value it holds is a written variable of the loop, erased, and the
+// access holds it at each call.
+summed = function (n: u64, small: n < 100) -> u64 {
+    total: u64 = 0;
+    p = total.pointer;
+    i: u64 = 0;
+    loop step {
+        .Yes = i < n else { .No { } };
+        mutable total = total % 1000 + 1;
+        mutable i = i + 1;
+        step()
+    };
+    total
+};
+last_written = function (n: u64, small: n < 100) -> u64 {
+    total: u64 = 0;
+    p = total.pointer;
+    i: u64 = 0;
+    loop step {
+        .Yes = i < n else { .No { total } };
+        mutable total = i;
+        mutable i = i + 1;
+        step()
+    }
+};
+nested = function (n: u64, small: n < 100) -> u64 {
+    total: u64 = 0;
+    p = total.pointer;
+    i: u64 = 0;
+    loop rows {
+        .Yes = i < n else { .No { } };
+        j: u64 = 0;
+        loop columns {
+            .Yes = j < n else { .No { } };
+            mutable total = j;
+            mutable j = j + 1;
+            columns()
+        };
+        mutable i = i + 1;
+        rows()
+    };
+    total
+};
+
+// A loop that reads the cell and does not write it carries its access as
+// it is.
+read_only = function (n: u64, small: n < 100) -> u64 {
+    total: u64 = 7;
+    p = total.pointer;
+    i: u64 = 0;
+    seen: u64 = 0;
+    loop step {
+        .Yes = i < n else { .No { } };
+        mutable seen = total;
+        mutable i = i + 1;
+        step()
+    };
+    seen
+};

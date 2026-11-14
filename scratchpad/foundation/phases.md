@@ -138,23 +138,103 @@ by the kernel and the elaborator, and how a test runs.
     Owes:
 
     - A list seen as an array is a `Sized`, and each reader that steps a
-      list has to remember to read through it (`Check::through_sized`):
-      the steps of the contents and decided equality each missed it once.
-      The reading that gives a list to its readers is to see through it,
-      so that no reader can miss it.
-    - The rest of `Valid` (`luminus_elaborator`, `valid.rs`), each a proof the checker writes under binders or along
-      a branch, as the search writes its moves: a hole of `Kept`
-      (`.Alone` where the part converts to `1`, `.Exact` with `same` by
-      computation or `read_and_padded_bytes_are_to_bytes`), which only
-      `as_value` asks; a hole of `Plain(T)`, the hole of `Valid` under its
-      two binders, at an array `array_of_plain_is_plain`; a tag read from
-      a `u8` of the scope (the `match` on `t == i` with `tag_after`,
-      `tag_past`, `tag_past_last`); bytes written out before a stretch of
+      list has to remember to read through it: the reading that gives a
+      list to its readers sees through it, so no reader can miss it.
+    - The search: a token a call leaves out is given last and found among
+      the tokens in scope that no use on the path spent, by its address;
+      pieces joined, a part split off, a free content forgotten, a
+      `Frozen` thawed, each a move bound in front; a token no candidate
+      answers built where the module may write its constructor; LUS4018,
+      LUS4020; `p.dereference` and `mutable p.dereference = e;` through
+      it. A field path through a private constructor of a type parameter
+      stays LUS4022, its error naming `free Type`.
+    - A string literal and `.pointer` of a constant, each with its
+      `Frozen`, which the search reads.
+    - The count of a record used whole on one branch and by fields on
+      another, and `mutable v.f = e;` of a local with no address.
+    - A loop whose body writes a local with an address carries its cell;
+      a jump, an end of a part and a branch after `else` that leave a
+      block holding a cell end the cell first.
+    - The hole of `Kept`.
+
+24b. The cut and the mend. `memory.md`: A record in a cell, Arrays;
+    `tokens.md`: The moves of the checker, What the checker knows of its
+    tokens.
+
+    Owes, moved from 24, which built the search they are moves of, and
+    whose size did not hold them:
+
+    - The address of field `f` of a cell, and the cut of an access to a
+      record whose constructor is visible into an access per field in
+      the program, the `tracked` fields of the content and the `Shell`,
+      and the two mends, each typed by the kernel, written by the search
+      as any move. `x.f` and `x.f.pointer` of a local with an address,
+      `p.f` of an address, and `mutable x.f = e;` of one (LUS9003
+      today).
+    - A variant in a cell and a `match` on an address (`syntax.md`, A
+      `match` on an address): the branches cut the cell at their
+      constructor and cast the access along their hypothesis; with no
+      access in scope the tag is read through a shell where the layout
+      has a tag shape, else LUS4018 with the fix `#[tagged(u8)]`; a
+      scrutinee of another kind refused by positivity under a type of the
+      block (`rows.rs`, `kind`).
+    - The cut and the mend of an array by range and by cell (`cut`,
+      `mend`, `as_cell`, `as_array`, `spread`, `gather`), with
+      `offset_of_offset` and `cell_of_offset_range_is_shifted_cell`, the
+      piece a request falls in decided by arithmetic, the contents of the
+      pieces spelled as `memory.md` says, one move of a token of an array
+      per place in a statement. `forget_at` and the pair facts of
+      `library/memory.lus` wait on it (LUS4008 today).
+    - The five facts of `tokens.md` (`bounded`, `apart` and
+      `held_ranges_do_not_overlap`, `agree`, `below_frozen`, `placed`),
+      each written after the binding that brings its token in and read as
+      a hypothesis where a hole speaks of what it speaks of: `apart` is
+      what lets decided equality prove two addresses apart.
+    - A part bound in front of its statement is reached through its
+      `as_written` name, and "never used" names a token the search filled.
+    - Which tokens convert is `Check::single` and `TypeClass::single`
+      (`convert.rs`, `class.rs`): the search reads them and adds no rule.
+    - A token with no name (`tokens.md`) is not read.
+
+24c. Where paths meet. `values.md`: The carried type; `syntax.md`:
+    `match`.
+
+    Owes, moved from 24:
+
+    - A token a loop carries keeps its type at the entry, but the access
+      to a cell the loop writes. Where a call or an exit gives it
+      another, the rounds open the parts that differ (compared from the
+      top, shared and following parts), each round checking the body
+      again, at most `1 + N(V + 2)` rounds; the token that comes back keeps
+      the most of the request; a carried value taken on an exit is the
+      same question. A loop hands out the tokens read after it by name
+      and the accesses to cells: which others come back is the rounds'.
+    - The tokens where the paths of a `match` meet: the first branch that
+      falls through fixes the tokens every other leaves, each asked at
+      the end of the others; LUS4023 where one differs; an access left
+      with different contents ends with the `match` of the scrutinee
+      over them.
+    - A loop's call and exit tokens are requests of the search where a
+      use on the path spent them (`loops.rs`, `carried_operand`); a token
+      carried by a field of a local (a tuple a call gave back, not
+      opened) is carried as the whole local.
+
+24d. The rest of `Valid` and the moves over bytes. `proofs.md`: `Valid`;
+    `memory.md`: Bytes.
+
+    Owes, moved from 24:
+
+    - A hole of `Plain(T)`, the hole of `Valid` under its two binders, at
+      an array `array_of_plain_is_plain`; a tag read from a `u8` of the
+      scope (the `match` on `t == i` with `tag_after`, `tag_past`,
+      `tag_past_last`); bytes written out before a stretch of
       `contents(numbers(values))`, read at their place. Today each is
       LUS3005, or LUS2002 where no stage fills the hole.
-    - `tests/std/bytes.lus` leaves out the moves over cells (`bytes_of` to
-      `copy_bytes`, `freeze_bytes`), which the search makes, and
-      `Unaligned`: `rep` at `Unaligned(T)` is stuck (`rep.rs`), so
+    - The moves between a cell and its bytes (`as_bytes`,
+      `as_full_bytes`, `as_value`, `as_uninitialized`, a narrower cell by
+      `retype`), which the search writes; `tests/std/bytes.lus` then takes
+      the moves over cells (`bytes_of` to `copy_bytes`, `freeze_bytes`).
+    - `rep` at `Unaligned(T)` is stuck (`rep.rs`), so
       `packing_keeps_bytes` does not check.
     - `array_of_plain_is_plain` of `bytes.lus` does not check: in
       `transitivity(length_of_numbers_is_length(zeros),
@@ -163,75 +243,6 @@ by the kernel and the elaborator, and how a test runs.
       is then given up (LUS2002 with the call written out alone), and in
       the library the comparison runs to the bound of steps, 16 s
       (LUS9002). `Plain` at an array waits on it.
-
-    - Built by phase 23, and grown here: the base of the search
-      (`luminus_elaborator`, `tokens.rs`): the innermost access in scope
-      at the address asked, a local or a field of one, used where the
-      binder stood (`Check::found_at`). The search proper grows this one
-      stage.
-    - The model of a record as its fields, which
-      the cut and the mend are (`memory.md`, Records, A record in a
-      cell): two branches that use one record, one whole and one field
-      by field, are refused as disagreeing (`count.rs`, top, Records;
-      `BranchesDisagree`), and are one use; `mutable v.f = e;` of a local
-      with no address binds `v` again to its constructor with the field
-      replaced, checked in one go; a field of a cell, `x.f` and
-      `x.f.pointer` of a local with an address (`cells.rs`); and a
-      `match` on an address (`syntax.md`, A `match` on an address),
-      whose branches cut the cell at their constructor and cast the
-      access along their hypothesis, and which reads the tag through a
-      shell where no access is in scope: a scrutinee of another kind
-      for `rows.rs`, `kind`, refused by positivity under a type of the
-      block. A record, a cell of one and a branch on one are one
-      model, built once.
-    - A loop whose body writes a local with an address carries its cell, its
-      content an erased written variable of the loop and its access over
-      it, so a counter, an accumulator or a buffer filled in place is a
-      plain loop (`memory.md`, A local with an address); and a jump out
-      of a block that holds a cell ends the cell first (`expression.rs`,
-      `ended_value`, LUS9003 today). Each is a token carried across a
-      jump whose type the turn changes: one mechanism with the next
-      item.
-    - A string literal, a `Pointer(Text)` whose bytes
-      are a `Text` in an erased position (one more literal node of the
-      terms), used through `Frozen(literal, bytes)`, which the search
-      reads. `p.dereference` and `mutable p.dereference = e;` are calls
-      that leave their access out (`expression.rs`, `dereferenced`;
-      `loops.rs`, `written_through`): the search finds it, forgets a
-      content of class `free` before a write, and takes the equation
-      `same` of a read apart where its value is bound.
-    - `.pointer` of a constant (`values.md`, The
-      address of a constant), the address of its value in read-only
-      static data, a value form that comes with
-      `Frozen(table.pointer, .Initialized(table))`, which the search
-      reads, as a string's bytes are.
-
-    - A token a call leaves out is an unknown of role `Token`, which no
-      comparison solves; its stage of `settle_statement` has no filler and
-      the elaborator reports it as not read. The `tracked` result tuple
-      found at each exit is the same stage. What the search builds is a
-      call written through `read_entries` and `argument` (`call.rs`), and
-      finds what it leaves out the same way. A token the search fills is a
-      slot of the count, which the fault "never used" names.
-    - The search builds and opens a value only where
-      `Elaboration::may_write` lets the constructor be written, which is
-      all that keeps a private constructor private (`architecture.md`,
-      Modules). A field path through a private constructor whose class is
-      not known, as a field of a type parameter, is LUS4022 today
-      (`expression.rs`, `taken_out`): the search's rule says whether it is
-      refused. README Open holds it.
-    - A part bound in front of its statement is a name of the scope with
-      no source name, whose text is the part as written
-      (`front::as_written`); the search reaches the fields it leaves
-      through it.
-    - Which tokens convert is `Check::single` and `TypeClass::single`
-      (`convert.rs`, `class.rs`): the search reads them and adds no rule.
-    - A token a loop carries keeps its type at the entry. Where a call or
-      an exit gives it another, the rounds that open parts and the choice
-      of the token that comes back are the search's; a carried value taken
-      on an exit is the same question (elaborator `CLAUDE.md`, "Not there
-      yet"; README Open, the carried type of a loop's token).
-    - A token with no name (`tokens.md`) is not read.
 
 25. The `Effects`, `main`, the target, invariants and atomics.
     `library.md`, `concurrency.md`.
