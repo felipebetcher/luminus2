@@ -237,7 +237,7 @@ fn left_out(
             return Ok(Argument::Last);
         }
         if !parameter.last {
-            if matches!(held, Ok(Held::Tracked)) && one_token(check, &parameter)? {
+            if matches!(held, Ok(Held::Tracked)) {
                 crate::tokens::asked_last(check, parameter.position, parameter.expected.type_());
             }
             return Ok(Argument::Last);

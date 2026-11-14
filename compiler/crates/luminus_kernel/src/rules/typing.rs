@@ -1627,10 +1627,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Which binders of a telescope, from where it is, a driver gives
-    /// last, given which it leaves out: each token of one value left out,
+    /// last, given which it leaves out: each binder of class `tracked`
+    /// left out,
     /// and each binder left out that the type of one given last reads,
     /// but none that a binder given in its turn reads. None where no
-    /// token of one value is left out, which costs a walk of the types;
+    /// binder of class `tracked` is left out, which costs a walk of the
+    /// types;
     /// otherwise O(the binders squared), each a walk of a type.
     ///
     /// # Errors
@@ -1651,7 +1653,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let type_ = self.parameter(&walk)?;
             let token = left_out.get(position) == Some(&true)
                 && !binder.constant
-                && matches!(self.class_of(type_), Ok(class) if class.token);
+                && matches!(self.class_of(type_), Ok(class)
+                    if class.in_program == crate::rules::class::Answer::No
+                        && class.used_once == crate::rules::class::Answer::Yes);
             last.push(token);
             types.push(type_);
             let Value::Local(local) = self.bind(&mut walk)? else {

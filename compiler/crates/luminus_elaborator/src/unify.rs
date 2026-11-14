@@ -771,9 +771,18 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
         };
         // The variable, then its fields at any depth, each a record met
         // once on the way down.
-        let mut work = vec![(value, check.local_type(local), Vec::new(), Vec::new())];
-        while let Some((value, type_, inside, path)) = work.pop() {
-            if let Ok(class) = check.class_of(type_)
+        let mut work = vec![(
+            value,
+            check.local_type(local),
+            Vec::new(),
+            Vec::new(),
+            false,
+        )];
+        while let Some((value, type_, inside, path, hidden)) = work.pop() {
+            // A token inside a constructor the module may not write is no
+            // token of the search (`language/tokens.md`, Opening).
+            if !hidden
+                && let Ok(class) = check.class_of(type_)
                 && class.in_program == luminus_kernel::Answer::No
                 && class.used_once == luminus_kernel::Answer::Yes
                 && let Some(head) = head_of(check, type_)?
@@ -835,6 +844,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
             }
             let mut inside: Vec<Option<(usize, u32)>> = inside;
             inside.push(head);
+            let hidden = hidden || private_constructor(check, type_)?;
             let Some(mut telescope) = fields.telescope else {
                 continue;
             };
@@ -844,7 +854,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                 check.give(&mut telescope, field_value)?;
                 let mut deeper = path.clone();
                 deeper.push(field as u32);
-                work.push((field_value, field_type, inside.clone(), deeper));
+                work.push((field_value, field_type, inside.clone(), deeper, hidden));
             }
         }
     }
@@ -938,6 +948,20 @@ pub(crate) fn live_tokens(
         live.push((position, local));
     }
     Ok(live)
+}
+
+/// Whether a type is a `type` of another module that does not export a
+/// constructor of it: the search opens and builds no value of it.
+pub(crate) fn private_constructor(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
+        return Ok(false);
+    };
+    let run = check.run();
+    let hidden = run
+        .constructors(mentioned.block, mentioned.member)
+        .is_some_and(|constructors| constructors.iter().any(|constructor| !constructor.public));
+    Ok(hidden && run.home(mentioned.block).is_some())
 }
 
 /// Fills an unknown with a hypothesis in scope, where its type is one

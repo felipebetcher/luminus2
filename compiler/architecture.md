@@ -84,11 +84,13 @@ pattern are read against the binders in one place: by name, a bare name
 as the binder of its name where the callee is counted, and the rest by
 position over the binders that write no default.
 
-A token of one value left out is given last: the rule asks it once the
-other arguments are walked, where its binder stood, and the elaborator
-searches for it then, among the tokens no use on the path spent
-(`luminus_elaborator`, `tokens.rs`), so what a later argument bound in
-front gave back is in scope. An unknown made for a binder left out
+A token left out is given last, with the binders left out its type
+reads: the rule asks them once the other arguments are walked, and the
+elaborator searches for the token then, among the tokens no use on the
+path spent (`luminus_elaborator`, `tokens.rs`), so what a later argument
+bound in front gave back is in scope, and so is each move it writes. A
+token no candidate answers is built where the module may write its
+constructor. An unknown made for a binder left out
 carries what fills it. When its
 statement ends, each unknown the statement made that unification left
 open is given to the first stage that answers for it: the value of its

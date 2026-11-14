@@ -103,7 +103,15 @@ type Spent = (Held, Option<crate::names::Place>);
 pub(crate) struct CallInWork {
     last: Vec<bool>,
     asked: Vec<(usize, Value<Unknown>)>,
-    found: Option<Vec<(usize, Option<Held>)>>,
+    found: Option<Vec<(usize, Answer)>>,
+}
+
+/// What the search found for a binder given last.
+#[derive(Clone)]
+enum Answer {
+    Held(Held),
+    Waits,
+    Built,
 }
 
 /// Walks a call, knowing which binders it leaves out: the tokens of one
@@ -161,8 +169,10 @@ pub(crate) fn search_call(check: &mut Ck<'_>, node: Node) -> Elab<()> {
     let mut found = Vec::with_capacity(asked.len());
     for (position, type_) in asked {
         let held = match find(check, node, type_, true)? {
-            Found::Token(held) => Some(held),
-            Found::Waits => None,
+            Found::Token(held) => Answer::Held(held),
+            Found::Waits => Answer::Waits,
+            Found::Built => Answer::Built,
+            Found::Missing(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
         };
         found.push((position, held));
     }
@@ -190,8 +200,11 @@ pub(crate) fn answered_last(
     });
     match answer {
         None => Ok(None),
-        Some((_, Some(held))) => written(check, &held).map(Some),
-        Some((_, None)) => {
+        Some((_, Answer::Held(held))) => written(check, &held).map(Some),
+        Some((_, Answer::Built)) => {
+            crate::expression::block_value(check, node, None, Some(parameter.expected)).map(Some)
+        }
+        Some((_, Answer::Waits)) => {
             let later = check.later();
             Ok(Some(
                 crate::expression::unknown_at(
@@ -212,6 +225,12 @@ enum Found {
     Token(Held),
     /// What the request reads is not known yet: it waits.
     Waits,
+    /// No token answers, and its type is a tuple type or has one
+    /// constructor the module may write: it is built, each `tracked`
+    /// field a request (`language/tokens.md`, Building).
+    Built,
+    /// No token answers: where one went, where a use on the path took it.
+    Missing(Option<crate::names::Place>),
 }
 
 /// Answers a request that waited, at the end of its statement, where it
@@ -223,7 +242,7 @@ pub(crate) fn settled(
 ) -> Elab<Option<(Local<Unknown>, Vec<u32>)>> {
     match find(check, node, type_, false)? {
         Found::Token(held) => Ok(Some((held.local, held.path))),
-        Found::Waits => Ok(None),
+        Found::Waits | Found::Built | Found::Missing(_) => Ok(None),
     }
 }
 
@@ -231,12 +250,38 @@ pub(crate) fn settled(
 /// written in front where `moves` allows them.
 fn find(check: &mut Ck<'_>, node: Node, type_: Value<Unknown>, moves: bool) -> Elab<Found> {
     let Some(asked) = read(check, type_)? else {
+        if moves && buildable(check, type_)? {
+            return Ok(Found::Built);
+        }
         return Ok(Found::Waits);
     };
     let (live, spent) = candidates(check, asked.head)?;
-    match asked.roles.address {
-        Some(at) => by_address(check, node, (&asked, type_), at, (live, spent), moves),
-        None => by_arguments(check, node, (&asked, type_), live, &spent),
+    let found = match asked.roles.address {
+        Some(at) => by_address(check, node, &asked, at, (live, spent), moves),
+        None => by_arguments(check, node, &asked, live, &spent),
+    };
+    match found? {
+        // None answers: a value the module may build is built.
+        Found::Missing(_) if moves && buildable(check, type_)? => Ok(Found::Built),
+        Found::Missing(went) => Err(missing(check, node, went)),
+        found => Ok(found),
+    }
+}
+
+/// Whether a value of a type is built where no token answers: a tuple
+/// type, or a `type` of one constructor the module may write.
+fn buildable(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
+    let weak = check.weak_head(type_)?;
+    match check.shape(weak)? {
+        (Shape::TupleType, _) => Ok(true),
+        (Shape::Rigid(mentioned, _), _) => {
+            let one = check
+                .run()
+                .constructors(mentioned.block, mentioned.member)
+                .is_some_and(|constructors| constructors.len() == 1);
+            Ok(one && !crate::unify::private_constructor(check, weak)?)
+        }
+        _ => Ok(false),
     }
 }
 
@@ -362,7 +407,7 @@ enum Same {
 fn by_address(
     check: &mut Ck<'_>,
     node: Node,
-    (asked, type_): (&Asked, Value<Unknown>),
+    asked: &Asked,
     at: usize,
     (live, spent): (Vec<Held>, Vec<Spent>),
     moves: bool,
@@ -420,7 +465,7 @@ fn by_address(
                 .then_some(place)
                 .flatten()
         });
-        return Err(missing(check, node, type_, went));
+        return Ok(Found::Missing(went));
     }
     if same.len() > 1 && asked.roles.part.is_none() {
         return Err(several(check, node, same.iter().map(|(held, _)| held)));
@@ -456,7 +501,7 @@ fn by_address(
 fn by_arguments(
     check: &mut Ck<'_>,
     node: Node,
-    (asked, type_): (&Asked, Value<Unknown>),
+    asked: &Asked,
     live: Vec<Held>,
     spent: &[Spent],
 ) -> Elab<Found> {
@@ -478,10 +523,7 @@ fn by_arguments(
         fitting.push(held);
     }
     match fitting.len() {
-        0 => {
-            let went = spent.first().and_then(|(_, place)| *place);
-            Err(missing(check, node, type_, went))
-        }
+        0 => Ok(Found::Missing(spent.first().and_then(|(_, place)| *place))),
         1 => Ok(Found::Token(fitting.swap_remove(0))),
         _ => Err(several(check, node, fitting.iter())),
     }
@@ -1026,13 +1068,7 @@ fn moved(
 
 /// The error of a request no token answers: LUS4018, with where the token
 /// at that address went, where a use spent one.
-fn missing(
-    check: &mut Ck<'_>,
-    node: Node,
-    type_: Value<Unknown>,
-    went: Option<crate::names::Place>,
-) -> Stop {
-    let _ = type_;
+fn missing(check: &mut Ck<'_>, node: Node, went: Option<crate::names::Place>) -> Stop {
     let mut diagnostic = luminus_diagnostics::Diagnostic::new(
         Code::NoAccessHere,
         check.run().place(at_node(node)),

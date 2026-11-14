@@ -1,0 +1,25 @@
+// A request no token answers is built where its type is a tuple type or
+// has one constructor the module may write: each `tracked` field is a
+// request (`language/tokens.md`, Building).
+
+(Pointer, Access) = std.memory;
+
+Pair = tracked type (a: Pointer(u64), b: Pointer(u64)) { (left: Access(a, 1), right: Access(b, 2)) };
+
+// The constructor written with its fields left out.
+made = function (a: Pointer(u64), b: Pointer(u64), one: Access(a, 1), two: Access(b, 2), apart: Not(Equal(a, b)))
+    -> Pair(a, b) {
+    .()
+};
+
+// A binder a call leaves out, built.
+take_pair = function (a: Pointer(u64), b: Pointer(u64), pair: Pair(a, b) = _) -> (pair: Pair(a, b)) { (pair = pair) };
+left_out = function (a: Pointer(u64), b: Pointer(u64), one: Access(a, 1), two: Access(b, 2), apart: Not(Equal(a, b)))
+    -> (pair: Pair(a, b)) {
+    take_pair(a = a, b = b)
+};
+
+// A field no token answers.
+short = function (a: Pointer(u64), b: Pointer(u64), one: Access(a, 1), apart: Not(Equal(a, b))) -> Pair(a, b) {
+    .() //~ ERROR LUS4018
+};

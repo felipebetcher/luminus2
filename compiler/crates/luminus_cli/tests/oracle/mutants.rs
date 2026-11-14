@@ -682,6 +682,16 @@ fn is_counted_place(block: &Block, seen: &Seen<'_>) -> bool {
     let Some((binders, _)) = callee_binders(block, callee) else {
         return false;
     };
+    // A parameter of a constructor's former is given where nothing runs:
+    // the value holds its fields alone.
+    if let Form::Mention(target, _) = block.form(callee)
+        && let Some((other, member)) = resolve(block, target)
+        && let Some(Declaration::Constructor { former, .. }) = other.declaration(member)
+        && let Some(Declaration::Former { parameters, .. }) = other.declaration(former)
+        && (position as u32) < parameters
+    {
+        return false;
+    }
     position < binders.len() && binders[position].0 != Some(Class::Ghost)
 }
 
