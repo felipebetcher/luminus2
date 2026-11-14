@@ -19,6 +19,11 @@ what it cost; none of its code is kept.
 Research the best known way to do each part before you design it, and
 design for every program that can be written, not for the library.
 
+`library/` was written before any compiler checked it, so an error the
+compiler gives there is a defect of either side. Weigh which one against
+`language/`: when the library is wrong, fix the library; when the rule
+is wrong, change the rule with the argument.
+
 Send your plan to the coordinator (#494) before you build, and end that
 turn: it reads the plan, questions it and points to where to look; it
 does not decide for you. The decisions are yours, including which
