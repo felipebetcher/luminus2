@@ -25,8 +25,8 @@ compiler gives there is a defect of either side. Weigh which one against
 is wrong, change the rule with the argument.
 
 Send your plan to the coordinator (#494) before you build, and end that
-turn: it reads the plan, questions it and points to where to look; it
-does not decide for you. The decisions are yours, including which
+turn: it reads the plan, and writes only where something in it is
+unclear or seems off course; it does not decide for you. The decisions are yours, including which
 programs the language accepts: research, decide, and write the decision
 and its reason where it belongs. Ask the user, through the coordinator,
 only where what you would decide contradicts what the user said.
