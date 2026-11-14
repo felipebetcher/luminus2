@@ -1378,8 +1378,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         // An atom: the value as it was met.
-        for at in 0..reader.atoms.len() {
-            let (atom, of, unknown) = reader.atoms[at];
+        for &(atom, of, unknown) in &reader.atoms {
             if of != Sort::Fraction(sort) {
                 continue;
             }
@@ -2586,8 +2585,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         // An atom: the value as it was met.
         let mut found = None;
-        for at in 0..reader.atoms.len() {
-            let (atom, of, unknown) = reader.atoms[at];
+        for &(atom, of, unknown) in &reader.atoms {
             if of != sort {
                 continue;
             }

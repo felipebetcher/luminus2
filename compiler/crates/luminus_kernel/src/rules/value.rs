@@ -161,15 +161,18 @@ macro_rules! handle {
 
 handle!(
     /// A term with the environment it is read in.
-    Closure, ClosureNode
+    Closure,
+    ClosureNode
 );
 handle!(
     /// A member that never unfolds, bare or with its arguments.
-    Rigid, RigidNode
+    Rigid,
+    RigidNode
 );
 handle!(
     /// A value of a tuple type.
-    Tuple, TupleNode
+    Tuple,
+    TupleNode
 );
 handle!(
     /// A variable of the check.
@@ -210,7 +213,8 @@ handle!(
 );
 handle!(
     /// One reading of a block in a check.
-    Instance, InstanceNode
+    Instance,
+    InstanceNode
 );
 
 /// The values a term is read in.

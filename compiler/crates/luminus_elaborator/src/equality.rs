@@ -1601,8 +1601,7 @@ fn tuple_head(
     type_: Value<Unknown>,
     count: usize,
 ) -> Elab<Option<Head>> {
-    for at in 0..reader.tuples.len() {
-        let (other, head) = reader.tuples[at];
+    for &(other, head) in &reader.tuples {
         if check.converts_as_it_stands(other, type_)? {
             return Ok(Some(head));
         }
@@ -1713,8 +1712,7 @@ fn field_head(
     field: u32,
     type_: Value<Unknown>,
 ) -> Elab<Option<Head>> {
-    for at in 0..reader.fields.len() {
-        let (number, other, head) = reader.fields[at];
+    for &(number, other, head) in &reader.fields {
         if number == field && check.converts_as_it_stands(other, type_)? {
             return Ok(Some(head));
         }

@@ -60,19 +60,15 @@ pub fn find_byte(byte: u8, bytes: &[u8]) -> Option<usize> {
     const LOW: u64 = 0x0101_0101_0101_0101;
     const HIGH: u64 = 0x8080_8080_8080_8080;
     let pattern = LOW * u64::from(byte);
-    let mut chunks = bytes.chunks_exact(8);
-    let mut index = 0;
-    for chunk in &mut chunks {
-        let word = u64::from_le_bytes(chunk.try_into().expect("a chunk of eight bytes")) ^ pattern;
+    let (words, rest) = bytes.as_chunks::<8>();
+    for (number, word) in words.iter().enumerate() {
+        let word = u64::from_le_bytes(*word) ^ pattern;
         let zeros = word.wrapping_sub(LOW) & !word & HIGH;
         if zeros != 0 {
-            return Some(index + zeros.trailing_zeros() as usize / 8);
+            return Some(number * 8 + zeros.trailing_zeros() as usize / 8);
         }
-        index += 8;
     }
-    chunks
-        .remainder()
-        .iter()
+    rest.iter()
         .position(|&other| other == byte)
-        .map(|found| index + found)
+        .map(|found| words.len() * 8 + found)
 }

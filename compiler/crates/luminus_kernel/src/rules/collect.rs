@@ -921,9 +921,9 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
                 Visitor::<U>::environment(kept, &mut parent);
             }
         }
-        for slot in marked.values.base()..self.values.len() {
+        for (slot, &value) in self.values.iter().enumerate().skip(marked.values.base()) {
             if marked.values.is_marked(slot) {
-                let mut value = self.values[slot];
+                let mut value = value;
                 optional(&mut value, kept);
             }
         }
