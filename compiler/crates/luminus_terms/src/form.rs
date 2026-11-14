@@ -149,6 +149,71 @@ pub enum Class {
     Proposition,
 }
 
+/// How the values of a declared former hold the argument of one of its
+/// binders, and so how the walk of a type reads that argument
+/// (`language/theory.md`, What a type is made of). The polarity of
+/// Agda's `POLARITY`: `Strict` and `Positive` are its strictly positive
+/// `++`, and there is no non-strict `+`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Polarity {
+    /// No reading is known: the binder of a declared former that its
+    /// declaration does not name, and any other binder.
+    Mixed,
+    /// As a field holds its type.
+    Strict,
+    /// As a function type holds its result.
+    Positive,
+    /// As a function type holds a binder.
+    Negative,
+    /// No value holds one.
+    Unused,
+}
+
+impl Polarity {
+    const ALL: [Self; 5] = [
+        Self::Mixed,
+        Self::Strict,
+        Self::Positive,
+        Self::Negative,
+        Self::Unused,
+    ];
+}
+
+/// The polarity of each binder of a declared former, by its position,
+/// three bits each. A binder not stated is `Mixed`, so a declaration that
+/// states none holds zero.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Polarities(u64);
+
+impl Polarities {
+    /// Every binder mixed.
+    pub const MIXED: Self = Self(0);
+    /// The binders a polarity can be stated of: those at a position below
+    /// this.
+    pub const BINDERS: u32 = 21;
+
+    /// The polarity of the binder at `position`.
+    #[must_use]
+    pub fn of(self, position: u32) -> Polarity {
+        if position >= Self::BINDERS {
+            return Polarity::Mixed;
+        }
+        Polarity::ALL[((self.0 >> (3 * position)) & 0b111) as usize]
+    }
+
+    /// These, with the binder at `position` stated `polarity`; none past
+    /// the binders a polarity can be stated of.
+    #[must_use]
+    pub fn with(self, position: u32, polarity: Polarity) -> Option<Self> {
+        if position >= Self::BINDERS {
+            return None;
+        }
+        let bits = polarity as u64;
+        let shift = 3 * position;
+        Some(Self((self.0 & !(0b111 << shift)) | (bits << shift)))
+    }
+}
+
 /// The kind of a function and of its type: where its body runs.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Kind {
@@ -641,14 +706,6 @@ pub enum Interpreted {
 }
 
 impl Known {
-    /// Whether the former reads a property of the type it is given and
-    /// holds no value of it, so positivity reads it as positive in no
-    /// argument (`language/syntax.md`, Positivity).
-    #[must_use]
-    pub fn reads_a_property(self) -> bool {
-        matches!(self, Self::Objective | Self::Splits | Self::Capturable)
-    }
-
     /// The same name with each member its rule produces renamed.
     #[must_use]
     pub fn renamed(self, target: &mut impl FnMut(Target) -> Target) -> Self {
@@ -923,6 +980,10 @@ pub enum Declaration {
         /// Declared functions). Only the C boundary reads it
         /// (`luminus_kernel`, `crossing.rs`).
         variadic: Option<u32>,
+        /// How its values hold the argument of each binder, where it
+        /// gives a sort and its declaration states some
+        /// (`#[polarity(...)]`). It is trusted, as the declaration is.
+        polarities: Polarities,
     },
     /// A `type`. The first `parameters` binders of its type are its
     /// parameters, the same variables in the result of every

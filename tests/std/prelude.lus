@@ -1209,6 +1209,8 @@ public product_of_differences_expands = function (a: Natural, b: Natural, c: Nat
 // the backend know it, as they know Pointer (lang.md 2.10). [e; n] and [a, b, c]
 // are its values. In an erased position it is the list of the contents of its
 // cells.
+// It holds its T as a field does, so T is `strict`.
+#[polarity(T = strict)]
 public external Array: function (T: linear Type, n: Natural) -> linear Type;
 
 public Bool = ghost type { public Yes, public No };

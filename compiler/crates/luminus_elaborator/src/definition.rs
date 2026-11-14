@@ -672,19 +672,19 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             }
             let declared = declared(check, unmarked, first).and_then(|(typed, type_)| {
                 let what = top_level_class(check, type_, true, mark, declared_type)?;
-                crate::attributes::placed(check, &attributes, &what)?;
-                Ok((typed, type_))
+                let polarities = crate::attributes::placed(check, &attributes, &what)?;
+                Ok((typed, type_, polarities))
             });
-            let member = declared.as_ref().ok().map(|(typed, _)| {
+            let member = declared.as_ref().ok().map(|(typed, _, polarities)| {
                 let member = reserve(check, at_token(name));
                 let variadic = crate::expression::variadic_place(check, unmarked);
                 check
                     .run_mut()
                     .writer
-                    .external(member, typed, mark, variadic);
+                    .external(member, typed, mark, variadic, *polarities);
                 (member, variadic)
             });
-            if let (Some((_, variadic)), Ok((_, type_))) = (member, &declared) {
+            if let (Some((_, variadic)), Ok((_, type_, _))) = (member, &declared) {
                 crate::crossing::declared(check, name, symbol, unmarked, *type_, variadic)?;
             }
             let member = member.map(|(member, _)| member);
@@ -737,7 +737,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                         return Err(stop);
                     }
                     return define_ahead(check, member, value, first).and_then(|declared| {
-                        crate::attributes::placed(check, &attributes, &declared)
+                        crate::attributes::placed(check, &attributes, &declared).map(|_| ())
                     });
                 }
                 if let Some(declared_type) = declared_type {
@@ -798,7 +798,9 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             }
             let mut member = None;
             let outcome = definition(check, name, declared_type, value, first, &mut member)
-                .and_then(|declared| crate::attributes::placed(check, &attributes, &declared));
+                .and_then(|declared| {
+                    crate::attributes::placed(check, &attributes, &declared).map(|_| ())
+                });
             if let (Ok(()), Some(member)) = (&outcome, member) {
                 check.run_mut().logs.known_owed.push((written, member));
             }

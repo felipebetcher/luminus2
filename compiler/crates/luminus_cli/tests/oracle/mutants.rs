@@ -320,6 +320,9 @@ pub enum Operator {
     OwnRule,
     /// A former states more parameters than its type has binders.
     Parameters,
+    /// A declared member states `strict` the binder past those of its
+    /// type: a polarity is stated only of a binder of a sort.
+    Polarity,
     /// The first member's declared type is a mention of the last member,
     /// declared after it.
     Undeclared,
@@ -1243,6 +1246,13 @@ fn stated(block: &Block, member: Member, found: &mut Vec<Mutant>) {
         Some(Declaration::External { type_, .. }) => {
             if !block.gives_proof(member) && gives_natural(block, type_) {
                 push(found, Operator::GivesProof, Change::GivesProof(member));
+            }
+            let binders = match block.form(type_) {
+                Form::FunctionType { binders, .. } => binders.len() as u32,
+                _ => 0,
+            };
+            if binders < luminus_terms::Polarities::BINDERS {
+                push(found, Operator::Polarity, Change::Polarity(member, binders));
             }
         }
         Some(Declaration::Former { type_, .. }) => {

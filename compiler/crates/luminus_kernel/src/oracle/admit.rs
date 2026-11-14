@@ -143,6 +143,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 type_,
                 mark,
                 variadic,
+                polarities,
             } => {
                 let type_ = self.evaluate(type_, Environment::EMPTY)?;
                 // `...` stands in the binders of a function type that runs.
@@ -157,7 +158,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         return Err(Wrong::Malformed.into());
                     }
                 }
-                self.declared_class(type_, true, mark).map(|_| ())
+                let declared = self.declared_class(type_, true, mark)?;
+                // A polarity is stated only of a binder of a sort, of a
+                // declaration that gives a sort.
+                let binders = match &declared {
+                    Declared::Sort { binders, .. } => binders.as_slice(),
+                    _ => &[],
+                };
+                for position in 0..luminus_terms::Polarities::BINDERS {
+                    let of_a_sort = binders
+                        .get(position as usize)
+                        .is_some_and(|(_, sort)| *sort);
+                    if polarities.of(position) != luminus_terms::Polarity::Mixed && !of_a_sort {
+                        return Err(Wrong::Malformed.into());
+                    }
+                }
+                Ok(())
             }
             Declaration::Definition { type_, .. } => {
                 let type_ = self.evaluate(type_, Environment::EMPTY)?;

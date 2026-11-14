@@ -69,6 +69,11 @@ An `external` added to `library/`, or one whose signature changes, owes:
   prints "Closed under the global context" but for `rounding.v`.
 - its line in `statements.txt`.
 
+A `#[polarity(T = p)]` before an external of `library/` owes a row of the
+table of polarities of `README.md`, by its file, its former and its binder,
+with the lemma that section says each polarity owes; `rows.sh` fails where
+a polarity stated has no row or a row names one not stated.
+
 A law the library proves in Luminus from other externals owes no lemma.
 `library/` names its types and constructors as the library writes them
 (`Pointer`, `.Uninitialized`, and `Stamp.(...)` for a constructor with no

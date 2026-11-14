@@ -376,7 +376,14 @@ values hold that argument, which is the polarity of Agda's `POLARITY`:
 - `strict`: as a field holds its type. The walk enters it as a field, as
   the `T` of `Array(T, n)`;
 - `positive` and `negative`: as a function type holds its result and its
-  binders. The walk reads it so, as the `Get` and the `Give` of a `Trade`;
+  binders. The walk reads it so, as the `Get` and the `Give` of a `Trade`.
+  `positive` is strictly positive, as the result of a function type is: a
+  former whose values hold the argument to the left of two arrows, as
+  `(T -> R) -> R` does, does not state it `positive`. No sort is
+  impredicative, so the proof of `False` from such an occurrence (Coquand
+  and Paulin, "Inductively defined types", COLOG-88) does not apply as it is
+  written, but no result that such types are consistent with elimination
+  into a sort is known, and positivity rests on none;
 - `unused`: no value holds one. The walk does not enter it, as the `T` of
   `Pointer(T)`, which is one word whatever `T` is.
 
@@ -392,7 +399,9 @@ class `ghost` or `tracked`, holds only where the declaration states it:
 of a `tracked` former where it has a `Fractional` instance
 ([`Splits`](proofs.md#splits)). What a declaration states is trusted as the
 `external` is: it is part of the assumption, and any module that may write an
-`external` may write it ([Attributes](syntax.md#definitions)).
+`external` may write it ([Attributes](syntax.md#definitions)). Each polarity
+the library states is paired with a lemma on the reading of its former in
+`model/README.md`, as each `external` is.
 
 ### The class
 

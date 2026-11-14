@@ -140,6 +140,8 @@ pub enum Change {
     OwnRule(Member),
     /// A former states another number of parameters.
     Parameters(Member, u32),
+    /// A declared member states a binder `strict`.
+    Polarity(Member, u32),
     /// Every name of a binder is another: nothing reads one, so the
     /// block stands as it did.
     Names,
@@ -495,9 +497,17 @@ impl<'b> Copy<'b> {
                 type_,
                 mark,
                 variadic,
+                polarities,
             } => {
                 let type_ = self.root(member, type_);
-                self.builder.external_held(member, type_, mark, variadic);
+                let polarities = match self.change {
+                    Change::Polarity(changed, position) if changed == member => polarities
+                        .with(position, luminus_terms::Polarity::Strict)
+                        .expect("the binder is one a polarity can be stated of"),
+                    _ => polarities,
+                };
+                self.builder
+                    .external_held(member, type_, mark, variadic, polarities);
             }
             Declaration::Former {
                 type_,

@@ -1,7 +1,10 @@
 #!/bin/sh
 # Every `external` of library/ has one row in the tables of model/README.md,
-# and every name a row gives is an external of library/. It fails and says
-# which where either is not so.
+# and every name a row gives is an external of library/. Every polarity a
+# `#[polarity(T = p)]` before an external states has one row of the table
+# of polarities, whose header starts with `Former`, by its file, its former
+# and its binder, and every row of it is a polarity stated. It fails and
+# says which where any of these is not so.
 #
 #   sh model/rows.sh            the working tree
 #   sh model/rows.sh --staged   what is staged, which is what a commit holds
@@ -41,12 +44,32 @@ fi
         show "$file" | awk -v file="${file#library/}" '
             { sub(/\/\/.*/, ""); text = text " " $0 }
             END {
+                all = text
                 while (match(text, /(^|[^A-Za-z0-9_])external[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*:/)) {
                     found = substr(text, RSTART, RLENGTH)
                     text = substr(text, RSTART + RLENGTH)
                     sub(/^.*external[ \t]+/, "", found)
                     sub(/[ \t]*:$/, "", found)
                     print "external\t" file "\t" found
+                }
+                # Each `#[polarity(...)]` with the external it stands before,
+                # other attributes and `public` between them.
+                rest = all
+                while (match(rest, /#\[polarity\([^)]*\)\]([ \t]*#\[[^]]*\])*[ \t]*(public[ \t]+)?external[ \t]+[A-Za-z_][A-Za-z0-9_]*/)) {
+                    found = substr(rest, RSTART, RLENGTH)
+                    rest = substr(rest, RSTART + RLENGTH)
+                    former = found
+                    sub(/^.*external[ \t]+/, "", former)
+                    arguments = found
+                    sub(/^#\[polarity\(/, "", arguments)
+                    sub(/\)\].*$/, "", arguments)
+                    count = split(arguments, pair, ",")
+                    for (i = 1; i <= count; i++) {
+                        binder = pair[i]; polarity = pair[i]
+                        sub(/=.*/, "", binder); sub(/^.*=/, "", polarity)
+                        gsub(/[ \t]/, "", binder); gsub(/[ \t]/, "", polarity)
+                        print "polarity\t" file "\t" former "\t" binder "\t" polarity
+                    }
                 }
             }'
     done
@@ -56,6 +79,13 @@ fi
     function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
     function fail(message) { print "model/README.md:" line ": " message > "/dev/stderr"; failed = 1 }
     !reading && $0 == "readme" { reading = 1; line = 0; next }
+    !reading && $0 ~ /^polarity\t/ {
+        split($0, field, "\t")
+        polarity_key = field[2] SUBSEP field[3] SUBSEP field[4]
+        stated[polarity_key] = field[5]
+        polarities[++stateds] = polarity_key
+        next
+    }
     !reading {
         split($0, field, "\t")
         externals[field[2], field[3]] = 1
@@ -64,6 +94,7 @@ fi
     }
     { line++ }
     /^## / {
+        polarity_table = 0
         delete section; sections = 0
         heading = $0
         while (match(heading, /`[a-z_]+\.lus`/)) {
@@ -73,8 +104,27 @@ fi
         table = 0
         next
     }
+    /^\|/ && polarity_table {
+        cells = split($0, cell, "|")
+        if (header) { header = 0; next }
+        # `file.Former`, `T`, and the polarity.
+        former = trim(cell[2]); binder = trim(cell[3]); polarity = trim(cell[4])
+        gsub(/`/, "", former); gsub(/`/, "", binder)
+        file = former; sub(/\..*/, "", file); sub(/^[^.]*\./, "", former)
+        polarity_key = file ".lus" SUBSEP former SUBSEP binder
+        if (!(polarity_key in stated)) { fail("`" file "." former "` states no polarity of `" binder "`"); next }
+        if (stated[polarity_key] != polarity) { fail("`" file "." former "` states `" binder "` " stated[polarity_key] ", not " polarity); next }
+        if (polarity_key in polarity_rows) { fail("`" file "." former "` has a second row for `" binder "`"); next }
+        polarity_rows[polarity_key] = 1
+        next
+    }
     /^\|/ {
         cells = split($0, cell, "|")
+        if (!table && trim(cell[2]) == "Former") {
+            polarity_table = 1
+            header = 1
+            next
+        }
         if (!table && trim(cell[2]) == "External") {
             kind = 0; statement = 0
             for (i = 2; i < cells; i++) {
@@ -112,8 +162,13 @@ fi
         }
         next
     }
-    { table = 0 }
+    { table = 0; polarity_table = 0 }
     END {
+        for (i = 1; i <= stateds; i++) if (!(polarities[i] in polarity_rows)) {
+            split(polarities[i], part, SUBSEP)
+            print "library/" part[1] ": `" part[2] "` states `" part[3] "` " stated[polarities[i]] " and has no row of polarity in model/README.md" > "/dev/stderr"
+            failed = 1
+        }
         for (i = 1; i <= total; i++) if (!(order[i] in rows)) {
             split(order[i], key, SUBSEP)
             print "library/" key[1] ": `" key[2] "` has no row in model/README.md" > "/dev/stderr"

@@ -30,5 +30,6 @@
 #[polarity(U = strict)] external Box: function (T: Type) -> free Type; //~ ERROR LUS1015
 #[polarity(T = strict)] external Count: function (T: Type) -> u64; //~ ERROR LUS1015
 #[polarity(T = sideways)] external Odd: function (T: Type) -> free Type; //~ ERROR LUS1015
+#[polarity(T = strict, T = unused)] external Twice: function (T: Type) -> free Type; //~ ERROR LUS1015
 
 #[fast] q = 1; //~ ERROR LUS1014

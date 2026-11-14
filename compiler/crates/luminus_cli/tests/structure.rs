@@ -265,10 +265,16 @@ const DECIDERS: &[Decider] = &[
     (
         "& 0b111",
         "luminus_terms/",
-        &[(
-            "luminus_terms/src/store.rs free head_kind",
-            "the one decoder of the kind of a head word",
-        )],
+        &[
+            (
+                "luminus_terms/src/store.rs free head_kind",
+                "the one decoder of the kind of a head word",
+            ),
+            (
+                "luminus_terms/src/form.rs method of",
+                "the one decoder of the polarity of a binder of a declared former",
+            ),
+        ],
     ),
     // What a mark at the head of a node is: phase 15 found a binder's
     // class read where `ghost function` stated a kind.
@@ -634,6 +640,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "luminus_terms/src/form.rs",
         &["ABSOLUTE"],
         "a mark: a start of the sites that is absolute, not relative",
+    ),
+    (
+        "luminus_terms/src/form.rs",
+        &["BINDERS"],
+        "a bound: the binders of a declared former a polarity can be stated of, three bits \
+         each in one word; naming one past it is LUS1015",
     ),
 ];
 

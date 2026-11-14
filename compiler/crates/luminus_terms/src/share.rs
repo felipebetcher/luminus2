@@ -120,10 +120,12 @@ pub(crate) fn share(mut from: Store) -> Store {
                 type_,
                 mark,
                 variadic,
+                polarities,
             } => Declaration::External {
                 type_: sharer.term(type_),
                 mark,
                 variadic,
+                polarities,
             },
             Declaration::Former {
                 type_,

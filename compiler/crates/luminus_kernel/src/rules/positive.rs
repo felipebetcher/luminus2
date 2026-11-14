@@ -15,8 +15,14 @@
 //! - a `type` of another block applied: an argument for a parameter that
 //!   the fields of that `type` use only positively is read on, and any
 //!   other argument holds no occurrence;
-//! - a declared former applied: an argument for a binder whose type is a
-//!   sort is read on, and any other holds no occurrence;
+//! - a declared former applied: an argument for a binder its declaration
+//!   states `strict` or `positive` is read on, one it states `unused`
+//!   holds anything, since no value holds it, and any other holds no
+//!   occurrence: a binder it does not name is mixed, as Agda reads a
+//!   postulate with no `POLARITY` pragma
+//!   (`TypeChecking/Positivity.hs`). Rocq and Lean read an axiom as
+//!   positive in nothing (`kernel/indtypes.ml`, `kernel/inductive.cpp`),
+//!   having no declaration that states more;
 //! - a `match` that waits, alone or under a call or a field: where its
 //!   scrutinee, the types of the variables the scrutinee reads and its
 //!   motive hold no occurrence, and no constructor of the block, each
@@ -61,7 +67,7 @@
 use std::collections::HashMap;
 
 use luminus_structures::WordBuildHasher;
-use luminus_terms::{Declaration, Member, Target};
+use luminus_terms::{Declaration, Member, Polarity, Target};
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
@@ -333,33 +339,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 Ok(true)
             }
-            Some(Declaration::External { .. }) => {
-                let declared = self.state.declared_type(&self.run, node.mention)?;
-                let Value::FunctionType(closure) = self.weak_head(declared)? else {
-                    return Ok(true);
-                };
-                // A declared former is positive in each argument of a
-                // sort, by assumption: its declaration is the trust
-                // boundary. One the rules know to read a property of the
-                // type, and no value of it, is positive in none.
-                let reads_a_property = self
-                    .known_name(node.global())
-                    .is_some_and(luminus_terms::Known::reads_a_property);
-                let mut telescope = self.telescope_of(closure)?;
+            // A declared former reads each argument as its declaration
+            // states, and holds none of an argument it does not name.
+            Some(Declaration::External { polarities, .. }) => {
                 for position in 0..given.count {
                     let value = argument(self, position)?;
-                    let binder = self.parameter(&telescope)?;
-                    let of_a_sort =
-                        !reads_a_property && matches!(self.weak_head(binder)?, Value::Sort(..));
-                    let stands = if of_a_sort {
-                        self.strictly(reading, value)?
-                    } else {
-                        !self.occurs(reading, value, false)?
+                    let stands = match polarities.of(position) {
+                        Polarity::Strict | Polarity::Positive => self.strictly(reading, value)?,
+                        Polarity::Unused => true,
+                        Polarity::Negative | Polarity::Mixed => {
+                            !self.occurs(reading, value, false)?
+                        }
                     };
                     if !stands {
                         return Ok(false);
                     }
-                    self.give(&mut telescope, value)?;
                 }
                 Ok(true)
             }

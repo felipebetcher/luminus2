@@ -23,9 +23,11 @@
 //! and `layout` reads it (`luminus_kernel`, `layout.rs`). `inline`,
 //! `noinline` and `cold` say how code is made, and there is no backend;
 //! `budget(n)` multiplies the budgets of the run, which is not read yet;
-//! `polarity` is how the walk of a type reads a former, which is not read
-//! yet: every declared former is read as positive in each binder. Each of
-//! these is checked and changes nothing else. `role`, `instance`,
+//! `polarity` gives the
+//! polarity of each binder it names to the declaration of the former
+//! (`Declaration::External`), which the walk of a type reads; a binder
+//! named twice, or past `Polarities::BINDERS`, is LUS1015. The others are
+//! checked and change nothing else. `role`, `instance`,
 //! `unfold_closed`, `property`, `reaches` and `log` are checked by the
 //! form of the statement and their arguments, and are then not built yet
 //! (LUS9004, with the section of the rule of each).
@@ -36,7 +38,7 @@
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::Declared;
 use luminus_syntax::{Children, Expression, Node, Statement, Token};
-use luminus_terms::Kind;
+use luminus_terms::{Kind, Polarities, Polarity};
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
 use crate::marks::{Marking, marking};
@@ -225,8 +227,9 @@ pub(crate) struct Attributes {
     pub(crate) tag: Option<(u8, Node)>,
     /// The attribute that asks a function that runs.
     runs: Option<Node>,
-    /// `polarity(...)`, and each binder it names.
-    polarity: Option<(Node, Vec<Token>)>,
+    /// `polarity(...)`, and each binder it names with the polarity it
+    /// states.
+    polarity: Option<(Node, Vec<(Token, Polarity)>)>,
 }
 
 /// The attributes of a statement, checked against the table and against
@@ -304,7 +307,19 @@ pub(crate) fn read(
             Place::Sort => {
                 let named = arguments
                     .iter()
-                    .filter_map(|&argument| statement.entry(argument).name)
+                    .filter_map(|&argument| {
+                        let entry = statement.entry(argument);
+                        let Expression::Name(value) = statement.expression(entry.value) else {
+                            return None;
+                        };
+                        let polarity = match statement.token_text(value) {
+                            "strict" => Polarity::Strict,
+                            "positive" => Polarity::Positive,
+                            "negative" => Polarity::Negative,
+                            _ => Polarity::Unused,
+                        };
+                        Some((entry.name?, polarity))
+                    })
                     .collect();
                 read.polarity = Some((node, named));
             }
@@ -316,29 +331,44 @@ pub(crate) fn read(
 
 /// What the attributes ask of the type of what they stand before, now
 /// that the kernel has said what it is: its kind, whether it gives a
-/// sort, and the names of its binders, which `polarity` names.
-pub(crate) fn placed(check: &mut Ck<'_>, attributes: &Attributes, declared: &Declared) -> Elab<()> {
+/// sort, and the names of its binders, which `polarity` names. The
+/// answer is the polarity of each binder, which only a former declared
+/// with `polarity` states.
+pub(crate) fn placed(
+    check: &mut Ck<'_>,
+    attributes: &Attributes,
+    declared: &Declared,
+) -> Elab<Polarities> {
     if let Some(node) = attributes.runs
         && *declared != Declared::Function(Kind::Runs)
     {
         return Err(misplaced(check, entry_of(check, node), node));
     }
-    if let Some((node, named)) = &attributes.polarity {
-        let statement = check.run().statement;
-        let fits = match declared {
-            Declared::Sort { binders, .. } => named.iter().all(|&name| {
-                let text = statement.token_text(name);
-                binders
-                    .iter()
-                    .any(|(binder, sort)| *sort && binder.as_deref() == Some(text))
-            }),
-            _ => false,
+    let Some((node, named)) = &attributes.polarity else {
+        return Ok(Polarities::MIXED);
+    };
+    let statement = check.run().statement;
+    let mut polarities = Some(Polarities::MIXED);
+    let mut stated: Vec<usize> = Vec::new();
+    for &(name, polarity) in named {
+        let text = statement.token_text(name);
+        let position = match declared {
+            Declared::Sort { binders, .. } => binders
+                .iter()
+                .position(|(binder, sort)| *sort && binder.as_deref() == Some(text)),
+            _ => None,
         };
-        if !fits {
-            return Err(misplaced(check, entry_of(check, *node), *node));
-        }
+        // A binder named twice, or past those a polarity can be stated of,
+        // does not fit either.
+        polarities = match position {
+            Some(position) if !stated.contains(&position) => {
+                stated.push(position);
+                polarities.and_then(|polarities| polarities.with(position as u32, polarity))
+            }
+            _ => None,
+        };
     }
-    Ok(())
+    polarities.ok_or_else(|| misplaced(check, entry_of(check, *node), *node))
 }
 
 /// An argument as its shape reads it.

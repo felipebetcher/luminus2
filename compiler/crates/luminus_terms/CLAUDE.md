@@ -36,9 +36,11 @@ only way to make one, and the block a finished one is frozen into.
   (`Binder::constant`, `Bound::Bind`): a key, or a constant of a
   sequence. The bit is packed beside the mark, and `store.rs` reads the
   default of a packed binder in one place (`default_word`).
-- A declared member holds the mark its name holds its value at, and
-  how many binders of its function type stand before `...` where it
-  writes one (`Declaration::External`); only the C boundary reads it.
+- A declared member holds the mark its name holds its value at, how
+  many binders of its function type stand before `...` where it writes
+  one, which only the C boundary reads, and the polarity of each binder
+  where it is a former (`Polarities`, three bits a binder, a binder not
+  stated mixed), which the walk of a type reads (`Declaration::External`).
 - A member is declared ahead of its body (`declare_ahead`): it has a type,
   and gets its body with `define`.
 - A definition states whether it is an action, with a rank (`Acts`):

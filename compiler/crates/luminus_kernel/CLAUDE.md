@@ -726,7 +726,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - `positive.rs` is positivity, asked of the formers of a block together
   once each is declared: one read of the value of each field, with the
   parameters a `type` or a definition uses only positively found as the
-  greatest set that reads so, and no type of the block in an index.
+  greatest set that reads so, a declared former read by the polarity its
+  declaration states of each binder, and no type of the block in an
+  index.
 - `mentions.rs` answers whether a value mentions a variable or a member,
   as written: a closure is read by its term and by what the term reads
   of its environment. Unification, positivity and a driver that solves
@@ -827,12 +829,11 @@ levels of the program, which need a cell of static memory to name one;
 a level "only in a proof" is told where the term is in a type of a
 `type` or of an `external`, in the body of a member that gives a proof,
 in what such a member is called on, and in the proof of a `cast` and in
-an `ap`. Of positivity: a
-declared former is positive in each argument of a sort, but one the
-rules know to read a property of a type, `Objective`, `Splits` and
-`Capturable`, which is positive in none (`Known::reads_a_property`);
-`Trade`, the wand and `NoMask` are known with the phase that gives them
-their rules. Of termination: `unbounded` and what may not
+an `ap`. Of positivity, a
+declared former reads each argument as its declaration states its
+polarity (`Declaration::External`), and holds nothing being defined in
+one it does not name; admission checks a polarity is stated only of a
+binder of a sort. Of termination: `unbounded` and what may not
 end; a function in a body that calls itself, whose term is that of a
 `loop`. Of conversion and equality, there: propositions and the
 conversion of two proofs, lemmas, tokens, two `match`es that wait, `Equal`

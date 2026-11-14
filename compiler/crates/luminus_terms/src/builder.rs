@@ -24,7 +24,8 @@ use luminus_structures::{Id, InternTable, Name, WordBuildHasher, hash_words};
 use crate::block::Block;
 use crate::form::{
     Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Ending, Form, Import, Kind,
-    Kinded, Known, Member, Read, Site, Stated, Target, Term, Termination, Unknown, Written,
+    Kinded, Known, Member, Polarities, Read, Site, Stated, Target, Term, Termination, Unknown,
+    Written,
 };
 use crate::store::{
     Entry, Node, OPEN, Store, TAKE, Tag, WAITS, pack_class, pack_kind, pack_mark,
@@ -218,17 +219,19 @@ impl TermBuilder {
     /// Declares a member with a type and no body. One declared ahead keeps
     /// its type and is assumed.
     pub fn external(&mut self, member: Member, type_: Term) {
-        self.external_held(member, type_, None, None);
+        self.external_held(member, type_, None, None, Polarities::MIXED);
     }
 
     /// A declared member whose name holds its value as a mark says, with
-    /// how many binders stand before `...` where it writes one.
+    /// how many binders stand before `...` where it writes one, and the
+    /// polarity of each binder where it is a former.
     pub fn external_held(
         &mut self,
         member: Member,
         type_: Term,
         mark: Option<Class>,
         variadic: Option<u32>,
+        polarities: Polarities,
     ) {
         self.declare(
             member,
@@ -236,6 +239,7 @@ impl TermBuilder {
                 type_,
                 mark,
                 variadic,
+                polarities,
             },
         );
     }
@@ -254,6 +258,7 @@ impl TermBuilder {
                 type_,
                 mark: None,
                 variadic: None,
+                polarities: Polarities::MIXED,
             };
             entry.stated.termination = None;
         }

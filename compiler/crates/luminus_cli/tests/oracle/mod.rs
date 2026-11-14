@@ -333,7 +333,13 @@ pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
     builder.external(type_, sort);
     let mention = builder.mention(Target::Own(type_), None);
     // Held at `ghost`: a declared value in the program is an address.
-    builder.external_held(value, mention, Some(Class::Ghost), None);
+    builder.external_held(
+        value,
+        mention,
+        Some(Class::Ghost),
+        None,
+        luminus_terms::Polarities::MIXED,
+    );
     let site = builder.site();
     let sort = builder.sort(Some(Class::Linear), site);
     builder.external(once, sort);

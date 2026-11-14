@@ -587,6 +587,9 @@ parts_of_equal_cross_products_are_equal = function (a: Part = _, b: Part = _, cr
     transitivity(symmetry(part_fraction_rebuilds_part()), transitivity(same, part_fraction_rebuilds_part()))
 };
 
+// No value of it holds a T, so T is `unused`: a type may hold a Pointer to
+// itself (theory.md, What a type is made of).
+#[polarity(T = unused)]
 public external Pointer: function (T: Type) -> free Type;
 
 // The size of a T in bytes, and its alignment, by its layout (lang.md 2.10,

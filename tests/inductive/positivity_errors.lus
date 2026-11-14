@@ -43,8 +43,30 @@ Through = ghost type {
     Through(count: Natural, calls: Arrows(count, Self)), //~ ERROR LUS5004
 };
 
-// A declared former the rules know to read a property of a type, and no
-// value of it, is positive in no argument.
+// A declared former is mixed in a binder its `polarity` does not name,
+// and a `negative` binder is read as the binder of a function type.
+external Box: function (T: Type) -> free Type;
+Boxed = type {
+    Inside(box: Box(Self)), //~ ERROR LUS5004
+};
+#[polarity(T = negative)] external Sink: function (T: Type) -> ghost Type;
+Sunk = ghost type {
+    Sunk(sink: Sink(Self)), //~ ERROR LUS5004
+};
+#[polarity(T = strict)] external Sized: function (T: Type, n: Natural) -> free Type;
+Measured = ghost type {
+    Measured(items: Sized(Natural, count(Self))), //~ ERROR LUS5004
+};
+
+// A `type` that hands its parameter to a mixed binder does not use it
+// only positively.
+Holder = type (T: Type) { Holder(held: Box(T)) };
+Holding = type {
+    Holding(holder: Holder(Self)), //~ ERROR LUS5004
+};
+
+// So are the judgments, which state no polarity: each reads a property of
+// a type and holds no value of it.
 Judged = type {
     Judged(objective: Objective(Self)), //~ ERROR LUS5004
 };

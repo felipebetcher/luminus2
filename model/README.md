@@ -282,6 +282,35 @@ it agrees with the functions the library defines:
 by kind and by statement, and the externals whose statement is less or none.
 Each row below says why.
 
+## Polarities
+
+A declared former may state how its values hold the argument of a binder,
+`#[polarity(T = p)]` (`language/theory.md`, What a type is made of), and
+positivity reads it (`language/syntax.md`, Inductive types). A type may then
+stand in its own fields through the former, so a polarity stated wrong makes
+a type that proves `Empty`. Each one stated is part of the assumption of its
+external, and owes a lemma on the reading of the former:
+
+- `strict` and `positive`: the reading, as a map from the reading of the
+  argument, keeps entailment and goes through the union of a rising chain:
+  `F_mono` and `F_chain` of `recursive.v`, which `chain_fix_unfold` turns
+  into the reading of a type that holds itself through the former;
+- `unused`: the reading reads the argument through its layout alone, which
+  is computed before any reading, as `access_uninit_shape` of `recursive.v`
+  says of an empty cell;
+- `negative`: no rule reads it as more than a binder no polarity names, so
+  it owes nothing.
+
+`rows.sh` holds every `#[polarity]` of `library/` to one row here, by its
+file, its former and its binder, and every row to a polarity stated.
+
+| Former | Binder | Polarity | Lemma | File | Statement |
+|---|---|---|---|---|---|
+| `memory.Pointer` | `T` | unused | `ty_size T1 = ty_size T2 → ref T1 = ref T2`: `ref T` reads `T` through `fits_at (ty_size T)` alone | `types.v` | none: owed |
+| `prelude.Array` | `T` | strict | `array T n` keeps entailment and goes through the union of a rising chain in the reading of `T` | `types.v` | none: owed |
+| `trade.Trade` | `Give` | negative | | | |
+| `trade.Trade` | `Get` | positive | `Trade M give get` keeps entailment and goes through the union of a rising chain in the reading of `get` | `std/trade.v` | none: owed |
+
 ## `memory.lus`
 
 `size` and `align` are definitions of the library over `layout`, read as
