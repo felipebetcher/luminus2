@@ -577,7 +577,7 @@ impl<U> From<Wrong> for Refusal<U> {
 
 /// The bounds of one check, and how it runs within them. A bound only
 /// refuses: no answer depends on one, and none depends on the tuning.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// The steps of evaluation and of conversion.
     pub steps: u64,
@@ -602,7 +602,7 @@ pub struct Limits {
 
 /// What changes the work of a check and none of its answers. The tests
 /// run each program with every field at its extremes, and compare.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tuning {
     /// When a collection runs.
     pub collection: Collection,

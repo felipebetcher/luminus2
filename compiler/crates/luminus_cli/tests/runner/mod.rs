@@ -21,7 +21,9 @@ use std::fmt::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
-use luminus_cli::{Report, Sources, check, check_syntax, check_within};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use luminus_cli::{Base, Report, Sources, check_syntax};
 use luminus_diagnostics::{Code, Diagnostic, Location, Severity, Sources as _, write_text};
 use luminus_kernel::{Collection, Limits, Shortcuts, Stacks, Tuning};
 
@@ -66,6 +68,36 @@ pub fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
+}
+
+/// The base of the library the programs share, `tests/std`, checked
+/// within the limits given: once for each set of limits a run checks
+/// under, on first use. A thread that asks while it is made waits for
+/// it. Every program is checked over it, and takes a module of it where
+/// the module is the same (`luminus_cli::Base`); a program with a
+/// library of its own takes none.
+pub fn base(limits: Limits) -> Arc<Base> {
+    type Bases = Mutex<Vec<(Limits, Arc<OnceLock<Arc<Base>>>)>>;
+    static BASES: Bases = Mutex::new(Vec::new());
+    let cell = {
+        let mut bases = BASES.lock().expect("no base is made under the lock");
+        match bases.iter().find(|(made, _)| *made == limits) {
+            Some((_, cell)) => Arc::clone(cell),
+            None => {
+                let cell = Arc::default();
+                bases.push((limits, Arc::clone(&cell)));
+                cell
+            }
+        }
+    };
+    let made = cell.get_or_init(|| {
+        let library = tests().join(LIBRARY);
+        let roots = [(LIBRARY.to_owned(), library.clone())];
+        let sources = Sources::load(&roots, &[library], &HashMap::new(), 1)
+            .expect("the library of the tests is read");
+        Arc::new(Base::new(&sources, limits).0)
+    });
+    Arc::clone(made)
 }
 
 /// One mark, or one diagnostic, as the two are compared: the file, the
@@ -229,7 +261,7 @@ impl<'program> Checked<'program> {
         } else {
             let sources =
                 Sources::load(&program.roots, &program.paths, texts, 1).map_err(failed)?;
-            let report = check(&sources);
+            let report = base(Limits::default()).check(&sources);
             (sources, report)
         };
         Ok(Self {
@@ -314,7 +346,7 @@ pub fn tuning_holds(
         std::thread::Builder::new()
             .name(program.name.clone())
             .stack_size(limits.tuning.stacks.room)
-            .spawn_scoped(scope, || check_within(sources, limits))
+            .spawn_scoped(scope, || base(limits).check(sources))
             .expect("a thread starts")
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))

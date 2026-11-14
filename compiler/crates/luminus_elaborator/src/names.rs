@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use luminus_diagnostics::Diagnostic;
 use luminus_kernel::{Part, Rule, Rules, Symbol};
-use luminus_structures::WordBuildHasher;
+use luminus_structures::{PersistentMap, WordBuildHasher};
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Member};
 
@@ -177,15 +177,54 @@ pub struct Header {
     /// The name errors print the module by: its path from a root, or the
     /// path of a file under no root.
     pub name: String,
-    /// Its place among the modules of the run, in the order of the run:
-    /// a module stands after those it reaches.
-    pub position: u32,
+    /// The longest chain of modules below it. With the name, it is the
+    /// place of the module in an order that is a fact of the modules and
+    /// not of the run: a module stands after those it reaches, and two
+    /// runs that hold two modules order them alike (`Module::order`).
+    pub height: u32,
     /// Whether its declarations are names the rules know: it is
     /// `std.prelude` or `std.fixed_integers`.
     pub knows: bool,
+    /// The module of the library read by its names that the file is,
+    /// where it is one.
+    pub library: Option<LibraryModule>,
     /// The modules whose `public` names are bare in the file, below its
     /// own, in the order they are looked in.
     pub bare: Vec<Arc<Module>>,
+    /// What the modules the file reaches hold below it.
+    pub below: Below,
+}
+
+/// What a file reads of the modules below it, directly or through one
+/// it reaches, besides their names: so it reads nothing of a module of
+/// the run it does not reach, and its check is a fact of the modules
+/// below it.
+#[derive(Clone, Default)]
+pub struct Below {
+    /// Whether a module below states a rule of computation.
+    rules: bool,
+    /// The modules of the library read by their names that are below.
+    library: Vec<(LibraryModule, Arc<Module>)>,
+}
+
+impl Below {
+    /// What is below a file that reaches these modules. O(the modules,
+    /// and the modules of the library below each).
+    #[must_use]
+    pub fn of(reached: &[Arc<Module>]) -> Self {
+        let mut below = Self::default();
+        for module in reached {
+            let header = &module.names.header;
+            below.rules |= header.below.rules || !module.names.rules.is_empty();
+            let own = header.library.map(|library| (library, Arc::clone(module)));
+            for (library, module) in header.below.library.iter().cloned().chain(own) {
+                if !below.library.iter().any(|(known, _)| *known == library) {
+                    below.library.push((library, module));
+                }
+            }
+        }
+        below
+    }
 }
 
 /// The names of a file that the blocks elaborated so far give. A lookup
@@ -279,6 +318,21 @@ impl Names {
     pub(crate) fn holds(&self, block: usize) -> bool {
         self.order.contains_key(&block)
     }
+
+    /// A module of the library read by its names, where the file reaches
+    /// it, directly or through a module it reaches.
+    pub(crate) fn library_below(&self, library: LibraryModule) -> Option<&Arc<Module>> {
+        let below = &self.header.below.library;
+        below
+            .iter()
+            .find(|(known, _)| *known == library)
+            .map(|(_, module)| module)
+    }
+
+    /// Whether a module below the file states a rule of computation.
+    pub(crate) fn rules_below(&self) -> bool {
+        self.header.below.rules
+    }
 }
 
 /// A file that is checked: its names, frozen.
@@ -294,6 +348,11 @@ impl Drop for Module {
     fn drop(&mut self) {
         let held = |names: &mut Names| -> Vec<Arc<Module>> {
             let mut held = std::mem::take(&mut names.header.bare);
+            held.extend(
+                std::mem::take(&mut names.header.below.library)
+                    .into_iter()
+                    .map(|(_, module)| module),
+            );
             for named in names.entries.values_mut() {
                 if matches!(named.stands, Stands::Module(_))
                     && let Stands::Module(module) =
@@ -325,10 +384,12 @@ impl Module {
         self.names.header.knows
     }
 
-    /// Its place in the order of the run.
+    /// Its place in the order of the modules: by height, then by name.
+    /// Two modules of one run have two names, and the order of two is
+    /// the same in every run that holds both.
     #[must_use]
-    pub fn position(&self) -> u32 {
-        self.names.header.position
+    pub fn order(&self) -> (u32, &str) {
+        (self.names.header.height, &self.names.header.name)
     }
 
     /// What a name stands for to another module, and whether it may be
@@ -375,23 +436,22 @@ pub enum Reached {
 /// outside every file. Whoever orders the run fills it: the roots and
 /// what each path written reaches before any file is checked, and each
 /// module when its file is. A file is checked after the modules it
-/// reaches, so it reads this and never waits.
+/// reaches, and is given the value this is when it starts, which holds
+/// them: it reads it and never waits, and what is added after is not
+/// seen through it.
 ///
 /// A path is found by its text, one lookup for each step, and a module
-/// by the address of a block of it, O(1) expected: nothing here costs
-/// the modules or the names of the run.
-#[derive(Default)]
+/// by the address of a block of it, O(log32 of the blocks of the run):
+/// nothing here costs the modules or the names of the run, and a copy
+/// costs nothing (`PersistentMap`).
+#[derive(Clone, Default)]
 pub struct Program {
-    roots: HashSet<String>,
-    paths: HashMap<String, Reached>,
+    roots: Arc<HashSet<String>>,
+    paths: Arc<HashMap<String, Reached>>,
     /// Each module as a path that ends in its file holds it.
-    modules: HashMap<u32, Stands, WordBuildHasher>,
+    modules: PersistentMap<u32, Stands>,
     /// The module of each block, by the address of the block.
-    homes: HashMap<usize, Arc<Module>, WordBuildHasher>,
-    /// Whether a module states a rule of computation.
-    any_rules: bool,
-    /// The path of each module of the library read by its names.
-    library: HashMap<LibraryModule, String>,
+    homes: PersistentMap<usize, Arc<Module>>,
 }
 
 /// A module of the library that is not always in scope and whose
@@ -410,42 +470,29 @@ impl Program {
         Self::default()
     }
 
-    /// A root, by its name.
-    pub fn root(&mut self, name: &str) {
-        self.roots.insert(name.to_owned());
+    /// The roots, by their names, and what each path from a root
+    /// reaches, the root first and a dot between the steps: what the
+    /// run knows before any file is checked.
+    #[must_use]
+    pub fn of_paths(
+        roots: impl IntoIterator<Item = String>,
+        paths: impl IntoIterator<Item = (String, Reached)>,
+    ) -> Self {
+        Self {
+            roots: Arc::new(roots.into_iter().collect()),
+            paths: Arc::new(paths.into_iter().collect()),
+            ..Self::default()
+        }
     }
 
-    /// What a path from a root reaches, the root first and a dot between
-    /// the steps.
-    pub fn reach(&mut self, path: String, reached: Reached) {
-        self.paths.insert(path, reached);
-    }
-
-    /// The module a file of the run is.
+    /// The module a file of the run is. O(its blocks) insertions.
     pub fn add(&mut self, file: u32, module: Arc<Module>) {
         for block in module.blocks() {
-            self.homes
-                .insert(Arc::as_ptr(block) as usize, Arc::clone(&module));
+            self.homes = self
+                .homes
+                .with(Arc::as_ptr(block) as usize, Arc::clone(&module));
         }
-        self.any_rules |= !module.names.rules.is_empty();
-        self.modules.insert(file, Stands::Module(module));
-    }
-
-    /// The path of a module of the library read by its names.
-    pub fn library(&mut self, module: LibraryModule, path: String) {
-        self.library.insert(module, path);
-    }
-
-    /// A module of the library read by its names, where the run reached
-    /// it.
-    pub(crate) fn library_module(&self, module: LibraryModule) -> Option<&Arc<Module>> {
-        let Reached::File(file) = self.reached(self.library.get(&module)?)? else {
-            return None;
-        };
-        match self.modules.get(&file)? {
-            Stands::Module(module) => Some(module),
-            _ => None,
-        }
+        self.modules = self.modules.with(file, Stands::Module(module));
     }
 
     pub(crate) fn is_root(&self, name: &str) -> bool {
@@ -463,10 +510,6 @@ impl Program {
     /// The module of a block of another file.
     pub(crate) fn home(&self, block: usize) -> Option<&Arc<Module>> {
         self.homes.get(&block)
-    }
-
-    pub(crate) fn any_rules(&self) -> bool {
-        self.any_rules
     }
 
     /// The rules on a head of another module.

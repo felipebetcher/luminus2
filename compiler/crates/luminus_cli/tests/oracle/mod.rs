@@ -69,6 +69,10 @@ pub struct Options {
     /// The blocks mutated so far, by their fingerprint: a block that
     /// several programs elaborate is mutated once.
     seen: Mutex<HashSet<u64>>,
+    /// Whether the blocks of the base the programs are checked over were
+    /// given to the oracle: with the first program, which reads them
+    /// beneath its own.
+    beneath: AtomicBool,
 }
 
 impl Options {
@@ -87,6 +91,7 @@ impl Options {
             operators,
             tunings,
             seen: Mutex::new(HashSet::new()),
+            beneath: AtomicBool::new(false),
         }
     }
 
@@ -343,13 +348,18 @@ pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
 /// The blocks a program's check admitted that no program gave before,
 /// with their mutants. The kernel is the one the program was checked by,
 /// with `poison` admitted first. A program with errors is mutated too:
-/// the blocks it admitted are admitted blocks.
+/// the blocks it admitted are admitted blocks. The first program gives
+/// the blocks of the base too, which every program reads beneath its
+/// own and none admits.
 pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options) -> Vec<Unit> {
-    let blocks: Vec<Arc<Block>> = kernel
+    let mut blocks: Vec<Arc<Block>> = kernel
         .admitted()
         .into_iter()
         .filter(|block| !Arc::ptr_eq(block, poison))
         .collect();
+    if !options.beneath.swap(true, Ordering::Relaxed) {
+        blocks.extend(kernel.beneath().blocks());
+    }
     let member = |index| {
         poison
             .members()
@@ -360,7 +370,7 @@ pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options)
         poison_type: (Arc::clone(poison), member(0)),
         poison: (Arc::clone(poison), member(1)),
         once: (Arc::clone(poison), member(2)),
-        unit: unit_of(&blocks),
+        unit: unit_of(&blocks).or_else(|| unit_of(&kernel.beneath().blocks())),
     });
     let kernel = Arc::new(kernel);
     let mut units = Vec::new();

@@ -4,7 +4,9 @@
 
 use std::fmt::Write;
 
-use luminus_elaborator::{BlockSource, Elaborated, Header, Names, Program, blocks, elaborate};
+use luminus_elaborator::{
+    Below, BlockSource, Elaborated, Header, Names, Program, blocks, elaborate,
+};
 use luminus_kernel::{Collection, Kernel, Limits, Part, Region, Tuning};
 use luminus_syntax::parse;
 use luminus_terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement, Unknown};
@@ -88,9 +90,11 @@ fn checked(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel, Region<Unkno
     // know.
     let mut names = Names::new(Header {
         name: "test".to_owned(),
-        position: 0,
+        height: 0,
         knows: true,
+        library: None,
         bare: Vec::new(),
+        below: Below::default(),
     });
     let program = Program::new();
     let mut region = Region::new();

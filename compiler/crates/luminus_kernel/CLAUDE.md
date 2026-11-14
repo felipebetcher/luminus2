@@ -734,6 +734,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the block before it is shared, since the block states what the walk
   kept of its levels, and gives it back shared; the kernels of the
   threads of a run (`Kernel::beside`) admit into one set of blocks.
+  `Kernel::finish` freezes that set (`AdmittedBlocks`), and a kernel
+  `over` it admits into a set of its own and reads the frozen one
+  beneath, with no lock: a later run stands on the blocks of an earlier
+  one, and its own go with it.
 - A check owns a `Region` (`value.rs`): the values, the pairs found equal
   and the types found. It is cleared between checks and no value outlives
   its check. `checkpoint` and `rollback` are for a run that tries a

@@ -809,10 +809,34 @@ pub struct Shown {
     pub blamed: Option<Site>,
 }
 
+/// The blocks a kernel and those beside it admitted, frozen: shared by
+/// `Arc` with no lock, and read beneath the set of a later run
+/// (`Kernel::over`).
+#[derive(Clone, Default)]
+pub struct AdmittedBlocks {
+    blocks: Arc<HashMap<usize, Arc<Block>, WordBuildHasher>>,
+}
+
+impl AdmittedBlocks {
+    /// Every block, in no order. O(the blocks).
+    #[must_use]
+    pub fn blocks(&self) -> Vec<Arc<Block>> {
+        self.blocks.values().cloned().collect()
+    }
+
+    /// Whether these are the blocks of another value: one freeze. O(1).
+    #[must_use]
+    pub fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.blocks, &other.blocks)
+    }
+}
+
 pub struct Kernel {
     /// The blocks admitted, by their address, which each entry keeps
     /// alive and so its own. Every kernel of a run shares them.
     admitted: Arc<Mutex<HashMap<usize, Arc<Block>, WordBuildHasher>>>,
+    /// The blocks admitted before the run, read beneath its own.
+    beneath: AdmittedBlocks,
     region: Region<Never>,
     limits: Limits,
 }
@@ -820,8 +844,17 @@ pub struct Kernel {
 impl Kernel {
     #[must_use]
     pub fn new(limits: Limits) -> Self {
+        Self::over(&AdmittedBlocks::default(), limits)
+    }
+
+    /// A kernel that admits into a set of its own and reads the blocks
+    /// given as admitted beneath it: a run over what an earlier run
+    /// admitted, whose own blocks go with it.
+    #[must_use]
+    pub fn over(beneath: &AdmittedBlocks, limits: Limits) -> Self {
         Self {
             admitted: Arc::default(),
+            beneath: beneath.clone(),
             region: Region::new(),
             limits,
         }
@@ -840,9 +873,32 @@ impl Kernel {
     pub fn beside_within(&self, limits: Limits) -> Self {
         Self {
             admitted: Arc::clone(&self.admitted),
+            beneath: self.beneath.clone(),
             region: Region::new(),
             limits,
         }
+    }
+
+    /// What this kernel, those beside it and the blocks beneath them
+    /// admitted, frozen. O(the blocks).
+    #[must_use]
+    pub fn finish(&self) -> AdmittedBlocks {
+        let admitted = self.admitted.lock().expect("no admission panics");
+        let mut blocks = (*self.beneath.blocks).clone();
+        blocks.extend(
+            admitted
+                .iter()
+                .map(|(key, block)| (*key, Arc::clone(block))),
+        );
+        AdmittedBlocks {
+            blocks: Arc::new(blocks),
+        }
+    }
+
+    /// The blocks this kernel reads beneath its own.
+    #[must_use]
+    pub fn beneath(&self) -> &AdmittedBlocks {
+        &self.beneath
     }
 
     /// The bounds each check of this kernel runs within.
@@ -852,7 +908,7 @@ impl Kernel {
     }
 
     /// Every block admitted by this kernel and those beside it, in no
-    /// order. O(the blocks).
+    /// order, and none of those beneath. O(the blocks).
     #[must_use]
     pub fn admitted(&self) -> Vec<Arc<Block>> {
         let admitted = self.admitted.lock().expect("no admission panics");
@@ -875,9 +931,10 @@ impl Kernel {
         };
         let known = |block: &Arc<Block>| Arc::as_ptr(block) as usize;
         let admitted = self.admitted.lock().expect("no admission panics");
-        let all = block
-            .imports()
-            .all(|import| admitted.contains_key(&known(import)));
+        let all = block.imports().all(|import| {
+            let key = known(import);
+            admitted.contains_key(&key) || self.beneath.blocks.contains_key(&key)
+        });
         drop(admitted);
         if !all {
             return Shown {

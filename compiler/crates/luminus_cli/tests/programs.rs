@@ -60,7 +60,7 @@ use std::time::{Duration, Instant};
 
 use luminus_cli::{Report, Sources, available_threads, check_with, in_parallel};
 use luminus_diagnostics::{Diagnostic, FixRound, Location, Sources as _};
-use luminus_kernel::{Kernel, Limits};
+use luminus_kernel::Limits;
 use runner::{
     Checked, Program, Tunings, caught, on_large_stack, programs, real, severity_word, tuning_holds,
     tunings,
@@ -294,10 +294,11 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
     }
     let sources = Sources::load(&program.roots, &program.paths, &HashMap::new(), 1)
         .map_err(|error| format!("  {error}\n"))?;
-    let mut kernel = Kernel::new(Limits::default());
+    let base = runner::base(Limits::default());
+    let mut kernel = base.kernel();
     let poison = run.nets.oracle.then(|| oracle::poison(&mut kernel));
     let start = Instant::now();
-    let report = check_with(&sources, &kernel);
+    let report = check_with(&sources, &kernel, &base);
     first.took = start.elapsed();
     let checked = Checked {
         program: &program,

@@ -191,23 +191,11 @@ The plan cites these lists as "phases 24d", "phases 31" and so on
 
     Owes:
 
-    - `check` (`luminus_cli`, `check.rs`) elaborates the blocks of a file
-      in order and takes the modules a height at a time, starting its
-      threads once per height: a chain of modules pays a start of threads
-      per link. Owed: a queue of the blocks whose mentions are ready and
-      of the modules whose imports are done, and a record taken in place
-      of `elaborate`. `Elaborated::reads` and `names_read` are what a
-      record holds, and `check` drops both today.
-    - A `Module` holds its place in the run (`Header::position`), which
-      the path order of LUS2051 compares. A record kept for another run
-      needs the order of two modules by height and path, not that number.
-    - A checked module is not shared between the programs of the test run:
-      each checks `tests/std` again, 40 ms for the prelude and 70 ms with
-      `memory`, about half of each of the 2,500 checks of `meetings` and
-      of the 1,000 of `programs` before a commit, so `pairs=all` takes
-      minutes. Standing a frozen module beside
-      (`Kernel::beside`) needs the number of a file not to be the place of
-      its module in a run.
+    - A block waits on every block before it in its file, which gives
+      it its names and its rules. Owed: a queue of the blocks whose
+      mentions are ready, once a block waits only on what it read, and a
+      record taken in place of `elaborate`. `Elaborated::reads` and
+      `names_read` are what a record holds, and `check` drops both today.
     - The levels of the program (`theory.md`, Universes; `levels.md`):
       the levels the type of a cell of static memory
       names are one at every mention, never instantiated, and the facts of

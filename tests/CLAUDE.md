@@ -73,7 +73,10 @@ but the moves over cells (`bytes_of` to `copy_bytes`, `freeze_bytes`),
 `array_of_plain_is_plain` and `Unaligned`, which the compiler does not
 read yet; its first line imports of `std.memory` only what it names. When the compiler reads the library
 whole, the runner's root becomes `library/` and `tests/std` goes. No file under `tests/std` is
-a test.
+a test. `tests/std` is checked once a run for each set of limits a
+program is checked under, and each program takes its modules from that
+check (`luminus_cli::Base`); a program with a `std` of its own checks
+its own.
 
 Run them all, one folder or one program, by a part of the path:
 

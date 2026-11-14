@@ -12,17 +12,23 @@ The program `luminus`, and the library it is made of.
   own.
 - `check`: the check of the sources and its `Report`. It orders the work
   of a run: what the graph refuses (LUS1003, and each file not checked
-  for the module it imports), then the modules a height at a time, each
-  file into its blocks, each block elaborated and shown to the kernel
-  where it was elaborated. A stage of the compiler enters
+  for the module it imports), then a queue of the modules whose imports
+  are done, each file into its blocks, each block elaborated and shown
+  to the kernel where it was elaborated. A stage of the compiler enters
   here. `check_syntax` reads the files and goes no further, and
-  `check_within` takes the bounds of each check.
+  `check_within` takes the bounds of each check. A `Base` is modules
+  checked once; a run over it takes each that is the same (its name,
+  its text, and each path reaching the same module) and checks the
+  rest.
 - `arguments`: the command line, read by hand. A command is a variant of
   `Command` and a line of `USAGE`.
 - `command`: `run`, from the arguments to what is written and the exit
   status: 0, 1 for an error in the files, 2 for a wrong use.
 - `parallel`: `in_parallel`, the same work over many things on several
-  threads. A walk that nests grows its own stack, so no thread is sized.
+  threads, and `in_order`, the same where a thing waits on others: a
+  queue of the things whose waits are over, the longest chain first,
+  with a thread started only where a thing is ready and none waits. A
+  walk that nests grows its own stack, so no thread is sized.
 
 `tests/programs.rs` is the run of the programs of `tests/`
 (`tests/CLAUDE.md`): `cargo test -p luminus_cli --test programs --
@@ -35,12 +41,14 @@ test of the kernel alone, every block admitted, written again with one
 change that makes it wrong, must be refused (`tests/CLAUDE.md`, The
 oracle). The work of the three is one queue over the threads.
 `tests/runner/` is what they share: which programs there are, what one
-is to a run, one check of it, and the tunings each is checked again
-under.
+is to a run, one check of it, the tunings each is checked again
+under, and the base of `tests/std` for each set of limits, made once
+a run, which every program is checked over.
 `tests/structure.rs` holds the recursions that pass no guard, the
 integer constants, and the places that decide a question
 (`DECIDERS`), each with its reason. `check_with` checks with a
 kernel the caller gives, which then reads what was admitted.
 `tests/modules.rs` holds what no program shows of a run of
-many modules: a chain of thousands, a module of thousands of names read
-by one, and the order of a report.
+many modules: a chain and a ladder of thousands, a module of thousands
+of names read by one, the order of a report, what a run takes from a
+base, and the threads of the queue.

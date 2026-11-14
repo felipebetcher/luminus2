@@ -391,7 +391,15 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   them into the `Module` the file is, which other files read by
   `Module::field`, one lookup. `Program` is the modules of a run as a
   file sees them: the roots, what each path reaches, and the module of
-  each block. The names hold the rules of computation in force: those of
+  each block, a value a file is given when it is taken, which holds the
+  modules it reaches. What a file reads of the modules below it besides
+  their names, the modules of the library read by their names and
+  whether one states a rule, is `Below`, in its `Header`: a file reads
+  nothing of a module of its run it does not reach, so its module is a
+  fact of its text, its name and the modules below it. A module is
+  ordered among the modules by its height and its name
+  (`Module::order`), the same in every run, for the rank of a
+  definition (LUS2051). The names hold the rules of computation in force: those of
   the lemmas of the blocks before, in the order of the blocks of the
   file; the rules on a head of another module are that module's
   (`Elaboration::rules`). A lemma whose type states `Computes` is asked

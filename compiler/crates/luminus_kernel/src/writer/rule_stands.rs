@@ -85,9 +85,11 @@ pub enum RuleRefused {
 }
 
 /// Where a definition stands in the order of the program: the place of
-/// its module among the modules, of its block among the blocks of the
-/// module, then of its body in the block.
-pub type Rank = (u32, u32, u32);
+/// its module among the modules, as its height and its name, of its
+/// block among the blocks of the module, then of its body in the block.
+/// The order of modules is a fact of the modules, so a rule checked in
+/// one run is ordered alike in every run that holds its module.
+pub type Rank = ((u32, Arc<str>), u32, u32);
 
 /// Checks that a lemma which states a rule of computation is one, with
 /// the rules in force where it is declared, and gives the rule. `scope`

@@ -1380,7 +1380,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
     }
 
     fn any_rules(&self) -> bool {
-        !self.names.rules.is_empty() || self.program.any_rules()
+        !self.names.rules.is_empty() || self.names.rules_below()
     }
 
     fn rule_read(&mut self, rule: &'s Arc<Rule>) -> Option<Term> {

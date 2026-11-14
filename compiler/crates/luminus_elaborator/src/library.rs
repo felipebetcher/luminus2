@@ -425,8 +425,8 @@ impl<'s> Elaboration<'s> {
 
     /// The block and the member a name of a module of the library not
     /// always in scope is: of the file itself where the file is one of
-    /// the library that knows, or of that module where the run reached
-    /// it, whatever it exports.
+    /// the library that knows, or of that module where the file reaches
+    /// it, directly or through a module it reaches, whatever it exports.
     pub(crate) fn library_member_of(
         &mut self,
         module: crate::names::LibraryModule,
@@ -436,9 +436,9 @@ impl<'s> Elaboration<'s> {
         if let Some(found) = self.library_member(name, before) {
             return Some(found);
         }
-        let program: &'s crate::names::Program = self.program;
-        match program
-            .library_module(module)
+        let names: &'s crate::names::Names = self.names;
+        match names
+            .library_below(module)
             .and_then(|module| self.known_field(module, name.spelling()))
         {
             Some(Stands::Member(block, member)) => Some((block, *member)),

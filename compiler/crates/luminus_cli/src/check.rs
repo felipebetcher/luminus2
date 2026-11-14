@@ -9,15 +9,25 @@
 //! file, and one that reaches a file that is not checked, are listed as
 //! not checked, each with the module it imports that it waits on.
 //!
-//! Every other file is grouped into its blocks, and each block is
-//! elaborated in an order in which it stands after the blocks it
-//! mentions. The files of one height reach none of each other, so they
-//! are elaborated at the same time; when a height is done, each of its
-//! files is a `Module`, frozen, that the files above it read with no
-//! lock. A block that is whole is frozen and shown to the kernel where
-//! it was elaborated, before it is shared: the kernel's walk keeps what
-//! the block states of its levels, which the blocks after it read. The
-//! kernels of the threads of a run admit into one set of blocks.
+//! Every other file waits in a queue on the files its paths reach, and
+//! is checked once they are done (`parallel.rs`, `in_order`): no file
+//! waits on one it does not reach, and the threads are started once a
+//! run. A file is given the modules of the run as they are when it is
+//! taken (`Program`, a value), which hold every module it reaches, and
+//! what is below it (`Below`); it reads nothing else of the run, so its
+//! module is a fact of its text, its name and the modules below it.
+//! That is what lets a `Base`, modules checked once, stand under later
+//! runs: a file that is a module of the base, with the same text and
+//! each path reaching the same module, is taken from it.
+//!
+//! A file checked is grouped into its blocks, each elaborated in an
+//! order in which it stands after the blocks it mentions; when its
+//! blocks are done it is a `Module`, frozen, that the files above it
+//! read with no lock. A block that is whole is frozen and shown to the
+//! kernel where it was elaborated, before it is shared: the kernel's
+//! walk keeps what the block states of its levels, which the blocks
+//! after it read. The kernels of the threads of a run admit into one
+//! set of blocks, over the blocks of the base.
 //!
 //! What is shown is final: a frozen block does not change, the blocks
 //! it mentions are frozen, and a cycle of forward declarations is one
@@ -25,26 +35,29 @@
 //! mentions one the kernel refused is refused in turn, and only the
 //! first refusal is reported.
 //!
-//! The unit of work is one block and the names it needs. A queue of the
-//! blocks whose mentions are ready, and a record taken in place of an
-//! elaboration, both enter at the call of `elaborate`: what a block read
-//! of other modules is `Elaborated::names_read` and `Elaborated::reads`.
+//! A block is given the names and the rules of every block before it in
+//! its file, so the blocks of a file are elaborated in their order. A
+//! record taken in place of an elaboration enters at the call of
+//! `elaborate`: what a block read of other modules is
+//! `Elaborated::names_read` and `Elaborated::reads`.
 //!
 //! An elaboration and the kernel's check run on a thread nothing sized: a
 //! walk that nests grows its own stack (`luminus_kernel`, `Limits`).
 //!
 //! Time: the order of the modules, the elaboration of the blocks over
-//! the threads a height at a time, the kernel's check of each, and the
-//! sort of what is reported. Space: the blocks of the run, and one
-//! region for each thread.
+//! the threads, the kernel's check of each, O(the text and the paths) of
+//! a module taken from the base, and the sort of what is reported.
+//! Space: the blocks of the run, and one region for each thread.
 
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
-use luminus_elaborator::{Header, Module, Names, Program, blocks, elaborate};
-use luminus_kernel::{Kernel, Limits, Region};
+use luminus_elaborator::{Below, Header, Module, Names, Program, blocks, elaborate};
+use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Region};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::order::{Order, order};
-use crate::{Sources, available_threads, parallel::in_parallel};
+use crate::parallel::in_order;
+use crate::{Sources, available_threads};
 
 /// What could not be checked: a definition, behind the name of its
 /// module, and the first name it mentions that has no type; or a module
@@ -65,6 +78,8 @@ pub struct NotChecked {
 pub struct Report {
     diagnostics: Vec<Diagnostic<Location>>,
     not_checked: Vec<NotChecked>,
+    /// The modules taken from the base of the run.
+    taken: usize,
 }
 
 impl Report {
@@ -80,6 +95,13 @@ impl Report {
         &self.not_checked
     }
 
+    /// How many modules the run took from its base, checking none of
+    /// them again.
+    #[must_use]
+    pub fn taken(&self) -> usize {
+        self.taken
+    }
+
     /// Whether the run fails: it has an error, or a warning that counts as
     /// one.
     #[must_use]
@@ -91,7 +113,7 @@ impl Report {
 }
 
 /// What one file gives the report.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Found {
     diagnostics: Vec<Diagnostic<Location>>,
     not_checked: Vec<NotChecked>,
@@ -144,6 +166,7 @@ fn sorted(
     Report {
         diagnostics,
         not_checked,
+        taken: 0,
     }
 }
 
@@ -156,69 +179,339 @@ pub fn check(sources: &Sources) -> Report {
 /// Checks the files, each check within the bounds given.
 #[must_use]
 pub fn check_within(sources: &Sources, limits: Limits) -> Report {
-    check_with(sources, &Kernel::new(limits))
+    Base::none(limits).check(sources)
 }
 
 /// Checks the files, each block admitted by a kernel beside the one
 /// given, within its bounds: whoever gives it reads what was admitted.
+/// A file that is a module of the base is taken from it, where the
+/// kernel stands on the base and checks within its bounds.
 #[must_use]
-pub fn check_with(sources: &Sources, kernel: &Kernel) -> Report {
+pub fn check_with(sources: &Sources, kernel: &Kernel, base: &Base) -> Report {
+    let run = run(sources, kernel, base);
+    run.report(sources)
+}
+
+/// Modules checked once, which a later run takes where a file of it is
+/// one of them: the same name, the same text, and each path it writes
+/// reaching the same module. A module's check reads nothing else of its
+/// run (`luminus_elaborator`, `Header`), so the key is inductive, each
+/// module by the identity of those below it, as a build system keys an
+/// action by its inputs. Each module is checked within the bounds of
+/// the base, and its blocks are admitted beneath every run over it.
+pub struct Base {
+    limits: Limits,
+    admitted: AdmittedBlocks,
+    /// Each module, by its name.
+    modules: HashMap<String, Kept>,
+}
+
+/// A module of a base and what it was checked from.
+struct Kept {
+    text: String,
+    /// Each path its file writes and the module it reaches, in the
+    /// order of the file's edges.
+    edges: Vec<(String, Arc<Module>)>,
+    module: Arc<Module>,
+    /// What its file reported, at its number in the run of the base.
+    found: Found,
+}
+
+impl Base {
+    /// No module, and checks within these bounds.
+    #[must_use]
+    pub fn none(limits: Limits) -> Self {
+        Self {
+            limits,
+            admitted: AdmittedBlocks::default(),
+            modules: HashMap::new(),
+        }
+    }
+
+    /// Checks the files and keeps every module checked, with what the
+    /// check of the files reports.
+    #[must_use]
+    pub fn new(sources: &Sources, limits: Limits) -> (Self, Report) {
+        let none = Self::none(limits);
+        let kernel = none.kernel();
+        let run = run(sources, &kernel, &none);
+        let mut modules = HashMap::new();
+        for file in sources.files() {
+            let Some(module) = &run.modules[file.index()] else {
+                continue;
+            };
+            let edges = sources
+                .edges(file)
+                .iter()
+                .map(|edge| {
+                    let to = edge.to.expect("a file checked reaches every path");
+                    let reached = run.modules[to.index()].clone();
+                    (
+                        edge.path.clone(),
+                        reached.expect("a file reached is checked first"),
+                    )
+                })
+                .collect();
+            let kept = Kept {
+                text: sources.tree(file).text().to_owned(),
+                edges,
+                module: Arc::clone(module),
+                found: run.found[file.index()].clone(),
+            };
+            modules.insert(sources.module(file).to_owned(), kept);
+        }
+        let base = Self {
+            limits,
+            admitted: kernel.finish(),
+            modules,
+        };
+        (base, run.report(sources))
+    }
+
+    /// A kernel that stands on the base: a run over it admits into a
+    /// set of its own.
+    #[must_use]
+    pub fn kernel(&self) -> Kernel {
+        Kernel::over(&self.admitted, self.limits)
+    }
+
+    /// The blocks the base admitted.
+    #[must_use]
+    pub fn admitted(&self) -> &AdmittedBlocks {
+        &self.admitted
+    }
+
+    /// Checks the files over the base.
+    #[must_use]
+    pub fn check(&self, sources: &Sources) -> Report {
+        check_with(sources, &self.kernel(), self)
+    }
+
+    /// The module a file is, where it is one of the base: what its file
+    /// reported, at its number in this run. `reached` is the module each
+    /// path of the file reaches. O(its text and its paths).
+    fn taken(
+        &self,
+        sources: &Sources,
+        file: File,
+        reached: &[Arc<Module>],
+    ) -> Option<(Found, Arc<Module>)> {
+        let kept = self.modules.get(sources.module(file))?;
+        let edges = sources.edges(file);
+        let same = kept.text == sources.tree(file).text()
+            && edges.len() == kept.edges.len()
+            && edges.iter().zip(reached).zip(&kept.edges).all(
+                |((edge, reached), (path, module))| {
+                    *path == edge.path && Arc::ptr_eq(reached, module)
+                },
+            );
+        if !same {
+            return None;
+        }
+        let found = Found {
+            diagnostics: kept
+                .found
+                .diagnostics
+                .iter()
+                .map(|diagnostic| {
+                    diagnostic
+                        .clone()
+                        .map_places(|place| Location { file, ..place })
+                })
+                .collect(),
+            not_checked: kept
+                .found
+                .not_checked
+                .iter()
+                .map(|left| NotChecked {
+                    file,
+                    ..left.clone()
+                })
+                .collect(),
+        };
+        Some((found, Arc::clone(&kept.module)))
+    }
+}
+
+/// What the check of a run found: what each file reported and the
+/// module each checked file is, by its number.
+struct Run {
+    diagnostics: Vec<Diagnostic<Location>>,
+    not_checked: Vec<NotChecked>,
+    order: Order,
+    found: Vec<Found>,
+    modules: Vec<Option<Arc<Module>>>,
+    taken: usize,
+}
+
+impl Run {
+    fn report(self, sources: &Sources) -> Report {
+        let mut diagnostics = self.diagnostics;
+        let mut not_checked = self.not_checked;
+        for file in &self.order.files {
+            let found = &self.found[file.index()];
+            diagnostics.extend(found.diagnostics.iter().cloned());
+            not_checked.extend(found.not_checked.iter().cloned());
+        }
+        let mut report = sorted(sources, &self.order, diagnostics, not_checked);
+        report.taken = self.taken;
+        report
+    }
+}
+
+/// What a run shares while its modules are checked.
+struct Checking {
+    program: Program,
+    modules: Vec<Option<Arc<Module>>>,
+    found: Vec<Found>,
+    taken: usize,
+}
+
+/// A file taken from the queue: what it is given to be checked by.
+struct Taken {
+    file: File,
+    header: Header,
+    program: Program,
+    /// The module each path of the file reaches, in the order of its
+    /// edges, where the base may hold the file.
+    reached: Option<Vec<Arc<Module>>>,
+}
+
+fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
     let limits = kernel.limits();
+    let base = (kernel.beneath().same(&base.admitted) && limits == base.limits).then_some(base);
     let order = order(sources);
     let count = sources.files().len();
     let mut diagnostics = sources.diagnostics().to_vec();
     let mut not_checked = Vec::new();
     let checked = graph_errors(sources, &order, &mut diagnostics, &mut not_checked);
 
-    let mut program = Program::new();
-    for root in sources.roots() {
-        program.root(root);
+    let program = Program::of_paths(
+        sources.roots().map(str::to_owned),
+        sources.reached().iter().cloned(),
+    );
+    let library = crate::sources::library_paths();
+    // The files checked, in the order of the run, each with those it
+    // waits on: the files its paths reach, each once.
+    let files: Vec<File> = order
+        .files
+        .iter()
+        .copied()
+        .filter(|file| checked[file.index()])
+        .collect();
+    let mut thing = vec![usize::MAX; count];
+    for (index, file) in files.iter().enumerate() {
+        thing[file.index()] = index;
     }
-    for (path, reached) in sources.reached() {
-        program.reach(path.clone(), *reached);
-    }
-    for (module, path) in crate::sources::library_paths() {
-        program.library(module, path);
-    }
-    let mut modules: Vec<Option<Arc<Module>>> = vec![None; count];
-    {
-        // The files of one height reach none of each other.
-        let files: Vec<File> = order
-            .files
-            .iter()
-            .copied()
-            .filter(|file| checked[file.index()])
-            .collect();
-        for wave in
-            files.chunk_by(|left, right| order.height[left.index()] == order.height[right.index()])
-        {
-            let work: Vec<(File, Header)> = wave
+    let waits_on: Vec<Vec<usize>> = files
+        .iter()
+        .map(|file| {
+            let mut waits: Vec<usize> = sources
+                .edges(*file)
                 .iter()
-                .map(|file| {
-                    let bare = sources.bare(*file).iter();
-                    let header = Header {
-                        name: sources.module(*file).to_owned(),
-                        position: order.position[file.index()],
-                        knows: sources.knows(*file),
-                        bare: bare
-                            .filter_map(|bare| modules[bare.index()].clone())
-                            .collect(),
-                    };
-                    (*file, header)
-                })
+                .filter_map(|edge| edge.to.map(|to| thing[to.index()]))
                 .collect();
-            let found = in_parallel(&work, available_threads(), |(file, header)| {
-                check_file(sources, *file, header.clone(), &program, limits, kernel)
-            });
-            for ((file, _), (found, module)) in work.iter().zip(found) {
-                diagnostics.extend(found.diagnostics);
-                not_checked.extend(found.not_checked);
-                program.add(file.index() as u32, Arc::clone(&module));
-                modules[file.index()] = Some(module);
-            }
+            waits.sort_unstable();
+            waits.dedup();
+            waits
+        })
+        .collect();
+    // The longest chain of files that wait on each, found from the top:
+    // a file stands after those it waits on.
+    let mut rank = vec![0u32; files.len()];
+    for index in (0..files.len()).rev() {
+        for waited in &waits_on[index] {
+            rank[*waited] = rank[*waited].max(rank[index] + 1);
         }
     }
-    sorted(sources, &order, diagnostics, not_checked)
+    let checking = Checking {
+        program,
+        modules: vec![None; count],
+        found: vec![Found::default(); count],
+        taken: 0,
+    };
+    let take = |index: usize, checking: &Checking| {
+        let file = files[index];
+        let module = |file: &File| {
+            checking.modules[file.index()]
+                .clone()
+                .expect("a file is checked after those it reaches")
+        };
+        let reached: Vec<Arc<Module>> = waits_on[index]
+            .iter()
+            .map(|waited| module(&files[*waited]))
+            .collect();
+        let name = sources.module(file);
+        let header = Header {
+            name: name.to_owned(),
+            height: order.height[file.index()],
+            knows: sources.knows(file),
+            library: library
+                .iter()
+                .find(|(_, path)| path == name)
+                .map(|(library, _)| *library),
+            bare: sources.bare(file).iter().map(module).collect(),
+            below: Below::of(&reached),
+        };
+        Taken {
+            file,
+            header,
+            program: checking.program.clone(),
+            reached: base.map(|_| {
+                let edges = sources.edges(file).iter();
+                edges
+                    .map(|edge| module(&edge.to.expect("a file checked reaches every path")))
+                    .collect()
+            }),
+        }
+    };
+    let work = |taken: Taken| {
+        let from_base = base
+            .zip(taken.reached.as_deref())
+            .and_then(|(base, reached)| base.taken(sources, taken.file, reached));
+        match from_base {
+            Some((found, module)) => (found, module, true),
+            None => {
+                let (found, module) = check_file(
+                    sources,
+                    taken.file,
+                    taken.header,
+                    &taken.program,
+                    limits,
+                    kernel,
+                );
+                (found, module, false)
+            }
+        }
+    };
+    let done = |index: usize,
+                (found, module, taken): (Found, Arc<Module>, bool),
+                checking: &mut Checking| {
+        let file = files[index];
+        checking
+            .program
+            .add(file.index() as u32, Arc::clone(&module));
+        checking.modules[file.index()] = Some(module);
+        checking.found[file.index()] = found;
+        checking.taken += usize::from(taken);
+    };
+    let checking = in_order(
+        &waits_on,
+        &rank,
+        available_threads(),
+        checking,
+        take,
+        work,
+        done,
+    );
+    Run {
+        diagnostics,
+        not_checked,
+        order,
+        found: checking.found,
+        modules: checking.modules,
+        taken: checking.taken,
+    }
 }
 
 /// What the graph of the modules refuses, and which files are checked:

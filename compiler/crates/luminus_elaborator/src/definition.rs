@@ -219,18 +219,24 @@ pub fn elaborate<'s>(
                         }
                         let own = names.order.len() as u32;
                         // A definition stands above those of the modules
-                        // before its own in the order of the run, then
+                        // before its own in the order of the modules, then
                         // above those of the blocks before its own.
+                        let header = &names.header;
+                        let own_module = (header.height, Arc::<str>::from(header.name.as_str()));
                         let precedence = |of: &Arc<Block>, member: Member| {
                             let address = Arc::as_ptr(of) as usize;
                             let (module, place) = if Arc::ptr_eq(of, &block) {
-                                (names.header.position, own)
+                                (own_module.clone(), own)
                             } else if let Some(place) = names.order.get(&address) {
-                                (names.header.position, *place)
+                                (own_module.clone(), *place)
                             } else {
                                 let home = program.home(address);
+                                let module = home.map_or((0, Arc::from("")), |module| {
+                                    let (height, name) = module.order();
+                                    (height, Arc::from(name))
+                                });
                                 (
-                                    home.map_or(0, |module| module.position()),
+                                    module,
                                     home.and_then(|module| module.names.order.get(&address))
                                         .copied()
                                         .unwrap_or(0),
