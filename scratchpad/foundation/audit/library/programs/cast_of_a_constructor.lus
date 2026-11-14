@@ -1,0 +1,34 @@
+// proofs.md, Equal types: where a value of type `A` stands where `B` is
+// expected, and the two are one function at arguments that differ, the
+// checker proves each pair equal by a hypothesis in scope and casts. A
+// constructor is a value: `.Done`, a `Ch(.Nil)`, where `Ch(items)` is
+// expected with `items == .Nil` in scope, is cast. Accepted: nothing is
+// reported.
+// The checker gives LUS2001 at each constructor (`direct`, `inside`,
+// `reversed`): the result of the constructor is unified with the type
+// expected, and fails, before any cast is tried. A variable or a binding of
+// the same type is cast (`variable`, `bound`).
+Ch = ghost type (items: List(u64)) {
+    Done: Self(.Nil),
+    Link(item: u64 = _, tail: List(u64) = _, more: Self(tail)): Self(.Prepend(item, tail)),
+};
+
+direct = function (items: List(u64), none: items == .Nil) -> Ch(items) {
+    .Done
+};
+
+inside = function (items: List(u64), x: u64, none: items == .Nil) -> Ch(.Prepend(x, items)) {
+    .Link(.Done)
+};
+
+reversed = function (items: List(u64), x: u64, none: List.Nil == items) -> Ch(.Prepend(x, items)) {
+    .Link(.Done)
+};
+
+variable = function (items: List(u64), none: items == .Nil, d: Ch(.Nil)) -> Ch(items) {
+    d
+};
+bound = function (items: List(u64), none: items == .Nil) -> Ch(items) {
+    d: Ch(.Nil) = .Done;
+    d
+};

@@ -1,0 +1,7 @@
+// syntax.md, Defaults: a type former is an erased callee, so a parameter of
+// a `type` takes a default. Its constructor's fields are judged on their own:
+// a field of plain data has none here, and the default of the parameter is no
+// default of a field.
+Stack = type (n: u64 = 3) {
+    (head: u64, more: u64),
+};

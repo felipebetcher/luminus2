@@ -1,0 +1,15 @@
+// proofs.md, Decided arithmetic: `Filled` of a slice of an array literal in
+// hand is decided, and the kernel checks what the checker found. The checker
+// accepts `g`, and the kernel then refuses it (LUS7001, NotRefuted): a fault.
+// Without `full` the same call checks. `load_lanes` of simd.lus has this
+// binder: examples/lanes.lus:113 and every load of its file. The checker also
+// warns (LUS2053) that no call can find `full`, which it then finds.
+(Pointer, Access, Part) = std.memory;
+external f: function (n: Natural = _, at: Pointer(Array(u32, n)), cells: ghost Array(u32, n) = _, part: Part = _, i: u64, fits: i + 4 <= n = _,
+    full: Filled(T = Array(u32, 4), take(4, drop(i, cells))) = _,
+    access: Access(at, cells, part = part) = _) -> (got: u32, access);
+g = function () -> u32 {
+    numbers: Array(u32, 8) = [1, 2, 3, 4, 5, 6, 7, 8];
+    (got) = f(at = numbers.pointer, i = 4);
+    got
+};

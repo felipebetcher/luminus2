@@ -1,0 +1,11 @@
+// syntax.md, `match`, Refinement: a scrutinee that is no name is first a
+// binding with no name, and its occurrences in the expected type are read as
+// it. So in the branch `.Yes` the expected type's `match` on `a == b` takes
+// its `.Yes` branch. Accepted.
+step = function (a: Natural, b: Natural, x: Natural, y: Natural, less_or_equal: x <= y)
+    -> match a == b { .Yes { x + 1 } .No { x } } <= match a == b { .Yes { y + 1 } .No { y } } {
+    match a == b {
+        .Yes { _ }
+        .No { _ }
+    }
+};

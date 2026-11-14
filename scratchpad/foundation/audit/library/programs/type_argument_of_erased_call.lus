@@ -1,0 +1,13 @@
+// values.md, Constants and keys, Keys: at a call that is not compiled, a
+// key's argument is an erased argument as any other, neither computed nor
+// asked to be closed. `open` is a tracked function, so no call of it is
+// compiled, and `P` takes `Access(at, 3)`, which names the parameter `at`.
+// The checker computes the argument and refuses the call: "stuck at `at`, a
+// variable that is no key" (LUS2029). `at_elimination` of atomic.lus has this
+// shape: examples/seq_cell.lus:49 meets it once the error at :66 is gone.
+(Pointer, Access) = std.memory;
+external Box: function (P: tracked Type) -> tracked Type;
+external open: tracked function (P: tracked Type = _, kept: Box(P) = _) -> (held: P);
+use = function (at: Pointer(u64), kept: Box(Access(at, 3))) -> (held: Access(at, 3) = _) {
+    open(kept = kept);
+};

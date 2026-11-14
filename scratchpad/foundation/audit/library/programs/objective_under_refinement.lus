@@ -1,0 +1,31 @@
+// proofs.md, Decided arithmetic, and theory.md, Objective: a branch of a
+// `match` on `zero` refines it, so the `P` of `turn` is `Unit` in each branch,
+// and `Objective(P)` is decided there. `plain_unit` is the same call at
+// `Unit` as written.
+atomic = std.atomic;
+(Pointer) = std.memory;
+(Name) = std.logical;
+(Phase, Write, View, Turn, At) = std.atomic;
+phase_of = function (value: u64 = _, zero: Decision(value == 0)) -> Phase {
+    match zero {
+        .Yes { .Final }
+        .No { .Open }
+    }
+};
+no_turn = tracked function (
+    at: ghost Pointer(u64),
+    id: Name,
+    value: ghost u64 = _,
+    w: Write,
+    v: View = _,
+    zero: ghost Decision(value == 0),
+    turn: At(match phase_of(zero) { .Held { Turn(at, id, w) } .Open { Unit } .Final { Unit } }, v) = _,
+) {
+    match zero {
+        .Yes { atomic.at_objective(kept = turn); }
+        .No { atomic.at_objective(kept = turn); }
+    }
+};
+plain_unit = tracked function (v: View = _, turn: At(Unit, v) = _) {
+    atomic.at_objective(kept = turn);
+};

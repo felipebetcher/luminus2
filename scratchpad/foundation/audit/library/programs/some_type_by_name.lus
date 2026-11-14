@@ -1,0 +1,25 @@
+// syntax.md, Some value of a type: a `type` with value parameters left out
+// is the type of some value of it, `ArrayList(T = u64)`; a `Pointer` over it
+// points to the value, and `Access(at, held)` takes a value of it as its
+// content (memory.md, Access). Accepted: nothing is reported.
+// The checker gives LUS2001 at `held` in `Access(vector, held, ...)`, and in a
+// type that holds no value of it, LUS2002 "cannot infer `items`" at the
+// `Pointer`: it reads a parameter left out as an unknown to infer.
+(Pointer, Access) = std.memory;
+
+Box = type (T: Type = _, items: List(T)) {
+    (count: u64),
+};
+
+size = function (
+    T: free Type = _,
+    vector: Pointer(Box(T = T)),
+    held: ghost Box(T = T) = _,
+    read: Access(vector, held, part = _) = _,
+) -> (count: u64, read = _) {
+    (count = vector.count)
+};
+
+Kept = function (T: Type = _, vector: Pointer(Box(T = T)), n: Natural) -> ghost Type {
+    Equal(n, n)
+};

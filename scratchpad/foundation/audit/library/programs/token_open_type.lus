@@ -1,0 +1,8 @@
+// tokens.md, The search: an argument the request leaves open is found by
+// unification. Here it is the type `T`, and `c` is the one candidate.
+external Box: function (T: tracked Type) -> tracked Type;
+external Tok: tracked Type;
+external take: tracked function (T: tracked Type = _, c: Box(T) = _) -> (c: Box(T));
+use = tracked function (c: Box(Tok)) -> (c: Box(Tok)) {
+    take()
+};

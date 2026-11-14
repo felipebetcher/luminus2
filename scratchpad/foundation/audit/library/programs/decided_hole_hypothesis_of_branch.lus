@@ -1,0 +1,29 @@
+Units = ghost type { Nothing, Units(more: Natural) };
+units_join = function (a: Units, b: Units) -> Units {
+    match a {
+        .Nothing { b }
+        .Units(m) {
+            match b {
+                .Nothing { a }
+                .Units(n) { .Units(.Successor(m + n)) }
+            }
+        }
+    }
+};
+Both = ghost type (handles: Natural, more: Natural) {
+    (count: handles == .Successor(more), sum: Unit),
+};
+Agrees = function (handles: Natural, units: Units) -> ghost Type {
+    match units {
+        .Nothing { handles == 0 }
+        .Units(more) { Both(handles, more) }
+    }
+};
+clone_keeps = function (handles: Natural, rest: Units,
+    holds: Agrees(handles, units_join(.Units(0), rest)),
+) -> Agrees(.Successor(handles), units_join(.Units(1), rest)) {
+    match rest {
+        .Nothing { .(_, .()) }
+        .Units(n) { .(many, all) = holds; c: .Successor(handles) == .Successor(.Successor(.Successor(n))) = _; .(c, all) }
+    }
+};

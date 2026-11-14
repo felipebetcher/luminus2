@@ -1,0 +1,9 @@
+// proofs.md, Decided arithmetic, Terms: each atom of a view the procedure
+// meets is stated in its range, and two atoms that convert are one unknown.
+// `pattern(x)` of an unsigned word converts with `natural(x)`, so they are
+// one unknown, and its range holds. The checker reads the hypothesis first,
+// meets the atom as `pattern(x)`, states no range, and refuses the goal with a
+// counterexample no word has: `l` = 4294967296. With the goal read alone it
+// accepts. It is why `rotate_left` and every operation whose equation is
+// stated over `pattern` lose the range of their operands.
+d = function (x: u32, l: Natural, h: l == pattern(x)) -> natural(x) < 4294967296 { _ };

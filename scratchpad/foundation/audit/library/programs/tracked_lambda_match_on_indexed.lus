@@ -1,0 +1,19 @@
+Out = tracked type (old: u64) {
+    Last(last: Unit = _),
+    More,
+};
+external step: tracked function (P: tracked Type = _, Q: tracked Type = _, kept: P = _, f: tracked function (held: P = _) -> (got: Q)) -> (kept: Q);
+not_last = tracked function (old: ghost u64 = _, got: Out(old)) {
+    (kept = nothing) = step(
+        P = Out(old),
+        f = function (held = out) {
+            match out {
+                .Last { (got = .()) }
+                .More { (got = .()) }
+            }
+        },
+        Q = Unit,
+        kept = got,
+    );
+    .() = nothing;
+};

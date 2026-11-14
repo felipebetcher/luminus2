@@ -1,0 +1,13 @@
+// values.md, Operators, Propositions over numbers: an operator of arithmetic
+// counts as each of its leaves, and a block with no statement inside an
+// expression only groups. So each proposition below meets in `Natural`, every
+// word read by `natural`, and nothing is owed. The checker reads a group of
+// words as a sum at `u64`: LUS2001 at line 9, where the group meets a
+// `Natural`, and a fit owed at line 12 (LUS3001), where the group is words
+// alone.
+braced = function (a: u64, b: u64, c: u64) -> Type {
+    a + b * power_of_two(64) == c + { a + b * power_of_two(64) }
+};
+words_alone = function (a: u64, b: u64, c: u64) -> Type {
+    a + b * power_of_two(64) == power_of_two(64) * b + { a + c }
+};

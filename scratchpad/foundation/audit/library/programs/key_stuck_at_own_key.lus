@@ -1,0 +1,8 @@
+// values.md, Keys: an argument for a `Type` binder of a function that runs
+// is computed at the call; stuck only at a key of the definition, as `T`
+// here, it is computed in each copy, and the definition is accepted.
+(Pointer, size) = std.memory;
+external view: function (U: Type, at: Pointer(u8)) -> Pointer(U);
+bytes_view = function (T: Type, at: Pointer(u8)) -> Pointer(Array(u8, size(T))) {
+    view(U = Array(u8, size(T)), at)
+};

@@ -1,0 +1,13 @@
+// values.md, Constants and keys: `constant e` normalizes `e` to a value form,
+// and a name a pattern binds out of a closed value is closed. proofs.md,
+// Decided arithmetic, Terms: a name a binding or a pattern made a number is
+// that number. So `natural(s)` below is 13330, 0x1234 with its bytes the other
+// way, and both holes hold. The checker decides `s == 13330`, and refuses the
+// sum (LUS3001), where `s` is the result of an operation of the machine; of a
+// function written in Luminus it accepts the same.
+f = function () -> u16 {
+    (result = s) = constant swap_bytes(a = 4660, sign = .Unsigned, width = .Bits16);
+    alone: s == 13330 = _;
+    summed: natural(s) + 1 == 13331 = _;
+    s
+};

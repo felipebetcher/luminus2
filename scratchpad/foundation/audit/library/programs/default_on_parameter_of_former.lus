@@ -1,0 +1,12 @@
+// syntax.md, Defaults: a default goes on a binder that does not run, and a
+// former erases its value parameters whatever their class (syntax.md, Some
+// value of a type). `ArrayList` declares `A: Allocator = memory.malloc` as
+// the example. Accepted: nothing is reported.
+// The checker gives LUS2022 at the field `x`, the binder at the position of
+// `n`, where `n` is of a class that runs (`u64`, an `Allocator`); at a
+// `Natural` or a `Type` it accepts.
+Counted = type (n: u64 = 0) {
+    (
+        x: u64,
+    ),
+};

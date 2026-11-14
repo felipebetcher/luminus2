@@ -1,0 +1,5 @@
+(Pointer, Part, Region, Allocation, join_allocation) = std.memory;
+joined = tracked function (T: Type, at: ghost Pointer(T), by: Region, p: Part, q: Part, left: Allocation(at, by = by, part = p), right: Allocation(at, by = by, part = q))
+    -> (allocation: Allocation(at, by = by, part = p + q)) {
+    join_allocation(at, by, p, q)
+};

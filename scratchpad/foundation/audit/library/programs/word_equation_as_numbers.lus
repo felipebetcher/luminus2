@@ -1,0 +1,8 @@
+// theory.md, Conversion and equality: a view is injective, so an `Equal` of
+// two words and one of their numbers convert. The arithmetic reads `same`
+// as `natural(a) == natural(b)`. Accepted.
+external number_of: function (x: u64) -> u64;
+numbers = function (a: u64, b: u64, c: u64, same: number_of(a) == number_of(b), there: natural(c) == natural(number_of(a)))
+    -> natural(c) == natural(number_of(b)) {
+    _
+};
