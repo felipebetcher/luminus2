@@ -561,7 +561,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - `cells::address_taken` becomes a property of the binder.
 - **Rows.**
   - a4.8, a4.9, a4.10, a4.11, a4.12: `a4/m2/paths.lus`.
-  - a4.13: `a4/m2/binder_cells.lus`.
+  - a4.13, all but line 25: `a4/m2/binder_cells.lus`.
   - a4.14, a fault (LUS7001): `a4/m2/paths.lus:34`.
   - a4.4, the `move_field` half, a fault: `a4/m2/move_field.lus`.
   - a4.31: `a4/m2/paths.lus:10`.
@@ -591,6 +591,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a4.45, a defect: `a4/m2/outer.lus`.
   - a4.48: `a4/m2/packed.lus`.
   - a4.3: `a4/m2/reading_is_knowing.lus`.
+  - a4.13, line 25 of `a4/m2/binder_cells.lus`, from unit 13: `total`
+    already has a cell, and the LUS3001 comes from a second read of the
+    cell giving another value than the first. That is "reading is
+    knowing". Unit 13 puts the function in `tests/`, with a line in
+    `tests/meetings/waits.txt` naming unit 14, and this unit takes it out.
   - Also: `answer.pointer.dereference` of a constant, from a5 (its
     `p/frozen.lus:30`).
 - **From the library (#965).** `library/programs/read_element_is_content.lus` (examples/exposed,
