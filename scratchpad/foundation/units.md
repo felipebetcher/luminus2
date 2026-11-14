@@ -48,8 +48,8 @@ of the tests until the library checks whole. An `external` it adds gets
 its row and its lemma in `model/` in the same commit, which the commit
 hook refuses without them (`model/CLAUDE.md`).
 
-Send your plan to the coordinator (#494) before you build, and end that
-turn: it reads the plan, and writes only where something in it is
+Send your plan to the coordinator (#494) when it is written, and go on
+building: it reads the plan, and writes only where something in it is
 unclear or seems off course; it does not decide for you. The decisions
 are yours, including which programs the language accepts: research,
 decide, and write the decision and its reason where it belongs. Ask the
@@ -62,12 +62,30 @@ it is about, and the file is deleted. Every file here says what is true
 now: what was done, moved or tried is in git.
 
 Units run side by side, each on its own branch, `unit/N`, cut from
-`main`. Commit there as you go. When the unit is done, rebase the branch
-on `origin/main`, run `compiler/check.sh` and the closing run on the
-result, push the branch, and report. The coordinator then moves `main`
-to it and marks the unit done in the plan. A conflict in the rebase is
-yours to resolve: read what the other unit did before you choose, since
-both changes have to stand.
+`main`. Commit there as you go, and land in steps: each part that passes
+and stands alone lands when it is ready, so the units beside you meet a
+small change early and not a large one late.
+
+A queue lands the work (`land.sh` beside this file); no session and no
+coordinator moves `main` by hand. To ask:
+
+- rebase the branch on `origin/main` and run `compiler/check.sh`;
+- put an empty commit on top whose subject starts with `land:`
+  (`git commit --allow-empty -m "land: unit N, <what>"`) and push the
+  branch;
+- wait for the answer, in the background, so its arrival wakes you: the
+  branch `landing` of origin holds a file named as your branch with `-`
+  for `/`, whose first line is the commit that asked.
+
+The queue takes the commit under the request, rebases it on `main`, runs
+`compiler/check.sh` and the closing run on the result, and moves `main`
+to it. The closing run is the queue's: run it yourself only to find a
+failure the queue reported. `landed` gives the commit `main` is at:
+rebase on it, drop the request, and go on. `refused` says why, a
+conflict in the rebase or the run that failed with its lines; both are
+yours to fix, and for a conflict read what the other unit did before
+you choose, since both changes have to stand. When the last part has
+landed, report; the coordinator marks the unit done in the plan.
 
 The report is read by someone who saw none of your work: what exists
 now, what you decided and why, what the plan has to change, and the
