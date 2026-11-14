@@ -1,0 +1,7 @@
+// A definition after its forward declaration may write its type, which
+// must convert with the declared one (syntax.md, Definitions).
+a: u64;
+reads_a = function () -> u64 { a };
+a: u64 = 2;
+b: u64;
+b: u32 = 3; //~ ERROR LUS2001

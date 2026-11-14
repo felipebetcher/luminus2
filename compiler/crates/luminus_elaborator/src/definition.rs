@@ -608,7 +608,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 .own
                 .get(written)
                 .copied()
-                .filter(|own| !own.defined && declared_type.is_none());
+                .filter(|own| !own.defined);
             let (class, form) = match marking(statement, value) {
                 Marking::Type(class, operand) => (Some(class), operand),
                 _ => (None, value),
@@ -633,9 +633,22 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     .expect("the declaration is there")
                     .defined = true;
                 if !is_type {
+                    if let Some(written_type) = declared_type
+                        && let Err(stop) = declaration_converts(check, member, written_type, first)
+                    {
+                        check.run_mut().writer.keep_declared(member);
+                        return Err(stop);
+                    }
                     return define_ahead(check, member, value, first).and_then(|declared| {
                         crate::attributes::placed(check, &attributes, &declared)
                     });
+                }
+                if let Some(declared_type) = declared_type {
+                    return Err(not_read(
+                        check,
+                        declared_type,
+                        "a declared type on a `type`",
+                    ));
                 }
                 // A `type` declared ahead is the member its declaration
                 // made, so what mentioned it before mentions the type.
@@ -1362,6 +1375,27 @@ fn signature(
     let declared = declared(check, node, first);
     check.caller_ends();
     declared
+}
+
+/// The type a definition writes after its forward declaration, which
+/// must convert with the type declared (`language/syntax.md`,
+/// Definitions): each fits the other, so neither stands at a higher
+/// level.
+fn declaration_converts(
+    check: &mut Ck<'_>,
+    member: Member,
+    written_type: Node,
+    first: usize,
+) -> Elab<()> {
+    let Some(Declaration::Declared { type_ }) = check.run().writer.declaration(member) else {
+        return Err(Wrong::Malformed.into());
+    };
+    let environment = check.run().writer.environment_now();
+    let declared_type = check.evaluate(type_, environment)?;
+    let (_, written) = declared(check, written_type, first)?;
+    let at = at_node(written_type);
+    crate::unify::fits(check, written, declared_type, at)?;
+    crate::unify::fits(check, declared_type, written, at)
 }
 
 /// The body of a member declared ahead, against its declared type.

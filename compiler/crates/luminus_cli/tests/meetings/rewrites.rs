@@ -642,7 +642,9 @@ pub fn sites(
             }]
         }),
         Rewrite::TypeNamed => stated_types(tree, |name, stated, start| {
-            let named = format!("meeting_type_{name}");
+            // A forward declaration and its definition share a name, so
+            // the place of the statement tells their types apart.
+            let named = format!("meeting_type_{name}_{start}");
             vec![
                 Edit {
                     range: start..start,
