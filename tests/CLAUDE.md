@@ -89,7 +89,10 @@ the oracle and the test of meetings (below). Each program is checked
 once as written, and that check serves the three; then the work of all
 three is one queue over the threads, the costliest first. A run takes
 the nets it names with `net=`, or else those its options are of, or
-else all three (`luminus_cli/tests/programs.rs`).
+else the net of programs alone (`luminus_cli/tests/programs.rs`). The
+oracle and meetings over every program cost three times the net of
+programs: run them by name on the folders a change concerns, and let
+the run that closes a phase take them on every program.
 
 The compiler builds no program yet, so no test of the third kind exists.
 
@@ -127,8 +130,8 @@ cargo test -p luminus_cli --test programs -- net=oracle tunings=all
 
 A mutant costs a check of its whole block, so a block of one large
 member is most of the oracle: its work is put in the queue by runs of
-mutants, not by program. Before a commit each mutant is shown to the
-kernel as the compiler runs it; `tunings=all` shows it to a kernel with
+mutants, not by program. A run that names the oracle shows each mutant
+to the kernel as the compiler runs it; `tunings=all` shows it to a kernel with
 no shortcut too, which costs about three times as much and finds a rule
 that is wrong only where a shortcut stands in for it.
 
@@ -224,9 +227,10 @@ itself:
 
 ## The run that closes a phase
 
-Before each commit the suite runs every net, each with what finds most
-for its cost (`CLAUDE.md`). What it leaves out runs when a phase
-closes, before its report, so the phase that broke it finds it:
+Before each commit `compiler/check.sh` runs the net of programs over
+every program (`CLAUDE.md`). The oracle and meetings over every program,
+and what each net leaves out for its cost, run when a phase closes,
+before its report, so the phase that broke it finds it:
 
 ```text
 cd compiler

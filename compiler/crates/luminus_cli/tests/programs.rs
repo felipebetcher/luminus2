@@ -19,7 +19,9 @@
 //! closes a phase does. `operator=` is of the oracle; `rewrite=`,
 //! `pairs`, `pairs=all`, `brief` and `write-table` are of meetings. The
 //! nets of a run are those it names with `net=`, or else those its
-//! options are of, or else all three.
+//! options are of, or else the net of programs alone: the oracle and
+//! meetings over every program cost three times as much, and run when
+//! named, on the programs a change concerns, and when a phase closes.
 //!
 //! Each program is checked once as written, on every thread, by a kernel
 //! that keeps what it admits, and that one check serves the three nets:
@@ -159,8 +161,8 @@ fn main() -> ExitCode {
         .find(|nets| nets.any())
         .unwrap_or(Nets {
             programs: true,
-            oracle: true,
-            meetings: true,
+            oracle: false,
+            meetings: false,
         });
     if nets.meetings
         && let Err(how) = meetings.settle(&filters)

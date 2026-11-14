@@ -15,13 +15,14 @@ is your call, and you will keep building on it.
 - A name is whole words that say what the thing is.
 - A test is a program and what the compiler must say of it
   (`tests/CLAUDE.md`).
-- While you iterate, run the one test a change concerns; run the whole
-  suite once, before a commit: `cargo test --no-fail-fast` and `cargo
-  clippy --all-targets -- -D warnings`. Without `--no-fail-fast` a failing
-  test binary hides the ones after it. The suite costs about 440 s of
-  CPU: a little over a minute on the ten cores when nothing else runs,
-  two and a half while other sessions build. When a phase closes, its
-  closing run (`tests/CLAUDE.md`) takes about ten minutes.
+- While you iterate, run the one test a change concerns. Before a
+  commit run `compiler/check.sh` once: format, lints and the structure
+  test first, which take seconds, then every test with the net of
+  programs over every program; it stops at the first failure. Fix a
+  failure and rerun only what failed, then `check.sh` once more before
+  the commit. The oracle and meetings run by name on the folders a
+  change concerns (`tests/CLAUDE.md`); over every program they are the
+  closing run of a phase, which takes about ten minutes.
 - Every test and lint runs in the one profile `cargo test` builds, with
   no `--release`. After a change in the kernel that profile rebuilds in
   seconds, incrementally; `--release` rebuilds from scratch, about two

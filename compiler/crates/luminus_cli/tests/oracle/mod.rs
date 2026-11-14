@@ -431,8 +431,8 @@ fn block(unit: &Unit, options: &Options, found: &mut Found) {
 /// admitted it: each must be refused by the kernel, and, in a run of
 /// every tuning, by a kernel with no shortcut too. That second check
 /// costs about three times the first and finds only a rule wrong where
-/// a shortcut stands in for it, so the run before a commit leaves it to
-/// the run that closes a phase.
+/// a shortcut stands in for it, so a run that names the oracle leaves it
+/// to the run that closes a phase.
 fn mutate(unit: &Unit, run: Range<usize>, options: &Options, found: &mut Found) {
     let Unit {
         program,
