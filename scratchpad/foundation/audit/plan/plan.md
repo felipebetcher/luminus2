@@ -3,7 +3,7 @@
 This plan cuts what is left into 61 units, in the order they are built.
 When the last is done, the compiler builds every rule of `language/` and
 fast checking stands as `scratchpad/foundation/cache.md` asks. Every one
-of the 298 rows of the seven maps is closed by exactly one unit. Where a
+of the 299 rows of the seven maps is closed by exactly one unit. Where a
 row is cut in two, each half is named with the unit that closes it.
 
 **How rows are cited.** `a3.17` is the 17th row of the table of
@@ -290,8 +290,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a1.23, a defect: `a1/p2/bare_names_one_reading.lus`. A swapped bare
     name is LUS2058 at a callee that runs, at an erased one, in a pattern
     and in a lambda's parameters.
-  - a2.31, a defect: `a2/p2/tuple_one_entry.lus`.
-  - a2.32: `a2/p2/tuple_codes.lus`.
+  - a2.31, a defect: `a2/p2/names_in_place.lus`. LUS2058 in a tuple
+    value, a tuple pattern, a record pattern and a lambda's parameters.
+  - a2.32, a defect: `a2/p2/tuple_one_entry.lus`.
+  - a2.33: `a2/p2/tuple_codes.lus`.
   - a2.30: `a2/p2/tuple_holders.lus`.
   - a1.24: `a1/p2/prop_unmarked.lus`.
   - a1.25: `a1/p2/prop_unknown.lus`.
