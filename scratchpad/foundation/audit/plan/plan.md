@@ -309,16 +309,38 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a2.30: `a2/p2/tuple_holders.lus`.
   - a1.24: `a1/p2/prop_unmarked.lus`.
   - a1.25: `a1/p2/prop_unknown.lus`.
-- **Library and model.** The calls that read positionally at an erased
-  callee keep their meaning with no label. A call of `library/` or
-  `tests/std` at a counted callee with an unnamed entry, or with entries
-  out of order, is refused, and gets the names or the order the text
-  asks. How many there are is counted beside, before the unit (section
-  3).
+- **Every program level with the rule, in the same change.** The
+  programs were written before this rule, and many pass unnamed entries
+  to callees that run. Left as they are, they become LUS2059, and a
+  program of a later unit would fail on them before it reaches its own
+  rule. So unit 8 names or reorders the entries of every program that
+  exists when it lands:
+  - `tests/`: 282 files, 18,300 lines;
+  - `library/` (29,400 lines) and `examples/` (2,600 lines), as far as
+    #965 has not already done it;
+  - `scratchpad/foundation/audit/`: 733 files, 17,300 lines, those no
+    unit has moved into `tests/` yet. At unit 8 that is nearly all of
+    them.
+
+  The fix of LUS2059 writes the name and the fix of LUS2058 reorders.
+  The runner already applies fixes in rounds (`FixRound`,
+  `luminus_cli/tests/programs.rs`), so the change is that fix applied
+  by the tool, not by hand. The `--fix` command stays unit 50's. Two
+  cases are read by hand:
+  - the entries the error has no fix for, a bare name of another
+    binder;
+  - a program whose marks move because a line changed.
+
+  A call that reads by place at an erased callee keeps its meaning with
+  no name.
+- **Library and model.** The names and orders above. #965's report counts
+  the calls of `library/` and `examples/`.
 - **Needs.** Nothing.
-- **Size.** M, about 2,000 lines, plus the names the library owes.
-- **Risk.** Weak until the count of counted calls with unnamed entries is
-  known: every call of a function that runs must now name its entries.
+- **Size.** L, about 3 hours: about 2,000 lines of compiler, and the fix
+  applied over about 1,000 files with its review.
+- **Risk.** Weak until #965's count is in. The fixes are mechanical, but
+  the hand cases scale with how often a bare name stands in another
+  binder's place.
 
 #### 9. Constants and keys
 
