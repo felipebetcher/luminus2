@@ -62,7 +62,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - `luminus_syntax`:
     - an attribute argument by name;
     - `0x` literals with `_`;
-    - `.break` only after a loop's name (LUS0001);
+    - `.break` after what is not a loop's name is LUS2011;
     - the "expected" list of a syntax error is never empty.
   - `attributes.rs` becomes one table: name, places, argument shape.
     LUS1015 for a wrong place or a wrong argument.
