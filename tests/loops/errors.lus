@@ -95,3 +95,9 @@ swaps = function (m: Natural, n: Natural) -> Natural {
 // `break` is the one field of the name of a loop: after any other value it
 // names a field that does not exist.
 not_a_loop = function (x: u64) -> u64 { x.break(1) }; //~ ERROR LUS2011
+
+// A write to a name no scope binds is an unknown name.
+writes_nothing = function (b: u64) -> u64 {
+    mutable d = b; //~ ERROR LUS1004
+    0
+};

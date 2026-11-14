@@ -2175,12 +2175,7 @@ pub(crate) fn write<'s>(
         }
     }
     let Some((Value::Local(local), _)) = local_of(check, text) else {
-        return Err(check.run_mut().error(
-            Code::WriteToTopLevelDefinition,
-            at_token(name),
-            Message::new("`{name}` is no local: a top-level definition is never written")
-                .with("name", crate::expression::text(text)),
-        ));
+        return Err(no_local(check, name));
     };
     // A local with an address is written through its cell.
     if crate::cells::cell_of(check, local).is_some() {
@@ -2219,12 +2214,7 @@ fn written_through<'s>(
     let statement = check.run().statement;
     let text = statement.token_text(name);
     let Some((Value::Local(local), _)) = local_of(check, text) else {
-        return Err(check.run_mut().error(
-            Code::WriteToTopLevelDefinition,
-            at_token(name),
-            Message::new("`{name}` is no local: a top-level definition is never written")
-                .with("name", crate::expression::text(text)),
-        ));
+        return Err(no_local(check, name));
     };
     let type_ = check.local_type(local);
     let Some(home) = crate::operators::pointer_home(check, type_)? else {
@@ -2467,4 +2457,27 @@ fn recursive_join<'s>(
     let _ = order?;
     ends?;
     Ok(join)
+}
+
+/// A write to a name that is no local: LUS2040 where it names a
+/// definition, which is never written, and LUS1004 where nothing binds
+/// it.
+fn no_local(check: &mut Ck<'_>, name: Token) -> Stop {
+    let run = check.run_mut();
+    let text = run.statement.token_text(name);
+    let named = match crate::resolve::resolve(run, text, false) {
+        crate::resolve::Resolved::Outside | crate::resolve::Resolved::Root => {
+            crate::resolve::bare(run, text).is_some()
+        }
+        _ => true,
+    };
+    if !named && crate::local::find(check, text).is_none() {
+        return crate::expression::unknown_name(check.run_mut(), name);
+    }
+    check.run_mut().error(
+        Code::WriteToTopLevelDefinition,
+        at_token(name),
+        Message::new("`{name}` is no local: a top-level definition is never written")
+            .with("name", crate::expression::text(text)),
+    )
 }

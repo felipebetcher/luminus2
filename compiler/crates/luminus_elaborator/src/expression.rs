@@ -323,15 +323,16 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             Marking::Plain | Marking::Sort(..) => Err(luminus_kernel::Wrong::Malformed.into()),
         },
         Expression::Hole => hole(check, node, None),
-        Expression::SelfType => Err(not_read(
-            check,
-            node,
-            "`Self` outside the `type` of a definition",
+        // `Self` names a `type` and `self` a function only in its body.
+        Expression::SelfType => Err(check.run_mut().error(
+            Code::UnknownName,
+            at_node(node),
+            Message::new("no `Self` is in scope here: it names a `type` in its body"),
         )),
-        Expression::SelfValue => Err(not_read(
-            check,
-            node,
-            "`self` outside the function of a definition",
+        Expression::SelfValue => Err(check.run_mut().error(
+            Code::UnknownName,
+            at_node(node),
+            Message::new("no `self` is in scope here: it names a function in its body"),
         )),
         Expression::Function { .. } => {
             function(check, node, None, Before::Nothing).map(|written| written.typed)
@@ -1252,23 +1253,27 @@ fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknow
             at_token(name),
             Message::new("a root is only the head of a path"),
         )),
-        None => {
-            let close = close_in_scope(run, written);
-            let message = if close.is_empty() {
-                Message::new("no `{name}` is in scope here")
-            } else {
-                Message::new("no `{name}` is in scope here; close to it: {close}").with(
-                    "close",
-                    Named::List(close.into_iter().map(Named::Text).collect()),
-                )
-            };
-            Err(run.error(
-                Code::UnknownName,
-                at_token(name),
-                message.with("name", text(written)),
-            ))
-        }
+        None => Err(unknown_name(run, name)),
     }
+}
+
+/// A name no scope binds (LUS1004), with the names in scope close to it.
+pub(crate) fn unknown_name(run: &mut crate::elaboration::Elaboration<'_>, name: Token) -> Stop {
+    let written = run.statement.token_text(name);
+    let close = close_in_scope(run, written);
+    let message = if close.is_empty() {
+        Message::new("no `{name}` is in scope here")
+    } else {
+        Message::new("no `{name}` is in scope here; close to it: {close}").with(
+            "close",
+            Named::List(close.into_iter().map(Named::Text).collect()),
+        )
+    };
+    run.error(
+        Code::UnknownName,
+        at_token(name),
+        message.with("name", text(written)),
+    )
 }
 
 /// A name the rules know, as the checker mentions it for a term it

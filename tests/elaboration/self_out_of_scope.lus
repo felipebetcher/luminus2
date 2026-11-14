@@ -1,0 +1,6 @@
+// `self` names a function and `Self` a `type` in its body only: in a
+// parameter's default, or outside any, they are unknown names
+// (syntax.md, Definitions; Modules and visibility).
+f = function (n: Natural, g: function (m: Natural) -> Natural = self) -> Natural { n }; //~ ERROR LUS1004
+outside_self = self; //~ ERROR LUS1004
+outside_Self: Self = 1; //~ ERROR LUS1004
