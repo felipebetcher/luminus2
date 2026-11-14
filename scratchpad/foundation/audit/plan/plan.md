@@ -824,7 +824,8 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a6.37: `a6/p2/objective.lus`.
   - a6.32, a6.33: `a6/p2/depth.lus`.
   - a2.6, a defect, and a2.7: `a2/p2/fn_capture_fact.lus`.
-- **From unit 1.** `attributes::read` checks `property` and `reaches`'s place and arguments, then
+- **From unit 1.** `attributes::read` checks the place and arguments of `property` and
+  `reaches`, then
   stops with LUS9004 (unit 2). This unit replaces that with the meaning,
   and checks the semantic half of the place: an `external` that gives a sort.
   `Declared::Sort { class, .. }` already carries it.
