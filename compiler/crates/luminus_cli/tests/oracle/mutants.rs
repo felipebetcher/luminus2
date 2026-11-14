@@ -214,7 +214,9 @@ pub enum Operator {
     /// type, whose values exist where code runs.
     Capture,
     /// A field of a constructor that mentions its own former mentions it
-    /// to the left of an arrow.
+    /// to the left of an arrow, where no argument of a declared former
+    /// stated `unused` stands around it: no value holds such an argument,
+    /// and positivity reads nothing there.
     Negative,
     /// The mention of its own former a constructor ends in is `Poison`.
     ConstructorResult,
@@ -597,6 +599,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         Form::Mention(target, _) => {
             if let Some(former) = seen.in_field
                 && target == Target::Own(former)
+                && !seen.in_unused
             {
                 term(found, block, Operator::Negative, seen, Edit::Negative);
             }

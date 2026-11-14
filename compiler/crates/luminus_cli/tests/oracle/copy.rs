@@ -210,6 +210,10 @@ pub struct Seen<'b> {
     pub root: bool,
     /// The former of the constructor in whose type it stands.
     pub in_constructor: Option<Member>,
+    /// Whether it stands in an argument of a declared former that states
+    /// the binder `unused`: no value holds it, so positivity reads nothing
+    /// there (`language/syntax.md`, Inductive types, Positivity).
+    pub in_unused: bool,
     /// Where it is an argument of a call: the callee and its position.
     pub argument_of: Option<(Term, usize)>,
     /// For a `match` on a variable, what is known of its binder.
@@ -272,6 +276,9 @@ pub struct Copy<'b> {
     in_constructor: Option<Member>,
     /// How many binder types it stands in.
     in_binder: u32,
+    /// How many arguments of a declared former stated `unused` it stands
+    /// in.
+    in_unused: u32,
     /// Whether the next occurrence is the whole type of a binder.
     binder_type: bool,
     /// Whether the next occurrence is the whole declared type.
@@ -338,6 +345,7 @@ impl<'b> Copy<'b> {
             in_type: 0,
             in_constructor: None,
             in_binder: 0,
+            in_unused: 0,
             binder_type: false,
             root_next: false,
             argument_next: None,
@@ -704,6 +712,7 @@ impl<'b> Copy<'b> {
                 member: self.member,
                 in_type: self.in_type > 0,
                 in_field: self.in_constructor.filter(|_| self.in_binder > 0),
+                in_unused: self.in_unused > 0,
                 binder_type,
                 runs,
                 lambdas: self.kinds.len() - self.join_bodies,
@@ -835,11 +844,27 @@ impl<'b> Copy<'b> {
                 arguments,
             } => {
                 let callee = function;
+                let polarities = match self.from.form(callee) {
+                    Form::Mention(target, _) => {
+                        resolve(self.from, target).and_then(|(block, member)| {
+                            match block.declaration(member) {
+                                Some(Declaration::External { polarities, .. }) => Some(polarities),
+                                _ => None,
+                            }
+                        })
+                    }
+                    _ => None,
+                };
                 let function = self.term(function);
                 let mut written = Vec::new();
                 for (position, argument) in arguments.iter().enumerate() {
+                    let unused = polarities.is_some_and(|polarities| {
+                        polarities.of(position as u32) == luminus_terms::Polarity::Unused
+                    });
+                    self.in_unused += u32::from(unused);
                     self.argument_next = Some((callee, position));
                     written.push(self.term(argument));
+                    self.in_unused -= u32::from(unused);
                 }
                 match edit {
                     Some(Edit::Swap { left, right }) => written.swap(left, right),
