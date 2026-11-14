@@ -247,10 +247,15 @@ impl TermBuilder {
                     let height = freezer.heights[body.0.index()].saturating_add(1);
                     (Declaration::Definition { type_, body }, height)
                 }
-                Declaration::External { type_, mark } => (
+                Declaration::External {
+                    type_,
+                    mark,
+                    variadic,
+                } => (
                     Declaration::External {
                         type_: root(type_)?,
                         mark,
+                        variadic,
                     },
                     0,
                 ),

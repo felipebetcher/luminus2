@@ -116,9 +116,14 @@ pub(crate) fn share(mut from: Store) -> Store {
                 type_: sharer.term(type_),
                 body: sharer.term(body),
             },
-            Declaration::External { type_, mark } => Declaration::External {
+            Declaration::External {
+                type_,
+                mark,
+                variadic,
+            } => Declaration::External {
                 type_: sharer.term(type_),
                 mark,
+                variadic,
             },
             Declaration::Former {
                 type_,

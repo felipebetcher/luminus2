@@ -917,6 +917,12 @@ pub enum Declaration {
         /// mark before its type, as a binder does
         /// (`language/syntax.md`, Declared values).
         mark: Option<Class>,
+        /// How many binders of its function type stand before `...`,
+        /// where the declaration writes one: a C function that takes
+        /// more arguments than it names (`language/compilation.md`,
+        /// Declared functions). Only the C boundary reads it
+        /// (`luminus_kernel`, `crossing.rs`).
+        variadic: Option<u32>,
     },
     /// A `type`. The first `parameters` binders of its type are its
     /// parameters, the same variables in the result of every

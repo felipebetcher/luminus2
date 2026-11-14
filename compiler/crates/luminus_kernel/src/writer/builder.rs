@@ -240,8 +240,15 @@ impl Writer {
 
     /// A member declared with no body, of a type a rule typed, held as a
     /// mark says.
-    pub fn external(&mut self, member: Member, type_: &Typed<Unknown>, mark: Option<Class>) {
-        self.builder.external_held(member, type_.term, mark);
+    pub fn external(
+        &mut self,
+        member: Member,
+        type_: &Typed<Unknown>,
+        mark: Option<Class>,
+        variadic: Option<u32>,
+    ) {
+        self.builder
+            .external_held(member, type_.term, mark, variadic);
     }
 
     /// A member declared ahead whose body failed: it keeps its type, and

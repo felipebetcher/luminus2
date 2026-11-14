@@ -139,8 +139,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Declaration::Constructor { type_, former, .. } => {
                 self.constructor(type_, former, &levels)
             }
-            Declaration::External { type_, mark } => {
+            Declaration::External {
+                type_,
+                mark,
+                variadic,
+            } => {
                 let type_ = self.evaluate(type_, Environment::EMPTY)?;
+                // `...` stands in the binders of a function type that runs.
+                if let Some(before) = variadic {
+                    let Value::FunctionType(closure) = self.weak_head(type_)? else {
+                        return Err(Wrong::Malformed.into());
+                    };
+                    let telescope = self.telescope_of(closure)?;
+                    if telescope.kind() != Some(luminus_terms::Kind::Runs) || before > telescope.count() {
+                        return Err(Wrong::Malformed.into());
+                    }
+                }
                 self.declared_class(type_, true, mark)
             }
             Declaration::Definition { type_, .. } => {

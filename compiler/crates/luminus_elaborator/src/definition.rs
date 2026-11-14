@@ -554,7 +554,11 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             });
             let member = declared.as_ref().ok().map(|(typed, _)| {
                 let member = reserve(check, at_token(name));
-                check.run_mut().writer.external(member, typed, mark);
+                let variadic = crate::expression::variadic_place(check, unmarked);
+                check
+                    .run_mut()
+                    .writer
+                    .external(member, typed, mark, variadic);
                 member
             });
             state_known(check, written, member);

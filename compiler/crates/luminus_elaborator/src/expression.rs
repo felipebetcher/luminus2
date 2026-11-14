@@ -2414,13 +2414,34 @@ fn of_signature(check: &Ck<'_>, binders: &[Node]) -> Vec<Item> {
     let mut items = Vec::with_capacity(binders.len());
     let mut holes = Vec::new();
     for &binder in binders {
-        if let BinderForm::Binder { declared_type, .. } = statement.binder(binder) {
-            argument_holes(statement, declared_type, &mut holes);
-            items.extend(holes.drain(..).map(Item::Hole));
+        match statement.binder(binder) {
+            BinderForm::Binder { declared_type, .. } => {
+                argument_holes(statement, declared_type, &mut holes);
+                items.extend(holes.drain(..).map(Item::Hole));
+            }
+            // `...` is no binder: the declaration states where it stands
+            // (`variadic_place`).
+            BinderForm::Variadic => continue,
+            _ => {}
         }
         items.push(Item::Binder(binder));
     }
     items
+}
+
+/// How many binders of the function type written at `node` stand before
+/// its `...`, where it writes one: those its signature has, `_` in the
+/// place of an argument included.
+pub(crate) fn variadic_place(check: &Ck<'_>, node: Node) -> Option<u32> {
+    let statement = check.run().statement;
+    let Expression::Function { binders, .. } = statement.expression(node) else {
+        return None;
+    };
+    let binders: Vec<Node> = binders.collect();
+    let at = binders
+        .iter()
+        .position(|&binder| matches!(statement.binder(binder), BinderForm::Variadic))?;
+    Some(of_signature(check, &binders[..at]).len() as u32)
 }
 
 /// The `_` that stand in the place of an argument in a type: an entry of

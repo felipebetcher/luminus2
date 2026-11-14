@@ -218,12 +218,26 @@ impl TermBuilder {
     /// Declares a member with a type and no body. One declared ahead keeps
     /// its type and is assumed.
     pub fn external(&mut self, member: Member, type_: Term) {
-        self.external_held(member, type_, None);
+        self.external_held(member, type_, None, None);
     }
 
-    /// A declared member whose name holds its value as a mark says.
-    pub fn external_held(&mut self, member: Member, type_: Term, mark: Option<Class>) {
-        self.declare(member, Declaration::External { type_, mark });
+    /// A declared member whose name holds its value as a mark says, with
+    /// how many binders stand before `...` where it writes one.
+    pub fn external_held(
+        &mut self,
+        member: Member,
+        type_: Term,
+        mark: Option<Class>,
+        variadic: Option<u32>,
+    ) {
+        self.declare(
+            member,
+            Declaration::External {
+                type_,
+                mark,
+                variadic,
+            },
+        );
     }
 
     /// Leaves a definition assumed at its type: it keeps no body, and
@@ -236,7 +250,11 @@ impl TermBuilder {
         let entry = self.store.members[member.index()].as_mut();
         let entry = entry.expect("a member is declared before it is assumed");
         if let Declaration::Definition { type_, .. } = entry.declaration {
-            entry.declaration = Declaration::External { type_, mark: None };
+            entry.declaration = Declaration::External {
+                type_,
+                mark: None,
+                variadic: None,
+            };
             entry.stated.termination = None;
         }
     }

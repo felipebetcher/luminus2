@@ -491,9 +491,13 @@ impl<'b> Copy<'b> {
                 self.body_of = None;
                 self.builder.define(member, type_, body);
             }
-            Declaration::External { type_, mark } => {
+            Declaration::External {
+                type_,
+                mark,
+                variadic,
+            } => {
                 let type_ = self.root(member, type_);
-                self.builder.external_held(member, type_, mark);
+                self.builder.external_held(member, type_, mark, variadic);
             }
             Declaration::Former {
                 type_,
