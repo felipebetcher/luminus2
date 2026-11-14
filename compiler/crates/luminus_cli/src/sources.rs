@@ -630,8 +630,7 @@ impl Loader<'_> {
             .iter()
             .map(|wanted| std::sync::Mutex::new(self.ready.remove(&wanted.real)))
             .collect();
-        let items: Vec<((&Wanted, &String), &std::sync::Mutex<Option<SourceFile>>)> =
-            wave.iter().zip(&modules).zip(&ready).collect();
+        let items: Vec<_> = wave.iter().zip(&modules).zip(&ready).collect();
         let read = in_parallel(&items, self.threads, |((wanted, module), ready)| {
             let read = ready.lock().expect("each file is read once").take();
             let file = match read {
