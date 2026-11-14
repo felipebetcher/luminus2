@@ -1654,7 +1654,6 @@ impl Rows {
                 name: written,
                 part: None,
                 type_,
-                value,
                 held,
             });
         }

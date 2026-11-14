@@ -1,0 +1,17 @@
+// A tuple with no type to take: where several fields hold a local, the
+// type names the first, and adds nothing of its own; a program that wants
+// another field named declares the type (syntax.md, Tuple types).
+several = function (i: u64, n: u64, h: i < n) -> u64 {
+    made = (a = i, b = i, proof = h);
+    typed: (a: u64, b: u64, proof: a < n) = made;
+    made.a
+};
+declared = function (i: u64, n: u64, h: i < n) -> u64 {
+    made: (a: u64, b: u64, proof: b < n) = (a = i, b = i, proof = h);
+    made.b
+};
+other = function (i: u64, n: u64, h: i < n) -> u64 {
+    made = (a = i, b = i, proof = h);
+    typed: (a: u64, b: u64, proof: b < n) = made; //~ ERROR LUS2001
+    made.a
+};

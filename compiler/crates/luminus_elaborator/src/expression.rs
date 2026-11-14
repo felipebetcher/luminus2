@@ -76,8 +76,7 @@
 //! quietly, by the arithmetic or decided equality: a goal that does not
 //! hold is no cast and no error (`decided_equation`). A tuple with no type
 //! to take, where several fields hold one local that a later type names,
-//! states after the last of them that each other one equals the first
-//! (`tuple_of_its_fields`).
+//! names the first of them (`tuple_of_its_fields`).
 //!
 //! A `match` on a proof of `Equal` whose type expected is no proposition,
 //! whose branch refines a variable that nothing else in scope names, is
@@ -238,6 +237,14 @@ fn written_type(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
 
 /// An expression where a type is written, with the type of its term.
 pub(crate) fn type_form(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
+    // A tuple of values is no type (`language/syntax.md`, Tuple types).
+    if let Expression::Tuple { .. } = check.run().statement.expression(node) {
+        return Err(check.run_mut().error(
+            Code::TupleValueWhereTypeIsExpected,
+            at_node(node),
+            Message::new("a field of a tuple type is `name: type`"),
+        ));
+    }
     // A comparison where a type is written is its proposition.
     if let Expression::Operation {
         level: luminus_syntax::Level::Comparison,
@@ -526,6 +533,15 @@ fn check_form<'s>(
             Some(expected),
         ),
         Expression::Tuple { entries } => tuple(check, node, entries, expected),
+        // A tuple type is a type: where the type expected is no sort, a
+        // value is asked (`language/syntax.md`, Tuple types).
+        Expression::TupleType { .. } if !may_be_sort(check, expected.type_())? => {
+            Err(check.run_mut().error(
+                Code::TupleTypeWhereValueIsExpected,
+                at_node(node),
+                Message::new("a value of the type expected is asked here"),
+            ))
+        }
         Expression::Number(token) => {
             crate::literals::number(check, node, token, Some(expected), false)
         }
@@ -1928,6 +1944,16 @@ pub(crate) fn call_written(
     fill_and_call(check, node, function, subject, signs, filled)
 }
 
+/// Whether a type is a sort, or may become one: one that waits on an
+/// unknown or on a variable.
+fn may_be_sort(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
+    let weak = check.weak_head(type_)?;
+    Ok(matches!(
+        check.shape(weak)?.0,
+        Shape::Sort(..) | Shape::Unknown { .. } | Shape::Neutral(_)
+    ))
+}
+
 /// What a function is as a callee, by the kind of its type: erased, or
 /// counted where it runs, is tracked or is run by the checker.
 fn kind_of_callee(check: &mut Ck<'_>, telescope: &luminus_kernel::Telescope) -> Elab<Callee> {
@@ -2804,11 +2830,8 @@ fn tuple<'s>(
 /// `name = e` or a bare local. A field's type is the type of its value,
 /// and where that type names a local an earlier field holds bare, it
 /// names that field. Where several fields hold the local, it names the
-/// first, and the type gains, after the last of them, an erased field
-/// with no name for each other one, stating that it equals the first
-/// (`language/syntax.md`, Tuple types). O(the fields and the types
-/// written), beside one read of each later type for each local held
-/// twice.
+/// first (`language/syntax.md`, Tuple types). O(the fields and the types
+/// written).
 pub(crate) fn tuple_of_its_fields<'s>(
     check: &mut Ck<'s>,
     node: Node,
@@ -2849,7 +2872,6 @@ pub(crate) fn tuple_of_its_fields<'s>(
                     .walked()
                     .map_err(|_| luminus_kernel::Wrong::Malformed)?,
             )),
-            value,
             held,
         });
     }
@@ -2857,12 +2879,11 @@ pub(crate) fn tuple_of_its_fields<'s>(
 }
 
 /// A field of a tuple that makes its own type: its name, the field, its
-/// type and its value, and the local it holds bare.
+/// type, and the local it holds bare.
 pub(crate) struct TupleField<'s> {
     pub(crate) name: &'s str,
     pub(crate) part: Option<FieldPart>,
     pub(crate) type_: Value<Unknown>,
-    pub(crate) value: Value<Unknown>,
     pub(crate) held: Option<luminus_kernel::Local<Unknown>>,
 }
 
@@ -2882,60 +2903,10 @@ pub(crate) fn tuple_of<'s>(
     mut fields: Vec<TupleField<'s>>,
     uses: bool,
 ) -> Elab<Typed<Unknown>> {
-    type Field<'s> = TupleField<'s>;
-    let _environment = check.run().writer.environment_now();
-    // A local that several fields hold, and that the type of a field
-    // after the first of them names, is named by the first: after the
-    // last, a field states that each other one equals the first.
-    // `equal_to` holds, for such a field, the two fields it is about.
-    let mut equal_to: Vec<Option<(usize, usize)>> = vec![None; fields.len()];
-    let mut at = 0;
-    while at < fields.len() {
-        let position = at;
-        at += 1;
-        let Some(held) = fields[position].held else {
-            continue;
-        };
-        let holds = |field: &Field<'s>| field.held == Some(held);
-        if fields[..position].iter().any(holds) {
-            continue;
-        }
-        let others: Vec<usize> = (position + 1..fields.len())
-            .filter(|other| holds(&fields[*other]))
-            .collect();
-        let Some(&last) = others.last() else {
-            continue;
-        };
-        let mut names_it = false;
-        for later in &fields[position + 1..] {
-            if check.names_local(later.type_, held)? {
-                names_it = true;
-                break;
-            }
-        }
-        if !names_it {
-            continue;
-        }
-        let (of, value) = (fields[position].type_, fields[position].value);
-        for (added, other) in others.iter().enumerate() {
-            let after = last + 1 + added;
-            let stated = equal_in_file(check, node, [of, value, value])?;
-            // The proof stands in its field once the type is made.
-            let proof = check.walked_apart(|check| reflexivity(check, stated))?;
-            let proved = check.walked_value(&proof)?;
-            fields.insert(
-                after,
-                TupleField {
-                    name: "",
-                    part: Some(FieldPart::Walked(proof)),
-                    type_: stated,
-                    value: proved,
-                    held: None,
-                },
-            );
-            equal_to.insert(after, Some((position, *other)));
-        }
-    }
+    // A local that several fields hold is named, in the types of the
+    // fields after, by the first that holds it: a program that wants the
+    // others equal to it declares the type (`language/syntax.md`, Tuple
+    // types).
     let depth = check.run().scope.len();
     let mut named = Vec::new();
     // The type of each field of the type written so far; its variable is
@@ -2946,32 +2917,20 @@ pub(crate) fn tuple_of<'s>(
         fields.len(),
         |check, position, _| {
             let (name, type_) = (fields[position].name, fields[position].type_);
-            let typed = match equal_to[position] {
-                // The other field equals the first, at the type of the
-                // first.
-                Some((first, other)) => {
-                    let binder = |field: usize| check.run().scope[depth + field].local;
-                    let sides = [types[first], binder(other), binder(first)];
-                    let stated = equal_in_file(check, node, sides)?;
-                    check.written_typed(stated)?
+            // Each local a field before holds names the binder of the
+            // first field that holds it.
+            let mut naming: Vec<(luminus_kernel::Local<Unknown>, u32)> = Vec::new();
+            for (before, field) in fields[..position].iter().enumerate() {
+                if let Some(held) = field.held
+                    && !naming.iter().any(|(named, _)| *named == held)
+                {
+                    naming.push((held, (depth + before) as u32));
                 }
-                None => {
-                    // Each local a field before holds names the binder of
-                    // the first field that holds it.
-                    let mut naming: Vec<(luminus_kernel::Local<Unknown>, u32)> = Vec::new();
-                    for (before, field) in fields[..position].iter().enumerate() {
-                        if let Some(held) = field.held
-                            && !naming.iter().any(|(named, _)| *named == held)
-                        {
-                            naming.push((held, (depth + before) as u32));
-                        }
-                    }
-                    let term = quote_naming(check, type_, QuoteTarget::Here, &naming, &mut named)
-                        .map_err(escaped)?;
-                    let environment = check.run().writer.environment_now();
-                    check.infer(term, environment)?
-                }
-            };
+            }
+            let term = quote_naming(check, type_, QuoteTarget::Here, &naming, &mut named)
+                .map_err(escaped)?;
+            let environment = check.run().writer.environment_now();
+            let typed = check.infer(term, environment)?;
             let type_value = check.value(&typed)?;
             types.push(type_value);
             // A field whose value is a local held `ghost` is marked so,
@@ -2987,9 +2946,7 @@ pub(crate) fn tuple_of<'s>(
                     Ok(luminus_kernel::Held::Ghost)
                 ))
             .then_some(Class::Ghost);
-            let name = equal_to[position]
-                .is_none()
-                .then(|| check.run_mut().writer.name(name));
+            let name = Some(check.run_mut().writer.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark,
@@ -3039,41 +2996,6 @@ pub(crate) fn equal_in_file(
             ),
         )
     })
-}
-
-/// The proof that a value of a type equals itself: the one constructor
-/// of `Equal` at `stated`, which is `Equal(of, value, value)`.
-fn reflexivity(check: &mut Ck<'_>, stated: Value<Unknown>) -> Elab<Typed<Unknown>> {
-    let (Shape::Rigid(mentioned, Some(arguments)), _) = check.shape(stated)? else {
-        return Err(luminus_kernel::Wrong::Malformed.into());
-    };
-    let Some(constructor) = check
-        .run()
-        .constructors(mentioned.block, mentioned.member)
-        .and_then(|constructors| constructors.first())
-        .map(|constructor| constructor.member)
-    else {
-        return Err(luminus_kernel::Wrong::Malformed.into());
-    };
-    // The constructor takes the parameters of the type: its type and
-    // its first side.
-    let count = check
-        .fields_at(stated, 0)?
-        .map_or(0, |telescope| telescope.given() as usize);
-    let target = match mentioned.block {
-        None => Target::Own(constructor),
-        Some(block) => check.run_mut().import(block, constructor),
-    };
-    let head = check.mention(Fresh::NEW, target)?;
-    if count == 0 {
-        return Ok(head);
-    }
-    let subject = check.subject();
-    let proof = check.call(Fresh::NEW, head, &subject, count, |check, parameter| {
-        let given = check.argument_at(arguments, parameter.position)?;
-        Ok::<_, Stop>(check.written_back(given, parameter.expected)?)
-    })?;
-    Ok(proof)
 }
 
 /// The statements of a block being written as one sequence, and the frame
