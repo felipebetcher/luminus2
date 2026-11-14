@@ -1105,6 +1105,8 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::JoinPart
         | Name::Thaw
         | Name::Freeze
+        | Name::Kept
+        | Name::BytesOfValidValue
         | Name::Text
         | Name::TextOf
         | Name::TextAddress

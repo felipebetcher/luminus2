@@ -288,6 +288,8 @@ names! {
     AddressRep = "address_rep",
     // What the hole of `Valid` reads and writes (`valid.rs`).
     Valid = "Valid",
+    Kept = "Kept",
+    BytesOfValidValue = "bytes_of_valid_value",
     ToBytes = "to_bytes",
     LengthOfBytesIsSize = "length_of_bytes_is_size",
     ToBytesReadsBack = "to_bytes_reads_back",

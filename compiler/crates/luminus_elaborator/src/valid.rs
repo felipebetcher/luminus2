@@ -35,8 +35,11 @@
 //!
 //! LUS3005 where the hole fails, naming what failed.
 //!
-//! Not read yet: `Kept`, `Plain`, a tag read from a `u8` of the scope,
-//! and bytes written out before a stretch of numbers (phase 24).
+//! A hole of `Kept` is `.Alone`, each field by computation, or `.Exact`
+//! at the value `Valid` of the bytes reads (`kept`).
+//!
+//! Not read yet: `Plain`, a tag read from a `u8` of the scope, and bytes
+//! written out before a stretch of numbers (phase 24).
 //!
 //! Time: the cost follows the layout of `T` and the bytes as written, not
 //! the count of an array: `to_bytes(item)` at its own type is three
@@ -95,14 +98,169 @@ pub(crate) fn valid(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At
     if check.waits_on(held)?.is_some() || check.waits_on(bytes)?.is_some() {
         return Ok(Decided::Other);
     }
-    let proof = match to_bytes_item(check, held, bytes)? {
-        Some(item) => of_value(check, own, at, constructor, (held, bytes), item)?,
-        None => read(check, own, at, constructor, (held, bytes))?,
-    };
+    let proof = valid_proof(check, own, at, constructor, (held, bytes))?;
     let proof = match proof {
         Ok(proof) => proof,
         Err(reason) => return Ok(Decided::Fails(reason)),
     };
+    Ok(match check.solve_to(own.unknown(), proof, None)? {
+        Ok(()) => Decided::Valid,
+        Err(_) => Decided::Fails("the proof written is refused"),
+    })
+}
+
+/// A proof of `Valid(T, bytes)`, or why there is none.
+fn valid_proof(
+    check: &mut Ck<'_>,
+    own: &Own,
+    at: At,
+    constructor: Target,
+    (held, bytes): (Value<Unknown>, Value<Unknown>),
+) -> Elab<Found> {
+    match to_bytes_item(check, held, bytes)? {
+        Some(item) => of_value(check, own, at, constructor, (held, bytes), item),
+        None => read(check, own, at, constructor, (held, bytes)),
+    }
+}
+
+/// A hole of `Kept(T, bytes, part)` (`language/proofs.md`, `Kept`):
+/// `.Alone` where the type is whole and the part is 1, and otherwise
+/// `.Exact` at the value the bytes are read as, `Valid` of them giving
+/// the value and that it is filled, and `bytes_of_valid_value` that its
+/// bytes are those. LUS3005 where none holds.
+pub(crate) fn kept(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At) -> Elab<Decided> {
+    let now = check.run().statement_index;
+    let (Some((block, kept)), Some((valid_block, valid))) = (
+        check
+            .run_mut()
+            .library_member_of(LibraryModule::Bytes, Name::Kept, Some(now)),
+        check
+            .run_mut()
+            .library_member_of(LibraryModule::Bytes, Name::Valid, Some(now)),
+    ) else {
+        return Ok(Decided::Other);
+    };
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(asked, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(Decided::Other);
+    };
+    if asked.member != kept
+        || !asked
+            .block
+            .is_some_and(|asked| std::sync::Arc::ptr_eq(asked, block))
+        || arguments.count() != 3
+    {
+        return Ok(Decided::Other);
+    }
+    let (held, bytes, part) = (
+        check.argument_at(arguments, 0)?,
+        check.argument_at(arguments, 1)?,
+        check.argument_at(arguments, 2)?,
+    );
+    for value in [held, bytes, part] {
+        if check.waits_on(value)?.is_some() {
+            return Ok(Decided::Other);
+        }
+    }
+    let Some(constructors) = check
+        .run()
+        .constructors(Some(block), kept)
+        .map(|constructors| {
+            constructors
+                .iter()
+                .map(|constructor| constructor.member)
+                .collect::<Vec<_>>()
+        })
+    else {
+        return Ok(Decided::Other);
+    };
+    let [alone, exact] = constructors[..] else {
+        return Ok(Decided::Other);
+    };
+    // `.Alone`, where the part converts to 1 and the type is whole.
+    let alone = check.run_mut().import(block, alone);
+    if let Some(proof) = alone_proved(check, own, at, alone, &[held, bytes, part])? {
+        return solved(check, own, proof);
+    }
+    // `.Exact`, at the value `Valid` of the bytes reads.
+    let Some(valid_constructor) = check
+        .run()
+        .constructors(Some(valid_block), valid)
+        .and_then(|constructors| constructors.first())
+        .map(|constructor| constructor.member)
+    else {
+        return Ok(Decided::Other);
+    };
+    let valid_constructor = check.run_mut().import(valid_block, valid_constructor);
+    let valid = match valid_proof(check, own, at, valid_constructor, (held, bytes))? {
+        Ok(valid) => valid,
+        Err(reason) => return Ok(Decided::Fails(reason)),
+    };
+    let Some(same_lemma) = bytes_member(check, Name::BytesOfValidValue) else {
+        return Ok(Decided::Fails(NO_LIBRARY));
+    };
+    let value = check.field_of(valid, 0)?;
+    let whole = check.field_of(valid, 1)?;
+    let filled = check.field_of(valid, 3)?;
+    let (lemma, declared) = check.member_applied(same_lemma, &[])?;
+    // The last binder of the lemma, `pads`, by computation.
+    let mut telescope = check
+        .telescope(declared)
+        .map_err(crate::elaboration::Stop::from)?;
+    for value in [held, bytes, valid] {
+        check.give(&mut telescope, value)?;
+    }
+    let pads = check.parameter(&telescope)?;
+    let Some(pads) = proved(check, own, &[], pads, at)? else {
+        return Ok(Decided::Fails(KEPT_PADS));
+    };
+    let same = check.value_applied(lemma, &[held, bytes, valid, pads])?;
+    let exact = check.run_mut().import(block, exact);
+    let (member, _) = check.member_applied(exact, &[])?;
+    let proof = check.value_applied(member, &[held, bytes, part, value, whole, filled, same])?;
+    solved(check, own, proof)
+}
+
+const KEPT_PADS: &str = "below part 1 the bytes are to be those of the value exactly, and a byte the layout leaves free is not shown empty";
+
+/// `.Alone` at the values given first: `whole` proved, and `alone` where
+/// its sides convert; none otherwise.
+fn alone_proved(
+    check: &mut Ck<'_>,
+    own: &Own,
+    at: At,
+    constructor: Target,
+    first: &[Value<Unknown>],
+) -> Elab<Option<Value<Unknown>>> {
+    let (member, declared) = check.member_applied(constructor, &[])?;
+    let mut telescope = check
+        .telescope(declared)
+        .map_err(crate::elaboration::Stop::from)?;
+    for value in first {
+        check.give(&mut telescope, *value)?;
+    }
+    let goal = check.parameter(&telescope)?;
+    let Some(whole) = proved(check, own, &[], goal, at)? else {
+        return Ok(None);
+    };
+    check.give(&mut telescope, whole)?;
+    let goal = check.parameter(&telescope)?;
+    let Some([of, left, right]) = check.equal_sides(goal)? else {
+        return Ok(None);
+    };
+    if !check.converts_as_it_stands(left, right)? {
+        return Ok(None);
+    }
+    let Some((alone, _)) = contents::reflexive(check, of, left, right)? else {
+        return Ok(None);
+    };
+    let mut given = first.to_vec();
+    given.extend([whole, alone]);
+    Ok(Some(check.value_applied(member, &given)?))
+}
+
+/// The hole solved by a proof.
+fn solved(check: &mut Ck<'_>, own: &Own, proof: Value<Unknown>) -> Elab<Decided> {
     Ok(match check.solve_to(own.unknown(), proof, None)? {
         Ok(()) => Decided::Valid,
         Err(_) => Decided::Fails("the proof written is refused"),

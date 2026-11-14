@@ -3,7 +3,7 @@
 // `T`, and a proof of each field, by computation or by a lemma of
 // `bytes.lus`.
 
-(Valid, to_bytes, number, piece, numbers) = std.bytes;
+(Valid, Kept, to_bytes, number, piece, numbers) = std.bytes;
 (Pointer, size) = std.memory;
 
 Pair = type { (left: u8, right: u16) };
@@ -60,3 +60,12 @@ far = function (at: Pointer(u64)) -> Valid(Pointer(u64), [
     .Initialized(piece(at, 0)), .Initialized(piece(at, 1)), .Initialized(piece(at, 2)), .Initialized(piece(at, 3)),
     .Initialized(piece(at, 4)), .Initialized(piece(at, 5)), .Initialized(piece(at, 6)), .Initialized(piece(at, 7)),
 ]) { _ }; //~ ERROR LUS3005
+
+// `Kept(T, bytes, part)`, which an access to bytes owes to become a cell of
+// `T`: `.Alone` at part 1, and below it `.Exact` at the value the bytes are,
+// whose bytes are exactly those (`language/proofs.md`, `Kept`).
+alone: Kept(u32, [.Initialized(number(1)), .Initialized(number(0)), .Initialized(number(0)), .Initialized(number(0))], 1) = _;
+exact = function (x: u32) -> Kept(u32, to_bytes(x), 1/2) { _ };
+shared_word: Kept(u16, [.Initialized(number(1)), .Initialized(number(0))], 1/2) = _;
+// Below part 1 a byte the layout leaves free is the value's: empty.
+padded: Kept(Pair, [.Initialized(number(1)), .Initialized(number(9)), .Initialized(number(2)), .Initialized(number(0))], 1/2) = _; //~ ERROR LUS3005

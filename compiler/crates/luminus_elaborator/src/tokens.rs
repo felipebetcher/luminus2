@@ -519,6 +519,11 @@ fn by_address(
         });
         return Ok(Found::Missing(went));
     }
+    // Where some address converts, those answer: an address proved the
+    // same by a contradiction in scope names no piece of it.
+    if same.iter().any(|(_, proof)| proof.is_none()) {
+        same.retain(|(_, proof)| proof.is_none());
+    }
     if same.len() > 1 && asked.roles.part.is_none() {
         return Err(several(check, node, same.iter().map(|(held, _)| held)));
     }
