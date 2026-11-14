@@ -54,7 +54,7 @@ use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{
-    Operand, call_written, check_against, construct_numbered, known_name, not_read,
+    Operand, call_written, check_against, construct_numbered, known_name, not_built,
 };
 use crate::library::Name;
 use crate::unify::fits;
@@ -169,10 +169,11 @@ pub(crate) fn number(
                 Ok(check.number(Fresh::NEW, asked, false, &field)?)
             })
         }
-        Numeric::Fixed { .. } => Err(not_read(
+        Numeric::Fixed { .. } => Err(not_built(
             check,
             node,
             "a number at an integer type whose sign or width is a key",
+            "values.md#literals",
         )),
         Numeric::Part => {
             let domain = crate::operators::Domain::of(check, Numeric::Part, expected.type_())?
@@ -235,10 +236,11 @@ fn float_at(
     double: Option<bool>,
 ) -> Elab<Typed<Unknown>> {
     let Some(double) = double else {
-        return Err(not_read(
+        return Err(not_built(
             check,
             node,
             "a float at a precision that is a key",
+            "memory.md#floats",
         ));
     };
     let statement = check.run().statement;

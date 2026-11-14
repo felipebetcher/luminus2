@@ -41,6 +41,6 @@ other = ghost function (
 
 // A statement that takes a class apart has no branch to show it of.
 taken = ghost function (objective: Objective(Natural), class: Quotient(Alike)) -> Natural {
-    .Class(value) = class; //~ ERROR LUS9003
+    .Class(value) = class; //~ ERROR LUS2060
     value
 };

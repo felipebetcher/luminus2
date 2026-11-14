@@ -631,10 +631,14 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     let (owed, code) = match role {
         Role::Token { name, .. } => {
             return Err(check.run_mut().error(
-                Code::CompilerFault,
+                Code::NotBuiltYet,
                 at,
-                Message::new("the compiler does not search for the token `{name}` yet")
-                    .with("name", Named::Text(name.unwrap_or_default())),
+                Message::new("the compiler does not search for the token `{name}` yet ({section})")
+                    .with("name", Named::Text(name.unwrap_or_default()))
+                    .with(
+                        "section",
+                        Named::Text("tokens.md#the-search-for-tokens".to_owned()),
+                    ),
             ));
         }
         Role::Binder {

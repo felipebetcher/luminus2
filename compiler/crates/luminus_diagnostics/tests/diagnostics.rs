@@ -21,8 +21,9 @@ fn anchor(heading: &str) -> String {
         .collect()
 }
 
-#[test]
-fn every_rule_of_a_code_is_a_section_of_the_language() {
+/// Every section of `language/`: each file, and each heading of it as
+/// `file.md#anchor`.
+fn sections() -> HashSet<String> {
     let language = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../language");
     let mut sections = HashSet::new();
     for entry in std::fs::read_dir(language).unwrap() {
@@ -36,6 +37,62 @@ fn every_rule_of_a_code_is_a_section_of_the_language() {
             }
         }
     }
+    sections
+}
+
+/// Each string of a source of the compiler written `"file.md#anchor"`, as
+/// the section a LUS9004 names (`luminus_elaborator`, `not_built`), with
+/// the file it stands in.
+fn sections_named() -> Vec<(String, String)> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut found = Vec::new();
+    let mut work: Vec<_> = std::fs::read_dir(crates)
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join("src"))
+        .collect();
+    while let Some(path) = work.pop() {
+        if path.is_dir() {
+            work.extend(
+                std::fs::read_dir(&path)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path()),
+            );
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            let text = std::fs::read_to_string(&path).unwrap();
+            for piece in text.split('"').skip(1).step_by(2) {
+                let named = piece.split_once(".md#").is_some_and(|(file, anchor)| {
+                    !file.is_empty()
+                        && file.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                        && anchor
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+                });
+                if named {
+                    found.push((path.display().to_string(), piece.to_owned()));
+                }
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn every_section_a_source_names_is_a_section_of_the_language() {
+    let sections = sections();
+    let named = sections_named();
+    assert!(
+        named
+            .iter()
+            .any(|(_, section)| section == "syntax.md#grammar")
+    );
+    for (file, section) in named {
+        assert!(sections.contains(&section), "{file}: no section {section}");
+    }
+}
+
+#[test]
+fn every_rule_of_a_code_is_a_section_of_the_language() {
+    let sections = sections();
     let mut numbers = Vec::new();
     for code in Code::all() {
         assert!(!code.rules().is_empty(), "{code} names no rule");

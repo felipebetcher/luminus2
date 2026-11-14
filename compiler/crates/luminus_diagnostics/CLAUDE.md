@@ -17,5 +17,6 @@ The text of a message is with the code that finds the error, as a
 template, never here. Whatever a message names is a value of its
 `Message`, never a text formatted into the template.
 
-A test is in `tests/diagnostics.rs`. One holds every section a code names
-against the headings of `language/`.
+A test is in `tests/diagnostics.rs`. One holds every section a code names,
+and every `"file.md#anchor"` a source of the compiler writes (the section a
+LUS9004 names), against the headings of `language/`.

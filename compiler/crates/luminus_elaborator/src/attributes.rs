@@ -27,8 +27,8 @@
 //! yet: every declared former is read as positive in each binder. Each of
 //! these is checked and changes nothing else. `role`, `instance`,
 //! `unfold_closed`, `property`, `reaches` and `log` are checked by the
-//! form of the statement and their arguments, and are then not read yet
-//! (LUS9003).
+//! form of the statement and their arguments, and are then not built yet
+//! (LUS9004, with the section of the rule of each).
 //!
 //! Time: O(the attributes and their arguments), and the binders of the
 //! type where `polarity` names some.
@@ -46,8 +46,9 @@ struct Entry {
     name: &'static str,
     arguments: Shape,
     place: Place,
-    /// Whether the compiler reads what the attribute says.
-    read: bool,
+    /// The section of the rule of what the attribute says, where the
+    /// compiler does not build it yet (LUS9004); `None` where it does.
+    not_built: Option<&'static str>,
     /// The attribute as written and where it stands, for LUS1015.
     says: &'static str,
 }
@@ -97,84 +98,84 @@ const TABLE: &[Entry] = &[
         name: "inline",
         arguments: Shape::None,
         place: Place::RunningFunction,
-        read: true,
+        not_built: None,
         says: "`inline` takes no arguments and stands before a definition of a `function` with a body that runs",
     },
     Entry {
         name: "noinline",
         arguments: Shape::None,
         place: Place::RunningFunction,
-        read: true,
+        not_built: None,
         says: "`noinline` takes no arguments and stands before a definition of a `function` with a body that runs",
     },
     Entry {
         name: "cold",
         arguments: Shape::None,
         place: Place::RunningFunctionOrExternal,
-        read: true,
+        not_built: None,
         says: "`cold` takes no arguments and stands before a definition of a `function` with a body that runs, or an `external` of a function that runs",
     },
     Entry {
         name: "tagged",
         arguments: Shape::OneOf(&["u8", "u16", "u32", "u64"]),
         place: Place::Type,
-        read: true,
+        not_built: None,
         says: "`tagged(W)` stands before a `type` that needs a tag and is not `ghost` or `tracked`, with `W` one of `u8`, `u16`, `u32` and `u64` that holds the number of its last constructor",
     },
     Entry {
         name: "budget",
         arguments: Shape::AboveZero,
         place: Place::Definition,
-        read: true,
+        not_built: None,
         says: "`budget(n)`, `n` a number above zero, stands before a definition",
     },
     Entry {
         name: "role",
         arguments: Shape::Name,
         place: Place::Library,
-        read: false,
+        not_built: Some("library.md#roles"),
         says: "`role(name)` stands before a definition or an `external` in a file under the root `std`",
     },
     Entry {
         name: "instance",
         arguments: Shape::None,
         place: Place::Definition,
-        read: false,
+        not_built: Some("tokens.md#traits-and-instances"),
         says: "`instance` takes no arguments and stands before a definition of an instance",
     },
     Entry {
         name: "unfold_closed",
         arguments: Shape::None,
         place: Place::Function,
-        read: false,
+        not_built: Some("theory.md#conversion-and-equality"),
         says: "`unfold_closed` takes no arguments and stands before a definition of a `function`",
     },
     Entry {
         name: "polarity",
         arguments: Shape::ByName(&["strict", "positive", "negative", "unused"]),
         place: Place::Sort,
-        read: true,
+        not_built: None,
         says: "`polarity(T = p, ...)`, each `p` one of `strict`, `positive`, `negative` and `unused`, stands before an `external` that gives a sort, and names binders of it whose type is a sort",
     },
     Entry {
         name: "property",
         arguments: Shape::NamesOf(&["objective", "of_thread", "one_value", "plain"]),
         place: Place::Sort,
-        read: false,
+        not_built: Some("theory.md#what-a-type-is-made-of"),
         says: "`property(p, ...)`, each `p` one of `objective`, `of_thread`, `one_value` and `plain`, stands before an `external` that gives a sort",
     },
     Entry {
         name: "reaches",
         arguments: Shape::Name,
         place: Place::Sort,
-        read: false,
+        not_built: Some("proofs.md#depth"),
         says: "`reaches(binder)` stands before an `external` that gives a sort",
     },
     Entry {
         name: "log",
         arguments: Shape::Log,
         place: Place::TrackedFormer,
-        read: false,
+        not_built: Some("syntax.md#where-paths-meet"),
         says: "`log(binder, operation, grows, unit = lemma, associative = lemma)`, `grows` one of `front` and `back`, stands before an `external` of a former of class `tracked`",
     },
 ];
@@ -281,11 +282,12 @@ pub(crate) fn read(
         if !stands {
             return Err(misplaced(check, entry, node));
         }
-        if !entry.read {
-            return Err(crate::expression::not_read(
+        if let Some(section) = entry.not_built {
+            return Err(crate::expression::not_built(
                 check,
                 node,
                 "what this attribute says",
+                section,
             ));
         }
         match entry.place {

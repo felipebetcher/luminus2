@@ -39,7 +39,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::MarkDoesNotFit => Code::MarkDoesNotFit,
         FaultKind::FieldNotObjective => Code::FieldNotObjective,
         FaultKind::DataOutOfProof => Code::DataTakenOutOfProof,
-        FaultKind::QuotientRead => Code::CompilerFault,
+        FaultKind::QuotientRead => Code::ClassTakenApartWithoutBranch,
         FaultKind::TrackedOnFree | FaultKind::CountedInGhostFunction => {
             Code::GhostBinderReadsAsCounted
         }

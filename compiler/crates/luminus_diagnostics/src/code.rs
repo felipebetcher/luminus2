@@ -117,6 +117,7 @@ codes! {
     EntryMissingOrGivenTwice = 2055, Error, "an entry is missing or given twice", ["syntax.md#application"];
     NamesOfPathsDisagree = 2056, Error, "the names of an or-pattern or of a row reached on two paths do not agree", ["syntax.md#match"];
     GhostBinderReadsAsCounted = 2057, Warning, "a binder held `ghost` that reads as counted: write `ghost`", ["theory.md#where-marks-are-written"];
+    ClassTakenApartWithoutBranch = 2060, Error, "a class of a quotient is taken apart into data where no branch shows it gives one value for related values", ["syntax.md#match"];
     ArithmeticHoleFails = 3001, Error, "an arithmetic hole fails", ["proofs.md#decided-arithmetic"];
     EqualityHoleFails = 3002, Error, "an equality hole fails", ["proofs.md#decided-equality"];
     NoSizeFails = 3003, Error, "`NoSize` fails", ["proofs.md#no-size"];
@@ -162,7 +163,8 @@ codes! {
     VectorCrosses = 6015, Error, "a vector of other than 8 or 16 bytes crosses to C", ["compilation.md"];
     KernelRefuses = 7001, Error, "the kernel refuses a definition the checker accepted, a defect of the compiler", ["README.md#principle"];
     BudgetPassed = 9002, Error, "a budget of the run is passed", ["errors.md#errors", "values.md#loop", "proofs.md#decided-arithmetic", "proofs.md#decided-equality", "proofs.md#no-size", "proofs.md#depth", "tokens.md#the-search-for-tokens"];
-    CompilerFault = 9003, Error, "an error inside the compiler, or the budget of facts of an arithmetic passed", ["memory.md", "proofs.md#decided-arithmetic"];
+    CompilerFault = 9003, Error, "a fault of the compiler", ["errors.md#errors"];
+    NotBuiltYet = 9004, Error, "a form the compiler does not build yet", ["errors.md#errors"];
     ConstantCutShort = 9005, Error, "the evaluation of a `constant` was cut short", ["values.md#constants-and-keys"];
 }
 

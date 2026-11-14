@@ -63,7 +63,7 @@ use crate::blocks::BlockSource;
 use crate::elaboration::{
     Ck, Elab, Elaboration, Own, Stop, Written, blame, node as at_node, token as at_token,
 };
-use crate::expression::{as_written, binders_to, check_against, function, infer, not_read, own};
+use crate::expression::{as_written, binders_to, check_against, function, infer, not_built, own};
 use crate::library::Name;
 use crate::marks::{Marking, marking};
 use crate::names::{
@@ -741,10 +741,11 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     });
                 }
                 if let Some(declared_type) = declared_type {
-                    return Err(not_read(
+                    return Err(not_built(
                         check,
                         declared_type,
                         "a declared type on a `type`",
+                        "syntax.md#inductive-types",
                     ));
                 }
                 // A `type` declared ahead is the member its declaration
@@ -765,10 +766,11 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             let written = new_name(check, name)?;
             if is_type {
                 if let Some(declared_type) = declared_type {
-                    return Err(not_read(
+                    return Err(not_built(
                         check,
                         declared_type,
                         "a declared type on a `type`",
+                        "syntax.md#inductive-types",
                     ));
                 }
                 let mut constructors = Vec::new();
@@ -815,10 +817,11 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             exports.push(export(written, public, member));
             untyped(check, written, outcome)
         }
-        _ => Err(not_read(
+        _ => Err(not_built(
             check,
             statement.root(),
             "this statement at the top of a file",
+            "syntax.md#definitions",
         )),
     }
 }
@@ -1892,7 +1895,12 @@ fn type_labelled(
         }
         for &field in &fields {
             if !matches!(statement.binder(field), BinderForm::Binder { .. }) {
-                return Err(not_read(check, field, "this field"));
+                return Err(not_built(
+                    check,
+                    field,
+                    "this field",
+                    "syntax.md#inductive-types",
+                ));
             }
         }
         let binders: Vec<Node> = parameters.iter().chain(&fields).copied().collect();

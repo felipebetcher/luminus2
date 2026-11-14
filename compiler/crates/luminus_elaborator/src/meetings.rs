@@ -14,7 +14,7 @@
 //!
 //! An end no value reaches fixes nothing and is asked nothing. A branch no
 //! value reaches in a `match` whose paths hand on tokens or written locals
-//! is not read yet (LUS9003).
+//! is not built yet (LUS9004).
 //!
 //! **What opens.** Two types are compared from the top, each before any
 //! definition in it is unfolded: a part that converts is kept; where both
@@ -1097,10 +1097,11 @@ pub(crate) fn give<'s>(
         return crate::expression::checked(check, node, typed, expected);
     }
     if check.run().meetings[meeting].ends[end].is_none() && !crosses.is_empty() {
-        return Err(crate::expression::not_read(
+        return Err(crate::expression::not_built(
             check,
             node,
             "a branch no value reaches in a `match` whose paths hand on tokens or written locals",
+            "syntax.md#where-paths-meet",
         ));
     }
     let mut opened = Vec::with_capacity(shared.len());

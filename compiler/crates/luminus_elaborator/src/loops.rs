@@ -2167,10 +2167,11 @@ pub(crate) fn write<'s>(
             return written_through(check, item, name, &field_names(fields), value);
         }
         _ => {
-            return Err(crate::expression::not_read(
+            return Err(crate::expression::not_built(
                 check,
                 item,
                 "a write through a field or an index",
+                "memory.md#paths",
             ));
         }
     }

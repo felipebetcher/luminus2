@@ -88,10 +88,9 @@
 //! field path reads through any constructor a field that is copied, and is
 //! LUS4022 for one used once (`taken_out`).
 //!
-//! **Not read yet.** `not_read` is the one error of a form the compiler
-//! does not read: LUS9003, "the compiler does not read this yet". The
-//! forms it is raised for here are `self` and `Self` outside the function
-//! or the `type` of a definition, `constant` in a part whose type was
+//! **Not built yet.** `not_built` is the one error of a form the compiler
+//! does not build: LUS9004, with the section of its rule. The
+//! forms it is raised for here are `constant` in a part whose type was
 //! found late, a step after the address of a constant, a field of a cell,
 //! the address of a field of a local, an index after a field or a call,
 //! and the forms after these that no rule takes. A part whose walk waited
@@ -135,12 +134,21 @@ pub(crate) fn text(name: &str) -> Named {
     Named::Text(name.to_owned())
 }
 
-/// The error of a form the compiler does not read yet.
-pub(crate) fn not_read(check: &mut Ck<'_>, node: Node, what: &'static str) -> Stop {
+/// The error of a form the compiler does not build yet (LUS9004), with
+/// the section of `language/` that states its rule, as `file.md#anchor`
+/// (`luminus_cli/tests/structure.rs` reads each against the headings).
+pub(crate) fn not_built(
+    check: &mut Ck<'_>,
+    node: Node,
+    what: &'static str,
+    section: &'static str,
+) -> Stop {
     check.run_mut().error(
-        Code::CompilerFault,
+        Code::NotBuiltYet,
         at_node(node),
-        Message::new("the compiler does not read {what} yet").with("what", text(what)),
+        Message::new("the compiler does not build {what} yet ({section})")
+            .with("what", text(what))
+            .with("section", text(section)),
     )
 }
 
@@ -396,7 +404,7 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
                 Message::new(""),
             ))
         }
-        _ => Err(not_read(check, node, "this form")),
+        _ => Err(not_built(check, node, "this form", "syntax.md#grammar")),
     }
 }
 
@@ -733,10 +741,11 @@ fn computed(
     }
     match front::constant(check, node, &began, typed)? {
         Ok(name) => Ok(name),
-        Err(_) => Err(not_read(
+        Err(_) => Err(not_built(
             check,
             node,
             "`constant` in a part whose type was found late",
+            "values.md#constants-and-keys",
         )),
     }
 }
@@ -1077,7 +1086,12 @@ fn construct_called(
             Which::Name(Some(name)),
             Some(entries),
         ),
-        _ => Err(not_read(check, node, "what follows this constructor")),
+        _ => Err(not_built(
+            check,
+            node,
+            "what follows this constructor",
+            "syntax.md#inductive-types",
+        )),
     }
 }
 
@@ -1372,10 +1386,22 @@ fn operand<'s>(
                 Postfix::Call(entries) => call(check, node, typed, subject, entries)?,
                 // `p.dereference.x` is `p.x`, a field of a cell.
                 Postfix::Field(_) if !addressed => {
-                    return Err(not_read(check, node, "a field of a cell"));
+                    return Err(not_built(
+                        check,
+                        node,
+                        "a field of a cell",
+                        "memory.md#a-record-in-a-cell",
+                    ));
                 }
                 Postfix::Field(name) => project(check, typed, subject, name)?,
-                _ => return Err(not_read(check, node, "this after a cell")),
+                _ => {
+                    return Err(not_built(
+                        check,
+                        node,
+                        "this after a cell",
+                        "memory.md#paths",
+                    ));
+                }
             };
         }
         return Ok(typed);
@@ -1457,7 +1483,12 @@ fn operand<'s>(
         if postfixes.peek().is_none() {
             return Ok(typed);
         }
-        return Err(not_read(check, node, "this after `Self`"));
+        return Err(not_built(
+            check,
+            node,
+            "this after `Self`",
+            "syntax.md#inductive-types",
+        ));
     }
     let local = match statement.expression(primary) {
         Expression::Name(name) => {
@@ -1522,7 +1553,14 @@ fn operand<'s>(
             match postfix {
                 Postfix::Field(name) => typed = project(check, typed, subject, name)?,
                 Postfix::Call(entries) => typed = call(check, node, typed, subject, entries)?,
-                _ => return Err(not_read(check, node, "this after a field written")),
+                _ => {
+                    return Err(not_built(
+                        check,
+                        node,
+                        "this after a field written",
+                        "memory.md#paths",
+                    ));
+                }
             }
         }
         return Ok(typed);
@@ -1546,10 +1584,11 @@ fn operand<'s>(
             subjects.pop();
             let typed = crate::literals::constant_address(check, node, primary)?;
             if postfixes.peek().is_some() {
-                return Err(not_read(
+                return Err(not_built(
                     check,
                     node,
                     "a step after the address of a constant",
+                    "values.md#constants-and-keys",
                 ));
             }
             return Ok(typed);
@@ -1675,7 +1714,12 @@ fn operand<'s>(
             // The address of a place: a local with an address, which is
             // its cell's; a field of one is the cut's (phase 24).
             Postfix::Pointer if was_place => {
-                return Err(not_read(check, node, "the address of a field of a local"));
+                return Err(not_built(
+                    check,
+                    node,
+                    "the address of a field of a local",
+                    "memory.md#a-local-with-an-address",
+                ));
             }
             Postfix::Pointer => {
                 return Err(check.run_mut().error(
@@ -1697,7 +1741,12 @@ fn operand<'s>(
                 continue;
             }
             Postfix::Index(_) => {
-                return Err(not_read(check, node, "an index after a field or a call"));
+                return Err(not_built(
+                    check,
+                    node,
+                    "an index after a field or a call",
+                    "memory.md#an-index",
+                ));
             }
             // `break` is the one field of the name of a loop, which a
             // jump reads (`loops.rs`, `jump`); no other value has it.
@@ -1710,7 +1759,14 @@ fn operand<'s>(
                     ),
                 ));
             }
-            _ => return Err(not_read(check, node, "this after an operand")),
+            _ => {
+                return Err(not_built(
+                    check,
+                    node,
+                    "this after an operand",
+                    "syntax.md#grammar",
+                ));
+            }
         };
         // What stands before the dot is the type of the constructor.
         let type_ = former_applied(check, primary, typed)?;
@@ -2713,7 +2769,12 @@ impl<'a> SourceBinders<'a> {
                     type_,
                 })
             }
-            _ => Err(not_read(check, binder, "this binder")),
+            _ => Err(not_built(
+                check,
+                binder,
+                "this binder",
+                "syntax.md#functions",
+            )),
         }
     }
 
@@ -3767,7 +3828,12 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
         StatementForm::Write { name, steps, value } => {
             crate::loops::write(check, item, name, steps, value)
         }
-        _ => Err(not_read(check, item, "this statement in a block")),
+        _ => Err(not_built(
+            check,
+            item,
+            "this statement in a block",
+            "syntax.md#blocks",
+        )),
     }
 }
 

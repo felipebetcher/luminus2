@@ -8,6 +8,9 @@
 #[cold, budget(0x10)] rare = function (x: u64) -> u64 { x };
 #[budget(2)] checked_longer: u64 = 1;
 
+// Checked, and then not built yet: LUS9004 names the section of its rule.
+#[unfold_closed] opened_on_closed = function (x: u64) -> u64 { x }; //~ ERROR LUS9004
+
 #[inline(1)] f = function (x: u64) -> u64 { x }; //~ ERROR LUS1015
 #[inline, noinline] g = function (x: u64) -> u64 { x }; //~ ERROR LUS1015
 #[inline, inline] h = function (x: u64) -> u64 { x }; //~ ERROR LUS1015

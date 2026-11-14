@@ -1063,7 +1063,7 @@ is a proposition it owes nothing. The proof is a local of that type in scope,
 or one that gives it at `a`, `b` and `related`, or else a hole
 ([Decided holes](proofs.md#decided-holes)); it is erased, and no computation reads it. A binding by
 a pattern on a class has no branch to show this of: where the block gives
-data, the class is read by a `match`.
+data, the class is read by a `match`, and such a binding is LUS2060.
 
 **`as`.** `pattern as name` names, refined, the whole value the pattern to its
 left takes apart; it nests and works in bindings. Using the name is one use of

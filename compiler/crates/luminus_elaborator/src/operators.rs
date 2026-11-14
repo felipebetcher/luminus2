@@ -94,7 +94,7 @@ use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{
-    Operand, call_written, check_against, checked, construct_numbered, field_written, not_read,
+    Operand, call_written, check_against, checked, construct_numbered, field_written, not_built,
     walked,
 };
 use crate::library::Name;
@@ -743,7 +743,12 @@ pub(crate) fn operation<'s>(
     let expected = asked.map(|asked| asked.type_());
     let mut operands = operands.peekable();
     let Some((_, first)) = operands.next() else {
-        return Err(not_read(check, node, "an operation with no operand"));
+        return Err(not_built(
+            check,
+            node,
+            "an operation with no operand",
+            "values.md#operators",
+        ));
     };
     let mut left = Operand::Node(first);
     while let Some((operator, right)) = operands.next() {
@@ -798,7 +803,12 @@ pub(crate) fn operation<'s>(
             part: check.walked_apart(walk)?,
         };
     }
-    Err(not_read(check, node, "an operation of one operand"))
+    Err(not_built(
+        check,
+        node,
+        "an operation of one operand",
+        "values.md#operators",
+    ))
 }
 
 /// An operator of arithmetic on two operands, the left first.
@@ -983,7 +993,12 @@ fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Expected<Unknown>) -> 
         Sum::Chain(node, parts) => {
             let mut parts = parts.into_iter();
             let Some((_, first)) = parts.next() else {
-                return Err(not_read(check, node, "an operation with no operand"));
+                return Err(not_built(
+                    check,
+                    node,
+                    "an operation with no operand",
+                    "values.md#operators",
+                ));
             };
             let mut left = check.nested(|check| folded(check, first, meet, of))?;
             for (operator, right) in parts {
@@ -1204,7 +1219,12 @@ fn comparison<'s>(
                     .with("operator", Named::Text(spelling.form().to_owned())),
             )
         } else {
-            not_read(check, node, "`!=` deciding two numbers")
+            not_built(
+                check,
+                node,
+                "`!=` deciding two numbers",
+                "values.md#operators",
+            )
         });
     };
     // The operands of a proposition over numbers meet in one of them.
