@@ -78,7 +78,7 @@ rules:
 - **`.`** where an operand or a pattern is expected starts a constructor:
   `.Name`, or `.(` for the constructor with no name
   ([Inductive types](#inductive-types)). After an operand it is a field step,
-  `.dereference` or `.pointer` ([Cells and paths](memory.md)), or, before a
+  `.dereference` or `.pointer` ([Cells and paths](memory.md#paths)), or, before a
   name or `(`, a constructor of the type on its left
   ([Application](#application)). `.pointer` is not a step of a write or of a
   pattern. `.break` stands only after the name of a loop, called
@@ -96,7 +96,7 @@ rules:
 - **`...`** may be one entry of the binder list of the function type that is
   the whole type of an `external`, not marked `ghost` or `tracked`. Anywhere
   else, and a second time in one list, it is LUS0001. What it declares is in
-  [Declared functions](compilation.md).
+  [Declared functions](compilation.md#declared-functions).
 - **A binding** `pattern = expr ;` is read by the first `=` at the depth of the
   block. A statement that starts with `mutable` is a write: a path, `=` and a
   value ([Blocks](#blocks)). A path is not a pattern. At the top level a tuple
@@ -190,7 +190,7 @@ of times.
 it is compiled, how the values of the type it defines are laid out, how far
 it is checked, or what the language reads of it. The checker reads nothing of
 an attribute of compilation. An attribute of layout fixes the layout of the
-type ([Compilation](compilation.md)), and so may change which reads of memory
+type ([Compilation](compilation.md#layout)), and so may change which reads of memory
 are accepted, and nothing else. Each attribute stands only where its entry
 says:
 
@@ -204,14 +204,14 @@ says:
   does, and before an `external` of a function that runs.
 - `tagged(W)`, of layout, `W` one of `u8`, `u16`, `u32` and `u64`: the type
   has the tag shape with a tag of `W`, where the niche shape would apply
-  ([Compilation](compilation.md)). It stands before a `type` that needs a tag
+  ([Compilation](compilation.md#layout)). It stands before a `type` that needs a tag
   ([No size](proofs.md#no-size)) and is not `ghost` or `tracked`, and `W` must
   hold the number of the last constructor.
 - `budget(n)`, of checking, `n` a number above zero: the checker and the
   kernel may spend on the definition `n` times each budget of the run
-  ([Errors](errors.md)). It stands before any definition.
+  ([Errors](errors.md#limits)). It stands before any definition.
 - `role(name)`: the definition or declaration plays the role `name`
-  ([Roles](library.md)). It stands before a definition or an `external` in a
+  ([Roles](library.md#roles)). It stands before a definition or an `external` in a
   file under the root `std`.
 - `instance`: the definition is in the table of instances
   ([Traits and instances](tokens.md#traits-and-instances)). It stands before a
@@ -222,14 +222,14 @@ says:
   ([Conversion and equality](theory.md#conversion-and-equality)). It stands
   before a definition of a `function`.
 - `positive(T, ...)`: the walk of a type enters each binder named
-  ([What a type is made of](theory.md)). It stands before an `external` that
+  ([What a type is made of](theory.md#what-a-type-is-made-of)). It stands before an `external` that
   gives a sort, and names binders of type `Type` of it.
 - `property(p, ...)`: each property named holds of the values of the former
-  ([What a type is made of](theory.md)). It stands before an `external` that
+  ([What a type is made of](theory.md#what-a-type-is-made-of)). It stands before an `external` that
   gives a sort.
 - `log(binder, operation, unit = lemma, associative = lemma)`: the index
   `binder` of the token former is a log that grows by `operation`, with the
-  two laws named ([Where paths meet](#blocks)). It stands before the
+  two laws named ([Where paths meet](#where-paths-meet)). It stands before the
   declaration of a former of class `tracked`, and each lemma is checked by
   its type there.
 
@@ -241,20 +241,20 @@ LUS1015.
 **Declarations.** `external name: T;` declares a name with a type and no
 body, which the checker assumes. `external name: T = "symbol";` names its C
 symbol, letters, digits and `_` and not first a digit (else LUS0001);
-without it the symbol is the name ([Declared functions](compilation.md)).
+without it the symbol is the name ([Declared functions](compilation.md#declared-functions)).
 
 **Declared functions** have the kind their type gives
 ([Three kinds of function](theory.md#where-marks-are-written)).
-[Declared functions](compilation.md) says how one that runs is called.
+[Declared functions](compilation.md#declared-functions) says how one that runs is called.
 
 **Declared types.** A declared type or former writes its class in place of
 `Type`: `external Byte: free Type`, `external Pointer: function (T: Type) ->
 free Type`. A bare `Type` there is LUS2017, "declare the class". Its class is
 read as any class is ([Classes](theory.md#classes)), and its layout is in
-[Layout](compilation.md).
+[Layout](compilation.md#layout).
 
 **Declared values.** A declared value in the program is an address, a value
-of the role `Pointer` ([Roles](library.md)): `external UART0: Pointer(u64);`,
+of the role `Pointer` ([Roles](library.md#roles)): `external UART0: Pointer(u64);`,
 given by the linker; [`main`](library.md#main) says what gives the right to
 use it. A declared value of class `free` of any other type is LUS2031, since
 each mention would be a hidden load: what a symbol holds is declared by its
@@ -349,7 +349,7 @@ included, as the law of an instance.
 search of [The search for tokens](tokens.md#the-search-for-tokens) alone. Any
 other binder left out is found by unification with the arguments, the found
 tokens and the expected type; then, by its type, by the decisions of
-[Proofs](proofs.md), by the table of instances
+[Proofs](proofs.md#decided-holes), by the table of instances
 ([Traits and instances](tokens.md#traits-and-instances)), by a fact in scope
 where its type is a fact
 ([The search for tokens](tokens.md#the-search-for-tokens)), or by a hypothesis
@@ -373,7 +373,7 @@ call of a former declared `-> proposition Type` that takes a value. A type
 that takes no value, as `Natural` or `List(T)`, is data and never searched.
 Left out and left open by unification, it is answered:
 
-- where its type is a goal form of [Proofs](proofs.md) with no unknown, by that
+- where its type is a goal form of [Proofs](proofs.md#decided-arithmetic) with no unknown, by that
   section;
 - otherwise, by a **hypothesis in scope** whose type converts with it: an
   erased variable, a field of a record or tuple in scope at any depth, or a
@@ -423,7 +423,7 @@ it is a field with no name, `-> (piece: Access(element, _))`. A result that
 is no tuple has no field to add, so `-> Frozen(at, _)` is LUS2002.
 
 **A written log where one is found.** A function value whose result writes
-a log ([Where paths meet](#blocks)) as known entries in front of the index
+a log ([Where paths meet](#where-paths-meet)) as known entries in front of the index
 `t` it was given stands where its type is asked with `F(operation(_, t))`
 instead, the `_` left to find: the checker wraps it in a lambda, and the
 entries are found by taking them off the front. The reverse
@@ -448,7 +448,7 @@ an access goes through a some-type to its value, and a parameter left out is
 reached by its name, `held.items` ([Inductive types](#inductive-types)). A
 `Pointer` over a some-type points to the value only. Where an access to the
 cell states `.Initialized(value)`, the address is also a `Pointer` of the full
-type at the parameters `value` packs ([Cells and paths](memory.md)).
+type at the parameters `value` packs ([Cells and paths](memory.md#views)).
 
 **Lambdas.** A lambda's parameter list is positional ([Functions](#functions)).
 It lists the binders its type writes, and binds an implicit one by name when it
@@ -497,7 +497,7 @@ of one declared former are unified argument by argument
 ([Conversion and equality](theory.md#conversion-and-equality)). A function
 defined by `match` whose branches give distinct constructor heads is
 inverted: an application of it with an unknown argument, against a
-constructor, takes that branch ([Decided equality](proofs.md)). An equation
+constructor, takes that branch ([Decided equality](proofs.md#decided-equality)). An equation
 still waiting when the definition ends is LUS2002 for the oldest unknown
 left.
 
@@ -506,7 +506,7 @@ is, and LUS2002 where nothing fills it. It stands in an erased position only;
 elsewhere it is LUS2021, whose message gives the value unification would:
 "write `head` here". `_` in the place of a token is no hole (above). What a
 hole decides by its type alone, as a type of one value or a function type
-into a goal, is in [Proofs](proofs.md).
+into a goal, is in [Proofs](proofs.md#decided-holes).
 
 **Messages.** A message prints a type as written, implicit arguments left
 out. Where the two sides of a mismatch print the same, it prints the first
@@ -621,7 +621,7 @@ contradiction.
 `Self` inside an argument of another former follows that former: a `type` by
 whether its body uses the parameter only positively, so `List(Self)` is
 accepted; a declared former by what its declaration states. The walk of a
-type ([What a type is made of](theory.md)) enters the binders its
+type ([What a type is made of](theory.md#what-a-type-is-made-of)) enters the binders its
 `#[positive(...)]` names, and `Self` stands in those arguments as in a field.
 A declared former that states nothing is positive in no argument. In an
 argument the walk enters, the parameters of a constructor are not read, but
@@ -755,7 +755,7 @@ mention, in the body or in what the checker solved there, is LUS4028, in a
 lambda of any kind and in a local function of any kind. The lambda takes the
 fact as a binder instead.
 
-- What a lambda captures is a path, as a use is ([Cells and paths](memory.md)):
+- What a lambda captures is a path, as a use is ([Cells and paths](memory.md#records)):
   naming `pair.n` captures that field alone.
 - The type is judged by [`Objective`](proofs.md#objective), what is captured
   held at `ghost`, so a token in it gives no fact and counts as objective.
@@ -951,7 +951,7 @@ otherwise, as above).
   the access at `p`, at any part, with the content `.Initialized(v)`; a content
   no step brings to `.Initialized` is opened first
   ([The search for tokens](tokens.md#the-search-for-tokens)). With no access at
-  `p` it reads the tag through a shell, where [Cells and paths](memory.md)
+  `p` it reads the tag through a shell, where [Cells and paths](memory.md#a-variant-in-a-cell)
   allows it. It takes nothing, and the access must be one no earlier statement
   on its path took.
 - The scrutinee is `v`, erased. Each branch refines `v` with
@@ -959,7 +959,7 @@ otherwise, as above).
   that is not a name, a path or a constructor is LUS2013: no branch could
   say which constructor the cell holds.
 - The fields bound are those of `v`, held at `ghost`. A field in the program
-  is reached in place by its path, `p.f` ([Cells and paths](memory.md)).
+  is reached in place by its path, `p.f` ([Cells and paths](memory.md#a-variant-in-a-cell)).
 
 It is one load of the tag and a jump; where `T` keeps no tag, no
 instruction.
@@ -988,7 +988,7 @@ whatever its class. An entry that names no field is LUS2009, and a name one
 pattern binds twice is LUS1007.
 
 - A field left out stays in the value, reached by path
-  ([Cells and paths](memory.md)).
+  ([Cells and paths](memory.md#records)).
 - A `tracked` field, or an erased one, left out comes into scope with no name,
   as what a call used as a statement leaves ([Blocks](#blocks)).
 - A pattern with every entry left out is bare, `.Yes`, and `.()` where the
@@ -1015,13 +1015,13 @@ constructors, where that path proves it.
 ap(R, .Class(a), .Class(b), .Step(related)), branch(a)), branch(b))`. Where `R`
 is a proposition it owes nothing. The proof is a local of that type in scope,
 or one that gives it at `a`, `b` and `related`, or else a hole
-([Proofs](proofs.md)); it is erased, and no computation reads it. A binding by
+([Proofs](proofs.md#decided-holes)); it is erased, and no computation reads it. A binding by
 a pattern on a class has no branch to show this of: where the block gives
 data, the class is read by a `match`.
 
 **`as`.** `pattern as name` names, refined, the whole value the pattern to its
 left takes apart; it nests and works in bindings. Using the name is one use of
-every field ([Cells and paths](memory.md)), so a field used once cannot also be
+every field ([Cells and paths](memory.md#records)), so a field used once cannot also be
 used on its own.
 
 ## Blocks
@@ -1061,7 +1061,7 @@ e;` (below).
 
 **Writes.** `mutable path = e;` is the only write. Through an address, or on a
 local with an address, it writes a cell and asks its whole access
-([Cells and paths](memory.md)). On any other local it rebinds the name for the
+([Cells and paths](memory.md#a-local-with-an-address)). On any other local it rebinds the name for the
 rest of the block, to a value of the type of the local it hides (LUS2001
 otherwise). A top-level definition is never written (LUS2040); a cell of
 static memory is written through its address. A write in a `match` branch
@@ -1170,7 +1170,7 @@ entry of a loop, each call of its name and each exit are one
   is inferred across functions.
 
 A local with an address ends at the end of its block
-([Cells and paths](memory.md)). A value used once with nowhere to go is
+([Cells and paths](memory.md#a-local-with-an-address)). A value used once with nowhere to go is
 LUS4001: an `Allocation` left there is a leak.
 
 ## Termination
@@ -1423,7 +1423,7 @@ part = part))`. A bare entry stands only in a result
 - **Not a resource.** Anyone can build a tuple; a resource is a `type` with a
   private constructor ([Private constructors](tokens.md#private-constructors)).
 - **One field.** `(x: T)` is not `T`; its layout is in
-  [Compilation](compilation.md). `()` does not exist: a list of none is
+  [Compilation](compilation.md#layout). `()` does not exist: a list of none is
   `Unit`.
 
 **A tuple with no type to take**, at an exit of a loop or a binding with no

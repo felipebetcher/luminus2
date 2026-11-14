@@ -24,7 +24,7 @@ of [Rules](theory.md#rules).
 
 This section says how the checker finds a token and what it does to the
 tokens in scope to answer. What an `Access` is, and what a read and a write
-ask of it, is [Cells and paths](memory.md).
+ask of it, is [Cells and paths](memory.md#access).
 
 **A request.** A binder declared `tracked` that a call, a constructor, a tuple
 value or a call of a loop leaves out is found
@@ -32,7 +32,7 @@ value or a call of a loop leaves out is found
 fixes and the others unknown, is a **request**. The result of a function, an
 invariant of a loop, a token a loop takes at each call and exit, and the end of
 a branch ask the same way ([Functions](syntax.md#functions),
-[`loop`](values.md#loop) and [Where paths meet](syntax.md#blocks)). A
+[`loop`](values.md#loop) and [Where paths meet](syntax.md#where-paths-meet)). A
 found binder written by name, `access = mine`, is answered by that token alone;
 one written as a constructor, `nodes = .Prepend`, by the value it builds, whose
 `tracked` fields are requests.
@@ -100,7 +100,7 @@ checker asks whether its address is the same as the one asked or apart from it
 A request that fixes the content compares it with the content of that
 candidate as it compares any argument; a failure is LUS3002. Where a
 request asks a cell empty, the search forgets its content first, as
-[Cells and paths](memory.md), Forgetting, says. A token with no address is found by the
+[Forgetting](memory.md#forgetting) says. A token with no address is found by the
 arguments its request fixes: a `Stake` by its name, a `Heap` by its type. Two
 tokens whose types are definitions over one former, as `Count` and `Handle` of
 `arc.lus` over `Own`, are told apart by the arguments that differ; a request
@@ -177,7 +177,7 @@ scope. There is one trait for each kind of move:
   with the law that relates them. A token is split and joined by part only
   where its former has an instance. So [`Splits`](proofs.md#splits) holds of a
   former exactly where it has one, and a cut below part 1 scales each
-  `tracked` field whose former has one ([Cells and paths](memory.md)). A
+  `tracked` field whose former has one ([Cells and paths](memory.md#the-cut)). A
   program's own token with a part, as a `Lease(at, part)` with an instance,
   splits as `Access` does.
 - **`Forgettable`**: forgets a content of class `free`.
@@ -203,15 +203,14 @@ proves the cover. A request for cells that nothing held covers is LUS4018.
 - **By field.** An access to a record or a variant whose constructor is visible
   is cut where a request asks a field, and mended where a request asks the
   record. What the cut gives and what the mend gives back is
-  [Cells and paths](memory.md). Where a request asks the record empty, the
-  access is cut, each field is forgotten (Forgetting, in
-  [Cells and paths](memory.md)), and the pieces are mended to
+  [Cells and paths](memory.md#a-record-in-a-cell). Where a request asks the record empty, the
+  access is cut, each field is forgotten ([Forgetting](memory.md#forgetting)), and the pieces are mended to
   `.Uninitialized`.
 - **By range and by cell.** An access to an array is cut at an index into two
-  ranges, and into one cell ([Cells and paths](memory.md));
+  ranges, and into one cell ([Cells and paths](memory.md#at-an-index));
   [Decided arithmetic](proofs.md#decided-arithmetic) decides which piece a
   request falls in. The address and the content of each piece are as
-  [Cells and paths](memory.md) says, and their laws are rules of
+  [Cells and paths](memory.md#at-an-index) says, and their laws are rules of
   computation of `memory.lus`
   ([Conversion and equality](theory.md#conversion-and-equality)).
 - **By part.** A token of part `p` is **split** into two at the same address
@@ -235,14 +234,14 @@ record with no field in the program is not cut by it, since its mend would
 make a token from nothing.
 
 The pieces of a cut stay in scope with no name, and are mended where the whole
-is asked ([Cells and paths](memory.md)).
+is asked ([Cells and paths](memory.md#the-mend)).
 
 **Opening.** A content, or a `tracked` value whose type leaves one constructor
 by its indices (rule 5 of [Rules](theory.md#rules)), is opened for a request
 where its constructor is visible and a field of it, at any depth, has the type
 former asked. A token in a content is reached by cutting the access by field:
 every `tracked` field comes out, scaled by the part of the access
-([Cells and paths](memory.md)), and goes back where the whole is asked. A
+([Cells and paths](memory.md#the-cut)), and goes back where the whole is asked. A
 `tracked` value is taken apart, as by a pattern ([`match`](syntax.md#match)),
 and its other fields come into scope. A value that holds tokens is opened only
 where its constructor is visible: elsewhere the request is LUS4022, "the
@@ -283,7 +282,7 @@ value = larger.dereference;              // the access is found under each case:
 ```
 
 Where paths meet, a token is asked at the end of each path as
-[Where paths meet](syntax.md#blocks) says.
+[Where paths meet](syntax.md#where-paths-meet) says.
 
 **What the checker knows of the tokens it holds.** Five facts hold of the
 tokens in scope, and are hypotheses of every hole. The library states each as
@@ -300,7 +299,7 @@ a binder held at `ghost`.
 | two accesses whose parts sum above 1, on ranges that are not empty | 2. Their ranges are apart: two whole accesses to two cells are at two addresses. |
 | two accesses at one address | 3. They hold the same content. |
 | an access and the `Frozen` of its cell | 4. The part is below 1, and the access holds what the `Frozen` says. |
-| an access | 5. Its address is aligned for its type, is not null, and the cell ends below `2^64` ([Cells and paths](memory.md)). |
+| an access | 5. Its address is aligned for its type, is not null, and the cell ends below `2^64` ([Cells and paths](memory.md#addresses)). |
 
 The first four hold of a cell of nonzero size: each asks
 `sized: NaturalLess(0, size(T))`. Two accesses inside two fields of one record
@@ -325,7 +324,7 @@ a string literal and of `.pointer` of a constant is
 [Constants and keys](values.md#constants-and-keys).
 
 **Bytes.** An access to a cell is an access to its bytes
-([Cells and paths](memory.md)). The checker goes between them by the moves of
+([Cells and paths](memory.md#bytes)). The checker goes between them by the moves of
 `bytes.lus`, in front of the statement that asks:
 
 - To the bytes, the whole access at `at` gives the access at the bytes of
@@ -342,7 +341,7 @@ a string literal and of `.pointer` of a constant is
   request that asks a cell `.Uninitialized`, a write among them, forgets its
   bytes first and takes this move.
 - Back from the bytes, a cell is taken as its bytes, so two cells of two
-  types over the same bytes are a union ([Cells and paths](memory.md)).
+  types over the same bytes are a union ([Cells and paths](memory.md#bytes)).
 
 A request at a narrower cell, a cell of `U` at the address of a cell of `T`, is
 the same move at the first `size(U)` bytes. A program needs no import for any
@@ -361,7 +360,7 @@ operation that runs is a `free type`: in the program it is its code addresses.
 An **instance** is a value of the trait, `.(...)` where the trait is expected
 and `Order(u64).(...)` where nothing gives it. Two instances at one type are
 two values, and a call that names one runs that one. What each trait of the
-library is, is in its file ([System library](library.md)).
+library is, is in its file ([System library](library.md#system-library)).
 
 **The table of instances.** A definition whose value is an instance of a trait
 at a former is declared `#[instance]`. The declaration stands in the module of
@@ -393,7 +392,7 @@ names.
 **A function of a trait** takes the instance as a key,
 `decidable_order: constant DecidableOrder(T)`
 ([Constants and keys](values.md#constants-and-keys)), so every call through a
-field of it is direct ([Instances](compilation.md)). Where the table
+field of it is direct ([Instances](compilation.md#instances)). Where the table
 fills the instance, each is the operation of that type: `Less(i, count)` is
 `i < count`, and `minimum` at an integer type is one `min` instruction, whose
 equation a tuple pattern names, `(minimum = m, same = e) = minimum(a = x, b = y);`.

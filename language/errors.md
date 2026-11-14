@@ -12,7 +12,9 @@ section of its rule says it shows, and a failed hole also says what asked
 for it: a `_` the program wrote, an operator, the measure of a loop, or a
 cast of [Equal types](proofs.md#equal-types).
 
-**Terms.** An error writes a term so that it resolves where the error stands: a
+## Terms
+
+An error writes a term so that it resolves where the error stands: a
 name the file binds from another module bare, a name of a module the file binds
 behind that name, `memory.Access`, and any other name behind the module's whole
 path, `std.memory.Access`
@@ -27,7 +29,9 @@ one with no name is called the constructor of its type. `luminus dump core`
 writes every call by its name, and every constructor with its type before the
 dot.
 
-**What a run reports.** Every syntax error of every file. A file with a
+## What a run reports
+
+Every syntax error of every file. A file with a
 syntax error is not checked further, and neither is a module that reaches it.
 Each top-level definition gives at most one error. A definition that failed
 keeps its declared type, so what mentions it is still checked, and a `type`
@@ -45,7 +49,9 @@ before every file. The exit status is 1 when there is an error, 2 on a wrong
 use of the command line, and 0 otherwise; a run with an error compiles
 nothing.
 
-**Warnings.** A warning says that what is written reads otherwise than it
+## Warnings
+
+A warning says that what is written reads otherwise than it
 means. The program is checked, built and run as written. A warning carries an
 edit that writes what it means and keeps what the program does, so the way to
 silence one is its fix. A run says the warnings of the files of the paths it
@@ -68,7 +74,9 @@ sections of its rule, each as `syntax.md#grammar`. `start` and `end` have
 everything the message names, by name, a number that may pass `2^53` as a
 string. A note has `file`, `start`, `end` and `message`.
 
-**Fixes.** An edit has `file`, `start`, `end` and `replacement`: the bytes
+## Fixes
+
+An edit has `file`, `start`, `end` and `replacement`: the bytes
 from `start` to `end` give way to the replacement. The edits of one error or
 warning are applied together or not at all, and may stand in another file of
 the run. An error has edits only where they are sure to write what was meant.
@@ -79,7 +87,9 @@ that one inserts, waits for the next round; two fixes that ask for the same
 edit are both applied by it. A round that brings an error with no edit that
 the round before did not have is taken back, and the fixes stop.
 
-**Limits.** Checking a valid program ends by the rules. Each run of the
+## Limits
+
+Checking a valid program ends by the rules. Each run of the
 checker and of the kernel also works within budgets, every one finite. No
 number of a budget is of the language: each is a setting of the run. Passing
 any budget, of the checker or of the kernel, is LUS9002, where it was passed:

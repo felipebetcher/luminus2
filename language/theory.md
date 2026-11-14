@@ -61,7 +61,7 @@ used once, and `y` is copied. A variable held `free`
 allows any count, one held `linear` or `tracked` exactly 1, one held `ghost` 0.
 Anything else, not used, used twice or used by one branch and not another, is
 LUS4001: "usage of `vector` does not match its type, which is used once". A
-record is counted field by field ([Cells and paths](memory.md)), so the error
+record is counted field by field ([Cells and paths](memory.md#records)), so the error
 may name a path, `vector.buffer`.
 
 **Known by the checker** is another axis than the class. `ghost` is not
@@ -96,7 +96,7 @@ instance of class `ghost` the binder holds an erased value and nothing is
 counted: `held: tracked match Writes(order) { .Yes { Q } .No { Unit } }` owns a
 `Q` or holds a `Unit` ([Atomics](concurrency.md#atomics)). At an instance of
 class `free`, `tracked` holds the value at `ghost`. At an instance where its
-type has one value, a binder is read as [Proofs](proofs.md) reads a type of
+type has one value, a binder is read as [Proofs](proofs.md#decided-holes) reads a type of
 one value.
 
 A mark that changes nothing changes no class, wherever it stands; on a
@@ -117,7 +117,7 @@ function, and a result tuple marks a field, `-> (out: linear u64)`.
 
 The fields of the tuple the body of a function that runs ends in stand where
 the result stands, and what the result holds is the caller's
-([Returning a token with a result](tokens.md#returning-a-token-with-a-result)).
+([The result](syntax.md#functions)).
 So a field in the program counts 1 there, whatever its class: `function (v:
 linear u64) -> (out: u64) { (out = v) }` uses `v` once. Any other value built
 in the body holds its fields at their classes, inside the result too:
@@ -163,7 +163,7 @@ and its mark give. A function:
   runs, whatever its result ([Termination](syntax.md#termination)).
 
 A declared function, an `external`, has the kind its type gives: one that
-runs is code ([Declared functions](compilation.md)), one that is tracked moves
+runs is code ([Declared functions](compilation.md#declared-functions)), one that is tracked moves
 tokens and runs nothing, and an erased one is a lemma or a function of
 specification, as `natural`.
 
@@ -191,13 +191,13 @@ an address: used as a value where code runs, either is LUS4002.
    arguments 0. A mark is looked at where a value must exist: `item < x`
    with `item: ghost u64` is an error at `item`. In an erased position a
    local is its value, and a local with an address is the content of its
-   cell ([Cells and paths](memory.md)).
+   cell ([Cells and paths](memory.md#a-local-with-an-address)).
 2. **Every type has a class**, a property of the type and not of a binder.
    [The class](#the-class) states it, as the first property of
    [What a type is made of](#what-a-type-is-made-of).
 3. **Types are erased.** There are no type descriptors at runtime and no
    `match` on a `Type`. Generic code is compiled once per instance
-   ([Instances](compilation.md)).
+   ([Instances](compilation.md#instances)).
 4. **Proofs are values of propositions.** A proposition is a
    `proposition type`, a call of a former declared `-> proposition Type`,
    `Equal`, a function type to a proposition, or a tuple of propositions. A
@@ -243,7 +243,7 @@ an address: used as a value where code runs, either is LUS4002.
    of a value held `tracked`. A type of several constructors is so taken apart
    where its indices leave one, after a test that runs has told which, as in
    `pop` of `chain.lus`. A value in the program whose type has no tag
-   ([No size](proofs.md#no-size), [Compilation](compilation.md)) is taken apart
+   ([No size](proofs.md#no-size), [Compilation](compilation.md#layout)) is taken apart
    the same way. A `match` on a value of a type of one constructor that is a
    proof or has no field takes that constructor's branch, whether the value
    reduces or not ([Indexed types](#conversion-and-equality)). Any other
@@ -259,7 +259,7 @@ an address: used as a value where code runs, either is LUS4002.
    declared of a type known to be used once, or a binder is written `tracked`.
    A definition is an **action** when its type is such a type, or when its
    body, where it runs, mentions an action or binds a local with an address
-   ([Cells and paths](memory.md)). A call through a function value of such a
+   ([Cells and paths](memory.md#a-local-with-an-address)). A call through a function value of such a
    type, a parameter or a field of a key, mentions an action, and so does
    handing an action on: `twice(f = boxed, n = a)`. The body of a function
    written in place runs where the function is called, so what it mentions
@@ -343,7 +343,7 @@ properties are:
 
 - its class ([The class](#the-class));
 - whether it holds a code address
-  ([Declared functions](compilation.md));
+  ([Declared functions](compilation.md#declared-functions));
 - whether it has one value, or none (rule 5 of [Rules](#rules));
 - whether a former is positive in an argument
   ([Inductive types](syntax.md#inductive-types));
@@ -433,9 +433,10 @@ once** when its class is known to be `linear` or `tracked`, or a field is of
 such a type, as `(a: T, access: Access(at, value))` is; it counts as
 `linear`. A type that counts as `tracked` is read as known to be used once
 wherever a binder or a result decides an action or a kind of function (rule
-6 of [Rules](#rules), [System library](library.md),
+6 of [Rules](#rules),
 [Where marks are written](#where-marks-are-written)). The classes of
-`Pointer(T)` and `Array(T, n)` are in [Cells and paths](memory.md), those of
+`Pointer(T)` and `Array(T, n)` are in [Addresses](memory.md#addresses) and
+[Arrays](memory.md#arrays), those of
 the tokens of the library in their declarations and
 [The search for tokens](tokens.md#the-search-for-tokens).
 
@@ -630,7 +631,7 @@ add_zero(x) };`.
 
 **Quotients.** `Quotient(T, Related, objective)` is the values of `T`, where
 related values are one. `.Class(value)` makes one, held as its value with no
-tag ([Compilation](compilation.md)). Two classes are equal where their values
+tag ([Compilation](compilation.md#layout)). Two classes are equal where their values
 are `Equivalent(Related, u, v)`, the least equivalence that holds `Related`.
 Its constructor that joins two steps holds a value no index fixes, so both
 ask `Objective(T)` (rule 4 of [Rules](#rules)). `.Class` is no record: no
@@ -669,7 +670,7 @@ where the type the constructor gives at the cast fields converts with the
 second type: the constructor then stands there, its fields cast. Otherwise the
 cast waits: it is a constructor under a `cast`, at an index equal to its own
 and not convertible with it, and a `match` or a path on it waits with it
-([Cells and paths](memory.md)). A closed equality of two indices computes, so
+([Cells and paths](memory.md#paths)). A closed equality of two indices computes, so
 a closed cast does not wait. Such a type has no eta. A `match` on a value of a type of one constructor that is a proof or
 has no field is that constructor's branch once the indices convert, whatever
 the value is: with `p: Equal(a, a)`, `match p { .Reflexivity { v } }` is `v`.
@@ -707,7 +708,7 @@ computes is computed, and one that waits is read by the rule, before what it
 waits on is looked at.
 
 A rule may have conditions: `function (..., condition: G) -> Computes(lhs,
-rhs)`, with `G` a goal of [Proofs](proofs.md). Such a rule is read only by
+rhs)`, with `G` a goal of [Proofs](proofs.md#decided-holes). Such a rule is read only by
 the two decided procedures, never by conversion. Its condition is a hole,
 decided where the rule is read; where it is neither decided nor refuted, the
 goal is checked under each case.

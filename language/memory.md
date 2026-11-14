@@ -1,7 +1,9 @@
 # Cells and paths
 
-**Addresses.** An address is a value of type `Pointer(T)`, the role
-`Pointer` ([Roles](library.md)), a former of `memory.lus` that the checker and
+## Addresses
+
+An address is a value of type `Pointer(T)`, the role
+`Pointer` ([Roles](library.md#roles)), a former of `memory.lus` that the checker and
 the backend know:
 
 ```
@@ -23,7 +25,7 @@ and its number may be the number of a cell made since.
 There is no `+` on a `Pointer`. With `a` the number of a `Pointer(T)`,
 `0 < a` and `a + size(T) < 2^64`, of every `Pointer`, with or without an
 access, and nothing tests it at run time; this is the niche of a `Pointer`
-([Compilation](compilation.md)). A `Pointer` is made by these forms and no
+([Compilation](compilation.md#layout)). A `Pointer` is made by these forms and no
 other, and each keeps the bound:
 
 - an allocation: of the heap, of static memory, of the frame, or a constant
@@ -46,11 +48,13 @@ other, and each keeps the bound:
 name an address at any number, but they are erased, so no `Pointer` that runs
 comes from them.
 
-**A cell and its content.** A **cell** is a place in memory that holds a `T`:
+## A cell and its content
+
+A **cell** is a place in memory that holds a `T`:
 an allocation of `memory.lus`, a local
 with an address (below), static memory ([Definitions](syntax.md#definitions)),
 and each field or element of a record or array in a cell. Its **content** is a
-value of `Content(T)`, the role `Content` ([Roles](library.md)), a type of the
+value of `Content(T)`, the role `Content` ([Roles](library.md#roles)), a type of the
 prelude:
 
 ```
@@ -66,7 +70,9 @@ no array in `v`, at any depth, has a cell that is not full; `Full` of the
 prelude says so and the checker decides it
 ([Decided arithmetic](proofs.md#decided-arithmetic)).
 
-**`Access`.** The right to use a cell is a token:
+## `Access`
+
+The right to use a cell is a token:
 
 ```
 public external Access: function (T: Type = _, at: Pointer(T), content: Content(T), part: Part = 1) -> tracked Type;
@@ -120,7 +126,9 @@ A cell has the one type of its `Pointer(T)`. A cell of a some-type
 ([Application](syntax.md#application)) takes any value of it, and the access
 says which.
 
-**Forgetting.** Where a cell is asked empty, by an access at
+## Forgetting
+
+Where a cell is asked empty, by an access at
 `.Uninitialized` or by an equation `content_at(cells, i) == .Uninitialized`,
 and the content it holds is of class `free`, the content is forgotten first: a
 change of the content, not an equation. It goes cell by cell: a record field
@@ -129,7 +137,9 @@ or whole where its cells are not known one by one. So a write, a write at an
 index and the end of a cell take a `free` content. When the search forgets is
 [The search for tokens](tokens.md#the-search-for-tokens).
 
-**Paths.** A path is a root and steps. The root is a variable, and the steps
+## Paths
+
+A path is a root and steps. The root is a variable, and the steps
 are `x.f`, a field; `x[i]`, an element of an `Array(T, n)`; and
 `x.dereference`, the cell an address points to. A **place** is a variable
 held at `linear` or `free`, a field or element of a place, or a
@@ -154,7 +164,9 @@ of a place by `.pointer`.
   `content_at`). There an address path stands as a term, and
   `x[i].pointer` is `at_cell(x.pointer, natural(i))`.
 
-**A local with an address.** A binder has a cell in the frame where, in its
+## A local with an address
+
+A binder has a cell in the frame where, in its
 scope, `.pointer` of it or of a field of it is taken, or it is indexed. This
 holds of every kind of binder: a local of a statement, a parameter, a field a
 pattern binds, and a written variable of a loop. Nothing else gives a binder a
@@ -166,7 +178,7 @@ cell.
   through it, by the rules of a cell.
 - `x.pointer` is a `Pointer` of its type with the positional value parameters
   of a `type` left out, but one its layout reads
-  ([Compilation](compilation.md)).
+  ([Compilation](compilation.md#layout)).
 - In an erased position `x` is the content of its access (rule 1 of
   [Rules](theory.md#rules)).
 - The cell ends once on each path, at the end of its scope: at the `}`,
@@ -179,7 +191,9 @@ cell.
 Any other local has no address, and `mutable x = e;` rebinds it
 ([Blocks](syntax.md#blocks), Writes).
 
-**Records.** For a type with one constructor and for a tuple, `v.field` names a
+## Records
+
+For a type with one constructor and for a tuple, `v.field` names a
 field, at any depth, where the constructor is visible
 ([The search for tokens](tokens.md#the-search-for-tokens)). A quotient has no
 path ([`match`](syntax.md#match)). A value of several constructors is taken
@@ -208,7 +222,9 @@ application, or, under a cast, the field cast along it
 ([Conversion and equality](theory.md#conversion-and-equality)); it is stuck on
 anything else.
 
-**A record in a cell.** A record in a cell is its fields in cells: `p.f` is
+## A record in a cell
+
+A record in a cell is its fields in cells: `p.f` is
 the cell at the address of `p` plus the offset of `f`, and `p.f.pointer` its
 address. An erased or `tracked` field has no cell: a path to it is a
 projection of the content, never a load.
@@ -220,7 +236,9 @@ cut and mended as a named one. A field is read or written while the others
 stand. When the search cuts and mends is
 [The search for tokens](tokens.md#the-search-for-tokens).
 
-**The cells of the fields.** A field **mentions** a field, or a parameter of
+## The cells of the fields
+
+A field **mentions** a field, or a parameter of
 its type left out, that occurs in its type after evaluation with definitions
 folded, directly or through a field it mentions. The cell of a field that
 mentions others has its type with those left out, a some-type
@@ -231,7 +249,9 @@ takes a buffer of any capacity, and the mend checks the fields against each
 other. The cut of a cell of a some-type goes through to the fields of its
 value.
 
-**Views.** A field whose type mentions erased fields only is at the values
+## Views
+
+A field whose type mentions erased fields only is at the values
 the access to the record, or the shell its cut left, states:
 `Access(at, .Initialized(v))` gives the field's address and cell its type at
 `v`'s values, and the shell keeps those values until the mend. The value of
@@ -239,7 +259,7 @@ a some-type is such a field, at the address of the cell. A view is valid
 while an access states it: each use asks an access at its type, and once the
 cells are mended into an empty cell at the some-type, a use of the viewed
 address is LUS4018. A view costs nothing: the layout is the same at every
-value of erased parameters ([Compilation](compilation.md)).
+value of erased parameters ([Compilation](compilation.md#layout)).
 
 Two moves of the checker, which run nothing, take a cell of a some-type `S`
 at its full type `F(p)` and back, at the same part:
@@ -256,7 +276,9 @@ In an erased position, the address of a cell of a some-type is an address of
 the full type at whatever values the type it stands in names; an address
 grants nothing, and only a move or a view makes a token at it.
 
-**The shell.** `Shell(at, content, part, taken, kept)`, a `tracked` token
+## The shell
+
+`Shell(at, content, part, taken, kept)`, a `tracked` token
 of `memory.lus`, is what remains of the access to the record when its fields
 are taken: its erased fields and padding. `content` is the content at the
 cut. `taken` lists, in order of declaration, the `tracked` fields that came
@@ -266,7 +288,9 @@ or `.Some(n)` where a write started constructor `n` (from 0, so 0 for a
 record) in an empty cell (below). Only the cut and the start make a shell, only
 the mend takes one, and all three are built in.
 
-**The cut.** It gives each field in order of declaration, then the shell. A
+## The cut
+
+It gives each field in order of declaration, then the shell. A
 token that comes out of a cut is new: no shell names a token another cut gave
 or the program made. A `tracked` field of the content comes out at the cut:
 as itself at part 1; below it, only where its former has a `Fractional`
@@ -277,13 +301,15 @@ access is cut into empty accesses and no token, so a record is built in its
 cell field by field. Where the constructor is not visible there is no cut
 ([The search for tokens](tokens.md#the-search-for-tokens), LUS4022).
 
-**The mend** takes the shell, the access to each field and the `tracked` fields
+## The mend
+
+The mend takes the shell, the access to each field and the `tracked` fields
 that came out. A token answers for a `tracked` field by conversion, then by
 [Decided equality](proofs.md#decided-equality)
 ([The search for tokens](tokens.md#the-search-for-tokens)), and holds what the
 shell's content has there only if it is **the one the shell names** (its place
 in `taken`), or if its type has one value, as its former declares
-([What a type is made of](theory.md)): such a token holds no more than its
+([What a type is made of](theory.md#what-a-type-is-made-of)): such a token holds no more than its
 type. Any other token holds what it is. A mend takes the token the shell names
 where it is in scope. There are two mends:
 
@@ -305,7 +331,9 @@ content `.Initialized(v)` with an unknown in `v` is not known. The erased
 fields a mend leaves open are found from what the statement asks of the
 record.
 
-**An index.** A record whose one constructor refines an index is cut and mended
+## An index
+
+A record whose one constructor refines an index is cut and mended
 as any other. A content that is a variable nothing took apart is taken apart by
 a pattern binding where unification defines it ([`match`](syntax.md#match)), so
 the cells hold its variables and the binding gives the index equation;
@@ -332,9 +360,11 @@ A token inside a content is used by following its path: in `get` of
 cut and goes back at the mend. A read of the whole moves the record out and
 puts its tokens in scope; a write of the whole finds them back.
 
-**A variant in a cell.** A value of a `type` of several constructors, none
+## A variant in a cell
+
+A value of a `type` of several constructors, none
 refining an index, is a **variant**. In a cell it is its tag and the fields
-of one constructor, at the offsets of [Compilation](compilation.md).
+of one constructor, at the offsets of [Compilation](compilation.md#layout).
 
 - Where the access in scope at `p` states `.C` (in the branch `.C` of a
   `match` on `p`, after a write of `.C(...)`, or by the hypothesis of the
@@ -376,7 +406,9 @@ of one constructor, at the offsets of [Compilation](compilation.md).
   `.Initialized(v)`, it is LUS4018. At the niche shape its fix adds
   `#[tagged(u8)]` to the type ([Definitions](syntax.md#definitions)).
 
-**Arrays.** `Array(T, n)` is `n` values of `T` at consecutive addresses, a
+## Arrays
+
+`Array(T, n)` is `n` values of `T` at consecutive addresses, a
 former of the prelude the checker and the backend know:
 
 ```
@@ -385,7 +417,7 @@ public external Array: function (T: linear Type, n: Natural) -> linear Type;
 
 It has the class of `T`, and `Array(T, 0)` is `free`. As a local, a field or a
 tuple entry, `n` is known when the program is built: a closed term or a key
-([Compilation](compilation.md), LUS6002 otherwise). Behind a `Pointer` it may
+([Compilation](compilation.md#layout), LUS6002 otherwise). Behind a `Pointer` it may
 be anything. Its values are `[e; n]` and `[a, b, c]`
 ([Literals](values.md#literals)).
 
@@ -421,7 +453,9 @@ value written out. A top-level constant is named by its name, unfolded only
 where a step needs what it holds; a key is named by its name and not unfolded.
 A cell behind an address is never in hand.
 
-**The length of a content.** A binder for the content of an array is an erased
+## The length of a content
+
+A binder for the content of an array is an erased
 array, `cells: ghost Array(T, n)`, never a bare `List(Content(T))`. A list
 given there owes that its length is `n`, an erased proof never written. A
 term of type `Array(T, n)`, or a list whose length is `n` by computation, needs
@@ -432,7 +466,9 @@ library states over the functions of lists
 steps is an atom, whose length a fact in scope gives (LUS3001 where none does).
 In a type, the facts in scope are the binders before it.
 
-**At an index.** Reads and writes at an index are three more functions of
+## At an index
+
+Reads and writes at an index are three more functions of
 `memory.lus`, each its function above taking the access to the array,
 owing `inside`, and leaving `update` in the content:
 
@@ -528,9 +564,11 @@ public equal_contents_give_equal_arrays = function (
 ) -> a == b { .. };
 ```
 
-**Layout.** `layout(T)` of the prelude is the layout of
-[Compilation](compilation.md) as data, a value of the role `Layout`
-([Roles](library.md)):
+## Layout
+
+`layout(T)` of the prelude is the layout of
+[Compilation](compilation.md#layout) as data, a value of the role `Layout`
+([Roles](library.md#roles)):
 
 ```
 public Scalar = ghost type { public Number(signed: Bool), public Byte, public Address, public Code };
@@ -572,8 +610,8 @@ its record, and the `j`-th other as the number `low + j`, below
 | `Unaligned(T)` | `.Unaligned(layout(T))` |
 | a type of class `ghost` or `tracked`, `Type` | `.Record(.Erased(.End), 0, 1)` |
 | a type of no constructor | `.Record(.End, 0, 1)` |
-| a tuple type, a `type` of one constructor | `.Record` of its fields, with the size and alignment of [Compilation](compilation.md) |
-| a `type` of several constructors, decided as below | `.Tagged`, `.Niche`, `.Untagged`, or the `.Record` of the one built ([Compilation](compilation.md)) |
+| a tuple type, a `type` of one constructor | `.Record` of its fields, with the size and alignment of [Compilation](compilation.md#layout) |
+| a `type` of several constructors, decided as below | `.Tagged`, `.Niche`, `.Untagged`, or the `.Record` of the one built ([Compilation](compilation.md#layout)) |
 
 A record is laid out where the layout of each field is known whatever the
 variables it names (so `ArrayList(T)` is laid out for every `T`); a field whose
@@ -614,7 +652,9 @@ is a constructor (at an array, `rep_cells`; at `pack(x)`, `rep(x)`; an integer,
 loaded. No function goes back from a view: bytes are read as a value by a proof
 of `Valid` ([`Valid`](proofs.md#valid)).
 
-**Size and alignment.** `size(T)`, padding included, and `align(T)` of
+## Size and alignment
+
+`size(T)`, padding included, and `align(T)` of
 `memory.lus` are `size_of(layout(T))` and `align_of(layout(T))`, which read the
 numbers of a layout (an array's size is `count` times its element's; an
 `.Unaligned` has alignment 1). They compute where the layout does, in
@@ -624,8 +664,10 @@ is stuck: `Array(Byte, size(u64))` and `Array(Byte, 8)` are one type.
 `size(Array(T, n))` is above zero exactly when `n` and `size(T)` are, which
 [Decided arithmetic](proofs.md#decided-arithmetic) knows for open `T` and `n`.
 
-**Floats.** `f32` and `f64` are IEEE-754 binary32 and binary64, C's `float` and
-`double` ([Compilation](compilation.md)), one declared former of `floats.lus`,
+## Floats
+
+`f32` and `f64` are IEEE-754 binary32 and binary64, C's `float` and
+`double` ([Compilation](compilation.md#declared-functions)), one declared former of `floats.lus`,
 of class `free`, reached as `std.floats`:
 
 ```
@@ -655,7 +697,9 @@ read these from `floats.lus` alike. A comparison with a NaN is
 [Operators](values.md#operators). What each operation states, and the
 definitions over bits it is stated with, are in `floats.lus`.
 
-**Vectors.** `simd.lus`, reached as `std.simd`, declares a former of class
+## Vectors
+
+`simd.lus`, reached as `std.simd`, declares a former of class
 `free` in the backend's table:
 
 ```
@@ -665,7 +709,7 @@ public u32x4 = Vector(.Unsigned, .Bits32, .X4);
 ```
 
 A vector is `count(lanes)` integers, lane 0 at the lowest address. Its layout,
-and how it crosses to C, are [Compilation](compilation.md). `lane(v, i)`,
+and how it crosses to C, are [Compilation](compilation.md#layout). `lane(v, i)`,
 erased, is `pattern` of lane `i`, 0 past the last, and the lanes determine the
 vector. Where a vector is expected, a list literal of exactly `count(lanes)`
 items of the lane type builds one, and `[e; n]` with `n` the count is
@@ -680,7 +724,9 @@ with sign, width and count as keys, stated lane by lane as the scalar
 operation of `fixed_integers.lus` on that lane. What each states is in
 `simd.lus`. A vector is read and written in a cell as any `free` value.
 
-**Parts.** `Part`, of class `ghost` in `memory.lus`, is the positive
+## Parts
+
+`Part`, of class `ghost` in `memory.lus`, is the positive
 rationals as continued fractions, so equal parts are one value:
 
 ```
@@ -699,7 +745,9 @@ access has part `outer`. Any part reads; part 1 writes, moves out and ends a
 cell. How parts are split and joined is
 [The search for tokens](tokens.md#the-search-for-tokens).
 
-**Rationals.** `Rational` of `rationals.lus` (`std.rationals`), of class
+## Rationals
+
+`Rational` of `rationals.lus` (`std.rationals`), of class
 `ghost`, is data, so equal rationals are one value:
 
 ```
@@ -710,7 +758,9 @@ Its functions, in `rationals.lus`, read a rational in lowest terms.
 [Decided arithmetic](proofs.md#decided-arithmetic) decides what is linear over
 rationals, and `rationals.lus` proves the field and order laws for the rest.
 
-**One address at another type.** `retype` gives the same address at another
+## One address at another type
+
+`retype` gives the same address at another
 type, no larger. It takes no token and is no instruction:
 
 ```
@@ -724,7 +774,9 @@ array are its `retype` to `Array(T, k)`). The address of a field is never a
 `retype` of its record's, even at offset 0: an access at one is never one
 at the other.
 
-**The record of a field.** `outer` is C's `container_of`:
+## The record of a field
+
+`outer` is C's `container_of`:
 
 ```
 public external outer: function (F: Type = _, at: Pointer(F), field: ghost Pointer(F), is: Equal(at, field) = _) -> Pointer(F);
@@ -735,7 +787,9 @@ or of a variant's constructor, `node.link.pointer` (LUS2011 otherwise). The
 call is typed as a `Pointer` of that record, is its address by conversion,
 and runs as `at` less the field's offset.
 
-**The number of an address.** Four functions of `memory.lus`:
+## The number of an address
+
+Four functions of `memory.lus`:
 
 ```
 public external address: function (T: Type = _, at: Pointer(T)) -> u64;
@@ -783,7 +837,9 @@ its number are zero: `tagged.lus` keeps a bit there by `+`, `%`, `-` and
 `with_address`, and [Decided arithmetic](proofs.md#decided-arithmetic) decides
 `fits`.
 
-**Bytes.** Raw memory is cells of `Byte`, declared in the prelude, one byte
+## Bytes
+
+Raw memory is cells of `Byte`, declared in the prelude, one byte
 in the backend's table, of class `free`; a `Byte` is a number or one byte
 of an address, and no operator takes one.
 
@@ -832,7 +888,9 @@ public external Byte: free Type;
 What is trusted is the table of layouts, the byte order of the target, what
 LLVM says of `load`, `store`, `memcpy` and `freeze`, and IEEE-754.
 
-**What is built in.** Two forms of memory are built into the checker
+## What is built in
+
+Two forms of memory are built into the checker
 ([Principle](README.md#principle)): the address of a field, and the cut of an
 access by field, with its shell and mend. `Pointer` and `Array` name them, and
 a new record adds no `external`. The cell of a local with an address is the

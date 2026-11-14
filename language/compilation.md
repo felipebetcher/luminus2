@@ -9,8 +9,10 @@ taking apart a value of no byte ([No size](proofs.md#no-size)). What a
 `constant` computes is computed by the checker
 ([Constants and keys](values.md#constants-and-keys)).
 
-**Layout.** `size(T)` and `layout(T)` are the layout these rules give `T`
-([Cells and paths](memory.md)).
+## Layout
+
+`size(T)` and `layout(T)` are the layout these rules give `T`
+([Cells and paths](memory.md#layout)).
 
 - A record is its fields in the program, in the order they are declared,
   laid out as a C struct of the target: each field at the next offset its
@@ -92,7 +94,9 @@ only a read, a write or a call that needs `size(T)` lays `T` out, and such a
 call at a type with no layout is LUS6002, as `index`, `slice`,
 `allocate_array`, `move_array` or `size_word` of `memory.lus` at it.
 
-**Instances.** Every `Type` binder, every key
+## Instances
+
+Every `Type` binder, every key
 ([Constants and keys](values.md#constants-and-keys)) and every binder whose
 type is a function type to `Type` is monomorphized, from `main` outwards. A
 generic definition is compiled once per instance, and a binder whose type is of
@@ -108,11 +112,12 @@ branch, is LUS6008. How many instances a cycle may make is in
 `Exited`, never returns: the path that gives it has ended (rule 5 of
 [Rules](theory.md#rules)).
 
-**Control.**
+## Control
+
 
 - A `match` reads the tag, or the scalar of the niche, and jumps; it reads no
   field. A `match` on a key, on a top-level definition whose value is a
-  constructor, such as `target` ([System library](library.md)), or on a value
+  constructor, such as `target` ([System library](library.md#system-library)), or on a value
   that is not in the program (rule 5 of [Rules](theory.md#rules)) is its
   branch, and reads nothing at runtime. The body of a row reached on two paths
   is one block ([`match`](syntax.md#match)).
@@ -125,7 +130,8 @@ branch, is LUS6008. How many instances a cycle may make is in
   The code after a `match`, block or loop that a call of a loop jumps out of
   is a label its ends jump to, not a function ([`loop`](values.md#loop)).
 
-**Values.**
+## Values
+
 
 - A `free` value is copied bit by bit, and a `linear` one is moved. There is
   no reference counting and no garbage collector.
@@ -134,7 +140,7 @@ branch, is LUS6008. How many instances a cycle may make is in
   addition. A write of a variant stores its tag and the leaves of its
   constructor, and no other byte.
 - A local is a register, or, when it has an address, a slot of the frame from
-  its binding to its `}` ([Cells and paths](memory.md)). The cell of
+  its binding to its `}` ([Cells and paths](memory.md#a-local-with-an-address)). The cell of
   `alloca` is in [The stack](library.md#the-stack).
 - A parameter in the program that the result names, a bare name after `->`,
   is given back in place: nothing is copied. `f(x)` copies a `free` value of
@@ -153,7 +159,9 @@ branch, is LUS6008. How many instances a cycle may make is in
   ([Definitions](syntax.md#definitions)). A field path on a module is the
   field.
 
-**Symbols.** The root module is the file named on the command line of `lus
+## Symbols
+
+The root module is the file named on the command line of `lus
 build` or `luminus run`, the one that holds `main`. Each `public` definition of
 it that runs is a symbol whose C prototype is read as that of a declared
 function is (below), but one with a `Type` binder or a key, or that takes or
@@ -162,7 +170,9 @@ is no symbol. A `public` definition whose value names a function of the
 program is an alias of its symbol, and one whose value names a declared
 function is the C symbol itself.
 
-**Atomics.** An instruction of `atomic.lus` is one atomic instruction of the
+## Atomics
+
+An instruction of `atomic.lus` is one atomic instruction of the
 target, at its order of C11: `.Relaxed`, `.Acquire`, `.Release`,
 `.AcquireRelease` for `acq_rel` and `.Sequential` for `seq_cst`
 ([Atomics](concurrency.md#atomics)). An instruction over a sequential cell is
@@ -170,7 +180,9 @@ at `seq_cst`. An atomic cell has the layout of the cell it was made from, and a
 `SequentialCell` has no bytes. A read whose order does not acquire never passes
 a later store.
 
-**Declared functions.** A declared function that runs is an instruction
+## Declared functions
+
+A declared function that runs is an instruction
 where the backend's table has it, and a C symbol otherwise.
 
 An instruction is lowered in place at its instance, with no call. The table

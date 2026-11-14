@@ -18,7 +18,7 @@ public target: Target = .Arm64Apple;   // or .X86_64Linux
 ```
 
 What differs between targets is a `match` on `target`, of which only the branch
-of the target is code ([Compilation](compilation.md)). A type that differs is a
+of the target is code ([Compilation](compilation.md#control)). A type that differs is a
 function of a `Target`, and a body that builds a value of it matches on
 `target` with that function at `target` as the expected type, so each branch is
 checked at the type of its own machine ([`match`](syntax.md#match)).
@@ -31,7 +31,7 @@ checked at the type of its own machine ([`match`](syntax.md#match)).
 | `fixed_integers.lus`, `floats.lus`, `rounding.lus` | [Literals](values.md#literals), [Operators](values.md#operators) |
 | `simd.lus`, `memory.lus`, `bytes.lus` | [Cells and paths](memory.md), [`Valid`](proofs.md#valid), [The search for tokens](tokens.md#the-search-for-tokens), [The stack](#the-stack) |
 | `effects.lus`, `device.lus` | [`main`](#main), [The trace](#the-trace) |
-| `threads.lus` | [Waits](concurrency.md#waits), [Compilation](compilation.md) |
+| `threads.lus` | [Waits](concurrency.md#waits), [Compilation](compilation.md#declared-functions) |
 | `orders.lus`, `decidable_orders.lus`, `stream.lus` | [Traits and instances](tokens.md#traits-and-instances) |
 | `invariant.lus`, `trade.lus` | [Invariants](concurrency.md#invariants) |
 | `logical.lus`, `prophecy.lus` | [`Splits`](proofs.md#splits), [`Objective`](proofs.md#objective) |
@@ -87,7 +87,7 @@ module may write ([Traits and instances](tokens.md#traits-and-instances),
 ## `main`
 
 `main` is that of the root module, the file named on the command line
-([Compilation](compilation.md)). It has one of three types (LUS6005):
+([Compilation](compilation.md#symbols)). It has one of three types (LUS6005):
 
 ```
 main = function (effects: Effects(.Nil)) -> (effects: Effects(_)) { ... };
@@ -121,12 +121,12 @@ LUS4001.
 ## The trace
 
 The index of an `Effects` is its trace, a **log** that grows by `append`
-([Where paths meet](syntax.md#blocks)). A function with effects takes
+([Where paths meet](syntax.md#where-paths-meet)). A function with effects takes
 `done: List(Event) = _, effects: Effects(done) = _` and gives
 `effects: Effects(append(_, done)) = _`. The `_` is a field of the result with
 no name ([Application](syntax.md#application)), what the body did, which the
 checker finds at each exit by taking `done` off the front of the trace there
-([Where paths meet](syntax.md#blocks)). A caller learns only that its
+([Where paths meet](syntax.md#where-paths-meet)). A caller learns only that its
 trace came back with something in front. Nothing is inferred across functions.
 A function whose caller needs its events writes them, `->
 (effects: Effects(.Prepend(.Put("b"), .Prepend(.Put("a"), done))))`, and
@@ -140,10 +140,10 @@ observable event is accepted as [How it ends](values.md#loop) says.
 ## The stack
 
 A call of `alloca`, a role of `memory.lus`, in code that runs is the cell of a
-local with an address ([Cells and paths](memory.md)) of type
+local with an address ([Cells and paths](memory.md#a-local-with-an-address)) of type
 `Array(T, natural(count))`, bound in front of its statement
 ([Blocks](syntax.md#blocks)), whose scope is the rest of the block. It has no
 `Allocation`, and ends at the `}` of the block, or at the end of each turn in a
 loop body, as the cell of a local does (LUS4019, LUS4006). The block restores
 the stack pointer at its `}`, so the frame does not grow from turn to turn
-([Compilation](compilation.md)).
+([Compilation](compilation.md#values)).
