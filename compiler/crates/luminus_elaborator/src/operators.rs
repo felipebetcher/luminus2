@@ -79,7 +79,9 @@
 //! IEEE 754's, decided by the externals of the module of `Float`.
 //! Floats have no order trait.
 //!
-//! Not read yet: the operators on addresses.
+//! **Addresses.** `==` and `!=` on two `Pointer(T)` compare their
+//! numbers: `Equal(address(at = a), address(at = b))` where a sort is
+//! expected and `decide_address_equal` elsewhere (`addresses`).
 //!
 //! Time: O(1) beside the walk of the operands and the rule of the call;
 //! a row and an instance are each one match and one lookup of a name,
@@ -1095,6 +1097,9 @@ fn comparison<'s>(
         let operand = taken(&mut operands[position]);
         operands[position] = typed(check, operand)?;
     }
+    if let Some(home) = address_home(check, &operands)? {
+        return addresses(check, node, relation, spelling, operands, proposition, home);
+    }
     let kinds = [
         numeric_of(check, &operands[0])?,
         numeric_of(check, &operands[1])?,
@@ -1276,6 +1281,112 @@ fn comparison<'s>(
     let function = library(check, node, Name::Not, spelling.form())?;
     let equal = Operand::Walked { node, part };
     call_written(check, node, function, vec![(Some("P"), equal)])
+}
+
+/// The module of `Pointer` where an operand is an address, by the
+/// address of its block: an operand whose type is `Pointer(T)` of the
+/// module it is the `Pointer` of. None where neither is an address.
+fn address_home(check: &mut Ck<'_>, operands: &[Operand; 2]) -> Elab<Option<usize>> {
+    for operand in operands {
+        let Operand::Walked { part, .. } = operand else {
+            continue;
+        };
+        if check.waits_on(part.type_())?.is_some() {
+            continue;
+        }
+        let weak = check.weak_head(part.type_())?;
+        let (Shape::Rigid(of, Some(_)), _) = check.shape(weak)? else {
+            continue;
+        };
+        let Some(home) = crate::expression::address(of.block) else {
+            continue;
+        };
+        if let Some((block, member)) = check.run_mut().library_member_in(Name::Pointer, home)
+            && member == of.member
+            && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
+        {
+            return Ok(Some(home));
+        }
+    }
+    Ok(None)
+}
+
+/// `==` and `!=` on two addresses (`language/values.md`, Operators,
+/// Addresses): where a sort is expected, `Equal(address(at = a),
+/// address(at = b))` and its `Not`, never `Equal(a, b)`, since two
+/// addresses of two allocations are never equal whatever their numbers;
+/// anywhere else `decide_address_equal` and `decide_address_not_equal`
+/// of the module of `Pointer`. No order takes an address.
+fn addresses(
+    check: &mut Ck<'_>,
+    node: Node,
+    relation: Relation,
+    spelling: Spelling<'_>,
+    operands: [Operand; 2],
+    proposition: bool,
+    home: usize,
+) -> Elab<Typed<Unknown>> {
+    let form = spelling.form();
+    let named = |check: &mut Ck<'_>, name: Name| match check.run_mut().library_member_in(name, home)
+    {
+        Some((block, member)) => crate::resolve::member(check, block, member),
+        None => Err(crate::literals::missing(check, node, name, form)),
+    };
+    let [left, right] = operands;
+    if matches!(relation, Relation::Less | Relation::LessOrEqual) {
+        return Err(check.run_mut().error(
+            Code::TypeMismatch,
+            at_node(node),
+            Message::new("{operator} is of a type that has no order")
+                .with("operator", Named::Text(form.to_owned())),
+        ));
+    }
+    if !proposition {
+        let name = if relation == Relation::Equal {
+            Name::DecideAddressEqual
+        } else {
+            Name::DecideAddressNotEqual
+        };
+        let function = named(check, name)?;
+        return call_written(
+            check,
+            node,
+            function,
+            vec![(Some("a"), left), (Some("b"), right)],
+        );
+    }
+    let mut numbers = Vec::with_capacity(2);
+    for operand in [left, right] {
+        let at = operand.node();
+        let part = check.walked_apart(|check| {
+            let function = named(check, Name::AddressOf)?;
+            call_written(check, at, function, vec![(Some("at"), operand)])
+        })?;
+        numbers.push(Operand::Walked { node: at, part });
+    }
+    let [left, right]: [Operand; 2] = numbers
+        .try_into()
+        .map_err(|_| Stop::from(luminus_kernel::Wrong::Malformed))?;
+    let equal = move |check: &mut Ck<'_>| {
+        let function = library(check, node, Name::Equal, form)?;
+        call_written(
+            check,
+            node,
+            function,
+            vec![(Some("left"), left), (Some("right"), right)],
+        )
+    };
+    if relation == Relation::Equal {
+        return equal(check);
+    }
+    let part = check.walked_apart(equal)?;
+    let function = library(check, node, Name::Not, form)?;
+    call_written(
+        check,
+        node,
+        function,
+        vec![(Some("P"), Operand::Walked { node, part })],
+    )
 }
 
 /// An operand taken out of its place, which holds its node until it is

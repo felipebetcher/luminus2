@@ -353,6 +353,10 @@ its proof the innermost local that proves it, or that gives it at the
 two values and the proof that they are related, or else the hole the
 checker decides under them (`rows.rs`, `respected`).
 
+A `T` where a `Content(T)` is expected is its `.Initialized`: a
+constructor or a literal is walked at `T` and a name or a call whose
+type is `T` is wrapped (`expression.rs`, `initialized`).
+
 A value of a type that stands where another is expected, the two one
 former at arguments a proof in scope shows equal, is cast along each
 proof, left to right (`expression.rs`, `cast_where_equal`); where no
@@ -410,8 +414,8 @@ new value, which has no statement to be bound in front of (LUS2002);
 a loop whose carried token changes its type,
 which waits for the search for tokens; the edge to `std.memory` of a file that writes a
 step of Cells and paths, which waits for those forms; a
-string, an array and a vector, whose values are of `memory.lus`, with the
-operators on addresses; a function the
+string, an array and a vector, whose values are of `memory.lus`; a
+function the
 checker runs, `-> constant U`, which waits for the checker's memory
 (phase 22); a name of a binder standing unapplied, which is checked
 as it stands. A term in a message is not

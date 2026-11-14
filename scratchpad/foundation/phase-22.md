@@ -235,3 +235,11 @@ its tests. A needs the reads of E.
   declared after `bits_of`, so it is found as the block states it read
   (`Run::literal_of_bits`), as `natural` is. The table of instances at a
   `Part` was already whole.
+- **`Content` and `==` on addresses built.** A `T` where a `Content(T)` is
+  expected is its `.Initialized`; a `match` or a block there is checked
+  against the `Content` and its value meets it inside (the test of
+  meetings found the first version inferring them).
+- **Strings, to phase 24 (proposed).** A string literal needs a literal
+  node of the terms for its bytes, which are a `Text` in an erased
+  position, and it is used only through `Frozen(literal, bytes)`, which
+  the search for tokens reads. Nothing before the search can use one.

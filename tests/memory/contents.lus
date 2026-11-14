@@ -1,0 +1,17 @@
+// A `T` where a `Content(T)` is expected is its `.Initialized`: a value of
+// `T`, a constructor of `T` and a literal alike.
+
+Pair = type { (left: u8, right: u8) };
+Choice = type { Neither, One(value: u64) };
+
+number: Equal(T = Content(u64), 5, .Initialized(5)) = .Reflexivity;
+built: Equal(T = Content(Choice), .One(3), .Initialized(.One(3))) = .Reflexivity;
+record: Equal(T = Content(Pair), .(left = 1, right = 2), .Initialized(.(left = 1, right = 2))) = .Reflexivity;
+held = function (x: u64) -> Equal(T = Content(u64), x, .Initialized(x)) { .Reflexivity };
+
+// A content stands as it is, and so does `.Uninitialized`.
+kept = function (c: Content(u64)) -> Content(u64) { c };
+empty: Content(u64) = .Uninitialized;
+
+// A content is no `T`.
+unwrapped = function (c: Content(u64)) -> u64 { c }; //~ ERROR LUS2001

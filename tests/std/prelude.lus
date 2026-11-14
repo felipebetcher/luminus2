@@ -1228,3 +1228,8 @@ public align_of = function (layout: Layout) -> Natural {
 // has no byte (lang.md 3.3). A hole of it is proved by computation where the
 // size computes, as `.Reflexivity`, or by a fact in scope.
 public NoSize = function (T: Type) -> ghost Type { size_of(layout(T)) == 0 };
+
+public Content = ghost type (T: Type) {
+    public Uninitialized,
+    public Initialized(value: T),
+};

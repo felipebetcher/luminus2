@@ -119,6 +119,10 @@ names! {
     Unaligned = "Unaligned",
     Float = "Float",
     LayoutOf = "layout",
+    // The number of an address, and `==` and `!=` on two.
+    AddressOf = "address",
+    DecideAddressEqual = "decide_address_equal",
+    DecideAddressNotEqual = "decide_address_not_equal",
     // The facts the checker states of the number of a fixed integer.
     UnsignedValueIsBelowPowerOfTwo = "unsigned_value_is_below_power_of_two",
     IntegerRangeLow = "integer_range_low",
@@ -137,6 +141,8 @@ names! {
     Congruence = "congruence",
     // What the checker writes for a form of the language.
     Not = "Not",
+    // What a cell holds, and its full form (`language/memory.md`).
+    Content = "Content",
     DecideNot = "decide_not",
     Accessible = "Accessible",
     EveryNaturalIsAccessible = "every_natural_is_accessible",

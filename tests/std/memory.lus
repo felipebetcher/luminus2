@@ -592,3 +592,13 @@ public external Pointer: function (T: Type) -> free Type;
 // atom of the arithmetic otherwise.
 public size = function (T: Type) -> Natural { size_of(layout(T)) };
 public align = function (T: Type) -> Natural { align_of(layout(T)) };
+
+// The number of an address, and `==` and `!=` on two addresses (lang.md 2.12).
+public external address: function (T: Type = _, at: Pointer(T)) -> u64;
+
+external decide_address_equal: function (T: Type, a: Pointer(T), b: Pointer(T))
+    -> Decision(address(at = a) == address(at = b));
+
+// `a != b` on two addresses, the same comparison the other way.
+external decide_address_not_equal: function (T: Type, a: Pointer(T), b: Pointer(T))
+    -> Decision(address(at = a) != address(at = b));

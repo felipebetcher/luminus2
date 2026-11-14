@@ -1,0 +1,10 @@
+// `==` and `!=` on two addresses compare their numbers: where a sort is
+// expected, the equality of their numbers, never of the addresses.
+
+(Pointer, address) = std.memory;
+
+same = function (a: Pointer(u64), b: Pointer(u64)) -> Decision(a == b) { a == b };
+apart = function (a: Pointer(u64), b: Pointer(u64)) -> Decision(a != b) { a != b };
+numbers = function (a: Pointer(u64), b: Pointer(u64), equal: a == b) -> Equal(address(at = a), address(at = b)) { equal };
+not_equal = function (a: Pointer(u64), b: Pointer(u64), equal: a == b) -> Equal(a, b) { equal }; //~ ERROR LUS2001
+ordered = function (a: Pointer(u64), b: Pointer(u64)) -> Decision(a < b) { a < b }; //~ ERROR LUS2001

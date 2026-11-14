@@ -369,6 +369,9 @@ fn check_form<'s>(
     {
         return Ok(typed);
     }
+    if let Some(typed) = initialized(check, node, expected)? {
+        return Ok(typed);
+    }
     match statement.expression(node) {
         Expression::Lambda { parameters, body } if lifts(check) => {
             lifted_lambda(check, node, parameters, body, expected)
@@ -748,6 +751,90 @@ pub(crate) fn checked(
             Err(luminus_kernel::Wrong::Mismatch.into())
         }
     }
+}
+
+/// A `T` where a `Content(T)` is expected is its `.Initialized`
+/// (`language/memory.md`, A cell and its content): a value of `T`, and a
+/// constructor of `T`, a literal or a call whose type only that place
+/// fixes, each taken at `T`. None where no `Content` is expected, where
+/// the part names a constructor of `Content`, and where it is a value of
+/// the `Content` expected.
+fn initialized(
+    check: &mut Ck<'_>,
+    node: Node,
+    expected: Expected<Unknown>,
+) -> Elab<Option<Typed<Unknown>>> {
+    let weak = check.weak_head(expected.type_())?;
+    let (Shape::Rigid(asked, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    if arguments.count() != 1 {
+        return Ok(None);
+    }
+    let now = check.run().statement_index;
+    let Some((block, member)) = check.run_mut().library_member(Name::Content, Some(now)) else {
+        return Ok(None);
+    };
+    let is_content = |of: luminus_kernel::Mentioned<'_>| {
+        of.member == member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
+    };
+    if !is_content(asked) {
+        return Ok(None);
+    }
+    let statement = check.run().statement;
+    let constructor = match statement.expression(node) {
+        Expression::Constructor { name } => Some(Some(name)),
+        Expression::UnnamedConstructor { .. } => Some(None),
+        Expression::Operand { primary, .. } => match statement.expression(primary) {
+            Expression::Constructor { name } => Some(Some(name)),
+            _ => None,
+        },
+        _ => None,
+    };
+    let takes_its_type = match constructor {
+        // `.Uninitialized` and `.Initialized(v)` are of `Content`.
+        Some(Some(name))
+            if matches!(statement.token_text(name), "Uninitialized" | "Initialized") =>
+        {
+            return Ok(None);
+        }
+        Some(_) => true,
+        None => matches!(
+            statement.expression(node),
+            Expression::Number(_)
+                | Expression::Float(_)
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Tuple { .. }
+        ),
+    };
+    if takes_its_type {
+        return construct_numbered(check, node, expected, 1, move |check, asked| {
+            check_against(check, node, asked)
+        })
+        .map(Some);
+    }
+    // A name and a call have a type of their own: a value of the
+    // `Content` expected stands as it is. Any other form, as a `match`
+    // or a block, is checked against the `Content`, and what gives its
+    // value meets it there.
+    if !matches!(
+        statement.expression(node),
+        Expression::Name(_) | Expression::Operand { .. }
+    ) {
+        return Ok(None);
+    }
+    let part = check.walked_apart(|check| infer(check, node))?;
+    let found = check.weak_head(part.type_())?;
+    if let (Shape::Rigid(of, _), _) = check.shape(found)?
+        && is_content(of)
+    {
+        return checked(check, node, part.part(), expected).map(Some);
+    }
+    construct_numbered(check, node, expected, 1, move |check, asked| {
+        checked(check, node, part.part(), asked)
+    })
+    .map(Some)
 }
 
 /// What is said where a number of the integers stands where a part or a
