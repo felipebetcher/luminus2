@@ -658,9 +658,7 @@ impl Rows {
         place: usize,
         pattern: Node,
     ) -> Elab<Vec<Row>> {
-        let Place {
-            type_, value: _, ..
-        } = self.places[place];
+        let Place { type_, .. } = self.places[place];
         let Some((fields, signs)) = field_signs(check, type_)? else {
             return Err(Wrong::Malformed.into());
         };
