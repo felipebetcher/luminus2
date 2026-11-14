@@ -410,7 +410,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - `known.rs` is the names the rules know. A block states which of its
   members are `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient`,
   `Objective`, `Splits`, `Capturable` and `Computes`, a declared former
-  the judgments read otherwise than by its class (`Former`), the types of numbers `Natural`, `Integer`,
+  the judgments or `layout` read otherwise than by its class (`Former`),
+  `layout` (`Layout`), the types of numbers `Natural`, `Integer`,
   `List`, `Sign`, `Width` and `FixedInteger`, and the functions computed
   in binary (`Computed`), each with the members its rule produces, and
   `stated_known` checks the shape the rule reads: nothing is taken on
@@ -539,6 +540,15 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   takes for another constructor is another (`other_arm`); whether a
   value is written with a constructor at all, for a cast and a row of
   `Equal`, is `State::constructor_of`.
+- `layout.rs` is `layout(T)` (`Known::Layout`): the layout of a type as
+  a value of `Layout`, read where a rule that compares opens the call,
+  as the equation of an external is (`equation.rs`, `called_value`).
+  `size` and `align` are definitions of the library over it. A former of
+  the backend's table states its row (`Known::Former`, `Table`); a
+  record, a tuple type and a `type` of several constructors are laid out
+  by `language/compilation.md`, with the niche of each scalar. It is
+  stuck where a part is, and at a `type` that holds itself in a field
+  not behind an address, read on the field as declared.
 - `rules_in_force.rs` is the rules of computation in force somewhere: `Rule`,
   read off the type of a lemma, and `Rules`, a persistent map from a
   head to a discrimination tree of the left sides on it. `Run::rules`
@@ -728,4 +738,5 @@ atoms, orders, equations, the functions of it stated, closed values and
 values over a field of another fraction type; a closed value is a
 rational coefficient, and a form is made whole by the least common
 multiple of its denominators.
-Not there yet: floats, addresses and arrays, with their rows.
+The layout of a type and its niches are there. Not there yet: floats,
+addresses and arrays as values, with their rows, and `#[tagged(W)]`.

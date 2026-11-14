@@ -56,10 +56,11 @@ pub enum Feature {
     Trait,
     Loop,
     Write,
+    Memory,
 }
 
 impl Feature {
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::Match,
         Self::DefaultBranch,
         Self::OrPattern,
@@ -90,6 +91,7 @@ impl Feature {
         Self::Trait,
         Self::Loop,
         Self::Write,
+        Self::Memory,
     ];
 
     /// The name of its row and of its column.
@@ -125,6 +127,7 @@ impl Feature {
             Self::Trait => "trait",
             Self::Loop => "loop",
             Self::Write => "write",
+            Self::Memory => "memory",
         }
     }
 
@@ -154,6 +157,7 @@ impl Feature {
             Self::Constant => &["constants"],
             Self::Trait => &["traits"],
             Self::Loop | Self::Write => &["loops"],
+            Self::Memory => &["memory"],
         }
     }
 }
@@ -183,6 +187,7 @@ fn of_kind(kind: NodeKind) -> Option<Feature> {
         NodeKind::SelfValue => Some(Feature::Recursion),
         NodeKind::Loop | NodeKind::Break => Some(Feature::Loop),
         NodeKind::Write => Some(Feature::Write),
+        NodeKind::Dereference | NodeKind::Pointer => Some(Feature::Memory),
         // Told with what stands around them.
         NodeKind::Definition
         | NodeKind::Declaration
@@ -203,8 +208,6 @@ fn of_kind(kind: NodeKind) -> Option<Feature> {
         | NodeKind::String
         | NodeKind::SelfType
         | NodeKind::Call
-        | NodeKind::Dereference
-        | NodeKind::Pointer
         | NodeKind::Index
         | NodeKind::UnnamedConstructor
         | NodeKind::Entry
@@ -386,6 +389,10 @@ impl<'tree> Declared<'tree> {
                     features.add(Feature::Proposition);
                 }
                 "Equal" | "Empty" => features.add(Feature::Proposition),
+                // An address, a cell and what its layout gives.
+                "Pointer" | "Access" | "layout" | "size" | "align" | "NoSize" => {
+                    features.add(Feature::Memory);
+                }
                 // A trait of the prelude, a function of one of its
                 // operations, or an instance of the table.
                 "Order" | "DecidableOrder" | "DecidableEquality" | "Addition" | "Subtraction"

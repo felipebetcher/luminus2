@@ -404,15 +404,23 @@ pub enum Known {
     /// number of constructors a value is made of, which decided
     /// arithmetic reads on a value written with a constructor.
     Nodes { natural: Target },
-    /// A declared former of the library whose reading by a judgment, or
-    /// by `depth`, is not that of its class or of its parameters
-    /// (`language/proofs.md`, Depth, `Splits`, `Objective`): the trust
-    /// boundary its declaration already is.
+    /// A declared former of the library that the rules read otherwise
+    /// than by its class or its parameters: by a judgment or by `depth`
+    /// (`language/proofs.md`, Depth, `Splits`, `Objective`), or by
+    /// `layout`, where the backend's table lays it out
+    /// (`language/compilation.md`, Layout). The trust boundary its
+    /// declaration already is.
     Former {
         objective: Judged,
         splits: Judged,
         depth: Reach,
+        table: Option<Table>,
     },
+    /// `layout(T)`, a declared function of one type to `Layout`, a `type`
+    /// of no binder whose twelve constructors are those of
+    /// `language/memory.md`, Layout: the checker computes it
+    /// (`luminus_kernel`, `layout.rs`).
+    Layout,
     /// `Computes(T, from, to)`, a definition whose body is `equal` at
     /// its three binders: a lemma whose type is a function to it states
     /// a rule of computation.
@@ -491,6 +499,23 @@ pub enum Judged {
     Never,
     /// It holds where it holds of the argument at this position, a type.
     At(u8),
+}
+
+/// How the backend's table lays out a declared former
+/// (`language/compilation.md`, Layout; `Known::Former`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Table {
+    /// One byte: `Byte`, of no binder.
+    Byte,
+    /// One word, an address: `Pointer(T)` and `Thread(R)`, of one type.
+    Address,
+    /// `Array(T, n)`: `n` times `T`.
+    Array,
+    /// `Unaligned(T)`: `T` at alignment 1.
+    Unaligned,
+    /// `Float(precision)`: the unsigned integer of its width, of a
+    /// precision of two constructors of no field, single then double.
+    Float,
 }
 
 /// What a declared former reaches, for `depth` (`Known::Former`).
@@ -589,6 +614,7 @@ impl Known {
             | Self::Splits
             | Self::Capturable
             | Self::Former { .. }
+            | Self::Layout
             | Self::Natural
             | Self::List
             | Self::Sign

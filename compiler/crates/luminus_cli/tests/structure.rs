@@ -46,6 +46,11 @@ const RECURSIONS: &[(&str, &str)] = &[
         "two levels: a value of a message is a list of texts at most",
     ),
     (
+        "luminus_kernel/src/rules/layout.rs natural_less_or_equal",
+        "one level: a definition is opened one step, and then asked again with no \
+         further step",
+    ),
+    (
         "luminus_kernel/src/rules/count.rs judge",
         "one level: a field defaulted is judged as one binder defaulted",
     ),
@@ -422,6 +427,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         &["SCANNED"],
         "tuning: how many binders a name is looked for among before a map is made; \
          either way finds the same binder",
+    ),
+    (
+        "luminus_kernel/src/rules/layout.rs",
+        &["WORD"],
+        "the bytes of a word of the target, which an address and a code address are \
+         (language/compilation.md, Layout)",
     ),
     (
         "luminus_kernel/src/rules/numbers.rs",

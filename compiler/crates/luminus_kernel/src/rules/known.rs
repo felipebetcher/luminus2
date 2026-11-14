@@ -16,7 +16,9 @@
 //! Time: O(the binders and the constructors of the member) to check a
 //! shape, once for each block; O(1) to ask what a member is.
 
-use luminus_terms::{Class, Computed, Declaration, Judged, Known, Member, Reach, Read, Target};
+use luminus_terms::{
+    Class, Computed, Declaration, Judged, Known, Member, Reach, Read, Table, Target,
+};
 
 use crate::rules::check::Check;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
@@ -137,7 +139,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 objective,
                 splits,
                 depth,
-            } => self.is_judged_former(global, [objective, splits], depth)?,
+                table,
+            } => self.is_judged_former(global, [objective, splits], depth, table)?,
+            Known::Layout => self.is_layout(global)?,
             Known::Depth { natural } => {
                 let natural = self.companion(global, natural)?;
                 self.is_known(natural, |known| known == Known::Natural)
@@ -989,6 +993,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         global: Global,
         judged: [Judged; 2],
         depth: Reach,
+        table: Option<Table>,
     ) -> Rule<'s, bool, R> {
         if !matches!(
             self.state.declaration(&self.run, global, Part::Kind),
@@ -1018,6 +1023,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     return Ok(false);
                 }
             }
+        }
+        if let Some(table) = table
+            && !self.is_in_table(table, &binders)?
+        {
+            return Ok(false);
         }
         match depth {
             Reach::Parameters | Reach::Nothing => Ok(true),
@@ -1133,4 +1143,170 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(matches!(self.weak_head(types[0])?, Value::Sort(..))
             && matches!(self.weak_head(result)?, Value::Sort(..)))
     }
+
+    /// Whether the binders of a declared former are those its row of the
+    /// backend's table reads: none for a byte, a type for an address and
+    /// for `Unaligned`, a type and a `Natural` for an array, and a
+    /// precision of two constructors of no field for a float.
+    fn is_in_table(&mut self, table: Table, binders: &[Value<R::Unknown>]) -> Rule<'s, bool, R> {
+        Ok(match (table, binders) {
+            (Table::Byte, []) => true,
+            (Table::Address | Table::Unaligned, [of]) => {
+                matches!(self.weak_head(*of)?, Value::Sort(..))
+            }
+            (Table::Array, [of, count]) => {
+                matches!(self.weak_head(*of)?, Value::Sort(..))
+                    && self.known_head(*count)? == Some(Known::Natural)
+            }
+            (Table::Float, [precision]) => match self.weak_head(*precision)? {
+                Value::Rigid(rigid) => {
+                    let former = self.state.region.rigids[rigid.0].global();
+                    self.has_fields(former, &[0, 0])?
+                }
+                _ => false,
+            },
+            _ => false,
+        })
+    }
+
+    /// `layout`: a declared function of one type to `Layout`, a `type` of
+    /// no binder whose constructors hold, in order, what
+    /// `language/memory.md` says (`layout.rs`), with a kind of scalar of
+    /// four constructors, the first holding a flag of two of no field.
+    fn is_layout(&mut self, global: Global) -> Rule<'s, bool, R> {
+        use LayoutField::{Itself, Number, Scalar};
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
+            return Ok(false);
+        };
+        if !matches!(self.weak_head(types[0])?, Value::Sort(..)) {
+            return Ok(false);
+        }
+        let Value::Rigid(rigid) = self.weak_head(result)? else {
+            return Ok(false);
+        };
+        let layout = self.state.region.rigids[rigid.0];
+        if layout.arguments.is_some() {
+            return Ok(false);
+        }
+        let layout = layout.global();
+        let shapes: [&[LayoutField]; 12] = [
+            &[Scalar, Number, Number],
+            &[Itself, Number],
+            &[Itself],
+            &[Itself, Number, Number],
+            &[Number, Itself, Itself],
+            &[Itself],
+            &[],
+            &[Itself, Number, Number, Number, Number],
+            &[Itself, Number, Number],
+            &[Itself, Itself],
+            &[Itself],
+            &[Itself, Number, Number, Number, Number, Number, Number],
+        ];
+        let Some((_, 0)) = self.former_type(layout)? else {
+            return Ok(false);
+        };
+        let constructors = self.constructor_types(layout)?;
+        if constructors.len() != shapes.len() {
+            return Ok(false);
+        }
+        for (constructor, shape) in constructors.into_iter().zip(shapes) {
+            if shape.is_empty() {
+                if !self.is_bare(constructor, layout)? {
+                    return Ok(false);
+                }
+                continue;
+            }
+            let Some((fields, _, result)) = self.opened_binders(constructor, shape.len() as u32)?
+            else {
+                return Ok(false);
+            };
+            if !self.is_bare(result, layout)? {
+                return Ok(false);
+            }
+            for (field, kind) in fields.into_iter().zip(shape) {
+                let holds = match kind {
+                    Itself => self.is_bare(field, layout)?,
+                    Number => self.known_head(field)? == Some(Known::Natural),
+                    Scalar => self.is_scalar_kind(field)?,
+                };
+                if !holds {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// The kind of a scalar: a `type` of no binder and four constructors,
+    /// a number by a flag of two constructors of no field, a byte, an
+    /// address and code.
+    fn is_scalar_kind(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        if node.arguments.is_some() {
+            return Ok(false);
+        }
+        let kind = node.global();
+        if !self.has_fields(kind, &[1, 0, 0, 0])? {
+            return Ok(false);
+        }
+        let number = self.constructor_types(kind)?[0];
+        let Some((fields, _, _)) = self.opened_binders(number, 1)? else {
+            return Ok(false);
+        };
+        match self.weak_head(fields[0])? {
+            Value::Rigid(flag) => {
+                let flag = self.state.region.rigids[flag.0];
+                Ok(flag.arguments.is_none() && self.has_fields(flag.global(), &[0, 0])?)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// Whether a `type` of no binder has one constructor for each count
+    /// given, each of as many fields, its result the type alone.
+    fn has_fields(&mut self, former: Global, fields: &[u32]) -> Rule<'s, bool, R> {
+        let Some((_, 0)) = self.former_type(former)? else {
+            return Ok(false);
+        };
+        let constructors = self.constructor_types(former)?;
+        if constructors.len() != fields.len() {
+            return Ok(false);
+        }
+        for (constructor, &fields) in constructors.into_iter().zip(fields) {
+            let result = if fields == 0 {
+                constructor
+            } else {
+                match self.opened_binders(constructor, fields)? {
+                    Some((_, _, result)) => result,
+                    None => return Ok(false),
+                }
+            };
+            if !self.is_bare(result, former)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+/// What a field of a constructor of `Layout` holds.
+#[derive(Clone, Copy)]
+enum LayoutField {
+    /// A `Layout`.
+    Itself,
+    /// A `Natural`.
+    Number,
+    /// The kind of a scalar.
+    Scalar,
 }

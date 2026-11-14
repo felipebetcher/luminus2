@@ -134,7 +134,9 @@ pub enum Operator {
     /// The declared type of a member, stated `Type` of a class, is bare
     /// `Type`.
     BareType,
-    /// A declared value is of `Once`, a type used once, at the top level.
+    /// A declared value not held `ghost` is of `Once`, a type used once,
+    /// at the top level. One held `ghost` is erased, and of a type used
+    /// once it stands.
     DeclaredOnce,
     /// A binder of the type of a definition, a function type that runs,
     /// with no mark, no key and of a type whose values exist where code
@@ -571,7 +573,9 @@ fn roots(block: &Block, seen: &Seen<'_>, member: Member, found: &mut Vec<Mutant>
         (Some(Declaration::External { .. }), Form::Sort(Some(_), _)) => {
             term(found, Operator::BareType, at, Edit::SortClass(None));
         }
-        (Some(Declaration::External { .. }), Form::Mention(..)) => {
+        (Some(Declaration::External { mark, .. }), Form::Mention(..))
+            if mark != Some(Class::Ghost) =>
+        {
             term(found, Operator::DeclaredOnce, at, Edit::Other(Other::Once));
         }
         (

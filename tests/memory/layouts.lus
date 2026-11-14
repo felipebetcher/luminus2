@@ -1,0 +1,91 @@
+// `layout(T)` computes where the layout of each part of `T` is known, and
+// `size` and `align` with it.
+
+(Pointer, size, align) = std.memory;
+
+// A scalar is its bytes, aligned to its size.
+words: Equal(size(u32), 4) = .Reflexivity;
+wide: Equal(align(i64), 8) = .Reflexivity;
+an_address: Equal(layout(Pointer(u8)), Layout.Scalar(.Address, 8, 8)) = .Reflexivity;
+a_number: Equal(layout(i16), Layout.Scalar(.Number(.Yes), 2, 2)) = .Reflexivity;
+
+// A record is a C struct: each field at the next offset its alignment
+// divides, the size rounded up to the largest alignment.
+Header = type { (kind: u8, length: u32, flag: u8) };
+header_size: Equal(size(Header), 12) = .Reflexivity;
+header_align: Equal(align(Header), 4) = .Reflexivity;
+pair_size: Equal(size((first: u64, second: u16)), 16) = .Reflexivity;
+
+// A field held at `ghost` has no byte, and neither has one of a `ghost`
+// type.
+Counted = type { (count: u32, seen: ghost Natural, proof: Equal(count, count)) };
+counted: Equal(layout(Counted), Layout.Record(.Field(0, .Scalar(.Number(.No), 4, 4), .Erased(.Erased(.End))), 4, 4)) = .Reflexivity;
+nothing: Equal(size(Unit), 0) = .Reflexivity;
+a_type: Equal(size(Type), 0) = .Reflexivity;
+
+// A function that runs is a code address.
+code: Equal(size(function (x: u8) -> u8), 8) = .Reflexivity;
+
+// An array is `n` times its element, and at the call holds the call at
+// its element, whatever it is.
+table: Equal(size(Array(u16, 10)), 20) = .Reflexivity;
+inside: Equal(size((head: u8, rest: Array(u32, 3))), 16) = .Reflexivity;
+open = function (T: linear Type, n: Natural) -> Equal(layout(Array(T, n)), Layout.Array(layout(T), n)) { .Reflexivity };
+
+// A type of several constructors with a tag has it at offset 0, then the
+// records at the first offset their alignment divides.
+Shape = type { Point, Circle(radius: u32), Square(side: u16) };
+shape_size: Equal(size(Shape), 8) = .Reflexivity;
+shape_align: Equal(align(Shape), 4) = .Reflexivity;
+
+// Where every constructor but one takes no byte and that one leaves out
+// enough values, the others are those values: `.None` of an address is
+// zero.
+Maybe = type (T: Type) { Nothing, Just(value: T) };
+maybe_address: Equal(size(Maybe(Pointer(u8))), 8) = .Reflexivity;
+maybe_address_low: Equal(
+    layout(Maybe(Pointer(u8))),
+    Layout.Niche(.Choice(.Record(.End, 0, 1), .Last(.Record(.Field(0, .Scalar(.Address, 8, 8), .End), 8, 8))), 1, 0, 8, 0, 8, 8),
+) = .Reflexivity;
+maybe_number: Equal(size(Maybe(u32)), 8) = .Reflexivity;
+nested: Equal(size(Maybe(Maybe(Pointer(u8)))), 16) = .Reflexivity;
+shapes: Equal(size(Maybe(Shape)), 8) = .Reflexivity;
+
+// A constructor with a field of a type of no constructor is never built,
+// and the type is the one that is.
+Never = type { };
+Only = type { Gone(never: Never), Here(value: u64) };
+only: Equal(size(Only), 8) = .Reflexivity;
+
+// A type that holds itself, not behind an address, has no layout; behind
+// one it has.
+Chain = type (T: Type) { End, Link(value: T, rest: Self(T)) };
+endless: Equal(size(Chain(u8)), 0) = .Reflexivity; //~ ERROR LUS2001
+Linked = type (T: Type) { (value: T, next: Pointer(Self(T))) };
+linked: Equal(size(Linked(u32)), 16) = .Reflexivity;
+
+// An unsigned field that a proof among its fields bounds by a numeral
+// holds no value past the bound, and a type of several constructors
+// keeps the others below its lowest value, around the end: `.Missing` is
+// 255.
+Small = type { (value: u8, below: natural(value) < 200) };
+Slot = type { Missing, Held(small: Small) };
+slot: Equal(size(Slot), 1) = .Reflexivity;
+slot_low: Equal(
+    layout(Slot),
+    Layout.Niche(
+        .Choice(.Record(.End, 0, 1), .Last(.Record(.Field(0, .Record(.Field(0, .Scalar(.Number(.No), 1, 1), .Erased(.End)), 1, 1), .End), 1, 1))),
+        1, 0, 1, 255, 1, 1,
+    ),
+) = .Reflexivity;
+
+// A tuple takes no niche from its proofs.
+Loose = type { Missing, Held(small: (value: u8, below: natural(value) < 200)) };
+loose: Equal(size(Loose), 2) = .Reflexivity;
+
+// A size that computes is a number to the arithmetic; one that does not is
+// an atom, and an array of an open type is its count times that atom.
+no_size: NoSize(Unit) = _;
+one_cell = function (T: linear Type) -> size(T) <= size(Array(T, 1)) { _ };
+twice = function (T: linear Type, n: Natural) -> size(Array(T, 2 * n)) == 2 * size(Array(T, n)) { _ };
+sized = function (T: Type) -> NoSize(T) { _ }; //~ ERROR LUS3001

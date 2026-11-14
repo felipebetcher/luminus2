@@ -768,10 +768,10 @@ fn state_proofs(check: &mut Ck<'_>, declared: usize) {
 
 /// How the judgments read a declared former of the library whose answer
 /// is not that of its class (`language/proofs.md`, `Splits`,
-/// `Objective`).
+/// `Objective`), and how the backend's table lays it out.
 fn judged_former(name: Name) -> Known {
     use luminus_terms::Judged::{Always, At, ByClass, Never};
-    use luminus_terms::Reach;
+    use luminus_terms::{Reach, Table};
     let (objective, splits) = match name {
         Name::Stake | Name::Allocation => (Always, Always),
         Name::At
@@ -793,10 +793,19 @@ fn judged_former(name: Name) -> Known {
         Name::Invariant => Reach::Nothing,
         _ => Reach::Parameters,
     };
+    let table = match name {
+        Name::Byte => Some(Table::Byte),
+        Name::Pointer | Name::Thread => Some(Table::Address),
+        Name::Array => Some(Table::Array),
+        Name::Unaligned => Some(Table::Unaligned),
+        Name::Float => Some(Table::Float),
+        _ => None,
+    };
     Known::Former {
         objective,
         splits,
         depth,
+        table,
     }
 }
 
@@ -869,7 +878,12 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::Access
         | Name::Mask
         | Name::Trade
-        | Name::Invariant => Some(judged_former(name)),
+        | Name::Invariant
+        | Name::Pointer
+        | Name::Byte
+        | Name::Unaligned
+        | Name::Float => Some(judged_former(name)),
+        Name::LayoutOf => Some(Known::Layout),
         Name::Natural => Some(Known::Natural),
         Name::List => Some(Known::List),
         Name::Sign => Some(Known::Sign),

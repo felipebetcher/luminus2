@@ -14,7 +14,7 @@ pub use form::{
     Acts, Binder, Binders, Branch, BranchForm, BranchNames, Branches, Class, Computed, Declaration,
     Default, Ending, Ends, Form, FractionFunction, FractionLaw, Holds, Import, Interpreted, Judged,
     Kind, Kinded, Known, Measure, Member, Never, Reach, Read, SequenceStatement, Site, Stated,
-    StatementCursor, Statements, Target, Term, Termination, Terms, Unknown, Written,
+    StatementCursor, Statements, Table, Target, Term, Termination, Terms, Unknown, Written,
 };
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};
 pub use luminus_structures::Name;

@@ -112,6 +112,13 @@ names! {
     Mask = "Mask",
     Trade = "Trade",
     Invariant = "Invariant",
+    // The formers of the backend's table, which `layout` reads
+    // (`language/compilation.md`, Layout), and `layout` itself.
+    Pointer = "Pointer",
+    Byte = "Byte",
+    Unaligned = "Unaligned",
+    Float = "Float",
+    LayoutOf = "layout",
     // The facts the checker states of the number of a fixed integer.
     UnsignedValueIsBelowPowerOfTwo = "unsigned_value_is_below_power_of_two",
     IntegerRangeLow = "integer_range_low",

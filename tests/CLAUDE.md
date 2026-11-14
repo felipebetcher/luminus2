@@ -63,7 +63,8 @@ names are bare in every program too, below those of the prelude,
 among them the externals behind the operators of the machine, with
 their keys and what each owes. `tests/std/memory.lus` holds the
 `Part` of `library/memory.lus`, its functions, orders, laws and instances,
-which a program imports as `(Part) = std.memory;`, and
+`Pointer`, `size` and `align`, which a program imports as `(Part) =
+std.memory;`, and
 `tests/std/rationals.lus` the `Rational` of `library/rationals.lus` the
 same way. When the compiler reads the library
 whole, the runner's root becomes `library/` and `tests/std` goes. No file under `tests/std` is

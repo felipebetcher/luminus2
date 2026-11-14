@@ -53,7 +53,13 @@
 //!   former through the argument of another former, as `Tree` holding
 //!   `List(List(Tree))`, is expanded as written;
 //! - the class of an argument is never asked while another is being
-//!   compared, so the comparison nests once.
+//!   compared, so the comparison nests once;
+//! - a mention whose arguments are each a part of the arguments above
+//!   it, as `Box(u8)` inside `Box(Box(u8))`, came from those arguments
+//!   and not from the fields of the `type`: it is compared by conversion
+//!   alone, and so expanded, which ends since its arguments are smaller.
+//!   Read by class, the two would be one, and the type would rest on
+//!   itself alone and have the least class.
 //!
 //! So the answer is never more than the walk of every mention gives, and
 //! the keys of one `type` are finitely many: at most the classes to the
@@ -571,6 +577,38 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if left.count.min(count) != right.count.min(count) {
             return Ok(false);
         }
+        // A mention whose arguments are each a part of those above it
+        // came from those arguments, not from the fields of the `type`:
+        // it is expanded, and it ends, since each is smaller.
+        let mut within = true;
+        for position in 0..left.count.min(count) {
+            let above = self.state.region.value(left.start + position);
+            let below = self.state.region.value(right.start + position);
+            let (above, below) = (
+                above.ok_or(Wrong::Malformed)?,
+                below.ok_or(Wrong::Malformed)?,
+            );
+            if !self.occurs_within(below, above)? {
+                within = false;
+                break;
+            }
+        }
+        if within {
+            let mut equal = true;
+            for position in 0..left.count.min(count) {
+                let above = self.state.region.value(left.start + position);
+                let below = self.state.region.value(right.start + position);
+                let (above, below) = (
+                    above.ok_or(Wrong::Malformed)?,
+                    below.ok_or(Wrong::Malformed)?,
+                );
+                if self.convert(above, below)? != Conversion::Equal {
+                    equal = false;
+                    break;
+                }
+            }
+            return Ok(equal);
+        }
         for position in 0..left.count.min(count) {
             let one = self.state.region.value(left.start + position);
             let other = self.state.region.value(right.start + position);
@@ -590,6 +628,44 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         Ok(true)
+    }
+
+    /// Whether `part` converts with `whole` or with a type inside it: an
+    /// argument of a former, or the type of a field of a tuple type, at
+    /// any depth. O(the nodes of `whole`, each a conversion), on a stack
+    /// of its own.
+    fn occurs_within(
+        &mut self,
+        part: Value<R::Unknown>,
+        whole: Value<R::Unknown>,
+    ) -> Rule<'s, bool, R> {
+        let mut work = vec![whole];
+        while let Some(at) = work.pop() {
+            self.state.step()?;
+            if self.convert(part, at)? == Conversion::Equal {
+                return Ok(true);
+            }
+            match self.weak_head(at)? {
+                Value::Rigid(rigid) => {
+                    let given = self.state.region.rigids[rigid.0]
+                        .arguments
+                        .unwrap_or(Arguments::NONE);
+                    for position in 0..given.count {
+                        let argument = self.state.region.value(given.start + position);
+                        work.push(argument.ok_or(Wrong::Malformed)?);
+                    }
+                }
+                Value::TupleType(closure) => {
+                    let mut telescope = self.telescope_of(closure)?;
+                    while telescope.given() < telescope.count() {
+                        work.push(self.parameter(&telescope)?);
+                        self.bind(&mut telescope)?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(false)
     }
 
     /// The class of an argument where it is a type whose class has every

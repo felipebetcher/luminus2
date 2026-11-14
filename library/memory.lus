@@ -1009,7 +1009,7 @@ public external offset_whole: function (T: linear Type = _, n: Natural = _, at: 
 // `retype` it names the first bytes of a cell as a cell of a smaller type
 // (lang.md 2.10).
 public external offset_zero_is_retype: function (
-    T: Type = _,
+    T: linear Type = _,
     n: Natural = _,
     at: Pointer(Array(T, n)),
     k: Natural,

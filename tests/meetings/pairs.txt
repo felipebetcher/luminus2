@@ -20,7 +20,7 @@ quotient          p r r r r r . r r . . r r p . . r .
 computation       p r r r r r . p r r . . r p . . r . .
 proposition       p p p p p p p p p p p p p p p r p p p .
 level             p r r p p p p p p r p p p p p p p p p p p
-used-once         p p p p p p p p p r p r p p p p r p . . p p
+used-once         p p p p p p p p p r p p p p p p r p . . p p
 ghost             p p p p p p p p p r p p p p p p p p p . p p p
 action            p p p p p p p p p r p p p p p . p p p p p p p p
 number            p p r p p p p p r r p p p p p . r p . p p p p p p
@@ -28,3 +28,4 @@ constant          p r r p p r p p r r p r p p p . r . . . p p p p p p
 trait             p r r r p r p p r r p r p p p . r p . . p p p p p p p
 loop              p r r p r p p p r r p r r r r r r r r r p p p p p p r r
 write             p r r p r p p p r r p r r r . . r . . . . . p p . p p . p
+memory            p r r p p r p p p r p p p p p p r . . p p p p p p p p r r .

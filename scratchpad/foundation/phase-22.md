@@ -203,3 +203,27 @@ Of the 28 of `memory.lus`: the 2 of `-> constant`, `static` and the 2 of
 
 B, then D (floats and strings), then E, then A, then C, each committed with
 its tests. A needs the reads of E.
+
+## While building
+
+- **B built.** `layout` computes (`luminus_kernel`, `layout.rs`); niches of
+  addresses, tags and bounded fields. `#[tagged(W)]` waits: no attribute
+  is read by the elaborator (LUS1014 and LUS1015 are raised nowhere), and
+  no phase owns attributes. It comes with a reading of the attributes in
+  one place, later in this phase.
+- **A defect of `class.rs`, fixed.** `Box(Box(u8))` was `ghost`: the inner
+  mention was read as the type meeting itself at arguments of one class,
+  and the cycle that made gave the least class. `List(List(R))` was
+  `ghost` wherever `List(R)` had no class kept, so the answer hung on a
+  shortcut. A mention whose arguments are parts of those above is now
+  expanded (`occurs_within`).
+- **A defect of the oracle, fixed.** `DeclaredOnce` wrote a type used once
+  under a declaration held `ghost`, which stands; the full run did not
+  reach it, since that block was mutated in another program first.
+- **For 23a.** With `size` computing, `bytes.lus`
+  `array_of_plain_is_plain` (2722) gets past the hole at 2726 and spends
+  the bound of steps in 11 s at 2728, in `unify::finish`, comparing two
+  `match`es through `arithmetic::cancelled`. That file is `Valid` and
+  bytes.
+- `memory.lus` `offset_zero_is_retype` wrote `T: Type` where `Array` asks
+  `linear Type`; fixed in the library.

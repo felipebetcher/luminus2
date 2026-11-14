@@ -40,3 +40,14 @@ Tree = type { Leaf(word: Word), Fork(children: List(List(Self))) };
 tree_copied = function (tree: Tree) -> (first: Tree, second: Tree) {
     (first = tree, second = tree)
 };
+
+// A `type` at an argument that holds the same `type` is expanded: the
+// inner mention came from the argument, not from the fields, and the
+// whole has the class its fields give.
+Box = type (T: Type) { (value: T) };
+boxed = function (box: Box(Box(Resource))) -> (first: Box(Box(Resource)), second: Box(Box(Resource))) {
+    (first = box, second = box) //~ ERROR LUS4001
+};
+lists = function (lists: List(List(Resource))) -> (first: List(List(Resource)), second: List(List(Resource))) {
+    (first = lists, second = lists) //~ ERROR LUS4001
+};

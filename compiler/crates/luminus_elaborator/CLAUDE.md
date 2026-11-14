@@ -430,7 +430,8 @@ conversion, of `tests/arithmetic/` for decided arithmetic, of `tests/judgments/`
 for `Objective`, `Splits` and `Capturable`, of `tests/operators/` for the operators at the numbers, as
 propositions and at the integer types, of `tests/equality/` for the rows of
 `Equal`, casts, quotients, equal types and decided equality, of `tests/constants/` for
-keys, constants and what the checker computes, of `tests/traits/` for
+keys, constants and what the checker computes, of `tests/memory/` for
+layouts, addresses and cells, of `tests/traits/` for
 the table of instances, the functions of operations and a name standing
 unapplied, and of
 `tests/termination/` for recursion, cycles, a fuel and when a definition

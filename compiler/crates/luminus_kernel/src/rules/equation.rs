@@ -144,6 +144,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) {
             return Ok(None);
         }
+        if self.known_name(member.global()) == Some(Known::Layout) {
+            return self.layout_call(member, runs);
+        }
         let type_ = self.state.declared_type(&self.run, member.mention)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
@@ -406,7 +409,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a value is the number of a variable of a fixed integer
     /// type: `natural` or `integer` of it.
-    fn reads_number_of(
+    pub(crate) fn reads_number_of(
         &mut self,
         value: Value<R::Unknown>,
         variable: Value<R::Unknown>,

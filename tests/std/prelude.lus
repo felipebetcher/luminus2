@@ -1141,3 +1141,90 @@ public product_of_differences_expands = function (a: Natural, b: Natural, c: Nat
 // are its values. In an erased position it is the list of the contents of its
 // cells.
 public external Array: function (T: linear Type, n: Natural) -> linear Type;
+
+public Bool = ghost type { public Yes, public No };
+
+
+// One byte of memory, a declared type of the backend's table, as u8 is. It is
+// a value in the program: it is read, written, copied and forgotten as any
+// value of class `free` is. What it is differs from a u8: a Byte is a number, or
+// one byte of an address. There is no arithmetic on a Byte. A byte that
+// nothing defined is no Byte: it is the content .Uninitialized of its cell, as for
+// every cell, and it is not read. So the bytes of memory are a list of
+// contents, a List(Content(Byte)). bytes.lus makes and reads them.
+public external Byte: free Type;
+
+// What the bits of a scalar are: an integer, of a sign; a byte; an address, of
+// a Pointer or of a Thread; a code address, of a function that runs.
+public Scalar = ghost type {
+    public Number(signed: Bool),
+    public Byte,
+    public Address,
+    public Code,
+};
+
+// A record is the chain of its fields in the order they are declared to
+// `.End`: each at its offset with its layout, or `.Erased`, with no bytes,
+// where it is held at `ghost` or tracked. A type of several constructors is the
+// chain of their records, `.Choice` to `.Last`. One of the tag shape has its
+// tag in its first `tag` bytes, and each record starts at `start`. One of the
+// niche shape has each record at offset 0: the constructor at `held` is its
+// record, and the `j`-th other is the number `low + j` in the `width` bytes at
+// `at`, and no byte else. One that needs no tag has each record at offset 0.
+// A link of a chain has no size of its own (lang.md 2.10, 5).
+public Layout = ghost type {
+    public Scalar(kind: Scalar, size: Natural, align: Natural),
+    public Array(element: Self, count: Natural),
+    public Unaligned(inner: Self),
+    public Record(fields: Self, size: Natural, align: Natural),
+    public Field(offset: Natural, layout: Self, rest: Self),
+    public Erased(rest: Self),
+    public End,
+    public Tagged(constructors: Self, tag: Natural, start: Natural, size: Natural, align: Natural),
+    public Untagged(constructors: Self, size: Natural, align: Natural),
+    public Choice(record: Self, rest: Self),
+    public Last(record: Self),
+    public Niche(constructors: Self, held: Natural, at: Natural, width: Natural, low: Natural, size: Natural, align: Natural),
+};
+
+public external layout: function (T: Type) -> Layout;
+
+// The size in bytes, padding included, and the alignment of a layout.
+public size_of = function (layout: Layout) -> Natural {
+    match layout {
+        .Scalar(_, size, _) { size }
+        .Array(element, count) { count * self(element) }
+        .Unaligned(inner) { self(inner) }
+        .Record(_, size, _) { size }
+        .Field(_, _, _) { 0 }
+        .Erased(_) { 0 }
+        .End { 0 }
+        .Tagged(_, _, _, size, _) { size }
+        .Untagged(_, size, _) { size }
+        .Choice(_, _) { 0 }
+        .Last(_) { 0 }
+        .Niche(_, _, _, _, _, size, _) { size }
+    }
+};
+
+public align_of = function (layout: Layout) -> Natural {
+    match layout {
+        .Scalar(_, _, align) { align }
+        .Array(element, _) { self(element) }
+        .Unaligned(_) { 1 }
+        .Record(_, _, align) { align }
+        .Field(_, _, _) { 1 }
+        .Erased(_) { 1 }
+        .End { 1 }
+        .Tagged(_, _, _, _, align) { align }
+        .Untagged(_, _, align) { align }
+        .Choice(_, _) { 1 }
+        .Last(_) { 1 }
+        .Niche(_, _, _, _, _, _, align) { align }
+    }
+};
+
+// NoSize(T) says that a T occupies nothing when the program runs: its layout
+// has no byte (lang.md 3.3). A hole of it is proved by computation where the
+// size computes, as `.Reflexivity`, or by a fact in scope.
+public NoSize = function (T: Type) -> ghost Type { size_of(layout(T)) == 0 };
