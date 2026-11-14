@@ -31,8 +31,9 @@ use luminus_kernel::{
 use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
 use luminus_terms::{Class, Unknown};
 
-use crate::elaboration::{Ck, Elab, Role, node as at_node, token as at_token};
+use crate::elaboration::{Ck, Elab, node as at_node, token as at_token};
 use crate::expression::check_against;
+use crate::unknowns::Role;
 
 /// What the entries are applied to, for what a bare name means.
 #[derive(Clone, Copy, PartialEq, Eq)]

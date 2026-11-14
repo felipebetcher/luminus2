@@ -392,7 +392,7 @@ pub(crate) fn proved(
         let typed = check.written_typed(goal)?;
         let expected = check.as_expected(&typed)?;
         let (unknown, hole) =
-            crate::expression::unknown_at(check, expected, at, crate::elaboration::Role::Made)?;
+            crate::expression::unknown_at(check, expected, at, crate::unknowns::Role::Made)?;
         let decided = crate::unify::in_own_scope(check, unknown, |check, own| {
             crate::decided::decided(check, own, goal, at, crate::decided::Asked::Quietly)
         })?;

@@ -538,7 +538,7 @@ fn open_arguments(
                 check,
                 expected,
                 at_node(node),
-                crate::elaboration::Role::Made,
+                crate::unknowns::Role::Made,
             )?;
             *value = check.value(&hole)?;
             changed = true;
@@ -908,7 +908,7 @@ pub(crate) fn decide(check: &mut Ck<'_>, node: Node, meeting: usize) -> Elab<boo
     // The result of each join point is that type read under its binders.
     let inner = std::mem::take(&mut check.run_mut().meetings[meeting].inner);
     for one in inner {
-        let standing = check.run().unknowns[one.unknown.index()].standing;
+        let standing = check.run().unknowns.entry(one.unknown).standing;
         let depth = check.run().writer.unknown_depth(one.unknown);
         let there = crate::elaboration::Surroundings {
             standing,

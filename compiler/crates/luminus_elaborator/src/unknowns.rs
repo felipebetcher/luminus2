@@ -1,0 +1,467 @@
+//! The unknowns of the block in work, what waits on each, and the trail
+//! an attempt is given up by.
+//!
+//! **Entries.** An entry for each unknown the writer made, at the index
+//! of the unknown: the writer numbers them and no rollback takes a
+//! number back, so an unknown an attempt made and gave up stays, marked
+//! dead.
+//!
+//! **Steps that wait.** A step waits on one unknown at a time, in a list
+//! that hangs on the unknown, newest first: linking one is O(1), and
+//! solving the unknown moves its whole list to `ready`. A step is linked
+//! only by `wait`, and only `woken` and `kind_stands` take a list off.
+//!
+//! **Giving up.** Inside an attempt each change to an entry, to a list or
+//! to a step is put on the trail with what it was, and giving up undoes
+//! the trail newest first: O(1) for each change. What the attempt
+//! appended, the steps, the unknowns and walks no end of a statement
+//! looked at, and `ready`, is then truncated to the lengths the attempt
+//! began at, and a dead unknown holds no list, so no step the attempt
+//! made can be reached again. Nothing is put on the trail outside an
+//! attempt.
+
+use std::collections::HashSet;
+
+use luminus_kernel::{KindQuestion, Refinement, Value, Writer};
+use luminus_structures::WordBuildHasher;
+use luminus_terms::{Class, Kind, Unknown};
+
+use crate::elaboration::Standing;
+use crate::names::Place;
+use crate::walk::Walk;
+
+/// What an unknown stands for: which stage of the end of its statement
+/// fills it, and what is said where nothing does.
+#[derive(Clone, Debug)]
+pub(crate) enum Role {
+    /// The value of a binding the end of the block decides
+    /// (`front::decided_late`): no comparison solves it.
+    Late,
+    /// A `_` of the source. `owed` is the mark and the type of the binder
+    /// it is given to, where how that binder holds a value waited on an
+    /// unknown: it must not run.
+    Hole {
+        owed: Option<(Option<Class>, Value<Unknown>)>,
+    },
+    /// A binder a call leaves out, with its default as a value at that
+    /// call. `owed` is as for a hole.
+    Binder {
+        name: Option<String>,
+        default: Option<Value<Unknown>>,
+        owed: Option<(Option<Class>, Value<Unknown>)>,
+    },
+    /// A token a call leaves out, or a `_` given to one: no comparison
+    /// solves it, and the search fills it. `later` is where it stands,
+    /// where the token found is used.
+    Token {
+        name: Option<String>,
+        later: luminus_kernel::Later<Unknown, Option<Place>>,
+    },
+    /// One the checker made on the way: the type of a `_`, an unknown of
+    /// a shallower scope that another was solved to, a type that is
+    /// written later.
+    Made,
+    /// The term of a part of the source whose walk waits (`walk.rs`).
+    Part,
+    /// The kind of a function type that is not found yet: no term
+    /// mentions it, and the rule that finds kinds answers for it
+    /// (`luminus_kernel`, `count.rs`, `kind_of`).
+    Kind,
+}
+
+pub(crate) struct UnknownEntry {
+    pub(crate) unknown: Unknown,
+    pub(crate) role: Role,
+    /// Its type; none for the kind of a function type, which is no
+    /// value.
+    pub(crate) type_: Option<Value<Unknown>>,
+    /// Where it was made.
+    pub(crate) standing: Standing,
+    pub(crate) made: u64,
+    pub(crate) place: Place,
+    /// It was made by a comparison that was given up.
+    pub(crate) dead: bool,
+    /// The refinement in force where it was made: a branch entered since
+    /// does not solve it with what only that branch knows.
+    pub(crate) refined: Option<Refinement<Unknown>>,
+}
+
+/// An entry and the list of the steps that wait on it.
+struct Entry {
+    entry: UnknownEntry,
+    /// The first of the steps that wait on it.
+    waiting: Option<u32>,
+}
+
+/// What waits on an unknown, and is taken up when the unknown is solved.
+pub(crate) struct Waiting<'s> {
+    pub(crate) what: Waits<'s>,
+    pub(crate) place: Place,
+    /// The refinement in force where it was left: it is taken up under
+    /// it.
+    pub(crate) refined: Option<Refinement<Unknown>>,
+    /// The next one waiting on the same unknown.
+    next: Option<u32>,
+}
+
+impl<'s> Waiting<'s> {
+    pub(crate) fn new(what: Waits<'s>, place: Place, refined: Option<Refinement<Unknown>>) -> Self {
+        Self {
+            what,
+            place,
+            refined,
+            next: None,
+        }
+    }
+}
+
+pub(crate) enum Waits<'s> {
+    /// A comparison of a type found with the type expected.
+    Comparison {
+        found: Value<Unknown>,
+        expected: Value<Unknown>,
+    },
+    /// A part of the source whose walk goes on once a type is known.
+    Walk(Box<Walk<'s>>),
+    /// The kind of a function type, asked again once a class it reads
+    /// is known.
+    Kind(KindQuestion<Unknown>),
+    /// A hole of decided arithmetic, decided again once a hypothesis of
+    /// its scope can be read (`decided.rs`, `Asked::Waiting`).
+    Decision(Unknown),
+    /// Nothing: it was answered, or taken up.
+    Done,
+}
+
+enum Undo<'s> {
+    Solved(Unknown),
+    /// A step that waited, answered since, with what it was.
+    Settled(u32, Waits<'s>),
+    /// The kind an unknown stood for before it was told another.
+    Kind(Unknown, Option<(Kind, bool)>),
+    /// The list an unknown held before it was woken.
+    Woke(Unknown, Option<u32>),
+    /// A step linked to an unknown, with the list the unknown held and
+    /// the next the step held before.
+    Linked {
+        unknown: Unknown,
+        first: Option<u32>,
+        step: u32,
+        next: Option<u32>,
+    },
+    Made(Unknown),
+}
+
+/// Where an attempt began among the unknowns.
+pub(crate) struct Mark {
+    trail: usize,
+    steps: usize,
+    ready: usize,
+    unsettled: usize,
+    unsettled_walks: usize,
+}
+
+#[derive(Default)]
+pub(crate) struct Unknowns<'s> {
+    entries: Vec<Entry>,
+    steps: Vec<Waiting<'s>>,
+    /// The steps woken and not taken up yet.
+    ready: Vec<u32>,
+    /// The unknowns and the walks that wait which no end of a statement
+    /// has looked at yet, in the order they were made: a statement looks
+    /// at those made since it began, and takes them off.
+    unsettled: Vec<u32>,
+    unsettled_walks: Vec<u32>,
+    /// The unknowns that stand for a kind which is the least so far: it
+    /// reads a `type` of the block that lacks constructors, and is
+    /// final when the block ends.
+    kinds_least: HashSet<Unknown, WordBuildHasher>,
+    trail: Vec<Undo<'s>>,
+    attempts: u32,
+    /// How many times an unknown was solved or its solution taken back.
+    solved: u64,
+}
+
+impl<'s> Unknowns<'s> {
+    /// Forgets what waited in the statement before.
+    pub(crate) fn start(&mut self) {
+        self.unsettled.clear();
+        self.unsettled_walks.clear();
+        self.steps.clear();
+        self.ready.clear();
+        self.trail.clear();
+        self.attempts = 0;
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(crate) fn get(&self, unknown: Unknown) -> Option<&UnknownEntry> {
+        self.entries.get(unknown.index()).map(|entry| &entry.entry)
+    }
+
+    pub(crate) fn entry(&self, unknown: Unknown) -> &UnknownEntry {
+        &self.entries[unknown.index()].entry
+    }
+
+    pub(crate) fn at(&self, index: usize) -> &UnknownEntry {
+        &self.entries[index].entry
+    }
+
+    pub(crate) fn entry_mut(&mut self, unknown: Unknown) -> &mut UnknownEntry {
+        &mut self.entries[unknown.index()].entry
+    }
+
+    /// Notes an unknown the writer made: one of the statement, which its
+    /// end looks at, where `unsettled`.
+    pub(crate) fn push(&mut self, entry: UnknownEntry, unsettled: bool) {
+        let unknown = entry.unknown;
+        debug_assert_eq!(unknown.index(), self.entries.len());
+        if unsettled {
+            self.unsettled.push(self.entries.len() as u32);
+        }
+        self.entries.push(Entry {
+            entry,
+            waiting: None,
+        });
+        // An attempt given up takes back the unknowns made inside it.
+        if self.attempts > 0 {
+            self.trail.push(Undo::Made(unknown));
+        }
+    }
+
+    pub(crate) fn solved(&self) -> u64 {
+        self.solved
+    }
+
+    /// Wakes what waits on an unknown the writer solved.
+    pub(crate) fn woken(&mut self, unknown: Unknown) {
+        self.solved += 1;
+        if self.attempts > 0 {
+            self.trail.push(Undo::Solved(unknown));
+        }
+        self.wake(unknown);
+    }
+
+    /// Moves the list of an unknown to `ready`.
+    fn wake(&mut self, unknown: Unknown) {
+        let mut next = self.entries[unknown.index()].waiting.take();
+        if self.attempts > 0 {
+            self.trail.push(Undo::Woke(unknown, next));
+        }
+        while let Some(waiting) = next {
+            self.ready.push(waiting);
+            next = self.steps[waiting as usize].next;
+        }
+    }
+
+    /// Forgets what waits on an unknown: nothing will wake it.
+    pub(crate) fn forget_waiting(&mut self, unknown: Unknown) {
+        let before = self.entries[unknown.index()].waiting.take();
+        if self.attempts > 0 {
+            self.trail.push(Undo::Woke(unknown, before));
+        }
+    }
+
+    pub(crate) fn kind_least(&self, unknown: Unknown) -> bool {
+        self.kinds_least.contains(&unknown)
+    }
+
+    /// The kind of an unknown is found, the least so far or the last:
+    /// what waited on it goes on, as on an unknown solved. `before` is
+    /// what it stood for.
+    pub(crate) fn kind_stands(
+        &mut self,
+        writer: &mut Writer,
+        unknown: Unknown,
+        kind: Kind,
+        last: bool,
+        before: Option<(Kind, bool)>,
+    ) {
+        writer.find_kind(unknown, Some(kind));
+        if last {
+            self.kinds_least.remove(&unknown);
+        } else {
+            self.kinds_least.insert(unknown);
+        }
+        self.solved += 1;
+        if self.attempts > 0 {
+            self.trail.push(Undo::Kind(unknown, before));
+        }
+        self.wake(unknown);
+    }
+
+    /// A new step that waits on an unknown; its number.
+    pub(crate) fn wait_new(&mut self, on: Unknown, step: Waiting<'s>) -> u32 {
+        self.steps.push(step);
+        let kept = self.steps.len() as u32 - 1;
+        self.wait(on, kept);
+        kept
+    }
+
+    /// A walk that waits on an unknown, which the end of its statement
+    /// looks at; its number.
+    pub(crate) fn wait_walk(&mut self, on: Unknown, step: Waiting<'s>) -> u32 {
+        let kept = self.wait_new(on, step);
+        self.unsettled_walks.push(kept);
+        kept
+    }
+
+    /// Keeps a step until an unknown is solved.
+    pub(crate) fn wait(&mut self, unknown: Unknown, step: u32) {
+        let first = self.entries[unknown.index()].waiting.replace(step);
+        let next = std::mem::replace(&mut self.steps[step as usize].next, first);
+        if self.attempts > 0 {
+            self.trail.push(Undo::Linked {
+                unknown,
+                first,
+                step,
+                next,
+            });
+        }
+    }
+
+    pub(crate) fn step(&self, kept: u32) -> &Waiting<'s> {
+        &self.steps[kept as usize]
+    }
+
+    pub(crate) fn step_mut(&mut self, kept: u32) -> &mut Waiting<'s> {
+        &mut self.steps[kept as usize]
+    }
+
+    pub(crate) fn steps(&self) -> usize {
+        self.steps.len()
+    }
+
+    /// The first of the steps that wait on an unknown, and the step after
+    /// one.
+    pub(crate) fn first_waiting(&self, unknown: Unknown) -> Option<u32> {
+        self.entries[unknown.index()].waiting
+    }
+
+    pub(crate) fn next_waiting(&self, step: u32) -> Option<u32> {
+        self.steps[step as usize].next
+    }
+
+    pub(crate) fn next_ready(&mut self) -> Option<u32> {
+        self.ready.pop()
+    }
+
+    pub(crate) fn clear_ready(&mut self) {
+        self.ready.clear();
+    }
+
+    /// Marks a step that waited as answered, and gives back what it was.
+    /// An attempt given up makes it wait again, as it takes back what the
+    /// answer solved: a step answered only inside the attempt is not
+    /// lost.
+    pub(crate) fn settle(&mut self, kept: u32) -> Waits<'s> {
+        let what = std::mem::replace(&mut self.steps[kept as usize].what, Waits::Done);
+        if self.attempts > 0 {
+            // A walk taken up is consumed where it is taken up.
+            let again = match &what {
+                Waits::Comparison { found, expected } => Some(Waits::Comparison {
+                    found: *found,
+                    expected: *expected,
+                }),
+                Waits::Kind(question) => Some(Waits::Kind(question.clone())),
+                Waits::Decision(hole) => Some(Waits::Decision(*hole)),
+                Waits::Walk(_) | Waits::Done => None,
+            };
+            if let Some(again) = again {
+                self.trail.push(Undo::Settled(kept, again));
+            }
+        }
+        what
+    }
+
+    /// The unknowns and the walks no end of a statement has looked at.
+    pub(crate) fn unsettled(&self) -> (usize, usize) {
+        (self.unsettled.len(), self.unsettled_walks.len())
+    }
+
+    pub(crate) fn unsettled_at(&self, at: usize) -> Option<usize> {
+        self.unsettled.get(at).map(|&index| index as usize)
+    }
+
+    pub(crate) fn unsettled_walk_at(&self, at: usize) -> Option<u32> {
+        self.unsettled_walks.get(at).copied()
+    }
+
+    /// An end of a statement has looked at the unknowns after `since`.
+    pub(crate) fn unknowns_settled(&mut self, since: usize) {
+        self.unsettled.truncate(since);
+    }
+
+    /// An end of a statement has looked at the walks after `since`.
+    pub(crate) fn walks_settled(&mut self, since: usize) {
+        self.unsettled_walks.truncate(since);
+    }
+
+    pub(crate) fn mark(&mut self) -> Mark {
+        self.attempts += 1;
+        Mark {
+            trail: self.trail.len(),
+            steps: self.steps.len(),
+            ready: self.ready.len(),
+            unsettled: self.unsettled.len(),
+            unsettled_walks: self.unsettled_walks.len(),
+        }
+    }
+
+    /// Keeps what was done since a mark.
+    pub(crate) fn keep(&mut self, _mark: Mark) {
+        self.close();
+    }
+
+    /// Takes back what was done since a mark: the unknowns solved, the
+    /// kinds found, the lists woken and linked, and the steps answered;
+    /// the unknowns made are dead, and what was appended is dropped.
+    pub(crate) fn give_up(&mut self, writer: &mut Writer, mark: Mark) {
+        for undo in self.trail.drain(mark.trail..).rev() {
+            match undo {
+                Undo::Solved(unknown) => {
+                    writer.unsolve(unknown);
+                    self.solved += 1;
+                }
+                Undo::Kind(unknown, before) => {
+                    writer.find_kind(unknown, before.map(|(kind, _)| kind));
+                    match before {
+                        Some((_, false)) => self.kinds_least.insert(unknown),
+                        _ => self.kinds_least.remove(&unknown),
+                    };
+                    self.solved += 1;
+                }
+                Undo::Woke(unknown, waiting) => self.entries[unknown.index()].waiting = waiting,
+                Undo::Linked {
+                    unknown,
+                    first,
+                    step,
+                    next,
+                } => {
+                    self.entries[unknown.index()].waiting = first;
+                    self.steps[step as usize].next = next;
+                }
+                Undo::Made(unknown) => {
+                    let entry = &mut self.entries[unknown.index()];
+                    entry.entry.dead = true;
+                    entry.waiting = None;
+                }
+                Undo::Settled(kept, what) => self.steps[kept as usize].what = what,
+            }
+        }
+        self.steps.truncate(mark.steps);
+        self.ready.truncate(mark.ready);
+        self.unsettled.truncate(mark.unsettled);
+        self.unsettled_walks.truncate(mark.unsettled_walks);
+        self.close();
+    }
+
+    fn close(&mut self) {
+        self.attempts -= 1;
+        if self.attempts == 0 {
+            self.trail.clear();
+        }
+    }
+}

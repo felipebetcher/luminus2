@@ -69,7 +69,7 @@ use luminus_syntax::{
 use luminus_terms::{Class, Kind, Kinded, Member, Read, Target, Unknown};
 
 use crate::call::{Callee, Entries, argument, hole, read_entries};
-use crate::elaboration::{Ck, Elab, Role, Stop, blame, node as at_node, token as at_token};
+use crate::elaboration::{Ck, Elab, Stop, blame, node as at_node, token as at_token};
 use crate::front::{self, Front, named};
 use crate::library::Name;
 use crate::marks::{Marking, marking};
@@ -78,6 +78,7 @@ use crate::names::{Constructor, Stands};
 use crate::paths::{Leaves, leave};
 use crate::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use crate::unify::{Since, fits, settle_statement};
+use crate::unknowns::Role;
 use crate::walk::{Step, postpone};
 use luminus_kernel::{Escape, QuoteTarget, quote_naming};
 
@@ -113,7 +114,7 @@ pub(crate) fn unknown_at(
     let (unknown, typed) = check.hole(expected)?;
     let run = check.run_mut();
     let place = run.place(at);
-    let entry = &mut run.unknowns[unknown.index()];
+    let entry = run.unknowns.entry_mut(unknown);
     (entry.role, entry.place) = (role, place);
     Ok((unknown, typed))
 }
@@ -123,7 +124,7 @@ pub(crate) fn unknown_type(check: &mut Ck<'_>, at: At) -> Elab<Typed<Unknown>> {
     let (unknown, typed) = check.type_hole()?;
     let run = check.run_mut();
     let place = run.place(at);
-    run.unknowns[unknown.index()].place = place;
+    run.unknowns.entry_mut(unknown).place = place;
     Ok(typed)
 }
 

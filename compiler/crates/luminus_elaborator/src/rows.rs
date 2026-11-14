@@ -2073,7 +2073,7 @@ fn respected(
     if matches!(decided, crate::decided::Decided::Filled) {
         return Ok(typed);
     }
-    check.run_mut().unknowns[hole.index()].dead = true;
+    check.run_mut().unknowns.entry_mut(hole).dead = true;
     Err(check.run_mut().error(
         Code::CannotInfer,
         at_node(node),

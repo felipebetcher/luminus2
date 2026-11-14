@@ -35,9 +35,8 @@
 //! O(1) in time and in space whatever the scope, and writing a solution
 //! costs the solution alone (`unify.rs`, `quote.rs`).
 //!
-//! **Giving up.** A comparison that is tried under a checkpoint and given
-//! up takes back the unknowns solved since and the lists woken since, from
-//! a trail: O(1) for each.
+//! **Giving up.** An attempt marks the kernel's checkpoint and the
+//! unknowns (`unknowns.rs`), and giving it up takes back both.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -56,7 +55,7 @@ use crate::front::Front;
 use crate::names::{
     At, Constructor, Found, Module, NameRead, Names, NotChecked, Place, Program, Stands,
 };
-use crate::walk::Walk;
+use crate::unknowns::{Role, UnknownEntry, Unknowns, Waiting, Waits};
 
 pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
 
@@ -206,65 +205,6 @@ struct Span {
     earlier: Option<u32>,
 }
 
-/// What an unknown stands for: which stage of the end of its statement
-/// fills it, and what is said where nothing does.
-#[derive(Clone, Debug)]
-pub(crate) enum Role {
-    /// The value of a binding the end of the block decides
-    /// (`front::decided_late`): no comparison solves it.
-    Late,
-    /// A `_` of the source. `owed` is the mark and the type of the binder
-    /// it is given to, where how that binder holds a value waited on an
-    /// unknown: it must not run.
-    Hole {
-        owed: Option<(Option<Class>, Value<Unknown>)>,
-    },
-    /// A binder a call leaves out, with its default as a value at that
-    /// call. `owed` is as for a hole.
-    Binder {
-        name: Option<String>,
-        default: Option<Value<Unknown>>,
-        owed: Option<(Option<Class>, Value<Unknown>)>,
-    },
-    /// A token a call leaves out, or a `_` given to one: no comparison
-    /// solves it, and the search fills it. `later` is where it stands,
-    /// where the token found is used.
-    Token {
-        name: Option<String>,
-        later: luminus_kernel::Later<Unknown, Option<Place>>,
-    },
-    /// One the checker made on the way: the type of a `_`, an unknown of
-    /// a shallower scope that another was solved to, a type that is
-    /// written later.
-    Made,
-    /// The term of a part of the source whose walk waits (`walk.rs`).
-    Part,
-    /// The kind of a function type that is not found yet: no term
-    /// mentions it, and the rule that finds kinds answers for it
-    /// (`luminus_kernel`, `count.rs`, `kind_of`).
-    Kind,
-}
-
-pub(crate) struct UnknownEntry {
-    pub(crate) unknown: Unknown,
-    pub(crate) role: Role,
-    /// Its type; none for the kind of a function type, which is no
-    /// value.
-    pub(crate) type_: Option<Value<Unknown>>,
-    /// Where it was made.
-    pub(crate) standing: Standing,
-    pub(crate) made: u64,
-    pub(crate) place: Place,
-    /// The first of the comparisons that wait on it.
-    pub(crate) waiting: Option<u32>,
-    /// It was made by a comparison that was given up.
-    pub(crate) dead: bool,
-    /// The refinement in force where it was made: a branch entered since
-    /// does not solve it with what only that branch knows.
-    pub(crate) refined: Option<Refinement<Unknown>>,
-}
-
-/// What waits on an unknown, and is taken up when the unknown is solved.
 /// A comparison kept to the end of the block: it waited on the value of
 /// a binding decided there (`Elaboration::late`).
 pub(crate) struct LateComparison {
@@ -274,48 +214,9 @@ pub(crate) struct LateComparison {
     pub(crate) refined: Option<Refinement<Unknown>>,
 }
 
-pub(crate) struct Waiting<'s> {
-    pub(crate) what: Waits<'s>,
-    pub(crate) place: Place,
-    /// The refinement in force where it was left: it is taken up under
-    /// it.
-    pub(crate) refined: Option<Refinement<Unknown>>,
-    /// The next one waiting on the same unknown.
-    pub(crate) next: Option<u32>,
-}
-
-pub(crate) enum Waits<'s> {
-    /// A comparison of a type found with the type expected.
-    Comparison {
-        found: Value<Unknown>,
-        expected: Value<Unknown>,
-    },
-    /// A part of the source whose walk goes on once a type is known.
-    Walk(Box<Walk<'s>>),
-    /// The kind of a function type, asked again once a class it reads
-    /// is known.
-    Kind(KindQuestion<Unknown>),
-    /// A hole of decided arithmetic, decided again once a hypothesis of
-    /// its scope can be read (`decided.rs`, `Asked::Waiting`).
-    Decision(Unknown),
-    /// Nothing: it was answered, or taken up.
-    Done,
-}
-
-enum Undo<'s> {
-    Solved(Unknown),
-    /// A step that waited, answered since, with what it was.
-    Settled(u32, Waits<'s>),
-    /// The kind an unknown stood for before it was told another.
-    Kind(Unknown, Option<(Kind, bool)>),
-    Woke(Unknown, Option<u32>),
-    Made(Unknown),
-}
-
 pub(crate) struct Attempt {
     kernel: Checkpoint,
-    trail: usize,
-    ready: usize,
+    unknowns: crate::unknowns::Mark,
 }
 
 /// A name of the block in work.
@@ -341,8 +242,6 @@ pub(crate) struct Elaboration<'s> {
     /// The block written, and the environment of the scope the next
     /// node stands in.
     pub(crate) writer: Writer,
-    /// How many times an unknown was solved or its solution taken back.
-    solved: u64,
     pub(crate) statement: Statement<'s>,
     pub(crate) statement_index: u32,
     /// Where the walk last said it stands.
@@ -400,12 +299,7 @@ pub(crate) struct Elaboration<'s> {
 
     clock: u64,
 
-    pub(crate) unknowns: Vec<UnknownEntry>,
-    /// The unknowns and the walks that wait which no end of a statement
-    /// has looked at yet, in the order they were made: a statement looks
-    /// at those made since it began, and takes them off.
-    pub(crate) unsettled: Vec<u32>,
-    pub(crate) unsettled_walks: Vec<u32>,
+    pub(crate) unknowns: Unknowns<'s>,
     /// Each hole of decided arithmetic that waits on a hypothesis of its
     /// scope, with what it is decided again from (`decided.rs`, `Kept`).
     pub(crate) kept_decisions: HashMap<Unknown, crate::decided::Kept, WordBuildHasher>,
@@ -419,10 +313,6 @@ pub(crate) struct Elaboration<'s> {
     /// Each `_` of the signatures in work that is a binder with no name:
     /// its node, the level of its binder and its variable.
     pub(crate) signature_holes: Vec<(Node, u32, Local<Unknown>)>,
-    pub(crate) waiting: Vec<Waiting<'s>>,
-    pub(crate) ready: Vec<u32>,
-    trail: Vec<Undo<'s>>,
-    attempts: u32,
 
     /// The cycles of calls of the block (`termination.rs`).
     pub(crate) cycles: crate::termination::Cycles,
@@ -458,9 +348,6 @@ pub(crate) struct Elaboration<'s> {
     /// The refinement in force, as the rules last told the walk
     /// (`sync_refinement`).
     pub(crate) refined: Option<Refinement<Unknown>>,
-    /// The type expected of each block being walked, innermost last;
-    /// none where nothing is expected of it yet.
-    pub(crate) block_types: Vec<Option<Value<Unknown>>>,
     /// Where a part that gives a new value is bound, innermost last
     /// (`front.rs`).
     pub(crate) fronts: Vec<Front<'s>>,
@@ -524,10 +411,6 @@ pub(crate) struct Elaboration<'s> {
     /// The locals of the scope by the locals their types name
     /// (`loops.rs`, `Dependents`).
     pub(crate) dependents: crate::loops::Dependents,
-    /// The unknowns that stand for a kind which is the least so far: it
-    /// reads a `type` of the block that lacks constructors, and is
-    /// final when the block ends.
-    kinds_least: std::collections::HashSet<Unknown, WordBuildHasher>,
     /// The `type` whose constructors are being written.
     pub(crate) forming: Option<Member>,
     /// The types whose class was asked of a rule while another type of
@@ -578,7 +461,6 @@ impl<'s> Elaboration<'s> {
             names_read: Vec::new(),
             names_seen: HashSet::new(),
             writer: Writer::new(),
-            solved: 0,
             statement,
             statement_index: 0,
             standing_at: At::Node(statement.root()),
@@ -587,7 +469,6 @@ impl<'s> Elaboration<'s> {
             own: HashMap::new(),
             own_types: HashMap::new(),
             refined: None,
-            block_types: Vec::new(),
             fields: HashMap::new(),
             scope: Vec::new(),
             cells: HashMap::new(),
@@ -604,17 +485,11 @@ impl<'s> Elaboration<'s> {
             locals: HashMap::default(),
             as_written: HashMap::default(),
             clock: 0,
-            unknowns: Vec::new(),
-            unsettled: Vec::new(),
-            unsettled_walks: Vec::new(),
+            unknowns: Unknowns::default(),
             kept_decisions: HashMap::default(),
             closing: false,
             result_parameters: None,
             signature_holes: Vec::new(),
-            waiting: Vec::new(),
-            ready: Vec::new(),
-            trail: Vec::new(),
-            attempts: 0,
             cycles: crate::termination::Cycles::default(),
             self_value: None,
             self_function: None,
@@ -649,7 +524,6 @@ impl<'s> Elaboration<'s> {
             fuel_makers: Vec::new(),
             hypotheses: crate::unify::Hypotheses::default(),
             dependents: crate::loops::Dependents::default(),
-            kinds_least: std::collections::HashSet::default(),
             forming: None,
             formers_owed: Vec::new(),
             decided: HashMap::default(),
@@ -687,16 +561,11 @@ impl<'s> Elaboration<'s> {
         self.aliases = 0;
         self.writer
             .stand_in(luminus_kernel::Fresh::NEW, Environment::EMPTY);
-        self.unsettled.clear();
-        self.unsettled_walks.clear();
+        self.unknowns.start();
         self.kept_decisions.clear();
         self.statements_open.clear();
         self.result_parameters = None;
         self.signature_holes.clear();
-        self.waiting.clear();
-        self.ready.clear();
-        self.trail.clear();
-        self.attempts = 0;
         self.self_value = None;
         self.self_function = None;
         self.self_type = None;
@@ -713,7 +582,6 @@ impl<'s> Elaboration<'s> {
         self.fueled.clear();
         self.fuel_makers.clear();
         self.defining = None;
-        self.block_types.clear();
     }
 
     /// Brings a binder into scope, the innermost. O(1).
@@ -942,28 +810,33 @@ impl<'s> Elaboration<'s> {
     /// Notes an unknown the writer made in the scope now: it is to be
     /// filled before its statement ends.
     fn noted(&mut self, unknown: Unknown, type_: Value<Unknown>, place: Place, role: Role) {
-        let made = self.tick();
-        self.unsettled.push(self.unknowns.len() as u32);
-        self.unknowns.push(UnknownEntry {
+        let entry = self.entry(unknown, Some(type_), place, role);
+        self.unknowns.push(entry, true);
+    }
+
+    /// The entry of an unknown made where the walk stands now.
+    fn entry(
+        &mut self,
+        unknown: Unknown,
+        type_: Option<Value<Unknown>>,
+        place: Place,
+        role: Role,
+    ) -> UnknownEntry {
+        UnknownEntry {
             unknown,
             role,
-            type_: Some(type_),
+            type_,
             standing: self.standing(),
-            made,
+            made: self.tick(),
             place,
-            waiting: None,
             dead: false,
             refined: self.refined,
-        });
-        // An attempt given up takes back the unknowns made inside it.
-        if self.attempts > 0 {
-            self.trail.push(Undo::Made(unknown));
         }
     }
 
     /// Whether a binder is in the scope of an unknown.
     pub(crate) fn sees(&self, unknown: Unknown, binder: u32) -> bool {
-        let made = self.unknowns[unknown.index()].made;
+        let made = self.unknowns.entry(unknown).made;
         let record = &self.binders[binder as usize];
         if record.opened < made {
             return record.closed.is_none_or(|closed| closed > made);
@@ -981,7 +854,8 @@ impl<'s> Elaboration<'s> {
 
     /// Whether the scope of `inner` is that of `outer` or goes on from it.
     pub(crate) fn within(&self, outer: Unknown, inner: Unknown) -> bool {
-        self.unknowns[outer.index()]
+        self.unknowns
+            .entry(outer)
             .standing
             .scope
             .is_none_or(|top| self.sees(inner, top))
@@ -990,77 +864,11 @@ impl<'s> Elaboration<'s> {
     /// Whether the scope of an unknown is the scope as it is now, or one
     /// it goes on from.
     pub(crate) fn open(&self, unknown: Unknown) -> bool {
-        self.unknowns[unknown.index()]
+        self.unknowns
+            .entry(unknown)
             .standing
             .scope
             .is_none_or(|top| self.binders[top as usize].closed.is_none())
-    }
-
-    /// Wakes what waits on an unknown the writer solved.
-    fn woken(&mut self, unknown: Unknown) {
-        self.solved += 1;
-        let mut next = self.unknowns[unknown.index()].waiting.take();
-        if self.attempts > 0 {
-            self.trail.push(Undo::Solved(unknown));
-            self.trail.push(Undo::Woke(unknown, next));
-        }
-        while let Some(waiting) = next {
-            self.ready.push(waiting);
-            next = self.waiting[waiting as usize].next;
-        }
-    }
-
-    /// Keeps a comparison until an unknown is solved.
-    pub(crate) fn wait(&mut self, unknown: Unknown, waiting: u32) {
-        let entry = &mut self.unknowns[unknown.index()];
-        self.waiting[waiting as usize].next = entry.waiting.replace(waiting);
-    }
-
-    /// Marks a step that waited as answered, and gives back what it was.
-    /// An attempt given up makes it wait again, as it takes back what the
-    /// answer solved: a step answered only inside the attempt is not
-    /// lost.
-    pub(crate) fn settle(&mut self, kept: u32) -> Waits<'s> {
-        let what = std::mem::replace(&mut self.waiting[kept as usize].what, Waits::Done);
-        if self.attempts > 0 {
-            // A walk taken up is consumed where it is taken up.
-            let again = match &what {
-                Waits::Comparison { found, expected } => Some(Waits::Comparison {
-                    found: *found,
-                    expected: *expected,
-                }),
-                Waits::Kind(question) => Some(Waits::Kind(question.clone())),
-                Waits::Decision(hole) => Some(Waits::Decision(*hole)),
-                Waits::Walk(_) | Waits::Done => None,
-            };
-            if let Some(again) = again {
-                self.trail.push(Undo::Settled(kept, again));
-            }
-        }
-        what
-    }
-
-    fn undo(&mut self, attempt: &Attempt) {
-        for undo in self.trail.drain(attempt.trail..).rev() {
-            match undo {
-                Undo::Solved(unknown) => {
-                    self.writer.unsolve(unknown);
-                    self.solved += 1;
-                }
-                Undo::Kind(unknown, before) => {
-                    self.writer.find_kind(unknown, before.map(|(kind, _)| kind));
-                    match before {
-                        Some((_, false)) => self.kinds_least.insert(unknown),
-                        _ => self.kinds_least.remove(&unknown),
-                    };
-                    self.solved += 1;
-                }
-                Undo::Woke(unknown, waiting) => self.unknowns[unknown.index()].waiting = waiting,
-                Undo::Made(unknown) => self.unknowns[unknown.index()].dead = true,
-                Undo::Settled(kept, what) => self.waiting[kept as usize].what = what,
-            }
-        }
-        self.ready.truncate(attempt.ready);
     }
 
     /// What a mention of a member of another block names.
@@ -1251,9 +1059,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
     }
 
     fn unknown_type(&self, unknown: Unknown) -> Option<Value<Unknown>> {
-        self.unknowns
-            .get(unknown.index())
-            .and_then(|entry| entry.type_)
+        self.unknowns.get(unknown).and_then(|entry| entry.type_)
     }
 
     fn site_made(&mut self, site: Site) {
@@ -1261,18 +1067,9 @@ impl<'s> Run<'s> for Elaboration<'s> {
     }
 
     fn made(&mut self, unknown: Unknown, type_: Value<Unknown>) {
-        let made = self.tick();
-        self.unknowns.push(UnknownEntry {
-            unknown,
-            role: Role::Made,
-            type_: Some(type_),
-            standing: self.standing(),
-            made,
-            place: self.place(self.standing_at),
-            waiting: None,
-            dead: false,
-            refined: self.refined,
-        });
+        let place = self.place(self.standing_at);
+        let entry = self.entry(unknown, Some(type_), place, Role::Made);
+        self.unknowns.push(entry, false);
     }
 
     fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
@@ -1284,7 +1081,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
     }
 
     fn solved(&self) -> u64 {
-        self.solved
+        self.unknowns.solved()
     }
 
     fn acts(&self, member: Member) -> Option<bool> {
@@ -1310,28 +1107,16 @@ impl<'s> Run<'s> for Elaboration<'s> {
     }
 
     fn kind_unknown(&mut self) -> Option<Unknown> {
-        let made = self.tick();
         let unknown = self.writer.kind_unknown();
-        self.unknowns.push(UnknownEntry {
-            unknown,
-            role: Role::Kind,
-            type_: None,
-            standing: self.standing(),
-            made,
-            place: self.place(self.standing_at),
-            waiting: None,
-            dead: false,
-            refined: self.refined,
-        });
-        if self.attempts > 0 {
-            self.trail.push(Undo::Made(unknown));
-        }
+        let place = self.place(self.standing_at);
+        let entry = self.entry(unknown, None, place, Role::Kind);
+        self.unknowns.push(entry, false);
         Some(unknown)
     }
 
     fn kind_found(&self, unknown: Unknown) -> Option<(Kind, bool)> {
         let kind = self.writer.kind_found(unknown)?;
-        Some((kind, !self.kinds_least.contains(&unknown)))
+        Some((kind, !self.unknowns.kind_least(unknown)))
     }
 
     fn kind_stands(&mut self, unknown: Unknown, kind: Kind, last: bool) {
@@ -1339,34 +1124,15 @@ impl<'s> Run<'s> for Elaboration<'s> {
         if before == Some((kind, last)) {
             return;
         }
-        self.writer.find_kind(unknown, Some(kind));
-        if last {
-            self.kinds_least.remove(&unknown);
-        } else {
-            self.kinds_least.insert(unknown);
-        }
-        // What waited on the kind goes on, as on an unknown solved.
-        self.solved += 1;
-        let mut next = self.unknowns[unknown.index()].waiting.take();
-        if self.attempts > 0 {
-            self.trail.push(Undo::Kind(unknown, before));
-            self.trail.push(Undo::Woke(unknown, next));
-        }
-        while let Some(waiting) = next {
-            self.ready.push(waiting);
-            next = self.waiting[waiting as usize].next;
-        }
+        self.unknowns
+            .kind_stands(&mut self.writer, unknown, kind, last, before);
     }
 
     fn kind_waits(&mut self, question: KindQuestion<Unknown>, on: Unknown) {
-        let place = self.unknowns[question.unknown().index()].place;
-        self.waiting.push(Waiting {
-            what: Waits::Kind(question),
-            place,
-            refined: self.refined,
-            next: None,
-        });
-        self.wait(on, self.waiting.len() as u32 - 1);
+        let place = self.unknowns.entry(question.unknown()).place;
+        let refined = self.refined;
+        self.unknowns
+            .wait_new(on, Waiting::new(Waits::Kind(question), place, refined));
     }
 
     fn rules(&self, head: Symbol) -> Option<&'s Rules> {
@@ -1590,7 +1356,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
 
 impl<'s> Writes<'s> for Elaboration<'s> {
     fn home(&self, unknown: Unknown) -> Environment {
-        self.unknowns[unknown.index()].standing.environment
+        self.unknowns.entry(unknown).standing.environment
     }
 
     fn within(&self, outer: Unknown, inner: Unknown) -> bool {
@@ -1602,26 +1368,22 @@ impl<'s> Writes<'s> for Elaboration<'s> {
     }
 
     fn made_beside(&mut self, unknown: Unknown, other: Unknown, type_: Value<Unknown>) {
-        let entry = &self.unknowns[other.index()];
-        let (standing, made, place) = (entry.standing, entry.made, entry.place);
-        self.unknowns.push(UnknownEntry {
+        let entry = self.unknowns.entry(other);
+        let entry = UnknownEntry {
             unknown,
             role: Role::Made,
             type_: Some(type_),
-            standing,
-            made,
-            place,
-            waiting: None,
+            standing: entry.standing,
+            made: entry.made,
+            place: entry.place,
             dead: false,
             refined: self.refined,
-        });
-        if self.attempts > 0 {
-            self.trail.push(Undo::Made(unknown));
-        }
+        };
+        self.unknowns.push(entry, false);
     }
 
     fn now_solved(&mut self, unknown: Unknown) {
-        self.woken(unknown);
+        self.unknowns.woken(unknown);
     }
 
     fn made_here(&mut self, unknown: Unknown, type_: Value<Unknown>) {
@@ -1659,35 +1421,22 @@ impl<'s> Writes<'s> for Elaboration<'s> {
 /// Marks the state of the check and of the unknowns, to come back to.
 pub(crate) fn attempt(check: &mut Ck<'_>) -> Attempt {
     let kernel = check.checkpoint();
-    let run = check.run_mut();
-    run.attempts += 1;
-    Attempt {
-        kernel,
-        trail: run.trail.len(),
-        ready: run.ready.len(),
-    }
+    let unknowns = check.run_mut().unknowns.mark();
+    Attempt { kernel, unknowns }
 }
 
 /// Keeps what was done since an attempt started.
 pub(crate) fn keep(check: &mut Ck<'_>, attempt: Attempt) {
     check.commit(attempt.kernel);
-    let run = check.run_mut();
-    run.attempts -= 1;
-    if run.attempts == 0 {
-        run.trail.clear();
-    }
+    check.run_mut().unknowns.keep(attempt.unknowns);
 }
 
 /// Gives up what was done since an attempt started: the values made, the
 /// unknowns solved and the comparisons woken.
 pub(crate) fn give_up(check: &mut Ck<'_>, attempt: Attempt) {
-    check.run_mut().undo(&attempt);
-    check.rollback(attempt.kernel);
     let run = check.run_mut();
-    run.attempts -= 1;
-    if run.attempts == 0 {
-        run.trail.clear();
-    }
+    run.unknowns.give_up(&mut run.writer, attempt.unknowns);
+    check.rollback(attempt.kernel);
 }
 
 /// The place of a node, and of a token.

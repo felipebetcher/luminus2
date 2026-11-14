@@ -48,10 +48,11 @@ use luminus_kernel::{Expected, Later, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::Unknown;
 
-use crate::elaboration::{Ck, Elab, Role, Waiting, Waits, blame};
+use crate::elaboration::{Ck, Elab, blame};
 use crate::expression::{call, check_against, checked, match_on, project, tuple_of_its_fields};
 use crate::names::{At, Place};
 use crate::unify::fits;
+use crate::unknowns::{Role, Waiting, Waits};
 
 /// A step of the walk that reads the head of a type, with what it was
 /// given.
@@ -155,15 +156,10 @@ pub(crate) fn postpone<'s>(
         reservation,
     };
     let refined = run.refined;
-    run.waiting.push(Waiting {
-        what: Waits::Walk(Box::new(walk)),
-        place,
-        refined,
-        next: None,
-    });
-    let kept = run.waiting.len() as u32 - 1;
-    run.unsettled_walks.push(kept);
-    run.wait(on, kept);
+    run.unknowns.wait_walk(
+        on,
+        Waiting::new(Waits::Walk(Box::new(walk)), place, refined),
+    );
     Ok(typed)
 }
 
@@ -172,7 +168,7 @@ pub(crate) fn postpone<'s>(
 /// of its statement came, and a step that can choose for itself does.
 pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     let run = check.run_mut();
-    let waiting = &mut run.waiting[kept as usize];
+    let waiting = run.unknowns.step_mut(kept);
     if !matches!(waiting.what, Waits::Walk(_)) {
         return Ok(());
     }
@@ -185,7 +181,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
 
     let depth = run.writer.unknown_depth(walk.placeholder);
     let there = crate::elaboration::Surroundings {
-        standing: run.unknowns[walk.placeholder.index()].standing,
+        standing: run.unknowns.entry(walk.placeholder).standing,
         depth,
         parts: crate::elaboration::Parts::Kept,
     };

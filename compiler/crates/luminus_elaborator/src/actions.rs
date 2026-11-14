@@ -91,10 +91,10 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
     for late in std::mem::take(&mut run.late) {
         // What waited on the value in its statement was kept apart
         // (`late_comparisons`): its statement's list of waits is gone.
-        check.run_mut().unknowns[late.unknown().index()].waiting = None;
+        check.run_mut().unknowns.forget_waiting(late.unknown());
         check.settle_late(late, gives_new_value);
     }
-    check.run_mut().ready.clear();
+    check.run_mut().unknowns.clear_ready();
     for kept in std::mem::take(&mut check.run_mut().late_comparisons) {
         let from = stand_under(check, kept.refined);
         let compared = check.convert_at_last(kept.found, kept.expected);

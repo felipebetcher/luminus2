@@ -17,9 +17,9 @@ use luminus_syntax::{Children, Expression, Node, Postfix};
 use luminus_terms::{Class, Unknown};
 
 use crate::call::{Callee, Entries, read_entries};
-use crate::elaboration::Role;
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{check_against, checked, infer, unknown_at};
+use crate::unknowns::Role;
 
 /// How many fields a type has where it is a some-type: a tuple type
 /// whose last field is `self`.

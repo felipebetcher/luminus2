@@ -63,9 +63,10 @@ use luminus_kernel::{
 use luminus_terms::{Member, Unknown};
 
 use crate::decided::{Asked, Decided};
-use crate::elaboration::{Ck, Elab, Role};
+use crate::elaboration::{Ck, Elab};
 use crate::library::Name;
 use crate::names::{At, Place};
+use crate::unknowns::Role;
 
 /// A measure the checker may take, with how a reader would write it.
 pub(crate) struct Candidate {
@@ -748,7 +749,7 @@ fn goes_down(
     fitted(check, fuel, maker_type, measure)?;
     for (decided, call) in fuel.calls.iter().enumerate() {
         let there = crate::elaboration::Surroundings {
-            standing: check.run().unknowns[call.fuel.index()].standing,
+            standing: check.run().unknowns.entry(call.fuel).standing,
             depth: check.run().writer.unknown_depth(call.fuel),
             parts: crate::elaboration::Parts::Apart,
         };
@@ -775,7 +776,7 @@ fn below(
     binder: Local<Unknown>,
     call: &Call,
 ) -> Elab<Result<(), Option<String>>> {
-    let Some(asked) = check.run().unknowns[call.fuel.index()].type_ else {
+    let Some(asked) = check.run().unknowns.entry(call.fuel).type_ else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let smaller_measure = measure_of(check, asked)?;
@@ -932,7 +933,7 @@ fn steps(
     let mut steps = Vec::with_capacity(fuel.calls.len());
     for call in &fuel.calls {
         let there = crate::elaboration::Surroundings {
-            standing: check.run().unknowns[call.fuel.index()].standing,
+            standing: check.run().unknowns.entry(call.fuel).standing,
             depth: check.run().writer.unknown_depth(call.fuel),
             parts: crate::elaboration::Parts::Apart,
         };
@@ -956,7 +957,7 @@ fn step_at(
     call: &Call,
     measure: Value<Unknown>,
 ) -> Elab<Step> {
-    let Some(asked) = check.run().unknowns[call.fuel.index()].type_ else {
+    let Some(asked) = check.run().unknowns.entry(call.fuel).type_ else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let smaller_measure = measure_of(check, asked)?;
@@ -1015,7 +1016,7 @@ fn ordered(
     // Made where the fuel's type is, so that its unknowns may be solved
     // to it.
     let there = crate::elaboration::Surroundings {
-        standing: check.run().unknowns[fuel.scope.index()].standing,
+        standing: check.run().unknowns.entry(fuel.scope).standing,
         depth: check.run().writer.unknown_depth(fuel.scope),
         parts: crate::elaboration::Parts::Apart,
     };

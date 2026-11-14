@@ -504,7 +504,7 @@ fn solved_hole(
     match check.solve_proof(hole, &[], &writing.steps, &Part::Step(place)) {
         Ok(Ok(())) => Ok(Some((check.value(&typed)?, type_))),
         Ok(Err(_)) | Err(_) => {
-            check.run_mut().unknowns[hole.index()].dead = true;
+            check.run_mut().unknowns.entry_mut(hole).dead = true;
             Ok(None)
         }
     }
@@ -1921,7 +1921,7 @@ fn numbers_equal(
     let trial = crate::elaboration::attempt(check);
     let made = (|| {
         let (hole, typed) = check.hole_of(goal)?;
-        let at = check.run().unknowns[hole.index()].place.at;
+        let at = check.run().unknowns.entry(hole).place.at;
         let closing = std::mem::replace(&mut check.run_mut().closing, true);
         let decided = crate::unify::in_own_scope(check, hole, |check, own| {
             crate::decided::decided_from_hypotheses(check, own, goal, at, hypotheses)

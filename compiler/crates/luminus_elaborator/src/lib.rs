@@ -35,6 +35,7 @@ mod some;
 mod termination;
 mod tokens;
 mod unify;
+mod unknowns;
 mod usage;
 mod valid;
 mod walk;

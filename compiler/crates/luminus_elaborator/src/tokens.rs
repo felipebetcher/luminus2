@@ -62,9 +62,10 @@ use luminus_kernel::{Fresh, Local, Parameter, Shape, Typed, Value};
 use luminus_syntax::Node;
 use luminus_terms::Unknown;
 
-use crate::elaboration::{Ck, Elab, Role, Stop, node as at_node};
+use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::Operand;
 use crate::library::Name;
+use crate::unknowns::Role;
 
 /// The arguments of a token type the search reads by their type.
 #[derive(Clone, Copy, Default)]

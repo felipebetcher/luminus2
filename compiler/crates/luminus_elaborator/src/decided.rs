@@ -579,14 +579,10 @@ fn wait_on(
     });
     let place = run.place(at);
     let refined = run.refined;
-    run.waiting.push(crate::elaboration::Waiting {
-        what: crate::elaboration::Waits::Decision(hole),
-        place,
-        refined,
-        next: None,
-    });
-    let kept = run.waiting.len() as u32 - 1;
-    run.wait(on, kept);
+    run.unknowns.wait_new(
+        on,
+        crate::unknowns::Waiting::new(crate::unknowns::Waits::Decision(hole), place, refined),
+    );
 }
 
 /// The built-in facts of the numbers of fixed integers a reading met as

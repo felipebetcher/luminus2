@@ -26,9 +26,10 @@ use luminus_structures::natural;
 use luminus_syntax::{Children, Node};
 use luminus_terms::{Known, Table, Unknown};
 
-use crate::elaboration::{Ck, Elab, Role, Stop, node as at_node};
+use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{check_against, unknown_at};
 use crate::library::Name;
+use crate::unknowns::Role;
 
 /// The array a type is, read at its weak head: its element, its length
 /// and its former applied to other arguments.
