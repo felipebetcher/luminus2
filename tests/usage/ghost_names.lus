@@ -10,15 +10,15 @@ external make: function (n: Natural) -> Resource;
 
 bound = function (resource: Resource) -> Resource {
     count = drop(resource);
-    make(count)
+    make(n = count)
 };
 typed = function (resource: Resource) -> Resource {
     count: Natural = drop(resource);
-    make(count)
+    make(n = count)
 };
 lost = function (resource: Resource) -> Natural {
     other = eat(resource);
-    drop(other)
+    drop(resource = other)
 };
 never = function (resource: Resource) -> Natural {
     other = eat(resource); //~ ERROR LUS4001

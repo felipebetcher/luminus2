@@ -20,7 +20,7 @@ nested: Objective(Nest(Natural)) = _;
 tuple: Objective((count: Natural, more: ghost Tree(Natural))) = _;
 function_type: Objective((make: function (n: Natural) -> Token(n))) = _;
 a_sort: Objective(Type) = _;
-a_proposition: Objective(Equal(.Zero, .Zero, T = Natural)) = _;
+a_proposition: Objective(Equal(T = Natural, .Zero, .Zero)) = _;
 
 // A token under a stamp is objective, and an array where its items are.
 stamped = ghost function (v: View) -> Objective(At(Token(.Zero), v)) { _ };
@@ -37,7 +37,7 @@ each = function (F: function (n: Natural) -> Type, objective: function (n: Natur
 
 // A binder left out with `= _` is decided at the call.
 read = function (T: Type, objective: Objective(T) = _, value: T) -> T { value };
-called = function () -> Natural { read(Natural, value = .Zero) };
+called = function () -> Natural { read(T = Natural, value = .Zero) };
 
 // `Capturable`: a token counts, held at `ghost`; an `Objective` answers.
 token: Capturable(Token(.Zero)) = _;

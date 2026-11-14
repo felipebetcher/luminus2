@@ -29,7 +29,7 @@ named = function (one: Token, other: Token) -> (one: Token, other: Token) {
 // A former with no address is told apart by its arguments.
 staked = function (name: u64, stake: Stake(name) = _) -> Stake(name) { stake };
 by_name = function (a: Stake(1), b: Stake(2)) -> (a: Stake(1), b: Stake(2)) {
-    (b = staked(name = 2), a = staked(name = 1))
+    (a = staked(name = 1), b = staked(name = 2))
 };
 
 // An access is found by its address, and what a read gives back is found

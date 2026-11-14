@@ -34,15 +34,15 @@ open = function (a: u8) -> u8 {
 // A checked form on literals is the side its result is on.
 fits = function () -> u8 {
     one: u8 = 1;
-    match checked_sum(one, 2) {
-        .Ok(sum) { sum.sum }
+    match checked_sum(a = one, b = 2) {
+        .Ok(value = sum) { sum.sum }
     }
 };
 
 overflows = function () -> u8 {
     top: u8 = 255;
-    match checked_sum(top, 1) {
-        .Error(missed) { 0 }
+    match checked_sum(a = top, b = 1) {
+        .Error(reason = missed) { 0 }
     }
 };
 
@@ -50,7 +50,7 @@ overflows = function () -> u8 {
 // number modulo the size of the range, one value within it.
 wrapped = function () -> Unit {
     hundred: i8 = 100;
-    total = wrapping_sum(hundred, hundred);
+    total = wrapping_sum(a = hundred, b = hundred);
     expected: i8 = -56;
     same: total.sum == expected = .Reflexivity;
     .()

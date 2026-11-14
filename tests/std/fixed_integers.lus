@@ -617,12 +617,12 @@ external at_most_gives_not_below: function (
 public order_of_fixed_integer = function (sign: constant Sign = _, width: constant Width = _) -> Order(FixedInteger(sign, width)) {
     .(
         Less,
+        LessOrEqual = LessOrEqual,
         function (a, less) { fixed_integer_less_is_irreflexive(a, less) },
         function (a, b, c, ab, bc) { fixed_integer_less_is_transitive(a, b, c, ab, bc) },
         function (a, b) { decide_order_of_fixed_integer(a, b) },
         function (a, b, no_less) { not_below_gives_at_most(a, b, no_less) },
         function (a, b, at_most) { at_most_gives_not_below(a, b, at_most) },
-        LessOrEqual = LessOrEqual,
     )
 };
 
@@ -631,12 +631,12 @@ public decidable_order_of_fixed_integer = function (sign: constant Sign, width: 
     .(
         order = .(
             Less,
+            LessOrEqual = LessOrEqual,
             function (a, less) { fixed_integer_less_is_irreflexive(a, less) },
             function (a, b, c, ab, bc) { fixed_integer_less_is_transitive(a, b, c, ab, bc) },
             function (a, b) { decide_order_of_fixed_integer(a, b) },
             function (a, b, no_less) { not_below_gives_at_most(a, b, no_less) },
             function (a, b, at_most) { at_most_gives_not_below(a, b, at_most) },
-            LessOrEqual = LessOrEqual,
         ),
         decide = function (a, b) { decide_order_of_fixed_integer(a, b) },
     )

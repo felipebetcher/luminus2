@@ -15,33 +15,33 @@ choose = function (flag: constant Flag, a: Flag, b: Flag) -> Flag {
 // A key is given a value form, a name bound to one, a key of the caller,
 // a field of a key, or a call the checker computes.
 yes = function () -> Flag { .Yes };
-first = function (x: Flag) -> Flag { choose(.Yes, x, .No) };
+first = function (x: Flag) -> Flag { choose(flag = .Yes, a = x, b = .No) };
 named = function (x: Flag) -> Flag {
     flag: Flag = .No;
-    choose(flag, x, .No)
+    choose(flag, a = x, b = .No)
 };
-passed = function (flag: constant Flag, x: Flag) -> Flag { choose(flag, x, x) };
-both = function (pair: constant Pair, x: Flag) -> Flag { choose(pair.left, x, x) };
-computed = function (x: Flag) -> Flag { choose(yes(), x, .No) };
+passed = function (flag: constant Flag, x: Flag) -> Flag { choose(flag, a = x, b = x) };
+both = function (pair: constant Pair, x: Flag) -> Flag { choose(flag = pair.left, a = x, b = x) };
+computed = function (x: Flag) -> Flag { choose(flag = yes(), a = x, b = .No) };
 
 // A key may leave its value to be found, and a call that is not compiled
 // gives it any value.
 found = function (flag: constant Flag = _, kept: Equal(flag, .Yes)) -> Flag { .No };
-gives = function () -> Flag { found(.Reflexivity) };
+gives = function () -> Flag { found(kept = .Reflexivity) };
 Holds = type (flag: Flag) { () };
-erased = function (x: Flag, held: Holds(choose(x, x, x))) -> Flag { x };
+erased = function (x: Flag, held: Holds(choose(flag = x, a = x, b = x))) -> Flag { x };
 
 // `constant e` is computed by the checker, and so is a constant of a
 // block.
 local = function (x: Flag) -> Flag {
-    n: constant Flag = choose(.Yes, .No, .Yes);
-    m = constant choose(n, .Yes, .No);
-    choose(m, x, n)
+    n: constant Flag = choose(flag = .Yes, a = .No, b = .Yes);
+    m = constant choose(flag = n, a = .Yes, b = .No);
+    choose(flag = m, a = x, b = n)
 };
-inside = function (x: Flag) -> Flag { choose(constant yes(), x, x) };
+inside = function (x: Flag) -> Flag { choose(flag = constant yes(), a = x, b = x) };
 
 // At the top level a value of class `free` is computed.
-top: Flag = choose(.Yes, .No, .Yes);
+top: Flag = choose(flag = .Yes, a = .No, b = .Yes);
 same: Equal(top, .No) = .Reflexivity;
 
 // A function with a key a block binds by name is a member of its own,
@@ -49,8 +49,8 @@ same: Equal(top, .No) = .Reflexivity;
 // stays a key.
 local_key = function (x: Flag) -> Flag {
     n: constant Flag = .Yes;
-    pick = function (flag: constant Flag, y: Flag) -> Flag { choose(n, flag, y) };
-    pick(.No, x)
+    pick = function (flag: constant Flag, y: Flag) -> Flag { choose(flag = n, a = flag, b = y) };
+    pick(flag = .No, y = x)
 };
 
 // The value a local function with a key needs, written where it needs

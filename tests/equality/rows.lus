@@ -73,7 +73,7 @@ pairs = function (
     d: Natural,
     first: Equal(a, c),
     second: Equal(b, d),
-) -> Equal((a, b), (c, d), T = Pair) { (first, second) };
+) -> Equal(T = Pair, (a, b), (c, d)) { (first, second) };
 
 // A side that is not written is read by its fields.
 by_fields = function (p: Pair, q: Pair, same: Equal(p, q)) -> Equal(p.second, q.second) {

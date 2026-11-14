@@ -29,10 +29,10 @@ uneven = function (choice: Choice, token: Token, other: Token) -> Token {
 // A branch leaves a token the first path of the `match` does not.
 uneven_inside = function (choice: Choice, other: Choice, token: Token, spare: Token) -> Token {
     match other {
-        .Left { join(token, spare) }
+        .Left { join(first = token, second = spare) }
         .Right {
             match choice {
-                .Left { join(token, spare) }
+                .Left { join(first = token, second = spare) }
                 .Right { token } //~ ERROR LUS4023
             }
         }

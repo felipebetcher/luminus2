@@ -27,7 +27,7 @@ witnessed = function (n: Natural, below: Below(n)) -> Natural {
 // once.
 external print: function (word: u64);
 show = function (a: u64, b: u64) {
-    print(minimum(a, b));
+    print(word = minimum(a, b));
 };
 Ticket = linear type { Ticket };
 kept = function (ticket: Ticket, a: u8, b: u8) -> (ticket: Ticket, low: u8) {

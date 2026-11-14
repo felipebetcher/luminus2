@@ -15,40 +15,40 @@ external words: function (resource: Resource) -> (first: Word, second: Word);
 external add: function (left: Word, right: Word) -> Word;
 
 // An action as an argument.
-argument = function (word: Word) -> Word { eat(make(word)) };
+argument = function (word: Word) -> Word { eat(resource = make(word)) };
 
 // Two actions as arguments, bound left to right, after an argument that
 // is a term.
 both = function (word: Word) -> Word {
-    add(add(word, word), add(eat(make(word)), eat(make(word))))
+    add(left = add(left = word, right = word), right = add(left = eat(resource = make(word)), right = eat(resource = make(word))))
 };
 
 // An action as the value a field is read of: its other fields stay with
 // the name.
 head = function (word: Word) -> Word {
-    first = words(make(word)).first;
+    first = words(resource = make(word)).first;
     first
 };
 
 // An action as the value a pattern opens.
 opened = function (word: Word) -> Word {
     (word = inner, resource) = pair(word);
-    add(inner, eat(resource))
+    add(left = inner, right = eat(resource))
 };
 
 // An action as a scrutinee.
 Choice = free type { Left, Right };
 external choose: function (resource: Resource) -> Choice;
 scrutinee = function (word: Word) -> Word {
-    match choose(make(word)) {
+    match choose(resource = make(word)) {
         .Left { word }
-        .Right { eat(make(word)) }
+        .Right { eat(resource = make(word)) }
     }
 };
 
 // A block that gives a new value, as an argument.
 block = function (word: Word) -> Word {
-    add(word, { resource = make(word); eat(resource) })
+    add(left = word, right = { resource = make(word); eat(resource) })
 };
 
 // A statement that binds an action binds a new value, and a call of a

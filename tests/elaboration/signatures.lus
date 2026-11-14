@@ -49,7 +49,7 @@ nothing_written = function () -> (unit: Unit = _, n: Natural = zero) { };
 // implicit one by name.
 user: Type = function (n: Natural = _, sized: Sized(n)) -> Natural;
 listed: user = function (sized) { zero };
-named: user = function (sized, n = size) { size };
+named: user = function (n = size, sized) { size };
 renamed: user = function (given) { any(given) };
 
 // What a signature refuses.

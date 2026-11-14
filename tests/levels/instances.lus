@@ -7,16 +7,16 @@ List = type (T: Type) { Nil, Prepend(head: T, tail: Self(T)) };
 // The `Type` inside `Kinds` is a level of its block. One mention holds
 // types of the lowest level and another holds `Type` itself.
 Kinds = List(Type);
-plain: Kinds = .Prepend(Natural, .Nil);
-higher: Kinds = .Prepend(Type, .Prepend(Natural, .Nil));
-highest: Kinds = .Prepend(Kinds, .Prepend(Type, .Nil));
+plain: Kinds = .Prepend(head = Natural, tail = .Nil);
+higher: Kinds = .Prepend(head = Type, tail = .Prepend(head = Natural, tail = .Nil));
+highest: Kinds = .Prepend(head = Kinds, tail = .Prepend(head = Type, tail = .Nil));
 
 // The result of `Same` is at least at the level of what it is given: a
 // level raised under a mention raises what the block read puts above it.
 Same = function (T: Type) -> Type { T };
 raised: Type = Same(Type);
 raised_twice: Type = Same(Same(Type));
-of_raised: List(Same(Type)) = .Prepend(Natural, .Nil);
+of_raised: List(Same(Type)) = .Prepend(head = Natural, tail = .Nil);
 
 // So a level cannot be both under what `Same` is given and over what it
 // gives.
@@ -28,7 +28,7 @@ closed = function () -> Type {
 
 // A function over every type takes a type of any level.
 identity = function (T: Type, value: T) -> T { value };
-number = identity(Natural, .Zero);
-kind = identity(Type, Natural);
-kind_of_kinds = identity(Type, Type);
-function_type = identity(Type, function (T: Type, value: T) -> T);
+number = identity(T = Natural, value = .Zero);
+kind = identity(T = Type, value = Natural);
+kind_of_kinds = identity(T = Type, value = Type);
+function_type = identity(T = Type, value = function (T: Type, value: T) -> T);

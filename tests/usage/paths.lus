@@ -17,7 +17,7 @@ swap = function (pair: Pair) -> Pair {
 // A field of a field.
 Nest = type { (pair: Pair, word: Word) };
 deep = function (nest: Nest) -> (token: Token, word: Word) {
-    (token = join(nest.pair.first, nest.pair.second), word = nest.word)
+    (token = join(first = nest.pair.first, second = nest.pair.second), word = nest.word)
 };
 // A field that is copied is read any number of times.
 words = function (nest: Nest) -> (first: Word, second: Word, pair: Pair) {
@@ -52,7 +52,7 @@ trade = tracked function (token: Token, word: Word) -> Token { token };
 // record, reached by its path.
 partly = function (pair: Pair) -> Token {
     .(first) = pair;
-    join(first, pair.second)
+    join(first, second = pair.second)
 };
 
 // A record used whole in one branch and field by field in another is one
@@ -65,6 +65,6 @@ Way = free type { Whole, Each };
 spent = function (purse: Purse, way: Way) {
     match way {
         .Whole { spend_purse(purse) }
-        .Each { spend_coin(purse.first); spend_coin(purse.second) }
+        .Each { spend_coin(coin = purse.first); spend_coin(coin = purse.second) }
     }
 };

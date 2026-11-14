@@ -7,4 +7,4 @@ other = function (a: i8, b: i8, same: Equal(a, b)) -> Equal(integer(a), integer(
 unsigned_as_signed = function (a: u8, b: u8, c: u8, same: Equal(a, b)) -> Equal(natural(a), natural(c)) {
     same //~ ERROR LUS2001
 };
-differ: Equal(7, 8, T = u8) = .Reflexivity; //~ ERROR LUS2001
+differ: Equal(T = u8, 7, 8) = .Reflexivity; //~ ERROR LUS2001

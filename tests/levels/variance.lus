@@ -9,17 +9,17 @@ same = ghost function (T: Type, first: T, second: T) -> T { first };
 // The level of a parameter of a `type` is irrelevant: two mentions of
 // `List` at one argument are one type.
 left: List(Natural) = .Nil;
-right: List(Natural) = .Prepend(.Zero, .Nil);
+right: List(Natural) = .Prepend(head = .Zero, tail = .Nil);
 one_type = same(List(Natural), left, right);
-kinds: List(Type) = .Prepend(Natural, .Nil);
-more_kinds: List(Type) = .Prepend(Type, .Nil);
+kinds: List(Type) = .Prepend(head = Natural, tail = .Nil);
+more_kinds: List(Type) = .Prepend(head = Type, tail = .Nil);
 one_type_of_kinds = same(List(Type), kinds, more_kinds);
 
 // The level of a field is covariant: a `Pack` of a lower level fits a
 // `Pack` of a higher one.
 low: Pack = .Pack(Natural, .Zero);
 high: Pack = .Pack(Type, Natural);
-packs: List(Pack) = .Prepend(low, .Prepend(high, .Nil));
+packs: List(Pack) = .Prepend(head = low, tail = .Prepend(head = high, tail = .Nil));
 either = same(Pack, low, high);
 
 // Two calls of one definition whose arguments are one are one, with

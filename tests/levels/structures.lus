@@ -35,12 +35,12 @@ k2: S2(List(Type)) = .S2(.S1(.S0(function (a, b) { a }), function (a, b) { b }),
 // level up, beside a list of types whose head is the list type below.
 climb = function () -> Pack {
     p0: Pack = .Pack(Natural, .Zero);
-    l0: List(Type) = .Prepend(Natural, .Nil);
+    l0: List(Type) = .Prepend(head = Natural, tail = .Nil);
     p1 = Pack.Pack(Pack, p0);
-    l1: List(Type) = .Prepend(List(Type), .Prepend(Pack, .Nil));
+    l1: List(Type) = .Prepend(head = List(Type), tail = .Prepend(head = Pack, tail = .Nil));
     p2 = Pack.Pack(Pack, p1);
-    l2: List(Type) = .Prepend(List(Type), .Prepend(Pack, .Nil));
+    l2: List(Type) = .Prepend(head = List(Type), tail = .Prepend(head = Pack, tail = .Nil));
     p3 = Pack.Pack(Pack, p2);
-    l3: List(Type) = .Prepend(List(Type), .Prepend(Pack, .Nil));
+    l3: List(Type) = .Prepend(head = List(Type), tail = .Prepend(head = Pack, tail = .Nil));
     p3
 };

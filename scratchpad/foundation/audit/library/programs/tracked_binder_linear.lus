@@ -15,6 +15,6 @@ pass = tracked function (last: Pair) -> (kept: Pair) {
 again = tracked function (n: Natural, last: Pair) -> (kept: Pair) {
     match n {
         .Zero { (kept = last) }
-        .Successor(m) { self(m, last) }
+        .Successor(m) { self(n = m, last) }
     }
 };

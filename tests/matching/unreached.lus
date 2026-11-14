@@ -10,8 +10,8 @@ Choice = free type { Left, Right };
 
 on_any = function (choice: Choice, t: Token) -> Token {
     match choice {
-        .Left { give(t) }
-        .Right { give(t) }
+        .Left { give(token = t) }
+        .Right { give(token = t) }
     }
 };
 
@@ -19,15 +19,15 @@ on_any = function (choice: Choice, t: Token) -> Token {
 // stands in the branch no value reaches, as in any branch.
 on_left = function (t: Token) -> Token {
     match Choice.Left {
-        .Left { give(t) }
-        .Right { give(t) }
+        .Left { give(token = t) }
+        .Right { give(token = t) }
     }
 };
 
 // What it leaves owes nothing: it need not use what the others use.
 closed = function (t: Token) -> Token {
     match Choice.Left {
-        .Left { give(t) }
+        .Left { give(token = t) }
         .Right { absurd() }
     }
 };
@@ -35,7 +35,7 @@ closed = function (t: Token) -> Token {
 // A value used once is still used at most once in it.
 twice = function (t: Token) -> Token {
     match Choice.Left {
-        .Left { give(t) }
-        .Right { join(t, t) } //~ ERROR LUS4001
+        .Left { give(token = t) }
+        .Right { join(first = t, second = t) } //~ ERROR LUS4001
     }
 };

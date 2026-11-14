@@ -16,7 +16,7 @@ Vector = type (T: Type, length: Natural) {
 count = ghost function (n: Natural, v: Vector(Natural, n)) -> Natural {
     match v {
         .Nil { .Zero }
-        .Prepend(k, head, rest) { .Successor(k) }
+        .Prepend(n = k, head, rest) { .Successor(k) }
     }
 };
 
@@ -41,7 +41,7 @@ external A: free Type;
 external B: free Type;
 
 functions = ghost function (
-    same: Equal(A, B, T = Type),
+    same: Equal(T = Type, A, B),
     f: function (x: A) -> Natural,
     P: function (h: function (x: B) -> Natural) -> Type,
     p: P(cast(Family = function (T: Type) -> Type { function (x: T) -> Natural }, value = f, equal = same)),

@@ -13,8 +13,8 @@ external eat: function (resource: Resource) -> Word;
 external add: function (left: Word, right: Word) -> Word;
 external reflexive: function (word: ghost Word) -> Same(word, word);
 
-double = function (word: Word) -> Word { add(word, word) };
-fresh = function (word: Word) -> Word { eat(make(word)) };
+double = function (word: Word) -> Word { add(left = word, right = word) };
+fresh = function (word: Word) -> Word { eat(resource = make(word)) };
 
 // An action by its body in a type.
 a = function (word: Word) -> Word {
@@ -33,12 +33,12 @@ c = function (word: Word) -> Word {
     first = fresh(word);
     second = fresh(word);
     proof: Same(first, second) = reflexive(first); //~ ERROR LUS2001
-    add(first, second)
+    add(left = first, right = second)
 };
 
 // Nothing runs at the top level.
 external zeroed: function () -> Word;
-d: Word = fresh(zeroed()); //~ ERROR LUS4021
+d: Word = fresh(word = zeroed()); //~ ERROR LUS4021
 
 // A call through a function value that is not known, in a type.
 e = function (step: function (word: Word) -> Word, word: Word) -> Word {
@@ -62,7 +62,7 @@ apply = function (step: function (word: Word) -> Word, word: Word) -> (value: Wo
 g = function (step: function (word: Word) -> Word, word: Word) -> Word {
     apply(step, word).value //~ ERROR LUS4021
 };
-h = function (word: Word) -> Word { apply(fresh, word).value }; //~ ERROR LUS4021
+h = function (word: Word) -> Word { apply(step = fresh, word).value }; //~ ERROR LUS4021
 
 // A tracked function calls no action that runs.
 i = tracked function (token: Token, word: Word) -> Token {
@@ -76,11 +76,11 @@ count: function (n: Natural, word: Word) -> Word;
 count = function (n: Natural, word: Word) -> Word {
     match n {
         .Zero { word }
-        .Successor(m) {
-            rest = count(m, word);
-            other = count(m, word);
+        .Successor(predecessor = m) {
+            rest = count(n = m, word);
+            other = count(n = m, word);
             proof: Same(rest, other) = reflexive(rest); //~ ERROR LUS2001
-            add(rest, fresh(other))
+            add(left = rest, right = fresh(word = other))
         }
     }
 };
@@ -94,5 +94,5 @@ j = function (word: Word) -> Word {
     first = written.run(word);
     second = written.run(word);
     proof: Same(first, second) = reflexive(first); //~ ERROR LUS2001
-    add(first, second)
+    add(left = first, right = second)
 };

@@ -12,5 +12,5 @@ declared: Chooser = .(declared_side);
 // `free` before `function` states no kind: it marks the binder.
 Runner = type { public (run: free function (n: Natural) -> Sides) };
 runs = function (n: Natural) -> Sides { .Right };
-runner: Runner = .(runs);
-erased_runner: Runner = .(side); //~ ERROR LUS2001
+runner: Runner = .(run = runs);
+erased_runner: Runner = .(run = side); //~ ERROR LUS2001

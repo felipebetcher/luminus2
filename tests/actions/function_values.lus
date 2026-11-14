@@ -11,38 +11,38 @@ external eat: function (resource: Resource) -> Word;
 external add: function (left: Word, right: Word) -> Word;
 external reflexive: function (word: ghost Word) -> Same(word, word);
 
-double = function (word: Word) -> Word { add(word, word) };
-fresh = function (word: Word) -> Word { eat(make(word)) };
+double = function (word: Word) -> Word { add(left = word, right = word) };
+fresh = function (word: Word) -> Word { eat(resource = make(word)) };
 
 // A call through a parameter is no term: it is bound in front of its
 // statement, and the function is no action.
-twice = function (step: function (word: Word) -> Word, word: Word) -> Word { step(step(word)) };
+twice = function (step: function (word: Word) -> Word, word: Word) -> Word { step(word = step(word)) };
 
 // Given a known function that is no action, the call is a term and
 // computes: a definition, and a function written in place.
 known = function (word: Word) -> Word {
-    value = twice(double, word);
-    proof: Same(value, double(double(word))) = reflexive(value);
+    value = twice(step = double, word);
+    proof: Same(value, double(word = double(word))) = reflexive(value);
     value
 };
 in_place = function (word: Word) -> Word {
-    value = twice(function (inner) { add(inner, inner) }, word);
-    proof: Same(value, double(double(word))) = reflexive(value);
+    value = twice(step = function (inner) { add(left = inner, right = inner) }, word);
+    proof: Same(value, double(word = double(word))) = reflexive(value);
     value
 };
 
 // Handing an action on makes an action, and the call a new value.
-handed = function (word: Word) -> Word { twice(fresh, word) };
+handed = function (word: Word) -> Word { twice(step = fresh, word) };
 handed_in_place = function (word: Word) -> Word {
-    twice(function (inner) { fresh(inner) }, word)
+    twice(step = function (inner) { fresh(word = inner) }, word)
 };
 
 // Handing on a function value that is not known gives a new value, and
 // makes no action.
 passed = function (step: function (word: Word) -> Word, word: Word) -> Word { twice(step, word) };
 passed_is_a_term = function (word: Word) -> Word {
-    value = passed(double, word);
-    proof: Same(value, double(double(word))) = reflexive(value);
+    value = passed(step = double, word);
+    proof: Same(value, double(word = double(word))) = reflexive(value);
     value
 };
 
@@ -63,7 +63,7 @@ apply = function (step: function (word: Word) -> Word, word: Word) -> (value: Wo
     (value = value, same = reflexive(value))
 };
 applied = function (word: Word) -> Word {
-    result = apply(double, word);
+    result = apply(step = double, word);
     proof: Same(result.value, double(word)) = result.same;
     result.value
 };
@@ -75,8 +75,8 @@ again = function (step: function (word: Word) -> Word, word: Word) -> (value: Wo
 // A function written in place that runs an action: a call through it
 // gives a new value.
 local = function (word: Word) -> Word {
-    step = function (inner: Word) -> Word { fresh(inner) };
-    add(step(word), step(word))
+    step = function (inner: Word) -> Word { fresh(word = inner) };
+    add(left = step(inner = word), right = step(inner = word))
 };
 
 // A field a pattern binds out of a value held `ghost` is held `ghost`:

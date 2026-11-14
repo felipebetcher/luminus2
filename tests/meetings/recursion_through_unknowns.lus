@@ -25,20 +25,20 @@ both_no = function (a: Flag = _, b: Flag = _, none: Equal(either(a, b), .No))
 has = function (layout: Layout) -> Flag {
     match layout {
         .Scalar { .No }
-        .Field(layout, rest) { either(self(layout), self(rest)) }
+        .Field(layout, rest) { either(a = self(layout), b = self(layout = rest)) }
     }
 };
 
 written = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
     match layout {
         .Scalar { 0 }
-        .Field(inner, rest) { self(inner, both_no(a = has(inner), b = has(rest), none).left) }
+        .Field(layout = inner, rest) { self(inner, both_no(a = has(layout = inner), b = has(layout = rest), none).left) }
     }
 };
 
 left_out = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
     match layout {
         .Scalar { 0 }
-        .Field(inner, rest) { self(inner, both_no(none).left) }
+        .Field(layout = inner, rest) { self(inner, both_no(none).left) }
     }
 };

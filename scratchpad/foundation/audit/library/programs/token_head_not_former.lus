@@ -8,7 +8,7 @@ by_variable = function (P: tracked Type, held: P) -> u64 {
 };
 R = type { (Owned: function (n: Natural) -> tracked Type, take: function (n: Natural, o: Owned(n) = _) -> u64) };
 by_field = function (A: constant R, o: A.Owned(1)) -> u64 {
-    A.take(1)
+    A.take(n = 1)
 };
 external Tok: function (n: Natural) -> tracked Type;
 external publish: tracked function (P: tracked Type, published: P = _) -> ();

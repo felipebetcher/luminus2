@@ -54,7 +54,7 @@ runs = function (n: Count) -> Count {
     }
 };
 
-wrap = function (n: Count) -> Count { .More(n) };
+wrap = function (n: Count) -> Count { .More(less = n) };
 
 // A part that jumps out of itself inside an expression is named as a
 // local first (`language/values.md`, `loop`, Where a call stands).

@@ -6,14 +6,14 @@ external step: tracked function (P: tracked Type = _, Q: tracked Type = _, kept:
 not_last = tracked function (old: ghost u64 = _, got: Out(old)) {
     (kept = nothing) = step(
         P = Out(old),
+        Q = Unit,
+        kept = got,
         f = function (held = out) {
             match out {
                 .Last { (got = .()) }
                 .More { (got = .()) }
             }
         },
-        Q = Unit,
-        kept = got,
     );
     .() = nothing;
 };

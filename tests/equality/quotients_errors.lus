@@ -12,7 +12,7 @@ values = function (
     objective: Objective(Natural),
     u: Natural,
     v: Natural,
-    same: Equal(Quotient(Alike).Class(u), Quotient(Alike).Class(v)),
+    same: Equal(Quotient(Alike).Class(value = u), Quotient(Alike).Class(value = v)),
 ) -> Equal(u, v) { same }; //~ ERROR LUS2001
 
 // A class is no record: it has no field to read.

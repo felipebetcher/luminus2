@@ -9,26 +9,26 @@ pick8 = function (n: constant u8) -> u8 { n };
 
 field = function () -> Flag {
     x = (left = Flag.Yes, right = Flag.No).left;
-    pick(x)
+    pick(flag = x)
 };
 
 pattern = function () -> Flag {
-    (a, b) = (left = Flag.Yes, right = Flag.No);
-    pick(a)
+    (left = a, right = b) = (left = Flag.Yes, right = Flag.No);
+    pick(flag = a)
 };
 
 matched = function () -> Flag {
-    x = match (left = Flag.Yes, right = Flag.No) { (l, r) { l } };
-    pick(x)
+    x = match (left = Flag.Yes, right = Flag.No) { (left = l, right = r) { l } };
+    pick(flag = x)
 };
 
 operator = function () -> u8 {
     x: u8 = 1 + 2;
-    pick8(x)
+    pick8(n = x)
 };
 
 // A value that is a variable of the program stays one through the name.
 open = function (flag: Flag) -> Flag {
     x = (left = flag, right = Flag.No).left;
-    pick(x) //~ ERROR LUS2030
+    pick(flag = x) //~ ERROR LUS2030
 };

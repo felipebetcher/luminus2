@@ -40,25 +40,25 @@ apply = function (read: function (pair: Pair(Color, Color)) -> Color, pair: Pair
     read(pair)
 };
 first = function (pair: Pair(Color, Color)) -> Color {
-    apply(function (.(first = color, second = _)) { color }, pair)
+    apply(read = function (.(first = color, second = _)) { color }, pair)
 };
 take = function (read: function (record: Record) -> Resource, record: Record) -> Resource {
     read(record)
 };
 moved = function (record: Record) -> Resource {
-    take(function (.(resource = resource, color = _)) { resource }, record)
+    take(read = function (.(resource = resource, color = _)) { resource }, record)
 };
 on_tuple = function (read: function (both: (left: Color, right: Color)) -> Color, color: Color) -> Color {
-    read((left = color, right = color))
+    read(both = (left = color, right = color))
 };
 right = function (color: Color) -> Color {
-    on_tuple(function ((left, right)) { right }, color)
+    on_tuple(read = function ((left, right)) { right }, color)
 };
 
 // A pattern a value may not fit is no binder.
 on_option = function (read: function (option: Option(Color)) -> Color, color: Color) -> Color {
-    read(.Some(value = color))
+    read(option = .Some(value = color))
 };
 refutable = function (color: Color) -> Color {
-    on_option(function (.Some(value = inside)) { inside }, color) //~ ERROR LUS2014
+    on_option(read = function (.Some(value = inside)) { inside }, color) //~ ERROR LUS2014
 };

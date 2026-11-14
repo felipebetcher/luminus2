@@ -12,14 +12,14 @@ choose = function (flag: constant Flag, a: Flag, b: Flag) -> Flag {
 external input: function () -> Flag;
 
 // A variable of the program given to a key.
-runtime = function (flag: Flag) -> Flag { choose(flag, flag, flag) }; //~ ERROR LUS2030
+runtime = function (flag: Flag) -> Flag { choose(flag, a = flag, b = flag) }; //~ ERROR LUS2030
 bound = function (flag: Flag) -> Flag {
     other = flag;
-    choose(other, flag, flag) //~ ERROR LUS2030
+    choose(flag = other, a = flag, b = flag) //~ ERROR LUS2030
 };
 
 // A key given a call the checker cannot compute.
-stuck = function (x: Flag) -> Flag { choose(input(), x, x) }; //~ ERROR LUS2029
+stuck = function (x: Flag) -> Flag { choose(flag = input(), a = x, b = x) }; //~ ERROR LUS2029
 
 // A function with a key a block binds stands only as a callee.
 lambda = function () -> Flag {
@@ -31,8 +31,8 @@ lambda = function () -> Flag {
 // A local it closes over that is no key is erased in it: the member
 // takes no hidden argument where it runs.
 erased = function (x: Flag) -> Flag {
-    f = function (flag: constant Flag) -> Flag { choose(flag, x, .Yes) }; //~ ERROR LUS4001
-    f(.Yes)
+    f = function (flag: constant Flag) -> Flag { choose(flag, a = x, b = .Yes) }; //~ ERROR LUS4001
+    f(flag = .Yes)
 };
 
 // The type of a key names a binder before it that runs.

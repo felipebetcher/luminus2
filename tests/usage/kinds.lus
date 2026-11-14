@@ -55,8 +55,8 @@ Runs = type { Kept(word: Word = zero) }; //~ ERROR LUS2022
 // once, so the function runs.
 external make: function (word: Word) -> Resource;
 found_to_run = function (word: Word) -> Resource {
-    run: function (w: Word) -> _ = function (w) { make(w) };
-    run(word)
+    run: function (w: Word) -> _ = function (w) { make(word = w) };
+    run(w = word)
 };
 
 // The same where the result is a type: the function is erased.
@@ -89,7 +89,7 @@ Pictured = type {
 // The same through a definition of the block, declared ahead.
 Shown = type (T: Type, t: T) { Shown };
 Held: Type;
-Pictures = function (f: function (word: Word) -> Held, w: Word) -> Type { Shown(Held, f(w)) };
+Pictures = function (f: function (word: Word) -> Held, w: Word) -> Type { Shown(Held, f(word = w)) };
 Held = type {
     First(run: function (word: Word) -> Self, word: Word, pictured: Pictures(run, word)),
     Second(word: Word),

@@ -9,7 +9,7 @@ Steps = free type { Done, Next(rest: Self) };
 passed = function (steps: Steps, token: Token) -> Token {
     match steps {
         .Done { token }
-        .Next(rest) { self(rest, give(token)) }
+        .Next(rest) { self(steps = rest, token = give(token)) }
     }
 };
 
@@ -27,25 +27,25 @@ Held = linear type (count: Natural) {
 taken = function (n: Natural, held: Held(n)) -> Token {
     match held {
         .One(token) { token }
-        .More(_, token) { give(token) }
+        .More(n = _, token) { give(token) }
     }
 };
 
 // A number as an index.
 held_once = function (token: Token) -> Held(0) { .One(token) };
-held_more = function (token: Token) -> Held(3) { .More(2, token) };
+held_more = function (token: Token) -> Held(3) { .More(n = 2, token) };
 
 // The constructor the index rules out has a branch that is no code: it
 // uses no token, and closes by the contradiction.
 never_one = function (n: Natural, held: Held(.Successor(n))) -> Token {
     match held {
         .One(token) { absurd() }
-        .More(_, token) { give(token) }
+        .More(n = _, token) { give(token) }
     }
 };
 
 // The same by a pattern that binds: the index leaves one constructor.
 bound = function (n: Natural, held: Held(.Successor(n))) -> Token {
-    .More(_, token) = held;
+    .More(n = _, token) = held;
     token
 };

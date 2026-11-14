@@ -20,7 +20,7 @@ walked = function (start: Count) -> Count {
             .None { walk.break(total) }
         };
         mutable n = less;
-        mutable total = .More(total);
+        mutable total = .More(less = total);
         walk()
     }
 };
@@ -29,11 +29,11 @@ walked = function (start: Count) -> Count {
 outer = function (rounds: Count, start: Count) -> Count {
     match rounds {
         .None { start }
-        .More(fewer) {
+        .More(less = fewer) {
             n = start;
             loop walk {
                 match n {
-                    .None { self(fewer, start) }
+                    .None { self(rounds = fewer, start) }
                     .More(less) {
                         mutable n = less;
                         walk()
@@ -58,7 +58,7 @@ in_place = function (start: Count) -> Count {
             }
         }
     };
-    counted(start)
+    counted(from = start)
 };
 
 // An invariant that is a proposition, found at the entry and at each

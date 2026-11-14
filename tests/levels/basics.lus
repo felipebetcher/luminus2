@@ -8,11 +8,11 @@ Pack = ghost type { Pack(T: Type, value: T) };
 // A `Type` used as a value of a `Type` lives one level up.
 Z = Type;
 W: Z = Z;
-kinds: List(Type) = .Prepend(Natural, .Prepend(Type, .Nil));
+kinds: List(Type) = .Prepend(head = Natural, tail = .Prepend(head = Type, tail = .Nil));
 
 // `List(Natural)` and `List(Type)` share no level.
-numbers: List(Natural) = .Prepend(.Zero, .Nil);
-lists: List(List(Type)) = .Prepend(kinds, .Nil);
+numbers: List(Natural) = .Prepend(head = .Zero, tail = .Nil);
+lists: List(List(Type)) = .Prepend(head = kinds, tail = .Nil);
 
 // A type that holds a type holds itself at another level.
 small: Pack = .Pack(Natural, .Zero);
@@ -21,6 +21,6 @@ twice: Pack = .Pack(Pack, packed);
 
 // A type at one level is a type at every level above.
 identity = function (T: Type, value: T) -> T { value };
-of_type = identity(Type, Natural);
-of_types = identity(Type, Type);
-of_pack = identity(Pack, twice);
+of_type = identity(T = Type, value = Natural);
+of_types = identity(T = Type, value = Type);
+of_pack = identity(T = Pack, value = twice);

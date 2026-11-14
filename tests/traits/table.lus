@@ -19,7 +19,7 @@ signed = function (a: i32, b: i32, below: a < b) -> smaller(a, b) { below };
 // The number is found after the call: the binder waits for the end of
 // its statement.
 later = function (a: Natural) -> proposition Type {
-    claim = smaller(b = a, a = .Zero);
+    claim = smaller(a = .Zero, b = a);
     claim
 };
 
@@ -32,7 +32,7 @@ least = function (T: free Type = _, decidable: constant DecidableOrder(T) = _, a
         .Greater { b }
     }
 };
-lower = function (x: u16, y: u16) -> u16 { least(x, y) };
+lower = function (x: u16, y: u16) -> u16 { least(a = x, b = y) };
 
 // An instance the call gives by name is the one that runs.
 external unit_comparison: ghost function (a: Unit, b: Unit) -> Comparison(Empty, a == b, Empty);
@@ -44,4 +44,4 @@ order_of_unit: Order(Unit) = .(
     function (a, b, no_less) { function (empty) { empty } },
     function (a, b, at_most) { function (less) { less } },
 );
-units = function (a: Unit, below: smaller(a, a, order = order_of_unit)) -> Empty { below };
+units = function (a: Unit, below: smaller(order = order_of_unit, a, a)) -> Empty { below };

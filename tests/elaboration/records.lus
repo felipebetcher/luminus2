@@ -34,14 +34,14 @@ by_name = function (p: Point) -> Natural {
     high
 };
 named = function (p: Pair(Natural, Point)) -> Natural {
-    .Make(count, at) = p;
+    .Make(first = count, second = at) = p;
     .(x, _) = at;
     x
 };
 
 // A pattern inside a pattern, and `as` for the whole value.
 inside = function (p: Pair(Natural, Point)) -> Point {
-    .Make(_, .(x, y) as whole) = p;
+    .Make(first = _, second = .(x, y) as whole) = p;
     whole
 };
 whole_value = function (p: Point) -> Point {

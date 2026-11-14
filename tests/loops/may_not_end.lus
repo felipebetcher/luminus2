@@ -50,7 +50,7 @@ whole = ghost function (start: Count) -> Ops {
 // The record unfolds where a type reads a field that ends, and what
 // may not end in it is never opened.
 Is = type (count: Count) { Shown };
-computed: Is(make(.More(.None)).size) = Is(.More(.None)).Shown;
+computed: Is(make(start = .More(less = .None)).size) = Is(.More(less = .None)).Shown;
 
 // Where code runs, a call through such a field is a call of what may
 // not end.
@@ -80,14 +80,14 @@ Nest = function (count: Count) -> Type {
 nested = function (count: Count) -> Nest(count) {
     match count {
         .None { .None }
-        .More(less) { Layer(Nest(less)).(below = self(less), forge = wait, size = less) }
+        .More(less) { Layer(Nest(less)).(below = self(count = less), forge = wait, size = less) }
     }
 };
 inside = ghost function (start: Count) -> Count {
-    nested(.More(.More(start))).below.size
+    nested(count = .More(less = .More(less = start))).below.size
 };
 inside_forge = ghost function (start: Count) -> Count {
-    nested(.More(.More(start))).below.forge(start) //~ ERROR LUS5003
+    nested(count = .More(less = .More(less = start))).below.forge(start) //~ ERROR LUS5003
 };
 
 // A field of a function type that runs and takes or gives a value used
@@ -95,7 +95,7 @@ inside_forge = ghost function (start: Count) -> Count {
 // nothing there, and reading the field itself is still a mention.
 Resource = linear type { Made };
 consume = function (resource: Resource) -> Resource {
-    wait(.None);
+    wait(start = .None);
     resource
 };
 Acting = type { (act: function (resource: Resource) -> Resource, size: Count) };
@@ -112,7 +112,7 @@ second: function (start: Count) -> Ops;
 first = function (start: Count) -> Ops {
     match start {
         .None { Ops.(forge = wait, size = start) }
-        .More(less) { second(less) }
+        .More(less) { second(start = less) }
     }
 };
 kept_aside = ghost function (forge: function (start: Count) -> Count) -> Count { .None };
@@ -144,5 +144,5 @@ apply = function (step: function (start: Count) -> Count, start: Count) -> (valu
     (value = value, same = .Reflexivity)
 };
 ends = function (start: Count) -> Count { start };
-applied = function (start: Count) -> Count { apply(ends, start).value };
-never_applied = function (start: Count) -> Count { apply(wait, start).value }; //~ ERROR LUS5003
+applied = function (start: Count) -> Count { apply(step = ends, start).value };
+never_applied = function (start: Count) -> Count { apply(step = wait, start).value }; //~ ERROR LUS5003

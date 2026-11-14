@@ -21,6 +21,6 @@ not_injective = function (m: Map, l: Map, k: Natural, same: Equal(at(m, k), at(l
 };
 
 // The fields of two constructors that meet are equal, not their types' other values.
-fields = function (a: Map, b: Map, c: Map, same: Equal(Option.Some(a), Option.Some(b))) -> Equal(a, c) {
+fields = function (a: Map, b: Map, c: Map, same: Equal(Option.Some(value = a), Option.Some(value = b))) -> Equal(a, c) {
     _ //~ ERROR LUS3002
 };

@@ -20,7 +20,7 @@ twice = function (word: Word) -> (first: Word, second: Word) {
 // A token given to a function is used by the call.
 through = function (token: Token) -> Token {
     held = give(token);
-    give(held)
+    give(token = held)
 };
 
 // A resource is used once, through a binding.
@@ -46,9 +46,9 @@ choose = function (choice: Choice, token: Token) -> Token {
 
 // A generic body counts a type of a class not known as used once.
 identity = function (T: Type, value: T) -> T { value };
-moved = function (token: Token) -> Token { identity(Token, token) };
+moved = function (token: Token) -> Token { identity(T = Token, value = token) };
 copied = function (word: Word) -> (first: Word, second: Word) {
-    (first = identity(Word, word), second = word)
+    (first = identity(T = Word, value = word), second = word)
 };
 
 // A pattern opens a record: the record is used, and each field once.
@@ -68,7 +68,7 @@ external join: function (first: Token, second: Token) -> Token;
 unwrap = function (option: Option(Token), token: Token) -> Token {
     match option {
         .None { token }
-        .Some(value) { join(value, token) }
+        .Some(value) { join(first = value, second = token) }
     }
 };
 

@@ -48,12 +48,12 @@ ping: function (three: Three, steps: Steps) -> Three;
 pong = function (three: Three, steps: Steps) -> Three {
     match steps {
         .Done { three }
-        .Next(rest) { ping(three, rest) }
+        .Next(rest) { ping(three, steps = rest) }
     }
 };
 ping = function (three, steps) {
     match three {
-        .A | .B { pong(.C, steps) }
-        .C { pong(.A, steps) }
+        .A | .B { pong(three = .C, steps) }
+        .C { pong(three = .A, steps) }
     }
 };

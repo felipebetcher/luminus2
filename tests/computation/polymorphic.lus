@@ -33,7 +33,7 @@ length = function (T: Type = _, items: List(T)) -> Natural {
 append = function (T: Type = _, front: List(T), back: List(T)) -> List(T) {
     match front {
         .Nil { back }
-        .Push(first, rest) { .Push(first, self(rest, back)) }
+        .Push(first, rest) { .Push(first, rest = self(front = rest, back)) }
     }
 };
 

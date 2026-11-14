@@ -79,13 +79,13 @@ Tree = type (T: Type, depth: Natural) {
 external grow: function (T: Type, n: Natural, t: Tree(T, n)) -> Tree(T, n);
 
 indexed = function (n: Natural, t: Tree(Natural, n)) -> Natural {
-    match grow(Natural, n, t) {
-        .Node(e, w, a, b) { 1 }
-        .Wide(e, items) { 2 }
+    match grow(T = Natural, n, t) {
+        .Node(d = e, value = w, left = a, right = b) { 1 }
+        .Wide(d = e, items) { 2 }
         _ {
-            match grow(Natural, n, t) {
-                .Node(f, x, c, g) { absurd() }
-                .Wide(f, more) { absurd() }
+            match grow(T = Natural, n, t) {
+                .Node(d = f, value = x, left = c, right = g) { absurd() }
+                .Wide(d = f, items = more) { absurd() }
                 _ { 3 }
             }
         }
@@ -94,10 +94,10 @@ indexed = function (n: Natural, t: Tree(Natural, n)) -> Natural {
 
 indexed_variable = function (n: Natural, t: Tree(Natural, n)) -> Natural {
     match t {
-        .Node(e, w, a, b) { 1 }
+        .Node(d = e, value = w, left = a, right = b) { 1 }
         _ {
             match t {
-                .Node(f, x, c, g) { absurd() }
+                .Node(d = f, value = x, left = c, right = g) { absurd() }
                 _ { 2 }
             }
         }
@@ -106,11 +106,11 @@ indexed_variable = function (n: Natural, t: Tree(Natural, n)) -> Natural {
 
 // What is not excluded is not refuted.
 indexed_other = function (n: Natural, t: Tree(Natural, n)) -> Natural {
-    match grow(Natural, n, t) {
-        .Node(e, w, a, b) { 1 }
+    match grow(T = Natural, n, t) {
+        .Node(d = e, value = w, left = a, right = b) { 1 }
         _ {
-            match grow(Natural, n, t) {
-                .Wide(f, more) { absurd() } //~ ERROR LUS3001
+            match grow(T = Natural, n, t) {
+                .Wide(d = f, items = more) { absurd() } //~ ERROR LUS3001
                 _ { 2 }
             }
         }

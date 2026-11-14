@@ -16,8 +16,8 @@ one: Natural = .Successor(zero);
 // An implicit binder is found from the argument, and from the type
 // expected of the call.
 identity = function (T: Type = _, value: T) -> T { value };
-found: Natural = identity(one);
-by_name: Natural = identity(one, T = Natural);
+found: Natural = identity(value = one);
+by_name: Natural = identity(T = Natural, value = one);
 first: Natural = identity(T = Natural, value = one);
 none = function (T: Type = _) -> Option(T) { .None };
 from_expected: Option(Natural) = none();
@@ -29,14 +29,14 @@ positional = function (sized: Sized(one), size: Natural) -> Natural { size_of(on
 left_out = function (sized: Sized(one)) -> Natural { size_of(sized = sized) };
 asked = function (sized: Sized(one)) -> Natural { size_of(_, sized) };
 
-// A counted callee takes a bare name as the binder of that name, in any
-// order, and any other entry by position.
+// A counted callee takes each entry under its name: `name = e`, or the
+// bare name of a variable of that name.
 pair = function (left: Word, right: Word) -> (left: Word, right: Word) {
     (left = left, right = right)
 };
-bare = function (left: Word, right: Word) -> (left: Word, right: Word) { pair(right, left) };
-crossed = function (a: Word, b: Word) -> (left: Word, right: Word) { pair(b, a) };
-mixed = function (left: Word, b: Word) -> (left: Word, right: Word) { pair(b, left) };
+bare = function (left: Word, right: Word) -> (left: Word, right: Word) { pair(left, right) };
+crossed = function (a: Word, b: Word) -> (left: Word, right: Word) { pair(left = b, right = a) };
+mixed = function (left: Word, b: Word) -> (left: Word, right: Word) { pair(left = b, right = left) };
 
 // A default is taken where nothing in the statement fixes the binder, and
 // a later statement does not change it.
@@ -60,7 +60,7 @@ hole_of_unit: Unit = _;
 
 // A constructor and a tuple read their entries the same way.
 Point = type { (x: Word, y: Word) };
-point = function (x: Word, y: Word) -> Point { .(y, x) };
+point = function (x: Word, y: Word) -> Point { .(x, y) };
 only = function (value: Word) -> Option(Word) { .Some(value) };
 Tagged = type (T: Type) { Tag(n: Natural = zero, value: T) };
 tagged: Tagged(Natural) = .Tag(value = one);

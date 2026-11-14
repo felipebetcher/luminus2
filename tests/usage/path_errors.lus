@@ -21,7 +21,7 @@ whole = function (pair: Pair) -> (token: Token, pair: Pair) {
 // A field a pattern named, read again by its path.
 opened = function (pair: Pair) -> Token {
     .(first, second) = pair;
-    join(join(first, second), pair.first) //~ ERROR LUS4001
+    join(first = join(first, second), second = pair.first) //~ ERROR LUS4001
 };
 
 // A field a pattern leaves out is still owed.
@@ -37,7 +37,7 @@ half = function (pair: Pair) -> Token { //~ ERROR LUS4001
 
 // A second use on a path that never returns is still refused.
 still = function (empty: Empty, token: Token) -> Token {
-    kept = join(token, token); //~ ERROR LUS4001
+    kept = join(first = token, second = token); //~ ERROR LUS4001
     match empty { }
 };
 
@@ -45,7 +45,7 @@ still = function (empty: Empty, token: Token) -> Token {
 // branch does not leave.
 owes = function (choice: Choice, empty: ghost Empty, token: Token, other: Token) -> Token {
     match choice {
-        .Left { join(token, other) }
+        .Left { join(first = token, second = other) }
         .Right { other } //~ ERROR LUS4023
     }
 };

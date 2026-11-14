@@ -246,7 +246,7 @@ above_of_keeps_ratio = function (fuel: Natural, t: Natural, b: Natural, positive
                     }
                 }
                 .Successor(r) {
-                    step = above_of_inexact_division_is_more(less, t, b, _, r = r);
+                    step = above_of_inexact_division_is_more(less, t, b, r = r, _);
                     inner = self(less, b, .Successor(r), _, known.below, _);
                     rest = above_of(less, b, .Successor(r));
                     T = above_fraction(rest).top;
@@ -311,7 +311,7 @@ public part_fraction_keeps_ratio = function (t: Natural, b: Natural, above: 0 < 
             }
         }
         .Successor(r) {
-            step = part_fraction_of_inexact_division_is_fraction(t, b, _, r = r);
+            step = part_fraction_of_inexact_division_is_fraction(t, b, r = r, _);
             rest = above_of(b, b, .Successor(r));
             T = above_fraction(rest).top;
             B = above_fraction(rest).bottom;
@@ -352,7 +352,7 @@ above_of_ignores_enough_fuel = function (f: Natural, g: Natural, t: Natural, b: 
                         .Successor(r) {
                             inner = self(f1, g1, b, .Successor(r), _, _, _);
                             transitivity(
-                                above_of_inexact_division_is_more(f1, t, b, _, r = r),
+                                above_of_inexact_division_is_more(f1, t, b, r = r, _),
                                 transitivity(
                                     congruence(function (a) { Above.More(truncated_difference(natural_total_quotient(t, b), 1), a) }, inner),
                                     symmetry(above_of_inexact_division_is_more(g1, t, b, _)),
@@ -403,7 +403,7 @@ above_of_ignores_common_factor = function (f: Natural, k: Natural, t: Natural, b
                             named: Natural.Successor(m) == k * .Successor(r) = _;
                             inner = self(f1, k, b, .Successor(r), factor, _);
                             transitivity(
-                                above_of_inexact_division_is_more(f1, k * t, k * b, _, r = m),
+                                above_of_inexact_division_is_more(f1, k * t, k * b, r = m, _),
                                 transitivity(
                                     congruence(function (a) { Above.More(truncated_difference(natural_total_quotient(k * t, k * b), 1), a) }, transitivity(
                                         congruence(function (n) { above_of(f1, k * b, n) }, named),
@@ -455,7 +455,7 @@ public part_fraction_ignores_common_factor = function (k: Natural, t: Natural, b
                         ),
                     );
                     transitivity(
-                        part_fraction_of_inexact_division_is_fraction(k * t, k * b, _, r = m),
+                        part_fraction_of_inexact_division_is_fraction(k * t, k * b, r = m, _),
                         transitivity(
                             congruence(function (a) { Part.Fraction(natural_total_quotient(k * t, k * b), a) }, rest),
                             transitivity(
@@ -486,7 +486,7 @@ above_of_its_fraction_is_itself = function (a: Above, f: Natural, enough: above_
                     inner = above_fraction_is_above_one(rest);
                     T = above_fraction(rest).top;
                     B = above_fraction(rest).bottom;
-                    found = quotient_and_remainder_are_unique(T, inner.top, .Reflexivity, q = .Successor(n));
+                    found = quotient_and_remainder_are_unique(T, q = .Successor(n), inner.top, .Reflexivity);
                     match B {
                         .Zero { absurd() }
                         .Successor(b1) {
@@ -523,7 +523,7 @@ public part_fraction_rebuilds_part = function (p: Part = _) -> part_fraction(par
             inner = above_fraction_is_above_one(rest);
             T = above_fraction(rest).top;
             B = above_fraction(rest).bottom;
-            found = quotient_and_remainder_are_unique(T, inner.top, .Reflexivity, q = w);
+            found = quotient_and_remainder_are_unique(T, q = w, inner.top, .Reflexivity);
             match B {
                 .Zero { absurd() }
                 .Successor(b1) {

@@ -13,18 +13,18 @@ external add: function (left: Word, right: Word) -> Word;
 external reflexive: function (word: ghost Word) -> Same(word, word);
 
 // An action by its body alone: nothing in its type shows it.
-fresh = function (word: Word) -> Word { eat(make(word)) };
+fresh = function (word: Word) -> Word { eat(resource = make(word)) };
 
 // What mentions it where it runs is an action too, and binds new values.
 again = function (word: Word) -> Word {
     first = fresh(word);
     second = fresh(word);
-    add(first, second)
+    add(left = first, right = second)
 };
 
 // A definition that runs no action is a term: a binding of its call is
 // the call, and the call stands in a type.
-double = function (word: Word) -> Word { add(word, word) };
+double = function (word: Word) -> Word { add(left = word, right = word) };
 term = function (word: Word) -> Word {
     twice = double(word);
     proof: Same(twice, double(word)) = reflexive(twice);
@@ -37,13 +37,13 @@ even: function (n: Natural, word: Word) -> Word;
 odd = function (n: Natural, word: Word) -> Word {
     match n {
         .Zero { word }
-        .Successor(m) { even(m, word) }
+        .Successor(predecessor = m) { even(n = m, word) }
     }
 };
 even = function (n: Natural, word: Word) -> Word {
     match n {
         .Zero { fresh(word) }
-        .Successor(m) { odd(m, word) }
+        .Successor(predecessor = m) { odd(n = m, word) }
     }
 };
 
@@ -53,9 +53,9 @@ left: function (n: Natural, word: Word) -> Word;
 right = function (n: Natural, word: Word) -> Word {
     match n {
         .Zero { word }
-        .Successor(m) {
-            value = left(m, word);
-            proof: Same(value, left(m, word)) = reflexive(value);
+        .Successor(predecessor = m) {
+            value = left(n = m, word);
+            proof: Same(value, left(n = m, word)) = reflexive(value);
             value
         }
     }
@@ -63,7 +63,7 @@ right = function (n: Natural, word: Word) -> Word {
 left = function (n: Natural, word: Word) -> Word {
     match n {
         .Zero { double(word) }
-        .Successor(m) { right(m, word) }
+        .Successor(predecessor = m) { right(n = m, word) }
     }
 };
 
@@ -72,9 +72,9 @@ count: function (n: Natural, word: Word) -> Word;
 count = function (n: Natural, word: Word) -> Word {
     match n {
         .Zero { word }
-        .Successor(m) {
-            rest = count(m, word);
-            add(rest, fresh(word))
+        .Successor(predecessor = m) {
+            rest = count(n = m, word);
+            add(left = rest, right = fresh(word))
         }
     }
 };
@@ -101,8 +101,8 @@ still_a_term = function (word: Word, kept: ghost Kept(fresh)) -> Word {
 // A function written in place as a field of a record at the top level is
 // a definition of its own: where it runs an action, the record is still
 // no action, and its other fields compute.
-written: Operations = .(run = function (word) { fresh(word) }, size = .Successor(.Zero));
-written_size: SameNatural(written.size, .Successor(.Zero)) = reflexive_natural(written.size);
+written: Operations = .(run = function (word) { fresh(word) }, size = .Successor(predecessor = .Zero));
+written_size: SameNatural(written.size, .Successor(predecessor = .Zero)) = reflexive_natural(written.size);
 through_written = function (word: Word) -> Word { written.run(word) };
 declared: Operations = .(run = function (word: Word) -> Word { double(word) }, size = .Zero);
 through_declared = function (word: Word) -> Word {
@@ -118,9 +118,9 @@ calm: function (n: Natural, word: Word) -> Word;
 calm = function (n: Natural, word: Word) -> Word {
     match n {
         .Zero { word }
-        .Successor(m) {
-            rest = calm(m, word);
-            other = calm(m, word);
+        .Successor(predecessor = m) {
+            rest = calm(n = m, word);
+            other = calm(n = m, word);
             proof: Same(rest, other) = reflexive(rest);
             other
         }
@@ -131,7 +131,7 @@ calm = function (n: Natural, word: Word) -> Word {
 // refused as the call written in place is: the call is of a member whose
 // cycle reaches the body in work, so it does not unfold there.
 Chosen = function (n: Natural) -> Type {
-    match n { .Zero { Natural } .Successor(m) { Word } }
+    match n { .Zero { Natural } .Successor(predecessor = m) { Word } }
 };
 Seen = ghost type (f: function (n: Natural) -> Natural) { Shown };
 chooses: function (n: Natural) -> Natural;

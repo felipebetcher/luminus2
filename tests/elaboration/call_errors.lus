@@ -16,7 +16,7 @@ ignore = function (n: Natural, word: Word) -> Word { word };
 
 // A written binder that runs is never left out, and never found.
 missing = function (left: Word) -> (left: Word, right: Word) { pair(left) }; //~ ERROR LUS2008
-asked = function (left: Word) -> (left: Word, right: Word) { pair(left, _) }; //~ ERROR LUS2021
+asked = function (left: Word) -> (left: Word, right: Word) { pair(left, right = _) }; //~ ERROR LUS2021
 
 // More entries by position than written binders.
 too_many = function (word: Word) -> Word { identity(Word, word) }; //~ ERROR LUS2008

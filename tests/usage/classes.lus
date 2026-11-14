@@ -20,25 +20,25 @@ erased_one = function (T: ghost Type, value: T) -> (first: T, second: T) {
     (first = value, second = value)
 };
 
-a = function (word: Word) -> (first: Word, second: Word) { free_one(Word, word) };
+a = function (word: Word) -> (first: Word, second: Word) { free_one(T = Word, value = word) };
 b = function (pair: Pair(Word, Word)) -> (first: Pair(Word, Word), second: Pair(Word, Word)) {
-    free_one(Pair(Word, Word), pair)
+    free_one(T = Pair(Word, Word), value = pair)
 };
 c = function (address: Pointer(Token)) -> (first: Pointer(Token), second: Pointer(Token)) {
-    free_one(Pointer(Token), address)
+    free_one(T = Pointer(Token), value = address)
 };
-d = function (option: Option(Resource)) -> Option(Resource) { in_program(Option(Resource), option) };
-e = function (token: Token) -> Token { out_of_program(Token, token) };
+d = function (option: Option(Resource)) -> Option(Resource) { in_program(T = Option(Resource), value = option) };
+e = function (token: Token) -> Token { out_of_program(T = Token, value = token) };
 f = function (n: Natural) -> (first: Natural, second: Natural) { erased_one(Natural, n) };
 g = function (list: List(Natural)) -> (first: List(Natural), second: List(Natural)) {
     erased_one(List(Natural), list)
 };
 // A `type` of several constructors that holds a token needs a tag, and
 // is in the program.
-h = function (option: Option(Token)) -> Option(Token) { in_program(Option(Token), option) };
+h = function (option: Option(Token)) -> Option(Token) { in_program(T = Option(Token), value = option) };
 // A record of tokens is a token.
 i = function (pair: Pair(Token, Token)) -> Pair(Token, Token) {
-    out_of_program(Pair(Token, Token), pair)
+    out_of_program(T = Pair(Token, Token), value = pair)
 };
 
 // A mark at the head of the type of a binder says how it holds the value.
@@ -64,9 +64,9 @@ many = function (count: Count) -> (first: Count, second: Count) { (first = count
 // A recursive type has the least class its fields allow, at its
 // arguments.
 j = function (list: List(Word)) -> (first: List(Word), second: List(Word)) {
-    free_one(List(Word), list)
+    free_one(T = List(Word), value = list)
 };
-k = function (list: List(Token)) -> List(Token) { in_program(List(Token), list) };
+k = function (list: List(Token)) -> List(Token) { in_program(T = List(Token), value = list) };
 
 // A type that waits on a value has the class its branches share.
 Kind = free type { Small, Large };

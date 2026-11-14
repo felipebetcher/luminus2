@@ -28,12 +28,12 @@ lambda = function (n: Natural, at: half(n) == 0) -> Color {
 
 // The field of a constructor taken apart, which the inner `match` was
 // typed on.
-field = function (n: Natural, at: Option.Some(half(n)) == Option.Some(0)) -> Color {
+field = function (n: Natural, at: Option.Some(value = half(n)) == Option.Some(value = 0)) -> Color {
     low = congruence(
         function (o: Option(Natural)) -> Color {
             match o {
                 .None { .Green }
-                .Some(q) {
+                .Some(value = q) {
                     match q {
                         .Zero { .Red }
                         .Successor(_) { .Blue }

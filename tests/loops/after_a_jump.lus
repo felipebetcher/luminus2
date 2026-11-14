@@ -20,7 +20,7 @@ skip = function (start: Count) -> Count {
             .None { walk.break(total) }
             .More(less) { less }
         };
-        mutable total = .More(total);
+        mutable total = .More(less = total);
         mutable n = less;
         walk()
     }
@@ -36,7 +36,7 @@ written = function (start: Count) -> Count {
             .None { walk.break(seen) }
             .More(less) { mutable n = less; }
         };
-        mutable seen = .More(seen);
+        mutable seen = .More(less = seen);
         walk()
     }
 };
@@ -51,7 +51,7 @@ twice = function (start: Count) -> Count {
             .More(less) { less }
         };
         second = match first {
-            .None { walk.break(.More(.None)) }
+            .None { walk.break(.More(less = .None)) }
             .More(less) { less }
         };
         mutable n = second;
@@ -66,18 +66,18 @@ rows = function (height: Count, width: Count) -> Count {
     loop outer {
         above = match row {
             .None { outer.break(seen) }
-            .More(above) { above }
+            .More(less = above) { above }
         };
         column = width;
         loop inner {
             match column {
                 .None { }
-                .More(left) {
+                .More(less = left) {
                     match seen {
                         .None { outer.break(.None) }
-                        .More(_) { }
+                        .More(less = _) { }
                     };
-                    mutable seen = .More(seen);
+                    mutable seen = .More(less = seen);
                     mutable column = left;
                     inner()
                 }
@@ -115,4 +115,4 @@ before = function (n: Count) -> Count {
         walk.break(less)
     }
 };
-computed: Is(before(.More(.More(.None)))) = Is(.More(.None)).Shown;
+computed: Is(before(n = .More(less = .More(less = .None)))) = Is(.More(less = .None)).Shown;

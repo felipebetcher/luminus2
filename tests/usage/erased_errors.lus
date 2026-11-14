@@ -44,7 +44,7 @@ e = function (option: ghost Choice, token: Token) -> Token {
 take = function (token: Token, n: Natural) -> Token { token };
 external size: function (token: Token) -> Natural;
 f = function (token: Token, other: Token) -> Token { //~ ERROR LUS4001
-    take(token, size(other)) //~ ERROR LUS4021
+    take(token, n = size(token = other)) //~ ERROR LUS4021
 };
 g = function (token: Token) -> Token {
     kept: ghost Token = give(token); //~ ERROR LUS4021
@@ -54,7 +54,7 @@ g = function (token: Token) -> Token {
 // A lambda that runs mentions a variable of the program around it.
 apply = function (step: function (word: Word) -> Word, word: Word) -> Word { step(word) };
 h = function (word: Word, other: Word) -> Word {
-    apply(function (inner) { other }, word) //~ ERROR LUS4004
+    apply(step = function (inner) { other }, word) //~ ERROR LUS4004
 };
 
 // A field a tuple marked `ghost` for its value is erased where it is

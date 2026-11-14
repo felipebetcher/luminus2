@@ -17,7 +17,7 @@ atoms = function (m: Map, l: Map, same: Equal(m, l)) -> size(m) + 1 == size(l) +
 ordered = function (m: Map, l: Map, same: Equal(m, l), small: size(m) < 4) -> size(l) <= 3 { _ };
 
 // An atom equal to a closed value.
-closed = function (x: Natural, h: Equal(Option.Some(x), Option.Some(3))) -> x + 1 == 4 { _ };
+closed = function (x: Natural, h: Equal(Option.Some(value = x), Option.Some(value = 3))) -> x + 1 == 4 { _ };
 
 // A call on arguments equal to closed values is the number it computes to.
 lengths = function (items: List(Natural), same: Equal(items, [1, 2, 3, 4])) -> length(items) == 4 { _ };
@@ -29,12 +29,12 @@ too_long = function (items: List(Natural), same: Equal(items, [1, 2, 3, 4])) -> 
 
 // A product with an operand the closure proves equal to a literal is the
 // product with the literal in its place.
-product = function (k: Natural, x: Natural, same: Equal(Option.Some(k), Option.Some(4))) -> k * x <= 4 * x { _ };
+product = function (k: Natural, x: Natural, same: Equal(Option.Some(value = k), Option.Some(value = 4))) -> k * x <= 4 * x { _ };
 
 // So is a quotient or a remainder by such an operand.
-quotient = function (d: Natural, x: Natural, same: Equal(Option.Some(d), Option.Some(4))) -> x / d * 4 <= x { _ };
+quotient = function (d: Natural, x: Natural, same: Equal(Option.Some(value = d), Option.Some(value = 4))) -> x / d * 4 <= x { _ };
 
-remainder = function (d: Natural, x: Natural, same: Equal(Option.Some(d), Option.Some(4))) -> x % d * x <= 3 * x { _ };
+remainder = function (d: Natural, x: Natural, same: Equal(Option.Some(value = d), Option.Some(value = 4))) -> x % d * x <= 3 * x { _ };
 
 // Equations that contradict each other decide every goal: two
 // constructors that meet, or a value its own part.
@@ -45,7 +45,7 @@ Tree = type {
 
 external grow: function (t: Tree) -> Tree;
 
-meet = function (m: Map, x: Option(Natural), none: Equal(x, .None), some: Equal(x, .Some(1))) -> size(m) <= 3 { _ };
+meet = function (m: Map, x: Option(Natural), none: Equal(x, .None), some: Equal(x, .Some(value = 1))) -> size(m) <= 3 { _ };
 
 own_part = function (m: Map, t: Tree, h: Equal(grow(t), .Node(.Node(grow(t), .Leaf), .Leaf))) -> size(m) <= 3 { _ };
 

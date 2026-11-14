@@ -18,7 +18,7 @@ both = function () -> u8 { 2 + 3 };
 
 // An operator inside an expression is bound in front of its statement.
 passes = function (a: u64, b: u64, fits: Fits(.Sum, a, b), again: Fits(.Sum, a + b, b)) -> u64 {
-    adds(a + b, b, again)
+    adds(a = a + b, b, fits = again)
 };
 bound = function (a: u64, b: u64, fits: Fits(.Sum, a, b)) -> u64 {
     sum = a + b;

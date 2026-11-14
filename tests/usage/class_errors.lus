@@ -19,12 +19,12 @@ erased_one = function (T: ghost Type, value: T) -> (first: T, second: T) {
 
 // A type that does not belong to the sort asked.
 a = function (token: Token) -> (first: Token, second: Token) {
-    free_one(Token, token) //~ ERROR LUS2019
+    free_one(T = Token, value = token) //~ ERROR LUS2019
 };
 b = function (option: Option(Token)) -> (first: Option(Token), second: Option(Token)) {
-    free_one(Option(Token), option) //~ ERROR LUS2019
+    free_one(T = Option(Token), value = option) //~ ERROR LUS2019
 };
-c = function (token: Token) -> Token { in_program(Token, token) }; //~ ERROR LUS2019
+c = function (token: Token) -> Token { in_program(T = Token, value = token) }; //~ ERROR LUS2019
 d = function (word: Word) -> (first: Word, second: Word) {
     // The function is erased too, and its result would run.
     erased_one(Word, word) //~ ERROR LUS2019 //~ ERROR LUS4002
@@ -46,7 +46,7 @@ k = function (option: Option(ghost Word), token: Token) -> Token { token }; //~ 
 // `linear` on a type of a class not known is read at each instance.
 // The token is then given where a value must exist in the program.
 once = function (T: Type, value: linear T) -> T { value };
-l = function (token: Token) -> Token { once(Token, token) }; //~ ERROR LUS2019 //~ ERROR LUS4001
+l = function (token: Token) -> Token { once(T = Token, value = token) }; //~ ERROR LUS2019 //~ ERROR LUS4001
 
 // A `free type` with a field used once.
 Wrong = free type { (token: Token) }; //~ ERROR LUS2018
@@ -55,7 +55,7 @@ Wrong = free type { (token: Token) }; //~ ERROR LUS2018
 external loose: Token; //~ ERROR LUS2031
 external make: function (word: Word) -> Resource;
 external word: function () -> Word;
-kept: Resource = make(word()); //~ ERROR LUS2031
+kept: Resource = make(word = word()); //~ ERROR LUS2031
 // The same of a name declared ahead, said at its definition.
 kept_ahead: Resource;
-kept_ahead = make(word()); //~ ERROR LUS2031
+kept_ahead = make(word = word()); //~ ERROR LUS2031

@@ -15,7 +15,7 @@ choose = function (flag: constant Flag, a: Flag, b: Flag) -> Flag {
 again = function (x: Flag) -> Flag {
     n: constant Flag = .Yes;
     mutable n = .No;
-    choose(n, x, x)
+    choose(flag = n, a = x, b = x)
 };
 
 // A branch on a constant is on a path the checker decides.
@@ -26,5 +26,5 @@ decided = function (x: Flag) -> Flag {
         .Yes { mutable n = .No; }
         .No { }
     };
-    choose(n, x, x)
+    choose(flag = n, a = x, b = x)
 };

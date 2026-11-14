@@ -14,13 +14,13 @@ classes = function (
     u: Natural,
     v: Natural,
     alike: Equivalent(Alike, u, v),
-) -> Equal(Quotient(Alike).Class(u), Quotient(Alike).Class(v)) { alike };
+) -> Equal(Quotient(Alike).Class(value = u), Quotient(Alike).Class(value = v)) { alike };
 
 values = function (
     objective: Objective(Natural),
     u: Natural,
     v: Natural,
-    same: Equal(Quotient(Alike).Class(u), Quotient(Alike).Class(v)),
+    same: Equal(Quotient(Alike).Class(value = u), Quotient(Alike).Class(value = v)),
 ) -> Equivalent(Alike, u, v) { same };
 
 // A `match` on a class gives a proof.
@@ -74,7 +74,7 @@ fixed = ghost function (
 taken = ghost function (
     objective: Objective(Natural),
     respects: function (a: Natural, b: Natural, related: Alike(a, b)) -> Equal(a, b),
-) -> Equal(read(objective, Quotient(Alike).Class(Natural.Zero), respects), Natural.Zero) {
+) -> Equal(read(objective, Quotient(Alike).Class(value = Natural.Zero), respects), Natural.Zero) {
     .Reflexivity
 };
 
@@ -95,6 +95,6 @@ external read_map: function (n: Natural) -> Map;
 
 reads = ghost function (objective: Objective(Natural), class: Quotient(Same)) -> Map {
     match class {
-        .Class(value) { read_map(value) }
+        .Class(value) { read_map(n = value) }
     }
 };

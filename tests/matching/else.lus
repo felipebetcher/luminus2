@@ -54,7 +54,7 @@ Token = linear type { Made };
 external paid: function (token: Token, color: Color) -> Color;
 either = function (pair: Pair(Option(Color), Option(Color)), token: Token) -> Color {
     .(first = .Some(value = found), second = _) | .(first = .None, second = .Some(value = found)) = pair else {
-        _ { paid(token, .Blue) }
+        _ { paid(token, color = .Blue) }
     };
-    paid(token, found)
+    paid(token, color = found)
 };

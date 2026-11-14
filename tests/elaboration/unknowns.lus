@@ -18,17 +18,17 @@ two: Natural = .Successor(.Successor(.Zero));
 Sized = type (size: Natural) { Make };
 
 // The type is found from the argument, and the type of `same` from the call.
-same = identity(_, two);
+same = identity(T = _, value = two);
 again: Natural = same;
 
 // The parameter of `Option` is found from the field.
-some = Option.Some(two);
+some = Option.Some(value = two);
 kept: Option(Natural) = some;
 none: Option(Natural) = .None;
 
 // The branches give the type of the `match`.
 or_zero = function (option: Option(Natural)) -> Natural {
-    identity(_, match option {
+    identity(T = _, value = match option {
         .None { Natural.Zero }
         .Some(value) { value }
     })
@@ -39,7 +39,7 @@ apply = function (f: function (n: Natural) -> Natural, n: Natural) -> Natural { 
 three: Natural = apply(function (n) { .Successor(n) }, two);
 
 // Entries by name, in any order.
-by_name: Natural = apply(n = two, f = function (n) { n });
+by_name: Natural = apply(f = function (n) { n }, n = two);
 
 // An unknown made under the field of a branch stands in the type the
 // `match` is asked of, which was made outside: it is solved to an unknown
@@ -52,8 +52,8 @@ Maybe = type (T: Type) {
 nothing = function (T: Type) -> Maybe(T) { .Nothing };
 
 emptied = function (maybe: Maybe(Natural)) -> Maybe(Natural) {
-    identity(_, match maybe {
-        .Just(value) { nothing(_) }
+    identity(T = _, value = match maybe {
+        .Just(value) { nothing(T = _) }
         .Nothing { maybe }
     })
 };
@@ -61,7 +61,7 @@ emptied = function (maybe: Maybe(Natural)) -> Maybe(Natural) {
 // The type of a branch that mentions its field does not leave the branch:
 // the other branch gives the type of the `match`, and this one lacks it.
 differs = function (maybe: Maybe(Natural)) -> Natural {
-    identity(_, match maybe {
+    identity(T = _, value = match maybe {
         .Just(value) { Sized(value).Make } //~ ERROR LUS2001
         .Nothing { Sized(two).Make }
     })

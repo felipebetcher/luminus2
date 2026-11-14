@@ -2,5 +2,5 @@ external Box: function (P: tracked Type) -> tracked Type;
 external Tok: function (n: Natural) -> tracked Type;
 external step: tracked function (P: tracked Type = _, Q: tracked Type = _, kept: Box(P) = _, f: tracked function (held: P = _) -> (got: Q)) -> (kept: Box(Q));
 use = tracked function (b: Box((left: Tok(0), right: Tok(1)))) -> (kept: Box(Tok(0))) {
-    step(f = function (held = (left = mine)) { (got = mine) }, Q = Tok(0))
+    step(Q = Tok(0), f = function (held = (left = mine)) { (got = mine) })
 };

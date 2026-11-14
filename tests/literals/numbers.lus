@@ -43,7 +43,7 @@ unsigned: Equal(integer(high_u8), Integer.NonNegative(255)) = .Reflexivity;
 next = function (n: Natural) -> Natural { .Successor(n) };
 four: Equal(next(3), 4) = .Reflexivity;
 widened = function (x: u32) -> u32 { x };
-given: u32 = widened(7);
+given: u32 = widened(x = 7);
 
 // Where nothing gives it a type and nothing runs, a number is a
 // `Natural`, or an `Integer` below zero.
@@ -54,7 +54,7 @@ of_integer: Equal(-1, Integer.Negative(0)) = .Reflexivity;
 
 // A number waits for the type a later argument fixes.
 pair = function (T: free Type = _, first: T, second: T) -> T { first };
-waited: u16 = pair(1, high_u16);
+waited: u16 = pair(first = 1, second = high_u16);
 
 // A number may be hexadecimal, its digits grouped by `_`.
 base: u64 = 0x4000_1000;

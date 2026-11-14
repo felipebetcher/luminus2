@@ -11,10 +11,10 @@ double = function (start: Count) -> Count {
     twice = function (n: Count) -> Count {
         match n {
             .None { .None }
-            .More(less) { .More(.More(self(less))) }
+            .More(less) { .More(less = .More(less = self(n = less))) }
         }
     };
-    twice(start)
+    twice(n = start)
 };
 
 // By its label.
@@ -22,10 +22,10 @@ add = function (a: Count, b: Count) -> Count {
     sum = function walk(left: Count, right: Count) -> Count {
         match left {
             .None { right }
-            .More(less) { .More(walk(less, right)) }
+            .More(less) { .More(less = walk(left = less, right)) }
         }
     };
-    sum(a, b)
+    sum(left = a, right = b)
 };
 
 // A call of itself that goes down by nothing: no list and no measure

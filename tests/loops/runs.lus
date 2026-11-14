@@ -32,7 +32,7 @@ length = function (start: Count) -> Count {
             .None { }
             .More(less) {
                 mutable n = less;
-                mutable total = .More(total);
+                mutable total = .More(less = total);
                 walk()
             }
         }
@@ -58,7 +58,7 @@ rows = function (height: Count, width: Count) -> Count {
     loop outer {
         match row {
             .None { outer.break(seen) }
-            .More(above) {
+            .More(less = above) {
                 column = width;
                 loop inner {
                     match column {
@@ -66,8 +66,8 @@ rows = function (height: Count, width: Count) -> Count {
                             mutable row = above;
                             outer()
                         }
-                        .More(left) {
-                            mutable seen = .More(seen);
+                        .More(less = left) {
+                            mutable seen = .More(less = seen);
                             mutable column = left;
                             inner()
                         }

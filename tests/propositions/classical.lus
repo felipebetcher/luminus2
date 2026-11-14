@@ -51,7 +51,7 @@ equal_predicates_give_equal_choices = function (
     same: Equal(One, Other),
     from: Nonempty(Member(One), objective = objective(One)),
     to: Nonempty(Member(Other), objective = objective(Other)),
-) -> Equal(choice(from, objective = objective(One)).value, choice(to, objective = objective(Other)).value) {
+) -> Equal(choice(objective = objective(One), from).value, choice(objective = objective(Other), to).value) {
     match same {
         .Reflexivity { .Reflexivity }
     }
@@ -70,10 +70,10 @@ excluded_middle = function (
     No = function (x: proposition Type) -> proposition Type { Or(Equal(x, Empty), P) };
     yes: Nonempty(Member(Yes), objective = objective(Yes)) = .((Unit, .Left(.Reflexivity)));
     no: Nonempty(Member(No), objective = objective(No)) = .((Empty, .Left(.Reflexivity)));
-    match choice(yes, objective = objective(Yes)).holds {
+    match choice(objective = objective(Yes), yes).holds {
         .Right(right = proof) { .Left(proof) }
         .Left(left = is_unit) {
-            match choice(no, objective = objective(No)).holds {
+            match choice(objective = objective(No), no).holds {
                 .Right(right = proof) { .Left(proof) }
                 .Left(left = is_empty) {
                     .Right(function (proof) {

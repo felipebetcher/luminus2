@@ -20,5 +20,5 @@ written = function (a: u8, same: Equal(a, 7)) -> Equal(natural(a), 7) { same };
 low = function (a: i8, same: Equal(integer(a), -128)) -> Equal(a, -128) { same };
 
 // Two literals are equal or not at once.
-one: Equal(7, 7, T = u8) = .Reflexivity;
-never = function (same: Equal(7, 8, T = u8)) -> Empty { same };
+one: Equal(T = u8, 7, 7) = .Reflexivity;
+never = function (same: Equal(T = u8, 7, 8)) -> Empty { same };

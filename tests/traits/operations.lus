@@ -22,4 +22,4 @@ named = function (m: Natural, all: Accessible(Less, m)) -> Accessible(T = Natura
 // At a type the table gives no instance, the function reads the one its
 // call is given.
 external order_of_sign: Order(Sign);
-signs = function (a: Sign, b: Sign) -> proposition Type { Less(a, b, order = order_of_sign) };
+signs = function (a: Sign, b: Sign) -> proposition Type { Less(order = order_of_sign, a, b) };

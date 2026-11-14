@@ -32,7 +32,7 @@ on_reflexivity = function (
     n: Natural,
     v: F(n),
     e: Equal(n, n),
-    any: Any(F(n), cast(F, v, equal = e)),
+    any: Any(F(n), cast(Family = F, value = v, equal = e)),
 ) -> Any(F(n), v) { any };
 
 // Between two function types, once called: the argument cast back, the
@@ -47,8 +47,8 @@ on_functions = function (
     e: Equal(a, b),
     f: Maps(a),
     n: Natural,
-    any: Any(Q(b), cast(Maps, f, equal = e)(n)),
-) -> Any(Q(b), cast(function (k: Natural) -> Type { Q(k) }, f(n), equal = e)) { any };
+    any: Any(Q(b), cast(Family = Maps, value = f, equal = e)(n)),
+) -> Any(Q(b), cast(Family = function (k: Natural) -> Type { Q(k) }, value = f(n), equal = e)) { any };
 
 // Between two tuple types: field by field.
 on_tuples = function (
@@ -58,7 +58,7 @@ on_tuples = function (
     e: Equal(a, b),
     p: P(a),
     m: Natural,
-    any: Any(Natural, cast(function (k: Natural) -> Type { (first: P(k), second: Natural) }, (p, m), equal = e).second),
+    any: Any(Natural, cast(Family = function (k: Natural) -> Type { (first: P(k), second: Natural) }, value = (first = p, second = m), equal = e).second),
 ) -> Any(Natural, m) { any };
 
 // Between two applications of one type, on a constructor: field by
@@ -69,15 +69,15 @@ on_constructors = function (
     b: Natural,
     e: Equal(a, b),
     p: P(a),
-    any: Any(Box(P(b)), cast(function (k: Natural) -> Type { Box(P(k)) }, Box.Put(p), equal = e)),
-) -> Any(Box(P(b)), Box.Put(cast(P, p, equal = e))) { any };
+    any: Any(Box(P(b)), cast(Family = function (k: Natural) -> Type { Box(P(k)) }, value = Box.Put(value = p), equal = e)),
+) -> Any(Box(P(b)), Box.Put(value = cast(Family = P, value = p, equal = e))) { any };
 
 // Between two sorts: the value.
 on_sorts = function (
     a: Natural,
     b: Natural,
     e: Equal(a, b),
-    any: Any(Type, cast(function (k: Natural) -> Type { Type }, Natural, equal = e)),
+    any: Any(Type, cast(Family = function (k: Natural) -> Type { Type }, value = Natural, equal = e)),
 ) -> Any(Type, Natural) { any };
 
 // A `match` on a proof takes its branch once the indices convert,
@@ -100,6 +100,6 @@ names_the_variable = function (
     give: function (n: Natural, held: F(a)) -> F(n),
 ) -> F(b) {
     match e {
-        .Reflexivity { give(b, v) }
+        .Reflexivity { give(n = b, held = v) }
     }
 };

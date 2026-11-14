@@ -817,12 +817,12 @@ external natural_at_most_gives_not_below: function (a: Natural, b: Natural, at_m
 
 public order_of_natural: Order(Natural) = .(
     NaturalLess,
+    LessOrEqual = NaturalLessOrEqual,
     natural_less_is_irreflexive,
     natural_less_is_transitive,
     decide_order_of_natural,
     natural_not_below_gives_at_most,
     natural_at_most_gives_not_below,
-    LessOrEqual = NaturalLessOrEqual,
 );
 
 public addition_of_natural: Addition(Natural) = .(sum = function (a, b) { natural_sum(a, b) });
@@ -910,18 +910,18 @@ public lexicographic_accessible = function lexicographic_accessible(
     objective_a: Objective(A),
     objective_b: Objective(B),
 ) -> Accessible(
+    T = (first: A, second: B),
     function (small, big) { Lexicographic(less_a, less_b, small, big) },
     (first = a, second = b),
-    T = (first: A, second: B),
 ) {
     inner = function (b: B = _, fuel_b: Accessible(less_b, b)) -> Accessible(
+        T = (first: A, second: B),
         function (small, big) { Lexicographic(less_a, less_b, small, big) },
         (first = a, second = b),
-        T = (first: A, second: B),
     ) {
         // `y`, the pair below, is implicit: bound by name, to take it apart.
         // The indices of `smaller` then speak of its two parts.
-        .(function (smaller, y = pair) {
+        .(function (y = pair, smaller) {
             (first, second) = pair;
             match smaller {
                 .LexicographicFirst(down) {
@@ -1490,7 +1490,7 @@ public Full = ghost type (T: Type = _, content: Content(T)) {
 public full_content_is_initialized_filled_value = function (T: Type = _, content: Content(T) = _, full: Full(content))
     -> (value: ghost T = _, filled: Filled(value), same: content == .Initialized(value)) {
     match full {
-        .(filled, value = value) { (filled, .Reflexivity) }
+        .(value = value, filled) { (filled, .Reflexivity) }
     }
 };
 

@@ -20,17 +20,17 @@ identity_functor = function (C: Category) -> Functor(C, C) {
 
 // At the top level, where each function is a member of its own.
 categories: Category = .Category(
-    Category,
-    function (C, D) { Functor(C, D) },
-    function (C) { identity_functor(C) },
+    Object = Category,
+    Arrow = function (C, D) { Functor(C, D) },
+    identity = function (C) { identity_functor(C) },
 );
 
 // In a body, where each is a lambda.
 in_a_body = function () -> Category {
     Category.Category(
-        Category,
-        function (C, D) { Functor(C, D) },
-        function (C) { identity_functor(C) },
+        Object = Category,
+        Arrow = function (C, D) { Functor(C, D) },
+        identity = function (C) { identity_functor(C) },
     )
 };
 

@@ -19,13 +19,13 @@ stored = function (first: constant u64, second: constant u64) -> constant u64 {
             close_checker_heap(heap = state);
             0
         }
-        .Some(cell) {
+        .Some(value = cell) {
             (at, access, allocation) = cell;
             (access) = write(at = at, access = access, value = first);
-            (old, same, access) = move_out(at = at, access = access);
+            (got = old, same, access) = move_out(at = at, access = access);
             (access) = write(at = at, access = access, value = second);
             (got, same, access) = move_out(at = at, access = access);
-            (state) = deallocate(at = at, access = access, allocation = allocation, state = state);
+            (state) = deallocate(state = state, at = at, access = access, allocation = allocation);
             close_checker_heap(heap = state);
             got
         }
@@ -43,11 +43,11 @@ leaked = function () -> constant Option(Pointer(u64)) {
             close_checker_heap(heap = state);
             .None
         }
-        .Some(cell) {
+        .Some(value = cell) {
             (at, access, allocation) = cell;
-            (state) = deallocate(at = at, access = access, allocation = allocation, state = state);
+            (state) = deallocate(state = state, at = at, access = access, allocation = allocation);
             close_checker_heap(heap = state);
-            .Some(at)
+            .Some(value = at)
         }
     }
 };

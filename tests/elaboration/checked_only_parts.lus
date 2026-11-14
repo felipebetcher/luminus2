@@ -7,17 +7,17 @@ Flag = free type { Yes, No };
 Maybe = free type { Nothing, Some(value: Flag) };
 
 opened = function () -> Flag {
-    (a, b) = { y = Flag.Yes; (left = y, right = Flag.No) };
+    (left = a, right = b) = { y = Flag.Yes; (left = y, right = Flag.No) };
     a
 };
 
 matched = function () -> Flag {
-    x = match { y = Flag.Yes; (left = y, right = Flag.No) } { (l, r) { l } };
+    x = match { y = Flag.Yes; (left = y, right = Flag.No) } { (left = l, right = r) { l } };
     x
 };
 
 taken = function (maybe: Maybe) -> Flag {
-    (a, b) = {
+    (left = a, right = b) = {
         .Some(value = v) = maybe else { _ { (left = Flag.No, right = Flag.No) } };
         (left = v, right = Flag.No)
     };

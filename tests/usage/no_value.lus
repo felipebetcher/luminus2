@@ -15,8 +15,8 @@ last = function (resource: Resource) {
     give_back(resource)
 };
 both = function (first: Resource, second: Resource) {
-    release(first);
-    last(second);
+    release(resource = first);
+    last(resource = second);
 };
 Nothing: Type = function (word: Word);
 valued = function (word: Word) {

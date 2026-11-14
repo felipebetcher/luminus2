@@ -27,10 +27,10 @@ congruent = function (m: Map, l: Map, k: Natural, same: Equal(m, l)) -> Equal(at
 through = function (a: Map, b: Map, c: Map, ab: Equal(a, b), cb: Equal(c, b)) -> Equal(a, c) { _ };
 
 // A constructor taken apart.
-apart = function (a: Natural, b: Natural, same: Equal(Option.Some(a), Option.Some(b))) -> Equal(a, b) { _ };
+apart = function (a: Natural, b: Natural, same: Equal(Option.Some(value = a), Option.Some(value = b))) -> Equal(a, b) { _ };
 
 // Two constructors of one type are disjoint: any goal holds.
-disjoint = function (x: Option(Map), m: Map, none: Equal(x, .None), some: Equal(x, .Some(m))) -> Equal(m, m) { _ };
+disjoint = function (x: Option(Map), m: Map, none: Equal(x, .None), some: Equal(x, .Some(value = m))) -> Equal(m, m) { _ };
 
 // A difference whose sides the closure makes equal.
 differ = function (x: Option(Natural), some: Not(Equal(x, .None))) -> Natural {
@@ -128,7 +128,7 @@ tuple_fields = function (e: (left: Map, right: Map), a: Map, b: Map, same: Equal
 // A field of a call, by congruence.
 external pair: function (m: Map) -> (left: Natural, right: Map);
 
-call_field = function (m: Map, l: Map, same: Equal(m, l)) -> Equal(pair(m).right, pair(l).right) { _ };
+call_field = function (m: Map, l: Map, same: Equal(m, l)) -> Equal(pair(m).right, pair(m = l).right) { _ };
 
 // A record equal to its constructor gives its fields.
 Holder = type {

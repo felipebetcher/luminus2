@@ -14,41 +14,41 @@ successor = function (n: Natural) -> Natural { .Successor(n) };
 
 // A lambda written before the argument that gives the type of its binder.
 apply = function (T: Type = _, f: function (x: T) -> T, x: T) -> T { f(x) };
-before: Natural = apply(function (n) { .Successor(n) }, zero);
+before: Natural = apply(f = function (n) { .Successor(n) }, x = zero);
 by_name: Natural = apply(f = function (n) { n }, x = zero);
 
 // Constructors whose type the type expected of the call gives.
 same = function (T: ghost Type = _, left: T, right: T) -> T { left };
-constructors: Option(Natural) = same(.None, .Some(zero));
+constructors: Option(Natural) = same(.None, .Some(value = zero));
 
 // A field of a value whose type a later argument gives. The body of the
 // lambda is closed when its walk is taken up.
 through = function (A: Type = _, B: Type = _, f: function (a: A) -> B, a: A) -> B { f(a) };
-point: Pair(Natural, Natural) = .(zero, zero);
-field: Natural = through(function (p) { p.first }, point);
-fields: Natural = through(function (p) { successor(p.second) }, point);
+point: Pair(Natural, Natural) = .(first = zero, second = zero);
+field: Natural = through(f = function (p) { p.first }, a = point);
+fields: Natural = through(f = function (p) { successor(p.second) }, a = point);
 
 // A call of a function whose type a later argument gives.
-called: Natural = through(function (g) { g(zero) }, successor);
+called: Natural = through(f = function (g) { g(zero) }, a = successor);
 
 // A `match` on a value whose type a later argument gives.
 matched: Natural = through(
-    function (option) {
+    f = function (option) {
         match option {
             .None { zero }
             .Some(value) { value }
         }
     },
-    Option(Natural).Some(zero),
+    a = Option(Natural).Some(value = zero),
 );
 
 // A walk that waits on a walk that waits.
-chained: Natural = through(function (pair) { successor(pair.first.first) }, Pair(Pair(Natural, Natural), Natural).(point, zero));
+chained: Natural = through(f = function (pair) { successor(pair.first.first) }, a = Pair(Pair(Natural, Natural), Natural).(first = point, second = zero));
 
 // A tuple whose type nothing gives makes its own when its statement ends.
 keep = function (T: Type = _, value: T) -> T { value };
 made = function (word: Word) -> Word {
-    pair = keep((word = word, n = zero));
+    pair = keep(value = (word = word, n = zero));
     pair.word
 };
 
@@ -56,19 +56,19 @@ made = function (word: Word) -> Word {
 external eat: function (resource: Resource) -> Resource;
 external join: function (left: Resource, right: Resource) -> Resource;
 once = function (resource: Resource) -> Resource {
-    apply(function (taken) { eat(taken) }, resource)
+    apply(f = function (taken) { eat(resource = taken) }, x = resource)
 };
 twice = function (resource: Resource) -> Resource {
-    apply(function (taken) { join(taken, taken) }, resource) //~ ERROR LUS4001
+    apply(f = function (taken) { join(left = taken, right = taken) }, x = resource) //~ ERROR LUS4001
 };
 
 // What waits to the end is said where it stands.
 no_lambda = function (word: Word) -> Word {
-    kept = keep(function (x) { x }); //~ ERROR LUS2002
+    kept = keep(value = function (x) { x }); //~ ERROR LUS2002
     word
 };
 no_constructor = function (word: Word) -> Word {
-    kept = keep(.None); //~ ERROR LUS2002
+    kept = keep(value = .None); //~ ERROR LUS2002
     word
 };
 
@@ -81,16 +81,16 @@ both = function (A: Type = _, B: Type = _, C: Type = _, f: function (a: A, b: B)
 };
 named_late = function (resource: Resource) -> Resource {
     both(
-        function (g, taken) {
-            held = g(taken);
+        f = function (g, taken) {
+            held = g(resource = taken);
             held
         },
-        eat,
-        resource,
+        a = eat,
+        b = resource,
     )
 };
 // Written so that the call is the value of the lambda, nothing is bound
 // before its type is known.
 in_time = function (resource: Resource) -> Resource {
-    both(function (g, taken) { g(taken) }, eat, resource)
+    both(f = function (g, taken) { g(resource = taken) }, a = eat, b = resource)
 };

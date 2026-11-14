@@ -9,7 +9,7 @@ use_it = function (c: Count) { };
 at_the_end = function (c: Count) {
     match c {
         .None { }
-        .More(less) { use_it(less) }
+        .More(less) { use_it(c = less) }
     }
 };
 
@@ -17,7 +17,7 @@ at_the_end = function (c: Count) {
 dropped = function (c: Count) -> Count {
     match c {
         .None { }
-        .More(less) { use_it(less) }
+        .More(less) { use_it(c = less) }
     };
     c
 };
