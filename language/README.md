@@ -126,6 +126,9 @@ outside `unbounded` code returns, and no two threads wait on each other:
 
 So every thread ends, calls `exit`, runs `unbounded` code while it owes
 nothing, waits on the outside world while it owes nothing, or does
-observable events without end in a server loop. That the turn that waits is
-sound is what `model/` owes for this rule: it is derived from the published
-logics of obligations and levels, none of which covers it as stated.
+observable events without end in a server loop. `model/` proves the rule
+over a system of threads, signals and ranks (`no_fair_infinite_run` of
+`waits/termination.v`): no fair run of it is infinite. Two steps are not
+proved: that a program of the machine is a run of that system, and that every
+loop the checker accepts has such ranks, its cycle's place, then its
+measure, then its place in the body.

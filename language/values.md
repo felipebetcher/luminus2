@@ -523,9 +523,11 @@ other is accepted by the first that holds:
    that limit's ([Limits](errors.md#limits)).
 3. **Turns that wait.** Each turn either makes a measure of 1 or 2 go down,
    or waits. A turn waits where, in the same atomic step as the read that
-   decides to turn again, it observed that a signal is unset. That signal is
-   one the loop names at its entry, and for the rest of that turn it counts
-   as owed ([Waits](concurrency.md#waits)). The loop names the signals it may
+   decides to turn again, it observed that a signal is unset, one the loop
+   names at its entry. The turn after it may have any measure below that of
+   the call that entered the loop, in the order of their cycle, and any
+   measure where the loop is alone in its cycle
+   ([Waits](concurrency.md#waits)). The loop names the signals it may
    wait on in its list, as an erased invariant whose type is the role "the
    signals a loop waits on" ([Roles](library.md#roles)).
 4. **A server loop.** A loop with no measure where each turn's `did` holds an

@@ -116,10 +116,53 @@ run them from the root of the repository with
 | 65 | Tokens leave a block | Two texts: a token named inside a block leaves, or is LUS4001. | It leaves. | neither (LUS4018) | no | 1.10, 2.2 |
 | 66 | Where paths meet; logs | The `Effects` is an exception by name, carried as `Effects(append(did, t))`; any other history token loses its history at a meeting. | One rule for every token; a former declares a log (`#[log]`, front or back), carried with `t` kept: `Tally` and an `ArrayList`'s items pass a loop. | neither | **yes**: "`append(did, t)` is in neither type, and two turns give one `append` only by `append_is_associative`" | 1.10, 2.3, 7.10 |
 | 67 | Waits | No liveness; a wait asks the thread's `Blocking`, "so a signature says where a program may wait forever"; a deadlock is accepted. | `Obligations` and signals: a thread waits only below all it owes, so a wait out of order is refused, and every wait outside `unbounded` code returns under stated assumptions. `Blocking` goes. | old | **yes**, weakly: "so a signature says where a program may wait forever" | 1.14, 7.1 |
-| 68 | A turn that waits | A loop spinning on a flag needs a measure or `unbounded`. | A turn that observed an unset signal of its named set needs none. | old | no | 1.14 |
+| 68 | A turn that waits | Before the rewrite: a loop spinning on a flag needs a measure or `unbounded`. As first rewritten: a turn either makes the measure go down or waits, observing an unset signal of its named set, and a waiting turn may then give the next turn **any** measure; its signal counts as owed for the rest of the turn. The program below is accepted, and a fair run of it never ends (`model/theories/waits/counterexample.v`, `rule_as_written_does_not_end`). | A turn that waits may give the next turn any measure **below the measure of the call that entered the loop**, in the one order of their cycle; a loop alone in its cycle has no bound; a call of an outer loop's name from an inner loop goes down; "counts as owed" is gone. The program below is refused at the second `wait()`: `budget + 1` is above `n`, the measure of the call `f(n)` that entered the loop. Proved: `no_fair_infinite_run` of `waits/termination.v`. | neither (no turn that waits is built: a loop with no measure is LUS5005) | no: the first form was rule (B) of session #842, derived and marked unproved | 1.14 rule 3 (session #964) |
 | 69 | A server loop | A loop with no measure is `unbounded`. | Accepted where each turn does an observable event (`Observable`); a poll that fails is none, so a polling loop states a limit. | old | no | 1.14, 7.2 |
 | 70 | `unbounded` and what a thread owes | A thread may enter one anywhere. | Only while it owes nothing. | old | no | 1.14 |
 | 71 | A self-calling local function with a key | Its binders pass on unchanged (LUS6004): `self(n = 3)` reads as refused. | A cycle of one: `self(n = n + 1)` refused, `self(n = 3)` not. | neither | no | section 5 (`a3 r57`); the old sentence described the checker's function, so the old meaning is unsure |
+
+
+### Row 68: the program of the counterexample
+
+A definition that makes a signal, gives it to a thread that sets it, then
+waits on it while it raises its loop's measure, and calls itself again from
+the loop:
+
+```
+f = function (n: Natural) {
+    signal = make_signal(level = (0, 0));          // f owes the signal
+    spawn(run = function () { set_signal(signal) }, given = [signal]);
+    budget: Natural = n;
+    loop wait (signals: Waits([signal])) {
+        match observe(signal) {
+            .Unset {                                // a turn that waits
+                mutable budget = budget + 1;
+                wait()
+            }
+            .Set {
+                .Successor(less) = budget else { .Zero { wait.break() } };
+                f(n = less);                        // the loop calls f: one cycle
+                mutable budget = less;
+                wait()
+            }
+        }
+    }
+};
+```
+
+Its measures, in the order of the cycle of `f` and the loop: `(n, 1)` for
+`f(n)` and `(budget, 0)` for a turn of the loop. Every call of the cycle goes
+down. Only the turns that wait go up: from `(k, 0)` to `(k + 1, 0)` and
+`(k + 2, 0)`, above `(k, 1)`, the measure of the call that entered the loop.
+In a fair run each round makes a signal, waits on it twice while it is
+unset, sees it set by the thread it spawned, and calls `f` again with a
+budget larger than the one it began with, so the run never ends.
+
+- **As first rewritten**: accepted, since a turn that waits had no bound.
+- **Now**: the second `wait()` of a round, at `budget = n + 1`, is LUS5005:
+  the turn after a wait must stay below `(n, 1)`. Written with
+  `mutable budget = budget` in the turn that waits, or with no change, the
+  program is accepted, and every run ends.
 
 ## Values and compilation
 

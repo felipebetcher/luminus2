@@ -87,17 +87,28 @@ below every level it owes: `Below(level, owed)`, a hole of
 [Decided arithmetic](proofs.md#decided-arithmetic). A lock, a `join`, a bell
 and a loop that spins are waits.
 
-**A turn that waits.** A turn of a loop either makes its measure go down
-([How it ends](values.md#loop)), or it **waits**:
+**A turn that waits.** A call of a loop's name from the loop's own body
+either makes the loop's measure go down ([How it ends](values.md#loop)), or
+it **waits**:
 
 - in the same atomic step as the read that decides to turn again, it
   observed that a signal is unset;
-- that signal is one of a finite set the loop names at its entry;
-- for the rest of that turn, that signal counts as owed.
+- that signal is one of a finite set the loop names at its entry.
 
-A loop whose every turn does one or the other ends under a fair scheduler, and
-such a turn needs no measure. What `unbounded` code asks of what a thread owes
-is [Termination](syntax.md#termination).
+A turn that waits may give the next turn any measure below the measure of
+the call that entered the loop, compared in the one order of the cycle that
+holds both ([How it ends](values.md#loop), 2). So every turn, the one after a
+wait included, stays below the bound the entry itself had to meet. A loop
+whose body calls no member of the cycle of the definition around it is alone
+in its cycle, and a turn that waits may give it any measure. A call of an
+outer loop's name from an inner loop is a call of the cycle, and goes down.
+
+A loop whose every turn does one or the other ends under a fair scheduler
+([What is guaranteed](README.md#what-is-guaranteed)). Without the bound on the
+turn after a wait it need not: a definition that waits, raises its loop's
+measure above the call that entered it, and calls itself again runs forever
+in a fair run. What `unbounded` code asks of what a thread owes is
+[Termination](syntax.md#termination).
 
 ## Atomics
 

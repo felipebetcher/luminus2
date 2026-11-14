@@ -866,15 +866,17 @@ remain are how it is stated, where it lives, and what it removes.
    level is below every level it owes (`Below(level, owed)`, decided by
    the arithmetic). The waits are `lock`, `join`, a bell, a loop that
    spins.
-3. **A turn that waits.** A turn of a loop either makes its measure go
-   down, or it **waits**:
+3. **A turn that waits.** A call of a loop's name from the loop's own
+   body either makes its measure go down, or it **waits**:
    - in the same atomic step as the read that decides to turn again, it
      observed that a signal is unset;
-   - that signal is one of a finite set the loop names at its entry;
-   - for the rest of that turn, that signal counts as owed.
+   - that signal is one of a finite set the loop names at its entry.
 
-   A loop whose every turn does one or the other ends under a fair
-   scheduler. Such a turn needs no measure.
+   The turn after a wait may have any measure below that of the call that
+   entered the loop, in the one order of their cycle; where the loop is
+   alone in its cycle, any measure. A call of an outer loop's name from an
+   inner loop goes down. A loop whose every turn does one or the other ends
+   under a fair scheduler.
 4. **What may not end.** `unbounded` is the one mark of code that may not
    end. A thread enters an `unbounded` loop, or waits on the outside
    world with no deadline, only while it owes nothing:
@@ -970,18 +972,18 @@ many observable events in a server loop.
 - `Obligations` is the property of 1.13 over the walk of `s1 f1`.
 
 **What is not proved, and what would settle it.**
-- **Rule 3.** Rule 3 is the simpler rule (B) of the logic file. No source
-  carries its soundness. The Ghost Signals CAV system has no degrees but
-  also no functions. Sassy and the technical report use degrees because
-  recursion can nest waits by data.
-  - The argument is a well-founded induction over the pair (the
-    innermost owed level, the measures), in place of CAV's finite bag.
-    Sessions #842 and #843 both find it sound, and it is derived, not
-    proved.
-  - The model owes it first, by route A: termination reduced to safety,
-    in the copy of gpfsl.
-  - If the model's proof fails, the fallback is a degree on each
-    function that waits, which is rule (A) of the technical report.
+- **Rule 3.** Rule (B) of the logic file, as first written (a waiting turn
+  bounded by nothing, its signal counted as owed for the rest of the turn),
+  is unsound: `rule_as_written_does_not_end` of `model/theories/waits/
+  counterexample.v` gives a fair run that never ends. The rule above bounds
+  the turn after a wait by the measure of the call that entered the loop,
+  and `no_fair_infinite_run` of `waits/termination.v` proves it over a
+  system of threads, signals and ranks, for any well-founded order of
+  levels and ranks, any number of threads and any depth of nesting
+  (session #964). The proof never uses "counts as owed", so it left the
+  rule; it does use `Below` (rule 2). Not proved: that a program of the
+  machine is a run of that system, and that every loop the checker accepts
+  has such ranks (the compiler's claim, unit 44).
 - **Weak memory.** Waits over release and acquire cells rest on the
   visibility `external`, which no source proves under a weak memory
   model. That is why it is an `external`.
