@@ -429,19 +429,22 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
-    /// Whether a definition is a function the checker runs: its type, read
-    /// under the mention, is a function type of that kind. O(1).
+    /// Whether a definition is a function the checker runs: its body is
+    /// a function of that kind, which the function states whatever way
+    /// its declared type is written. O(1), and nothing is evaluated.
     pub(crate) fn runs_in_checker<R: Run<'s, Unknown = U>>(
         &self,
         run: &R,
         mention: crate::rules::value::Mention,
     ) -> bool {
-        let Some(declaration) = self.declaration(run, mention.global(), Part::Type) else {
+        let Some(Declaration::Definition { body, .. }) =
+            self.declaration(run, mention.global(), Part::Body)
+        else {
             return false;
         };
         matches!(
-            self.form(run, mention.reading(), declaration.type_()),
-            Form::FunctionType {
+            self.form(run, mention.reading(), body),
+            Form::Function {
                 kind: luminus_terms::Kinded::Is(luminus_terms::Kind::Checked),
                 ..
             }

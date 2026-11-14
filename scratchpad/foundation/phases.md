@@ -164,6 +164,19 @@ by the kernel and the elaborator, and how a test runs.
 
     Owes:
 
+    - Taken from phase 22: the steps of the contents (`proofs.md`,
+      Contents) and `Filled` at an array, which read a list of cells that
+      only an array gives; a fact `Solid(T)` or `Filled(v)` in scope
+      answering a hole of `Full` where the layout of `T` waits
+      (`contents.rs`); `mutable v.f = e;` of a local with no address,
+      which `memory.md` reads with the cut of a record (a record is its
+      fields, a whole use the constructor of them as they are then); a
+      `match` on an address (`syntax.md`, A `match` on an address), whose
+      branches cast the access along their hypothesis and which reads the
+      tag through a shell where no access is in scope: a scrutinee of
+      another kind for `rows.rs`, `kind`, refused by positivity under a
+      type of the block.
+
     - A local with an address makes its definition an action: one call of
       `Check::reason` where the local is bound (`action.rs`; `theory.md`,
       Rules, rule 6). A local with an address that a loop writes is
@@ -196,6 +209,15 @@ by the kernel and the elaborator, and how a test runs.
 24. The search for tokens. `tokens.md`: The search for tokens.
 
     Owes:
+
+    - Taken from phase 22: a string literal, a `Pointer(Text)` whose bytes
+      are a `Text` in an erased position (one more literal node of the
+      terms), used through `Frozen(literal, bytes)`, which the search
+      reads. `p.dereference` and `mutable p.dereference = e;` are calls
+      that leave their access out (`expression.rs`, `dereferenced`;
+      `loops.rs`, `written_through`): the search finds it, forgets a
+      content of class `free` before a write, and takes the equation
+      `same` of a read apart where its value is bound.
 
     - A token a call leaves out is an unknown of role `Token`, which no
       comparison solves; its stage of `settle_statement` has no filler and
