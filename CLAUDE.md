@@ -36,7 +36,7 @@ is your call, and you will keep building on it.
   cannot show.
 - Commits follow Conventional Commits and say what changed. Commit as you
   go, on the branch of your work, and push that branch. `main` moves when
-  the coordinator lands a unit (`scratchpad/foundation/units.md`).
+  the work of a branch is landed on it, whole and passing.
 
 # How a design is judged
 

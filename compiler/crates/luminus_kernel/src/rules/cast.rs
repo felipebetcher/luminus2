@@ -38,7 +38,7 @@
 //!
 //! Nothing proves that every chain of these steps ends in the presence
 //! of every `type` the kernel admits: the published proofs cover the
-//! natural numbers (`scratchpad/foundation/README.md`, Open).
+//! natural numbers.
 
 use luminus_terms::Declaration;
 
