@@ -125,6 +125,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
     stop with LUS9003 in `attributes::read` after their check. They are
     "not built yet", so they become LUS9004 here, until the unit that
     gives each its meaning replaces it.
+- **From the plan of unit 2.** a7.39 runs `budget.lus` at `c = 16`. It
+  finishes only once the comparison of two `Equal` types is fixed:
+  `compare_equalities` in `convert.rs` compares both sides in full at
+  every constructor and scans `rows_in_work` again. Unit 2 builds the
+  fix. If the cause proves deeper, the row moves to unit 52.
 - **Library and model.** None.
 - **Needs.** Unit 1.
 - **Size.** S, about 1,200 lines: one code at some thirty sites, options
@@ -319,6 +324,27 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Needs.** Nothing.
 - **Size.** M, about 2,500 lines. Eleven rows. The `type` nothing binds
   is the one of substance.
+
+#### 6b. Two faults the kernel shows
+
+- **Subject.** Two faults that no unit's subject owns, where the kernel
+  is given something the elaborator or the oracle got wrong. Faults come
+  first, so they get a small unit of their own:
+  - inside a `type` nothing binds, the label of an enclosing `type` that
+    itself closes over locals of a block points at binders that are not
+    there. This is untested, and likely a fault. The fix is to close the
+    inner type over the same locals (from unit 6);
+  - the oracle's copy of a block is refused (Malformed) for `Counted =
+    free type { (a: u64, b: u64) }; built = function (x: u64, y: u64) ->
+    Equal(Counted.(a = x, b = y).a, x) { .Reflexivity };`. It predates
+    unit 8 (from unit 8).
+- **Rows.** The program above, and one with a `type` nothing binds, inside
+  another such `type` that closes over a block's locals, whose label it
+  names.
+- **Library and model.** None.
+- **Needs.** Unit 6.
+- **Size.** S, about 1 hour, unless the oracle's copy shows a cause in
+  how blocks are shared.
 
 #### 7. The C boundary in the checker (done)
 
@@ -616,6 +642,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
     `p/frozen.lus:30`).
 - **From the library (#965).** `library/programs/read_element_is_content.lus` (examples/exposed,
   table), a second program of a4.3.
+- **From unit 13.** The loop half of `a4/m2/reading_is_knowing.lus`, and
+  `binders.lus` `looped`, now give LUS5005 where they gave LUS3001. Both
+  stand in `tests/meetings/waits.txt` for this unit. If the LUS5005 is a measure the
+  loop cannot find, not a read, the plan of this unit moves it to unit 42.
 - **Library and model.** None.
 - **Needs.** Unit 13.
 - **Size.** M, about 2,500 lines.
@@ -647,6 +677,9 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   `give().made`, takes that field. The call's other `tracked` and erased
   fields come into scope with no name (`syntax.md`, `7dfe977`). The unit
   writes its program.
+- **From unit 13.** A token that a call inside a nested block gives back
+  is lost (LUS4018): `a2/p2/meet_tokens_leave.lus`, `by_call`, part of
+  a2.16. Twenty lines of `tests/meetings/waits.txt` wait on it.
 - **Library and model.** None.
 - **Needs.** Unit 11.
 - **Size.** M, about 2,500 lines. Phase 24c, the same mechanism, was
@@ -1016,6 +1049,9 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
     trait.
   - a4.28: a mend over `Shell`, `Open` and `Stake`.
   - a6.35: the `Splits` of each former.
+- **From unit 13.** The writes of a4.8 at an index over a full `free`
+  cell need forgetting by the equation form (a4.6, a4.7). Their lines of
+  `a4/m2/paths.lus` stand in `tests/meetings/waits.txt` for this unit.
 - **Library and model.**
   - The three traits and the cut by field in `memory.lus`.
   - Instances for `Access`, `Allocation`, `Stake`, `Device`, `Seen`
@@ -1189,6 +1225,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   `Filled` hole of a slice of a local array, which the checker accepts and
   the kernel refuses (LUS7001; examples/lanes 113):
   `library/programs/filled_slice_kernel.lus`.
+- **From unit 13.** `a4/m2/paths.lus:10`, as the audit wrote it, needs a
+  fact `FilledCells(cells)` found. `found_in_scope` in the kernel's
+  `equality.rs` takes only propositions and ghost externals, so
+  `contents::fact` never sees it. Its line stands in `tests/meetings/waits.txt`.
 - **Library and model.** The `Full` and `Filled` lemmas as rules.
 - **Needs.** Unit 31.
 - **Size.** M, about 2,500 lines.
@@ -1687,6 +1727,9 @@ each unit researches before it builds.
   - a decided hole keyed by its goal, holding the facts its proof used;
   - the rule of cost, with counters per kind of question;
   - constants keyed by the structure of their closed term (phases 32).
+- **From unit 6.** A `type` nothing binds that the kernel refuses is
+  shown to it again by each module that writes it. Such a type is equal
+  by its shape, so its verdict is a record keyed by that shape.
 - **Rows.** A hole decided once serves a later hole with one hypothesis
   less. A renamed program redoes only its names.
 - **Needs.** Unit 54.
