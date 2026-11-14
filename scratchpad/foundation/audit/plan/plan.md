@@ -474,11 +474,18 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a4.37: `a4/m2/arrays.lus` (lines 4, 8).
 - **From the library (#965).** `library/programs/key_stuck_at_own_key.lus` (bytes 1851, 1855, and so
   `device.lus` and every importer of bytes), a second program of a3.48.
-- **From unit 7.** An `external` with a binder whose layout is stuck, such as a value
-  of an unconstrained type variable, gives no prototype, so LUS6010,
-  LUS6013 and LUS6006 never run on it. A rule like LUS6002 refuses such a
-  binder first. That is a sentence of `language/` before it is a row
-  (section 3). Once it is written, this unit builds it with a program.
+- **From unit 7** (`compilation.md`, `10582f4`; `changes.md` rows 86
+  and 87):
+  - the C prototype of a declared function is read at each copy a call
+    reaches, with its `Type` arguments and keys known, and LUS6010,
+    LUS6013 and LUS6006 are checked there. Unit 7 checks it on the
+    declaration, so a binder whose layout is stuck there, such as a
+    value of an unconstrained type variable, escapes all three;
+  - a binder whose layout stays stuck at the copy is LUS6002;
+  - a tuple or a variant after `...` is a C struct, which C does not
+    promote, and it crosses. Unit 7 refuses a variant there with
+    LUS6013 (`luminus_kernel/src/rules/crossing.rs`,
+    `tests/externals/variadic.lus`), and the test changes with the rule.
 - **Library and model.** None.
 - **Needs.** Unit 9.
 - **Size.** L, about 3,000 lines. No precedent: it is a new pass.
@@ -1815,9 +1822,6 @@ lambda that waits on its statement's tokens (40), `rep(pack(x))` (48),
 LUS2053 (18), and `give().made` (15). A term read twice is no rule but a
 cost of `reading.rs` (23). `library.md`, `main`, lists no `Blocking`,
 which the library expects: unit 44 replaces `Blocking`.
-
-From unit 7: whether an `external` with a binder whose layout is stuck is
-refused, by a rule like LUS6002, before its crossing is checked (unit 10).
 
 ---
 
