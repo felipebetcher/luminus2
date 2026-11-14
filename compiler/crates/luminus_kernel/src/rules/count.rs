@@ -46,8 +46,9 @@
 //! and a field it leaves out stays in the local, so the scope of the
 //! local answers for every field. A `match` on a value of several
 //! constructors is one use of the value, and its fields are new slots.
-//! Two branches that use one record, one whole and one field by field,
-//! do not agree: nothing here reads the two as one use.
+//! Where a branch used a record bound before its `match` by its fields,
+//! each field held once among them, the record counts used whole there,
+//! so it agrees with a branch that used it whole (`whole_by_fields`).
 //!
 //! **Where paths meet.** A branch runs on a trail of the slots it filled.
 //! At its end each is stamped with the number of its `match` and counted,
@@ -3475,6 +3476,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         self.close(replay, bound, place)?;
         let filled = replay.trail.split_off(trail);
+        let filled = self.whole_by_fields(replay, filled, slots)?;
         let returns = !replay.never_returns;
         let join = replay.joins.last_mut().ok_or(Wrong::Malformed)?;
         if returns {
@@ -3532,6 +3534,73 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             });
         }
         Ok(())
+    }
+
+    /// The nodes a branch filled, where a local bound before its `match`
+    /// was used by its fields, every field held once among them: the
+    /// local, used whole, in place of those fields (`language/memory.md`,
+    /// Records: branches agree path by path). So a branch that uses a
+    /// record whole and one that uses it field by field agree. O(the nodes
+    /// filled, and the fields of each such record).
+    fn whole_by_fields(
+        &mut self,
+        replay: &mut Replay<R::Unknown, R::Place>,
+        filled: Vec<u32>,
+        slots: usize,
+    ) -> Rule<'s, Vec<u32>, R> {
+        let mut roots: Vec<u32> = Vec::new();
+        for &node in &filled {
+            let mut root = node;
+            while let Some(parent) = replay.nodes[root as usize].parent {
+                root = parent;
+            }
+            if root != node
+                && (replay.nodes[root as usize].slot as usize) < slots
+                && replay.nodes[root as usize].used.is_none()
+                && !roots.contains(&root)
+            {
+                roots.push(root);
+            }
+        }
+        if roots.is_empty() {
+            return Ok(filled);
+        }
+        let mut whole = Vec::new();
+        for root in roots {
+            let slot = replay.nodes[root as usize].slot as usize;
+            let (local, held) = (replay.slots[slot].local, replay.slots[slot].held);
+            let type_ = self.state.region.locals[local.0].type_;
+            if self
+                .unused(replay, root, type_, Value::Local(local), held)?
+                .is_none()
+            {
+                whole.push(root);
+            }
+        }
+        let below = |replay: &Replay<R::Unknown, R::Place>, mut node: u32, root: u32| {
+            while let Some(parent) = replay.nodes[node as usize].parent {
+                if parent == root {
+                    return true;
+                }
+                node = parent;
+            }
+            false
+        };
+        let mut kept = Vec::with_capacity(filled.len());
+        for node in filled {
+            match whole.iter().find(|&&root| below(replay, node, root)) {
+                Some(&root) => {
+                    let used = replay.nodes[node as usize].used.take();
+                    let entry = &mut replay.nodes[root as usize];
+                    if entry.used.is_none() {
+                        entry.used = used;
+                        kept.push(root);
+                    }
+                }
+                None => kept.push(node),
+            }
+        }
+        Ok(kept)
     }
 
     /// The end of a scope: each local bound since `bound` that is used
