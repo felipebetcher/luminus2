@@ -71,9 +71,9 @@ opened part.
 
 **An after-meeting waits in place of walking twice.** Which tokens cross
 and what opens is known only when every end has been walked, and the
-result type of the part is what each end is checked against. The
-earlier compiler walked the `match` once, undid it, and walked it again;
-nested, that is twice per level. Here the part's result type is an
+result type of the part is what each end is checked against. Walking
+the `match` once to find out and again to write it would cost twice per
+level of nesting, and undo every `match`. Here the part's result type is an
 unknown made outside it, and each end's term is a step of the walk that
 waits on it (`walk.rs`, a new `Step`): the end walks its value, ends its
 cells, and asks the search for the tokens of the meeting so far, then
@@ -141,10 +141,11 @@ part found is kept by its node across the rounds of the one around it.
 
 Why a walk again at all: the carried type is what the body reads, so a
 choice made under one carried type (a token found, a hole decided) does
-not stand under another. Phase 24 named undoing as the earlier
-compiler's main defect; there it undid every `match` and kept per-local
-caches in the open. Here the one form undone is a loop whose tokens
-change type, and what it undoes is held in the three kinds above. Bound: `1 + N(V + 2)`
+not stand under another. Undoing is where state escapes, so it is kept
+to the one form that cannot avoid it, a loop whose tokens change type,
+and what it undoes is held in the three kinds above: the region and the
+count by the kernel's lengths, unknowns by the trail, and every log in
+`Records`, given empty and dropped whole. Bound: `1 + N(V + 2)`
 rounds, as `values.md` says; a loop whose tokens keep their types takes
 one round, and its trial is then kept, at the cost of the trails.
 
