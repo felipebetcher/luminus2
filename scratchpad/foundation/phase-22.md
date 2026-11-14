@@ -263,3 +263,11 @@ its tests. A needs the reads of E.
   `-> constant Heap`); `some.rs` now applies it to its defaults. Not yet:
   LUS2034 for a call on a path the checker does not decide; `static`'s
   cell (phase 23, static memory).
+
+## Closing
+
+The closing run (`tunings=all pairs=all`): programs and oracle whole;
+the meetings found a function the checker runs whose type was written
+behind a name, fixed in 6c304c9. `luminus check --root std=library
+library`: 113 errors, 55 s (142, 48 s before the phase). `floats.lus` has
+none; the 20 of `memory.lus` are arrays (23), tokens (24) and `malloc`.
