@@ -203,8 +203,82 @@ pub(crate) fn unbound_type(
     node: Node,
 ) -> Elab<Typed<Unknown>> {
     let (member, closed) = former_over_locals(check, (None, at_node(node), class, node))?;
+    let function = shaped(check, member)?;
     let subject = check.subject();
-    member_at_locals(check, node, member, &closed, None, subject)
+    callee_at_locals(check, node, function, &closed, None, subject)
+}
+
+/// The former of a `type` that nothing binds, which has its last
+/// constructor, by its shape: set apart with its constructors in a block
+/// of its own, which the kernel admits as the block of that shape in the
+/// run (`Kernel::admit_shape`). Where a block the file reaches holds it,
+/// its former there; where a `type` written before in the block is that
+/// shape, its former; and its own former otherwise, which is the same
+/// type once the block freezes. One that mentions another member of the
+/// block is in a cycle with it and stays its own.
+///
+/// Time: the freeze of its members and a lookup of their words.
+fn shaped<'s>(check: &mut Ck<'s>, former: Member) -> Elab<Typed<Unknown>> {
+    let run = check.run_mut();
+    let constructors = run.own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]);
+    let group: Vec<Member> = std::iter::once(former)
+        .chain(constructors.iter().map(|constructor| constructor.member))
+        .collect();
+    let before: Vec<(&[Member], &std::sync::Arc<luminus_terms::Block>)> = run
+        .shapes
+        .iter()
+        .map(|(members, block)| (members.as_slice(), block))
+        .collect();
+    let Ok((block, sites)) = run.writer.freeze_group(&group, &before) else {
+        return own(check, former);
+    };
+    let key = crate::definition::shape_key(&run.own_types, former);
+    let limits = run.kernel.limits();
+    let shown = run
+        .kernel
+        .admit_shape(block, key, luminus_kernel::LeastRanks::new(limits));
+    if let Err(refused) = shown.admitted {
+        let places: Vec<crate::names::Place> = group
+            .iter()
+            .map(|member| run.places[member.index()])
+            .collect();
+        let said = crate::definition::kernel_refused(
+            refused,
+            shown.blamed,
+            &places,
+            &run.site_places,
+            &sites,
+        );
+        run.logs.diagnostics.extend(said);
+        return Err(Stop::Reported);
+    }
+    let block = shown.block;
+    let earlier = run
+        .shapes
+        .iter()
+        .find(|(_, held)| std::sync::Arc::ptr_eq(held, &block))
+        .map(|(members, _)| members[0]);
+    run.shapes.push((group, std::sync::Arc::clone(&block)));
+    if let Some((held, member)) = held(check, &block) {
+        return crate::resolve::member(check, held, member);
+    }
+    own(check, earlier.unwrap_or(former))
+}
+
+/// The block of a shape as a block the file reaches holds it, and its
+/// former: of an earlier block of the file, or of a module of the run.
+fn held<'s>(
+    check: &Ck<'s>,
+    block: &std::sync::Arc<luminus_terms::Block>,
+) -> Option<(&'s std::sync::Arc<luminus_terms::Block>, Member)> {
+    let run = check.run();
+    let address = std::sync::Arc::as_ptr(block) as usize;
+    let names: &'s crate::names::Names = run.names;
+    let held = names.shape(address).or_else(|| {
+        let program: &'s crate::names::Program = run.program;
+        program.shape(address)?.names.shape(address)
+    })?;
+    Some((held, held.members().next()?))
 }
 
 fn former_over_locals(
@@ -215,11 +289,8 @@ fn former_over_locals(
     let written = over_locals(check, (name, node, true), |check, prefix| {
         let run = check.run_mut();
         let around = run.of_statement.self_closed.replace(prefix.clone());
-        let written = crate::definition::type_in_block(
-            check,
-            (at, class, node),
-            (&prefix, name.is_none()),
-        );
+        let written =
+            crate::definition::type_in_block(check, (at, class, node), (&prefix, name.is_none()));
         check.run_mut().of_statement.self_closed = around;
         written
     });
@@ -306,14 +377,15 @@ pub(crate) fn called<'s>(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let (member, closed) = (local.member, local.closed.clone());
-    member_at_locals(check, node, member, &closed, entries, subject)
+    let function = own(check, member)?;
+    callee_at_locals(check, node, function, &closed, entries, subject)
 }
 
 /// A member at the locals it closes over, then at the entries written.
-fn member_at_locals<'s>(
+fn callee_at_locals<'s>(
     check: &mut Ck<'s>,
     node: Node,
-    member: Member,
+    function: Typed<Unknown>,
     closed: &[Local<Unknown>],
     entries: Option<Children<'s>>,
     subject: Subject,
@@ -329,7 +401,6 @@ fn member_at_locals<'s>(
         let name = entry.name.map(|name| statement.token_text(name));
         operands.push((name, Operand::Node(entry.value)));
     }
-    let function = own(check, member)?;
     if operands.is_empty() {
         return Ok(function);
     }
@@ -380,7 +451,10 @@ pub(crate) fn self_called<'s>(
     subject: Subject,
 ) -> Elab<Typed<Unknown>> {
     let run = check.run();
-    let former = run.of_statement.self_type.ok_or(luminus_kernel::Wrong::Malformed)?;
+    let former = run
+        .of_statement
+        .self_type
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
     let closed = run.of_statement.self_closed.clone().unwrap_or_default();
     former_at(check, node, (former, &closed), entries, subject)
 }

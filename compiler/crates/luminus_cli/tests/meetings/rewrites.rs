@@ -1146,11 +1146,24 @@ fn another_module(tree: &SyntaxTree) -> Vec<Site> {
             public(statement.token_bytes(name).start, &mut edits);
         }
         said.push(written);
-        for node in (0..statement.node_count()).map(luminus_syntax::Node::from_index) {
-            if statement.kind(node) == NodeKind::ConstructorDeclaration
-                && !statement.constructor(node).public
-            {
-                public(statement.node_bytes(node).start, &mut edits);
+        // The constructors of the `type` the statement defines: one that
+        // nothing binds belongs to no module, and `public` there is
+        // LUS0005.
+        let value = match statement.statement(statement.root()) {
+            StatementForm::Definition { value, .. } => Some(value),
+            _ => None,
+        };
+        let value = value.map(|value| match statement.expression(value) {
+            Expression::Marked { operand, .. } => operand,
+            _ => value,
+        });
+        if let Some(value) = value
+            && let Expression::Type { constructors, .. } = statement.expression(value)
+        {
+            for node in constructors {
+                if !statement.constructor(node).public {
+                    public(statement.node_bytes(node).start, &mut edits);
+                }
             }
         }
     }

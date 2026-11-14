@@ -1,0 +1,7 @@
+// Two modules that do not reach each other write a `type` alike, which
+// is one type, and a third reads both (syntax.md, A `type` inside
+// another value).
+(Left) = app.left;
+(Right) = app.right;
+across = function (l: Left) -> Right { .(inner = l.inner) };
+built: Left = .(inner = .Two);

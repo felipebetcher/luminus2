@@ -87,10 +87,11 @@ pub fn elaborate<'s>(
     program: &'s Program,
     region: Region<Unknown>,
     limits: Limits,
-    kernel: &mut Kernel,
+    kernel: &'s mut Kernel,
 ) -> (Elaborated, Region<Unknown>) {
     let first = statements[source.statements[0] as usize];
-    let mut check = Check::new(Elaboration::new(first, names, program), region, limits);
+    let elaboration = Elaboration::new(first, (names, program), kernel);
+    let mut check = Check::new(elaboration, region, limits);
     let mut exports = Vec::new();
     let mut whole = true;
     for &index in &source.statements {
@@ -210,133 +211,165 @@ pub fn elaborate<'s>(
     let mut said = std::collections::HashSet::new();
     diagnostics.retain(|diagnostic| said.insert((diagnostic.code, diagnostic.place)));
     let mut rules = Vec::new();
-    let block = if run.places.is_empty() {
+    // Each `type` that nothing binds, with its constructors, is set apart
+    // in a block of its own where it mentions no other member, and is
+    // that shape's block of the run (`Kernel::admit_shape`).
+    let groups: Vec<Vec<Member>> = run.shapes.iter().map(|(group, _)| group.clone()).collect();
+    let mut set_apart: Vec<(Arc<Block>, Vec<Member>)> = Vec::new();
+    let frozen = if run.places.is_empty() {
         None
     } else {
-        match run.writer.freeze_with_sites() {
-            Ok((block, sites)) => {
-                // A block that stands so far is shown to the kernel
-                // before it is shared: the kernel's walk keeps what the
-                // block states of its levels, with the ranks found
-                // here, and admits it or says why not.
-                let block = if whole {
-                    let shown = kernel.admit(block, LeastRanks::new(limits));
-                    if let Err(refused) = shown.admitted {
-                        whole = false;
-                        diagnostics.extend(kernel_refused(
-                            refused,
-                            shown.blamed,
-                            &run.places,
-                            &run.site_places,
-                            &sites,
-                        ));
+        let shapes = &run.shapes;
+        Some(run.writer.freeze_apart(&groups, |group, _, _| {
+            let (_, block) = shapes
+                .iter()
+                .find(|(members, _)| members.as_slice() == group)
+                .expect("each group set apart was admitted with its last constructor");
+            set_apart.push((Arc::clone(block), group.to_vec()));
+            Arc::clone(block)
+        }))
+    };
+    // The members that stay are numbered anew, and what names them follows.
+    let mut members: Vec<Option<Member>> = Vec::new();
+    let block = match frozen {
+        None => None,
+        Some(Ok(apart)) => {
+            let (block, sites) = (apart.block, apart.sites);
+            members = apart.members;
+            run.places = std::mem::take(&mut run.places)
+                .into_iter()
+                .zip(&members)
+                .filter_map(|(place, kept)| kept.map(|_| place))
+                .collect();
+            for export in &mut exports {
+                if let Gives::Own(member) = &mut export.gives {
+                    *member = member.and_then(|member| members[member.index()]);
+                }
+            }
+            // A block that stands so far is shown to the kernel
+            // before it is shared: the kernel's walk keeps what the
+            // block states of its levels, with the ranks found
+            // here, and admits it or says why not.
+            let block = if whole {
+                let shown = run.kernel.admit(block, LeastRanks::new(limits));
+                if let Err(refused) = shown.admitted {
+                    whole = false;
+                    diagnostics.extend(kernel_refused(
+                        refused,
+                        shown.blamed,
+                        &run.places,
+                        &run.site_places,
+                        &sites,
+                    ));
+                }
+                shown.block
+            } else {
+                Arc::new(block)
+            };
+            // A lemma that states a rule of computation is asked what
+            // keeps conversion a decision, with the rules in force
+            // where it is declared.
+            if whole {
+                for member in block.members() {
+                    if !Rule::is_stated(&block, member) {
+                        continue;
                     }
-                    shown.block
-                } else {
-                    Arc::new(block)
-                };
-                // A lemma that states a rule of computation is asked what
-                // keeps conversion a decision, with the rules in force
-                // where it is declared.
-                if whole {
-                    for member in block.members() {
-                        if !Rule::is_stated(&block, member) {
-                            continue;
-                        }
-                        let own = names.order.len() as u32;
-                        // A definition stands above those of the modules
-                        // before its own in the order of the modules, then
-                        // above those of the blocks before its own.
-                        let header = &names.header;
-                        let own_module = (header.height, Arc::<str>::from(header.name.as_str()));
-                        let precedence = |of: &Arc<Block>, member: Member| {
-                            let address = Arc::as_ptr(of) as usize;
-                            let (module, place) = if Arc::ptr_eq(of, &block) {
-                                (own_module.clone(), own)
-                            } else if let Some(place) = names.order.get(&address) {
-                                (own_module.clone(), *place)
-                            } else {
-                                let home = program.home(address);
-                                let module = home.map_or((0, Arc::from("")), |module| {
-                                    let (height, name) = module.order();
-                                    (height, Arc::from(name))
-                                });
-                                (
-                                    module,
-                                    home.and_then(|module| module.names.order.get(&address))
-                                        .copied()
-                                        .unwrap_or(0),
-                                )
-                            };
+                    let own = names.order.len() as u32;
+                    // A definition stands above those of the modules
+                    // before its own in the order of the modules, then
+                    // above those of the blocks before its own.
+                    let header = &names.header;
+                    let own_module = (header.height, Arc::<str>::from(header.name.as_str()));
+                    let precedence = |of: &Arc<Block>, member: Member| {
+                        let address = Arc::as_ptr(of) as usize;
+                        let (module, place) = if Arc::ptr_eq(of, &block) {
+                            (own_module.clone(), own)
+                        } else if let Some(place) = names.order.get(&address) {
+                            (own_module.clone(), *place)
+                        } else {
+                            let home = program.home(address);
+                            let module = home.map_or((0, Arc::from("")), |module| {
+                                let (height, name) = module.order();
+                                (height, Arc::from(name))
+                            });
                             (
                                 module,
-                                place,
-                                of.written(member).map_or(0, |written| written.defined),
+                                home.and_then(|module| module.names.order.get(&address))
+                                    .copied()
+                                    .unwrap_or(0),
                             )
                         };
-                        let beyond = |head| program.rules(head);
-                        let stood =
-                            rule_stands(&block, member, &names.rules, &beyond, &precedence, limits);
-                        // A rule is stated in the file of the head of its
-                        // left side.
-                        let at_home = |rule: &Arc<Rule>| {
-                            let head = rule.head().block();
-                            head == Arc::as_ptr(&block) as usize || names.holds(head)
-                        };
-                        match stood {
-                            Ok(rule) if at_home(&rule) => rules.push(rule),
-                            Ok(_) => {
-                                whole = false;
-                                diagnostics.push(Diagnostic::new(
-                                    Code::LemmaIsNoRuleOfComputation,
-                                    run.places[member.index()],
-                                    Message::new(
-                                        "its left side is a call of a definition of another \
+                        (
+                            module,
+                            place,
+                            of.written(member).map_or(0, |written| written.defined),
+                        )
+                    };
+                    let beyond = |head| program.rules(head);
+                    let stood =
+                        rule_stands(&block, member, &names.rules, &beyond, &precedence, limits);
+                    // A rule is stated in the file of the head of its
+                    // left side.
+                    let at_home = |rule: &Arc<Rule>| {
+                        let head = rule.head().block();
+                        head == Arc::as_ptr(&block) as usize || names.holds(head)
+                    };
+                    match stood {
+                        Ok(rule) if at_home(&rule) => rules.push(rule),
+                        Ok(_) => {
+                            whole = false;
+                            diagnostics.push(Diagnostic::new(
+                                Code::LemmaIsNoRuleOfComputation,
+                                run.places[member.index()],
+                                Message::new(
+                                    "its left side is a call of a definition of another \
                                          module: a rule is stated in the file of that \
                                          definition, and a lemma about it states `Equal`",
-                                    ),
-                                ));
-                            }
-                            Err(refused) => {
-                                whole = false;
-                                let place = run.places[member.index()];
-                                diagnostics.push(no_rule(names, &refused, place));
-                            }
+                                ),
+                            ));
+                        }
+                        Err(refused) => {
+                            whole = false;
+                            let place = run.places[member.index()];
+                            diagnostics.push(no_rule(names, &refused, place));
                         }
                     }
                 }
-                Some(block)
             }
-            Err(FreezeError::TooLarge) => {
-                whole = false;
-                diagnostics.push(Diagnostic::new(
-                    Code::BudgetPassed,
-                    run.places[0],
-                    Message::new(
-                        "the block holds more members or imports, or nests under more \
+            Some(block)
+        }
+        Some(Err(FreezeError::TooLarge)) => {
+            whole = false;
+            diagnostics.push(Diagnostic::new(
+                Code::BudgetPassed,
+                run.places[0],
+                Message::new(
+                    "the block holds more members or imports, or nests under more \
                          binders, than a block holds",
-                    ),
-                ));
-                None
-            }
-            Err(_) => {
-                whole = false;
-                diagnostics.push(Diagnostic::new(
-                    Code::CompilerFault,
-                    run.places[0],
-                    Message::new("the checker left a block it cannot freeze"),
-                ));
-                None
-            }
+                ),
+            ));
+            None
+        }
+        Some(Err(_)) => {
+            whole = false;
+            diagnostics.push(Diagnostic::new(
+                Code::CompilerFault,
+                run.places[0],
+                Message::new("the checker left a block it cannot freeze"),
+            ));
+            None
         }
     };
-    let mut types: Vec<(Member, Vec<Constructor>)> = run.own_types.into_iter().collect();
-    types.sort_unstable_by_key(|(former, _)| former.index());
+    let types = match &block {
+        Some(block) => types_of(&run.own_types, (block, &members), &set_apart),
+        None => Vec::new(),
+    };
     let elaborated = Elaborated {
         block,
         whole,
         exports,
         types,
+        shapes: set_apart.into_iter().map(|(block, _)| block).collect(),
         places: run.places,
         diagnostics,
         not_checked: run.logs.not_checked.into_vec(),
@@ -346,6 +379,67 @@ pub fn elaborate<'s>(
         rules,
     };
     (elaborated, region)
+}
+
+/// The constructors of each `type` of a block, by the block and the
+/// member its former is once frozen: the block, or the block a `type`
+/// that nothing binds was set apart in. In the order of the formers.
+fn types_of(
+    own_types: &std::collections::HashMap<Member, Vec<Constructor>>,
+    (block, members): (&Arc<Block>, &[Option<Member>]),
+    set_apart: &[(Arc<Block>, Vec<Member>)],
+) -> Vec<(Arc<Block>, Member, Vec<Constructor>)> {
+    let place = |member: Member| -> Option<(&Arc<Block>, Member)> {
+        if let Some(Some(kept)) = members.get(member.index()) {
+            return Some((block, *kept));
+        }
+        set_apart.iter().find_map(|(apart, group)| {
+            let at = group.iter().position(|of| *of == member)?;
+            Some((apart, apart.members().nth(at)?))
+        })
+    };
+    let mut formers: Vec<&Member> = own_types.keys().collect();
+    formers.sort_unstable_by_key(|former| former.index());
+    formers
+        .into_iter()
+        .filter_map(|former| {
+            let (block, at) = place(*former)?;
+            let constructors = own_types[former]
+                .iter()
+                .filter_map(|constructor| {
+                    let (_, member) = place(constructor.member)?;
+                    Some(Constructor {
+                        member,
+                        ..constructor.clone()
+                    })
+                })
+                .collect();
+            Some((Arc::clone(block), at, constructors))
+        })
+        .collect()
+}
+
+/// What the kernel adds to the shape of a block that a `type` nothing
+/// binds was set apart in, to know it by: the name and the `public` of
+/// each constructor, which the program reads it by. The label is in no
+/// table, so two `type`s that differ only by it are one.
+pub(crate) fn shape_key(
+    own_types: &std::collections::HashMap<Member, Vec<Constructor>>,
+    former: Member,
+) -> Vec<u8> {
+    let mut key = Vec::new();
+    for constructor in own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]) {
+        key.push(u8::from(constructor.public));
+        match &constructor.name {
+            Some(name) => {
+                key.push(1);
+                key.extend((name.len() as u32).to_le_bytes());
+                key.extend(name.as_bytes());
+            }
+            None => key.push(0),
+        }
+    }
+    key
 }
 
 /// What is said of a lemma that states a rule of computation and is
@@ -385,7 +479,7 @@ fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Pla
 /// reached its bound, a defect of the compiler at the member refused
 /// otherwise, and nothing where the block mentions a block refused
 /// before it.
-fn kernel_refused(
+pub(crate) fn kernel_refused(
     refused: Refused,
     blamed: Option<Site>,
     places: &[Place],
@@ -497,13 +591,12 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
     let run = check.run();
     let (statement, index) = (run.statement, run.statement_index);
     let first = run.unknowns.len();
-    let export =
-        |name: &str, public: bool, member: Option<Member>| Export {
-            name: name.to_owned(),
-            statement: index,
-            public,
-            gives: Gives::Own(member),
-        };
+    let export = |name: &str, public: bool, member: Option<Member>| Export {
+        name: name.to_owned(),
+        statement: index,
+        public,
+        gives: Gives::Own(member),
+    };
     match statement.statement(statement.root()) {
         StatementForm::Binding { pattern, value, .. } => {
             module_pattern(check, exports, pattern, value)
@@ -1698,10 +1791,7 @@ fn type_over(
     let around = labelled(check);
     let outcome = type_labelled(check, written, first, constructors, ahead, closed, tag);
     if labelled(check) != around {
-        check
-            .run_mut()
-            .context
-            .pop::<crate::local::TypeLabel<'_>>();
+        check.run_mut().context.pop::<crate::local::TypeLabel<'_>>();
     }
     outcome
 }

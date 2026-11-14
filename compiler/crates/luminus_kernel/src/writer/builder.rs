@@ -341,6 +341,34 @@ impl Writer {
     pub fn freeze_with_sites(self) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
         self.builder.freeze_with_sites()
     }
+
+    /// The block a group of members would be set apart in
+    /// (`TermBuilder::freeze_group`).
+    ///
+    /// # Errors
+    ///
+    /// As `TermBuilder::freeze_group`.
+    pub fn freeze_group(
+        &self,
+        group: &[Member],
+        before: &[(&[Member], &std::sync::Arc<Block>)],
+    ) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
+        self.builder.freeze_group(group, before)
+    }
+
+    /// The block, with groups of members set apart in blocks of their own
+    /// (`TermBuilder::freeze_apart`).
+    ///
+    /// # Errors
+    ///
+    /// As `freeze_with_sites`.
+    pub fn freeze_apart(
+        self,
+        groups: &[Vec<Member>],
+        apart: impl FnMut(&[Member], Block, Vec<Option<Site>>) -> std::sync::Arc<Block>,
+    ) -> Result<luminus_terms::Apart, FreezeError> {
+        self.builder.freeze_apart(groups, apart)
+    }
 }
 
 impl Read for Writer {

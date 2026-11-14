@@ -17,8 +17,8 @@ use luminus_syntax::{StatementForm, Token};
 use luminus_terms::{Kind, Member, Read, Unknown};
 
 use crate::elaboration::{Ck, Elab};
-use crate::names::At;
 use crate::library::Name;
+use crate::names::At;
 use crate::names::LibraryModule;
 
 /// The name of the function a build runs.
@@ -124,7 +124,10 @@ fn fits(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
     if arguments.len() != 2 {
         return Ok(false);
     }
-    Ok(effects_back(check, arguments[0], (effects, log))? && converts(check, arguments[1], exited)?)
+    Ok(
+        effects_back(check, arguments[0], (effects, log))?
+            && converts(check, arguments[1], exited)?,
+    )
 }
 
 /// A member of the library at values.
@@ -150,7 +153,10 @@ fn converts(check: &mut Ck<'_>, left: Value<Unknown>, right: Value<Unknown>) -> 
 fn effects_back<'s>(
     check: &mut Ck<'s>,
     type_: Value<Unknown>,
-    (effects, log): ((&'s std::sync::Arc<luminus_terms::Block>, Member), Value<Unknown>),
+    (effects, log): (
+        (&'s std::sync::Arc<luminus_terms::Block>, Member),
+        Value<Unknown>,
+    ),
 ) -> Elab<bool> {
     let weak = check.weak_head(type_)?;
     if !matches!(weak, Value::TupleType(_)) {

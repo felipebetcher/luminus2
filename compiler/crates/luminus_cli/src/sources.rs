@@ -363,7 +363,9 @@ impl Sources {
     /// Whether the file is the root module of a build.
     #[must_use]
     pub fn root_module(&self, file: File) -> bool {
-        self.files.get(file.index()).is_some_and(|file| file.root_module)
+        self.files
+            .get(file.index())
+            .is_some_and(|file| file.root_module)
     }
 
     /// Whether a path of the run names the file.

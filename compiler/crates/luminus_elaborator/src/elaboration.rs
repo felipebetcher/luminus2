@@ -280,6 +280,15 @@ pub(crate) struct Elaboration<'s> {
     imported: Vec<(&'s Arc<Block>, Member)>,
     pub(crate) own: HashMap<&'s str, Own>,
     pub(crate) own_types: HashMap<Member, Vec<Constructor>>,
+    /// Each `type` that nothing binds and mentions no other member of the
+    /// block, its former and then its constructors, with the block of its
+    /// shape the kernel admitted when it had its last constructor: it is
+    /// set apart in that block when the block freezes (`local.rs`,
+    /// `unbound_type`).
+    pub(crate) shapes: Vec<(Vec<Member>, Arc<Block>)>,
+    /// The kernel of the run, which admits the block of each shape as the
+    /// `type` that is it is written (`local.rs`, `unbound_type`).
+    pub(crate) kernel: &'s mut luminus_kernel::Kernel,
     /// Where each constructor of the block was written.
     pub(crate) fields: HashMap<Member, Written>,
 
@@ -400,8 +409,13 @@ struct Reads<'s> {
 }
 
 impl<'s> Elaboration<'s> {
-    pub(crate) fn new(statement: Statement<'s>, names: &'s Names, program: &'s Program) -> Self {
+    pub(crate) fn new(
+        statement: Statement<'s>,
+        (names, program): (&'s Names, &'s Program),
+        kernel: &'s mut luminus_kernel::Kernel,
+    ) -> Self {
         Self {
+            kernel,
             program,
             alias_versions: vec![PersistentMap::new()],
             aliases: 0,
@@ -415,6 +429,7 @@ impl<'s> Elaboration<'s> {
             imported: Vec::new(),
             own: HashMap::new(),
             own_types: HashMap::new(),
+            shapes: Vec::new(),
             refined: None,
             fields: HashMap::new(),
             scope: Vec::new(),
@@ -790,7 +805,12 @@ impl<'s> Elaboration<'s> {
                     Some(module) => &module.names,
                     None => self.names,
                 };
-                names.types.get(&(address, member))
+                let key = (address, member);
+                names.types.get(&key).or_else(|| {
+                    // A shape of another module, which no module holds.
+                    let module = self.program.shape(address)?;
+                    module.names.types.get(&key)
+                })
             }
         }
         .map(Vec::as_slice)

@@ -60,6 +60,15 @@ impl Names {
     }
 }
 
+impl Names {
+    /// Every text, in the order of the names, and where each ends: what
+    /// the names are, read whole.
+    #[must_use]
+    pub fn written(&self) -> (&str, &[u32]) {
+        (&self.text, &self.ends)
+    }
+}
+
 impl Default for Names {
     fn default() -> Self {
         Self::new()

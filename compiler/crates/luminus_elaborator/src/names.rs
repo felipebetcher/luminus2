@@ -175,9 +175,13 @@ pub struct Elaborated {
     /// types they kept, to what mentions them.
     pub whole: bool,
     pub exports: Vec<Export>,
-    /// The constructors of each `type` of the block, by its former: one
-    /// a name exports, one a block binds, and one nothing binds.
-    pub types: Vec<(Member, Vec<Constructor>)>,
+    /// The constructors of each `type` of the block, by the block and the
+    /// member of its former: one a name exports, one a block binds, and
+    /// one nothing binds, which is in a block of its own.
+    pub types: Vec<(Arc<Block>, Member, Vec<Constructor>)>,
+    /// The blocks a `type` that nothing binds was set apart in, each the
+    /// block of its shape in the run.
+    pub shapes: Vec<Arc<Block>>,
     /// The place of each member of the block, for what the kernel says of
     /// it.
     pub places: Vec<Place>,
@@ -295,6 +299,10 @@ pub struct Names {
     pub(crate) order: HashMap<usize, u32, WordBuildHasher>,
     /// The blocks added, which keeps each address one block's.
     blocks: Vec<Arc<Block>>,
+    /// The blocks of the shapes of the `type`s that nothing binds the file
+    /// writes, which belong to no module: their constructors are read
+    /// through any module that writes them (`Program::add`).
+    shapes: HashMap<usize, Arc<Block>, WordBuildHasher>,
 }
 
 impl Stands {
@@ -317,6 +325,7 @@ impl Names {
             rules: Rules::new(),
             order: HashMap::default(),
             blocks: Vec::new(),
+            shapes: HashMap::default(),
         }
     }
 
@@ -327,10 +336,14 @@ impl Names {
             let place = self.order.len() as u32;
             self.order.insert(Arc::as_ptr(block) as usize, place);
             self.blocks.push(Arc::clone(block));
+        }
+        for (block, former, constructors) in &elaborated.types {
             let address = Arc::as_ptr(block) as usize;
-            for (former, constructors) in &elaborated.types {
-                self.types.insert((address, *former), constructors.clone());
-            }
+            self.types.insert((address, *former), constructors.clone());
+        }
+        for shape in &elaborated.shapes {
+            self.shapes
+                .insert(Arc::as_ptr(shape) as usize, Arc::clone(shape));
         }
         for rule in &elaborated.rules {
             self.rules = self.rules.with(Arc::clone(rule));
@@ -351,6 +364,11 @@ impl Names {
                     stands,
                 });
         }
+    }
+
+    /// The block of a shape the file wrote, by its address.
+    pub(crate) fn shape(&self, address: usize) -> Option<&Arc<Block>> {
+        self.shapes.get(&address)
     }
 
     /// Whether a block added gives the file a name.
@@ -503,6 +521,9 @@ pub struct Program {
     modules: PersistentMap<u32, Stands>,
     /// The module of each block, by the address of the block.
     homes: PersistentMap<usize, Arc<Module>>,
+    /// A module that writes each shape, by the address of its block: one
+    /// that holds the names of its constructors, the same in each.
+    shapes: PersistentMap<usize, Arc<Module>>,
 }
 
 /// A module of the library that is not always in scope and whose
@@ -545,7 +566,16 @@ impl Program {
                 .homes
                 .with(Arc::as_ptr(block) as usize, Arc::clone(&module));
         }
+        for address in module.names.shapes.keys() {
+            self.shapes = self.shapes.with(*address, Arc::clone(&module));
+        }
         self.modules = self.modules.with(file, Stands::Module(module));
+    }
+
+    /// A module that writes the shape a block is, which holds the names
+    /// of its constructors.
+    pub(crate) fn shape(&self, block: usize) -> Option<&Arc<Module>> {
+        self.shapes.get(&block)
     }
 
     pub(crate) fn is_root(&self, name: &str) -> bool {

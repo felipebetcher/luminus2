@@ -900,7 +900,7 @@ impl Computed {
 }
 
 /// What a member of a block is. Each term is closed.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Declaration {
     /// A definition whose body is not written yet: it is mentioned by its
     /// type and does not unfold. Only a builder holds one.

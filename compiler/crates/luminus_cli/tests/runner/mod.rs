@@ -249,7 +249,10 @@ impl Program {
         if let Some(built) = &self.built
             && !sources.build(built)
         {
-            return Err(format!("  {} is built and no path names it\n", built.display()));
+            return Err(format!(
+                "  {} is built and no path names it\n",
+                built.display()
+            ));
         }
         Ok(sources)
     }

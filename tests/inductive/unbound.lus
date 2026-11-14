@@ -1,0 +1,35 @@
+// A `type` that nothing binds is a former over what it mentions, its
+// label names it in its body, and two written alike are one type,
+// whatever their labels (syntax.md, A `type` inside another value).
+Holder = type { (inner: type { A, B }) };
+Other = type { (inner: type Named { A, B }) };
+same = function (h: Holder) -> Other { .(inner = h.inner) };
+// Names its constructors otherwise: another type.
+Differs = type { (inner: type { C, D }) };
+differs = function (h: Holder) -> Differs { .(inner = h.inner) }; //~ ERROR LUS2001
+Tree = type { Leaf, Node(children: type Forest { Nil, Cons(head: u64, rest: Forest) }) };
+two: Tree = .Node(children = .Cons(head = 1, rest = .Cons(head = 2, rest = .Nil)));
+// Over a parameter of the `type` around it.
+Wrap = type (T: Type) { (inner: type { One(value: T), None }) };
+three: Wrap(u64) = .(inner = .One(value = 3));
+// Through the label of the `type` around it, in its cycle.
+Rose = type R { Node(children: type F { Nil, Cons(head: R, rest: F) }) };
+leaf: Rose = .Node(children = .Nil);
+// It belongs to no module, so `public` says nothing there.
+Public = type { (inner: type { public A }) }; //~ ERROR LUS0005
+in_body = function (n: u64) -> u64 {
+    p: type { A, B(x: u64) } = .B(x = n);
+    match p { .A { 0 } .B(x) { x } }
+};
+// In a body, against one of another block, and nested.
+read_inner = function (h: Holder) -> u64 {
+    x: type { A, B } = h.inner;
+    0
+};
+Nest = type { (outer: type { Wrap(inner: type { A, B }) }) };
+Nested = type { (outer: type W { Wrap(inner: type { A, B }) }) };
+nested = function (n: Nest) -> Nested { .(outer = n.outer) };
+inner = function (n: Nest) -> Holder {
+    .Wrap(inner) = n.outer;
+    .(inner = inner)
+};

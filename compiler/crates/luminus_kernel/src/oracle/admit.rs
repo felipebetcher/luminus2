@@ -48,8 +48,8 @@ use std::sync::{Arc, Mutex};
 
 use luminus_structures::WordBuildHasher;
 use luminus_terms::{
-    Block, Class, Computed, Declaration, Form, Import, Known, Member, Never, OneKind, Read, Site,
-    Target, Term,
+    Block, Class, Computed, Declaration, Form, Import, Known, Member, Never, OneKind, Read, Shape,
+    Site, Target, Term,
 };
 
 use crate::oracle::facts::{Facts, Ranks};
@@ -843,7 +843,12 @@ pub struct Shown {
 #[derive(Clone, Default)]
 pub struct AdmittedBlocks {
     blocks: Arc<HashMap<usize, Arc<Block>, WordBuildHasher>>,
+    shapes: Arc<Shapes>,
 }
+
+/// The block of each shape admitted (`Kernel::admit_shape`), by its
+/// shape and what its proposer adds to the key.
+type Shapes = HashMap<(Shape, Vec<u8>), Arc<Block>>;
 
 impl AdmittedBlocks {
     /// Every block, in no order. O(the blocks).
@@ -863,6 +868,9 @@ pub struct Kernel {
     /// The blocks admitted, by their address, which each entry keeps
     /// alive and so its own. Every kernel of a run shares them.
     admitted: Arc<Mutex<HashMap<usize, Arc<Block>, WordBuildHasher>>>,
+    /// The block of each shape admitted in the run, shared as the blocks
+    /// are.
+    shapes: Arc<Mutex<Shapes>>,
     /// The blocks admitted before the run, read beneath its own.
     beneath: AdmittedBlocks,
     region: Region<Never>,
@@ -882,6 +890,7 @@ impl Kernel {
     pub fn over(beneath: &AdmittedBlocks, limits: Limits) -> Self {
         Self {
             admitted: Arc::default(),
+            shapes: Arc::default(),
             beneath: beneath.clone(),
             region: Region::new(),
             limits,
@@ -901,6 +910,7 @@ impl Kernel {
     pub fn beside_within(&self, limits: Limits) -> Self {
         Self {
             admitted: Arc::clone(&self.admitted),
+            shapes: Arc::clone(&self.shapes),
             beneath: self.beneath.clone(),
             region: Region::new(),
             limits,
@@ -918,8 +928,15 @@ impl Kernel {
                 .iter()
                 .map(|(key, block)| (*key, Arc::clone(block))),
         );
+        let mut shapes = (*self.beneath.shapes).clone();
+        let own = self.shapes.lock().expect("no admission panics");
+        shapes.extend(
+            own.iter()
+                .map(|(key, block)| (key.clone(), Arc::clone(block))),
+        );
         AdmittedBlocks {
             blocks: Arc::new(blocks),
+            shapes: Arc::new(shapes),
         }
     }
 
@@ -1020,6 +1037,51 @@ impl Kernel {
             admitted,
             blamed,
         }
+    }
+
+    /// Admits a block that is its shape (a `type` that nothing binds,
+    /// `language/syntax.md`, A `type` inside another value): where a
+    /// block of the same shape, with the same `extra`, was admitted in
+    /// the run or beneath it, that block is the answer, and this one is
+    /// dropped; otherwise the block is admitted as `admit` does, and one
+    /// that stands is that shape's from here on. `extra` is what the
+    /// proposer adds to the key, compared and never read. A refused block
+    /// is not kept, so each that is shown again is refused again: the
+    /// same words get the same answer, whoever shows them first.
+    ///
+    /// Time: the words of the block, to read and compare its shape, and
+    /// what `admit` costs where no block of the shape stands.
+    pub fn admit_shape(
+        &mut self,
+        block: Block,
+        extra: Vec<u8>,
+        ranks: impl Ranks + 'static,
+    ) -> Shown {
+        let key = (block.shape(), extra);
+        let found = |block: &Arc<Block>| Shown {
+            block: Arc::clone(block),
+            admitted: Ok(Admitted {
+                block: Arc::clone(block),
+            }),
+            blamed: None,
+        };
+        if let Some(block) = self.beneath.shapes.get(&key) {
+            return found(block);
+        }
+        if let Some(block) = self.shapes.lock().expect("no admission panics").get(&key) {
+            return found(block);
+        }
+        let shown = self.admit(block, ranks);
+        if shown.admitted.is_err() {
+            return shown;
+        }
+        // Another thread may have admitted the shape meanwhile: the first
+        // kept is the shape's.
+        let mut shapes = self.shapes.lock().expect("no admission panics");
+        let kept = shapes
+            .entry(key)
+            .or_insert_with(|| Arc::clone(&shown.block));
+        found(kept)
     }
 
     /// Types every member of a block, by the rules of a declaration.

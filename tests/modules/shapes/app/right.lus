@@ -1,0 +1,1 @@
+public Right = type { public (inner: type L { One, Two }) };

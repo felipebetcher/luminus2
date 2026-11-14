@@ -155,6 +155,90 @@ impl Block {
     }
 }
 
+/// What a block is written of, whole and owned: two blocks of one shape
+/// are the same words, numbered by first appearance as freezing numbers
+/// them, and import the same members of the same blocks. A block it
+/// imports is named by its address, which the block holds alive. Its
+/// levels are not in it: the kernel derives them from the words.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Shape {
+    words: Vec<u32>,
+    names: (String, Vec<u32>),
+    imports: Vec<(usize, Member)>,
+    members: Vec<
+        Option<(
+            Declaration,
+            Vec<Member>,
+            u32,
+            crate::form::Written,
+            crate::form::Stated,
+        )>,
+    >,
+}
+
+impl Block {
+    /// The shape of the block. O(its words).
+    #[must_use]
+    pub fn shape(&self) -> Shape {
+        let store = &self.store;
+        let mut words = Vec::new();
+        let mut table = |values: &[u32]| {
+            words.push(values.len() as u32);
+            words.extend_from_slice(values);
+        };
+        let nodes: Vec<u32> = (0..store.nodes.len())
+            .flat_map(|index| {
+                let node = store.nodes[Id::from_index(index)];
+                [node.head, node.payload]
+            })
+            .collect();
+        table(&nodes);
+        table(&store.extra);
+        table(&[store.sites]);
+        let paths: Vec<u32> = store
+            .paths
+            .iter()
+            .flat_map(|&(site, parent, inner)| [site, parent, inner])
+            .collect();
+        table(&paths);
+        table(&store.mentioned);
+        let rules: Vec<u32> = store
+            .rules
+            .iter()
+            .flat_map(|rule| [rule.0.word(), rule.1])
+            .collect();
+        table(&rules);
+        table(&store.site_words);
+        table(&store.offsets);
+        table(&store.offset_starts);
+        let (text, ends) = store.names.written();
+        Shape {
+            words,
+            names: (text.to_owned(), ends.to_vec()),
+            imports: store
+                .imports
+                .iter()
+                .map(|(block, member)| (Arc::as_ptr(block) as usize, *member))
+                .collect(),
+            members: store
+                .members
+                .iter()
+                .map(|entry| {
+                    entry.as_ref().map(|entry| {
+                        (
+                            entry.declaration,
+                            entry.constructors.clone(),
+                            entry.height,
+                            entry.written,
+                            entry.stated.clone(),
+                        )
+                    })
+                })
+                .collect(),
+        }
+    }
+}
+
 impl fmt::Debug for Block {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -179,6 +263,9 @@ pub enum FreezeError {
     /// The block holds more members or imports, or a term stands under
     /// more binders, than a block holds (`store.rs`, `FIELD_LIMIT`).
     TooLarge,
+    /// Members set apart in a block of their own mention a member of the
+    /// builder that is not among them.
+    Reaches(Member),
 }
 
 impl From<crate::store::TooLarge> for FreezeError {
@@ -205,6 +292,115 @@ impl TermBuilder {
     ///
     /// As `freeze`.
     pub fn freeze_with_sites(self) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
+        let placed: Vec<Placed> = (0..self.store.members.len() as u32)
+            .map(|index| Placed::Own(Member(index)))
+            .collect();
+        self.freeze_placed(&placed)
+    }
+
+    /// The block of what was declared, with each group of members that
+    /// mentions no other member of the builder set apart first, in the
+    /// order given, in a block of its own that `apart`, given the group,
+    /// gives back shared:
+    /// a later group, and the block, mention it as an import. A group that
+    /// mentions another member of the builder stays in the block. The
+    /// answer is the block, for each site of the builder the site of the
+    /// block that copies it, and for each member of the builder the member
+    /// of the block it is, none for one set apart.
+    ///
+    /// A block states no clock of the builder: the positions its members
+    /// were written at are numbered from one in their order, so two
+    /// builders that write the same members alike set apart the same words.
+    ///
+    /// # Errors
+    ///
+    /// As `freeze`.
+    pub fn freeze_apart(
+        self,
+        groups: &[Vec<Member>],
+        mut apart: impl FnMut(&[Member], Block, Vec<Option<Site>>) -> Arc<Block>,
+    ) -> Result<Apart, FreezeError> {
+        let count = self.store.members.len();
+        let mut set_apart: Vec<Option<(Arc<Block>, Member)>> = vec![None; count];
+        for group in groups {
+            let mut placed: Vec<Placed> = set_apart
+                .iter()
+                .map(|apart| match apart {
+                    Some((block, member)) => Placed::Apart(Arc::clone(block), *member),
+                    None => Placed::Outside,
+                })
+                .collect();
+            for (index, member) in group.iter().enumerate() {
+                placed[member.index()] = Placed::Own(Member(index as u32));
+            }
+            match self.freeze_placed(&placed) {
+                Ok((block, sites)) => {
+                    let block = apart(group, block, sites);
+                    for (index, member) in group.iter().enumerate() {
+                        set_apart[member.index()] =
+                            Some((Arc::clone(&block), Member(index as u32)));
+                    }
+                }
+                Err(FreezeError::Reaches(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let mut members = Vec::with_capacity(count);
+        let mut kept = 0;
+        let placed: Vec<Placed> = set_apart
+            .into_iter()
+            .map(|apart| match apart {
+                Some((block, member)) => {
+                    members.push(None);
+                    Placed::Apart(block, member)
+                }
+                None => {
+                    let member = Member(kept);
+                    kept += 1;
+                    members.push(Some(member));
+                    Placed::Own(member)
+                }
+            })
+            .collect();
+        let (block, sites) = self.freeze_placed(&placed)?;
+        Ok(Apart {
+            block,
+            sites,
+            members,
+        })
+    }
+
+    /// The block a group of members would be set apart in, where those of
+    /// each group set apart before are of its block, as `freeze_apart`
+    /// writes it, with the site of each site of the builder.
+    ///
+    /// # Errors
+    ///
+    /// As `freeze`, and `Reaches` where the group mentions a member of the
+    /// builder outside it and outside those set apart.
+    pub fn freeze_group(
+        &self,
+        group: &[Member],
+        before: &[(&[Member], &Arc<Block>)],
+    ) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
+        if self.too_large {
+            return Err(FreezeError::TooLarge);
+        }
+        let mut placed = vec![Placed::Outside; self.store.members.len()];
+        for (members, block) in before {
+            for (index, member) in members.iter().enumerate() {
+                placed[member.index()] = Placed::Apart(Arc::clone(block), Member(index as u32));
+            }
+        }
+        for (index, member) in group.iter().enumerate() {
+            placed[member.index()] = Placed::Own(Member(index as u32));
+        }
+        self.freeze_placed(&placed)
+    }
+
+    /// Freezes the members placed in the block, in the order of the
+    /// builder, each mention of a member read through its place.
+    fn freeze_placed(&self, placed: &[Placed]) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
         if self.too_large {
             return Err(FreezeError::TooLarge);
         }
@@ -226,12 +422,18 @@ impl TermBuilder {
                 .map(|&(site, parent, inner)| (site, (parent, inner)))
                 .collect(),
             heights: Vec::new(),
+            placed,
+            apart_imports: HashMap::default(),
+            apart_sites: HashMap::default(),
         };
         // A definition whose cycle nobody closed is closed here, alone,
         // after every position of the builder.
         let mut clock = self.clock();
         for (index, entry) in self.store.members.iter().enumerate() {
             let member = Member(index as u32);
+            if !matches!(placed[index], Placed::Own(_)) {
+                continue;
+            }
             let entry = entry.as_ref().ok_or(FreezeError::Undeclared(member))?;
             let mut root = |term: Term| {
                 let copy = freezer.copy(term.0)?;
@@ -278,13 +480,25 @@ impl TermBuilder {
                 } => (
                     Declaration::Constructor {
                         type_: root(type_)?,
-                        former,
+                        former: freezer.own(former)?,
                         number,
                     },
                     0,
                 ),
             };
-            let mut stated = entry.stated.renamed(&mut |target| freezer.target(target));
+            let mut reached = None;
+            let mut stated = entry
+                .stated
+                .renamed(&mut |target| match freezer.target(target) {
+                    Ok(target) => target,
+                    Err(error) => {
+                        reached = Some(error);
+                        target
+                    }
+                });
+            if let Some(error) = reached {
+                return Err(error);
+            }
             if stated.termination.is_none() && matches!(declaration, Declaration::Definition { .. })
             {
                 clock += 1;
@@ -294,14 +508,20 @@ impl TermBuilder {
                     holds: Box::default(),
                 });
             }
+            let constructors = entry
+                .constructors
+                .iter()
+                .map(|&constructor| freezer.own(constructor))
+                .collect::<Result<_, _>>()?;
             freezer.to.members.push(Some(Entry {
                 declaration,
-                constructors: entry.constructors.clone(),
+                constructors,
                 height,
                 written: entry.written,
                 stated,
             }));
         }
+        clock_in_order(&mut freezer.to);
         // A rule the check of the block reads is a mention of its lemma,
         // which no member reaches.
         for rule in &self.rules {
@@ -326,6 +546,34 @@ impl TermBuilder {
             path_sites,
         };
         Ok((block, sites))
+    }
+}
+
+/// Numbers the positions of the clock a block states from one, in their
+/// order, one apart: the positions of the members set apart, or outside
+/// it, leave no gap, so the block states its own clock and none of the
+/// builder's. O(the members, and the sort of their positions).
+fn clock_in_order(store: &mut Store) {
+    let mut positions: Vec<u32> = Vec::new();
+    for entry in store.members.iter().flatten() {
+        positions.extend([entry.written.declared, entry.written.defined]);
+        if let Some(termination) = &entry.stated.termination {
+            positions.push(termination.closed);
+        }
+    }
+    positions.sort_unstable();
+    positions.dedup();
+    let renumbered = |at: &mut u32| {
+        if let Ok(position) = positions.binary_search(at) {
+            *at = position as u32 + 1;
+        }
+    };
+    for entry in store.members.iter_mut().flatten() {
+        renumbered(&mut entry.written.declared);
+        renumbered(&mut entry.written.defined);
+        if let Some(termination) = &mut entry.stated.termination {
+            renumbered(&mut termination.closed);
+        }
     }
 }
 
@@ -467,6 +715,33 @@ struct Freezer<'b> {
     /// For each term of the block, the greatest height of the definitions
     /// of other blocks it mentions.
     heights: Vec<u32>,
+    /// Where each member of the builder is in the block written.
+    placed: &'b [Placed],
+    /// The slot of each member of a block set apart that the block
+    /// mentions, by the member of the builder it was.
+    apart_imports: HashMap<u32, Import, WordBuildHasher>,
+    /// The site the mentions of each slot of a block set apart share.
+    apart_sites: HashMap<u32, u32, WordBuildHasher>,
+}
+
+/// Where a member of a builder is in a block a freeze writes: one of its
+/// own, a member of a block set apart before, or outside what is written.
+#[derive(Clone)]
+enum Placed {
+    Own(Member),
+    Apart(Arc<Block>, Member),
+    Outside,
+}
+
+/// A block frozen with groups of its members set apart
+/// (`TermBuilder::freeze_apart`).
+pub struct Apart {
+    pub block: Block,
+    /// For each site of the builder, the site of the block that copies it.
+    pub sites: Vec<Option<Site>>,
+    /// For each member of the builder, the member of the block it is; none
+    /// for one set apart.
+    pub members: Vec<Option<Member>>,
 }
 
 impl Freezer<'_> {
@@ -710,8 +985,35 @@ impl Freezer<'_> {
                     let (block, member) = &self.from.imports[slot];
                     height = crate::Read::height(&**block, *member);
                     field = self.import(slot).0 << 1 | 1;
+                    Node::new(Tag::Mention, field, self.site(node.payload))?
+                } else {
+                    let mut site = self.site(node.payload);
+                    match self.target(Target::Own(Member(field >> 1)))? {
+                        Target::Own(member) => field = member.0 << 1,
+                        // A member set apart is an import from here on, and
+                        // its site says so.
+                        // A member set apart is an import from here on.
+                        // Mentions of a member of the block share its
+                        // levels, so where the block set apart has levels
+                        // its mentions here share one site.
+                        Target::Imported(import) => {
+                            let (block, member) = &self.to.imports[import.index()];
+                            height = crate::Read::height(&**block, *member);
+                            let levels = block.has_levels();
+                            field = import.0 << 1 | 1;
+                            if site == 0 && levels {
+                                site = *self.apart_sites.entry(import.0).or_insert_with(|| {
+                                    self.to.sites += 1;
+                                    self.to.sites
+                                });
+                            }
+                            if site != 0 {
+                                self.to.mention_at(site, import);
+                            }
+                        }
+                    }
+                    Node::new(Tag::Mention, field, site)?
                 }
-                Node::new(Tag::Mention, field, self.site(node.payload))?
             }
             Tag::Sort => Node::new(Tag::Sort, node.field(), self.site(node.payload))?,
             Tag::Unknown => {
@@ -1064,11 +1366,38 @@ impl Freezer<'_> {
     }
 
     /// A member the builder names, as the block names it.
-    fn target(&mut self, target: Target) -> Target {
+    fn target(&mut self, target: Target) -> Result<Target, FreezeError> {
         match target {
-            Target::Imported(import) => Target::Imported(self.import(import.index())),
-            own @ Target::Own(_) => own,
+            Target::Imported(import) => Ok(Target::Imported(self.import(import.index()))),
+            Target::Own(member) => match &self.placed[member.index()] {
+                Placed::Own(own) => Ok(Target::Own(*own)),
+                Placed::Apart(block, apart) => {
+                    let (block, apart) = (Arc::clone(block), *apart);
+                    Ok(Target::Imported(self.apart_import(member, block, apart)))
+                }
+                Placed::Outside => Err(FreezeError::Reaches(member)),
+            },
         }
+    }
+
+    /// The member of the block written a member of the builder is, where
+    /// it is one of its own.
+    fn own(&self, member: Member) -> Result<Member, FreezeError> {
+        match &self.placed[member.index()] {
+            Placed::Own(own) => Ok(*own),
+            _ => Err(FreezeError::Reaches(member)),
+        }
+    }
+
+    /// The slot of the block written for a member set apart.
+    fn apart_import(&mut self, member: Member, block: Arc<Block>, apart: Member) -> Import {
+        if let Some(&import) = self.apart_imports.get(&member.0) {
+            return import;
+        }
+        let import = Import(self.to.imports.len() as u32);
+        self.to.imports.push((block, apart));
+        self.apart_imports.insert(member.0, import);
+        import
     }
 
     /// The slot of the block that copies a slot of the builder.

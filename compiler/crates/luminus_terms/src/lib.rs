@@ -8,7 +8,7 @@ mod levels;
 mod share;
 mod store;
 
-pub use block::{Block, FreezeError};
+pub use block::{Apart, Block, FreezeError, Shape};
 pub use builder::{Bound, Detached, JoinEnds, TermBuilder, Variable};
 pub use form::{
     Acts, Binder, Binders, Branch, BranchForm, BranchNames, Branches, Class, Computed, Declaration,
