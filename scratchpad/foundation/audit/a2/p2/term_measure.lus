@@ -17,7 +17,7 @@ lemma = ghost function (m: Natural) -> Natural {
 merge = function (left: List(Natural), right: List(Natural)) -> List(Natural) {
     match left {
         .Nil { right }
-        .Prepend(head, rest) { .Prepend(head, self(right, rest)) } //~ ERROR LUS5005
+        .Prepend(head, rest) { .Prepend(head, self(left = right, right = rest)) } //~ ERROR LUS5005
     }
 };
 // A name of its own cycle used other than as a call is LUS5001.

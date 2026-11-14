@@ -42,12 +42,13 @@ Only the rows that are not `whole` are listed.
 | Modules: a role a form needs that no declaration plays is LUS1004, naming the form | part | `Unit` and `.pointer` are LUS1004 naming the form. A list literal and an operator are LUS2002. | p2/modules_no_roles | 1.1 |
 | Tuple types, Equality is structural: the same types in the same order, with the same marks | part | Names, order and defaults are as stated. The marks of fields are not compared: `(a: u64, b: u64)` and `(a: u64, b: ghost u64)` are one type. | p2/tuple_marks.lus | own |
 | Tuple types, A tuple with no type to take: where several fields hold a local, the type names the first | part | The type still gains the equality field, so it does not convert with the type the text gives (LUS2001) | p2/tuple_holders.lus | own |
+| `match`, Patterns; Functions, Lambdas; Tuple types: an entry by position that is a bare name of another field or binder than the one it fills is LUS2058, in a tuple value, a pattern and a lambda's parameters | none | LUS2058 is a new code: `(second, first)` against `(first, second)` is accepted today, in a value, a tuple pattern, a record pattern and a lambda's parameters | p2/names_in_place.lus | own |
 | Tuple types, One entry: `(name)` names a field; a field that does not exist is LUS2011 | part | A name that is no field binds the first field by position, with no error | p2/tuple_one_entry.lus | own |
 | Tuple types, One entry: a tuple type where a value is expected is LUS2023; a tuple value where a type is expected is LUS2036 | part | Both are refused as LUS2001 | p2/tuple_codes.lus | own |
 
 ## Counts
 
-Of 128 rules: **whole 96**, **part 16**, **none 16**.
+Of 129 rules: **whole 96**, **part 16**, **none 17**.
 
 What changed since `map.md`:
 
@@ -75,3 +76,4 @@ What changed since `map.md`:
 5. **A wrong acceptance:** two tuple types that differ by the mark of a field are one type: `p2/tuple_marks.lus`. The same holds of function types, whose row is now theory.md's.
 6. **A wrong acceptance:** `(d) = t` with no field `d` binds the first field with no error: `p2/tuple_one_entry.lus`.
 7. **A wrong acceptance:** a root named `Natural` is accepted and breaks the library's own files: `p2/modules_root_clash`.
+8. **A wrong acceptance:** a bare name in the place of another field or binder (LUS2058) is accepted in a tuple value, a pattern and a lambda's parameters: `p2/names_in_place.lus`.

@@ -1,0 +1,26 @@
+// An entry by position that is a bare name of another field or binder than
+// the one it fills is LUS2058, in a tuple value, a pattern and a lambda's
+// parameters (syntax.md, Application, A name in the place of another;
+// `match`, Patterns; Functions, Lambdas).
+Pair = (first: u64, second: u64);
+first: u64 = 1;
+second: u64 = 2;
+swapped: Pair = (second, first); //~ ERROR LUS2058
+meant: Pair = (first = second, second = first);
+in_order: Pair = (first, second);
+taken = function (pair: Pair) -> u64 {
+    (second, first) = pair; //~ ERROR LUS2058
+    first
+};
+renamed = function (pair: Pair) -> u64 {
+    (first = second, second = first) = pair;
+    first
+};
+Record = free type { (low: u64, high: u64) };
+opened = function (r: Record) -> u64 {
+    .(high, low) = r; //~ ERROR LUS2058
+    low
+};
+apply = function (f: function (left: u64, right: u64) -> u64) -> u64 { f(left = 1, right = 2) };
+crossed = function (x: ghost u64) -> u64 { apply(function (right, left) { left }) }; //~ ERROR LUS2058
+fresh = function (x: ghost u64) -> u64 { apply(function (a, b) { a }) };
