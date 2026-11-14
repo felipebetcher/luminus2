@@ -133,37 +133,17 @@ by the kernel and the elaborator, and how a test runs.
 
 23a. Done. `Valid` and bytes. `proofs.md`: `Valid`.
 
-24. The search for tokens. `tokens.md`: The search for tokens.
-
-    Owes:
-
-    - A list seen as an array is a `Sized`, and each reader that steps a
-      list has to remember to read through it: the reading that gives a
-      list to its readers sees through it, so no reader can miss it.
-    - The search: a token a call leaves out is given last and found among
-      the tokens in scope that no use on the path spent, by its address;
-      pieces joined, a part split off, a free content forgotten, a
-      `Frozen` thawed, each a move bound in front; a token no candidate
-      answers built where the module may write its constructor; LUS4018,
-      LUS4020; `p.dereference` and `mutable p.dereference = e;` through
-      it. A field path through a private constructor of a type parameter
-      stays LUS4022, its error naming `free Type`.
-    - A string literal and `.pointer` of a constant, each with its
-      `Frozen`, which the search reads.
-    - The count of a record used whole on one branch and by fields on
-      another, and `mutable v.f = e;` of a local with no address.
-    - A loop whose body writes a local with an address carries its cell;
-      a jump, an end of a part and a branch after `else` that leave a
-      block holding a cell end the cell first.
-    - The hole of `Kept`.
+24. Done. The search for tokens. `tokens.md`: The search for tokens.
 
 24b. The cut and the mend. `memory.md`: A record in a cell, Arrays;
     `tokens.md`: The moves of the checker, What the checker knows of its
     tokens.
 
-    Owes, moved from 24, which built the search they are moves of, and
-    whose size did not hold them:
+    Owes:
 
+    - `held_at` (`tokens.rs`) walks the whole scope for each request;
+      with an address as a root and steps, a request reads only the
+      tokens at its root.
     - The address of field `f` of a cell, and the cut of an access to a
       record whose constructor is visible into an access per field in
       the program, the `tracked` fields of the content and the `Shell`,
@@ -199,8 +179,12 @@ by the kernel and the elaborator, and how a test runs.
 24c. Where paths meet. `values.md`: The carried type; `syntax.md`:
     `match`.
 
-    Owes, moved from 24:
+    Owes:
 
+    - "A path that leaves a block holding a cell ends the cell first" is
+      written in three places (a jump and an end of a part, `ended_value`,
+      `ending_cells`), and it was missed in each once. One point where a
+      path leaves a block ends what the block holds, for every way out.
     - A token a loop carries keeps its type at the entry, but the access
       to a cell the loop writes. Where a call or an exit gives it
       another, the rounds open the parts that differ (compared from the
@@ -222,7 +206,7 @@ by the kernel and the elaborator, and how a test runs.
 24d. The rest of `Valid` and the moves over bytes. `proofs.md`: `Valid`;
     `memory.md`: Bytes.
 
-    Owes, moved from 24:
+    Owes:
 
     - A hole of `Plain(T)`, the hole of `Valid` under its two binders, at
       an array `array_of_plain_is_plain`; a tag read from a `u8` of the
@@ -333,8 +317,8 @@ by the kernel and the elaborator, and how a test runs.
       minutes. Standing a frozen module beside
       (`Kernel::beside`) needs the number of a file not to be the place of
       its module in a run.
-    - The levels of the program (`theory.md`, Universes; `levels.md`),
-      moved from phase 23: the levels the type of a cell of static memory
+    - The levels of the program (`theory.md`, Universes; `levels.md`):
+      the levels the type of a cell of static memory
       names are one at every mention, never instantiated, and the facts of
       the whole program about them go up a level around no cycle. A
       block's ranks cannot show that: a block that mentions the cell after
@@ -440,7 +424,7 @@ Owes:
   pattern (`rules_in_force.rs`, `Rule::read`; kernel `CLAUDE.md`): it
   asks a key of the tree for a list, read a cell at a time as a closed
   number is, in the match and in the path order. No rule of `library/`
-  or `examples/` writes one; moved from phase 23.
+  or `examples/` writes one.
 - The loops of `library/` and `examples/` take the form of `loop` (README,
   to do 1).
 - A value made after a checkpoint of the region is not used after its
