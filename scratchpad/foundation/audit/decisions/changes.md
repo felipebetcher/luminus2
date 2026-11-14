@@ -190,6 +190,15 @@ library itself.
 | 82 | LUS2053 | Warns where the type "is no proposition, token or fact, no trait the table fills": `full: Full(content) = _` warns, at memory.lus 863 and 895 and seven other places of the library. | Warns only where no stage of What is left out answers the binder: no warning for a goal or a judgment a hole decides (`Full`, `Filled`, `NoMask`, `Plain`, `Valid`, `Kept`). | old (warns) | no | 2.3 (#965) |
 | 83 | A path on an action, `give().made` | Not said whether the other `tracked` fields of `give()` come into scope or are lost (LUS4001). | They come into scope with no name, as from a pattern that leaves them out. | not run (no program yet) | no | 2.3 (#965) |
 
+## Unit 7: the boundary with C
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 84 | The C symbol of an `external` (`syntax.md`, Declarations) | Letters, digits and `_`, not first a digit, else LUS0001: `external fstat: … = "fstat$INODE64";` is refused. | Any bytes but zero, at least one, else LUS0001: the same line is accepted (`tests/syntax/statements/external_symbol.lus`). | new (unit 7) | yes, for the new rule: "an object file ends a name at a zero byte and holds any other", and real symbols such as `fstat$INODE64` were refused | unit 7 (`58b9fbf`) |
+| 85 | One C type for a symbol (`compilation.md`, Declared functions) | Several declarations of one symbol agree, and it has one C type: `Pointer(u8)` and `Pointer(u64)` for one binder are two C types, LUS6006. | What a pointer points at is no part of the C type, as C's `void *` shows: the two declarations agree. `Option(Pointer(T))` was already a `T *` that may be null, and now crosses so (`tests/externals/`). | new (unit 7) | yes, for the new rule: "it changes no call and no link" | unit 7 (`7b32c03`) |
+| 86 | The C type of a binder whose layout waits on a type variable | Not said: the C prototype was read off the declaration, where `value: T` with `T: free Type` has none, so LUS6010, LUS6013 and LUS6006 were checked on nothing. | The C prototype is read at each instance a call reaches, its `Type` arguments and keys known; the three codes are checked there. `release(T = u64, …)` and `release(T = Pair, …)` of one symbol are LUS6006 at the second; a layout still stuck at the instance is LUS6002. | not built (unit 7 checks the declaration) | no | this list, after unit 7: a generic `external` is compiled per instance, as every generic definition is ([Instances](../../../language/compilation.md#instances)), so its C type is one per instance too |
+| 87 | A variant after `...` | LUS6013, with the integers narrower than 32 bits, a `Byte` and an `f32`. | Not refused: a tuple or a variant is a C struct, which C does not promote, and crosses as the target passes a struct after `...`. | old (unit 7 built LUS6013 for it) | no | this list, after unit 7: LUS6013 is the refusal of a value C would promote, and C promotes no struct |
+
 ## Only the code changed
 
 The same programs are refused, under another code: a budget passed is
@@ -210,5 +219,6 @@ compiler says LUS2001; a form not built yet is LUS9004.
   narrower words than the text. The rule that an element of filled
   contents is filled, lost in the rewrite, is back in `proofs.md`,
   `Filled`, as a rule the library states.
-- Of the 82 rows, the compiler follows the old text in 42, the new in 12,
-  neither in 23, part of the new in 1, and 4 could not be run.
+- Of the 86 rows, the compiler follows the old text in 43, the new in 14,
+  neither in 23, part of the new in 1, 4 could not be run, and 1 is not
+  built.

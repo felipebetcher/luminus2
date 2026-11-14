@@ -251,7 +251,16 @@ and each call passes after them the binders written after `...`, where the
 target passes the arguments of `...`. Several declarations may name one
 symbol, `= "open"`, where they agree on what stands before `...` and on the
 result (LUS6006). A binder after `...` that C would promote, an integer
-narrower than 32 bits, a `Byte`, a variant or an `f32`, is LUS6013.
+narrower than 32 bits, a `Byte` or an `f32`, is LUS6013. A tuple or a variant
+is a C struct, which C does not promote, and crosses after `...` as the
+target passes a struct there.
+
+The C prototype of a declared function is read at each instance a call
+reaches, its `Type` arguments and keys known ([Instances](#instances)):
+LUS6010, LUS6013 and LUS6006 are checked there, so `external release:
+function (T: free Type, value: T)` called at `u64` and at a record is two C
+types of one symbol, LUS6006 at the second. A binder whose layout stays
+stuck at the instance is LUS6002.
 
 No C header is read: each C function and type a program uses is declared by
 an `external`. The linker finds a symbol in the C library of the target, or
