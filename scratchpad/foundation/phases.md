@@ -57,7 +57,8 @@ driver in `luminus_elaborator`, its errors, and its programs in `tests/`.
 The sections named are where `language/` states it. A session may move
 the boundary of its phase, with the reason in its plan: take from a later
 phase what its own cannot stand without, or leave to one what does not
-fit.
+fit. What it leaves is written in the owes of the phase that takes it, as
+what is owed and why, not where it came from.
 
 ### Block 1: the slice
 
