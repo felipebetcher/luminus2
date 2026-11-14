@@ -386,11 +386,9 @@ public external Array: function (T: linear Type, n: Natural) -> linear Type;
 ```
 
 It has the class of `T`, and `Array(T, 0)` is `free`. As a local, a field or a
-tuple entry, `n` is a closed term (LUS6002, [Compilation](compilation.md));
-behind a `Pointer` it may be anything. A local array is a local with an
-address. Two array types are equal when
-[Decided arithmetic](proofs.md#decided-arithmetic) decides their lengths equal
-([Equal types](proofs.md#equal-types)). Its values are `[e; n]` and `[a, b, c]`
+tuple entry, `n` is known when the program is built: a closed term or a key
+([Compilation](compilation.md), LUS6002 otherwise). Behind a `Pointer` it may
+be anything. Its values are `[e; n]` and `[a, b, c]`
 ([Literals](values.md#literals)).
 
 Held at `ghost`, in an erased position, an `Array(T, n)` is the list of the
@@ -427,17 +425,14 @@ A cell behind an address is never in hand.
 
 **The length of a content.** A binder for the content of an array is an erased
 array, `cells: ghost Array(T, n)`, never a bare `List(Content(T))`. A list
-given there owes that its length is `n`: the checker pairs it with a proof of
-`Equal(length(list), n)`, erased and never written, which the kernel checks as
-any decided proof. A term of type `Array(T, n)`, or a list whose length is `n`
-by computation, needs none. Otherwise the length is a goal of
-[Decided arithmetic](proofs.md#decided-arithmetic)
-([Decided arithmetic](proofs.md#decided-arithmetic), "Contents"), read off the
-form of the list by the prelude's lemmas: `.Nil`, `.Prepend`, `[e; k]`,
-`append`, `take`, `drop`, `update`, `contents`, and a term of type
-`Array(T, m)`; any other list is an atom, whose length a fact in scope gives
-(LUS3001 where none does). In a type, the facts in scope are the binders before
-it.
+given there owes that its length is `n`, an erased proof never written. A
+term of type `Array(T, n)`, or a list whose length is `n` by computation, needs
+none. Otherwise the length is a goal of
+[Decided arithmetic](proofs.md#decided-arithmetic), stepped by the rules the
+library states over the functions of lists
+([Decided arithmetic](proofs.md#decided-arithmetic), Contents). A list no rule
+steps is an atom, whose length a fact in scope gives (LUS3001 where none does).
+In a type, the facts in scope are the binders before it.
 
 **At an index.** Reads and writes at an index are three more functions of
 `memory.lus`, each its function above taking the access to the array,
@@ -468,8 +463,8 @@ public external write_at: function (
 ) -> (access: Access(at, update(cells, i, value)));
 ```
 
-A write at an index over a content of class `free` forgets the cell first;
-the two updates are one by `second_update_overwrites_first`.
+A write at an index over a content of class `free` forgets the cell first
+(Forgetting), so it leaves `update(cells, i, value)`.
 
 Addresses inside an array are named by two erased functions and made by two
 that run, all terms. `at_cell` is a range of one cell retyped to its element,
@@ -490,13 +485,14 @@ public external slice: function (T: linear Type = _, n: Natural = _, at: Pointer
     -> (piece: Pointer(Array(T, count)), same: Equal(piece, at_offset(at, from)));
 ```
 
-`x[i].pointer` is `index(at = x.pointer, i).cell`. The laws of addresses,
-erased equations with no condition, are `offset_of_offset`
-(`at_offset(at_offset(at, i, count = m), j, count = k)` is
-`at_offset(at, natural_sum(i, j), count = k)`) and `offset_whole`
-(`at_offset(at, 0, count = n)` is `at`), declared, and
-`cell_of_offset_range_is_shifted_cell`, proved; the checker states them where
-it cuts, and [Decided equality](proofs.md#decided-equality) reads them.
+`x[i].pointer` is `index(at = x.pointer, i).cell`. The laws of addresses are
+erased equations with no condition, rules of computation `memory.lus` states
+([Conversion and equality](theory.md#conversion-and-equality)): an offset of
+an offset is one offset, `at_offset(at_offset(at, i, count = m), j, count = k)`
+is `at_offset(at, natural_sum(i, j), count = k)`; the offset 0 of the whole
+count is the address, `at_offset(at, 0, count = n)` is `at`; and the cell of
+an offset range is the shifted cell.
+[Decided equality](proofs.md#decided-equality) reads them.
 `address_offset` gives the number of a range, `address(at) + i * size(T)`,
 under `within: i + k <= n`; only a program calls it.
 
@@ -516,10 +512,11 @@ piece is spelled one way, with `cells` the content of the array:
 |---|---|
 | as cut | `cells` |
 | the cell at `i` changed to `c` | `update(cells, i, c)` |
-| and the cell `m` after `i` changed to `d` | `update(update(cells, i, c), natural_sum(.Successor(i), m), d)` |
 | `count` cells from `from` changed to `r` | `append(take(from, cells), append(r, drop(natural_sum(from, count), cells)))` |
 
-The prelude proves each equation, and the access is cast along the equation
+Where several pieces changed, each is applied by its row in the order of their
+addresses, so any number of cells and ranges mend. The prelude proves each
+equation, and the access is cast along the equation
 of the two arrays, which `equal_contents_give_equal_arrays` gives from that
 of the lists:
 
@@ -534,7 +531,8 @@ public equal_contents_give_equal_arrays = function (
 ```
 
 **Layout.** `layout(T)` of the prelude is the layout of
-[Compilation](compilation.md) as data:
+[Compilation](compilation.md) as data, a value of the role `Layout`
+([Roles](library.md)):
 
 ```
 public Scalar = ghost type { public Number(signed: Bool), public Byte, public Address, public Code };
@@ -584,11 +582,12 @@ variables it names (so `ArrayList(T)` is laid out for every `T`); a field whose
 layout reads a variable leaves it stuck. A type of several constructors is laid
 out where three answers do not depend on its variables: whether it needs a tag
 ([No size](proofs.md#no-size), decided once at the declaration); the layout of
-every field; and which constructor, if one, is built alone. A constructor is
-not built where a field is of a `type` of no constructor; it is built where
-each field's type has at its head a former whose constructors no variable
-changes (a `type`, a declared type, an array, a function, a tuple type or a
-sort; not a frame mark), or names only earlier fields; a field of a type
+every field; and which constructor, if one, is built alone. Which
+constructors can be built is rule 5 of [Rules](theory.md#rules). Under
+variables a constructor is known to be built where each field's type has at
+its head a former whose constructors no variable changes (a `type`, a
+declared type, an array, a function, a tuple type or a sort), or names only
+earlier fields; a field of a type
 variable, an application of one, or a call stuck on a variable leaves it
 waiting. Two built constructors decide that none is alone; fewer, with one
 waiting, leave the type stuck. Indices are erased and read by no layout.
@@ -626,9 +625,6 @@ stuck, an atom to [Decided arithmetic](proofs.md#decided-arithmetic), where it
 is stuck: `Array(Byte, size(u64))` and `Array(Byte, 8)` are one type.
 `size(Array(T, n))` is above zero exactly when `n` and `size(T)` are, which
 [Decided arithmetic](proofs.md#decided-arithmetic) knows for open `T` and `n`.
-The backend lays out types by its own code, and refuses to build where it
-differs from a `layout` that computes: that is LUS9003, a defect of the
-compiler.
 
 **Floats.** `f32` and `f64` are IEEE-754 binary32 and binary64, C's `float` and
 `double` ([Compilation](compilation.md)), one declared former of `floats.lus`,
@@ -644,77 +640,22 @@ public f64 = Float(.Double);
 A float is its bits: `bits_of(x)`, erased, the `Natural` they spell. A float
 literal is `from_bits` of its bits, a value form
 ([Literals](values.md#literals),
-[Constants and keys](values.md#constants-and-keys)). The bits are the sign,
-`exponent_bits` (8 or 11) and `fraction_bits` (23 or 52). `floats.lus` defines
-over bits `b` at precision `p`: `sign_place(p)`, `sign_bit`, `unsigned_bits`,
-`exponent_field`, `fraction_field`, and `class_of`, which is `.Nan` or
-`.Infinite` for an exponent of all ones (fraction nonzero or zero),
-`.Subnormal` or `.Zero` for an exponent of zero, and `.Normal` otherwise. Each
-operation is an external, one instruction, with the precision a key found from
-an operand; `b(x)` is `bits_of(x)`:
+[Constants and keys](values.md#constants-and-keys)).
 
-| Extern | What it gives |
-|---|---|
-| `to_bits(x)` | `(bits, same)` with `Equal(natural(bits), b(x))` |
-| `from_bits(bits)` | `(x, same)` with `Equal(b(x), natural(bits))` |
-| `equal_bits_give_equal_naturals(a, b, same)` | `Equal(a, b)` from `Equal(b(a), b(b))` |
-| `negation(x)` | `Equal(b(result), natural_total_remainder(natural_sum(b(x), sign_place(p)), power_of_two(bits(width_of(p)))))` |
-| `absolute(x)` | `Equal(b(result), unsigned_bits(p, b(x)))` |
-| `copy_sign(x, y)` | `Equal(b(result), natural_sum(unsigned_bits(p, b(x)), natural_product(sign_bit(p, b(y)), sign_place(p))))` |
-| `is_negative(x)` | `Decision(Equal(sign_bit(p, b(x)), 1))` |
-| `is_nan`, `is_infinite`, `is_zero`, `is_subnormal` | `Decision(Equal(class_of(p, b(x)), .Nan))`, and so on |
-| `decide_before`, `decide_before_or_same`, `decide_same`, `decide_not_same` | `Decision` of `Before(a, b)`, `BeforeOrSame(a, b)`, `Same(a, b)`, `Not(Same(a, b))` |
-| `to_integer(x)` | `(n, same)` with `Equal(integer(n), saturated(sign, width, p, b(x)))` |
-| `from_integer(n)` | `(x, same)` with `Equal(b(x), rounded(p, integer(n)))` |
-| `to_precision(x)` | `(result, same)` with `Gives(q, converted_outcome(p, q, b(x)), b(result))` |
-
-A comparison reads `order_key(p, b)` (`sign_place(p)` plus the unsigned
-bits, or less them where the sign is set, so the two zeros share a key):
-`Before` is that neither is a NaN and `NaturalLess` of the keys,
-`BeforeOrSame` has `NaturalLessOrEqual`, `Same` has `Equal`; every
-comparison with a NaN is `.No`, but `decide_not_same`, which is `.Yes`.
-`saturated`
-sends a NaN to zero, an infinity or a value out of range to the nearest end,
-and rounds others toward zero; `rounded` is the nearest float, ties to even.
-`to_integer` takes sign and width as keys after the precision, and
-`from_integer` the precision after them; `to_precision` takes `p` then `q`,
-and `converted_outcome` is a NaN of a NaN, the infinity of its sign of an
-infinity, and otherwise `nearest(q, sign, value_top(p, b), value_bottom(p,
-b))`. On literals each test and comparison computes to `.Yes` or `.No` with
-its proof, read from `floats.lus` by the checker and the kernel alike.
-
-A finite float (`Finite(p, b)`) is the rational `value(p, b)`, of numerator
-`value_top` and denominator `value_bottom`, a power of two; `value` forgets
-the sign of zero, and a statement about a non-finite float owes `Finite`.
-`round(p, mode, x)` gives the bits of the float a rational rounds to, with
-`mode` one of `.Nearest` (ties to even), `.Down`, `.Up`, `.TowardZero`, and
-`round_fraction` does it for `n / d`; zero rounds to +0.0, and the sign is
-otherwise that of `x`. It is built from `binary_logarithm`, `field_of`,
-`round_magnitude`, `round_increment` and `overflow` (an infinity, or the
-largest finite float when rounding toward zero), and computes on literals.
-
-**Arithmetic.** Each operation is one LLVM instruction or intrinsic, owes
-nothing, and gives `(result, same)` with `same: Gives(p, outcome,
-b(result))`, where an `Outcome` is `.Bits(n)` (`Equal(b(result), n)`) or
-`.Nan` (any NaN):
-
-| Extern | Its outcome |
-|---|---|
-| `float_sum(a, b)` | `sum_outcome(p, b(a), b(b))` |
-| `float_difference(a, b)` | `difference_outcome(p, b(a), b(b))` |
-| `float_product(a, b)` | `product_outcome(p, b(a), b(b))` |
-| `float_quotient(a, b)` | `quotient_outcome(p, b(a), b(b))` |
-| `square_root(x)` | `root_outcome(p, b(x))` |
-| `fused_multiply_add(a, b, c)` | `fused_outcome(p, b(a), b(b), b(c))` |
-
-Each outcome is IEEE-754's in the default environment: a finite result is
-the exact one rounded by `nearest`, with the signs of zero as IEEE-754 gives
-them, and a square root by `root_bits`; the payload and sign of a NaN are
-not said. On literals an operation with outcome `.Bits(n)` computes to the
-literal of `n`; one with outcome `.Nan` is stuck in a `constant` (LUS2029).
-`std.rounding` proves, from these definitions, IEEE-754's bounds on the
-error of a rounding and of each operation, exactness for small integers and
-Sterbenz's lemma, and that `square_root` is correctly rounded.
+Each operation on floats is an external of `floats.lus`, one LLVM instruction
+or intrinsic, with the precision a key found from an operand. It owes nothing,
+and its result comes with an equation of its bits. An operation of arithmetic
+gives `(result, same)` with `same: Gives(p, outcome, b(result))`, `b(x)` being
+`bits_of(x)`, where an outcome is `.Bits(n)` or `.Nan`. Each outcome is
+IEEE-754's in the default environment: a finite result is the exact one
+rounded to the nearest, ties to even, with the signs of zero as IEEE-754
+gives them; the payload and the sign of a NaN are not said. On literals each
+test and comparison computes to `.Yes` or `.No` with its proof, and an
+operation with outcome `.Bits(n)` computes to the literal of `n`; one with
+outcome `.Nan` is stuck in a `constant` (LUS2029). The checker and the kernel
+read these from `floats.lus` alike. A comparison with a NaN is
+[Operators](values.md#operators). What each operation states, and the
+definitions over bits it is stated with, are in `floats.lus`.
 
 **Vectors.** `simd.lus`, reached as `std.simd`, declares a former of class
 `free` in the backend's table:
@@ -725,49 +666,21 @@ public external Vector: function (sign: Sign, width: Width, lanes: Lanes) -> fre
 public u32x4 = Vector(.Unsigned, .Bits32, .X4);
 ```
 
-A vector is `count(lanes)` integers, lane 0 at the lowest address, aligned to
-the lesser of its size and 16 bytes ([Compilation](compilation.md)).
-`lane(v, i)`, erased, is `pattern` of lane `i`, 0 past the last; lanes
-determine the vector (`vector_injective`), and `vector_bits` reads them as one
-number. Where a vector is expected, a list literal of exactly `count(lanes)`
-items of the lane type builds one (another count is LUS2001; `[e; n]` builds
-none): it is `splat` of item 0 then `insert` of each next item in order,
-running as those calls do; it is a value form where all items are literals, and
-the checker computes it to one where all are closed
-([Constants and keys](values.md#constants-and-keys)). `lane` computes on
-`splat` and `insert` at a closed index below the count.
+A vector is `count(lanes)` integers, lane 0 at the lowest address. Its layout,
+and how it crosses to C, are [Compilation](compilation.md). `lane(v, i)`,
+erased, is `pattern` of lane `i`, 0 past the last, and the lanes determine the
+vector. Where a vector is expected, a list literal of exactly `count(lanes)`
+items of the lane type builds one, and `[e; n]` with `n` the count is
+`splat(e)`; another count is LUS2001. The list is `splat` of item 0 then
+`insert` of each next item in order, running as those calls do; it is a value
+form where all items are literals, and the checker computes it to one where
+all are closed ([Constants and keys](values.md#constants-and-keys)). `lane`
+computes on `splat` and `insert` at a closed index below the count.
 
-Each operation is an external, one instruction or intrinsic, with sign,
-width and count as keys, stated lane by lane as the scalar operation of
-`fixed_integers.lus` on that lane. With `l(v)` lane `i`, `w` the width in
-bits and `val` the value of bits at the sign:
-
-| Extern | Lane `i` of the result |
-|---|---|
-| `splat(x)` | `pattern(x)` |
-| `extract(v, i, inside)` | the integer `x` with `Equal(pattern(x), lane(v, natural(i)))` |
-| `insert(v, i, x, inside)` | `pattern(x)` at `natural(i)`, `l(v)` elsewhere |
-| `shuffle(a, b, indices, inside)` | `shuffled(a, b, content_at(indices, i))` |
-| `wrapping_sum`, `wrapping_difference`, `wrapping_product` | `natural_total_remainder(natural_sum(l(a), l(b)), power_of_two(w))`, and so on |
-| `fixed_integer_minimum`, `fixed_integer_maximum` | `val` of it is `integer_minimum(val(l(a)), val(l(b)))`, or `integer_maximum` |
-| `and`, `or`, `xor` | `bitwise(.And, w, l(a), l(b))`, and so on |
-| `not(a)` | `truncated_difference(truncated_difference(power_of_two(w), 1), l(a))` |
-| `shift_left`, `shift_right` | as the scalar shifts, owing `NaturalLess(l(b), w)` in every lane |
-| `rotate_left`, `rotate_right` | `rotation(w, natural_total_remainder(l(b), w), l(a))`, and its complement |
-| `count_ones`, `count_leading_zeros`, `count_trailing_zeros` | `ones`, `leading_zeros`, `trailing_zeros` of `l(a)` |
-| `swap_bytes`, `reverse_bits` | `reverse_digits(8, natural_total_quotient(w, 8), l(a))`, `reverse_digits(1, w, l(a))` |
-| `less(a, b)`, `equal(a, b)` | a mask lane, all ones where it holds |
-| `select(mask, a, b)` | `pick(top_set(width, l(mask)), l(a), l(b))` |
-| `reduce_sum`, `reduce_and`, `reduce_or`, `reduce_xor`, `reduce_minimum`, `reduce_maximum` | one integer, folded from lane 0 |
-
-The indices of `shuffle` are a key, `indices: constant Array(u32,
-count(out))`, naming lanes of `a` then `b`; `inside` computes on them. A
-vector is read and written in a cell as any `free` value, and from the cells
-of an array of its lane type at index `i` by `load_lanes` and `store_lanes`
-(lane `j` is cell `i + j`), which owe the range inside the array, and for
-the load that its cells are `Filled`; the aligned forms also owe
-`Aligned(Vector(sign, width, lanes), at)` and an index that is a multiple of
-the count. A vector never crosses to C.
+Each operation is an external of `simd.lus`, one instruction or intrinsic,
+with sign, width and count as keys, stated lane by lane as the scalar
+operation of `fixed_integers.lus` on that lane. What each states is in
+`simd.lus`. A vector is read and written in a cell as any `free` value.
 
 **Parts.** `Part`, of class `ghost` in `memory.lus`, is the positive
 rationals as continued fractions, so equal parts are one value:
@@ -779,14 +692,13 @@ public Part = ghost type { Whole(n: Natural), Fraction(whole: Natural, rest: Abo
 
 `.Whole(n)` is `n + 1` and `.Fraction(w, rest)` is `w + 1/rest`; `.Last(n)` is
 `n + 2` and `.More(n, rest)` is `n + 1 + 1/rest`. The constructors are not
-exported. Where a `Part` is expected a number is that part, and `3/4` is the
-exact quotient `3 / 4` of two parts; a `Natural` becomes one by `part(n)`.
-Each stands in types. `part_sum`, `part_quotient`, `part_half`,
-`part_product(outer, inner)` (the part of a token held in a content whose
-access has part `outer`), `PartLessOrEqual` and `PartLess` are definitions over
-`part_top` and `part_bottom` in lowest terms, decided by
-[Decided arithmetic](proofs.md#decided-arithmetic). Any part reads; part 1
-writes, moves out and ends a cell. How parts are split and joined is
+exported. A number where a `Part` is expected is a part
+([Literals](values.md#literals)). The functions and orders of parts are
+definitions of `memory.lus` over the top and the bottom of a part in lowest
+terms, and [Decided arithmetic](proofs.md#decided-arithmetic) decides them;
+`part_product(outer, inner)` is the part of a token held in a content whose
+access has part `outer`. Any part reads; part 1 writes, moves out and ends a
+cell. How parts are split and joined is
 [The search for tokens](tokens.md#the-search-for-tokens).
 
 **Rationals.** `Rational` of `rationals.lus` (`std.rationals`), of class
@@ -796,15 +708,9 @@ writes, moves out and ends a cell. How parts are split and joined is
 public Rational = ghost type { public Zero, public Positive(part: Part), public Negative(part: Part) };
 ```
 
-`.NonNegative(n)` is a natural as an integer, and `rational_of_integer` an
-integer as a rational. The functions read a rational as `rational_top(x)` over
-`rational_bottom(x)` in lowest terms and give their result by
-`rational_fraction`: `rational_sum`, `rational_difference`, `rational_product`,
-`rational_negation`, `rational_absolute`, `rational_inverse` and
-`rational_quotient` (both `0` at a zero divisor), and the orders
-`RationalLessOrEqual` and `RationalLess`.
+Its functions, in `rationals.lus`, read a rational in lowest terms.
 [Decided arithmetic](proofs.md#decided-arithmetic) decides what is linear over
-rationals; `rationals.lus` proves the field and order laws for the rest.
+rationals, and `rationals.lus` proves the field and order laws for the rest.
 
 **One address at another type.** `retype` gives the same address at another
 type, no larger. It takes no token and is no instruction:
