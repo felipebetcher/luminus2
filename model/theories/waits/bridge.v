@@ -395,8 +395,7 @@ Proof.
     left. split; [done|discriminate].
   - (* An observation: no ghost step. *)
     split.
-    { intros s' Hs'. simpl. destruct (decide (v = LitV u)) as [Hv|Hv]; [|lia].
-      match goal with H : v = LitV u → _ |- _ => destruct (H Hv) as [_ Hnot] end.
+    { intros s' Hs'. simpl. case_decide as Hd; [destruct Hd as [_ Hnot]|lia].
       rewrite /tokens filter_cons /=. rewrite decide_False; [lia|].
       simpl. intros ->. done. }
     left. split; [done|]. split; [done|]. split; [done|].

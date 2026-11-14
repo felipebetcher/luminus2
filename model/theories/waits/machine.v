@@ -12,9 +12,9 @@
       step of their closure in the same step, a spawn makes the thread, and a
       set takes the step of its store.
     - An observation is a load: where it reads the value that says a signal
-      is unset, the signal must be unset in the ghost state, and the thread
-      gets one wait on it. A turn that waits spends one. So once a signal is
-      set, its thread can wait on it only as often as it observed it before.
+      is unset while the signal is unset in the ghost state, the thread gets
+      one wait on it. A turn that waits spends one. So once a signal is set,
+      its thread can wait on it only as often as it observed it before.
 
     Levels and ranks are lists of naturals, the shorter first and then in
     lexicographic order ([shortlex]): well founded, with no largest. The
@@ -290,17 +290,17 @@ Section machine.
           (WExpr t (mkExpr (of_val v) 𝓥'))
           (WState (mkPState σ' ps xs) (after_set c t f fs owed s rest) obs
              (Some (t, SetSignal s))) []
-    (** A load that observes [s]: where it reads [u], [s] is unset, and the
-        thread may wait on it once. *)
+    (** A load that observes [s]: where it reads [u] while [s] is unset, the
+        thread may wait on [s] once. It never blocks: a read of [u] after [s]
+        is set gives no wait. *)
     | observe_step t 𝓥 𝓥' σ σ' ps xs c obs lab e1 v s u :
         nopro_lang.base_step (mkExpr e1 𝓥) σ [] (mkExpr (of_val v) 𝓥') σ' [] →
-        (v = LitV u → s < length (config_levels c) ∧ s ∉ config_set c) →
         base_step
           (WExpr t (mkExpr (Ghost GhostObserve [] [e1; literal s; Lit u]) 𝓥))
           (WState (mkPState σ ps xs) c obs lab) []
           (WExpr t (mkExpr (of_val v) 𝓥'))
           (WState (mkPState σ' ps xs) c
-             (if decide (v = LitV u) then (t, s) :: obs else obs) None) [].
+             (if decide (v = LitV u ∧ s ∉ config_set c) then (t, s) :: obs else obs) None) [].
 
   Lemma wto_of_val v : wto_val (wof_val v) = Some v.
   Proof. destruct v as [t v]. rewrite /wto_val /wof_val /=. by rewrite nopro_lang.to_of_val. Qed.
