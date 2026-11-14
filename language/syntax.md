@@ -974,22 +974,35 @@ of the branch.
 - The first branch that falls through fixes the tokens every other branch
   leaves; each is asked at the end of the others, as a call asks a found binder
   ([The search for tokens](tokens.md#the-search-for-tokens)). An outside token
-  still unused at its own path is that token, not another of its type. A token
-  one branch leaves and another does not is LUS4023.
+  still unused at its own path is that token, not another of its type. Where
+  no token answers, the token of its former that keeps the most of it does,
+  as at a call of a loop ([The carried type](values.md#loop)). A token one
+  branch leaves and another does not is LUS4023, and so are two that keep as
+  much.
+- The parts of a token's type the branches leave different are opened as the
+  carried type of a loop opens them: compared from the top, a part that
+  converts kept, one head called on arguments compared argument by argument,
+  any other part opened, and a part that names what only a branch has opened
+  too. An opened part is an erased value each branch gives, and a part that
+  holds one value at every end, in one token or several, is one. A token
+  `Count(n + 1)` on one branch and `Count(n + 2)` on another comes out a
+  `Count` of an erased count.
 - Paths meet only at a `match` the program writes: a token left unused at
   the end of a block is the usage error of [Blocks](#blocks) (LUS4001).
 - An access left with different contents ends with the `match` of the scrutinee
   over them, where the scrutinee is a variable, and otherwise with an erased
   field of the value of the branch; where every branch left it full, it is
-  `.Initialized` of that. The `Effects`, whatever the scrutinee, keeps what
+  `.Initialized` of that, since two such contents are one constructor and
+  only their values open. The `Effects`, whatever the scrutinee, keeps what
   each branch did in an erased field of its value, which may name what only the
   branch has; its trace after the `match` is `append(did, done)`
   ([The trace](library.md#the-trace)).
 - A local the branches rebind has the value they agree on, or the `match`
   over them, and the type the first falling-through branch leaves (others
   differ: LUS2001).
-- A content or a type that names what only a branch has does not leave it:
-  "give it in the value of the branch" (LUS4023).
+- A token whose type names what only a branch has where no part opens, a
+  type that is no former called on arguments, does not leave it: "give it in
+  the value of the branch" (LUS4023).
 - A branch that ends in a `loop` owes what the loop owes first
   ([`loop`](values.md#loop)), then what it leaves, at each exit; so do the
   branches after `else` of a binding with exits. A branch that ends in a call

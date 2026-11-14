@@ -108,9 +108,10 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   statement, where only a token as it stands answers it. A loop and a
   join point are handed every token the search could take inside
   (`loops.rs`, `handed_locals`, never the mark of a cell); at a call of
-  a loop and at an end, one a use on the path spent is asked of the
-  search, as a call asks one it leaves out (`carried_operand`), and the
-  access to a cell comes back out of the loop. A loop that writes a
+  a loop, one a use on the path spent is asked of the search, as a call
+  asks one it leaves out (`carried_operand`), and its exits meet as the
+  ends of a `match` do (`meetings`), so every token it carries comes back
+  out of it but one an exit's value took. A loop that writes a
   local with an address hands on the value of the cell as an erased
   binder with no name, before the access, which holds
   `.Initialized(v)` of it (`with_cells`).
@@ -286,7 +287,15 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   used once that their body reads and every local whose type names one
   handed, with a name or with none, each found by the local it stands
   for (`Handed`, `Run::standing_for`), the dependents by an index of the
-  scope (`Dependents`). An end of a part is a block checked against that part's
+  scope (`Dependents`). A loop's exits meet (`meetings`): its result is
+  decided once its body is walked, the result of its join point an
+  unknown under its binders that the meeting solves; a loop none of whose
+  binders takes a value used once carries no token and is decided before
+  its body. A loop at an end of another part gives that part's result
+  only where it jumps to a loop around it; any other is a value there.
+  A write through an address, `mutable p.dereference = e;`, writes the
+  cell and not the local `p` (`written_locals`). An end of a part is a
+  block checked against that part's
   tuple type, where a jump stands; a jump anywhere else in code that
   runs is LUS5002. A function in a body whose body names `self` or its
   label is a join point called with its binders. A join point of a loop
@@ -526,7 +535,13 @@ local with an address; a part whose walk waited on an
 unknown and that then gives a new value, which has no statement to be
 bound in front of (LUS2002); a loop whose carried token changes its
 type other than by a write to a cell, whose rounds open what differs
-(`language/values.md`, The carried type); a vector; a name
+(`language/values.md`, The carried type); a token given back in the
+entry of a label, which does not reach the label's body; a part a
+`match` on a variable leaves different, which is an erased field and not
+the `match` of the scrutinee over them; a token in a field of a local a
+loop carries, given back by a use of that field, which the call does not
+carry as the whole local; a branch no value reaches in a `match` whose
+tokens cross (LUS9003); a vector; a name
 of a binder standing unapplied, which is checked
 as it stands. A term in a message is not
 written: a mismatch says no more than its code and its place, and a

@@ -78,8 +78,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   asked, and the only one: where its comparison meets an unknown, the
   run says what it does (`Run::comparison_stuck`), so an elaborator
   keeps it to ask again and no run that can wait has a rule that
-  refuses there. A part of another type is given back (`Mismatched`)
-  for whoever casts.
+  refuses there; `part_at`, a part a rule asks at a type, keeps it the
+  same way, and so does `fits_kept`, for a rule that states a type and
+  asks the type expected to fit it (`take_statement`, `label_begins`).
+  A part of another type is given back (`Mismatched`) for whoever casts.
 - A statement of a sequence is written in one place
   (`Sequence::push_written`), each of its terms taken where the sequence
   says the statement stands (`Check::statement_part`): the depth the
@@ -174,7 +176,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   replayed where the part stands. Whether the path to what is walked now
   used a local, or a field of it, is answered from an index of its uses
   in the log and the `match`es open (`Check::spent`), for a driver that
-  searches what is left.
+  searches what is left: as the path stood where a part walked later was
+  marked, inside `Check::as_at`, for a search answered after its
+  statement went on. A record a statement opened into names holds its
+  fields there (`opened_into_names`), and a use that read a field of it
+  on the way is told from a use of it whole (`spent_through_field`).
 - `action.rs` is rule 6 of Rules. A block states on each definition
   whether it is an action, with a rank; the rule of a mention and the rule
   of a call log the reasons a body gives, the replay of the count keeps

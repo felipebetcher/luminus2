@@ -137,8 +137,8 @@ by the kernel and the elaborator, and how a test runs.
     cell; `tokens.md`: The moves of the checker, What the checker knows
     of its tokens.
 
-24c. Where paths meet. `values.md`: The carried type; `syntax.md`:
-    `match`.
+24c. Where paths meet. `syntax.md`: `match`, Tokens; `values.md`:
+    `loop`, Tokens.
 
     Owes:
 
@@ -146,23 +146,14 @@ by the kernel and the elaborator, and how a test runs.
       written in three places (a jump and an end of a part, `ended_value`,
       `ending_cells`), and it was missed in each once. One point where a
       path leaves a block ends what the block holds, for every way out.
-    - A token a loop carries keeps its type at the entry, but the access
-      to a cell the loop writes. Where a call or an exit gives it
-      another, the rounds open the parts that differ (compared from the
-      top, shared and following parts), each round checking the body
-      again, at most `1 + N(V + 2)` rounds; the token that comes back keeps
-      the most of the request; a carried value taken on an exit is the
-      same question. A loop hands out the tokens read after it by name
-      and the accesses to cells: which others come back is the rounds'.
     - The tokens where the paths of a `match` meet: the first branch that
       falls through fixes the tokens every other leaves, each asked at
-      the end of the others; LUS4023 where one differs; an access left
-      with different contents ends with the `match` of the scrutinee
-      over them.
-    - A loop's call and exit tokens are requests of the search where a
-      use on the path spent them (`loops.rs`, `carried_operand`); a token
-      carried by a field of a local (a tuple a call gave back, not
-      opened) is carried as the whole local.
+      the end of the others; LUS4023 where one differs; the parts that
+      differ open as erased fields.
+    - The exits of a loop meet as the ends of a `match` do: every token
+      the loop carries comes back after it, but one an exit's value took.
+      A loop's call tokens are requests of the search where a use on the
+      path spent them (`loops.rs`, `carried_operand`).
 
 24d. Arrays by range and by cell. `memory.md`: Arrays; `tokens.md`:
     Cutting and mending, Opening.
@@ -244,7 +235,43 @@ by the kernel and the elaborator, and how a test runs.
       the library the comparison runs to the bound of steps, 16 s
       (LUS9002). `Plain` at an array waits on it.
 
-25. The `Effects`, `main`, the target, invariants and atomics.
+24g. The rounds of a loop and what enters a label. `values.md`: The
+    carried type; `syntax.md`: `match`.
+
+    Owes:
+
+    - A token a loop carries keeps its type at the entry. Where a call or
+      an exit gives it another, the rounds open the parts that differ
+      (compared from the top, shared and following parts, decided
+      equality for an address, a `Natural`, an `Integer` and a `Part`),
+      each round checking the body again, at most `1 + N(V + 2)` rounds;
+      the token that comes back at a call keeps the most of the request.
+      Today a call that gives another type is LUS4018 (`loops.rs`,
+      `call_loop`). A round is given up by dropping whole what it wrote:
+      the region and the log of the count by the kernel's checkpoint,
+      unknowns by the trail of `Attempt`, and every log the elaboration
+      appends to held in one value a round is given empty and that is
+      absorbed by a function naming each field, so a log added later
+      does not compile until it says how it is kept. `meetings.rs`,
+      `differing`, is the comparison.
+    - A token given back in the entry of a label (a `match` that jumps
+      out of itself, with code after it) does not reach the label's body:
+      the label's parameters are fixed before the entry is walked
+      (`loops.rs`, `label`, `handed_to_label`). Its non-jumping ends meet
+      as a `match`'s do.
+    - A part a `match` on a variable leaves different is an erased field
+      of each branch's value (`meetings.rs`); `syntax.md` asks the
+      `match` of the scrutinee over them, so that a later `match` on the
+      variable reads it back.
+    - A token in a field of a local a loop carries (a tuple a call gave
+      back, not opened), spent by a use of that field and given back as
+      another, is carried as the whole local: the record of its fields,
+      that one asked of the search (`loops.rs`, `carried_operand`). Today
+      the call passes the local whole (LUS4001).
+    - A branch no value reaches, in a `match` whose tokens cross, gives no
+      tuple (LUS9003, `meetings.rs`, `give`).
+
+25. The `Effects`, `main`, the target, invariants and atomics.25. The `Effects`, `main`, the target, invariants and atomics.
     `library.md`, `concurrency.md`.
 
     Owes:

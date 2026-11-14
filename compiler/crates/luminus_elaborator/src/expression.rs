@@ -2278,7 +2278,7 @@ pub(crate) fn record_of(
     checked(check, node, built, expected)
 }
 
-/// Finds the constructor of a name among those of the type expected. It/// Finds the constructor of a name among those of the type expected. It
+/// Finds the constructor of a name among those of the type expected. It
 /// stands apart from `construct`, which nests once for each level of a
 /// value written with constructors, so that the frame of that walk holds
 /// none of this.
