@@ -22,7 +22,7 @@ is your call, and you will keep building on it.
   it stops at the first failure. Fix a failure and rerun only what
   failed, then `check.sh` once more before the commit. Every check of
   the oracle and of meetings is the closing run of a phase
-  (`tests/CLAUDE.md`), which takes about ten minutes.
+  (`tests/CLAUDE.md`), which takes about five minutes.
 - Every test and lint runs in the one profile `cargo test` builds, with
   no `--release`. After a change in the kernel that profile rebuilds in
   seconds, incrementally; `--release` rebuilds from scratch, about two
