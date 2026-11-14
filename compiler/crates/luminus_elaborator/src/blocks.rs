@@ -36,6 +36,11 @@
 //! top level writes hides a root from the statement after it whatever
 //! the statement turns out to be.
 //!
+//! A file that writes a step of Cells and paths, a `.dereference`, a
+//! `.pointer`, an index step or a string, or a local of a body whose written
+//! type names `Array` and is not held erased, reaches `std.memory`
+//! (`writes_cells`), read from the syntax alone as `reaches` is.
+//!
 //! Time: O(the nodes of the file + the mentions), each statement walked
 //! once with a stack of its own and none of the thread, and O(blocks log
 //! blocks) for the order. Space: the names of the file and the mentions.

@@ -13,13 +13,36 @@
 //! Whether each definition is an action is stated when the block ends,
 //! from the reasons the rules found in each body (`actions.rs`). A member
 //! is decided as soon as it has a type where the type alone says: an
-//! action, or an erased function. The block is elaborated a second time
-//! only where `actions.rs` asks.
+//! action, or an erased function. The block is written once: the end of
+//! the block decides each binding that waited for the answer
+//! (`actions.rs`).
+//!
+//! `elaborate` gives an `Elaborated`: the frozen block, the names it gives,
+//! the place of each member, its diagnostics, what was not checked, and what
+//! it read of other blocks.
+//!
+//! A block that stands is shown to the kernel before it is shared
+//! (`Kernel::admit`, with `LeastRanks` to find the ranks of its levels): the
+//! kernel's walk keeps what the block states of its levels, and its refusal
+//! is LUS7001 at the member refused. The walk keeps no level: it writes a
+//! site on each sort and on each mention of a block that has a level, and
+//! none on a mention of a block with none. A cycle of levels is LUS2006 at
+//! the place the site that closes it was written (`kernel_refused`).
+//!
+//! The kinds of the function types that read a `type` while it lacks
+//! constructors are found when it has its last one, in place, and what
+//! branched on one waited for it (`Check::kinds_owed`).
+//!
+//! A top-level declaration of a file whose `Header` says it knows (a module
+//! of the root `std`) that has the name and the shape of a name the rules
+//! know is stated so in its block (`state_known`), and each member whose
+//! type has a proposition for its result is stated to give a proof at any
+//! arguments (`state_proofs`).
 //!
 //! The shape of a `type` and of its constructors is not judged here: the
 //! kernel's rules of a declaration answer when the block is admitted.
 //!
-//! Time: the walk of each statement, once or twice, and the freeze of the
+//! Time: the walk of each statement, once, and the freeze of the
 //! block. Space: the builder and the region of the check, which the next
 //! block uses again.
 

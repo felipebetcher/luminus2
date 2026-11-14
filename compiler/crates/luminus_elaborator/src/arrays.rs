@@ -17,6 +17,10 @@
 //! types`). `[e; n]` is the same, with `n` a closed number where code
 //! runs.
 //!
+//! A list of cells found where an array is expected reaches here from
+//! `expression.rs`, `fit_or_cast` and `checked`, as `cells_where_array`,
+//! before any cast is tried.
+//!
 //! Time: O(the items) for a literal, O(1) beside its parts for a list
 //! seen as an array.
 

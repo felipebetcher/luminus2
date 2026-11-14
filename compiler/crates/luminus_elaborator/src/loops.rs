@@ -11,19 +11,43 @@
 //! a part writes is read once for each statement, by the walk that reads
 //! what it mentions (`blocks.rs`, `writes`).
 //!
+//! A write binds a constant where the local it hides is one. A part that
+//! writes a constant binds it again as a constant after it, and a loop
+//! that writes one gives its join point a constant binder, which the
+//! kernel refuses (LUS2034). A write through an address, `mutable
+//! p.dereference = e;`, is the statement `write(at = p, value = e)`: it
+//! writes the cell and not the local `p` (`written_locals`), and leaves
+//! the access out for the search (`expression.rs`, `dereferenced`, reads
+//! `p.dereference`). A field of an address, or of a local with an address,
+//! is written in its cell (`written_through`).
+//!
 //! **A loop** is a join point (`luminus_kernel`, `join.rs`) bound in front
 //! of its statement and called where it is written. Its binders are its
 //! written variables, what it carries, and its invariants: it carries the
 //! values used once around it that its body names and each local whose
 //! type names one of those, a hypothesis among them, each found by the
 //! local it stands for and not by its name (`Handed`), and the tokens the
-//! search could take inside; its result is the tuple of the
-//! written variables, its value and what it carries, which the statement
-//! in front opens. A token a use on the path spent is asked of the search
-//! at a call and at an end. A local with an address the loop writes is
-//! no written variable: the value of its cell is one, erased, and the
-//! access to the cell holds it (`with_cells`). A loop at an end of another, where nothing follows it
-//! in that one's body, gives that one's result.
+//! search could take inside; its result is the tuple of the written
+//! variables, its value and what it carries, which the statement in front
+//! opens. A token a use on the path spent is asked of the search at a call
+//! and at an end. A local with an address the loop writes is no written
+//! variable: the value of its cell is one, erased, and the access to the
+//! cell holds it (`with_cells`). A loop at an end of another part gives
+//! that part's result only where it jumps to a loop around it; any other
+//! is a value there, with a result of its own (`paths.rs`, `hands_on`).
+//!
+//! The types of a loop, and what its parts in work are checked against
+//! while its body is walked, are written over its binders in place of the
+//! locals they stand for, as its body reads them (`Rebinding`). A join
+//! point, a loop and a label are handed the values used once that their
+//! body reads and every local whose type names one handed, with a name or
+//! with none, each found by the local it stands for (`Handed`,
+//! `Elaboration::standing_for`), the dependents by an index of the scope
+//! (`Dependents`). A loop's exits meet as the ends of a `match` do
+//! (`meetings.rs`): its result is decided once its body is walked, the
+//! result of its join point an unknown under its binders that the meeting
+//! solves. A loop none of whose binders takes a value used once carries no
+//! token and is decided before its body.
 //!
 //! **An end** of a part is a block whose value is the part's: a block is
 //! one where the type expected of it is the tuple type of a part in work,
@@ -33,6 +57,28 @@
 //! `name.break(e)` is a jump, of the result of the loop; any other value
 //! is the tuple of the current values of the names written and carried
 //! and of that value. A jump anywhere else in code that runs is LUS5002.
+//!
+//! **A function in a body** whose body names `self` or its label is a join
+//! point called with its binders. A join point of a loop or of such a
+//! function, where the library gives a fuel, has one more binder, last,
+//! its fuel (`measure.rs`).
+//!
+//! **A label.** A block, `match` or `loop` that jumps out of itself and is
+//! the whole value of its statement is the entry of a label bound in front
+//! of the statement: its ends call the label with what it writes, its
+//! value and what is used once after it, and the rest of the sequence is
+//! the label's body (`label`). One inside an expression is LUS5006. A
+//! statement form that takes the value of a part that jumps out of itself
+//! some other way than by a name, as a pattern does, joins `label` where
+//! it walks it.
+//!
+//! Not read yet: a write through a field or an index other than those
+//! above; a loop whose carried token changes its type other than by a
+//! write to a cell, whose rounds open what differs (`language/values.md`,
+//! The carried type); a token given back in the entry of a label, which
+//! does not reach the label's body; a token in a field of a local a loop
+//! carries, given back by a use of that field, which the call does not
+//! carry as the whole local.
 //!
 //! Time: for each part that writes, its tuple, and one statement in
 //! front; for a loop, its body once, and O(its binders) at each call.

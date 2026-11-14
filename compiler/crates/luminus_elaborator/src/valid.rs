@@ -38,8 +38,10 @@
 //!
 //! LUS3005 where the hole fails, naming what failed.
 //!
-//! A hole of `Kept` is `.Alone`, each field by computation, or `.Exact`
-//! at the value `Valid` of the bytes reads (`kept`).
+//! A hole of `Kept` is `.Alone` where the type is whole and the part is
+//! 1, each field by computation, and otherwise `.Exact` at the value the
+//! bytes are read as, `Valid` of them giving the value and that it is
+//! filled, and `bytes_of_valid_value` that its bytes are those (`kept`).
 //!
 //! Not read yet: `Plain`, a tag read from a `u8` of the scope, and bytes
 //! written out before a stretch of numbers (phase 24).

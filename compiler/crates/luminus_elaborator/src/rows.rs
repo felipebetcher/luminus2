@@ -40,14 +40,14 @@
 //! (`join_row`), then, for each row before its own made only of
 //! constructors, the fact that the scrutinee is not that row, which the
 //! checker finds (`= _`, `facts`); each leaf that is code calls it, and
-//! proves those facts where it stands, from the hypotheses of its path. A body one leaf takes
-//! is written at its leaf and keeps the refinement of its path. OCaml
-//! counts the uses of a shared action after compiling and inlines one
-//! used once (`Simplif.simplify_exits`), which its named variables allow;
-//! a term here holds its variables by distance, so the binder is known
-//! before the tree is written, and the count is made first. Its
-//! or-patterns refine nothing in the body either (`typecore.ml`,
-//! `Ppat_or`).
+//! proves those facts where it stands, from the hypotheses of its path. A
+//! body one leaf takes is written at its leaf and keeps the refinement of
+//! its path. OCaml counts the uses of a shared action after compiling and
+//! inlines one used once (`Simplif.simplify_exits`), which its named
+//! variables allow; a term here holds its variables by distance, so the
+//! binder is known before the tree is written, and the count is made
+//! first. Its or-patterns refine nothing in the body either
+//! (`typecore.ml`, `Ppat_or`).
 //!
 //! A binding by a pattern is the same rows with one that goes on: the
 //! pattern of the statement, whose body is the rest of the block. A split
@@ -55,12 +55,41 @@
 //! with the rows after `else` as its other branches, so the block stays
 //! flat.
 //!
+//! Its rows read the type of the value where it stands, so what that type
+//! waits on is asked first, at last where it still waits (`unify.rs`,
+//! `pattern_asks`). A binding whose pattern has sides is the `match` of
+//! its sides, each giving the tuple of the names it bound, and the
+//! statement that opens the tuple. With `else`, the rest of the block is a
+//! label whose entry is the `match` of its sides and of its other
+//! branches, each side calling it (`loops.rs`, `label`). A pattern as a
+//! binder of a lambda is a binding of the binder at the head of the body.
+//!
+//! **What a branch binds.** The hypotheses of a branch are names of the
+//! scope that the source cannot write, entered after its fields: the stage
+//! that finds a hypothesis in scope reads them as any other. Those of a
+//! default branch, that the scrutinee is no value of a constructor with a
+//! branch of its own, are written by the rule of a function type
+//! (`excluded`). The default branch is handed the scrutinee by its rule
+//! (`Offer::given_back`), so a row there that names it takes it from the
+//! rule. The rules reach `Equal` only through a mention, so the type of a
+//! hypothesis is the `Equal` of the prelude, whatever the file binds that
+//! name to (`expression.rs`, `known_name`), and a branch that has one in a
+//! run with no prelude is LUS1004. A `match` on a class of a quotient that
+//! gives data takes for its proof the innermost local that proves it, or
+//! that gives it at the two values and the proof that they are related, or
+//! else the hole the checker decides under them (`respected`).
+//!
+//! A constructor a row names is written through `Elaboration::may_write`
+//! (`arms`, and `opens` for a pattern that opens a record), which
+//! or-patterns and patterns inside patterns come down to.
+//!
 //! Time: each split reads every row once, O(rows × their tests), twice
-//! where a body may be shared, and a row is copied into the branch of
-//! each constructor it does not rule out; a body is walked once. So a `match` whose rows are all constructors costs its patterns,
-//! and rows of wildcards and or-patterns over `n` places may cost
-//! exponentially in `n`, as any decision tree does (Maranget 2008,
-//! section 9). Space: the rows of the splits on the way.
+//! where a body may be shared, and a row is copied into the branch of each
+//! constructor it does not rule out; a body is walked once. So a `match`
+//! whose rows are all constructors costs its patterns, and rows of
+//! wildcards and or-patterns over `n` places may cost exponentially in
+//! `n`, as any decision tree does (Maranget 2008, section 9). Space: the
+//! rows of the splits on the way.
 
 use std::collections::HashMap;
 

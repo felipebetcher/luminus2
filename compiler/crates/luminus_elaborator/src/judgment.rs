@@ -14,6 +14,12 @@
 //! types as the facts. A hole whose type holds an unknown not solved yet
 //! waits on it, as a hole of arithmetic does (`decided.rs`).
 //!
+//! The facts of the scope are kept by the head of their type (`unify.rs`,
+//! `Hypotheses`), so a part is asked the facts of one judgment alone. The
+//! term holds the instances used and no certificate. A part that does not
+//! hold is LUS3007 for `Objective` and `Capturable`, LUS4019 for `Splits`,
+//! and LUS3006 for a `depth` not below the level.
+//!
 //! Time: the walk, and at each part one comparison for each fact of the
 //! judgment's head in scope. Space: the instances used.
 

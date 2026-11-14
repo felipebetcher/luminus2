@@ -36,14 +36,14 @@
 //! and the sequence written is one, whose names the kernel holds in one
 //! frame.
 //!
-//! A part that a rule looks at or gives to a binder, and that gives a
-//! new value, is bound in front of the statement in work (`front.rs`):
-//! the sequence of a block is held by the front while a statement's value
-//! is walked, and taken to add the statement once it is. A term written
-//! before such a name is bound is raised where it is used
-//! (`Elaboration::raised`). A function given whole as a field of a record
-//! in the value of a top-level definition is written as a member of the
-//! block (`lifted`).
+//! A part that a rule looks at or gives to a binder, and that gives a new
+//! value, is bound in front of the statement in work (`front.rs`): the
+//! sequence of a block is held by the front while a statement's value is
+//! walked, and taken to add the statement once it is. A term written
+//! before such a name is bound is raised by the writer where it is used
+//! (`luminus_kernel`, `Writing::raise`). A function given whole as a field
+//! of a record in the value of a top-level definition is written as a
+//! member of the block (`lifted`).
 //!
 //! The walk says where each node stands (`Check::at`) before the rule
 //! that reads it, and announces as a subject what it walks before the
@@ -51,6 +51,55 @@
 //! of, a scrutinee, a value a pattern opens. The rules count the uses
 //! from that (`luminus_kernel`, `count.rs`), and `usage.rs` writes what
 //! they refuse.
+//!
+//! A `match` whose scrutinee is fields of records from a variable with no
+//! value opens each record on the way in front of its statement and is the
+//! `match` on the last name, so a path is refined as it stands
+//! (`refined_path`; `language/syntax.md`, Refinement).
+//!
+//! `p.dereference` is read as `read(at = p)` or `move_out(at = p)` by the
+//! class of what `p` points to, bound in front and opened, its equation
+//! `same` taken apart so that the value read is the content
+//! (`dereferenced`, `front::taken_apart`), and `p.dereference.pointer` is
+//! `p`. `loops.rs` reads `mutable p.dereference = e;` as the statement
+//! `write(at = p, value = e)`. Each leaves the access out for the search.
+//!
+//! A `T` where a `Content(T)` is expected is its `.Initialized`: a
+//! constructor or a literal is walked at `T` and a name or a call whose
+//! type is `T` is wrapped (`initialized`).
+//!
+//! A value of a type that stands where another is expected, the two one
+//! former at arguments a proof in scope shows equal, is cast along each
+//! proof, left to right (`cast_where_equal`). Where no proof in scope
+//! shows two values equal, the hole of their `Equal` is decided there,
+//! quietly, by the arithmetic or decided equality: a goal that does not
+//! hold is no cast and no error (`decided_equation`). A tuple with no type
+//! to take, where several fields hold one local that a later type names,
+//! states after the last of them that each other one equals the first
+//! (`tuple_of_its_fields`).
+//!
+//! A `match` on a proof of `Equal` whose type expected is no proposition,
+//! whose branch refines a variable that nothing else in scope names, is
+//! written as a `cast` along an `ap` (`transport`), its branch walked with
+//! the name of the variable bound to the other side.
+//!
+//! A constructor is written through `Elaboration::may_write` where a value
+//! is built with or without its type before the dot (`constructing`). A
+//! field path reads through any constructor a field that is copied, and is
+//! LUS4022 for one used once (`taken_out`).
+//!
+//! **Not read yet.** `not_read` is the one error of a form the compiler
+//! does not read: LUS9003, "the compiler does not read this yet". The
+//! forms it is raised for here are `self` and `Self` outside the function
+//! or the `type` of a definition, `constant` in a part whose type was
+//! found late, a step after the address of a constant, a field of a cell,
+//! the address of a field of a local, an index after a field or a call,
+//! and the forms after these that no rule takes. A part whose walk waited
+//! on an unknown and then gives a new value has no statement to be bound
+//! in front of (LUS2002). A name of a binder standing unapplied is checked
+//! as it stands. A term in a message is not written: a mismatch says no
+//! more than its code and its place, and a definition is not yet printed
+//! behind its module.
 //!
 //! Time: one visit for each node, each O(1) beside the rule it asks and,
 //! where a type is written back, its quote. The walk nests as the source

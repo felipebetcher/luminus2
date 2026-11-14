@@ -16,14 +16,14 @@
 //! each member found.
 //!
 //! A binding of a call that leans on a member not decided yet has, until
-//! the answer, an unknown for its value (`front::decided_late`), so no
-//! rule opened it: the answer decides each such binding, a new value or
-//! its call, and a comparison that waited on one is asked then, as Agda
-//! wakes the constraints of a mutual block blocked on a meta when the
-//! meta is solved, at the end of the block (`checkMutual`,
-//! `wakeupConstraints`). The block is written once. Nothing that runs
-//! after the answer finds a reason, since only comparisons wait for it,
-//! so the answer is the least one and final.
+//! the answer, an unknown for its value (`front::decided_late`,
+//! `Role::Late`), so no rule opened it: the answer decides each such
+//! binding, a new value or its call, and a comparison that waited on one
+//! is asked then, as Agda wakes the constraints of a mutual block blocked
+//! on a meta when the meta is solved, at the end of the block
+//! (`checkMutual`, `wakeupConstraints`). The block is written once.
+//! Nothing that runs after the answer finds a reason, since only
+//! comparisons wait for it, so the answer is the least one and final.
 //!
 //! Time: O(members + mentions) for the answer, and O(1) for each binding
 //! decided. Space: one entry for each mention of a member of the block

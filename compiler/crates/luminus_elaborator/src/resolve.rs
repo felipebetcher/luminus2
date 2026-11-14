@@ -20,6 +20,12 @@
 //! path that ends in a module or in a member of another module binds
 //! its name to that module or to that member (`stands_for`): no member
 //! is made and nothing unfolds, so a type exported again is the type.
+//!
+//! The label of the function of a definition names the definition anywhere
+//! in its body, a lambda included, as `self` does where no function is
+//! written inside it (`Elaboration::self_label`). A name a block binds to
+//! a module or to a member is no local: it is kept beside the scope
+//! (`Elaboration::bind_alias`).
 
 use std::sync::Arc;
 

@@ -22,6 +22,13 @@
 //! (`decided.rs`), and an equation it decides is given back to the
 //! closure, until none is new.
 //!
+//! The hypotheses are the equations, the differences and the constructors
+//! a default branch excludes in scope, a record of them by its fields. A
+//! value of a record is read as its constructor at its fields, the
+//! positions of a head are read off its type at its own mention, a tuple
+//! is a constructor of one case, and a field of a value that waits is the
+//! head of that field.
+//!
 //! **The proof** is a sequence of statements, one for each step of the
 //! explanation, written by the kernel (`luminus_kernel`, `proof.rs`): a
 //! hypothesis is its proof, `symmetry` and `transitivity` are calls of the
@@ -41,6 +48,23 @@
 //! A goal of the arithmetic that is none of these is decided here only
 //! where the equations alone contradict each other (`contradicted`): the
 //! `match` with no branch at that goal.
+//!
+//! **A refutation that waits on a `match`.** A refutation not found that
+//! waits on a `match` on a variable of a `type` with no index is searched
+//! again under each constructor (`Check::probe`), its proof the `match` on
+//! the variable (`by_cases`, a limit of splits that only refuses). One
+//! that waits on a `match` on another value takes the value over by a new
+//! variable, with its equation and the hypotheses that read it over the
+//! variable (`generalized`, `Check::over_variable`), then splits the
+//! variable. LUS3002 where the goal is not proved.
+//!
+//! **Not written yet: a `congruence` for a move of the search.** A
+//! `congruence` written for a hole or a request must name nothing of the
+//! scope that a lambda does not capture: the values it would name are
+//! passed first in a tuple, `function (held: H, x: A(held)) { .. }`, by
+//! `congruence_with` of the prelude. A value is a variable with its fields
+//! taken, and the tuple also takes each value whose type names one it
+//! takes. It is erased.
 //!
 //! Time: the reading of the goal and of the hypotheses that are
 //! equations or differences, each value once a level; the closure; and

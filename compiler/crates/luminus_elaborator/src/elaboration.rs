@@ -33,6 +33,11 @@
 //! Baker): O(the binders between the two scopes), and nothing where the
 //! walk stood in a scope that is still open around this one.
 //!
+//! **The writer.** `Elaboration` is what the kernel's `Check` runs over
+//! (`Ck`): it holds the kernel's `Writer`, the builder of the block and
+//! the environment of the scope the next node stands in, and writes what
+//! the rules write. The rest is what the walk keeps beside it.
+//!
 //! **Unknowns.** An unknown belongs to the scope it was made in, which it
 //! does not copy: it holds the environment of that scope, a frame that
 //! exists, and the time of the clock. Whether a variable is in the scope
@@ -46,6 +51,11 @@
 //! **Giving up.** An attempt marks the kernel's checkpoint, the unknowns
 //! (`unknowns.rs`) and the logs (`logs.rs`), and giving it up takes back
 //! all three.
+//!
+//! **Walking elsewhere.** There is one way to walk elsewhere and come back
+//! (`elsewhere`): it enters the other scope and the parts in work there,
+//! and closes in the writer what the walk left open
+//! (`TermBuilder::attach`), whatever the walk answers.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

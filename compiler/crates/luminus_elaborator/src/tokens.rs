@@ -41,16 +41,54 @@
 //! access of some part, and after the statement `freeze` takes back what
 //! the call gave back (`refrozen`).
 //!
+//! **Where the address is read.** An address is read as a root and steps
+//! (`addresses.rs`). The candidates at the roots of the class of the
+//! address asked answer first, each through the equations in scope that
+//! define a root; where none of those answers, every other does. A token
+//! above the address asked is cut down to it a step at a time, and pieces
+//! below it are mended where their shell is at it, each piece found at its
+//! own address (`pieces.rs`; `cut_down`, `mended_at`). A token in the
+//! content of an access in scope is reached by cutting the access
+//! (`opened_content`).
+//!
 //! **Moves.** Each thing the search does to a token is a call of a
 //! `tracked function` of `memory.lus` it writes, bound in front of the
 //! statement (`split_part`, `join_part`, `forget`, `thaw`), given each token it
 //! moves by its name, so the kernel counts and types it as any call.
+//!
+//! **Loops and join points.** A loop and a join point are handed every
+//! token the search could take inside (`loops.rs`, `handed_locals`, never
+//! the mark of a cell). At a call of a loop, a token a use on the path
+//! spent is asked of the search, as a call asks one it leaves out
+//! (`carried_operand`), and its exits meet as the ends of a `match` do
+//! (`meetings.rs`), so every token it carries comes back out of it but one
+//! an exit's value took. A loop that writes a local with an address hands
+//! on the value of the cell as an erased binder with no name, before the
+//! access, which holds `.Initialized(v)` of it (`with_cells`).
 //!
 //! The search never goes back: it reads what is in scope, writes each move
 //! once and takes the one token that answers, as VeriFast, CN and Steel
 //! take the unique match and never backtrack (Jacobs et al., NFM 2011,
 //! `assertions.ml`, `consume_chunk_core`; Pulte et al., POPL 2023, 2.5;
 //! Fromherz et al., ICFP 2021, 4).
+//!
+//! **Not written yet: the facts of the tokens.** The six facts of
+//! `memory.lus` (`bounded`, `apart`, `held_ranges_do_not_overlap`,
+//! `agree`, `below_frozen` and `placed`) of the tokens in scope are
+//! hypotheses of a hole only where the hole speaks of what the fact speaks
+//! of: `placed` where the goal or a hypothesis not stated of a token
+//! mentions `address`, `size`, `align` or `Aligned`; `bounded` and the
+//! part of `below_frozen` where it mentions a `Part` or its operations;
+//! the others everywhere. A goal that holds an unknown speaks of
+//! everything. A fact of two tokens is stated only where a problem of
+//! decided arithmetic or of decided equality names what it speaks of in
+//! each token: the addresses for `apart`, the starts and counts for
+//! `held_ranges_do_not_overlap`, the contents for `agree`; it is not read
+//! of two accesses inside two fields of one record, which are apart by
+//! their paths. A request at an address that nothing ties to a second
+//! token reads no pair. This bounds the cost: a hole reads the facts of
+//! the tokens it mentions, so a scope of N tokens adds no fact, and no
+//! pair, to a goal that mentions none.
 //!
 //! Time: for a request, O(the tokens of its former in scope), each one
 //! comparison of two addresses and, where conversion does not answer, two

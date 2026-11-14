@@ -1,5 +1,5 @@
-//! Literals (`language/values.md`, Literals): a number, a list, and a
-//! value repeated.
+//! Literals (`language/values.md`, Literals): a number, a float, a list,
+//! a value repeated, a string, and the address of a constant.
 //!
 //! A number is typed by the type expected of it. At the `Natural` and at
 //! an integer type of a closed sign and width it is one node that
@@ -13,14 +13,35 @@
 //! zero, where nothing runs, and cannot be inferred where code runs,
 //! since no integer type is the default.
 //!
+//! Where a `Part` or a `Rational` is expected, a number is `fraction(n,
+//! 1)` of the module of its type (`fraction_of`, with `Name::PartFraction`
+//! and `Name::RationalFraction`), LUS2039 for a part not above zero. A
+//! number of the integers where a part or a rational is expected is
+//! LUS2001 with its conversion named (`expression.rs`,
+//! `conversion_named`).
+//!
+//! A float is `from_bits(p, bits).x`, a value form, at the precision `p`
+//! of its type: the bits are those Rust's reading of the decimal gives at
+//! `f32` or `f64` (`float_at`), so the kernel reads nothing of the
+//! decimal.
+//!
 //! A list is one node whatever its length, and its values are walked in
 //! a loop, each against the type of the values of the list expected.
 //! `[e; n]` is the call `replicate(n, e)` of the library.
 //!
+//! A string is its bytes and the zero that ends them, a key of
+//! `text_address` of `memory.lus` where code runs and of `text_of` where
+//! nothing does (`string`). `.pointer` of a constant is `constant_address`
+//! of its value, a key (`constant_address`; `expression.rs`, `operand`).
+//! The `Frozen` of each, of `text_frozen` and `constant_frozen`, is read
+//! by the search where no access answers (`tokens.rs`, `thawed`). A file
+//! that writes a string reaches `std.memory` (`blocks.rs`,
+//! `writes_cells`).
+//!
 //! Not read yet: a number at an integer type whose sign or width is a
 //! key, which stands as a `match` on the key (Constants and keys); a
-//! float, whose literal is a call under a key; and a part, a string, an
-//! array and a vector, which are values of `memory.lus`.
+//! float at a precision that is a key; and a vector. An array is read in
+//! `arrays.rs`.
 //!
 //! Time: O(d²/81) for a number of d decimal digits
 //! (`luminus_structures::natural`), and O(the values) for a list.

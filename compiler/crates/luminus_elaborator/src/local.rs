@@ -15,7 +15,8 @@
 //! value the body needs can be written in the body at no cost, and a
 //! value of the program cannot be copied, which would run it again.
 //!
-//! Its name stands only as a callee (LUS2018), and a call of it is the
+//! A new member a block binds by name goes through `over_locals`. Its
+//! name stands only as a callee (LUS2018), and a call of it is the
 //! member at the locals it closes over, then at the entries written. A
 //! `type` a block binds is a former over the same locals, before its
 //! declared parameters, and its name and `Self` are the former at them.

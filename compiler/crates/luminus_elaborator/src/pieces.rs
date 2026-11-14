@@ -18,6 +18,13 @@
 //! field no piece gave, and an erased one whose type is as it was, is
 //! the shell's, and any other erased field is decided at the new fields.
 //!
+//! Not written yet: a mend that waits. A mend whose content asked holds an
+//! unknown (`.Initialized(v)` with one in `v`) and whose fields are all in
+//! the program waits, where the first mend fails, for the statement that
+//! asks it, which fixes the erased fields the mend leaves open from what
+//! the statement asks of the record. A mend at the end of a scope does not
+//! wait.
+//!
 //! Time: O(the fields of the record) a cut or a mend, each piece one
 //! value written back.
 

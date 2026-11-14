@@ -12,6 +12,10 @@
 //! token that every end left as it was is that token still, and does not
 //! cross.
 //!
+//! An end no value reaches fixes nothing and is asked nothing. A branch no
+//! value reaches in a `match` whose paths hand on tokens or written locals
+//! is not read yet (LUS9003).
+//!
 //! **What opens.** Two types are compared from the top, each before any
 //! definition in it is unfolded: a part that converts is kept; where both
 //! are one former, constructor or declared member called on arguments,
@@ -25,6 +29,9 @@
 //! erased field (Shared), as Plotkin's same pair of disagreeing terms is
 //! one variable.
 //!
+//! A part that a `match` on a variable leaves different is an erased
+//! field, and is not yet the `match` of the scrutinee over them.
+//!
 //! **Waiting in place of walking twice.** What crosses and what opens is
 //! known once every end is walked, and the result of the `match` is what
 //! each end is checked against. So the result is an unknown type made
@@ -36,6 +43,25 @@
 //! names, the value, the opened parts, erased, and the tokens. Each end is
 //! then taken up where it stood and gives its value or its tuple. No
 //! branch is walked twice and nothing is undone.
+//!
+//! A rule that reads the result before the ends are walked (a `cast`
+//! written for a proof, `expression.rs`, `transport`; a proof or a class
+//! of a quotient taken apart; a motive refined for a scrutinee; a join
+//! point of shared rows; a statement that takes a value apart) decides the
+//! meeting first, with nothing crossing (`decided_before`).
+//!
+//! **Not written yet: logs** (`language/syntax.md`, Where paths meet).
+//! Where a result, an invariant of a loop or an exit asks a log with its
+//! entries left out, the entries are found by taking the index where the
+//! paths began off the other end of the index in scope, one step of the
+//! declared operation at a time: an application of the operation whose own
+//! entries are stuck, what a callee did, is one layer, and a `match` stuck
+//! on its scrutinee is a `match` among the entries. The proof that the
+//! index is the operation of the entries and the start is made of the unit
+//! and associativity lemmas `#[log]` names, `symmetry` and `transitivity`,
+//! and the token is cast along it. The search never reduces the operation
+//! over an index the program holds (rule 6 of `language/theory.md`,
+//! Rules).
 //!
 //! Time: at each end, O(the tokens of the scope) to read what is live,
 //! and for each token that crosses one request of the search and one

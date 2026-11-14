@@ -2,8 +2,8 @@
 //! Attributes), read in one place.
 //!
 //! `inline`, `noinline` and `cold` say how a definition is compiled, and
-//! `budget(n)` how far it is checked; the checker reads nothing of the
-//! first three. `tagged(W)`, of layout, gives a `type` the tag shape with
+//! `budget(n)` how far it is checked; the checker reads the effect of
+//! none of them yet. `tagged(W)`, of layout, gives a `type` the tag shape with
 //! a tag of the bytes of `W`, one of `u8`, `u16`, `u32` and `u64`, where
 //! the niche shape would apply: the former states it (`Declaration::Former`)
 //! and `layout` reads it (`luminus_kernel`, `layout.rs`). A name that is no

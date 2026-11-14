@@ -9,9 +9,38 @@
 //! it, and reading a field is one lookup, O(1) expected, whatever the
 //! module holds.
 //!
+//! Each name is kept with whether it is `public` and what it stands for: a
+//! member, a module, or a definition that failed (`Stands`).
+//! `Names::finish` freezes them into the `Module` the file is, which other
+//! files read by `Module::field`, one lookup.
+//!
+//! `Program` is the modules of a run as a file sees them: the roots, what
+//! each path reaches, and the module of each block, a value a file is
+//! given when it is taken, which holds the modules it reaches. What a file
+//! reads of the modules below it besides their names, the modules of the
+//! library read by their names and whether one states a rule, is `Below`,
+//! in its `Header`: a file reads nothing of a module of its run it does
+//! not reach, so its module is a fact of its text, its name and the
+//! modules below it. The `Header` also says whether the file knows: it is
+//! a module of the root `std`, whose declarations may be names the rules
+//! know (`library.rs`). A module is ordered among the modules by its
+//! height and its name (`Module::order`), the same in every run, for the
+//! rank of a definition (LUS2051).
+//!
+//! The names hold the rules of computation in force: those of the lemmas
+//! of the blocks before, in the order of the blocks of the file; the rules
+//! on a head of another module are that module's (`Elaboration::rules`). A
+//! lemma whose type states `Computes` is asked `rule_stands` once its
+//! block is frozen (`definition.rs`), LUS2051 where it is none or where
+//! the head of its left side is of another module, and a rule a comparison
+//! reads is stated in the block as a mention of its lemma
+//! (`elaboration.rs`, `rule_read`).
+//!
 //! Visibility is checked here and nowhere else: a name of another module
-//! is found through `Module::field`, and a constructor through
-//! `Elaboration::may_write`.
+//! is found through `Module::field`, which answers LUS1005 for one that
+//! is not `public` and LUS2011 for one the module has not, and a
+//! constructor through `Elaboration::may_write`. Each lookup of a name in
+//! another module is kept (`Elaborated::names_read`).
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -194,8 +223,8 @@ pub struct Header {
     /// not of the run: a module stands after those it reaches, and two
     /// runs that hold two modules order them alike (`Module::order`).
     pub height: u32,
-    /// Whether its declarations are names the rules know: it is
-    /// `std.prelude` or `std.fixed_integers`.
+    /// Whether its declarations are names the rules know: it is a
+    /// module of the root `std`.
     pub knows: bool,
     /// The module of the library read by its names that the file is,
     /// where it is one.

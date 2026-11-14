@@ -39,6 +39,40 @@
 //! (`language/syntax.md`, Unification), under a checkpoint; one that does
 //! not come out equal is given up, with every unknown it solved. What
 //! waits after that is "cannot infer" for the oldest unknown left.
+//!
+//! **The end of a statement** fills what the statement left open, in
+//! stages that each have one place here (`settle_statement`, `settle`):
+//! the value of a type that has one, the search for a token (`tokens.rs`),
+//! the table of instances (`operators.rs`), the decisions of proofs with
+//! the hypotheses of the scope the unknown was made in, and the default.
+//! The table is asked again when the definition ends, where the number it
+//! reads was open. A later phase gives its answer at its stage, and adds
+//! no other pass.
+//!
+//! **Where a stage stands.** Each unknown holds where it was made
+//! (`Standing`), and a stage that reads the hypotheses or the locals of a
+//! scope to decide one takes an `Own`, which only `in_own_scope` makes,
+//! standing there: so no stage decides an unknown from another scope. A
+//! walk kept to be taken up and a call of a join point with a fuel stand
+//! where their unknown was made. A token is searched for where its call
+//! ends, and the stage of the search answers one that waited there.
+//!
+//! **The decisions of proofs.** First the hypothesis in scope: an unknown
+//! whose type is a proposition, or a fact of a declared former, takes the
+//! innermost variable in scope, or field at any depth of a record or of a
+//! tuple in scope, whose type converts with it. The hypotheses of the
+//! scope are kept by the head of their type and entered when one is first
+//! asked for, so a question costs the hypotheses of one former
+//! (`Hypotheses`). Then the judgments, decided arithmetic and decided
+//! equality, which `decided.rs` asks in turn (`judgment.rs`,
+//! `equality.rs`), then `Full`, `Valid` and `Kept` (`contents.rs`,
+//! `valid.rs`). A goal whose type still
+//! waits on an unknown is decided at the end of the definition. A type
+//! written under binders that close before their statement ends, and the
+//! value of a block, are answered while their scope stands. The signature
+//! of a function written with its body, compared first with the type
+//! expected of the function, and the written type of a binding, are each
+//! ended so before what they type is read (`expression.rs`, `Before`).
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Conversion, Environment, Held, Refusal, Shape, Value, Wrong};

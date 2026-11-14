@@ -14,7 +14,8 @@
 //! the solution breaks it even with the facts of products
 //! (`luminus_decide`, `products.rs`), the goal is not decided (LUS3008);
 //! where the
-//! search spends its budget, LUS9002.
+//! search spends its budget, LUS9002. Where the goal reads a `depth`, the
+//! counterexample is LUS3006 in place of LUS3001.
 //!
 //! **What the checker adds to the scope.** The hypotheses of the hole
 //! are those of its scope, then what the checker makes of them, each a
@@ -30,8 +31,20 @@
 //! only adds facts: an atom it proves equal to one met before, or to a
 //! closed value, and a call it proves equal to a call on closed values
 //! or with a closed operand, give an equation (`equality.rs`,
-//! `of_atoms`), and the problem is read once more. An `Equal` between
+//! `of_atoms`), and the products, quotients and remainders the reading
+//! read with an operand it proves closed are read among them, each a hole
+//! the closure solves. The problem is read once more. An `Equal` between
 //! terms that are no numbers states no fact to the arithmetic.
+//!
+//! The stage answers for an unknown of a `_` or of a binder left out with
+//! no default (`unify.rs`, `decides`), whose type is a goal the kernel's
+//! reading decides. A `Lexicographic` goal is decided as its two cases,
+//! each field a new unknown the stage decides (`lexicographic`). The laws
+//! of a fraction type the reading asks for (`Run::fraction`,
+//! `Run::fraction_law`) are found in the module of the type and stated
+//! among what the block read. A goal whose type still waits on an unknown
+//! is decided at the end of the definition. A hypothesis whose proof holds
+//! the hole itself, as the name a statement binds to it, is set aside.
 //!
 //! **What the term holds.** The hypotheses a hole names are those a step
 //! of its certificate reads (`used`), in the order of the list above.

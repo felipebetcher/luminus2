@@ -21,8 +21,13 @@
 //!
 //! **The terms written before.** The name opens a binder under terms of
 //! the statement that are written already, as the arguments before the
-//! part. Such a term is used through `Elaboration::raised`, which costs
-//! O(1) and nothing where no name was bound since the term was written.
+//! part. Such a term is raised by the writer where it is used
+//! (`luminus_kernel`, `Writing::raise`), which costs O(1) and nothing
+//! where no name was bound since the term was written.
+//!
+//! A new form that walks a part and then gives it to a rule asks `named`
+//! after the walk. A new body that is a block of its own is walked inside
+//! `body`.
 //!
 //! **A part that waits.** A call or a `match` whose walk waits on an
 //! unknown has its statement reserved in front when it is kept, and is

@@ -2,7 +2,9 @@
 //! functions): the kernel's rule reads its prototype (`luminus_kernel`,
 //! `crossing.rs`), and this reports what does not cross, LUS6010 and
 //! LUS6013, at the binder written, and keeps the prototype with the
-//! symbol for the table of the run (LUS6006, `luminus_cli`).
+//! symbol for the table of the run (LUS6006, `luminus_cli`). `...` is
+//! no binder of the signature; where it stands is stated on the
+//! declaration (`expression.rs`, `variadic_place`).
 //!
 //! Time: what the kernel's rule costs, and the binders of the signature
 //! for each refusal.

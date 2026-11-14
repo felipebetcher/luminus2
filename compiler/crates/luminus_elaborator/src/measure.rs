@@ -2,14 +2,14 @@
 //! a body, calls itself and no list of its binders goes down at every
 //! call (`language/values.md`, How it ends).
 //!
-//! **One walk.** The join point has one more binder, last, `fuel:
-//! Accessible(Less, m)`, with `Less` the order of the `Natural` and `m` an
-//! unknown `Natural` of the scope of its other binders. Whether its calls go down by a list is known
-//! only once its body is walked, and walking the body again with a fuel
-//! would bind and count each part twice (`walk.rs` says why no walk is
-//! done again). So a call of the join point in its body leaves the fuel
-//! out, and what it passes is an unknown that no stage of a statement
-//! fills, kept with where the call stands (`Call`).
+//! **One walk.** The join point has one more binder, last, `fuel`, of the
+//! type `Accessible(T, less, m)` with three unknowns (below), `m` the
+//! measure, of the scope of its other binders. Whether its calls go down
+//! by a list is known only once its body is walked, and walking the body
+//! again with a fuel would bind and count each part twice (`walk.rs` says
+//! why no walk is done again). So a call of the join point in its body
+//! leaves the fuel out, and what it passes is an unknown that no stage of
+//! a statement fills, kept with where the call stands (`Call`).
 //!
 //! **When the body is walked.** Where a list of the other binders goes
 //! down, `m` is `0` and each call passes the fuel as it is: the list does
@@ -41,8 +41,10 @@
 //! their numbers at an unsigned type; then for each written variable or
 //! binder of an unsigned type, `natural(x)`; of the `Natural`, `x`; of a
 //! `List`, `length(x)`; of another inductive type, `nodes(x)`, which the
-//! reading reads on a value written with a constructor
-//! (`luminus_kernel`, `reading.rs`). Else an order of them (`order`).
+//! reading reads on a value written with a constructor (`luminus_kernel`,
+//! `reading.rs`). Else an order of them, chosen greedily from the table of
+//! what each candidate does at each call (`order`, after Lean's
+//! `GuessLex`).
 //!
 //! **The fuel's type** is `Accessible(T, less, m)` with the three
 //! unknown while the body is walked: one measure is `Less` at the

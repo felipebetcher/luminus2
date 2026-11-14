@@ -3,7 +3,8 @@
 //!
 //! The rules log the count while the walk goes (`luminus_kernel`,
 //! `count.rs`), and the walk says where each part stands. When a statement
-//! is whole its log is replayed, and each fault is written here with the
+//! is whole its log is replayed, since the class of a type may wait on
+//! an unknown until then, and each fault is written here with the
 //! name of the local it is about, the field of it where the count is of a
 //! field, and the other place it names: the first use, or the end of the
 //! path that lacks one.

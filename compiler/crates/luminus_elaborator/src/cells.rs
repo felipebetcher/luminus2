@@ -20,6 +20,11 @@
 //! what it gives back, so the access is a local of its own, which a loop
 //! carries as it is.
 //!
+//! A field of an address that `.pointer` ends, maybe after more fields, is
+//! the address of the field (`field_address`), read off the record of the
+//! frame of the cell. `.pointer` of a field of a local is not read yet
+//! (`expression.rs`).
+//!
 //! Not here: a field of a cell, which the cut by field reaches.
 //!
 //! Time: O(the statements after the binding) to tell a local has an

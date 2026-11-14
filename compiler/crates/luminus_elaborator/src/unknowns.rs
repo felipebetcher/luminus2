@@ -6,6 +6,26 @@
 //! number back, so an unknown an attempt made and gave up stays, marked
 //! dead.
 //!
+//! **Scope and refinement.** An unknown belongs to the scope it was made
+//! in and is applied to nothing. It keeps the refinement it was made
+//! under: a branch entered since does not solve it with a variable the
+//! branch learned the value of, and a comparison or a walk that waits is
+//! taken up under the refinement it was left under. Making one, reading
+//! one and checking a variable against its scope do not cost in the size
+//! of the scope (`elaboration.rs`).
+//!
+//! **Roles.** An unknown has a `Role`, which says what fills it when its
+//! statement ends and what is said where nothing does: the value of a
+//! binding the end of the block decides (`Late`), a `_`, a binder left out
+//! with its default, a token, the term of a walk that waits, the kind of a
+//! function type that is not found yet, or one the checker made on the
+//! way.
+//!
+//! **Kinds.** The kind of a function type whose result or binders are left
+//! to be found waits on them: the question hangs on the unknown it waits
+//! on (`Waits::Kind`), finding the kind wakes what waited on it, and a
+//! call through such a type waits as a step of the walk (`walk.rs`).
+//!
 //! **Steps that wait.** A step waits on one unknown at a time, in a list
 //! that hangs on the unknown, newest first: linking one is O(1), and
 //! solving the unknown moves its whole list to `ready`. A step is linked
