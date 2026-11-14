@@ -82,7 +82,8 @@ rules:
   name or `(`, a constructor of the type on its left
   ([Application](#application)). `.pointer` is not a step of a write or of a
   pattern. `.break` stands only after the name of a loop, called
-  ([`loop`](values.md#loop)).
+  ([`loop`](values.md#loop)). After anything else it names a field that does
+  not exist, LUS2011, as `break` is the only field of a loop's name.
 - **No postfix follows a primary that ends in `}`**: a block, a `match`, a
   `function` with a body or a `type` is bound before a step or a call follows
   it. A call may follow a call: `compose(f, g)(x)`.

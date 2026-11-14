@@ -113,8 +113,10 @@ monotone is an assumption of the library, proved in `model/` beside that
 **Orders.** An instruction of `atomic.lus` takes its memory order as a key
 ([Constants and keys](values.md#constants-and-keys)), and a proposition of
 `atomic.lus` that the key admits that order, which computes on the key. A call
-at an order its instruction does not admit fails that hole
-([Decided equality](proofs.md#decided-equality)). Which orders each
+at an order its instruction does not admit fails that hole: the proposition
+computes to `Empty` at that key, a goal of
+[Decided arithmetic](proofs.md#decided-arithmetic), so the error is LUS3001,
+which says the call and its order asked it. Which orders each
 instruction admits is in `atomic.lus`.
 
 ## References

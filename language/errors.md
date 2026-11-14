@@ -9,8 +9,8 @@ a budget passed (Limits, below), LUS9003 a fault of the compiler, and LUS9004
 a form the compiler does not build yet, which names the section of its rule.
 An error names what the
 section of its rule says it shows, and a failed hole also says what asked
-for it: a `_` the program wrote, an operator, the measure of a loop, or a
-cast of [Equal types](proofs.md#equal-types).
+for it: a `_` the program wrote, a binder a call leaves out, an operator,
+the measure of a loop, or a cast of [Equal types](proofs.md#equal-types).
 
 ## Terms
 

@@ -317,7 +317,9 @@ where it is in scope. There are two mends:
    that content back, at any part, and owes nothing more.
 2. Otherwise it asks part 1 (LUS4019) and is a use of the whole: below part 1 a
    shared record is never changed, and a `tracked` field must be the one the
-   shell names. It gives the content asked, compared field by field by
+   shell names. So a mend below part 1 at a `tracked` field held by another
+   token is LUS4019, with a note that names the field and the token the shell
+   names. It gives the content asked, compared field by field by
    conversion and then [Decided equality](proofs.md#decided-equality), or, if
    none is asked, the constructor applied to the fields as they are, with each
    `tracked` field that is the named token read from the shell's content. An erased field whose

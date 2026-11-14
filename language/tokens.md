@@ -125,8 +125,11 @@ with no part is taken whole.
 
 - A request whose part is fixed, by a literal or by a binder the call writes
   or another argument fixes, takes `q` of a held `p` where
-  [Decided arithmetic](proofs.md#decided-arithmetic) proves `q <= p`, and
-  leaves `p - q`; where they are equal it leaves nothing. A write asks 1.
+  [Decided arithmetic](proofs.md#decided-arithmetic) proves `q <= p`. Where
+  they are equal it leaves nothing; otherwise it leaves the part `r` with
+  `r + q == p`, the one part that sums so, which the split of the former's
+  `Fractional` instance takes as `p` written `r + q`. A part has no `-`. A
+  write asks 1.
 - A request whose part is open, `part = _` or a binder only the token fixes,
   takes all that is held. Several open requests that one token answers in one
   call take a half of what is left each, in the order of the callee's binders,
@@ -376,7 +379,8 @@ given.
 **Coherence.** Modules form no cycle (LUS1003), and an `#[instance]` names
 both its trait and its former. So at most one module may write it: the one of
 the two that reaches the other. Two declarations of one trait at one former in
-that module are an error there.
+that module are LUS1007, as two definitions of one name in one file are: the
+slot of the table is the one thing they both define.
 
 **Operators.** `+`, `-`, `*`, `/` and `%` at a type are the operation of the
 instance of `Addition`, `Subtraction`, `Multiplication`, `Division` and

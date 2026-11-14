@@ -465,7 +465,7 @@ invariant.
 A buffer filled by a loop has its access as an invariant:
 
 ```lus
-(Pointer, Access, Content) = std.memory;
+(Pointer, Access) = std.memory;
 
 fill = function (n: Natural = _, buffer: Pointer(Array(u64, n)), access: Access(buffer, [.Uninitialized; n]) = _,
                  count: u64, same: count == n = _, value: u64)
