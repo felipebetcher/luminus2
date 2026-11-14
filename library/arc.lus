@@ -690,7 +690,9 @@ public new = function (
     above: Below(1, bound) = _,
     mask: Mask(thread, bound) = _,
 ) -> (state = _, mask = _, made: Option(Arc(value))) {
-    .Some(value = (at = block)) = memory.allocate(T = Block(T)).made else {
+    // The Heap comes back with no name, and the result finds it.
+    (made = cell) = memory.allocate(T = Block(T));
+    .Some(value = (at = block)) = cell else {
         .None { (made = .None) }
     };
     // The access to the block is cut by field: its shell stays in scope.
@@ -712,11 +714,12 @@ public new = function (
 
 public get = function (
     T: free Type = _,
-    arc: Pointer(Arc(T = T)),
-    held: ghost Arc(T = T) = _,
+    value: ghost T = _,
+    arc: Pointer(Arc(value)),
+    held: ghost Arc(value) = _,
     access: Access(arc, held) = _,
     solid: Solid(T) = _,
-) -> (got: T, same: got == held.value = _, access = _) {
+) -> (got: T, same: got == value = _, access = _) {
     (got = arc.block.value)
 };
 
