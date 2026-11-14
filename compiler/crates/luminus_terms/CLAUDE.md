@@ -57,7 +57,8 @@ only way to make one, and the block a finished one is frozen into.
   `Equal`, the types of numbers (`Natural`, `Integer`, `List`, `Sign`,
   `Width`, `FixedInteger`), `Content` and `array_length`
   (`ArrayLength`), the functions the kernel computes in
-  binary (`Computed`, `bits_of` among them), `layout` (`Layout`), an
+  binary (`Computed`, `bits_of` among them), `layout` (`Layout`), `rep`
+  and the words of the library it gives (`Rep`, `RepWord`), an
   allocator (`Allocates`), `from_bits` (`FromBits`), the functions of numbers decided arithmetic
   reads by their rule (`Interpreted`), `Part`, and a fraction type with
   its laws, functions and orders (`Fraction`, `FractionLaw`,

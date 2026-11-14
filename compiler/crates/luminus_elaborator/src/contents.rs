@@ -17,9 +17,9 @@
 //! no array. Cells are filled by a fact `FilledCells(cells)`, or read as
 //! written by the lemmas of the prelude: a list written out of
 //! `.Initialized` of filled values, and `append`, `replicate`, `take`,
-//! `drop` and `update` of filled cells. A whole array is filled where
-//! `Filled` at it computes to `FilledCells`, which reads `rep` (phase
-//! 23a).
+//! `drop` and `update` of filled cells, and the cells of an array in hand
+//! by `held`: `Filled` at an array computes to `FilledCells` of its cells
+//! (`luminus_kernel`, `rep.rs`).
 //!
 //! **The steps of the lengths** (`language/proofs.md`, Contents). Each
 //! `length` of a content that decided arithmetic reads as an atom is
@@ -229,6 +229,20 @@ fn cells_filled(
     };
     if let Some(fact) = fact(check, own, goal)? {
         return Ok(Some(fact));
+    }
+    // An array the program has in hand: `held` of it is `Filled` at the
+    // array, which is `FilledCells` of its cells by `rep`.
+    if let Value::Local(local) = check.force(cells)?
+        && matches!(check.in_hand(local), Ok(true))
+    {
+        let array = check.local_type(local);
+        // Compared here, so that the block states the words of `rep` the
+        // kernel reads to see the two as one.
+        if let Some((proof, filled)) = lemma(check, Name::Held, &[array, cells])?
+            && check.converts_as_it_stands(filled, goal)?
+        {
+            return Ok(Some(proof));
+        }
     }
     let heads = [
         Name::Append,

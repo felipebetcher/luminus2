@@ -516,17 +516,14 @@ fn library_in<'s>(check: &mut Ck<'s>, node: Node, name: Name, home: usize) -> El
 /// where it is that module, or the module of memory the run reached.
 fn home(check: &mut Ck<'_>, node: Node) -> Elab<usize> {
     let now = check.run().statement_index;
-    if let Some((block, _)) = check.run_mut().library_member(Name::Pointer, Some(now)) {
-        return Ok(std::sync::Arc::as_ptr(block) as usize);
-    }
-    let found = check.run().program.memory_module().and_then(|module| {
-        match module.known_field(Name::Pointer.spelling()) {
-            Some(crate::names::Stands::Member(block, _)) => {
-                Some(std::sync::Arc::as_ptr(block) as usize)
-            }
-            _ => None,
-        }
-    });
+    let found = check
+        .run_mut()
+        .library_member_of(
+            crate::names::LibraryModule::Memory,
+            Name::Pointer,
+            Some(now),
+        )
+        .map(|(block, _)| std::sync::Arc::as_ptr(block) as usize);
     found.ok_or_else(|| {
         crate::literals::missing(check, node, Name::Pointer, "a local with an address")
     })

@@ -45,11 +45,23 @@ const BARE: [&str; 2] = ["prelude", "fixed_integers"];
 /// reaches (`language/memory.md`, Paths).
 const MEMORY: &str = "memory";
 
-/// The path of the module of memory, which a step of Cells and paths and
-/// a local with an address reach.
+/// The module of that root that holds the bytes of a value.
+const BYTES: &str = "bytes";
+
+/// The modules of the library the compiler reads by their names, each
+/// with its path.
 #[must_use]
-pub fn memory_path() -> String {
-    format!("{LIBRARY}.{MEMORY}")
+pub fn library_paths() -> [(luminus_elaborator::LibraryModule, String); 2] {
+    [
+        (
+            luminus_elaborator::LibraryModule::Memory,
+            format!("{LIBRARY}.{MEMORY}"),
+        ),
+        (
+            luminus_elaborator::LibraryModule::Bytes,
+            format!("{LIBRARY}.{BYTES}"),
+        ),
+    ]
 }
 
 /// The name the roots of a run are shown under, where an error is about

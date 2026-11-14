@@ -242,6 +242,19 @@ pub trait Run<'s>: Sized {
         None
     }
 
+    /// Asked for the mention, in the block in work, of the member stated
+    /// `RepWord` of `word` and of the member `rep` of the block `of`:
+    /// what `rep` gives at that kind of layout (`rep.rs`). None where the
+    /// block states no such mention, and `rep` is then stuck there.
+    fn rep_word(
+        &mut self,
+        _of: &'s Arc<Block>,
+        _rep: Member,
+        _word: luminus_terms::RepWord,
+    ) -> Option<Term> {
+        None
+    }
+
     /// Asked for the member stated `Fraction` of the former `former` of
     /// the block `of`, none for the block in work, that a hole reads
     /// (`reading.rs`): its mention, which the block in work states among

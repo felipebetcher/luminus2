@@ -145,6 +145,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 table,
             } => self.is_judged_former(global, [objective, splits], depth, table)?,
             Known::Layout => self.is_layout(global)?,
+            Known::Rep { layout } => {
+                let layout = self.companion(global, layout)?;
+                self.is_known(layout, |known| known == Known::Layout) && self.is_rep(global)?
+            }
+            Known::RepWord { word, rep } => {
+                let rep = self.companion(global, rep)?;
+                self.is_known(rep, |known| matches!(known, Known::Rep { .. }))
+                    && self.is_rep_word(global, word)?
+            }
             Known::Allocates => self.is_allocator(global)?,
             Known::FromBits { bits_of } => {
                 let bits_of = self.companion(global, bits_of)?;
@@ -1362,6 +1371,43 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             },
             _ => false,
         })
+    }
+
+    /// `rep`: a declared function of a type and a value of it. What it
+    /// gives is checked where it is given: each word is compared with
+    /// the type `rep` states (`rep.rs`).
+    fn is_rep(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Some((types, variables, _)) = self.opened_binders(type_, 2)? else {
+            return Ok(false);
+        };
+        Ok(matches!(self.weak_head(types[0])?, Value::Sort(..))
+            && self.same(types[1], variables[0])?)
+    }
+
+    /// A word of `rep`: a definition of the binders its kind is given,
+    /// the type and the cells of an array, the sign, the width and an
+    /// integer, or the type and an address. Its result is compared with
+    /// the type `rep` states where it is given (`rep.rs`).
+    fn is_rep_word(&mut self, global: Global, word: luminus_terms::RepWord) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Body),
+            Some(Declaration::Definition { .. })
+        ) {
+            return Ok(false);
+        }
+        let count = match word {
+            luminus_terms::RepWord::Integer => 3,
+            luminus_terms::RepWord::Cells | luminus_terms::RepWord::Address => 2,
+        };
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        Ok(self.opened_binders(type_, count)?.is_some())
     }
 
     /// `layout`: a declared function of one type to `Layout`, a `type` of

@@ -178,9 +178,11 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         let mention = self
             .constructor_mention(run, former.mention, number)
             .ok_or(Wrong::Malformed)?;
+        // A constructor of no binder is its mention alone, as a term
+        // writes it: no call of it exists.
         Ok(self.region.rigid(RigidNode {
             mention,
-            arguments: Some(arguments),
+            arguments: (arguments.count > 0).then_some(arguments),
         }))
     }
 

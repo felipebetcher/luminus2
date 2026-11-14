@@ -133,9 +133,9 @@ const DECIDERS: &[Decider] = &[
                 "the same lookup in the module of a number's type that is not always in scope, as `Part`",
             ),
             (
-                "luminus_elaborator/src/cells.rs free home",
-                "the same lookup in the module of memory the run reached, which is not always in \
-                 scope, for the `Pointer` of a local with an address",
+                "luminus_elaborator/src/library.rs method library_member_of",
+                "the same lookup in a module of the library the run reached that is not always in \
+                 scope: memory, and bytes",
             ),
         ],
     ),

@@ -146,6 +146,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         match self.known_name(member.global()) {
             Some(Known::Layout) => return self.layout_call(member, runs),
+            Some(Known::Rep { .. }) => return self.rep_call(member, runs),
             // In a run of the checker an allocation never fails.
             Some(Known::Allocates) if self.state.checker => {
                 return self.allocated_call(member, runs);

@@ -505,6 +505,9 @@ pub(crate) struct Stated {
     /// The members stated `FromBits`, by the member stated `BitsOf` they
     /// name.
     floats: HashMap<Symbol, Term>,
+    /// The members stated `RepWord`, by the member stated `Rep` they name
+    /// and their word.
+    reps: HashMap<(Symbol, luminus_terms::RepWord), Term>,
     /// The laws of fraction types, by the member stated `Fraction` and
     /// the kind.
     laws: HashMap<(Symbol, crate::rules::reading::LawKind), luminus_terms::FractionLaw>,
@@ -527,6 +530,7 @@ impl Stated {
             numbers: HashMap::new(),
             fractions: HashMap::new(),
             floats: HashMap::new(),
+            reps: HashMap::new(),
             laws: HashMap::new(),
         };
         for &mention in block.rules() {
@@ -548,6 +552,11 @@ impl Stated {
             if let Some(Known::FromBits { bits_of }) = lemma.known(member) {
                 let (of, read) = crate::rules::rules_in_force::named(lemma, bits_of);
                 stated.floats.insert(Symbol::of(of, read), mention);
+                continue;
+            }
+            if let Some(Known::RepWord { word, rep }) = lemma.known(member) {
+                let (of, read) = crate::rules::rules_in_force::named(lemma, rep);
+                stated.reps.insert((Symbol::of(of, read), word), mention);
                 continue;
             }
             if let Some(Known::Fraction { of, .. }) = lemma.known(member) {
@@ -664,6 +673,16 @@ impl<'s> Run<'s> for Admission<'s> {
     fn literal_of_bits(&mut self, of: &'s Arc<Block>, bits_of: Member) -> Option<Term> {
         let stated = self.stated?;
         stated.floats.get(&Symbol::of(of, bits_of)).copied()
+    }
+
+    fn rep_word(
+        &mut self,
+        of: &'s Arc<Block>,
+        rep: Member,
+        word: luminus_terms::RepWord,
+    ) -> Option<Term> {
+        let stated = self.stated?;
+        stated.reps.get(&(Symbol::of(of, rep), word)).copied()
     }
 
     fn fraction(&mut self, of: Option<&'s Arc<Block>>, former: Member) -> Option<Term> {

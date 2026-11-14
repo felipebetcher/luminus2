@@ -88,6 +88,27 @@ same three kinds of byte: undefined, a number, a piece of an address).
      `retyped_*` lemmas, or the two goals of arithmetic of an address
      not in hand.
    LUS3005 names the byte or the field that failed.
+
+   **The cost** follows the layout of `T` and the bytes as written,
+   never the count of an array:
+   - `to_bytes(item)` at its own type: three lemmas, O(1).
+   - Bytes that are `contents(numbers(values))` at a plain type go
+     through the hole of `Plain(T)` at `values`, and at an array that is
+     `array_of_plain_is_plain`, by recursion in the library: O(the nodes
+     of the layout of the element), whatever `n` is, closed or not.
+     `Array(u8, 1 << 20)` over numbers is one lemma and the hole at
+     `u8`.
+   - `whole` at `Array(E, n)` with `n` not closed does not compute
+     (`whole` matches on `n`); it is `array_of_whole_is_whole`.
+   - Bytes written out cell by cell cost the cells written, read in a
+     loop. Where every one is a closed number, the list is taken as
+     `contents(numbers(l))` of a literal `l` (one node, which converts
+     with it) and goes the way above, so no proof nests per cell.
+   - Bytes of other forms read cell by cell build a value of that many
+     cells and a `read` of that many fields: a nested tuple, which the
+     kernel types nesting per cell, so its stack is the bound and a long
+     one is refused at it. That is the case of a large array of
+     addresses or of tagged values over bytes written out one by one.
 5. **`Kept` and `Plain`**: `.Alone` where the part converts to `1`,
    `.Exact` otherwise with `same` by computation or
    `read_and_padded_bytes_are_to_bytes`; `Plain(T)` the hole of `Valid`

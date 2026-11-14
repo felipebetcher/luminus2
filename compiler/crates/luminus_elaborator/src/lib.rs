@@ -35,6 +35,6 @@ mod walk;
 pub use blocks::{BlockSource, PathWritten, blocks, reaches, writes_cells};
 pub use definition::elaborate;
 pub use names::{
-    At, Constructor, Elaborated, Export, Found, Gives, Header, Module, NameRead, Names, NotChecked,
-    Place, Program, Reached, ReadOf, Stands,
+    At, Constructor, Elaborated, Export, Found, Gives, Header, LibraryModule, Module, NameRead,
+    Names, NotChecked, Place, Program, Reached, ReadOf, Stands,
 };

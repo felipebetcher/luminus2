@@ -435,7 +435,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   members are `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient`,
   `Objective`, `Splits`, `Capturable` and `Computes`, a declared former
   the judgments or `layout` read otherwise than by its class (`Former`),
-  `layout` (`Layout`), `from_bits` (`FromBits`), the types of numbers
+  `layout` (`Layout`), `rep` (`Rep`) and the words of the library it
+  gives (`RepWord`), `from_bits` (`FromBits`), the types of numbers
   `Natural`, `Integer`,
   `List`, `Sign`, `Width` and `FixedInteger`, and the functions computed
   in binary (`Computed`), each with the members its rule produces, and
@@ -606,6 +607,14 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   by `language/compilation.md`, with the niche of each scalar. It is
   stuck where a part is, and at a `type` that holds itself in a field
   not behind an address, read on the field as declared.
+- `rep.rs` is `rep(T, value)` (`Known::Rep`): a value seen through the
+  layout of its type, read where a rule that compares opens the call, as
+  `layout` is. An integer, an address and the cells of an array are a
+  word of the library, a definition stated `RepWord` that the block
+  states it read (`Run::rep_word`) and whose type at the call is compared
+  with the one `rep` states, by shape; a byte is the list of itself; a
+  record is the tuple of `rep` of its fields with bytes; a value of
+  several constructors, where it is one, the side of its constructor.
 - `rules_in_force.rs` is the rules of computation in force somewhere: `Rule`,
   read off the type of a lemma, and `Rules`, a persistent map from a
   head to a discrimination tree of the left sides on it. `Run::rules`
@@ -795,6 +804,7 @@ atoms, orders, equations, the functions of it stated, closed values and
 values over a field of another fraction type; a closed value is a
 rational coefficient, and a form is made whole by the least common
 multiple of its denominators.
-The layout of a type and its niches are there, and floats as values
+The layout of a type and its niches are there, and `rep` by it but at a
+float and at `Unaligned`, and floats as values
 with their row and their arithmetic on literals, and arrays as
 values, a list of cells each.

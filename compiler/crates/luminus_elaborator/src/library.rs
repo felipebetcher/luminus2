@@ -270,6 +270,12 @@ names! {
     // The floats of `floats.lus`: a literal, its bits, the operators, the
     // propositions and the decisions of a comparison.
     FromBits = "from_bits",
+    // A value seen through its layout (the prelude, `rep`) and the words
+    // of `bytes.lus` it gives.
+    Rep = "rep",
+    RepCells = "rep_cells",
+    FixedIntegerBytes = "fixed_integer_bytes",
+    AddressRep = "address_rep",
     BitsOf = "bits_of",
     FloatSum = "float_sum",
     FloatDifference = "float_difference",
@@ -378,6 +384,29 @@ impl<'s> Elaboration<'s> {
         match found {
             Some(Stands::Member(block, member)) => Some((block, *member)),
             _ => self.library_member(name, None),
+        }
+    }
+
+    /// The block and the member a name of a module of the library not
+    /// always in scope is: of the file itself where the file is one of
+    /// the library that knows, or of that module where the run reached
+    /// it, whatever it exports.
+    pub(crate) fn library_member_of(
+        &mut self,
+        module: crate::names::LibraryModule,
+        name: Name,
+        before: Option<u32>,
+    ) -> Option<(&'s Arc<Block>, Member)> {
+        if let Some(found) = self.library_member(name, before) {
+            return Some(found);
+        }
+        let program: &'s crate::names::Program = self.program;
+        match program
+            .library_module(module)
+            .and_then(|module| self.known_field(module, name.spelling()))
+        {
+            Some(Stands::Member(block, member)) => Some((block, *member)),
+            _ => None,
         }
     }
 

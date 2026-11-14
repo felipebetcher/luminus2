@@ -890,6 +890,15 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::Unaligned
         | Name::Float => Some(judged_former(name)),
         Name::LayoutOf => Some(Known::Layout),
+        Name::Rep => companion(Name::LayoutOf).map(|layout| Known::Rep { layout }),
+        Name::RepCells | Name::FixedIntegerBytes | Name::AddressRep => {
+            let word = match name {
+                Name::RepCells => luminus_terms::RepWord::Cells,
+                Name::FixedIntegerBytes => luminus_terms::RepWord::Integer,
+                _ => luminus_terms::RepWord::Address,
+            };
+            companion(Name::Rep).map(|rep| Known::RepWord { word, rep })
+        }
         Name::Allocate => Some(Known::Allocates),
         Name::BitsOf => computed(&|natural| Computed::BitsOf { natural }),
         Name::FromBits => companion(Name::BitsOf).map(|bits_of| Known::FromBits { bits_of }),

@@ -390,8 +390,18 @@ pub struct Program {
     homes: HashMap<usize, Arc<Module>, WordBuildHasher>,
     /// Whether a module states a rule of computation.
     any_rules: bool,
-    /// The path of the module of memory, from the library's root.
-    memory: Option<String>,
+    /// The path of each module of the library read by its names.
+    library: HashMap<LibraryModule, String>,
+}
+
+/// A module of the library that is not always in scope and whose
+/// members the compiler reads by their names (`library.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum LibraryModule {
+    /// `memory.lus`: cells, addresses and their accesses.
+    Memory,
+    /// `bytes.lus`: the bytes of a value, and `Valid`.
+    Bytes,
 }
 
 impl Program {
@@ -421,15 +431,15 @@ impl Program {
         self.modules.insert(file, Stands::Module(module));
     }
 
-    /// The path of the module of memory, which a step of Cells and paths
-    /// and the cell of a local with an address reach.
-    pub fn memory(&mut self, path: String) {
-        self.memory = Some(path);
+    /// The path of a module of the library read by its names.
+    pub fn library(&mut self, module: LibraryModule, path: String) {
+        self.library.insert(module, path);
     }
 
-    /// The module of memory, where the run reached it.
-    pub(crate) fn memory_module(&self) -> Option<&Arc<Module>> {
-        let Reached::File(file) = self.reached(self.memory.as_deref()?)? else {
+    /// A module of the library read by its names, where the run reached
+    /// it.
+    pub(crate) fn library_module(&self, module: LibraryModule) -> Option<&Arc<Module>> {
+        let Reached::File(file) = self.reached(self.library.get(&module)?)? else {
             return None;
         };
         match self.modules.get(&file)? {

@@ -438,6 +438,15 @@ pub enum Known {
     /// `language/memory.md`, Layout: the checker computes it
     /// (`luminus_kernel`, `layout.rs`).
     Layout,
+    /// `rep(T, value)`, a declared function of a type and a value of it,
+    /// with `layout` beside it: the value seen through the layout of its
+    /// type, which the checker computes by that layout
+    /// (`luminus_kernel`, `rep.rs`).
+    Rep { layout: Target },
+    /// What `rep` of the member `rep` gives at a kind of layout whose
+    /// words are written by the library, each a definition: of the cells
+    /// of an array, of an integer and of an address.
+    RepWord { word: RepWord, rep: Target },
     /// `Computes(T, from, to)`, a definition whose body is `equal` at
     /// its three binders: a lemma whose type is a function to it states
     /// a rule of computation.
@@ -523,6 +532,19 @@ pub enum Known {
         function: Interpreted,
         number: Target,
     },
+}
+
+/// The words `rep` gives by a definition of the library (`Known::RepWord`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum RepWord {
+    /// `rep_cells(T, cells)`: the cells of an array, each value seen
+    /// through the layout of the element.
+    Cells,
+    /// `fixed_integer_bytes(sign, width, x)`: the bytes of an integer.
+    Integer,
+    /// `address_rep(T, at)`: an address, its number, the size of what it
+    /// points to and its pieces.
+    Address,
 }
 
 /// How a judgment read off a type reads a declared former that the block
@@ -643,6 +665,13 @@ impl Known {
             Self::Computed(computed) => Self::Computed(computed.renamed(target)),
             Self::FromBits { bits_of } => Self::FromBits {
                 bits_of: target(bits_of),
+            },
+            Self::Rep { layout } => Self::Rep {
+                layout: target(layout),
+            },
+            Self::RepWord { word, rep } => Self::RepWord {
+                word,
+                rep: target(rep),
             },
             Self::Interpreted { function, number } => Self::Interpreted {
                 function,

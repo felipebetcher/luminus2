@@ -1413,6 +1413,37 @@ impl<'s> Run<'s> for Elaboration<'s> {
         Some(self.stated_read(block, member))
     }
 
+    fn rep_word(
+        &mut self,
+        of: &'s Arc<Block>,
+        rep: Member,
+        word: luminus_terms::RepWord,
+    ) -> Option<Term> {
+        use crate::library::Name;
+        let name = match word {
+            luminus_terms::RepWord::Cells => Name::RepCells,
+            luminus_terms::RepWord::Integer => Name::FixedIntegerBytes,
+            luminus_terms::RepWord::Address => Name::AddressRep,
+        };
+        let (block, member) =
+            self.library_member_of(crate::names::LibraryModule::Bytes, name, None)?;
+        let luminus_terms::Known::RepWord {
+            word: stated,
+            rep: named,
+        } = block.known(member)?
+        else {
+            return None;
+        };
+        let (named_block, named) = match named {
+            Target::Own(named) => (block, named),
+            Target::Imported(import) => block.imported(import),
+        };
+        if stated != word || !Arc::ptr_eq(named_block, of) || named != rep {
+            return None;
+        }
+        Some(self.stated_read(block, member))
+    }
+
     fn fraction(&mut self, of: Option<&'s Arc<Block>>, former: Member) -> Option<Term> {
         let of = of?;
         let names = [

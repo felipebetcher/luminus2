@@ -1,0 +1,19 @@
+// `rep` reads a value through the layout of its type (the prelude, `rep`):
+// a byte is the list of itself, a record the tuple of its fields with
+// bytes, an array the cells `rep_cells` gives, and a value of several
+// constructors the side of its constructor.
+
+Pair = type { (left: u8, right: ghost u16, last: Byte) };
+Choice = type { Neither, Both(cells: Array(u8, 2)) };
+
+byte = function (b: Byte) -> Equal(rep(b), [b]) { .Reflexivity };
+fields = function (p: Pair) -> Equal(rep(p).tail.head, rep(p.last)) { .Reflexivity };
+array = function (a: Array(u8, 4)) -> Equal(rep(a), rep_cells(a)) { .Reflexivity };
+side = function (cells: Array(u8, 2)) -> Equal(rep(Choice.Both(cells)), .Error((head = rep_cells(cells), tail = .()))) { .Reflexivity };
+
+// So `Filled` of an array is `FilledCells` of its cells, both ways.
+filled = function (a: Array(u8, 4), all: FilledCells(a)) -> Filled(a) { all };
+cells = function (a: Array(Array(u8, 2), 3), all: Filled(a)) -> FilledCells(a) { all };
+
+// A value of several constructors that is none of them is not read.
+open = function (c: Choice) -> Equal(rep(c), .Ok(.())) { .Reflexivity }; //~ ERROR LUS2001

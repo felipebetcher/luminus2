@@ -31,6 +31,7 @@ pub(crate) mod positive;
 pub(crate) mod proposition;
 pub(crate) mod reading;
 pub(crate) mod reads;
+pub(crate) mod rep;
 pub(crate) mod rules_in_force;
 pub(crate) mod run;
 pub(crate) mod shape;
