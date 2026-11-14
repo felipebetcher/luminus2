@@ -5,5 +5,5 @@ wait = function (start: Count) -> Count {
     n = start;
     loop spin unbounded { spin() }
 };
-reaches = function (seed: constant Count) -> constant Count { wait(seed) };
+reaches = function (seed: constant Count) -> constant Count { wait(start = seed) };
 stuck = reaches(seed = .None); //~ ERROR LUS2029

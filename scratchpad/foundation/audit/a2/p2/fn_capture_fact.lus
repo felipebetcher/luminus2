@@ -6,7 +6,7 @@ Holds = type (f: function (n: u64) -> u64) { Held };
 keep = function (v: ghost View, seen: In(v)) { };
 use_fact = function (v: ghost View, seen: In(v), f: function (n: u64) -> u64) -> u64 { f(1) };
 runs = function (v: ghost View, seen: In(v)) -> u64 {
-    use_fact(v, seen, function (n) { keep(v, seen); n }) //~ ERROR LUS4028
+    use_fact(v, seen, f = function (n) { keep(v, seen); n }) //~ ERROR LUS4028
 };
 erased = function (v: ghost View, seen: In(v)) -> u64 {
     g: ghost Holds(function (n) { keep(v, seen); n }) = Holds(function (n) { keep(v, seen); n }).Held; //~ ERROR LUS4028
