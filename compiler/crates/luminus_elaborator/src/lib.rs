@@ -30,6 +30,7 @@ mod termination;
 mod tokens;
 mod unify;
 mod usage;
+mod valid;
 mod walk;
 
 pub use blocks::{BlockSource, PathWritten, blocks, reaches, writes_cells};

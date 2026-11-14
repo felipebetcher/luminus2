@@ -112,7 +112,10 @@ pub(crate) fn full(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At)
 }
 
 /// The value of a content written `.Initialized(v)`; none for any other.
-fn initialized_value(check: &mut Ck<'_>, content: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
+pub(crate) fn initialized_value(
+    check: &mut Ck<'_>,
+    content: Value<Unknown>,
+) -> Elab<Option<Value<Unknown>>> {
     let now = check.run().statement_index;
     let Some((content_block, content_member)) =
         check.run_mut().library_member(Name::Content, Some(now))
@@ -181,7 +184,7 @@ fn cell_full(
 /// type in scope at the value, or the one value `Filled` has where the
 /// layout of the type computes and holds no array. None where none is
 /// shown.
-fn filled(
+pub(crate) fn filled(
     check: &mut Ck<'_>,
     own: &Own,
     held: Value<Unknown>,
@@ -217,7 +220,7 @@ fn filled(
 /// of `.Initialized` of filled values, and `append`, `replicate`, `take`,
 /// `drop` and `update` of filled cells. Nests once for each list inside
 /// another; a list written out is read in a loop.
-fn cells_filled(
+pub(crate) fn cells_filled(
     check: &mut Ck<'_>,
     own: &Own,
     held: Value<Unknown>,
@@ -363,7 +366,11 @@ fn goal_at(
 }
 
 /// A hypothesis in scope whose type is `goal` as it stands.
-fn fact(check: &mut Ck<'_>, own: &Own, goal: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
+pub(crate) fn fact(
+    check: &mut Ck<'_>,
+    own: &Own,
+    goal: Value<Unknown>,
+) -> Elab<Option<Value<Unknown>>> {
     let hypotheses = crate::unify::hypotheses_in_scope(check, own)?;
     for (value, type_) in hypotheses.into_iter().rev() {
         if check.converts_as_it_stands(type_, goal)? {
@@ -375,7 +382,11 @@ fn fact(check: &mut Ck<'_>, own: &Own, goal: Value<Unknown>) -> Elab<Option<Valu
 
 /// A proof of a goal of decided arithmetic, decided quietly where the
 /// walk stands; none where it does not hold.
-fn proved(check: &mut Ck<'_>, goal: Value<Unknown>, at: At) -> Elab<Option<Value<Unknown>>> {
+pub(crate) fn proved(
+    check: &mut Ck<'_>,
+    goal: Value<Unknown>,
+    at: At,
+) -> Elab<Option<Value<Unknown>>> {
     let trial = crate::elaboration::attempt(check);
     let made = (|| {
         let typed = check.written_typed(goal)?;
@@ -405,7 +416,7 @@ fn proved(check: &mut Ck<'_>, goal: Value<Unknown>, at: At) -> Elab<Option<Value
 
 /// A member of the library applied, as a value; none where the run has
 /// no such member before the statement in work.
-fn library_value(
+pub(crate) fn library_value(
     check: &mut Ck<'_>,
     name: Name,
     arguments: &[Value<Unknown>],
@@ -492,16 +503,16 @@ fn length_step(
 }
 
 /// A call of one of the members of the library named, as it stands.
-struct LibraryCall {
-    name: Name,
-    arguments: Vec<Value<Unknown>>,
+pub(crate) struct LibraryCall {
+    pub(crate) name: Name,
+    pub(crate) arguments: Vec<Value<Unknown>>,
     /// The call, once bindings and lists seen as arrays are opened.
     value: Value<Unknown>,
 }
 
 /// The member of the library among `names` a value is a call of, with
 /// its arguments; none for any other value.
-fn library_call(
+pub(crate) fn library_call(
     check: &mut Ck<'_>,
     value: Value<Unknown>,
     names: &[Name],
@@ -547,7 +558,7 @@ fn library_call(
 /// A lemma of the library at its arguments, as a hypothesis: the call
 /// and its type. Only a lemma declared before the statement in work: a
 /// lemma's own proof never steps by itself.
-fn lemma(
+pub(crate) fn lemma(
     check: &mut Ck<'_>,
     name: Name,
     arguments: &[Value<Unknown>],
@@ -786,7 +797,7 @@ fn natural_equal(
 
 /// `.Reflexivity` as a proof of `Equal(of, one, other)`, two values that
 /// convert, as a hypothesis.
-fn reflexive(
+pub(crate) fn reflexive(
     check: &mut Ck<'_>,
     of: Value<Unknown>,
     one: Value<Unknown>,

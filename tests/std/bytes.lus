@@ -51,18 +51,19 @@ public external value_number: function (n: u8 = _) -> value(b = number(n)) == n;
 public external value_piece: function (T: Type = _, of: Pointer(T), k: Natural, below: k < 8)
     -> value(b = piece(of, k)) == natural_total_remainder(natural_total_quotient(address(at = of), power_of_two(8 * k)), 256);
 
-// The lowest byte of the number `n`, a u8. It is erased: it names a byte of an
-// integer seen through its layout.
-public external low_byte: ghost function (n: Natural) -> u8;
-
-public external natural_low_byte: function (n: Natural) -> low_byte(n) == natural_total_remainder(n, 256);
+// The lowest byte of the number `n`, a u8, with what it is. It is erased: it
+// names a byte of an integer seen through its layout. Its result names its
+// value, so it computes on a closed number, and the bytes of a closed number
+// are numbers (lang.md 3.5).
+public external low_byte: ghost function (n: Natural)
+    -> (byte: u8, same: natural(byte) == natural_total_remainder(n, 256));
 
 // The first `count` bytes of the number `n`, the lowest first, which is the
 // order of every target the compiler has (lang.md section 0).
 public digits = function (n: Natural, count: Natural) -> List(Byte) {
     match count {
         .Zero { .Nil }
-        .Successor(rest) { .Prepend(number(n = low_byte(n)), self(natural_total_quotient(n, 256), rest)) }
+        .Successor(rest) { .Prepend(number(n = low_byte(n).byte), self(natural_total_quotient(n, 256), rest)) }
     }
 };
 

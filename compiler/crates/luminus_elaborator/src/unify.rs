@@ -531,6 +531,25 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
             }
             crate::contents::Decided::Other => {}
         }
+        // `Valid(T, bytes)`.
+        let decided = in_own_scope(check, unknown, |check, own| {
+            let from = stand_under(check, refined);
+            let decided = crate::valid::valid(check, own, type_, at);
+            stand_under(check, from);
+            decided
+        });
+        match decided.map_err(|stop| blame(check, stop, at))? {
+            crate::valid::Decided::Valid => return drain(check),
+            crate::valid::Decided::Fails(reason) => {
+                return Err(check.run_mut().error(
+                    Code::ValidFails,
+                    at,
+                    Message::new("`Valid` fails: {reason}")
+                        .with("reason", Named::Text(reason.to_owned())),
+                ));
+            }
+            crate::valid::Decided::Other => {}
+        }
     }
     let (owed, code) = match role {
         Role::Token { name, .. } => {

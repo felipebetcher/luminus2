@@ -2998,6 +2998,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match flow {
             At::Erased => return Ok(At::Erased),
             At::Checked => return Ok(At::Checked),
+            // A value built where it is not held has parts that are not
+            // held either: what it is built of flows nowhere it runs.
+            At::Unheld if matches!(to, Given::Built | Given::Field) => return Ok(At::Unheld),
             _ => {}
         }
         Ok(match self.held(mark, type_, Held::Linear)? {

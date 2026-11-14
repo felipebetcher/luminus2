@@ -662,7 +662,7 @@ public from_bytes = ghost function (T: Type = _, bytes: List(Content(Byte)) = _,
   the number is not zero and a cell of the type it points to ends below `2^64`
   ([Cells and paths](memory.md)).
 - `read` says that the bytes at the place of each scalar are its word: an
-  integer `number(low_byte(..))` of its pattern, lowest byte first; a `Byte`
+  integer `number(low_byte(..).byte)` of its pattern, lowest byte first; a `Byte`
   itself, any full byte; an address its eight pieces, in order; at the tag
   shape the number of the constructor, `digits(choice(..), tag)`, in the first
   `tag` bytes and its record at `start`; at the niche shape, for the `j`-th
@@ -710,7 +710,8 @@ public length_of_bytes_is_size = function (T: Type = _, item: T) -> length(to_by
 
 `serialize` places each scalar, tag and record where `Reads` reads them, an
 integer as `fixed_integer_bytes(x)` (`low_byte(n)` being the `u8` of
-`natural_total_remainder(n, 256)`, law `natural_low_byte`), and
+`natural_total_remainder(n, 256)` with that equation, which names it, so it
+computes on a closed `n`), and
 `.Uninitialized` in every free byte and for an empty cell; `fit(count, bytes)`
 takes the first `count` bytes and pads with `.Uninitialized`. The checker
 unfolds a call of `to_bytes` only where conversion compares it with a term of

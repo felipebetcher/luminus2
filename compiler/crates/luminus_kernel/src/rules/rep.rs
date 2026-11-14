@@ -233,7 +233,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         let [sign, width] = arguments[..] else {
                             return Ok(None);
                         };
-                        self.word(member, RepWord::Integer, &[sign, width, value], result)
+                        self.rep_word(member, RepWord::Integer, &[sign, width, value], result)
                     }
                     (scalar::BYTE, Some(Table::Byte)) => {
                         // The type is `List(Byte)`, the list of the byte.
@@ -259,7 +259,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         let [pointed] = arguments[..] else {
                             return Ok(None);
                         };
-                        self.word(member, RepWord::Address, &[pointed, value], result)
+                        self.rep_word(member, RepWord::Address, &[pointed, value], result)
                     }
                     _ => Ok(None),
                 }
@@ -268,7 +268,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let [element, _] = arguments[..] else {
                     return Ok(None);
                 };
-                self.word(member, RepWord::Cells, &[element, value], result)
+                self.rep_word(member, RepWord::Cells, &[element, value], result)
             }
             (shape::RECORD, [chain, ..]) => {
                 let fields = match self.record(type_)? {
@@ -530,7 +530,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A word of `rep` at its arguments, where the block states it read
     /// one and its type is the one `rep` states.
-    fn word(
+    fn rep_word(
         &mut self,
         member: RigidNode,
         word: RepWord,

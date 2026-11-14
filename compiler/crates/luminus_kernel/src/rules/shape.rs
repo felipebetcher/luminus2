@@ -380,6 +380,41 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.constructor_form(&self.run, weak)
     }
 
+    /// A closed number of the `Natural` that `like`, a closed number, is
+    /// of, `words` its magnitude, the lowest first; none where `like` is no
+    /// closed number.
+    pub fn natural_like(
+        &mut self,
+        like: Value<R::Unknown>,
+        words: &[u32],
+    ) -> Option<Value<R::Unknown>> {
+        let Value::Literal(literal) = self.state.force(&self.run, like).ok()? else {
+            return None;
+        };
+        let LiteralNode::Natural { of, .. } = self.state.region.literals[literal.0] else {
+            return None;
+        };
+        Some(self.state.number(of, words))
+    }
+
+    /// An integer of the fixed type `of`, `words` its magnitude, the
+    /// lowest first: a value as a number of the source evaluates to.
+    /// Whoever writes it says it fits `of`; the rule of the term it is
+    /// written back as checks it.
+    pub fn word(
+        &mut self,
+        of: Value<R::Unknown>,
+        negative: bool,
+        words: &[u32],
+    ) -> Value<R::Unknown> {
+        let magnitude = self.state.region.magnitude(words);
+        self.state.region.literal(LiteralNode::Word {
+            of,
+            negative,
+            magnitude,
+        })
+    }
+
     /// A number or a list, one level deep. O(the words of a number).
     #[must_use]
     pub fn literal(&self, literal: Literal<R::Unknown>) -> LiteralShape<R::Unknown> {

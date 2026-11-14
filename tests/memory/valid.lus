@@ -1,0 +1,48 @@
+// `Valid(T, bytes)`: bytes that are a value of `T` (`language/proofs.md`,
+// `Valid`). A hole of it is the value read off the bytes by the layout of
+// `T`, and a proof of each field, by computation or by a lemma of
+// `bytes.lus`.
+
+(Valid, to_bytes, number, piece, numbers) = std.bytes;
+(Pointer, size) = std.memory;
+
+Pair = type { (left: u8, right: u16) };
+Choice = type { First(x: u8), Second(y: u8) };
+Ghostly = type { (x: u8, y: ghost u8) };
+
+// The bytes of a value at its own type.
+own = function (x: u32) -> Valid(u32, to_bytes(x)) { _ };
+// Closed numbers, the lowest first, padding free.
+word: Valid(u32, [.Initialized(number(1)), .Initialized(number(0)), .Initialized(number(0)), .Initialized(number(0))]) = _;
+negative: Valid(i16, [.Initialized(number(255)), .Initialized(number(255))]) = _;
+pair: Valid(Pair, [.Initialized(number(1)), .Uninitialized, .Initialized(number(2)), .Initialized(number(0))]) = _;
+cells: Valid(Array(u8, 2), [.Initialized(number(1)), .Initialized(number(2))]) = _;
+second: Valid(Choice, [.Initialized(number(1)), .Initialized(number(7))]) = _;
+byte = function (b: Byte) -> Valid(Byte, [.Initialized(b)]) { _ };
+// The bytes of a value read at another type, by its layout.
+other = function (p: (left: u8, right: u8)) -> Valid(u16, to_bytes(p)) { _ };
+// Numbers whose count a fact gives.
+numbered = function (values: List(u8), long: length(numbers(values)) == 4) -> Valid(u32, contents(numbers(values))) { _ };
+raw = function (values: List(u8), long: length(numbers(values)) == 2) -> Valid(Array(Byte, 2), contents(numbers(values))) { _ };
+// The eight pieces of an address in hand, at a type no larger.
+narrower = function (at: Pointer(u64)) -> u8 {
+    as_word: Valid(Pointer(u32), [
+        .Initialized(piece(at, 0)), .Initialized(piece(at, 1)), .Initialized(piece(at, 2)), .Initialized(piece(at, 3)),
+        .Initialized(piece(at, 4)), .Initialized(piece(at, 5)), .Initialized(piece(at, 6)), .Initialized(piece(at, 7)),
+    ]) = _;
+    0
+};
+
+// A byte nothing defined, too few bytes, a number no constructor has, an
+// erased field, a function and a type not known are no value.
+empty: Valid(u8, [.Uninitialized]) = _; //~ ERROR LUS3005
+short: Valid(u16, [.Initialized(number(1))]) = _; //~ ERROR LUS3005
+none: Valid(Choice, [.Initialized(number(2)), .Initialized(number(7))]) = _; //~ ERROR LUS3005
+erased: Valid(Ghostly, [.Initialized(number(1))]) = _; //~ ERROR LUS3005
+code = function (f: function (x: u8) -> u8) -> Valid(function (x: u8) -> u8, to_bytes(f)) { _ }; //~ ERROR LUS3005
+variable = function (T: Type, x: T) -> Valid(T, to_bytes(x)) { _ }; //~ ERROR LUS3005
+// An address not in hand owes its bound.
+far = function (at: Pointer(u64)) -> Valid(Pointer(u64), [
+    .Initialized(piece(at, 0)), .Initialized(piece(at, 1)), .Initialized(piece(at, 2)), .Initialized(piece(at, 3)),
+    .Initialized(piece(at, 4)), .Initialized(piece(at, 5)), .Initialized(piece(at, 6)), .Initialized(piece(at, 7)),
+]) { _ }; //~ ERROR LUS3005

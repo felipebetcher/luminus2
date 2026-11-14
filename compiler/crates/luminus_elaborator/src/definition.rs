@@ -1123,6 +1123,27 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::DropShiftsContentsByCount
         | Name::ContentsHoldInitializedElements
         | Name::Replicate
+        | Name::Valid
+        | Name::ToBytes
+        | Name::LengthOfBytesIsSize
+        | Name::ToBytesReadsBack
+        | Name::Bounded
+        | Name::HeldBounded
+        | Name::Number
+        | Name::Piece
+        | Name::AddressAs
+        | Name::ReadCellsMakeValidArray
+        | Name::FromNumbers
+        | Name::Numbers
+        | Name::Whole
+        | Name::NumbersAtReadAsInteger
+        | Name::NumberAt
+        | Name::NumberAtReadsAsByte
+        | Name::NumbersReadAsInteger
+        | Name::PiecesOfRetypedAddressAreSame
+        | Name::RetypedSmallerAddressKeepsBound
+        | Name::RetypedAddressIsBounded
+        | Name::SizeOf
         | Name::NaturalDifference
         | Name::NaturalQuotient
         | Name::NaturalRemainder

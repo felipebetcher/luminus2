@@ -187,6 +187,14 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   each `length` of a list that decided arithmetic reads, stepped by the
   lemma of the head of the list or by `array_length`, a hypothesis the
   checker states (`decided.rs`).
+- `valid`: a hole of `Valid(T, bytes)`, decided at the end of its
+  statement after `Full`: the one constructor of `Valid` at a value read
+  off the bytes by the layout of `T`, and each field proved by
+  computation (a type of one value, an equation whose sides convert, a
+  tuple of goals), as `contents` decides `Filled`, by decided
+  arithmetic, or by a lemma of `bytes.lus` kept while the value was
+  read; `to_bytes(item)` at its own type by its lemmas, and an array by
+  `read_cells_make_valid_array`; LUS3005 naming what failed.
 - `measure`: the measure the checker finds where a loop, or a function
   written in a body, calls itself and no list of its binders goes down
   (`language/values.md`, How it ends). Its join point has a fuel binder

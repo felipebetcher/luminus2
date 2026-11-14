@@ -62,3 +62,9 @@ List = ghost type (T: Type) { Nil, Prepend(head: T, rest: Self(T)) };
 Same = function (T: Type) -> Type { T };
 Kinds = function (T: Type) -> Type { List(Same(T)) };
 first_kinds: Kinds(Natural) = .Nil;
+
+// A value of a type in no program, built at the top level, is built of
+// parts in no program: an erased function may give them.
+Shadow = ghost type { Shadow(x: u8, y: u16) };
+shadowed = ghost function (n: u8) -> u8 { n };
+built: Shadow = .Shadow(shadowed(1), 2);
