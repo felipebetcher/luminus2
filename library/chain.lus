@@ -177,7 +177,7 @@ public drain = function (
         // built in the call, so nothing else fixes its allocator, and the
         // call gives `A`.
         .Prepend(tail = rest) as whole = chain;
-        (state = popped, stack = left) = pop(state, stack = .(head), A = A, instance = instance);
+        (state = popped, stack = left) = pop(A = A, instance = instance, state, stack = .(head));
         mutable items = rest;
         mutable stack = left;
         mutable state = popped;

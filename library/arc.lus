@@ -416,8 +416,8 @@ dropping_handle_decrements_count = tracked function (
     };
     (token = fewer) = logical.step(
         law = counts,
-        by = .Drop(rest = left),
         from = .(.Held(.(.Successor(.Successor(others)), q + left)), .Units(0, q)),
+        by = .Drop(rest = left),
         token = joined,
     );
     (rest = left, count = fewer)
@@ -663,13 +663,13 @@ start = tracked function (
         P = function (name) { Inside(block, cell_id, count_id, name, value) },
         Left = function (name) { Stake(name, 1) },
         kind = .Atomic,
+        level = 1,
         fill = function (name = own) {
             atomic.at_step(
-                step = function () { (got = .Live(left = .Whole)) },
                 Q = Guards(block, cell_id, count_id, own, value, 1),
+                step = function () { (got = .Live(left = .Whole)) },
             );
         },
-        level = 1,
     );
     (id = cell_id)
 };
@@ -746,6 +746,13 @@ handle_keeps_state_positive = tracked function (
     (kept = handle_at) = atomic.at_plain(P = Handle(handles, mine));
     atomic.at_pair(left = held, right = handle_at);
     (kept = told) = atomic.at_step(
+        Q = (
+            left: (
+                left: Guards(block, id, handles, name, value, count),
+                right: Handle(handles, mine) = _,
+            ),
+            right: 0 < natural(count) = _,
+        ),
         step = function (held = (left = guards)) {
             match guards {
                 .Over(count = dead) {
@@ -755,13 +762,6 @@ handle_keeps_state_positive = tracked function (
                 .Live as whole { (got = (left = (left = whole))) }
             }
         },
-        Q = (
-            left: (
-                left: Guards(block, id, handles, name, value, count),
-                right: Handle(handles, mine) = _,
-            ),
-            right: 0 < natural(count) = _,
-        ),
     );
     (left = same, right = fact_at) = atomic.at_unpair();
     (right = unit_back) = atomic.at_unpair(kept = same);
@@ -865,6 +865,14 @@ one_more = tracked function (
             (kept = held_at) = atomic.at_mono(less_or_equal = carried);
             (kept = both) = atomic.at_pair(left = held_at, right = handle_at);
             (kept = stepped) = atomic.at_step(
+                Q = (
+                    left: Guards(block, id, handles, name, value, more),
+                    right: (
+                        left: Handle(handles, part_half(mine)),
+                        right: Handle(handles, part_half(mine)) = _,
+                    ),
+                ),
+                kept = both,
                 step = function (held = (left = guards)) {
                     match guards {
                         // The state is above zero, so the count is not over.
@@ -880,14 +888,6 @@ one_more = tracked function (
                         }
                     }
                 },
-                Q = (
-                    left: Guards(block, id, handles, name, value, more),
-                    right: (
-                        left: Handle(handles, part_half(mine)),
-                        right: Handle(handles, part_half(mine)) = _,
-                    ),
-                ),
-                kept = both,
             );
             (right = pair_at) = atomic.at_unpair(kept = stepped);
             (left = one_at, right = other_at) = atomic.at_unpair(kept = pair_at);
@@ -1078,6 +1078,11 @@ one_less = tracked function (
     (kept = two) = atomic.at_pair(left = held_at, right = gift_at);
     (kept = three) = atomic.at_pair(left = two, right = seen_at);
     (kept = stepped) = atomic.at_step(
+        Q = (
+            left: Guards(block, id, handles, name, value, after),
+            right: Out(block, id, name, value, old),
+        ),
+        kept = three,
         step = function (held = (left = (left = guards))) {
             match guards {
                 .Over(count = dead) {
@@ -1129,11 +1134,6 @@ one_less = tracked function (
                 }
             }
         },
-        Q = (
-            left: Guards(block, id, handles, name, value, after),
-            right: Out(block, id, name, value, old),
-        ),
-        kept = three,
     );
     (left = fresh) = atomic.at_unpair(kept = stepped);
     no_turn(
@@ -1176,13 +1176,13 @@ not_last = tracked function (
     got: At(Out(block, id, name, value, old), v) = _,
 ) {
     (kept = nothing) = atomic.at_step(
+        Q = Unit,
         step = function (held = out) {
             match out {
                 .Last(last = is_last) { match more(is_last) { } }
                 .More { (got = .()) }
             }
         },
-        Q = Unit,
     );
     atomic.at_objective(kept = nothing);
 };

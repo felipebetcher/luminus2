@@ -356,7 +356,7 @@ above_of_keeps_ratio = function (fuel: Natural, t: Natural, b: Natural, positive
                     }
                 }
                 .Successor(r) {
-                    step = above_of_inexact_division_is_more(less, t, b, _, r = r);
+                    step = above_of_inexact_division_is_more(less, t, b, r = r, _);
                     inner = self(less, b, .Successor(r), _, known.below, _);
                     rest = above_of(less, b, .Successor(r));
                     T = above_fraction(rest).top;
@@ -421,7 +421,7 @@ public part_fraction_keeps_ratio = function (t: Natural, b: Natural, above: 0 < 
             }
         }
         .Successor(r) {
-            step = part_fraction_of_inexact_division_is_fraction(t, b, _, r = r);
+            step = part_fraction_of_inexact_division_is_fraction(t, b, r = r, _);
             rest = above_of(b, b, .Successor(r));
             T = above_fraction(rest).top;
             B = above_fraction(rest).bottom;
@@ -462,7 +462,7 @@ above_of_ignores_enough_fuel = function (f: Natural, g: Natural, t: Natural, b: 
                         .Successor(r) {
                             inner = self(f1, g1, b, .Successor(r), _, _, _);
                             transitivity(
-                                above_of_inexact_division_is_more(f1, t, b, _, r = r),
+                                above_of_inexact_division_is_more(f1, t, b, r = r, _),
                                 transitivity(
                                     congruence(function (a) { Above.More(truncated_difference(natural_total_quotient(t, b), 1), a) }, inner),
                                     symmetry(above_of_inexact_division_is_more(g1, t, b, _)),
@@ -513,7 +513,7 @@ above_of_ignores_common_factor = function (f: Natural, k: Natural, t: Natural, b
                             named: Natural.Successor(m) == k * .Successor(r) = _;
                             inner = self(f1, k, b, .Successor(r), factor, _);
                             transitivity(
-                                above_of_inexact_division_is_more(f1, k * t, k * b, _, r = m),
+                                above_of_inexact_division_is_more(f1, k * t, k * b, r = m, _),
                                 transitivity(
                                     congruence(function (a) { Above.More(truncated_difference(natural_total_quotient(k * t, k * b), 1), a) }, transitivity(
                                         congruence(function (n) { above_of(f1, k * b, n) }, named),
@@ -565,7 +565,7 @@ public part_fraction_ignores_common_factor = function (k: Natural, t: Natural, b
                         ),
                     );
                     transitivity(
-                        part_fraction_of_inexact_division_is_fraction(k * t, k * b, _, r = m),
+                        part_fraction_of_inexact_division_is_fraction(k * t, k * b, r = m, _),
                         transitivity(
                             congruence(function (a) { Part.Fraction(natural_total_quotient(k * t, k * b), a) }, rest),
                             transitivity(
@@ -596,7 +596,7 @@ above_of_its_fraction_is_itself = function (a: Above, f: Natural, enough: above_
                     inner = above_fraction_is_above_one(rest);
                     T = above_fraction(rest).top;
                     B = above_fraction(rest).bottom;
-                    found = quotient_and_remainder_are_unique(T, inner.top, .Reflexivity, q = .Successor(n));
+                    found = quotient_and_remainder_are_unique(T, q = .Successor(n), inner.top, .Reflexivity);
                     match B {
                         .Zero { absurd() }
                         .Successor(b1) {
@@ -633,7 +633,7 @@ public part_fraction_rebuilds_part = function (p: Part = _) -> part_fraction(par
             inner = above_fraction_is_above_one(rest);
             T = above_fraction(rest).top;
             B = above_fraction(rest).bottom;
-            found = quotient_and_remainder_are_unique(T, inner.top, .Reflexivity, q = w);
+            found = quotient_and_remainder_are_unique(T, q = w, inner.top, .Reflexivity);
             match B {
                 .Zero { absurd() }
                 .Successor(b1) {
@@ -1822,8 +1822,8 @@ arrays_with_parts_above_whole_start_apart = tracked function (
     left: Access(a, x, part = p),
     right: Access(b, y, part = q),
 ) -> (left = _, right = _, fact: Not(Equal(at_offset(a, 0, count = 1), at_offset(b, 0)))) {
-    (left = one, right = ones) = cut(at = a, k = 1, cells = x, part = p, access = left);
-    (left = other, right = others) = cut(at = b, k = 1, cells = y, part = q, access = right);
+    (left = one, right = ones) = cut(at = a, cells = x, part = p, k = 1, access = left);
+    (left = other, right = others) = cut(at = b, cells = y, part = q, k = 1, access = right);
     (left = one_back, right = other_back, fact = differ) = apart(
         a = at_offset(a, 0),
         b = at_offset(b, 0),
@@ -1858,9 +1858,9 @@ meet_apart = tracked function (
 ) -> (left = _, right, never: Empty) {
     (left = front, right = rest) = cut(
         at = at_offset(at, i),
-        k = truncated_difference(j, i),
         cells = x,
         part = p,
+        k = truncated_difference(j, i),
         access = left,
     );
     (left = rest_back, right = right_back, fact = differ) = arrays_with_parts_above_whole_start_apart(
@@ -1927,9 +1927,9 @@ public held_ranges_do_not_overlap = tracked function (
                                 right,
                             );
                             (
-                                fact = function (meet) { absurd(e = contra) },
                                 left = back,
                                 right = other,
+                                fact = function (meet) { absurd(e = contra) },
                             )
                         }
                         .No(refutation = later) {
@@ -1951,9 +1951,9 @@ public held_ranges_do_not_overlap = tracked function (
                                 right = left,
                             );
                             (
-                                fact = function (meet) { absurd(e = contra) },
                                 left = back,
                                 right = other,
+                                fact = function (meet) { absurd(e = contra) },
                             )
                         }
                     }
@@ -2023,12 +2023,12 @@ public external placed: tracked function (
 
 public order_of_part: Order(Part) = .(
     PartLess,
+    LessOrEqual = PartLessOrEqual,
     function (a, less) { part_less_is_irreflexive(a, less) },
     function (a, b, c, ab, bc) { part_less_is_transitive(a, b, c, ab, bc) },
     decide_order_of_part,
     function (a, b, no_less) { part_not_below_gives_at_most(a, b, no_less) },
     function (a, b, at_most) { part_at_most_gives_not_below(a, b, at_most) },
-    LessOrEqual = PartLessOrEqual,
 );
 public addition_of_part: Addition(Part) = .(sum = function (p, q) { p + q });
 public multiplication_of_part: Multiplication(Part) = .(product = function (p, q) { p * q });

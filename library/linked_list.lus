@@ -70,7 +70,7 @@ Chained = ghost type (
     after: Option(Pointer(Node)),
     items: List(u64),
 ) {
-    Done(from: Option(Pointer(Node)) = _, to: Option(Pointer(Node)) = _): Self(.Nil, from, to, .Nil, A = A, instance = instance),
+    Done(from: Option(Pointer(Node)) = _, to: Option(Pointer(Node)) = _): Self(A = A, instance = instance, .Nil, from, to, .Nil),
     Link(
         entry: ghost Entry(A, instance) = _,
         rest: ghost List(Entry(A, instance)) = _,
@@ -147,7 +147,7 @@ chain_extends_by_last_node = function (
             .Link(holds, .Done)
         }
         .Prepend(entry, rest) {
-            .Link(first, more, item = head) = chained;
+            .Link(item = head, first, more) = chained;
             // The node after `entry` is the same one, with `last` at the end.
             moved = first_with_last_falls_back_to_last(rest, last, after);
             linked = transitivity(
@@ -196,8 +196,8 @@ chain_ends_at_last_node = function (
             .(.Reflexivity, .Done, holds)
         }
         .Prepend(entry, rest) {
-            .Link(first, more, item = head) = chained;
-            .(same, inner, holds, front = shorter) = self(
+            .Link(item = head, first, more) = chained;
+            .(front = shorter, same, inner, holds) = self(
                 more,
             );
             moved = first_with_last_falls_back_to_last(rest, last, after);
@@ -250,7 +250,7 @@ split_last = tracked function (A: ghost Allocator = _, instance: A.Instance = _,
     match rest {
         .Nil { (before_last = .Nil, last = first) }
         .Prepend(second, others) {
-            (last = final, before_last = shorter) = self(first = second);
+            (before_last = shorter, last = final) = self(first = second);
             (before_last = .Prepend(first, shorter), last = final)
         }
     }
@@ -333,7 +333,7 @@ take_first = tracked function (
     match nodes {
         .Nil { match starts { } }
         .Prepend(entry, others) {
-            .Link(holds, further, item = found) = chained;
+            .Link(item = found, holds, further) = chained;
             // The entry is at `at`, and its tokens go into scope.
             .Reflexivity = starts;
             .() = entry;
@@ -369,7 +369,7 @@ take_last = tracked function (
     match nodes {
         .Nil { match ends { } }
         .Prepend(first, others) {
-            (last = final, before_last = shorter, same = split) = split_last(first);
+            (before_last = shorter, last = final, same = split) = split_last(first);
             // The chain, the end and the start, said of the list as it is
             // split.
             moved = cast(
@@ -377,9 +377,9 @@ take_last = tracked function (
                 value = chained,
                 equal = split,
             );
-            .(parts, inner, holds, item = found) = chain_ends_at_last_node(
-                moved,
+            .(item = found, parts, inner, holds) = chain_ends_at_last_node(
                 before_last = shorter,
+                moved,
             );
             end_same = congruence(function (list) { last_or(.None, list) }, split);
             here = transitivity(symmetry(last_of_with_last_is_last(.None, shorter, final)), transitivity(symmetry(end_same), ends));
@@ -461,8 +461,8 @@ public push_front = function (
             // the node points back to the new one.
             (rest = others, same = split, more = beyond) = take_first(
                 at = old,
-                chained = linked,
                 nodes = entries,
+                chained = linked,
             );
             .Reflexivity = split;
             mutable old.previous = .Some(value = p);
@@ -518,7 +518,7 @@ public pop_front = function (
                 rest = beyond_second,
                 same = split_second,
                 more = further,
-            ) = take_first(at = second, chained = beyond, nodes = others);
+            ) = take_first(at = second, nodes = others, chained = beyond);
             .Reflexivity = split_second;
             mutable second.previous = .None;
             (state = freeing_appends_cell_to_free_chain, got, list = .(
@@ -588,12 +588,12 @@ public push_back = function (
             // points back to it.
             old_link = chain_extends_by_last_node(
                 old_entry,
+                after = .Some(value = p),
                 inner,
                 _,
-                after = .Some(value = p),
             );
             old_last = last_of_with_last_is_last(.None, shorter, old_entry);
-            new_link = chain_extends_by_last_node(new_entry, old_link, _, after = .None);
+            new_link = chain_extends_by_last_node(new_entry, after = .None, old_link, _);
             relinked = cast(
                 Family = function (list) { Chained(list, .None, .None, with_last(items, item)) },
                 value = new_link,
@@ -674,7 +674,7 @@ public pop_back = function (
             mutable second.next = .None;
             second_entry: tracked Entry(A, instance) = .(at = second);
             (same = joined) = add_last(last = second_entry);
-            link = chain_extends_by_last_node(second_entry, innermost, _, after = .None);
+            link = chain_extends_by_last_node(second_entry, after = .None, innermost, _);
             relinked = cast(
                 Family = function (list) { Chained(list, .None, .None, kept) },
                 value = link,

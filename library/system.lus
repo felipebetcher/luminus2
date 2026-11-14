@@ -646,7 +646,7 @@ public FileStatus = type { public (size: u64, kind: Kind) };
 // The size of a file in bytes, and its kind.
 public file_status = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits = _, open: Open(file, waits) = _)
     -> (effects: Effects(append(_, done)) = _, open = _, result: Result(FileStatus, Error)) {
-    (cell, empty) = alloca(T = Status, count = 1);
+    (at = cell, access = empty) = alloca(T = Status, count = 1);
     (status = code, full = told) = fstat(descriptor = file.number, at = cell);
     match code == 0 {
         .No {
@@ -753,7 +753,7 @@ time_of = function (nanoseconds: u64) -> Time {
 
 // The time on a clock now.
 public now = function (done: List(Event) = _, effects: Effects(done) = _, clock: Clock) -> (effects: Effects(append(_, done)) = _, result: Result(Instant, Error)) {
-    (cell, empty) = alloca(T = Time, count = 1);
+    (at = cell, access = empty) = alloca(T = Time, count = 1);
     (status, full = told) = clock_gettime(clock = clock_number(clock), at = cell);
     .Yes(proof = zero) = status == 0 else {
         .No {
@@ -1355,7 +1355,7 @@ public listen_tcp = function (done: List(Event) = _, effects: Effects(done) = _,
 // then: Go and tokio ask the peer of the socket the same way.
 public connected = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits, open: Open(file, waits) = _)
     -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Unit, Error)) {
-    (address, empty) = alloca(T = InternetAddress, count = 1);
+    (at = address, access = empty) = alloca(T = InternetAddress, count = 1);
     length: u32 = address_size;
     (status) = getpeername(descriptor = file.number, address, length = length.pointer);
     match status == 0 {
@@ -1370,7 +1370,7 @@ public connected = function (done: List(Event) = _, effects: Effects(done) = _, 
 // The endpoint a socket is bound to.
 public local_endpoint = function (done: List(Event) = _, effects: Effects(done) = _, socket: Descriptor, waits: Waits = _, open: Open(socket, waits) = _)
     -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Endpoint, Error)) {
-    (address, empty) = alloca(T = InternetAddress, count = 1);
+    (at = address, access = empty) = alloca(T = InternetAddress, count = 1);
     length: u32 = address_size;
     (status, full = told) = getsockname(descriptor = socket.number, address, length = length.pointer);
     match status == 0 {
@@ -1455,7 +1455,7 @@ public accept_connection = function (
     mode: constant Waits,
     peer: OnPeer(mode) = _,
 ) -> (effects: Effects(append(_, done)) = _, open = _, may = _, result: Result(Accepted(mode), Error)) {
-    (address, empty) = alloca(T = InternetAddress, count = 1);
+    (at = address, access = empty) = alloca(T = InternetAddress, count = 1);
     length: u32 = address_size;
     (descriptor, full = told) = take_connection(listener = listener.number, mode, address, length = length.pointer);
     match descriptor < 0 {

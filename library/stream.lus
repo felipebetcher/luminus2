@@ -250,7 +250,7 @@ read_memory = function (
     fresh = read.got;
     long = read.long;
     mutable at.start = start + count;
-    first = taking_left_length_gives_left(drop(length(fresh), before), left = contents(fresh));
+    first = taking_left_length_gives_left(left = contents(fresh), drop(length(fresh), before));
     same = contents_keep_length(fresh);
     came: Came(fresh) = .(count, long);
     (open = .(), fresh, access = read.access, result = .Ok(value = came))
@@ -451,7 +451,7 @@ public copy = function (
                 .No = count == 0 else {
                     .Yes { (moved, result = .Ok(value = .())) }
                 };
-                (result = sent) = write_all(S = W, stream = writer, buffer, count, waits = writer_waits);
+                (result = sent) = write_all(S = W, stream = writer, waits = writer_waits, buffer, count);
                 match sent {
                     .Error(reason) {
                         (moved, result = .Error(reason = .WriteFailed(error = reason)))

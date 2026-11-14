@@ -79,7 +79,7 @@ public new = function (
     state: A.State(instance),
     capacity: u64,
     fits: A.Fits(T) = _,
-) -> (state, made: Option(ArrayList(.Nil, T = T, A = A, instance = instance))) {
+) -> (state, made: Option(ArrayList(T = T, .Nil, A = A, instance = instance))) {
     (state = left, made = got) = A.allocate_array(T, instance, state, count = capacity, fits);
     .Some(value = (at = buffer)) = got else {
         .None { (state = left, made = .None) }
@@ -314,7 +314,7 @@ decide_order_from = function (
                             ) = .Left(orders.equal_right_keeps_less(
                                 item.order,
                                 nth(L, index, _),
-                                orders.equal_left_keeps_less(b, smaller, at_left, order = item.order),
+                                orders.equal_left_keeps_less(order = item.order, b, smaller, at_left),
                                 at_right,
                             ));
                             (comparison = .Less(proof = less_of_equal_lists(orders.list(item.order), here, symmetry(left_goes_on), symmetry(right_goes_on))))
@@ -326,7 +326,7 @@ decide_order_from = function (
                             ) = .Left(orders.equal_right_keeps_less(
                                 item.order,
                                 nth(R, index, _),
-                                orders.equal_left_keeps_less(a, larger, at_right, order = item.order),
+                                orders.equal_left_keeps_less(order = item.order, a, larger, at_right),
                                 at_left,
                             ));
                             (comparison = .Greater(proof = less_of_equal_lists(orders.list(item.order), here, symmetry(right_goes_on), symmetry(left_goes_on))))
@@ -471,13 +471,13 @@ resize_to = function (
     nothing_dropped = drop_past_end_is_empty(cells, bigger, .Uninitialized, _);
     // What resize keeps is the whole content, and the cells that a bigger block
     // adds join the empty ones the content already ends with.
-    all_kept = take_past_end_is_whole_list(bigger, _, list = cells);
+    all_kept = take_past_end_is_whole_list(list = cells, bigger, _);
     regrouped = append_is_associative(
         contents(held.items),
         [.Uninitialized; truncated_difference(capacity, count)],
         [.Uninitialized; truncated_difference(bigger, capacity)],
     );
-    joined = replicate_splits_at_any_point(.Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _, T = Content(T));
+    joined = replicate_splits_at_any_point(T = Content(T), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
     buffer = vector.buffer;
     (state = resized, made = moved) = A.resize(instance, state, at = buffer, count = bigger, fits);
     match moved {
@@ -504,8 +504,8 @@ resize_to = function (
             };
             // The new block is cut at cap: its first cap cells are empty, and
             // take the old block; the others stay empty.
-            fresh_front = take_of_replicate_is_shorter_replicate(capacity, bigger, .Uninitialized, _, T = Content(T));
-            fresh_back = drop_of_replicate_is_shorter_replicate(capacity, bigger, .Uninitialized, T = Content(T));
+            fresh_front = take_of_replicate_is_shorter_replicate(T = Content(T), capacity, bigger, .Uninitialized, _);
+            fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(T), capacity, bigger, .Uninitialized);
             (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
             // The source is the access proved at `buffer`, and the target the
             // piece of the new block proved at `front`. Nothing says of a T of
@@ -601,9 +601,9 @@ public push = function (
     filled = writing_next_spare_cell_appends_item(
         held.items,
         item,
-        _,
         spare = truncated_difference(held.capacity, count),
         rest = truncated_difference(held.capacity, len1),
+        _,
     );
 };
 
@@ -664,7 +664,7 @@ public clear = function (
     held: ghost ArrayList(T = T, A = A, instance = instance) = _,
     access: Access(vector, held) = _,
 ) -> (
-    after: ghost ArrayList(.Nil, T = T, A = A, instance = instance) = _,
+    after: ghost ArrayList(T = T, .Nil, A = A, instance = instance) = _,
     access: Access(vector, after) = _,
 ) {
     mutable vector.count = 0;
@@ -680,7 +680,7 @@ public deallocate = function (
     A: constant Allocator = _,
     instance: A.Instance = _,
     state: A.State(instance),
-    vector: ArrayList(.Nil, T = T, A = A, instance = instance),
+    vector: ArrayList(T = T, .Nil, A = A, instance = instance),
 ) -> (state) {
     .(buffer) = vector;
     A.deallocate_array(instance, state, at = buffer)
@@ -776,7 +776,7 @@ public lend = function (
     // The cell at `index` holds the item, as in `get`. It comes back holding
     // the item, so the block mended around it holds what it held: a cell
     // written with its own content leaves the list as it was.
-    unchanged = writing_own_content_changes_nothing(index, c = cells);
+    unchanged = writing_own_content_changes_nothing(c = cells, index);
     // The right to free the block is the token of `A`, which nothing reads
     // here. Its laws are in the record, and in scope as facts they say of it
     // what `make` owes of the kept part and the lambda of what it captures:
@@ -795,9 +795,9 @@ public lend = function (
     trade.make(
         Give = Access(element, item),
         Get = Access(vector, held),
-        step = function () { },
         bound = depth(T),
         Kept = Rest(vector, held, index, in_bounds),
+        step = function () { },
     );
     // `same` is `cell_at`. `piece` is the cell that was left, and `back` the
     // trade just made.

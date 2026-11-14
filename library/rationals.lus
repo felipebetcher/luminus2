@@ -125,8 +125,8 @@ public addition_of_rational: Addition(Rational) = .(sum = function (a, b) { rati
 public subtraction_of_rational: Subtraction(Rational) = .(difference = function (a, b) { rational_difference(a, b) });
 public multiplication_of_rational: Multiplication(Rational) = .(product = function (a, b) { rational_product(a, b) });
 public division_of_rational: Division(Rational) = .(
-    quotient = function (a, b, owes = nonzero) { a / b },
     Owes = function (a, b) { b != .Zero },
+    quotient = function (a, b, owes = nonzero) { a / b },
 );
 
 // ---- The orders ------------------------------------------------------------

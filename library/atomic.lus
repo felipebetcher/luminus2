@@ -330,7 +330,7 @@ public pending_objective = tracked function (
     pending: Pending(P, thread),
 ) -> (held: P) {
     (v = seen, kept = stamped) = pending;
-    at_objective(kept = stamped, objective = objective)
+    at_objective(objective = objective, kept = stamped)
 };
 
 // Two pending are pending at the join of their views, which the thread will

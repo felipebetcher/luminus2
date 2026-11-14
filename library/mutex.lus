@@ -233,6 +233,8 @@ settle = tracked function (
             (kept = moved) = atomic.at_mono(less_or_equal = carried, kept = held);
             (kept = both) = atomic.at_pair(left = moved, right = ticket_at);
             (kept = parted) = atomic.at_step(
+                Q = (left: P = _, right: Guarded(P, book, tickets, 1)),
+                kept = both,
                 step = function (held = (left = flag)) {
                     // The state was 0, so the flag was not held.
                     .Free = flag else {
@@ -240,8 +242,6 @@ settle = tracked function (
                     };
                     (got = (right = .Taken))
                 },
-                Q = (left: P = _, right: Guarded(P, book, tickets, 1)),
-                kept = both,
             );
             (left = inner_at) = atomic.at_unpair();
             atomic.at_elimination(kept = inner_at);

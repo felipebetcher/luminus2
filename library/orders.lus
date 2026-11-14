@@ -9,6 +9,7 @@
 public reversed = function (T: Type = _, order: Order(T)) -> Order(T) {
     .(
         function (a, b) { order.Less(b, a) },
+        LessOrEqual = function (a, b) { order.LessOrEqual(b, a) },
         function (a, less) { order.irreflexive(a, less) },
         function (a, b, c, ab, bc) { order.transitive(c, b, a, bc, ab) },
         function (a, b) {
@@ -20,7 +21,6 @@ public reversed = function (T: Type = _, order: Order(T)) -> Order(T) {
         },
         function (a, b, no_less) { order.to_less_or_equal(b, a, no_less) },
         function (a, b, at_most) { order.from_less_or_equal(b, a, at_most) },
-        LessOrEqual = function (a, b) { order.LessOrEqual(b, a) },
     )
 };
 
@@ -35,6 +35,7 @@ public by_key = function (
 ) -> Order(T) {
     .(
         function (a, b) { key_order.Less(key(value = a), key(value = b)) },
+        LessOrEqual = function (a, b) { key_order.LessOrEqual(key(value = a), key(value = b)) },
         function (a, less) { key_order.irreflexive(key(value = a), less) },
         function (a, b, c, ab, bc) { key_order.transitive(key(value = a), key(value = b), key(value = c), ab, bc) },
         function (a, b) {
@@ -46,7 +47,6 @@ public by_key = function (
         },
         function (a, b, no_less) { key_order.to_less_or_equal(key(value = a), key(value = b), no_less) },
         function (a, b, at_most) { key_order.from_less_or_equal(key(value = a), key(value = b), at_most) },
-        LessOrEqual = function (a, b) { key_order.LessOrEqual(key(value = a), key(value = b)) },
     )
 };
 
@@ -72,6 +72,9 @@ public pair = function (A: Type = _, B: Type = _, first: Order(A), second: Order
         function (a, b) {
             Or(first.Less(a.first, b.first), (same: a.first == b.first, less: second.Less(a.second, b.second)))
         },
+        LessOrEqual = function (a, b) {
+            Not(Or(first.Less(b.first, a.first), (same: b.first == a.first, less: second.Less(b.second, a.second))))
+        },
         function (a, less) {
             match less {
                 .Left(smaller) { first.irreflexive(a.first, smaller) }
@@ -91,7 +94,7 @@ public pair = function (A: Type = _, B: Type = _, first: Order(A), second: Order
                 .Right(tie) {
                     match bc {
                         .Left(two) {
-                            .Left(equal_left_keeps_less(c.first, two, symmetry(tie.same), order = first))
+                            .Left(equal_left_keeps_less(order = first, c.first, two, symmetry(tie.same)))
                         }
                         .Right(other) {
                             .Right((
@@ -120,9 +123,6 @@ public pair = function (A: Type = _, B: Type = _, first: Order(A), second: Order
         },
         function (a, b, no_less) { no_less },
         function (a, b, at_most) { at_most },
-        LessOrEqual = function (a, b) {
-            Not(Or(first.Less(b.first, a.first), (same: b.first == a.first, less: second.Less(b.second, a.second))))
-        },
     )
 };
 
@@ -141,6 +141,7 @@ either_refutes_reverse = function (T: Type = _, order: Order(T), a: T = _, b: T 
 public partial = function (T: Type = _, order: Order(T)) -> PartialOrder(T) {
     .(
         order.Less,
+        LessOrEqual = order.LessOrEqual,
         function (a, less) { order.irreflexive(a, less) },
         function (a, b, c, ab, bc) { order.transitive(a, b, c, ab, bc) },
         function (a, b, either) {
@@ -153,7 +154,6 @@ public partial = function (T: Type = _, order: Order(T)) -> PartialOrder(T) {
                 .Greater(proof = greater) { match order.from_less_or_equal(a, b, at_most)(greater) { } }
             }
         },
-        LessOrEqual = order.LessOrEqual,
     )
 };
 
@@ -232,7 +232,7 @@ list_less_is_transitive = function (
                                 .Right(tie) {
                                     match bc {
                                         .Left(second) {
-                                            .Left(equal_left_keeps_less(c_head, second, symmetry(tie.same), order = item))
+                                            .Left(equal_left_keeps_less(order = item, c_head, second, symmetry(tie.same)))
                                         }
                                         .Right(other) {
                                             .Right((
@@ -295,11 +295,11 @@ list_trichotomy = ghost function (T: Type = _, item: Order(T), a: List(T) = _, b
 public list = function (T: Type = _, item: Order(T)) -> Order(List(T)) {
     .(
         function (a, b) { ListLess(item, a, b) },
+        LessOrEqual = function (a, b) { Not(ListLess(item, b, a)) },
         function (a, less) { list_less_is_irreflexive(item, less) },
         function (a, b, c, ab, bc) { list_less_is_transitive(item, ab, bc) },
         function (a, b) { list_trichotomy(item) },
         function (a, b, no_less) { no_less },
         function (a, b, at_most) { at_most },
-        LessOrEqual = function (a, b) { Not(ListLess(item, b, a)) },
     )
 };

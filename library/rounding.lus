@@ -935,7 +935,7 @@ public increment_is_at_most_one = function (mode: Mode, negative: Natural, q: Na
                 .Zero {
                     match truncated_difference(D, 2 * r) {
                         .Zero {
-                            step = nearest_tie_rounds_to_even(negative, q, r, _, D = D);
+                            step = nearest_tie_rounds_to_even(negative, q, r, D = D, _);
                             _
                         }
                         .Successor(_) {
@@ -1008,7 +1008,7 @@ public nearest_increment_is_within_half = function (negative: Natural, q: Natura
         .Zero {
             match truncated_difference(D, 2 * r) {
                 .Zero {
-                    step = nearest_tie_rounds_to_even(negative, q, r, _, D = D);
+                    step = nearest_tie_rounds_to_even(negative, q, r, D = D, _);
                     match natural_total_remainder(q, 2) {
                         .Zero {
                             zero: round_increment(.Nearest, negative, q, r, D) == 0 = _;
@@ -1073,7 +1073,7 @@ public increment_reads_only_ratio = function (
                         .Zero {
                             tie1: 2 * r1 == D1 = _;
                             scaled = congruence(function (m) { m * D2 }, tie1);
-                            tie2 = natural_positive_factor_cancels_from_equality(2 * r2, D1, _, pos1, b = D2);
+                            tie2 = natural_positive_factor_cancels_from_equality(2 * r2, b = D2, D1, _, pos1);
                             transitivity(nearest_tie_rounds_to_even(negative, q, r1, tie1), symmetry(nearest_tie_rounds_to_even(negative, q, r2, tie2)))
                         }
                         .Successor(_) {
@@ -1371,7 +1371,7 @@ public value_of_kept_digits_at_field = function (
                     // the hidden digit.
                     f = truncated_difference(K, power_of_two(fraction_bits(precision)));
                     same: truncated_difference(F, 1) * power_of_two(fraction_bits(precision)) + K == F * power_of_two(fraction_bits(precision)) + f = _;
-                    fields = assembled_bits_give_back_their_fields(precision, F, _, _, f = f);
+                    fields = assembled_bits_give_back_their_fields(precision, F, f = f, _, _);
                     exponent = transitivity(congruence(function (k) { exponent_field(precision, k) }, same), fields.exponent);
                     fraction = transitivity(congruence(function (k) { fraction_field(precision, k) }, same), fields.fraction);
                     sign = transitivity(congruence(function (k) { sign_bit(precision, k) }, same), fields.sign);
@@ -2287,7 +2287,7 @@ representable_ratio_leaves_no_remainder = function (
             left = transitivity(shift_twice_is_shift_by_sum(n, truncated_difference(point_of(precision), field_of(precision, n, d)), field_of(precision, n, d)), congruence(function (k) { n * power_of_two(k) }, up));
             right = transitivity(product_swaps_last_two_factors(M, d, power_of_two(field_of(precision, n, d))), congruence(function (k) { k * d }, whole));
             same: n * power_of_two(truncated_difference(point_of(precision), field_of(precision, n, d))) * power_of_two(field_of(precision, n, d)) == M * d * power_of_two(field_of(precision, n, d)) = transitivity(left, transitivity(rep, symmetry(right)));
-            first = natural_positive_factor_cancels_from_equality(n * power_of_two(truncated_difference(point_of(precision), field_of(precision, n, d))), power_of_two(field_of(precision, n, d)), same, power_of_two_is_positive(field_of(precision, n, d)), b = M * d);
+            first = natural_positive_factor_cancels_from_equality(n * power_of_two(truncated_difference(point_of(precision), field_of(precision, n, d))), b = M * d, power_of_two(field_of(precision, n, d)), same, power_of_two_is_positive(field_of(precision, n, d)));
             transitivity(first, congruence(function (k) { M * k }, symmetry(b_is)))
         }
         .Successor(t1) {
@@ -2304,7 +2304,7 @@ representable_ratio_leaves_no_remainder = function (
             right5 = product_swaps_last_two_factors(M, d, power_of_two(field_of(precision, n, d)));
             right6 = congruence(function (k) { k * d }, whole);
             same: n * power_of_two(point_of(precision)) == M * { d * power_of_two(.Successor(t1)) } * power_of_two(point_of(precision)) = _;
-            first = natural_positive_factor_cancels_from_equality(n, power_of_two(point_of(precision)), same, power_of_two_is_positive(point_of(precision)), b = M * { d * power_of_two(.Successor(t1)) });
+            first = natural_positive_factor_cancels_from_equality(n, b = M * { d * power_of_two(.Successor(t1)) }, power_of_two(point_of(precision)), same, power_of_two_is_positive(point_of(precision)));
             transitivity(t_is, first)
         }
     }
@@ -2354,7 +2354,7 @@ public every_mode_keeps_representable_magnitude = function (
     within = representable_field_is_at_most_exponent(precision, n, d, m, e, some_n, some_d, rep, digits, one);
     top = representable_ratio_leaves_no_remainder(precision, n, d, m, e, rep, within);
     positive_b = natural_product_of_positives_is_positive(d, power_of_two(truncated_difference(field_of(precision, n, d), point_of(precision))), some_d, power_of_two_is_positive(truncated_difference(field_of(precision, n, d), point_of(precision))));
-    parts = quotient_and_remainder_are_unique(d * power_of_two(truncated_difference(field_of(precision, n, d), point_of(precision))), positive_b, _, a = n * power_of_two(truncated_difference(point_of(precision), field_of(precision, n, d))), q = M);
+    parts = quotient_and_remainder_are_unique(a = n * power_of_two(truncated_difference(point_of(precision), field_of(precision, n, d))), d * power_of_two(truncated_difference(field_of(precision, n, d), point_of(precision))), q = M, positive_b, _);
     gone = congruence(function (r) { round_increment(mode, negative, natural_total_quotient(n * power_of_two(truncated_difference(point_of(precision), field_of(precision, n, d))), d * power_of_two(truncated_difference(field_of(precision, n, d), point_of(precision)))), r, d * power_of_two(truncated_difference(field_of(precision, n, d), point_of(precision)))) }, parts.remainder);
     none = no_remainder_gives_no_increment(mode, negative, natural_total_quotient(n * power_of_two(truncated_difference(point_of(precision), field_of(precision, n, d))), d * power_of_two(truncated_difference(field_of(precision, n, d), point_of(precision)))), d * power_of_two(truncated_difference(field_of(precision, n, d), point_of(precision))), positive_b);
     kept: natural_total_quotient(n * power_of_two(truncated_difference(point_of(precision), field_of(precision, n, d))), d * power_of_two(truncated_difference(field_of(precision, n, d), point_of(precision)))) + round_increment(mode, negative, natural_total_quotient(n * power_of_two(truncated_difference(point_of(precision), field_of(precision, n, d))), d * power_of_two(truncated_difference(field_of(precision, n, d), point_of(precision)))), natural_total_remainder(n * power_of_two(truncated_difference(point_of(precision), field_of(precision, n, d))), d * power_of_two(truncated_difference(field_of(precision, n, d), point_of(precision)))), d * power_of_two(truncated_difference(field_of(precision, n, d), point_of(precision)))) == M = _;
@@ -2440,8 +2440,8 @@ public division_reads_only_ratio = function (
     small1 = natural_product_by_positive_keeps_less(natural_total_remainder(t1, b1), b1, b2, one.below, pos2);
     small2 = natural_product_by_positive_keeps_less(natural_total_remainder(t2, b2), b2, b1, two.below, pos1);
     turn = natural_product_is_commutative(b2, b1);
-    first = quotient_and_remainder_are_unique(D, small1, _, a = t1 * b2, q = natural_total_quotient(t1, b1));
-    second = quotient_and_remainder_are_unique(D, _, _, a = t1 * b2, q = natural_total_quotient(t2, b2), r = natural_total_remainder(t2, b2) * b1);
+    first = quotient_and_remainder_are_unique(a = t1 * b2, D, q = natural_total_quotient(t1, b1), small1, _);
+    second = quotient_and_remainder_are_unique(a = t1 * b2, D, q = natural_total_quotient(t2, b2), r = natural_total_remainder(t2, b2) * b1, _, _);
     (transitivity(symmetry(first.quotient), second.quotient), transitivity(symmetry(first.remainder), second.remainder))
 };
 
@@ -4973,7 +4973,7 @@ public magnitude_of_difference_is_sum_of_truncated = function (a: Natural, b: Na
         }
         .Successor(_) {
             at: signed_difference(a, b) == integer_negation(.NonNegative(truncated_difference(b, a))) = _;
-            transitivity(congruence(function (v) { magnitude(v) }, at), transitivity(magnitude_of_negation_is_itself(_, g = truncated_difference(b, a)), _))
+            transitivity(congruence(function (v) { magnitude(v) }, at), transitivity(magnitude_of_negation_is_itself(g = truncated_difference(b, a), _), _))
         }
     }
 };
@@ -5869,7 +5869,7 @@ kept_bits_scale_is_next_field = function (
     f = truncated_difference(K, power_of_two(fb));
     unfold: .Successor(G) * power_of_two(fb) == power_of_two(fb) + G * power_of_two(fb) = .Reflexivity;
     same: b == .Successor(G) * power_of_two(fb) + f = _;
-    fields = assembled_bits_give_back_their_fields(precision, .Successor(G), _, _, f = f);
+    fields = assembled_bits_give_back_their_fields(precision, .Successor(G), f = f, _, _);
     exponent = transitivity(congruence(function (k) { exponent_field(precision, k) }, same), fields.exponent);
     digits = normal_significand_adds_hidden_digit(precision, b, exponent);
     transitivity(digits.scale, exponent)
@@ -5909,7 +5909,7 @@ predecessor_inside_binade_keeps_scale = function (
     least: power_of_two(fb) <= K1 = _;
     below: K1 < power_of_two(.Successor(fb)) = _;
     fits1: G * power_of_two(fb) + K1 < exponent_top(precision) * power_of_two(fb) = _;
-    inner = kept_bits_scale_is_next_field(precision, K1, least, below, fits1, G = G);
+    inner = kept_bits_scale_is_next_field(precision, G = G, K1, least, below, fits1);
     transitivity(congruence(function (b) { scale(precision, b) }, same), inner)
 };
 
@@ -5932,7 +5932,7 @@ predecessor_at_binade_bottom_drops_scale = function (
     least: power_of_two(fb) <= K1 = _;
     below: K1 < power_of_two(.Successor(fb)) = _;
     fits1: G1 * power_of_two(fb) + K1 < exponent_top(precision) * power_of_two(fb) = _;
-    inner = kept_bits_scale_is_next_field(precision, K1, least, below, fits1, G = G1);
+    inner = kept_bits_scale_is_next_field(precision, G = G1, K1, least, below, fits1);
     last: .Successor(G1) == G = _;
     transitivity(congruence(function (b) { scale(precision, b) }, same), transitivity(inner, last))
 };

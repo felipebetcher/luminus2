@@ -893,8 +893,8 @@ equal_bits_give_equal_naturals = function (
                 .Zero { match low_bit_not_one(natural_total_remainder(m, 2), _, symmetry(same)) { } }
                 .Successor(k) {
                     rest = equal_low_bits_give_equal_rest(natural_total_remainder(m, 2), natural_total_remainder(k, 2), same);
-                    bit = equal_low_bits_give_equal_bit(natural_total_remainder(m, 2), _, _, _, _, same, s = natural_total_remainder(k, 2));
-                    two_halves_sum_to_whole = self(fa.below(_), fb.below(_), rest, a = half(m), b = half(k));
+                    bit = equal_low_bits_give_equal_bit(natural_total_remainder(m, 2), s = natural_total_remainder(k, 2), _, _, _, _, same);
+                    two_halves_sum_to_whole = self(a = half(m), b = half(k), fa.below(_), fb.below(_), rest);
                     _
                 }
             }
@@ -1286,8 +1286,8 @@ value_of_join_is_join_of_values = function (K: Type = _, F: ghost Type = _, join
     whole = join_is_node_of_joined_views(joins, a, b);
     part = value_of_node_is_value(
         map_join(joins, left_of(a), left_of(b)),
-        map_join(joins, right_of(a), right_of(b)),
         o = option_join(joins, value_of(a), value_of(b)),
+        map_join(joins, right_of(a), right_of(b)),
     );
     _
 };
@@ -1354,12 +1354,12 @@ public option_join_is_commutative = function (F: ghost Type = _, joins: Joins(F)
 
 // `.Nothing` is a unit on the right too.
 nothing_is_right_unit_of_tree_join = function (K: Type = _, F: ghost Type = _, joins: Joins(F), n: Node(F) = _)
-    -> join_node(joins, n, .Nothing, K = K) == .Nodes(n) {
+    -> join_node(K = K, joins, n, .Nothing) == .Nodes(n) {
     match n {
-        .Right(r) { equal_parts_give_equal_nodes(.Reflexivity, .Reflexivity, self(joins), l1 = .Nothing, o1 = .None) }
+        .Right(r) { equal_parts_give_equal_nodes(l1 = .Nothing, o1 = .None, .Reflexivity, .Reflexivity, self(joins)) }
         .Here(_) { .Reflexivity }
         .HereRight(x, r) {
-            equal_parts_give_equal_nodes(.Reflexivity, .Reflexivity, self(joins), l1 = .Nothing, o1 = .Some(value = x))
+            equal_parts_give_equal_nodes(l1 = .Nothing, o1 = .Some(value = x), .Reflexivity, .Reflexivity, self(joins))
         }
         .Left(l) { equal_parts_give_equal_nodes(self(joins, n = l), .Reflexivity, .Reflexivity) }
         .LeftRight(l, r) { equal_parts_give_equal_nodes(self(joins, n = l), .Reflexivity, self(joins)) }
@@ -1451,7 +1451,7 @@ tree_join_is_associative = function (
             vb = value_of(b);
             rb = map_join(joins, .Nodes(r), right_of(b));
             l1 = left_of_node_is_left(lb, vb, rb);
-            v1 = value_of_node_is_value(lb, rb, o = vb);
+            v1 = value_of_node_is_value(lb, o = vb, rb);
             r1 = right_of_node_is_right(lb, vb, rb);
             r2 = self(joins, r, right_of(b), right_of(c));
             _
@@ -1461,7 +1461,7 @@ tree_join_is_associative = function (
             vb = option_join(joins, .Some(value = x), value_of(b));
             rb = right_of(b);
             l1 = left_of_node_is_left(lb, vb, rb);
-            v1 = value_of_node_is_value(lb, rb, o = vb);
+            v1 = value_of_node_is_value(lb, o = vb, rb);
             r1 = right_of_node_is_right(lb, vb, rb);
             v2 = option_join_is_associative(joins, .Some(value = x), value_of(b), value_of(c));
             _
@@ -1471,7 +1471,7 @@ tree_join_is_associative = function (
             vb = option_join(joins, .Some(value = x), value_of(b));
             rb = map_join(joins, .Nodes(r), right_of(b));
             l1 = left_of_node_is_left(lb, vb, rb);
-            v1 = value_of_node_is_value(lb, rb, o = vb);
+            v1 = value_of_node_is_value(lb, o = vb, rb);
             r1 = right_of_node_is_right(lb, vb, rb);
             v2 = option_join_is_associative(joins, .Some(value = x), value_of(b), value_of(c));
             r2 = self(joins, r, right_of(b), right_of(c));
@@ -1482,7 +1482,7 @@ tree_join_is_associative = function (
             vb = value_of(b);
             rb = right_of(b);
             l1 = left_of_node_is_left(lb, vb, rb);
-            v1 = value_of_node_is_value(lb, rb, o = vb);
+            v1 = value_of_node_is_value(lb, o = vb, rb);
             r1 = right_of_node_is_right(lb, vb, rb);
             l2 = self(joins, l, left_of(b), left_of(c));
             _
@@ -1492,7 +1492,7 @@ tree_join_is_associative = function (
             vb = value_of(b);
             rb = map_join(joins, .Nodes(r), right_of(b));
             l1 = left_of_node_is_left(lb, vb, rb);
-            v1 = value_of_node_is_value(lb, rb, o = vb);
+            v1 = value_of_node_is_value(lb, o = vb, rb);
             r1 = right_of_node_is_right(lb, vb, rb);
             l2 = self(joins, l, left_of(b), left_of(c));
             r2 = self(joins, r, right_of(b), right_of(c));
@@ -1503,7 +1503,7 @@ tree_join_is_associative = function (
             vb = option_join(joins, .Some(value = x), value_of(b));
             rb = right_of(b);
             l1 = left_of_node_is_left(lb, vb, rb);
-            v1 = value_of_node_is_value(lb, rb, o = vb);
+            v1 = value_of_node_is_value(lb, o = vb, rb);
             r1 = right_of_node_is_right(lb, vb, rb);
             l2 = self(joins, l, left_of(b), left_of(c));
             v2 = option_join_is_associative(joins, .Some(value = x), value_of(b), value_of(c));
@@ -1514,7 +1514,7 @@ tree_join_is_associative = function (
             vb = option_join(joins, .Some(value = x), value_of(b));
             rb = map_join(joins, .Nodes(r), right_of(b));
             l1 = left_of_node_is_left(lb, vb, rb);
-            v1 = value_of_node_is_value(lb, rb, o = vb);
+            v1 = value_of_node_is_value(lb, o = vb, rb);
             r1 = right_of_node_is_right(lb, vb, rb);
             l2 = self(joins, l, left_of(b), left_of(c));
             v2 = option_join_is_associative(joins, .Some(value = x), value_of(b), value_of(c));
@@ -1560,22 +1560,22 @@ tree_join_with_itself_is_itself = function (
     joins: Joins(F),
     twice: function (x: F) -> joins.join(x, x) == x,
     n: Node(F) = _,
-) -> join_node(joins, n, .Nodes(n), K = K) == .Nodes(n) {
+) -> join_node(K = K, joins, n, .Nodes(n)) == .Nodes(n) {
     match n {
         .Right(r) {
-            equal_parts_give_equal_nodes(.Reflexivity, .Reflexivity, self(joins, twice), l1 = .Nothing, o1 = .None)
+            equal_parts_give_equal_nodes(l1 = .Nothing, o1 = .None, .Reflexivity, .Reflexivity, self(joins, twice))
         }
         .Here(x) {
             same = twice(x);
             both = option_join(joins, .Some(value = x), .Some(value = x));
             middle: both == .Some(value = x) = _;
-            equal_parts_give_equal_nodes(.Reflexivity, middle, .Reflexivity, l1 = .Nothing, r1 = .Nothing)
+            equal_parts_give_equal_nodes(l1 = .Nothing, r1 = .Nothing, .Reflexivity, middle, .Reflexivity)
         }
         .HereRight(x, r) {
             same = twice(x);
             both = option_join(joins, .Some(value = x), .Some(value = x));
             middle: both == .Some(value = x) = _;
-            equal_parts_give_equal_nodes(.Reflexivity, middle, self(joins, twice), l1 = .Nothing)
+            equal_parts_give_equal_nodes(l1 = .Nothing, .Reflexivity, middle, self(joins, twice))
         }
         .Left(l) {
             equal_parts_give_equal_nodes(self(joins, twice, n = l), .Reflexivity, .Reflexivity)
@@ -1633,7 +1633,7 @@ find_in_nothing_is_none = function (
     K: Type,
     F: ghost Type = _,
     at: Positive,
-) -> find(.Nothing, at, K = K, F = F) == .None {
+) -> find(K = K, F = F, .Nothing, at) == .None {
     match at {
         .One { .Reflexivity }
         .Even(rest) { self(K, rest) }
@@ -1642,7 +1642,7 @@ find_in_nothing_is_none = function (
 };
 
 find_in_single_at_key_is_value = function (K: Type, F: ghost Type = _, at: Positive, value: F = _)
-    -> find(.Nodes(single(at, value)), at, K = K) == .Some(value) {
+    -> find(K = K, .Nodes(single(at, value)), at) == .Some(value) {
     match at {
         .One { .Reflexivity }
         .Even(rest) { self(K, rest) }
@@ -1658,7 +1658,7 @@ find_in_single_elsewhere_is_none = function (
     value: F,
     differ: at != other,
 )
-    -> find(.Nodes(single(at, value)), other, K = K) == .None {
+    -> find(K = K, .Nodes(single(at, value)), other) == .None {
     match at {
         .One {
             match other {
@@ -1851,7 +1851,7 @@ some_entry = function (F: ghost Type = _, n: Node(F)) -> F {
 };
 
 find_at_some_key_is_some_entry = function (K: Type, F: ghost Type = _, n: Node(F))
-    -> find(.Nodes(n), some_key(n), K = K) == .Some(value = some_entry(n)) {
+    -> find(K = K, .Nodes(n), some_key(n)) == .Some(value = some_entry(n)) {
     match n {
         .Right(r) { self(K, r) }
         .Here(_) { .Reflexivity }
@@ -1884,7 +1884,7 @@ same_entries_give_same_nothing_below = function (
             agree = same(extend(path, at));
             from_a = find_along_path_is_find_below(a, path, at);
             from_b = find_along_path_is_find_below(b, path, at);
-            none = find_in_nothing_is_none(K, at, F = F);
+            none = find_in_nothing_is_none(K, F = F, at);
             bad: Option.Some(value = some_entry(n)) == .None = _;
             match bad { }
         }
@@ -1991,7 +1991,7 @@ public map_singleton = function (K: Type = _, F: ghost Type = _, keys: Key(K), k
 };
 
 public lookup_in_empty_map_is_none = function (K: Type = _, F: ghost Type, keys: Key(K), key: K)
-    -> map_lookup(keys, .Nothing, key, F = F) == .None {
+    -> map_lookup(F = F, keys, .Nothing, key) == .None {
     find_in_nothing_is_none(K, keys.at(key))
 };
 

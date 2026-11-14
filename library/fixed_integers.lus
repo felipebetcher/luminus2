@@ -1023,12 +1023,12 @@ decide_order_of_fixed_integer = function (
 public order_of_fixed_integer = function (sign: constant Sign = _, width: constant Width = _) -> Order(FixedInteger(sign, width)) {
     .(
         Less,
+        LessOrEqual = LessOrEqual,
         function (a, less) { fixed_integer_less_is_irreflexive(a, less) },
         function (a, b, c, ab, bc) { fixed_integer_less_is_transitive(a, b, c, ab, bc) },
         function (a, b) { decide_order_of_fixed_integer(a, b) },
         function (a, b, no_less) { not_below_gives_at_most(a, b, no_less) },
         function (a, b, at_most) { at_most_gives_not_below(a, b, at_most) },
-        LessOrEqual = LessOrEqual,
     )
 };
 
@@ -1037,12 +1037,12 @@ public decidable_order_of_fixed_integer = function (sign: constant Sign, width: 
     .(
         order = .(
             Less,
+            LessOrEqual = LessOrEqual,
             function (a, less) { fixed_integer_less_is_irreflexive(a, less) },
             function (a, b, c, ab, bc) { fixed_integer_less_is_transitive(a, b, c, ab, bc) },
             function (a, b) { decide_order_of_fixed_integer(a, b) },
             function (a, b, no_less) { not_below_gives_at_most(a, b, no_less) },
             function (a, b, at_most) { at_most_gives_not_below(a, b, at_most) },
-            LessOrEqual = LessOrEqual,
         ),
         decide = function (a, b) { decide_order_of_fixed_integer(a, b) },
     )
@@ -1055,23 +1055,23 @@ public decidable_equality_of_fixed_integer = function (sign: constant Sign, widt
 
 public addition_of_fixed_integer = function (sign: constant Sign, width: constant Width) -> Addition(FixedInteger(sign, width)) {
     .(
-        sum = function (a, b, owes = (fits, under)) { fixed_integer_sum(a, b, fits, under).sum },
         Owes = function (a, b) { (fits: Fits(.Sum, a, b), under: Under(.Sum, a, b)) },
+        sum = function (a, b, owes = (fits, under)) { fixed_integer_sum(a, b, fits, under).sum },
     )
 };
 
 public subtraction_of_fixed_integer = function (sign: constant Sign, width: constant Width) -> Subtraction(FixedInteger(sign, width)) {
     .(
-        difference = function (a, b, owes = (fits, under)) { fixed_integer_difference(a, b, fits, under).difference },
         Owes = function (a, b) { (fits: Fits(.Difference, a, b), under: Under(.Difference, a, b)) },
+        difference = function (a, b, owes = (fits, under)) { fixed_integer_difference(a, b, fits, under).difference },
     )
 };
 
 public multiplication_of_fixed_integer = function (sign: constant Sign, width: constant Width)
     -> Multiplication(FixedInteger(sign, width)) {
     .(
-        product = function (a, b, owes = (fits, under)) { fixed_integer_product(a, b, fits, under).product },
         Owes = function (a, b) { (fits: Fits(.Product, a, b), under: Under(.Product, a, b)) },
+        product = function (a, b, owes = (fits, under)) { fixed_integer_product(a, b, fits, under).product },
     )
 };
 
@@ -1102,14 +1102,14 @@ exact_remainder = function (
 
 public division_of_fixed_integer = function (sign: constant Sign, width: constant Width) -> Division(FixedInteger(sign, width)) {
     .(
-        quotient = function (a, b, owes = owes) { exact_quotient(a, b, owes) },
         Owes = function (a, b) { (nonzero: NotZero(b), divides: Divides(a, b)) },
+        quotient = function (a, b, owes = owes) { exact_quotient(a, b, owes) },
     )
 };
 
 public remainder_of_fixed_integer = function (sign: constant Sign, width: constant Width) -> Remainder(FixedInteger(sign, width)) {
     .(
-        remainder = function (a, b, owes) { exact_remainder(a, b, owes) },
         Owes = function (a, b) { (nonzero: NotZero(b), divides: Divides(a, b)) },
+        remainder = function (a, b, owes) { exact_remainder(a, b, owes) },
     )
 };

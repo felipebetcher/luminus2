@@ -672,8 +672,8 @@ public external load_lanes: function (
     i: u64,
     fits: i + count(lanes) <= n = _,
     full: Filled(
-        take(count(lanes), drop(i, cells)),
         T = Array(FixedInteger(sign, width), count(lanes)),
+        take(count(lanes), drop(i, cells)),
     ) = _,
     access: Access(at, cells, part = part) = _,
 ) -> (
@@ -696,8 +696,8 @@ public external load_lanes_aligned: function (
     multiple: natural_total_remainder(i, count(lanes)) == 0 = _,
     aligned: Aligned(Vector(sign, width, lanes), at) = _,
     full: Filled(
-        take(count(lanes), drop(i, cells)),
         T = Array(FixedInteger(sign, width), count(lanes)),
+        take(count(lanes), drop(i, cells)),
     ) = _,
     access: Access(at, cells, part = part) = _,
 ) -> (
