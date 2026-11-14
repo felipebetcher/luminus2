@@ -1,50 +1,67 @@
 # Cells and paths
 
-**Addresses.** An address is a value of type `Pointer(T)`, a former of
-`memory.lus` that the checker and the backend know:
+**Addresses.** An address is a value of type `Pointer(T)`, the role
+`Pointer` ([Roles](library.md)), a former of `memory.lus` that the checker and
+the backend know:
 
 ```
 public external Pointer: function (T: Type) -> free Type;
 ```
 
-It is one word, of class `free` whatever `T` is. A `type` with erased value
-parameters is written there without them, `Pointer(ArrayList(T = u64))`
-([Application](syntax.md#application)); a declared former keeps its arguments.
+It is one word, of class `free` whatever `T` is. A `Pointer` of a some-type
+points to the value, `Pointer(ArrayList(T = u64))`
+([Some value of a type](syntax.md#application)).
 A `Pointer` gives no right: a read or a write asks an access to its cell
-(below). It is an allocation, which never shows in the source, and an offset;
-two addresses of two allocations are never equal. There is no `+` on a
-`Pointer`: an address inside an allocation is made only by `.pointer`, field
-and index steps and `slice`.
+(below). It is an allocation, which never shows in the source, and an offset.
+Two cells with a size, of two allocations, are at two addresses. A cell of no
+size is at any address, so what an access tells of its address (`bounded`,
+`apart`, `expose`) asks `sized: 0 < size(T)`.
 
-With `a` the number of a `Pointer(T)`, `0 < a` and `a + size(T) < 2^64`, of
-every `Pointer`, with or without an access, and nothing tests it at run time.
-So `Option(Pointer(T))` is one word, `.None` the zero
-([Compilation](compilation.md)). It holds because each way of making a
-`Pointer` keeps it: an allocation never holds zero nor ends at `2^64` (an
-`external` that gives a `Pointer` assumes it); a field lies inside its record;
-`index` and `slice` owe their bounds; `retype` owes that the new cell is no
-larger; a cast needs equal types; a view at the parameters an access states
-keeps the number; a read gives a `Pointer` made before; `from_exposed` gives
-the address of an access; `Valid` at a `Pointer` owes the bound
-([`Valid`](proofs.md#valid)); `with_address` owes it. `pack`, `unpack` and
-`to_bytes` make no `Pointer`. `at_cell` and `at_offset` name an address at any
-number, but they are erased, so no `Pointer` that runs comes from them.
+An address outlives its cell. Once the cell ends, no access is at the address,
+and its number may be the number of a cell made since.
+
+There is no `+` on a `Pointer`. With `a` the number of a `Pointer(T)`,
+`0 < a` and `a + size(T) < 2^64`, of every `Pointer`, with or without an
+access, and nothing tests it at run time; this is the niche of a `Pointer`
+([Compilation](compilation.md)). A `Pointer` is made by these forms and no
+other, and each keeps the bound:
+
+- an allocation: of the heap, of static memory, of the frame, or a constant
+  in read-only data. It never holds zero nor ends at `2^64`, and an
+  `external` that gives a `Pointer` assumes it;
+- `.pointer` of a place, and a field step, since a field lies inside its
+  record;
+- an index step, `index` and `slice`, which owe their bounds;
+- `retype`, which owes that the new cell is no larger;
+- `outer`, the record of a field address;
+- a cast, which needs equal types;
+- a view at the parameters an access states, which keeps the number;
+- a read, which gives a `Pointer` made before;
+- `from_exposed`, which gives the address of an access;
+- `with_address`, which owes the bound;
+- `from_bytes` of a proof of `Valid` at a `Pointer`, which owes the bound
+  ([`Valid`](proofs.md#valid)).
+
+`pack`, `unpack` and `to_bytes` make no `Pointer`. `at_cell` and `at_offset`
+name an address at any number, but they are erased, so no `Pointer` that runs
+comes from them.
 
 **A cell and its content.** A **cell** is a place in memory that holds a `T`:
 an allocation of `memory.lus`, a local
 with an address (below), static memory ([Definitions](syntax.md#definitions)),
 and each field or element of a record or array in a cell. Its **content** is a
-value of `Content(T)` of the prelude:
+value of `Content(T)`, the role `Content` ([Roles](library.md)), a type of the
+prelude:
 
 ```
 public Content = ghost type (T: Type) { public Uninitialized, public Initialized(value: T) };
 ```
 
 A `T` where a `Content(T)` is expected is its `.Initialized`, and so is a
-constructor of `T` or a call whose type only that place fixes, taken at `T`;
-the printer shows `v` for `.Initialized(v)`. `.Uninitialized` stands in types,
-in `[.Uninitialized; n]` and for a field written into a cell (below), never as
-a value in the program. A content is **full** when it is `.Initialized(v)` and
+constructor of `T` or a call whose type only that place fixes, taken at `T`.
+`.Uninitialized` stands in types, in `[.Uninitialized; n]` and for a field
+written into a cell (below), never as a value in the program (LUS2024). A
+content is **full** when it is `.Initialized(v)` and
 no array in `v`, at any depth, has a cell that is not full; `Full` of the
 prelude says so and the checker decides it
 ([Decided arithmetic](proofs.md#decided-arithmetic)).
@@ -56,23 +73,12 @@ public external Access: function (T: Type = _, at: Pointer(T), content: Content(
 ```
 
 `Access(at, content, part = p)` says what the cell holds and which part of the
-right it is; part 1 is the **whole** access. A call never names an access: the
-checker finds it by its address
+right it is; part 1 is the **whole** access. A call need not name an access:
+the search finds it by its address
 ([The search for tokens](tokens.md#the-search-for-tokens)).
 
-| Use | Asks | Leaves |
-|---|---|---|
-| a read at a type of class `free` | any part, and a full content | the access as it was |
-| a read at a type of class `linear` | part 1, and a full content | the content `.Uninitialized` |
-| a write | part 1, and a content `.Uninitialized` or of class `free` | the content written |
-| the end of the cell | part 1, and a content `.Uninitialized` or of class `free` | nothing |
-
-A cell ends at the `}` of its local or at a `deallocate` of `memory.lus`.
-Reading a content that is not full is LUS4005; overwriting or ending a full
-content of class `linear` is LUS4006; no access in scope is LUS4018; less
-than part 1 where part 1 is asked is LUS4019.
-
-A read and a write are calls of `memory.lus`, each one load or one store:
+A read and a write are calls of `memory.lus`, each one load or one store, and
+what each asks and leaves is its type:
 
 ```
 public external read: function (
@@ -96,9 +102,13 @@ public external write: function (T: linear Type = _, at: Pointer(T), access: Acc
     -> (access: Access(at, value));
 ```
 
-A read at a `free` type is `read`, at any other `move_out`; a write over a
-content of class `free` forgets it first (below). `part` of `read` is fixed
-only by the access found, so a read takes all that is held and gives it back.
+A read at a `free` type is `read`, at any other `move_out`. `part` of `read`
+is fixed only by the access found, so a read takes all that is held and gives
+it back. A cell ends at the end of the scope of its local (below) or at a
+`deallocate` of `memory.lus`, and its end asks the whole access with a content
+`.Uninitialized`, as a write does. Reading a content that is not full is
+LUS4005; overwriting or ending a full content of class `linear` is LUS4006; no
+access in scope is LUS4018; less than part 1 where part 1 is asked is LUS4019.
 Each takes the access, so is no term, bound in front of its statement
 ([Blocks](syntax.md#blocks)). The equation `same` is taken apart where the
 value is bound, so the value read is the content, by conversion: reading is
@@ -109,11 +119,14 @@ A cell has the one type of its `Pointer(T)`. A cell of a some-type
 ([Application](syntax.md#application)) takes any value of it, and the access
 says which.
 
-**Forgetting.** Where `.Uninitialized` is asked and the content held is of
-class `free`, the checker empties it first: a change of the content, not an
-equation. It goes cell by cell: a record field by field (a field used once
-must have been moved out), an array cell by cell, or whole where its cells
-are not known one by one.
+**Forgetting.** Where a cell is asked empty, by an access at
+`.Uninitialized` or by an equation `content_at(cells, i) == .Uninitialized`,
+and the content it holds is of class `free`, the content is forgotten first: a
+change of the content, not an equation. It goes cell by cell: a record field
+by field (a field used once must have been moved out), an array cell by cell,
+or whole where its cells are not known one by one. So a write, a write at an
+index and the end of a cell take a `free` content. When the search forgets is
+[The search for tokens](tokens.md#the-search-for-tokens).
 
 **Paths.** A path is a variable followed by steps: `x.f`, a field; `x[i]`,
 an element of an `Array(T, n)`; `x.dereference`, the cell an address points
