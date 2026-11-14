@@ -330,10 +330,13 @@ pub fn elaborate<'s>(
             }
         }
     };
+    let mut types: Vec<(Member, Vec<Constructor>)> = run.own_types.into_iter().collect();
+    types.sort_unstable_by_key(|(former, _)| former.index());
     let elaborated = Elaborated {
         block,
         whole,
         exports,
+        types,
         places: run.places,
         diagnostics,
         not_checked: run.logs.not_checked.into_vec(),
@@ -495,12 +498,11 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
     let (statement, index) = (run.statement, run.statement_index);
     let first = run.unknowns.len();
     let export =
-        |name: &str, public: bool, member: Option<Member>, constructors: Vec<Constructor>| Export {
+        |name: &str, public: bool, member: Option<Member>| Export {
             name: name.to_owned(),
             statement: index,
             public,
             gives: Gives::Own(member),
-            constructors,
         };
     match statement.statement(statement.root()) {
         StatementForm::Binding { pattern, value, .. } => {
@@ -523,7 +525,6 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 statement: index,
                 public,
                 gives: Gives::Alias(stands.clone()),
-                constructors: Vec::new(),
             });
             Ok(())
         }
@@ -554,7 +555,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     defined: member.is_none(),
                 },
             );
-            exports.push(export(written, public, member, Vec::new()));
+            exports.push(export(written, public, member));
             untyped(check, written, declared.map(|_| ()))
         }
         StatementForm::External {
@@ -595,7 +596,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             }
             let member = member.map(|(member, _)| member);
             state_known(check, written, member);
-            exports.push(export(written, public, member, Vec::new()));
+            exports.push(export(written, public, member));
             untyped(check, written, declared.map(|_| ()))
         }
         StatementForm::Definition {
@@ -666,9 +667,6 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 if outcome.is_err() {
                     check.run_mut().writer.keep_declared(member);
                 }
-                if let Some(export) = exports.iter_mut().find(|export| export.name == written) {
-                    export.constructors = constructors;
-                }
                 return untyped(check, written, outcome);
             }
             let written = new_name(check, name)?;
@@ -700,7 +698,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                         defined: true,
                     },
                 );
-                exports.push(export(written, public, member, constructors));
+                exports.push(export(written, public, member));
                 return untyped(check, written, outcome);
             }
             let mut member = None;
@@ -721,7 +719,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     defined: true,
                 },
             );
-            exports.push(export(written, public, member, Vec::new()));
+            exports.push(export(written, public, member));
             untyped(check, written, outcome)
         }
         _ => Err(not_read(
@@ -803,7 +801,6 @@ fn module_pattern<'s>(
             statement: index,
             public: entry.public,
             gives: Gives::Alias(stands),
-            constructors: Vec::new(),
         });
     }
     outcome
@@ -1625,11 +1622,11 @@ fn type_definition(
     let bytes = tag.map(|(bytes, _)| bytes);
     type_over(
         check,
-        (name, class, node),
+        (at_token(name), class, node),
         first,
         constructors,
         ahead,
-        &[],
+        (&[], false),
         bytes,
     )?;
     // `tagged(W)` stands before a `type` that needs a tag, not `ghost` or
@@ -1657,8 +1654,8 @@ fn type_definition(
 /// former.
 pub(crate) fn type_in_block(
     check: &mut Ck<'_>,
-    (name, class, node): (Token, Option<luminus_terms::Class>, Node),
-    closed: &[crate::expression::Item],
+    (name, class, node): (At, Option<luminus_terms::Class>, Node),
+    closed: (&[crate::expression::Item], bool),
 ) -> Elab<Member> {
     let first = check.run().unknowns.len();
     let mut constructors = Vec::new();
@@ -1679,13 +1676,16 @@ pub(crate) fn type_in_block(
 }
 
 /// A `type`, whose label names it in its body from its former on.
+/// `closed` holds the locals it closes over, and whether nothing binds
+/// it: such a `type` belongs to no module, so every module may write its
+/// constructors and none is `public` (LUS0005).
 fn type_over(
     check: &mut Ck<'_>,
-    written: (Token, Option<luminus_terms::Class>, Node),
+    written: (At, Option<luminus_terms::Class>, Node),
     first: usize,
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
-    closed: &[crate::expression::Item],
+    closed: (&[crate::expression::Item], bool),
     tag: Option<u8>,
 ) -> Elab<()> {
     let labelled = |check: &Ck<'_>| {
@@ -1708,11 +1708,11 @@ fn type_over(
 
 fn type_labelled(
     check: &mut Ck<'_>,
-    (name, class, node): (Token, Option<luminus_terms::Class>, Node),
+    (name, class, node): (At, Option<luminus_terms::Class>, Node),
     first: usize,
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
-    closed: &[crate::expression::Item],
+    (closed, unbound): (&[crate::expression::Item], bool),
     tag: Option<u8>,
 ) -> Elab<()> {
     let statement = check.run().statement;
@@ -1751,10 +1751,10 @@ fn type_labelled(
             let environment = check.run().writer.environment_now();
             let declared = check.evaluate(type_, environment)?;
             let found = check.value(&former_type)?;
-            crate::unify::fits(check, found, declared, at_token(name))?;
+            crate::unify::fits(check, found, declared, name)?;
             member
         }
-        None => reserve(check, at_token(name)),
+        None => reserve(check, name),
     };
     let run = check.run_mut();
     run.writer.former(former, &former_type, stated as u32, tag);
@@ -1833,13 +1833,22 @@ fn type_labelled(
         };
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_token);
+        if unbound && form.public {
+            return Err(check.run_mut().error(
+                Code::StatementNotAllowedHere,
+                at_node(constructor),
+                Message::new(
+                    "a `type` that nothing binds belongs to no module: every module may build its values, so `public` says nothing here; a named `type` holds an invariant",
+                ),
+            ));
+        }
         let member = reserve(check, at);
         let run = check.run_mut();
         run.writer.constructor(member, former, &type_);
         let written = Constructor {
             name: form.name.map(|name| statement.token_text(name).to_owned()),
             member,
-            public: form.public,
+            public: form.public || unbound,
         };
         run.own_types
             .get_mut(&former)
@@ -1861,13 +1870,13 @@ fn type_labelled(
     // lacked some are found, which wakes what waited on them.
     check
         .kinds_owed()
-        .map_err(|refusal| blame(check, refusal.into(), at_token(name)))?;
+        .map_err(|refusal| blame(check, refusal.into(), name))?;
     crate::unify::drain(check)?;
-    if !former_stands(check, former, at_token(name))? {
+    if !former_stands(check, former, name)? {
         let run = check.run_mut();
         run.logs
             .formers_owed
-            .push((former, run.statement_index, at_token(name)));
+            .push((former, run.statement_index, name));
     }
     Ok(())
 }

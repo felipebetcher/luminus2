@@ -314,7 +314,9 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
                 function(check, function_node, Some(kind), Before::Nothing).map(|written| written.typed)
             }
             Marking::Constant(operand) => computed(check, node, operand, None),
-            Marking::Holding { .. } | Marking::Type(..) => Err(check.run_mut().error(
+            // A `type` that nothing binds, marked with its class.
+            Marking::Type(class, operand) => crate::local::unbound_type(check, Some(class), operand),
+            Marking::Holding { .. } => Err(check.run_mut().error(
                 Code::MarkDoesNotFit,
                 at_node(node),
                 Message::new(
@@ -324,6 +326,7 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             Marking::Plain | Marking::Sort(..) => Err(luminus_kernel::Wrong::Malformed.into()),
         },
         Expression::Hole => hole(check, node, None),
+        Expression::Type { .. } => crate::local::unbound_type(check, None, node),
         // `Self` names a `type` and `self` a function only in its body.
         Expression::SelfType => Err(check.run_mut().error(
             Code::UnknownName,

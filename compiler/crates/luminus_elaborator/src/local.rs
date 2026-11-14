@@ -34,6 +34,7 @@ use crate::elaboration::{
     Ck, Elab, Parts, Stop, Surroundings, elsewhere, node as at_node, token as at_token,
 };
 use crate::expression::{Operand, call_with, own};
+use crate::names::At;
 
 /// A local of the scope a member closes over, which is a binder of the
 /// member: its name, the local, its type there, whether it is a
@@ -151,7 +152,7 @@ fn closed_local<'s>(check: &mut Ck<'s>, name: &'s str, local: Local<Unknown>) ->
 /// the locals it closes over, and its name the member's from here on.
 pub(crate) fn function(check: &mut Ck<'_>, name: Token, node: Node) -> Elab<()> {
     let member = crate::definition::reserve(check, at_node(node));
-    let written = over_locals(check, (name, node, false), |check, prefix| {
+    let written = over_locals(check, (Some(name), node, false), |check, prefix| {
         check.member_begins(member);
         check.caller_begins(member, true);
         check.signature_first();
@@ -179,35 +180,61 @@ pub(crate) fn function(check: &mut Ck<'_>, name: Token, node: Node) -> Elab<()> 
     written.map(|_| ())
 }
 
-/// A `type` a block binds by name (`language/syntax.md`, A `type` in a
-/// block): a former over the locals it mentions, and those their types
-/// mention, before its declared parameters; its name and `Self` are the
-/// former at those locals.
+/// A `type` a block binds by name (`language/syntax.md`, A `type` inside
+/// another value): a former over the locals it mentions, and those their
+/// types mention, before its declared parameters; its name and `Self`
+/// are the former at those locals.
 pub(crate) fn type_(
     check: &mut Ck<'_>,
     name: Token,
     class: Option<luminus_terms::Class>,
     node: Node,
 ) -> Elab<()> {
+    let at = at_token(name);
+    former_over_locals(check, (Some(name), at, class, node)).map(|_| ())
+}
+
+/// A `type` that nothing binds, as the type of a field: the same former,
+/// whose value where it is written is the former at the locals it closes
+/// over. It belongs to no module (`definition.rs`, `type_over`).
+pub(crate) fn unbound_type(
+    check: &mut Ck<'_>,
+    class: Option<luminus_terms::Class>,
+    node: Node,
+) -> Elab<Typed<Unknown>> {
+    let (member, closed) = former_over_locals(check, (None, at_node(node), class, node))?;
+    let subject = check.subject();
+    member_at_locals(check, node, member, &closed, None, subject)
+}
+
+fn former_over_locals(
+    check: &mut Ck<'_>,
+    (name, at, class, node): (Option<Token>, At, Option<luminus_terms::Class>, Node),
+) -> Elab<(Member, Vec<Local<Unknown>>)> {
     let self_type = check.run().of_statement.self_type;
     let written = over_locals(check, (name, node, true), |check, prefix| {
         let run = check.run_mut();
         let around = run.of_statement.self_closed.replace(prefix.clone());
-        let written = crate::definition::type_in_block(check, (name, class, node), &prefix);
+        let written = crate::definition::type_in_block(
+            check,
+            (at, class, node),
+            (&prefix, name.is_none()),
+        );
         check.run_mut().of_statement.self_closed = around;
         written
     });
     check.run_mut().of_statement.self_type = self_type;
-    written.map(|_| ())
+    written
 }
 
 /// Writes a member at the top of the block, over the locals the node
-/// mentions, by `write`, and binds its name to it from here on.
+/// mentions, by `write`, and binds its name, where it has one, to it from
+/// here on. The answer is the member and the locals it closes over.
 fn over_locals<'s>(
     check: &mut Ck<'s>,
-    (name, node, former): (Token, Node, bool),
+    (name, node, former): (Option<Token>, Node, bool),
     write: impl FnOnce(&mut Ck<'s>, Vec<crate::expression::Item>) -> Elab<Member>,
-) -> Elab<Member> {
+) -> Elab<(Member, Vec<Local<Unknown>>)> {
     let mut closed = mentioned(check, node)?;
     for closed in &mut closed {
         closed.of_former = former;
@@ -237,16 +264,18 @@ fn over_locals<'s>(
     let run = check.run_mut();
     run.closed.truncate(first);
     let member = written?;
-    let depth = run.scope.len();
-    let text = run.statement.token_text(name);
-    run.local_members.push(LocalMember {
-        name: text,
-        depth,
-        member,
-        closed: locals,
-        former,
-    });
-    Ok(member)
+    if let Some(name) = name {
+        let depth = run.scope.len();
+        let text = run.statement.token_text(name);
+        run.local_members.push(LocalMember {
+            name: text,
+            depth,
+            member,
+            closed: locals.clone(),
+            former,
+        });
+    }
+    Ok((member, locals))
 }
 
 /// The member a name stands for, where a block bound it so and no local
@@ -277,9 +306,21 @@ pub(crate) fn called<'s>(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let (member, closed) = (local.member, local.closed.clone());
+    member_at_locals(check, node, member, &closed, entries, subject)
+}
+
+/// A member at the locals it closes over, then at the entries written.
+fn member_at_locals<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    member: Member,
+    closed: &[Local<Unknown>],
+    entries: Option<Children<'s>>,
+    subject: Subject,
+) -> Elab<Typed<Unknown>> {
     let statement = check.run().statement;
     let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
-    for local in closed {
+    for &local in closed {
         let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
         operands.push((None, Operand::Walked { node, part }));
     }

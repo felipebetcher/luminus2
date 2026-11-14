@@ -119,8 +119,6 @@ pub struct Export {
     pub statement: u32,
     pub public: bool,
     pub gives: Gives,
-    /// The constructors, where the name is a `type` of the block.
-    pub constructors: Vec<Constructor>,
 }
 
 impl Export {
@@ -177,6 +175,9 @@ pub struct Elaborated {
     /// types they kept, to what mentions them.
     pub whole: bool,
     pub exports: Vec<Export>,
+    /// The constructors of each `type` of the block, by its former: one
+    /// a name exports, one a block binds, and one nothing binds.
+    pub types: Vec<(Member, Vec<Constructor>)>,
     /// The place of each member of the block, for what the kernel says of
     /// it.
     pub places: Vec<Place>,
@@ -326,6 +327,10 @@ impl Names {
             let place = self.order.len() as u32;
             self.order.insert(Arc::as_ptr(block) as usize, place);
             self.blocks.push(Arc::clone(block));
+            let address = Arc::as_ptr(block) as usize;
+            for (former, constructors) in &elaborated.types {
+                self.types.insert((address, *former), constructors.clone());
+            }
         }
         for rule in &elaborated.rules {
             self.rules = self.rules.with(Arc::clone(rule));
@@ -333,10 +338,6 @@ impl Names {
         for export in &elaborated.exports {
             let stands = match (&export.gives, &elaborated.block) {
                 (Gives::Own(Some(member)), Some(block)) => {
-                    self.types.insert(
-                        (Arc::as_ptr(block) as usize, *member),
-                        export.constructors.clone(),
-                    );
                     Stands::Member(Arc::clone(block), *member)
                 }
                 (Gives::Own(_), _) => Stands::Failed,
