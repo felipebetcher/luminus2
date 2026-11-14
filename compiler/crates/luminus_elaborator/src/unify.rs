@@ -1478,36 +1478,80 @@ fn propositions_with_unknowns(check: &mut Ck<'_>, since: usize) -> Elab<()> {
         }
     }
     if !open.is_empty() {
-        answer_from(check, &open)?;
+        answer_all(check, &open)?;
     }
     Ok(())
 }
 
-/// Answers the first of `open` and then the rest, by the hypotheses that
-/// unify with it, innermost first: whether every one is answered. What a
-/// choice that leaves a later one with no answer solved is given up.
-fn answer_from(check: &mut Ck<'_>, open: &[(Unknown, Value<Unknown>)]) -> Elab<bool> {
-    let Some((&(unknown, type_), rest)) = open.split_first() else {
-        return Ok(true);
-    };
-    if check.run().writer.solution(unknown).is_some() {
-        return answer_from(check, rest);
+/// Answers each of `open` in order by the hypotheses that unify with it,
+/// innermost first: whether every one is answered. A choice that leaves a
+/// later one with no answer is given up with what it solved, and the next
+/// is tried. The choices made are a stack of their own, one for each
+/// proposition, so the depth is no nesting.
+fn answer_all<'s>(check: &mut Ck<'s>, open: &[(Unknown, Value<Unknown>)]) -> Elab<bool> {
+    // For each proposition answered so far: what may answer it, the next
+    // of those to try, and the attempt the one taken was made in.
+    struct Choice<'a> {
+        found: Vec<(Value<Unknown>, Value<Unknown>)>,
+        next: usize,
+        trial: Option<crate::elaboration::Attempt<'a>>,
     }
-    let found = in_own_scope(check, unknown, |check, own| candidates(check, own, type_))?;
-    for (value, held) in found {
-        let trial = crate::elaboration::attempt(check);
-        let fits = in_own_scope(check, unknown, |check, _| {
-            Ok::<_, crate::elaboration::Stop>(
-                check.fits(held, type_).is_ok() && check.solve_to(unknown, value, None)?.is_ok(),
-            )
-        })?;
-        if fits && drain(check).is_ok() && answer_from(check, rest)? {
-            crate::elaboration::keep(check, trial);
+    let mut choices: Vec<Choice<'s>> = Vec::with_capacity(open.len());
+    loop {
+        let at = choices.len();
+        if at == open.len() {
+            for choice in choices.into_iter().rev() {
+                if let Some(trial) = choice.trial {
+                    crate::elaboration::keep(check, trial);
+                }
+            }
             return Ok(true);
         }
-        crate::elaboration::give_up(check, trial);
+        let (unknown, type_) = open[at];
+        if check.run().writer.solution(unknown).is_some() {
+            choices.push(Choice {
+                found: Vec::new(),
+                next: 0,
+                trial: None,
+            });
+            continue;
+        }
+        let found = in_own_scope(check, unknown, |check, own| candidates(check, own, type_))?;
+        choices.push(Choice {
+            found,
+            next: 0,
+            trial: None,
+        });
+        // Take the next choice that fits at the top, giving up the choices
+        // below it that have none left.
+        loop {
+            let Some(top) = choices.last_mut() else {
+                return Ok(false);
+            };
+            if let Some(trial) = top.trial.take() {
+                crate::elaboration::give_up(check, trial);
+            }
+            let (unknown, type_) = open[choices.len() - 1];
+            let top = choices.last_mut().ok_or(Wrong::Malformed)?;
+            let Some(&(value, held)) = top.found.get(top.next) else {
+                choices.pop();
+                continue;
+            };
+            top.next += 1;
+            let trial = crate::elaboration::attempt(check);
+            let fits = in_own_scope(check, unknown, |check, _| {
+                Ok::<_, crate::elaboration::Stop>(
+                    check.fits(held, type_).is_ok()
+                        && check.solve_to(unknown, value, None)?.is_ok(),
+                )
+            })?;
+            if fits && drain(check).is_ok() {
+                choices.last_mut().ok_or(Wrong::Malformed)?.trial = Some(trial);
+                break;
+            }
+            crate::elaboration::give_up(check, trial);
+        }
     }
-    Ok(false)
 }
 
 /// The head of the result of a function type, where that result is

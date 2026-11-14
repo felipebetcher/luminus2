@@ -468,6 +468,11 @@ const DECIDERS: &[Decider] = &[
                  arguments before the token stands for it",
             ),
             (
+                "luminus_elaborator/src/unify.rs free answer_all",
+                "a fit tried and given up: whether a hypothesis answers a proposition whose \
+                 type holds an unknown, the next tried where a later one is left with none",
+            ),
+            (
                 "luminus_elaborator/src/judgment.rs free bound_at",
                 "a fit tried and given up: whether a fact of function type bounds the depth \
                  of a part, its binders the unknowns the fit solves",
