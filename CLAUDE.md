@@ -22,6 +22,10 @@ is your call, and you will keep building on it.
   CPU: a little over a minute on the ten cores when nothing else runs,
   two and a half while other sessions build. When a phase closes, its
   closing run (`tests/CLAUDE.md`) takes about ten minutes.
+- Every test and lint runs in the one profile `cargo test` builds, with
+  no `--release`. After a change in the kernel that profile rebuilds in
+  seconds, incrementally; `--release` rebuilds from scratch, about two
+  minutes of CPU each time, to run the programs a quarter faster.
 - A run that proves a point takes seconds, so give each command a limit
   of a minute or less. A run that reaches it is the finding: something
   costs more than it should.
