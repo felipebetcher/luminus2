@@ -330,6 +330,11 @@ two values the closure makes equal are proved equal by it or convert. A goal
 `Not(Equal(a, b))` holds where, with `Equal(a, b)` added, the closure makes the
 two sides of such a hypothesis equal.
 
+The chain proves the goal at the type it is stated at. An equation between
+two erased arrays at `List(Content(T))` ([Cells and paths](memory.md)) proves
+nothing at `Array(T, n)`: `equal_contents_give_equal_arrays` goes from one to
+the other.
+
 The outcome is a proof or LUS3002, which shows the two normal forms and the
 first place where they differ. Nothing about `List` is built in: what the
 closure knows of a function of lists is a rule the library states or the
