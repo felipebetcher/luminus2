@@ -34,8 +34,9 @@ is your call, and you will keep building on it.
   settled.
 - Write in English, in plain short sentences. Write only what the code
   cannot show.
-- Commits follow Conventional Commits and say what changed. Commit locally
-  as you go; pushing waits for the user's word.
+- Commits follow Conventional Commits and say what changed. Commit as you
+  go, on the branch of your work, and push that branch. `main` moves when
+  the coordinator lands a unit (`scratchpad/foundation/units.md`).
 
 # How a design is judged
 
