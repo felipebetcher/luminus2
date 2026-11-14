@@ -128,17 +128,21 @@ or whole where its cells are not known one by one. So a write, a write at an
 index and the end of a cell take a `free` content. When the search forgets is
 [The search for tokens](tokens.md#the-search-for-tokens).
 
-**Paths.** A path is a variable followed by steps: `x.f`, a field; `x[i]`,
-an element of an `Array(T, n)`; `x.dereference`, the cell an address points
-to. A **place** is a variable held at `linear` or `free`, a field or element
-of a place, or a `.dereference`. `.pointer` gives the address of a place,
-comes last, and touches no access; on what is no place it is LUS2038 ("keep
-the value in a variable first"), and so is an index step, which reaches its
-element through the address of the array.
+**Paths.** A path is a root and steps. The root is a variable, and the steps
+are `x.f`, a field; `x[i]`, an element of an `Array(T, n)`; and
+`x.dereference`, the cell an address points to. A **place** is a variable
+held at `linear` or `free`, a field or element of a place, or a
+`.dereference`. Every path that types is read where a value is expected,
+written by `mutable path = e;` where it ends in a cell, and gives the address
+of a place by `.pointer`.
 
 - A field or index step goes through any number of `Pointer`s, reading each
   one held in memory: `vector.buffer[i]` reads the field `buffer`, then
   names its element `i`. `p.dereference.x` is `p.x`.
+- `.pointer` gives the address of a place, comes last, and touches no
+  access. On what is no place it is LUS2038.
+- An index of a value in no place, `make()[i]`, binds the value to a local
+  with an address for its statement, and indexes that.
 - `.dereference` names the whole cell; on what is not a `Pointer` it is
   LUS2011. A `Pointer` where a `T` is expected is a type error, never a
   coercion.
@@ -149,19 +153,14 @@ element through the address of the array.
   `content_at`). There an address path stands as a term, and
   `x[i].pointer` is `at_cell(x.pointer, natural(i))`.
 
-A path that ends in a cell is read where a value is expected and written by
-`mutable path = e;`.
+**A local with an address.** A binder has a cell in the frame where, in its
+scope, `.pointer` of it or of a field of it is taken, or it is indexed. This
+holds of every kind of binder: a local of a statement, a parameter, a field a
+pattern binds, and a written variable of a loop. Nothing else gives a binder a
+cell.
 
-**A local with an address.** A local whose `.pointer` is taken anywhere in
-its scope, or whose type holds an `Array` that is not behind a `Pointer` nor
-in a `ghost` or `tracked` field, is a cell in the frame:
-
-- Where it is bound, the cell is made and written, and its whole access and
-  its **frame mark**, a token `Frame(at)`, come into scope with no name.
-  Only the end of the cell takes the mark: a value that holds one (a
-  `Frame`, or a tuple with one in a field) stands only where its cell ends
-  or where what made the cell is opened (LUS4031), so the mark never
-  leaves the frame and each path ends the cell once.
+- Where it is bound, the cell is made and written, and its whole access comes
+  into scope with no name.
 - A read by name reads through the access, and `mutable x = e;` writes
   through it, by the rules of a cell.
 - `x.pointer` is a `Pointer` of its type with the positional value parameters
@@ -169,24 +168,24 @@ in a `ghost` or `tracked` field, is a cell in the frame:
   ([Compilation](compilation.md)).
 - In an erased position `x` is the content of its access (rule 1 of
   [Rules](theory.md#rules)).
-- The cell ends at the `}` of its scope, before the value of the block is given
-  or a jump of a loop leaves the scope ([`loop`](values.md#loop)), and its
-  whole access must be there (LUS4019) with a content its end accepts
-  (LUS4006). So an address may leave, but an access to it cannot: it is
-  LUS4018.
-- A loop whose body writes it carries its cell from turn to turn, full of the
-  current value where it was full at the entry ([`loop`](values.md#loop)).
+- The cell ends once on each path, at the end of its scope: at the `}`,
+  before the value of the block is given, or where a jump of a loop leaves
+  the scope ([`loop`](values.md#loop)). Its whole access must be there
+  (LUS4019) with a content its end accepts (LUS4006). So an address may
+  leave, but an access to it cannot: it is LUS4018.
+- A loop that writes it carries its cell ([`loop`](values.md#loop)).
 
-Any other local has no address; `mutable x = e;` rebinds it, and `x` takes
-the type of the new value, whatever it is: a local with no address is a value,
-with no cell to fit.
+Any other local has no address, and `mutable x = e;` rebinds it
+([Blocks](syntax.md#blocks), Writes).
 
 **Records.** For a type with one constructor and for a tuple, `v.field` names a
 field, at any depth, where the constructor is visible
-([Modules and visibility](syntax.md#modules-and-visibility)). A quotient has no
-path ([`match`](syntax.md#match)); a value of several constructors is taken
-apart by a binding or a `match`. On a some-type a path goes through to the
-value, and names a parameter left out by its name. The type of a field stands
+([The search for tokens](tokens.md#the-search-for-tokens)). A quotient has no
+path ([`match`](syntax.md#match)). A value of several constructors is taken
+apart by a binding or a `match`: in the branch `.C` of a `match` on `v`, `v`
+is `.C(...)` in the whole context ([`match`](syntax.md#match), Refinement), so
+`v.f` names a field of `.C`. A path through a some-type is
+[Some value of a type](syntax.md#application). The type of a field stands
 under the parameters and the fields before it, and never reads an index, so a
 path gives no equation of an index: a binding or a `match` does.
 
@@ -196,9 +195,8 @@ A record is its fields:
   `ghost` field is read any number of times; one used once is moved out
   once. Every `linear` or `tracked` path is used exactly once, and branches
   agree path by path.
-- Where a branch makes the type of `v` a record (a `match` on the
-  scrutinee), its paths are counted in that branch; outside it `v` counts
-  whole.
+- In the branch `.C` of a `match` on `v`, the paths of `v` are counted in
+  that branch; outside it `v` counts whole.
 - `mutable v.field = e;` writes that path only. A use of `v` as a whole is
   the constructor applied to its fields as they are then, checked in one
   go, so dependent fields are replaced one after the other and the error,
@@ -207,9 +205,7 @@ A record is its fields:
 In the core this is projection: the field of a tuple, of a constructor
 application, or, under a cast, the field cast along it
 ([Conversion and equality](theory.md#conversion-and-equality)); it is stuck on
-anything else. Eta holds for one constructor and no index. A lambda that
-mentions `v.count` in a type captures that field, not `v`. A path is not a
-pattern: a result for a path is bound first, then written.
+anything else.
 
 **A record in a cell.** A record in a cell is its fields in cells: `p.f` is
 the cell at the address of `p` plus the offset of `f`, and `p.f.pointer` its
