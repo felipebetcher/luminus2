@@ -99,19 +99,30 @@ cycle with a named one is that cycle's.
   `type`s that differ only by it are one block. Constructor and field
   names are what the program reads them by, so they are part of being
   written alike.
-- **Its constructors.** Each module that writes the shape lists the block
-  among its own (`Names::add`) with the names of its constructors, so
-  `Elaboration::constructors` finds them through any module that reaches
-  it. A module may write a constructor of it where the constructor is
-  `public` or the module wrote the shape itself (`may_write`): a fact of
-  its own text.
+- **It belongs to no module.** Any module may build a value of it and
+  take one apart: it is no way to hold an invariant, which a named
+  `type` holds. `public` before one of its constructors is LUS0005, as
+  in a block. Each module that writes the shape lists the block with the
+  names of its constructors (`Names::add`), so `constructors` finds them
+  through any module that reaches it, the same names through each, and
+  `may_write` never refuses one. Where definitions are ranked (LUS2051)
+  a shape stands below every module, so no rank reads which module wrote
+  it first. A kernel refusal of a shape is said by each module that
+  writes it, at its own place: a refused block is not kept in the table,
+  and a block that is the same words gets the same answer.
+- **Across runs.** `Kernel::finish` freezes the table with the blocks,
+  and a kernel `over` them looks there first, so a shape a base of
+  `tests/std` admitted is the block a later run gets. The key names an
+  import by the block it holds, an address that the base keeps alive;
+  when unit 54 gives a block an identity on disk, the key reads that
+  identity in its place, and nothing else in the key is an address.
 - **A `type` that reaches the block in work.** One that names a member of
   its block, as the label of the `type` around it does in
   `type T { Node(children: type F { Nil, Cons(head: T, rest: F) }) }`, is
   in a cycle with that block, and stays a member of it: one type of that
-  cycle, as in Unison. `language/syntax.md`, Inductive types, says so
-  in one sentence, since "written alike" says nothing of a name of its
-  own cycle.
+  cycle, as in Unison. `language/syntax.md`, Inductive types, says this
+  and that such a `type` belongs to no module, since "written alike"
+  says nothing of a name of its own cycle or of `public`.
 
 Time: the freeze of the members taken out, once each, and a lookup of
 their words in the table. Space: one key for each shape of the run.
