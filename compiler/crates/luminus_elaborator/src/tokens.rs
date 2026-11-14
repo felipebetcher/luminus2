@@ -87,10 +87,10 @@ struct Asked {
 /// A token in hand: the local and the fields read of it to reach it, and
 /// its type.
 #[derive(Clone)]
-struct Held {
-    local: Local<Unknown>,
-    path: Vec<u32>,
-    type_: Value<Unknown>,
+pub(crate) struct Held {
+    pub(crate) local: Local<Unknown>,
+    pub(crate) path: Vec<u32>,
+    pub(crate) type_: Value<Unknown>,
 }
 
 /// A token a use on the path spent, with where.
@@ -307,19 +307,68 @@ fn find(check: &mut Ck<'_>, node: Node, type_: Value<Unknown>, moves: bool) -> E
         }
         return Ok(Found::Waits);
     };
-    let found = match asked.roles.address {
+    let answer = |check: &mut Ck<'_>| match asked.roles.address {
         Some(at) => by_address(check, node, &asked, at, moves),
         None => {
             let (live, spent) = candidates(check, asked.head)?;
             by_arguments(check, node, &asked, live, &spent)
         }
     };
-    match found? {
+    let mut found = answer(check)?;
+    // A token in the content of an access in scope is reached by cutting
+    // the access (`language/tokens.md`, Opening), one cut at a time.
+    while moves && matches!(found, Found::Missing(_)) && opened_content(check, node, asked.head)? {
+        found = answer(check)?;
+    }
+    match found {
         // None answers: a value the module may build is built.
         Found::Missing(_) if moves && buildable(check, type_)? => Ok(Found::Built),
         Found::Missing(went) => Err(missing(check, node, went)),
         found => Ok(found),
     }
+}
+
+/// Cuts an access in scope whose content holds, in a field, a token of
+/// the former `head`: whether one was cut.
+fn opened_content(check: &mut Ck<'_>, node: Node, head: (usize, u32)) -> Elab<bool> {
+    let now = check.run().statement_index;
+    let Some((block, member)) = check.run_mut().library_member_of(
+        crate::names::LibraryModule::Memory,
+        Name::Access,
+        Some(now),
+    ) else {
+        return Ok(false);
+    };
+    let access_head = (
+        crate::expression::address(Some(block)).unwrap_or(0),
+        member.index() as u32,
+    );
+    let (live, _) = candidates(check, access_head)?;
+    for held in live {
+        let Some([of, _, content, part]) = check.access_parts(held.type_)? else {
+            continue;
+        };
+        if !matches!(check.content_value(content)?, Some(Some(_))) {
+            continue;
+        }
+        let whole = check.is_whole(held.type_, part)?;
+        let Ok(pieces) = check.cut_pieces(of, content, whole) else {
+            continue;
+        };
+        let mut holds = false;
+        for piece in pieces {
+            if let luminus_kernel::Piece::Token { type_, .. } = piece
+                && crate::unify::head_of(check, type_)? == Some(head)
+            {
+                holds = true;
+            }
+        }
+        if holds {
+            crate::pieces::cut(check, node, &held)?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether a value of a type is built where no token answers: a tuple
@@ -517,6 +566,7 @@ fn by_address(
     // equality can prove the same.
     let (live, mut spent) = at_class(check, asked.head, address)?;
     let mut same = Vec::new();
+    let mut below = Vec::new();
     let mut doubt = None;
     let mut compared = Vec::with_capacity(live.len());
     for held in live {
@@ -528,9 +578,21 @@ fn by_address(
             (at, address),
             held,
             true,
-            &mut same,
+            (&mut same, &mut below),
             &mut doubt,
         )?;
+    }
+    // A token above the address asked is cut down to it, one step at a
+    // time; pieces below it are mended where their shell is at it.
+    if same.is_empty() && moves {
+        if let Some((held, steps)) = below.pop() {
+            same.push((cut_down(check, node, held, &steps)?, None, true));
+        } else if let content = asked_content(check, asked)?
+            && let target = crate::addresses::read(check, address)?
+            && let Some(mended) = mended_at(check, node, content, &target)?
+        {
+            same.push((mended, None, true));
+        }
     }
     if same.is_empty() {
         let (live, others) = candidates(check, asked.head)?;
@@ -545,7 +607,7 @@ fn by_address(
                 (at, address),
                 held,
                 false,
-                &mut same,
+                (&mut same, &mut below),
                 &mut doubt,
             )?;
         }
@@ -622,6 +684,13 @@ fn by_address(
     Ok(Found::Token(held))
 }
 
+/// A token proved at the address asked: the proof where its address does
+/// not convert, and whether it answers where some address converts.
+type AtAddress = (Held, Option<Value<Unknown>>, bool);
+
+/// A token above the address asked, with the steps down to it.
+type Above = (Held, Vec<crate::addresses::Step>);
+
 /// A token compared with the address asked: kept among those proved the
 /// same, with the proof where its address does not convert and whether it
 /// answers where some address converts, which one of the class of the
@@ -635,10 +704,29 @@ fn compare(
     (at, address): (usize, Value<Unknown>),
     held: Held,
     linked: bool,
-    same: &mut Vec<(Held, Option<Value<Unknown>>, bool)>,
+    (same, below): (&mut Vec<AtAddress>, &mut Vec<Above>),
     doubt: &mut Option<String>,
 ) -> Elab<()> {
+    use crate::addresses::Relation;
     let theirs = argument_of(check, held.type_, at)?;
+    let asked_address = crate::addresses::read(check, address)?;
+    let held_address = crate::addresses::read(check, theirs)?;
+    match crate::addresses::relation(check, &asked_address, &held_address)? {
+        Relation::Same => {
+            same.push((held, None, true));
+            return Ok(());
+        }
+        Relation::Below(steps) => {
+            below.push((held, steps));
+            return Ok(());
+        }
+        Relation::Above | Relation::Apart => return Ok(()),
+        Relation::Other if !asked_address.steps.is_empty() || !held_address.steps.is_empty() => {
+            doubt.get_or_insert_with(String::new);
+            return Ok(());
+        }
+        Relation::Other => {}
+    }
     match same_address(check, node, asked, theirs, address)? {
         Same::Converts => same.push((held, None, true)),
         Same::Proved(proof) => same.push((held, Some(proof), linked)),
@@ -649,6 +737,272 @@ fn compare(
         Same::Stopped => return Err(budget(check, node)),
     }
     Ok(())
+}
+
+/// A token cut down to the address a request asks, one step at a time:
+/// at each, the piece at the cell of the field of the step.
+fn cut_down(
+    check: &mut Ck<'_>,
+    node: Node,
+    held: Held,
+    steps: &[crate::addresses::Step],
+) -> Elab<Held> {
+    let mut held = held;
+    for &step in steps {
+        let crate::addresses::Step::Field(asked) = step;
+        let pieces = crate::pieces::cut(check, node, &held)?;
+        let Some(piece) = pieces
+            .into_iter()
+            .find_map(|(piece, piece_held)| match piece {
+                luminus_kernel::Piece::Cell { field, .. } if field == asked => Some(piece_held),
+                _ => None,
+            })
+        else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        held = piece;
+    }
+    Ok(held)
+}
+
+/// The head of the `Shell` of the module of memory.
+fn shell_head(check: &mut Ck<'_>) -> Option<(usize, u32)> {
+    let now = check.run().statement_index;
+    let (block, member) = check.run_mut().library_member_of(
+        crate::names::LibraryModule::Memory,
+        Name::Shell,
+        Some(now),
+    )?;
+    Some((
+        crate::expression::address(Some(block)).unwrap_or(0),
+        member.index() as u32,
+    ))
+}
+
+/// The access at an address mended from the pieces of its cut, where its
+/// shell is in scope: each piece is found at its own address, itself
+/// mended where its own shell is there, and the content is the one asked,
+/// the shell's where each piece holds what the shell's content has, or
+/// the record of what the pieces hold (`language/memory.md`, The mend).
+/// None where no shell is at the address.
+fn mended_at(
+    check: &mut Ck<'_>,
+    node: Node,
+    asked: Option<Value<Unknown>>,
+    target: &crate::addresses::Address,
+) -> Elab<Option<Held>> {
+    let Some(head) = shell_head(check) else {
+        return Ok(None);
+    };
+    let (live, _) = at_class(check, head, target.root)?;
+    let mut shell = None;
+    for held in live {
+        let Some([_, at, ..]) = check.shell_parts(held.type_)? else {
+            continue;
+        };
+        if crate::addresses::is_at(check, at, target)? {
+            shell = Some(held);
+            break;
+        }
+    }
+    let Some(shell) = shell else {
+        return Ok(None);
+    };
+    let Some([of, at, held_content, part, taken, _]) = check.shell_parts(shell.type_)? else {
+        return Ok(None);
+    };
+    let access_type = memory_value(check, Name::Access, &[of, at, held_content, part])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let whole = check.is_whole(access_type, part)?;
+    // The pieces of the cut of what the shell holds, each found.
+    let old = check.cut_pieces(of, held_content, whole)?;
+    let named = named_tokens(check, taken)?;
+    let mut found = Vec::with_capacity(old.len());
+    let mut named = named.into_iter();
+    let mut changed = Vec::new();
+    let mut same_content = true;
+    for piece in &old {
+        match *piece {
+            luminus_kernel::Piece::Cell { field, value, .. } => {
+                let mut below = target.clone();
+                below.steps.push(crate::addresses::Step::Field(field));
+                let Some(held) = piece_at(check, node, &below)? else {
+                    return Err(missing(check, node, None));
+                };
+                let Some([_, _, content, _]) = check.access_parts(held.type_)? else {
+                    return Err(luminus_kernel::Wrong::Malformed.into());
+                };
+                let now = check.content_value(content)?;
+                match (now, value) {
+                    (Some(None), None) => {}
+                    (Some(Some(now)), Some(was)) if check.converts_as_it_stands(now, was)? => {}
+                    (Some(Some(now)), _) => {
+                        same_content = false;
+                        changed.push((field, now));
+                    }
+                    _ => same_content = false,
+                }
+                found.push(held);
+            }
+            luminus_kernel::Piece::Token { type_, single, .. } => {
+                let token = if single {
+                    token_of_type(check, type_)?
+                } else {
+                    named.next().flatten()
+                };
+                let Some(token) = token else {
+                    return Err(missing(check, node, None));
+                };
+                found.push(token);
+            }
+        }
+    }
+    // The content: the one asked, or the shell's where nothing changed,
+    // or the record of what the pieces hold.
+    let content = match asked {
+        Some(content) => content,
+        None if same_content => held_content,
+        _ => {
+            let Some(before) = check.content_value(held_content)?.flatten() else {
+                return Err(crate::expression::not_read(
+                    check,
+                    node,
+                    "a record mended from fields written into an empty cell",
+                ));
+            };
+            let Some(record) = crate::pieces::record_of(check, of, before, &changed)? else {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            };
+            crate::pieces::content(check, of, Some(record))?
+        }
+    };
+    if !check.converts_as_it_stands(content, held_content)? && !whole {
+        return Err(check.run_mut().error(
+            Code::AccessNotWhole,
+            at_node(node),
+            Message::new("a record held below part 1 is not changed: its mend asks part 1"),
+        ));
+    }
+    // A piece asked empty that holds a value of class `free` is
+    // forgotten first.
+    let new = check.cut_pieces(of, content, whole)?;
+    let mut pieces = Vec::with_capacity(found.len());
+    for (piece, held) in new.into_iter().zip(found) {
+        let held = match piece {
+            luminus_kernel::Piece::Cell { value: None, .. } => emptied(check, node, held)?,
+            _ => held,
+        };
+        pieces.push(held);
+    }
+    Ok(Some(crate::pieces::mend(
+        check, node, &shell, content, pieces,
+    )?))
+}
+
+/// An access emptied where it holds a value: forgotten where the value is
+/// of class `free`, and LUS4006 where it is used once.
+fn emptied(check: &mut Ck<'_>, node: Node, held: Held) -> Elab<Held> {
+    let Some([of, at, content, _]) = check.access_parts(held.type_)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    if matches!(check.content_value(content)?, Some(None)) {
+        return Ok(held);
+    }
+    let class = check.class_of(of)?;
+    if class.in_program != luminus_kernel::Answer::Yes
+        || class.used_once != luminus_kernel::Answer::No
+    {
+        return Err(check.run_mut().error(
+            Code::CellCannotDie,
+            at_node(node),
+            Message::new(
+                "an empty cell is asked, and the cell holds a value used once: move it out first",
+            ),
+        ));
+    }
+    let at = value_operand(check, node, at)?;
+    let access = token_operand(check, node, &held)?;
+    let made = moved(
+        check,
+        node,
+        Name::Forget,
+        vec![("at", at), ("access", access)],
+        1,
+    )?;
+    held_local(check, made[0])
+}
+
+/// The token at an address, as it stands: an access there, or one mended
+/// from its pieces where its shell is there.
+fn piece_at(
+    check: &mut Ck<'_>,
+    node: Node,
+    target: &crate::addresses::Address,
+) -> Elab<Option<Held>> {
+    let now = check.run().statement_index;
+    let Some((block, member)) = check.run_mut().library_member_of(
+        crate::names::LibraryModule::Memory,
+        Name::Access,
+        Some(now),
+    ) else {
+        return Ok(None);
+    };
+    let head = (
+        crate::expression::address(Some(block)).unwrap_or(0),
+        member.index() as u32,
+    );
+    let (live, _) = at_class(check, head, target.root)?;
+    for held in live {
+        let Some([_, at, ..]) = check.access_parts(held.type_)? else {
+            continue;
+        };
+        if crate::addresses::is_at(check, at, target)? {
+            return Ok(Some(held));
+        }
+    }
+    mended_at(check, node, None, target)
+}
+
+/// The content a request fixes, where it fixes one.
+fn asked_content(check: &mut Ck<'_>, asked: &Asked) -> Elab<Option<Value<Unknown>>> {
+    match asked.roles.content {
+        Some(position) if !is_open(check, asked.arguments[position])? => {
+            Ok(Some(asked.arguments[position]))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// The tokens a shell names in `taken`, in order, each a local no use on
+/// the path to here spent, where it is one.
+fn named_tokens(check: &mut Ck<'_>, taken: Value<Unknown>) -> Elab<Vec<Option<Held>>> {
+    let Some(named) = check.named_pieces(taken)? else {
+        return Ok(Vec::new());
+    };
+    let mut tokens = Vec::with_capacity(named.len());
+    for (_, token) in named {
+        tokens.push(match check.read_through(token)? {
+            Value::Local(local) if check.spent(local, &[]).is_none() => {
+                Some(held_local(check, local)?)
+            }
+            _ => None,
+        });
+    }
+    Ok(tokens)
+}
+
+/// A token in scope of a type all of whose values are one.
+fn token_of_type(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Held>> {
+    let Some(head) = crate::unify::head_of(check, type_)? else {
+        return Ok(None);
+    };
+    let (live, _) = candidates(check, head)?;
+    for held in live {
+        if check.converts_as_it_stands(held.type_, type_)? {
+            return Ok(Some(held));
+        }
+    }
+    Ok(None)
 }
 
 /// The answer of a former with no address: the one candidate each
@@ -805,9 +1159,10 @@ fn cast_to(
     };
     // The cast is a statement in front of the one in work, and the token
     // is used there, as a move uses it.
-    let made = check.in_front(statement, held, |check, held| {
+    let token = token_walked(check, &held)?;
+    let made = check.in_front(statement, token, |check, token| {
         let began = check.began();
-        let part = written(check, &held)?;
+        let part = token.part();
         let cast = match crate::expression::cast_where_equal(check, node, part, expected)? {
             Ok(cast) => cast,
             Err(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
@@ -1195,7 +1550,7 @@ fn pointed(check: &mut Ck<'_>, asked: &Asked) -> Elab<Option<Value<Unknown>>> {
 
 /// A token as a part, walked where it is asked: the local and the fields
 /// read of it.
-fn written(check: &mut Ck<'_>, held: &Held) -> Elab<Typed<Unknown>> {
+pub(crate) fn written(check: &mut Ck<'_>, held: &Held) -> Elab<Typed<Unknown>> {
     let subjects: Vec<luminus_kernel::Subject> =
         held.path.iter().map(|_| check.subject()).collect();
     let mut part = check.variable(Fresh::NEW, held.local)?;
@@ -1207,19 +1562,32 @@ fn written(check: &mut Ck<'_>, held: &Held) -> Elab<Typed<Unknown>> {
 
 /// A token as the operand of a move.
 fn token_operand(check: &mut Ck<'_>, node: Node, held: &Held) -> Elab<Operand> {
-    let held = held.clone();
-    let part = check.walked_apart(|check| written(check, &held))?;
+    let part = token_walked(check, held)?;
     Ok(Operand::Walked { node, part })
 }
 
+/// A token walked apart, so that its use stands where the statement in
+/// front that takes it does, as a move takes its tokens.
+pub(crate) fn token_walked(
+    check: &mut Ck<'_>,
+    held: &Held,
+) -> Elab<luminus_kernel::Walked<Unknown>> {
+    let held = held.clone();
+    check.walked_apart(|check| written(check, &held))
+}
+
 /// A value as the operand of a move.
-fn value_operand(check: &mut Ck<'_>, node: Node, value: Value<Unknown>) -> Elab<Operand> {
+pub(crate) fn value_operand(
+    check: &mut Ck<'_>,
+    node: Node,
+    value: Value<Unknown>,
+) -> Elab<Operand> {
     let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
     Ok(Operand::Walked { node, part })
 }
 
 /// A local a move gave, as a token in hand.
-fn held_local(check: &mut Ck<'_>, local: Local<Unknown>) -> Elab<Held> {
+pub(crate) fn held_local(check: &mut Ck<'_>, local: Local<Unknown>) -> Elab<Held> {
     let type_ = check.local_type(local);
     Ok(Held {
         local,
@@ -1314,7 +1682,7 @@ fn budget(check: &mut Ck<'_>, node: Node) -> Stop {
 
 /// The error of a request whose answer needs a move where none can be
 /// written: it waited past its call.
-fn no_room(check: &mut Ck<'_>, node: Node) -> Stop {
+pub(crate) fn no_room(check: &mut Ck<'_>, node: Node) -> Stop {
     check.run_mut().error(
         Code::CannotInfer,
         at_node(node),

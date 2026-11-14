@@ -820,13 +820,15 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
             continue;
         };
         // The variable, then its fields at any depth, each a record met
-        // once on the way down.
+        // once on the way down. A local held at `ghost` holds no token in
+        // hand: what its fields name is erased.
+        let ghost = check.run().mark_of_local(local) == Some(luminus_terms::Class::Ghost);
         let mut work = vec![(
             value,
             check.local_type(local),
             Vec::new(),
             Vec::new(),
-            false,
+            ghost,
         )];
         while let Some((value, type_, inside, path, hidden)) = work.pop() {
             // A token inside a constructor the module may not write is no

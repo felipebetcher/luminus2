@@ -767,7 +767,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Ok(self.state.gives_proof(&self.run, global))
             }
             Head::Ap(_) | Head::Decided(_) => Ok(true),
-            Head::Unknown(_) | Head::Cast(_) | Head::Join(..) => Ok(false),
+            Head::Unknown(_) | Head::Cast(_) | Head::Join(..) | Head::Move(_) => Ok(false),
         }
     }
 
@@ -1241,7 +1241,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Head::Cast(_) => Some((2, 0)),
             // A join point opens as a binding of its scope does.
             Head::Join(..) => Some((1, 0)),
-            Head::Unknown(_) | Head::Ap(_) | Head::Decided(_) | Head::Member(_) => None,
+            Head::Unknown(_) | Head::Ap(_) | Head::Decided(_) | Head::Member(_) | Head::Move(_) => {
+                None
+            }
         }
     }
 
@@ -1266,6 +1268,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (Head::Cast(_), Head::Cast(_))
             | (Head::Ap(_), Head::Ap(_))
             | (Head::Decided(_), Head::Decided(_)) => true,
+            // Two moves are one where they are one term in one place.
+            (Head::Move(left), Head::Move(right)) => {
+                let (left, right) = (
+                    self.state.region.closures[left.0],
+                    self.state.region.closures[right.0],
+                );
+                self.state.same_term(left, right) && left.environment == right.environment
+            }
             // What two declared members give is compared with the
             // members at their arguments.
             (Head::Member(_), Head::Member(_)) => true,
@@ -1742,6 +1752,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             &self.run,
                             node.instance,
                             goal,
+                            node.environment,
+                        )?;
+                        (type_, Value::Neutral(neutral))
+                    }
+                    // A move is of the type its term states.
+                    Head::Move(closure) => {
+                        let node = self.state.region.closures[closure.0];
+                        let stated = match self.state.form(&self.run, node.instance, node.term) {
+                            luminus_terms::Form::Cut { pieces, .. } => pieces,
+                            luminus_terms::Form::Mend { type_, .. } => type_,
+                            _ => return Err(Wrong::Malformed),
+                        };
+                        let type_ = self.state.evaluate(
+                            &self.run,
+                            node.instance,
+                            stated,
                             node.environment,
                         )?;
                         (type_, Value::Neutral(neutral))

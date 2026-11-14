@@ -108,6 +108,8 @@ names! {
     Array = "Array",
     Seen = "Seen",
     Shell = "Shell",
+    NamedPiece = "Piece",
+    Option = "Option",
     Access = "Access",
     Mask = "Mask",
     Trade = "Trade",

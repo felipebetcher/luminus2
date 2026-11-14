@@ -613,6 +613,37 @@ external decide_address_not_equal: function (T: Type, a: Pointer(T), b: Pointer(
 public external Access: function (T: Type = _, at: Pointer(T), content: Content(T), part: Part = 1)
     -> tracked Type;
 
+// A token a cut gave out, with its type, as a shell names it: the `taken` of
+// a shell is a list of them, in the order of the fields (lang.md 2.10). A
+// piece only names its token, so it holds it erased.
+public Piece = ghost type {
+    public (T: tracked Type = _, token: ghost T),
+};
+
+// Shell(at, content, part, taken) is what is left of the access to a record
+// when the accesses to its fields are taken: its erased fields and its
+// padding. The cut of a record by field gives it after the accesses to the
+// fields and the tokens of its content, and `taken` names those tokens, in
+// the order of their fields, `.Nil` where none came out. The mend takes it back
+// with them (lang.md 2.10). Where each field holds what the content of the
+// shell has, a token by being the one `taken` names, the mend gives back that
+// content, at any part. Otherwise it asks part 1 and is a use of the whole:
+// the constructor applied to the fields as they are then. So the erased
+// fields of a record that is shared are not chosen again. A write that
+// leaves fields of a constructor `.Uninitialized` gives a shell whose
+// content is `.Uninitialized`, and `kept` is then the number of that
+// constructor in its declaration, from 0; `.None` where the content states
+// the constructor (lang.md 2.10). The cut, the start and the mend are built
+// into the checker, and nothing declared here makes a shell or takes one.
+public external Shell: function (
+    T: Type = _,
+    at: Pointer(T),
+    content: Content(T),
+    part: Part = 1,
+    taken: List(Piece) = .Nil,
+    kept: Option(Natural) = .None,
+) -> tracked Type;
+
 // ---- Reads and writes ------------------------------------------------------
 // `p.dereference` and `p.f` where a value is expected are calls of `read` or of
 // `move_out`, and `mutable p.dereference = e;` is a call of `write`, as an operator is

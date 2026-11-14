@@ -1962,20 +1962,23 @@ pub(crate) fn write<'s>(
     let steps: Vec<Postfix<'s>> = steps.map(|step| statement.postfix(step)).collect();
     match steps[..] {
         [] => {}
-        // `mutable p.dereference = e;` is `write(at = p, value = e)`.
-        [Postfix::Dereference] => return written_through(check, item, name, value),
+        // `mutable p.dereference = e;` is `write(at = p, value = e)`, and
+        // `p.dereference.f` is `p.f`.
+        [Postfix::Dereference, ref rest @ ..] if fields_only(rest) => {
+            return written_through(check, item, name, &field_names(rest), value);
+        }
         // A field of a local with no address (`records.rs`).
-        [Postfix::Field(field)] => {
+        [Postfix::Field(field)]
             if let Some((Value::Local(local), _)) = local_of(check, text)
                 && crate::cells::cell_of(check, local).is_none()
-            {
-                return crate::records::field_written(check, item, local, field, value);
-            }
-            return Err(crate::expression::not_read(
-                check,
-                item,
-                "a write through a field of a local with an address",
-            ));
+                && !crate::addresses::is_address_type(check, check.local_type(local))? =>
+        {
+            return crate::records::field_written(check, item, local, field, value);
+        }
+        // A field of an address, or of a local with an address, written
+        // in its cell (`language/memory.md`, A record in a cell).
+        ref fields if fields_only(fields) => {
+            return written_through(check, item, name, &field_names(fields), value);
         }
         _ => {
             return Err(crate::expression::not_read(
@@ -2020,7 +2023,13 @@ pub(crate) fn write<'s>(
 /// access comes back into scope with no name. The access is a token the
 /// call leaves out, which the search finds, and which forgets a content
 /// of class `free` first.
-fn written_through<'s>(check: &mut Ck<'s>, item: Node, name: Token, value: Node) -> Elab<()> {
+fn written_through<'s>(
+    check: &mut Ck<'s>,
+    item: Node,
+    name: Token,
+    fields: &[Token],
+    value: Node,
+) -> Elab<()> {
     let statement = check.run().statement;
     let text = statement.token_text(name);
     let Some((Value::Local(local), _)) = local_of(check, text) else {
@@ -2049,9 +2058,17 @@ fn written_through<'s>(check: &mut Ck<'s>, item: Node, name: Token, value: Node)
             "a write of a cell",
         ));
     };
+    let fields = fields.to_vec();
     let mut walk = move |check: &mut Ck<'s>| {
         let function = crate::resolve::member(check, block, member)?;
-        let at = check.walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, local)?))?;
+        let fields = fields.clone();
+        let at = check.walked_apart(|check| {
+            let mut at = check.variable(Fresh::NEW, local)?;
+            for &field in &fields {
+                at = crate::cells::field_address(check, item, at, field)?;
+            }
+            Ok::<_, Stop>(at)
+        })?;
         crate::expression::call_written(
             check,
             item,
@@ -2069,6 +2086,22 @@ fn written_through<'s>(check: &mut Ck<'s>, item: Node, name: Token, value: Node)
         )
     };
     crate::expression::bind_walked(check, item, &mut walk)
+}
+
+/// Whether the steps of a write are fields only.
+fn fields_only(steps: &[Postfix<'_>]) -> bool {
+    steps.iter().all(|step| matches!(step, Postfix::Field(_)))
+}
+
+/// The names of the fields of steps that are fields only.
+fn field_names(steps: &[Postfix<'_>]) -> Vec<Token> {
+    steps
+        .iter()
+        .filter_map(|step| match step {
+            Postfix::Field(name) => Some(*name),
+            _ => None,
+        })
+        .collect()
 }
 
 /// A function written in a body that calls itself, in work: the join

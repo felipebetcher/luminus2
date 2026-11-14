@@ -21,3 +21,60 @@ same = function (at: Pointer(Pair)) -> Equal(at.right.pointer, at.right.pointer)
 // An erased field has no cell.
 Counted = type { (count: u64, small: count < 10) };
 none = function (at: Pointer(Counted)) -> Pointer(u64) { at.small.pointer }; //~ ERROR LUS2038
+
+// A field is read and written in its cell: the access to the record is
+// cut into an access per field and a shell, and mended where the whole is
+// asked, to the content it had where each field holds what it had, and
+// otherwise to the record of what the fields hold.
+left_of = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value, part = _)) -> (got: u64, held = _) {
+    (got = at.left)
+};
+deep_right = function (at: Pointer(Nested), value: ghost Nested, held: Access(at, value, part = _))
+    -> (got: u64, held = _) {
+    (got = at.pair.right)
+};
+summed = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value))
+    -> (sum: u64, held: Access(at, value)) {
+    (sum = at.left % 100 + at.right % 100, held = _)
+};
+written = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value))
+    -> (held: Access(at, .(left = 5, right = value.right))) {
+    mutable at.left = 5;
+    (held = _)
+};
+written_open = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value)) -> (held: Access(at, _)) {
+    mutable at.left = 5;
+    (held = _)
+};
+
+// A record is built field by field in an empty cell.
+built = function (at: Pointer(Pair), held: Access(at, .Uninitialized))
+    -> (held: Access(at, .(left = 1, right = 2))) {
+    mutable at.left = 1;
+    mutable at.right = 2;
+    (held = _)
+};
+
+// The fields of a local with an address, read and written in its cell.
+local_fields = function () -> u64 {
+    x: Pair = .(left = 1, right = 2);
+    p = x.pointer;
+    mutable x.left = 7;
+    x.left + x.right
+};
+
+// A `tracked` field comes out at the cut and goes back at the mend.
+external Key: tracked Type;
+external turned: function (key: Key = _) -> (key: Key);
+Locked = type { (count: u64, key: Key) };
+unlocked = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, value)) -> (held: Access(at, value)) {
+    turned();
+    (held = _)
+};
+
+// Below part 1 a record is never changed.
+shared = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value, part = 1/2))
+    -> (held: Access(at, _, part = 1/2)) {
+    mutable at.left = 5; //~ ERROR LUS4019
+    (held = _)
+};

@@ -1045,6 +1045,24 @@ impl<'b> Copy<'b> {
                 let type_ = self.term(type_);
                 self.builder.field(at, type_, field)
             }
+            Form::Cut { access, pieces } => {
+                let access = self.term(access);
+                let pieces = self.term(pieces);
+                self.builder.cut(access, pieces)
+            }
+            Form::Mend {
+                type_,
+                shell,
+                pieces,
+            } => {
+                let type_ = self.term(type_);
+                let shell = self.term(shell);
+                let mut pieces: Vec<Term> = pieces.iter().map(|piece| self.term(piece)).collect();
+                if let Some(Edit::DropArgument(dropped)) = edit {
+                    pieces.remove(dropped);
+                }
+                self.builder.mend(type_, shell, &pieces)
+            }
             Form::Cast {
                 from,
                 to,

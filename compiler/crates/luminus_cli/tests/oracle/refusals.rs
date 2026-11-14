@@ -70,6 +70,14 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
                  record: no program takes the address of a field of a record with one",
             ),
         ),
+        Wrong::Cut => (
+            75,
+            Owed(
+                "a cut stating the pieces of the cut of another access of the block: no \
+                 program yet cuts two accesses of two types",
+            ),
+        ),
+        Wrong::Mend => (76, Mutant),
         Wrong::CellType => (
             74,
             Owed(
@@ -280,6 +288,8 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::Fault(F::NotInHand));
     reasons.push(Wrong::NoCell);
     reasons.push(Wrong::CellType);
+    reasons.push(Wrong::Cut);
+    reasons.push(Wrong::Mend);
     reasons
 }
 

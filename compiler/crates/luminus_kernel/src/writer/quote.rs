@@ -1053,6 +1053,39 @@ impl Quote {
                     let (right, proof) = (part(check, right)?, part(check, proof)?);
                     Self::builder(check).ap(family, left, right, proof)
                 }
+                // A cut or a mend: its parts, evaluated where it stood,
+                // written back.
+                HeadShape::Move(closure) => {
+                    let node = check.state.region.closures[closure.0];
+                    let (parts, cut) = match check.state.form(&check.run, node.instance, node.term)
+                    {
+                        luminus_terms::Form::Cut { access, pieces } => (vec![access, pieces], true),
+                        luminus_terms::Form::Mend {
+                            type_,
+                            shell,
+                            pieces,
+                        } => (
+                            [type_, shell].into_iter().chain(pieces.iter()).collect(),
+                            false,
+                        ),
+                        _ => return Err(Wrong::Malformed.into()),
+                    };
+                    let mut written = Vec::with_capacity(parts.len());
+                    for part in parts {
+                        let value = check.state.argument(
+                            &check.run,
+                            node.instance,
+                            part,
+                            node.environment,
+                        )?;
+                        written.push(check.nested(|check| self.value(check, value))?);
+                    }
+                    if cut {
+                        Self::builder(check).cut(written[0], written[1])
+                    } else {
+                        Self::builder(check).mend(written[0], written[1], &written[2..])
+                    }
+                }
                 // Its goal and its hypotheses, evaluated where it stood,
                 // written back, with its certificate as it is.
                 HeadShape::Decided(closure) => {

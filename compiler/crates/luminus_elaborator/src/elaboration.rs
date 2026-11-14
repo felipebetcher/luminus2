@@ -1782,6 +1782,8 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             | Wrong::Position
             | Wrong::FormerType
             | Wrong::CellType
+            | Wrong::Cut
+            | Wrong::Mend
             | Wrong::ConstructorResult => (
                 Code::CompilerFault,
                 "the checker wrote a term its own rules refuse",

@@ -420,6 +420,7 @@ pub enum Known {
         splits: Judged,
         depth: Reach,
         table: Option<Table>,
+        memory: Option<Memory>,
     },
     /// An allocator of `memory.lus`, a declared function whose result is a
     /// tuple whose last field is of a `type` of two constructors, the
@@ -576,6 +577,19 @@ pub enum Table {
     /// `Float(precision)`: the unsigned integer of its width, of a
     /// precision of two constructors of no field, single then double.
     Float,
+}
+
+/// What a declared former of `memory.lus` is to the rules of a record in
+/// a cell (`luminus_kernel`, `cells.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Memory {
+    /// `Pointer(T)`, an address.
+    Pointer,
+    /// `Access(T, at, content, part)`, the right to use a cell.
+    Access,
+    /// `Shell(T, at, content, part, taken, kept)`, what is left of an
+    /// access to a record when its fields are taken.
+    Shell,
 }
 
 /// What a declared former reaches, for `depth` (`Known::Former`).
@@ -1004,6 +1018,23 @@ pub enum Form<'t, U> {
         type_: Term,
         field: u32,
     },
+    /// The cut of an access to a record into the access to the cell of
+    /// each field in the program, the `tracked` fields of its content and
+    /// the shell, the tuple of the type `pieces` states
+    /// (`language/memory.md`, A record in a cell). Only the checker
+    /// writes one.
+    Cut {
+        access: Term,
+        pieces: Term,
+    },
+    /// The mend of an access to a record, of the type `type_` states: the
+    /// shell, then a piece for each field the cut gives, in order. Only
+    /// the checker writes one.
+    Mend {
+        type_: Term,
+        shell: Term,
+        pieces: Terms<'t>,
+    },
     /// A value of the type `from` seen at the type `to`, along a proof
     /// that the two types are equal (`language/theory.md`, Cast). Only
     /// the checker writes one.
@@ -1200,6 +1231,21 @@ impl<'t, U> Form<'t, U> {
                 part(at, 0);
                 part(type_, 0);
             }
+            Self::Cut { access, pieces } => {
+                part(access, 0);
+                part(pieces, 0);
+            }
+            Self::Mend {
+                type_,
+                shell,
+                pieces,
+            } => {
+                part(type_, 0);
+                part(shell, 0);
+                for piece in pieces.iter() {
+                    part(piece, 0);
+                }
+            }
             Self::Number { type_, .. } => part(type_, 0),
             Self::Offset { type_, rest, .. } => {
                 part(type_, 0);
@@ -1313,6 +1359,16 @@ impl<'t, U> Form<'t, U> {
             Self::Tuple { fields } => Form::Tuple { fields },
             Self::Projection { value, field } => Form::Projection { value, field },
             Self::Field { at, type_, field } => Form::Field { at, type_, field },
+            Self::Cut { access, pieces } => Form::Cut { access, pieces },
+            Self::Mend {
+                type_,
+                shell,
+                pieces,
+            } => Form::Mend {
+                type_,
+                shell,
+                pieces,
+            },
             Self::Number {
                 type_,
                 negative,

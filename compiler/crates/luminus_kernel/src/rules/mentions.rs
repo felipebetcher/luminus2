@@ -380,7 +380,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 other => other,
                             }
                         }
-                        Head::Join(closure, _) | Head::Decided(closure) => {
+                        Head::Join(closure, _) | Head::Decided(closure) | Head::Move(closure) => {
                             let node = check.state.region.closures[closure.0];
                             check.mentions_term(walk, node)?
                         }

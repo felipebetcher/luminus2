@@ -513,6 +513,13 @@ pub enum Wrong {
     /// The type an address of a field states is not the cell of the
     /// field (`cells.rs`).
     CellType,
+    /// A cut whose pieces are not what the cut of its access gives, or
+    /// of a content that is no constructor of `Content` (`cells.rs`).
+    Cut,
+    /// A mend whose pieces are not what the cut of its content gives, a
+    /// token not the one the shell names, or a content changed below the
+    /// whole (`cells.rs`).
+    Mend,
     NotARecord,
     /// A `match` on a value whose type has eta: it is taken apart by its
     /// fields.

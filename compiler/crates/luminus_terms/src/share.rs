@@ -343,7 +343,7 @@ impl Sharer {
                 child(0, 0, false);
                 1
             }
-            Tag::Offset | Tag::Field => {
+            Tag::Offset | Tag::Field | Tag::Cut => {
                 child(0, 0, false);
                 child(1, 1, false);
                 2
@@ -355,6 +355,15 @@ impl Sharer {
                     child(2 + item, 1 + item, false);
                 }
                 1 + count
+            }
+            Tag::Mend => {
+                let count = extra[2] as usize;
+                child(0, 0, false);
+                child(1, 1, false);
+                for piece in 0..count {
+                    child(3 + piece, 2 + piece, false);
+                }
+                2 + count
             }
             Tag::Array => {
                 let count = (extra[2] >> 1) as usize;
@@ -399,6 +408,8 @@ impl Sharer {
             Tag::Tuple => 1 + extra[0] as usize,
             Tag::Projection => 2,
             Tag::Field => 3,
+            Tag::Cut => 2,
+            Tag::Mend => 3 + extra[2] as usize,
             Tag::Number | Tag::Offset => 3 + extra[2] as usize,
             Tag::List => 2 + extra[1] as usize,
             Tag::Array => 3 + (extra[2] >> 1) as usize,

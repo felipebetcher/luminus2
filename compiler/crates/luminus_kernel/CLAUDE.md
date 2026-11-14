@@ -622,7 +622,18 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   since no rule makes the tuple type of a field that mentions others. Its
   value is the address eliminated by the field (`Elimination::Address`),
   which holds its type, so quote writes it back as the form it was; an
-  erased or `tracked` field has no cell (`NoCell`).
+  erased or `tracked` field has no cell (`NoCell`). The cut of an access
+  to a record (`Form::Cut`) and its mend (`Form::Mend`) state their types
+  the same way: `cut_pieces` is what the cut of an access holding a
+  content gives, the access to the cell of each field in the program,
+  each `tracked` field of a full content and the shell, which names in
+  `taken` each such token that is not single, and both rules derive it
+  and compare by conversion. A mend to the shell's content is at any
+  part, each token not single the one the shell names; to another
+  content it is at the whole. The tokens a move takes are held as the
+  arguments of a `tracked function` are (`token_given`). A move is a new
+  value, which nothing opens (`Head::Move`). `Known::Former` states which
+  former of `memory.lus` is `Pointer`, `Access` and `Shell` (`Memory`).
 - `layout.rs` is `layout(T)` (`Known::Layout`): the layout of a type as
   a value of `Layout`, read where a rule that compares opens the call,
   as the equation of an external is (`equation.rs`, `called_value`).

@@ -80,6 +80,9 @@ pub enum Operator {
     Swap,
     /// A call gives one argument fewer: a call gives every argument.
     DropArgument,
+    /// A mend takes one piece fewer: a mend takes a piece for each field
+    /// the cut of its content gives (`cells.rs`).
+    DropPiece,
     /// A call where values are counted, of a member whose result is of
     /// the closed type of one of its binders, is the argument it gives
     /// there alone: another argument, a variable of a type used once
@@ -309,6 +312,15 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         roots(block, seen, member, found);
     }
     match seen.form {
+        Form::Mend { pieces, .. } if pieces.len() > 0 => {
+            term(
+                found,
+                Operator::DropPiece,
+                at,
+                Edit::DropArgument(pieces.len() - 1),
+            );
+        }
+        Form::Mend { .. } => {}
         Form::Function {
             kind: Kinded::Is(kind),
             binders,
@@ -545,6 +557,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         | Form::Tuple { .. }
         | Form::Projection { .. }
         | Form::Field { .. }
+        | Form::Cut { .. }
         | Form::Cast { .. }
         | Form::Sized { .. }
         | Form::Ap { .. }

@@ -1362,6 +1362,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 };
                 self.region.cast(node)
             }
+            // A move of tokens nothing opens.
+            Form::Cut { .. } | Form::Mend { .. } => {
+                let closure = self.region.closure(inside(term));
+                self.region.neutral(Head::Move(closure), None, None)
+            }
             // A proof nothing opens.
             Form::Decided { .. } => {
                 let closure = self.region.closure(inside(term));
@@ -2085,6 +2090,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             | Form::Match { .. }
             | Form::Projection { .. }
             | Form::Field { .. }
+            | Form::Cut { .. }
+            | Form::Mend { .. }
             | Form::Cast { .. }
             | Form::Ap { .. }
             | Form::Sequence { .. } => {
@@ -2555,6 +2562,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             // A cast computes by rules that compare (`cast.rs`), which
             // keep what they find in this cell.
+            (None, Head::Move(_)) => Control::Kept(neutral),
             (None, Head::Cast(_) | Head::Ap(_) | Head::Decided(_) | Head::Member(_)) => {
                 Control::Kept(neutral)
             }

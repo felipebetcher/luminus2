@@ -24,6 +24,7 @@ mod marks;
 mod measure;
 mod names;
 mod operators;
+mod pieces;
 mod records;
 mod resolve;
 mod rows;

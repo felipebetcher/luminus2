@@ -104,11 +104,13 @@ pub(crate) enum Tag {
     Array = 19,
     Sized = 20,
     Field = 21,
+    Cut = 22,
+    Mend = 23,
 }
 
 impl Tag {
     /// Every tag, by its number.
-    const ALL: [Self; 22] = [
+    const ALL: [Self; 24] = [
         Self::Variable,
         Self::Mention,
         Self::Sort,
@@ -131,6 +133,8 @@ impl Tag {
         Self::Array,
         Self::Sized,
         Self::Field,
+        Self::Cut,
+        Self::Mend,
     ];
 }
 
@@ -522,6 +526,21 @@ impl Store {
                 value: term_at(0, 0),
                 field: self.extra[start + 1],
             },
+            Tag::Cut => Form::Cut {
+                access: term_at(0, 0),
+                pieces: term_at(1, 1),
+            },
+            Tag::Mend => {
+                let count = self.extra[start + 2] as usize;
+                Form::Mend {
+                    type_: term_at(0, 0),
+                    shell: term_at(1, 1),
+                    pieces: Terms {
+                        words: &self.extra[start + 3..start + 3 + count],
+                        offsets: offsets.from(2),
+                    },
+                }
+            }
             Tag::Field => Form::Field {
                 at: term_at(0, 0),
                 type_: term_at(1, 1),

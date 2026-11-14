@@ -117,6 +117,8 @@ pub enum HeadShape<'s, U> {
     },
     /// What a member with no body gives at its arguments.
     Member(Value<U>),
+    /// A cut or a mend, its term in its environment.
+    Move(Closure),
     /// An `ap`: the family, the two values and the proof.
     Ap {
         family: Value<U>,
@@ -472,6 +474,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Head::Member(rigid) => HeadShape::Member(Value::Rigid(rigid)),
                 Head::Join(sequence, cursor) => HeadShape::Join { sequence, cursor },
                 Head::Decided(closure) => HeadShape::Decided(closure),
+                Head::Move(closure) => HeadShape::Move(closure),
                 Head::Ap(ap) => {
                     let ap = self.state.region.aps[ap.0];
                     HeadShape::Ap {

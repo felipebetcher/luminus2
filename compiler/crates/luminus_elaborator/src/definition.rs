@@ -807,11 +807,18 @@ fn judged_former(name: Name) -> Known {
         Name::Float => Some(Table::Float),
         _ => None,
     };
+    let memory = match name {
+        Name::Pointer => Some(luminus_terms::Memory::Pointer),
+        Name::Access => Some(luminus_terms::Memory::Access),
+        Name::Shell => Some(luminus_terms::Memory::Shell),
+        _ => None,
+    };
     Known::Former {
         objective,
         splits,
         depth,
         table,
+        memory,
     }
 }
 
@@ -1242,7 +1249,9 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::DifferenceOf
         | Name::ProductOf
         | Name::QuotientOf
-        | Name::RemainderOf => None,
+        | Name::RemainderOf
+        | Name::NamedPiece
+        | Name::Option => None,
     };
     if known.is_none() {
         return;

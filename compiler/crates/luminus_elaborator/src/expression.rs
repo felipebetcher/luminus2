@@ -804,6 +804,19 @@ fn dereferenced(check: &mut Ck<'_>, node: Node, primary: Node) -> Elab<Typed<Unk
     }
     let began = check.began();
     let at = walked(check, primary)?;
+    read_at(check, node, &began, at)
+}
+
+/// A read of the cell at the address `at`, walked: `read` or `move_out`
+/// by the class of what the cell holds, bound in front from `began` and
+/// opened, its equation taken apart so that the value read is the
+/// content.
+pub(crate) fn read_at(
+    check: &mut Ck<'_>,
+    node: Node,
+    began: &luminus_kernel::Began,
+    at: Operand,
+) -> Elab<Typed<Unknown>> {
     let Operand::Walked { part, .. } = &at else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -847,7 +860,7 @@ fn dereferenced(check: &mut Ck<'_>, node: Node, primary: Node) -> Elab<Typed<Unk
     let read = call_written(check, node, function, vec![(Some("at"), at)])?;
     // What the read gives is opened into names with none written: the
     // access it gives back comes into scope, and the value is the first.
-    let Some(names) = crate::front::opened(check, node, &began, read, 3)? else {
+    let Some(names) = crate::front::opened(check, node, began, read, 3)? else {
         return Err(check.run_mut().error(
             Code::OperatorCannotBeUsed,
             at_node(node),
@@ -1370,10 +1383,12 @@ fn operand<'s>(
     };
     // A local with an address that `.pointer` or an index follows is not
     // read: the step is through its address.
+    let erased = matches!(check.standing(), Standing::Erased);
     let addressed_local = match statement.expression(primary) {
         Expression::Name(name)
             if matches!(postfixes.peek(), Some(Postfix::Pointer | Postfix::Index(_)))
-                || ends_in_pointer(&postfixes) =>
+                || ends_in_pointer(&postfixes)
+                || (!erased && matches!(postfixes.peek(), Some(Postfix::Field(_)))) =>
         {
             let written = statement.token_text(name);
             match crate::loops::local_of(check, written) {
@@ -1514,6 +1529,29 @@ fn operand<'s>(
         }
         if addressing && matches!(postfix, Postfix::Pointer) {
             addressing = false;
+            continue;
+        }
+        // A field of an address reads the cell of the field, through the
+        // fields after it of records in that cell (`language/memory.md`,
+        // A record in a cell).
+        if let Postfix::Field(name) = postfix
+            && check.pointed(typed.type_())?.is_some()
+            && !matches!(check.standing(), Standing::Erased)
+        {
+            let mut address = crate::cells::field_address(check, node, typed, name)?;
+            while let Some(Postfix::Field(next)) = postfixes.peek().copied()
+                && crate::cells::has_field(check, address.type_(), next)?
+            {
+                postfixes.next();
+                subjects.pop();
+                address = crate::cells::field_address(check, node, address, next)?;
+            }
+            // The address is a value of the program, read again where the
+            // call that reads the cell takes it.
+            let value = check.value(&address)?;
+            let at = crate::tokens::value_operand(check, node, value)?;
+            typed = read_at(check, node, &subject.began(), at)?;
+            place = false;
             continue;
         }
         let was_place = place;

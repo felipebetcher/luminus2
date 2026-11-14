@@ -1190,6 +1190,19 @@ pub fn places(block: &Block) -> Vec<Place> {
                 work.push((at, inside, false));
                 work.push((type_, inside, false));
             }
+            Form::Cut { access, pieces } => {
+                work.push((access, inside, false));
+                work.push((pieces, inside, false));
+            }
+            Form::Mend {
+                type_,
+                shell,
+                pieces,
+            } => {
+                work.push((type_, inside, false));
+                work.push((shell, inside, false));
+                work.extend(pieces.iter().map(|piece| (piece, inside, false)));
+            }
             Form::Number { type_, .. } => work.push((type_, inside, false)),
             Form::Offset { type_, rest, .. } => {
                 work.push((type_, inside, false));

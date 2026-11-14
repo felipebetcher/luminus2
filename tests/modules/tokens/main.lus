@@ -3,6 +3,7 @@
 // module, or where the constructor is exported.
 
 (Token, Word, Vault, Tray, Box, Plain) = lib.vault;
+(Pointer, Access) = std.memory;
 
 word_of = function (vault: Vault) -> (word: Word, vault: Vault) {
     (word = vault.word, vault = vault)
@@ -16,3 +17,10 @@ stolen = function (vault: Vault) -> Token { vault.token }; //~ ERROR LUS4022
 // the parameter declared `free Type` makes it copied.
 held = function (T: Type, box: Box(T)) -> T { box.held }; //~ ERROR LUS4022
 copied = function (T: free Type, plain: Plain(T)) -> T { plain.held };
+
+// A record in a cell is cut by field only where its constructor may be
+// written: the fields of a `Vault` in a cell are reached by its module.
+peeked = function (at: Pointer(Vault), vault: ghost Vault, held: Access(at, vault, part = _))
+    -> (word: Word, held = _) {
+    (word = at.word) //~ ERROR LUS4022
+};

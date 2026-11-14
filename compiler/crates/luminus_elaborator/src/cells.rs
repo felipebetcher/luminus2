@@ -564,3 +564,22 @@ pub(crate) fn field_address(
         Ok::<_, Stop>(check.written_typed(pointer)?)
     })
 }
+
+/// Whether the cell an address of type `type_` points to is a record with
+/// a field `name`.
+pub(crate) fn has_field(check: &mut Ck<'_>, type_: Value<Unknown>, name: Token) -> Elab<bool> {
+    let Some(of) = check.pointed(type_)? else {
+        return Ok(false);
+    };
+    let Some(record) = check.cell_record(of)? else {
+        return Ok(false);
+    };
+    let written = check.run().statement.token_text(name);
+    Ok(
+        crate::expression::field_signs(check, record)?.is_some_and(|(_, signs)| {
+            signs
+                .iter()
+                .any(|field| field.name.as_deref() == Some(written))
+        }),
+    )
+}

@@ -17,7 +17,7 @@
 //! shape, once for each block; O(1) to ask what a member is.
 
 use luminus_terms::{
-    Class, Computed, Declaration, Judged, Known, Member, Reach, Read, Table, Target,
+    Class, Computed, Declaration, Judged, Known, Member, Memory, Reach, Read, Table, Target,
 };
 
 use crate::rules::check::Check;
@@ -143,7 +143,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 splits,
                 depth,
                 table,
-            } => self.is_judged_former(global, [objective, splits], depth, table)?,
+                memory,
+            } => {
+                self.is_judged_former(global, [objective, splits], depth, table)?
+                    && self.is_memory_former(global, memory)?
+            }
             Known::Layout => self.is_layout(global)?,
             Known::Rep { layout } => {
                 let layout = self.companion(global, layout)?;
@@ -1189,7 +1193,45 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         )
     }
 
-    /// A declared former of one type.
+    /// Whether a declared former has the shape its role in a record in a
+    /// cell reads (`cells.rs`): `Pointer` of one type; `Access` of a type,
+    /// an address of it, a content of it and a part, to the `tracked`
+    /// sort; `Shell` of those and two more. O(the binders).
+    fn is_memory_former(&mut self, global: Global, memory: Option<Memory>) -> Rule<'s, bool, R> {
+        let count = match memory {
+            None => return Ok(true),
+            Some(Memory::Pointer) => 1,
+            Some(Memory::Access) => 4,
+            Some(Memory::Shell) => 6,
+        };
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Some((types, own, result)) = self.opened_binders(type_, count)? else {
+            return Ok(false);
+        };
+        if !matches!(self.weak_head(types[0])?, Value::Sort(..)) {
+            return Ok(false);
+        }
+        if memory == Some(Memory::Pointer) {
+            return Ok(true);
+        }
+        let at = matches!(
+            self.known_applied(types[1])?,
+            Some((Known::Former { memory: Some(Memory::Pointer), .. }, ref given))
+                if given.len() == 1 && self.same(given[0], own[0])?
+        );
+        let content = matches!(
+            self.known_applied(types[2])?,
+            Some((Known::Content, ref given)) if given.len() == 1 && self.same(given[0], own[0])?
+        );
+        Ok(at
+            && content
+            && self.known_head(types[3])? == Some(Known::Part)
+            && matches!(
+                self.weak_head(result)?,
+                Value::Sort(Some(luminus_terms::Class::Tracked), _)
+            ))
+    }
+
     /// Whether a member is a declared former that a judgment reads, each
     /// position it names a binder of a sort. O(the binders).
     fn is_judged_former(

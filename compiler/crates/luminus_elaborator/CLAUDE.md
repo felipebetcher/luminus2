@@ -94,7 +94,12 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   address, the first argument of type `Pointer`, chooses by conversion
   and then decided equality: first those at the roots of the class of
   the address, each through the equations in scope that define a root
-  (`addresses.rs`), then, where none of those answers, every other. Pieces at one address are joined, the part
+  (`addresses.rs`), then, where none of those answers, every other. An
+  address is read as a root and steps; a token above the address asked
+  is cut down to it a step at a time, and pieces below it are mended
+  where their shell is at it, each piece found at its own address
+  (`pieces.rs`, `cut_down`, `mended_at`); a token in the content of an
+  access in scope is reached by cutting the access (`opened_content`). Pieces at one address are joined, the part
   asked split off, a free content forgotten where `.Uninitialized` is
   asked, and a `Frozen` thawed where no access answers a request that
   leaves its part open and frozen again after the statement, each a move

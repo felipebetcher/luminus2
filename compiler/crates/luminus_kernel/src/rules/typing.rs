@@ -3632,6 +3632,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match form {
             Form::Projection { .. } => self.infer_projection(term, environment),
             Form::Field { .. } => self.infer_field(term, environment),
+            Form::Cut { .. } => self.infer_cut(term, environment),
+            Form::Mend { .. } => self.infer_mend(term, environment),
             Form::Cast { .. } => self.infer_cast(term, environment),
             Form::Ap { .. } => self.infer_ap(term, environment),
             Form::Decided { .. } => self.infer_decided(term, environment),
@@ -3919,6 +3921,48 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.field_address(Self::read_node(term, environment), at, field, |check| {
             check.infer(type_, environment)
         })
+    }
+
+    /// The type of a cut of a finished term.
+    #[inline(never)]
+    fn infer_cut(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Form::Cut { access, pieces } = self.run.root().form(term) else {
+            return Err(Wrong::Malformed.into());
+        };
+        self.cut(
+            Self::read_node(term, environment),
+            |check| check.infer(pieces, environment),
+            |check| check.infer(access, environment),
+        )
+    }
+
+    /// The type of a mend of a finished term.
+    #[inline(never)]
+    fn infer_mend(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Form::Mend {
+            type_,
+            shell,
+            pieces,
+        } = self.run.root().form(term)
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        let pieces: Vec<Term> = pieces.iter().collect();
+        self.mend(
+            Self::read_node(term, environment),
+            |check| check.infer(type_, environment),
+            |check| check.infer(shell, environment),
+            pieces.len(),
+            |check, position| check.infer(pieces[position], environment),
+        )
     }
 
     /// The type of a call of a finished term.

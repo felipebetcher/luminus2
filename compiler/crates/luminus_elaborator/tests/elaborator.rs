@@ -863,6 +863,15 @@ fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
             Form::Tuple { fields } => work.extend(fields.iter()),
             Form::Projection { value, .. } => work.push(value),
             Form::Field { at, type_, .. } => work.extend([at, type_]),
+            Form::Cut { access, pieces } => work.extend([access, pieces]),
+            Form::Mend {
+                type_,
+                shell,
+                pieces,
+            } => {
+                work.extend([type_, shell]);
+                work.extend(pieces.iter());
+            }
             Form::Number { type_, .. } => work.push(type_),
             Form::Offset { type_, rest, .. } => work.extend([type_, rest]),
             Form::List { type_, items } => {

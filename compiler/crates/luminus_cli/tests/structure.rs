@@ -37,6 +37,16 @@ use std::path::{Path, PathBuf};
 /// and the file, and what bounds the depth of the recursion.
 const RECURSIONS: &[(&str, &str)] = &[
     (
+        "luminus_elaborator/src/tokens.rs mended_at",
+        "one level for each field of a record held in place in a cell, mended from the \
+         pieces of its cut: the nesting of the cell type as written",
+    ),
+    (
+        "luminus_elaborator/src/tokens.rs piece_at",
+        "one level for each field of a record held in place in a cell, mended from the \
+         pieces of its cut: the nesting of the cell type as written",
+    ),
+    (
         "luminus_cli/src/sources.rs collect",
         "one level for each folder of a path, which the file system bounds by the \
          length of a path",
@@ -340,6 +350,14 @@ const DECIDERS: &[Decider] = &[
                 "luminus_elaborator/src/tokens.rs free moved",
                 "a move of the search, a statement in front walked where the statement in work \
                  began",
+            ),
+            (
+                "luminus_elaborator/src/pieces.rs free cut",
+                "the cut of an access, a move of the search written in front as any move is",
+            ),
+            (
+                "luminus_elaborator/src/pieces.rs free mend",
+                "the mend of an access, a move of the search written in front as any move is",
             ),
             (
                 "luminus_elaborator/src/tokens.rs free cast_to",

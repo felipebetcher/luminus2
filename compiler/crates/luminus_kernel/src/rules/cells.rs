@@ -21,7 +21,7 @@
 //! Time: O(the binders of the frame up to the field, each walked for the
 //! binders before it its type names), per address.
 
-use luminus_terms::{Class, Known, Table};
+use luminus_terms::{Class, Known, Memory};
 
 use crate::rules::check::Check;
 use crate::rules::run::{Refusal, Run, Wrong};
@@ -124,7 +124,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(match self.known_applied(type_)? {
             Some((
                 Known::Former {
-                    table: Some(Table::Address),
+                    memory: Some(Memory::Pointer),
                     ..
                 },
                 given,
@@ -139,8 +139,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         of: Value<R::Unknown>,
     ) -> Rule<'s, Option<Frame<R::Unknown>>, R> {
+        self.frame_at(of, None)
+    }
+
+    /// The frame of a cell type, each binder given the field of `value`,
+    /// a value of the type, or where there is none a new variable.
+    pub(crate) fn frame_at(
+        &mut self,
+        of: Value<R::Unknown>,
+        value: Option<Value<R::Unknown>>,
+    ) -> Rule<'s, Option<Frame<R::Unknown>>, R> {
         let mut binders = Vec::new();
         let mut record_type = of;
+        let mut record_value = value;
         if let Value::TupleType(closure) = self.weak_head(of)? {
             let mut telescope = self.telescope_of(closure)?;
             let count = telescope.count();
@@ -152,13 +163,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     break;
                 }
                 let type_ = self.parameter(&telescope)?;
-                let local = self.bind(&mut telescope)?;
+                let local = self.give_field(&mut telescope, value)?;
                 binders.push(FrameBinder { type_, mark, local });
             }
             if erased {
-                let value = self.parameter(&telescope)?;
-                if self.record(value)?.is_some() {
-                    record_type = value;
+                let inner = self.parameter(&telescope)?;
+                if self.record(inner)?.is_some() {
+                    record_type = inner;
+                    record_value = match value {
+                        Some(value) => Some(self.state.project(&self.run, value, count - 1)?),
+                        None => None,
+                    };
                 } else {
                     binders.clear();
                 }
@@ -176,16 +191,42 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 binders,
             }));
         };
+        let first = telescope.given();
         while telescope.given() < telescope.count() {
             let mark = self.next_binder(&telescope)?.mark;
             let type_ = self.parameter(&telescope)?;
-            let local = self.bind(&mut telescope)?;
+            let local = match record_value {
+                Some(record) => {
+                    let field = telescope.given() - first;
+                    let projected = self.state.project(&self.run, record, field)?;
+                    self.give(&mut telescope, projected)?;
+                    projected
+                }
+                None => self.bind(&mut telescope)?,
+            };
             binders.push(FrameBinder { type_, mark, local });
         }
         Ok(Some(Frame {
             parameters,
             binders,
         }))
+    }
+
+    /// Gives the next binder of a telescope the field of a value at its
+    /// place, or a new variable where there is no value.
+    fn give_field(
+        &mut self,
+        telescope: &mut crate::rules::typing::Telescope,
+        value: Option<Value<R::Unknown>>,
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        match value {
+            Some(value) => {
+                let projected = self.state.project(&self.run, value, telescope.given())?;
+                self.give(telescope, projected)?;
+                Ok(projected)
+            }
+            None => self.bind(telescope),
+        }
     }
 
     /// What a binder of a frame mentions among those before it, directly
@@ -320,4 +361,513 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 }
 
+/// What the cut of an access to a record gives for one of its fields,
+/// in order of declaration (`language/memory.md`, The cut).
+#[derive(Clone, Copy, Debug)]
+pub enum Piece<U> {
+    /// The access to the cell of a field: its number, its cell type, and
+    /// its value in the content cut, none where the cell is empty.
+    Cell {
+        field: u32,
+        cell: Value<U>,
+        value: Option<Value<U>>,
+    },
+    /// A `tracked` field out of the content: its number, its type at the
+    /// fields of the content, its value there, and whether every value of
+    /// its type is one (`TypeClass::single`), so that the shell needs not
+    /// name it.
+    Token {
+        field: u32,
+        type_: Value<U>,
+        value: Value<U>,
+        single: bool,
+    },
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// The cell type, the address, the content and the part of an
+    /// access; none for any other type.
+    pub fn access_parts(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Result<Option<[Value<R::Unknown>; 4]>, Wrong> {
+        Ok(match self.known_applied(type_)? {
+            Some((
+                Known::Former {
+                    memory: Some(Memory::Access),
+                    ..
+                },
+                given,
+            )) if given.len() == 4 => Some([given[0], given[1], given[2], given[3]]),
+            _ => None,
+        })
+    }
+
+    /// The parts of a shell: its cell type, address, content, part,
+    /// `taken` and `kept`; none for any other type.
+    pub fn shell_parts(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Result<Option<[Value<R::Unknown>; 6]>, Wrong> {
+        Ok(match self.known_applied(type_)? {
+            Some((
+                Known::Former {
+                    memory: Some(Memory::Shell),
+                    ..
+                },
+                given,
+            )) if given.len() == 6 => {
+                Some([given[0], given[1], given[2], given[3], given[4], given[5]])
+            }
+            _ => None,
+        })
+    }
+
+    /// What a content is: `.Uninitialized` as none, `.Initialized(v)` as
+    /// `v`; nothing where it is no constructor.
+    pub fn content_value(
+        &mut self,
+        content: Value<R::Unknown>,
+    ) -> Result<Option<Option<Value<R::Unknown>>>, Wrong> {
+        Ok(match self.constructor_arguments(content)? {
+            Some((0, _)) => Some(None),
+            Some((1, fields)) => fields.last().copied().map(Some),
+            _ => None,
+        })
+    }
+
+    /// The number of the constructor a value is of, and its arguments,
+    /// parameters first; none where it is no constructor.
+    fn constructor_arguments(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<Constructed<R::Unknown>>, Wrong> {
+        let value = self.weak_head(value)?;
+        let Some((rigid, number)) = self.state.constructor_of(&self.run, value)? else {
+            return Ok(None);
+        };
+        let mut fields = Vec::new();
+        if let Some(arguments) = rigid.arguments {
+            for at in 0..arguments.count {
+                fields.push(
+                    self.state
+                        .region
+                        .value(arguments.start + at)
+                        .ok_or(Wrong::Malformed)?,
+                );
+            }
+        }
+        Ok(Some((number, fields)))
+    }
+
+    /// Whether a part of an access is the whole: the default the former
+    /// of the access gives its part.
+    pub fn is_whole(
+        &mut self,
+        access: Value<R::Unknown>,
+        part: Value<R::Unknown>,
+    ) -> Rule<'s, bool, R> {
+        let Value::Rigid(rigid) = self.weak_head(access)? else {
+            return Ok(false);
+        };
+        let rigid = self.state.region.rigids[rigid.0];
+        let Some(arguments) = rigid.arguments else {
+            return Ok(false);
+        };
+        let declared = self.state.type_by_rule(&self.run, rigid.global())?;
+        let mut telescope = self.telescope(declared)?;
+        for at in 0..3 {
+            let given = self
+                .state
+                .region
+                .value(arguments.start + at)
+                .ok_or(Wrong::Malformed)?;
+            self.give(&mut telescope, given)?;
+        }
+        let crate::rules::shape::DefaultShape::Given(whole) = self.default_of(&telescope)? else {
+            return Ok(false);
+        };
+        Ok(self.converts_as_it_stands(part, whole)?)
+    }
+
+    /// What the cut of an access to a cell of type `of`, holding
+    /// `content`, at a part the whole or not, gives for each field.
+    ///
+    /// # Errors
+    ///
+    /// `Cut` where the content is no constructor of `Content`, or holds a
+    /// token and the part is not the whole; `NotARecord`; `CellType`
+    /// where a field mentions another, which is not cut yet.
+    pub fn cut_pieces(
+        &mut self,
+        of: Value<R::Unknown>,
+        content: Value<R::Unknown>,
+        whole: bool,
+    ) -> Rule<'s, Vec<Piece<R::Unknown>>, R> {
+        let Some(value) = self.content_value(content)? else {
+            return Err(Wrong::Cut.into());
+        };
+        let (Some(fresh), Some(frame)) = (self.frame(of)?, self.frame_at(of, value)?) else {
+            let weak = self.weak_head(of)?;
+            return Err(self.refuse(weak, Wrong::NotARecord));
+        };
+        let mut pieces = Vec::new();
+        for position in frame.parameters..frame.binders.len() {
+            let binder = frame.binders[position];
+            let field = (position - frame.parameters) as u32;
+            if self.has_cell(binder)? {
+                if !self.mentioned_before(&fresh, position)?.is_empty() {
+                    return Err(Wrong::CellType.into());
+                }
+                pieces.push(Piece::Cell {
+                    field,
+                    cell: binder.type_,
+                    value: value.map(|_| binder.local),
+                });
+                continue;
+            }
+            let class = self.class_of(binder.type_)?;
+            let tracked = binder.mark == Some(Class::Tracked)
+                || (class.in_program == crate::rules::class::Answer::No
+                    && class.used_once == crate::rules::class::Answer::Yes);
+            if !tracked || value.is_none() {
+                continue;
+            }
+            if !whole {
+                return Err(Wrong::Cut.into());
+            }
+            pieces.push(Piece::Token {
+                field,
+                type_: binder.type_,
+                value: binder.local,
+                single: class.single(),
+            });
+        }
+        Ok(pieces)
+    }
+
+    /// Checks that a type stated for a piece of a cut, or found of a part
+    /// a mend takes, is the piece: of a cell, the access to the cell of
+    /// its field at the address, of the cell type, holding its value and
+    /// of the part; of a token, its type.
+    fn piece_stands(
+        &mut self,
+        stated: Value<R::Unknown>,
+        piece: Piece<R::Unknown>,
+        at: Value<R::Unknown>,
+        part: Value<R::Unknown>,
+    ) -> Rule<'s, (), R> {
+        match piece {
+            Piece::Cell { field, cell, value } => {
+                let Some([cell_type, address, content, held]) = self.access_parts(stated)? else {
+                    return Err(Wrong::Cut.into());
+                };
+                self.fits(cell, cell_type)?;
+                let Some((of, number)) = self.address_of_field(address)? else {
+                    return Err(Wrong::Cut.into());
+                };
+                if number != field {
+                    return Err(Wrong::Cut.into());
+                }
+                self.fits(of, at)?;
+                self.fits(part, held)?;
+                match (self.content_value(content)?, value) {
+                    (Some(None), None) => Ok(()),
+                    (Some(Some(stated)), Some(value)) => self.fits(value, stated),
+                    _ => Err(Wrong::Cut.into()),
+                }
+            }
+            Piece::Token { type_, .. } => self.fits(type_, stated),
+        }
+    }
+
+    /// The address a field address is of, and the number of its field;
+    /// none for any other value.
+    pub fn address_of_field(
+        &mut self,
+        address: Value<R::Unknown>,
+    ) -> Result<Option<FieldOf<R::Unknown>>, Wrong> {
+        let Value::Neutral(neutral) = self.read_through(address)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.neutrals[neutral.0];
+        let Some(crate::rules::value::Elimination::Address(_, field)) = node.elimination else {
+            return Ok(None);
+        };
+        Ok(node.eliminated().map(|of| (of, field)))
+    }
+
+    /// Checks that a type stated for the shell of a cut is the shell of
+    /// the access: at its cell type, address, content and part, naming in
+    /// `taken`, in order, each token out that is not single, and keeping
+    /// no constructor.
+    fn shell_stands(
+        &mut self,
+        stated: Value<R::Unknown>,
+        access: [Value<R::Unknown>; 4],
+        named: &[Named<R::Unknown>],
+    ) -> Rule<'s, (), R> {
+        let Some([cell, at, content, part, taken, kept]) = self.shell_parts(stated)? else {
+            return Err(Wrong::Cut.into());
+        };
+        let [of, address, held, whole] = access;
+        self.fits(of, cell)?;
+        self.fits(address, at)?;
+        self.fits(held, content)?;
+        self.fits(whole, part)?;
+        if !matches!(self.constructor_arguments(kept)?, Some((0, _))) {
+            return Err(Wrong::Cut.into());
+        }
+        let items = self.named_pieces(taken)?.ok_or(Wrong::Cut)?;
+        if items.len() != named.len() {
+            return Err(Wrong::Cut.into());
+        }
+        for (&(type_, token), &(stated_type, stated_token)) in named.iter().zip(&items) {
+            self.fits(type_, stated_type)?;
+            self.fits(token, stated_token)?;
+        }
+        Ok(())
+    }
+
+    /// The tokens a list of `Piece` names, each its type and the token;
+    /// none where the list is not written out.
+    pub fn named_pieces(
+        &mut self,
+        list: Value<R::Unknown>,
+    ) -> Result<Option<Vec<Named<R::Unknown>>>, Wrong> {
+        let mut items = Vec::new();
+        let mut at = list;
+        loop {
+            match self.constructor_arguments(at)? {
+                Some((0, _)) => return Ok(Some(items)),
+                Some((1, fields)) if fields.len() >= 2 => {
+                    let (item, rest) = (fields[fields.len() - 2], fields[fields.len() - 1]);
+                    let Some((0, piece)) = self.constructor_arguments(item)? else {
+                        return Ok(None);
+                    };
+                    let [.., type_, token] = piece[..] else {
+                        return Ok(None);
+                    };
+                    items.push((type_, token));
+                    at = rest;
+                }
+                _ => return Ok(None),
+            }
+        }
+    }
+
+    /// The rule of a cut: an access to a record held in a constructor of
+    /// `Content` gives, in a tuple of the type `pieces` states, the
+    /// access to the cell of each field in the program, the `tracked`
+    /// fields of its content, and the shell, which names each such token
+    /// that is not single (`cut_pieces`). It takes the access and gives
+    /// new values. O(the fields).
+    ///
+    /// # Errors
+    ///
+    /// `Mismatch` where the part is no access; `Cut` where the pieces
+    /// stated are not those; and what `cut_pieces` refuses.
+    pub fn cut<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        pieces: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+        access: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+    ) -> Result<Typed<R::Unknown>, E> {
+        self.enter_erased();
+        let stated = (|| {
+            let pieces = pieces(self)?;
+            self.take(&pieces).map_err(Refusal::from)?;
+            self.is_sort(pieces.type_())?;
+            Ok::<_, E>(pieces)
+        })();
+        self.leave();
+        let pieces = stated?;
+        let stated = self.value(&pieces).map_err(refusal)?;
+        // The access is given as to a binder of its type, a token.
+        let access = self.token_given(stated, access)?;
+        let access_type = access.type_();
+        let Some(parts) = self.access_parts(access_type).map_err(refusal)? else {
+            return Err(Refusal::from(Wrong::Mismatch).into());
+        };
+        let [of, at, content, part] = parts;
+        let whole = self.is_whole(access_type, part)?;
+        let derived = self.cut_pieces(of, content, whole)?;
+        let Value::TupleType(closure) = self.weak_head(stated).map_err(refusal)? else {
+            return Err(Refusal::from(Wrong::Cut).into());
+        };
+        let mut telescope = self.telescope_of(closure).map_err(refusal)?;
+        if telescope.count() as usize != derived.len() + 1 {
+            return Err(Refusal::from(Wrong::Cut).into());
+        }
+        let mut named = Vec::new();
+        for piece in derived {
+            let binder = self.parameter(&telescope).map_err(refusal)?;
+            self.piece_stands(binder, piece, at, part)?;
+            let local = self.bind(&mut telescope).map_err(refusal)?;
+            if let Piece::Token {
+                type_,
+                single: false,
+                ..
+            } = piece
+            {
+                named.push((type_, local));
+            }
+        }
+        let shell = self.parameter(&telescope).map_err(refusal)?;
+        self.shell_stands(shell, parts, &named)?;
+        self.called(false, crate::rules::action::Verdict::NoTerm, &[], false);
+        let parts = [&access, &pieces].map(|part| self.here(part));
+        Ok(self.typed(node, stated, None, |builder| {
+            builder.cut(parts[0], parts[1])
+        }))
+    }
+
+    /// A token a move takes, walked where a binder of a token type holds
+    /// it, as an argument of a `tracked function` is: `holder` is a type
+    /// of the class it is held at.
+    fn token_given<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        holder: Value<R::Unknown>,
+        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
+        self.enter_held(holder, None, crate::rules::count::Given::Binder)
+            .map_err(refusal)?;
+        let given = (|| {
+            let given = walk(self)?;
+            self.take(&given).map_err(Refusal::from)?;
+            Ok::<_, E>(given)
+        })();
+        self.leave();
+        given
+    }
+
+    /// The rule of a mend: the shell of a cut and a piece for each field
+    /// the cut gives give the access of the type `type_` states, at the
+    /// shell's cell type, address and part. Where the content stated is
+    /// the shell's, each piece is what the cut of that content gives, a
+    /// token not single the one the shell names; otherwise the part is
+    /// the whole and each piece is what the cut of the content stated
+    /// gives, a token the field of that content, or the one the shell
+    /// names where that field is the shell's. It takes the shell and the
+    /// pieces and gives a new value. O(the fields).
+    ///
+    /// # Errors
+    ///
+    /// `Mismatch` where the type stated is no access or the shell no
+    /// shell; `Mend` where the pieces are not those, or the content
+    /// changes below the whole.
+    pub fn mend<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        type_: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+        shell: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+        count: usize,
+        mut piece: impl FnMut(&mut Self, usize) -> Result<Typed<R::Unknown>, E> + Send,
+    ) -> Result<Typed<R::Unknown>, E> {
+        self.enter_erased();
+        let stated = (|| {
+            let type_ = type_(self)?;
+            self.take(&type_).map_err(Refusal::from)?;
+            self.is_sort(type_.type_())?;
+            Ok::<_, E>(type_)
+        })();
+        self.leave();
+        let type_ = stated?;
+        let access = self.value(&type_).map_err(refusal)?;
+        let Some([of, at, content, part]) = self.access_parts(access).map_err(refusal)? else {
+            return Err(Refusal::from(Wrong::Mismatch).into());
+        };
+        let shell = self.token_given(access, shell)?;
+        let Some([cell, address, held, shell_part, taken, kept]) =
+            self.shell_parts(shell.type_()).map_err(refusal)?
+        else {
+            return Err(Refusal::from(Wrong::Mismatch).into());
+        };
+        self.fits(cell, of)?;
+        self.fits(address, at)?;
+        self.fits(shell_part, part)?;
+        if !matches!(
+            self.constructor_arguments(kept).map_err(refusal)?,
+            Some((0, _))
+        ) {
+            return Err(Refusal::from(Wrong::Mend).into());
+        }
+        let whole = self.is_whole(access, part)?;
+        let same = self.converts_as_it_stands(content, held).map_err(refusal)?;
+        if !same && !whole {
+            return Err(Refusal::from(Wrong::Mend).into());
+        }
+        let derived = self.cut_pieces(of, content, whole)?;
+        if derived.len() != count {
+            return Err(Refusal::from(Wrong::Mend).into());
+        }
+        // The tokens the shell names, against the fields of its content.
+        let named = self
+            .named_pieces(taken)
+            .map_err(refusal)?
+            .ok_or(Refusal::from(Wrong::Mend))?;
+        let before = match self.content_value(held).map_err(refusal)? {
+            Some(Some(_)) => self.cut_pieces(of, held, whole)?,
+            _ => Vec::new(),
+        };
+        let mut old_tokens = before.iter().filter_map(|old| match *old {
+            Piece::Token {
+                field,
+                value,
+                single: false,
+                ..
+            } => Some((field, value)),
+            _ => None,
+        });
+        let mut names = named.iter().map(|&(_, token)| token);
+        let mut known: Vec<(u32, Named<R::Unknown>)> = Vec::new();
+        for (field, value) in old_tokens.by_ref() {
+            let Some(name) = names.next() else {
+                return Err(Refusal::from(Wrong::Mend).into());
+            };
+            known.push((field, (value, name)));
+        }
+        let mut parts = Vec::with_capacity(count);
+        for (position, &expected) in derived.iter().enumerate() {
+            let given = self.token_given(access, |check| piece(check, position))?;
+            self.piece_stands(given.type_(), expected, at, part)?;
+            if let Piece::Token {
+                field,
+                value,
+                single: false,
+                ..
+            } = expected
+            {
+                let token = self.value(&given).map_err(refusal)?;
+                let mut holds = self.converts_as_it_stands(token, value).map_err(refusal)?;
+                if !holds && let Some(&(_, (old, name))) = known.iter().find(|(at, _)| *at == field)
+                {
+                    holds = self.converts_as_it_stands(value, old).map_err(refusal)?
+                        && self.converts_as_it_stands(token, name).map_err(refusal)?;
+                }
+                if !holds {
+                    return Err(Refusal::from(Wrong::Mend).into());
+                }
+            }
+            parts.push(given);
+        }
+        self.called(false, crate::rules::action::Verdict::NoTerm, &[], false);
+        let type_here = self.here(&type_);
+        let shell_here = self.here(&shell);
+        let written: Vec<luminus_terms::Term> = parts.iter().map(|part| self.here(part)).collect();
+        Ok(self.typed(node, access, None, |builder| {
+            builder.mend(type_here, shell_here, &written)
+        }))
+    }
+}
+
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+
+/// The number of the constructor a value is of, and its arguments.
+type Constructed<U> = (u32, Vec<Value<U>>);
+
+/// The address a field address is of, and the number of its field.
+type FieldOf<U> = (Value<U>, u32);
+
+/// A token a shell names: its type, and the token.
+pub type Named<U> = (Value<U>, Value<U>);

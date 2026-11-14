@@ -749,6 +749,35 @@ impl TermBuilder {
         Term(self.large(Tag::Field, range, start), 0)
     }
 
+    /// The cut of an access to a record, its pieces of the type stated.
+    pub fn cut(&mut self, access: Term, pieces: Term) -> Term {
+        let start = self.store.extra.len();
+        let range = self
+            .store
+            .free_range(access.0)
+            .max(self.store.free_range(pieces.0));
+        self.store.extra.extend([access.0.word(), pieces.0.word()]);
+        Term(self.large(Tag::Cut, range, start), 0)
+    }
+
+    /// The mend of an access to a record, of the type stated, from its
+    /// shell and its pieces.
+    pub fn mend(&mut self, type_: Term, shell: Term, pieces: &[Term]) -> Term {
+        let start = self.store.extra.len();
+        let mut range = self
+            .store
+            .free_range(type_.0)
+            .max(self.store.free_range(shell.0));
+        self.store
+            .extra
+            .extend([type_.0.word(), shell.0.word(), count(pieces.len())]);
+        for piece in pieces {
+            range = range.max(self.store.free_range(piece.0));
+            self.store.extra.push(piece.0.word());
+        }
+        Term(self.large(Tag::Mend, range, start), 0)
+    }
+
     /// A value of the type `from` seen at the type `to`, along a proof
     /// that the two are equal.
     pub fn cast(&mut self, from: Term, to: Term, proof: Term, value: Term) -> Term {

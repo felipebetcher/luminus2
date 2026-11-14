@@ -623,9 +623,16 @@ impl Freezer<'_> {
                 }
             }
             Tag::Projection | Tag::Number => word(extra[0], 0),
-            Tag::Field => {
+            Tag::Field | Tag::Cut => {
                 word(extra[0], 0);
                 word(extra[1], 0);
+            }
+            Tag::Mend => {
+                word(extra[0], 0);
+                word(extra[1], 0);
+                for &piece in &extra[3..3 + extra[2] as usize] {
+                    word(piece, 0);
+                }
             }
             Tag::Offset => {
                 word(extra[0], 0);
@@ -902,6 +909,28 @@ impl Freezer<'_> {
                 (height, range) = (self.height(value), self.range(value, 0));
                 self.to.extra.extend([value, extra[1]]);
                 Node::new(Tag::Projection, range, start as u32)?
+            }
+            Tag::Cut => {
+                let access = self.copied(piece, extra[0], 0);
+                let pieces = self.copied(piece, extra[1], 0);
+                height = self.height(access).max(self.height(pieces));
+                range = self.range(access, 0).max(self.range(pieces, 0));
+                self.to.extra.extend([access, pieces]);
+                Node::new(Tag::Cut, range, start as u32)?
+            }
+            Tag::Mend => {
+                let type_ = self.copied(piece, extra[0], 0);
+                let shell = self.copied(piece, extra[1], 0);
+                height = self.height(type_).max(self.height(shell));
+                range = self.range(type_, 0).max(self.range(shell, 0));
+                self.to.extra.extend([type_, shell, extra[2]]);
+                for &part in &extra[3..3 + extra[2] as usize] {
+                    let part = self.copied(piece, part, 0);
+                    height = height.max(self.height(part));
+                    range = range.max(self.range(part, 0));
+                    self.to.extra.push(part);
+                }
+                Node::new(Tag::Mend, range, start as u32)?
             }
             Tag::Field => {
                 let at = self.copied(piece, extra[0], 0);

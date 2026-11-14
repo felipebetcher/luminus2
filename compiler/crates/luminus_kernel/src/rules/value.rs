@@ -623,6 +623,9 @@ pub(crate) enum Head<U> {
     /// function gives, which nothing opens. A field of it, a `match` on
     /// it and a call of it wait for ever.
     Member(Rigid),
+    /// A cut or a mend of an access (`cells.rs`), a move of tokens,
+    /// which nothing opens: the closure is its term in its environment.
+    Move(Closure),
     /// A join point (`join.rs`): the sequence that binds it, in the
     /// environment of the names bound before its statement, and the
     /// cursor of the statement. Its function stands under one more name,
@@ -747,6 +750,7 @@ impl<U: Copy> NeutralNode<U> {
                 | Head::Cast(_)
                 | Head::Ap(_)
                 | Head::Decided(_)
+                | Head::Move(_)
                 | Head::Join(..),
             ) => None,
         }
@@ -1534,6 +1538,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             | Head::Cast(_)
             | Head::Ap(_)
             | Head::Decided(_)
+            | Head::Move(_)
             | Head::Member(_)
             | Head::Join(..) => true,
             Head::Definition { .. } => false,

@@ -163,6 +163,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         (Head::Join(..), Some(_)) => return Ok(Some(StuckAt::Unknown)),
                         // A proof, which nothing reads.
                         (Head::Ap(_) | Head::Decided(_), _) => {}
+                        // A move of tokens, which no constant holds.
+                        (Head::Move(_), _) => return Ok(Some(StuckAt::Unknown)),
                         (Head::Local(local), _) => {
                             if !self.is_constant(local) {
                                 // A branch on a variable of the program,

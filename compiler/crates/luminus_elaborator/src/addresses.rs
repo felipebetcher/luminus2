@@ -36,10 +36,77 @@ pub(crate) enum Root {
     Former((usize, u32)),
 }
 
+/// A step below an address: the cell of a field of the record there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Step {
+    Field(u32),
+}
+
+/// An address read as the value it starts from and its steps, outermost
+/// first.
+#[derive(Clone)]
+pub(crate) struct Address {
+    pub(crate) root: Value<Unknown>,
+    pub(crate) steps: Vec<Step>,
+}
+
+/// Reads an address: through what it is bound to, then each step taken
+/// off, until what is left is no step. O(the steps).
+pub(crate) fn read(check: &mut Ck<'_>, address: Value<Unknown>) -> Elab<Address> {
+    let mut steps = Vec::new();
+    let mut at = check.read_through(address)?;
+    while let Some((of, field)) = check.address_of_field(at)? {
+        steps.push(Step::Field(field));
+        at = check.read_through(of)?;
+    }
+    steps.reverse();
+    Ok(Address { root: at, steps })
+}
+
+/// How the address of a token stands to the address a request asks.
+pub(crate) enum Relation {
+    /// The same address.
+    Same,
+    /// The token covers the request: it is cut down by these steps.
+    Below(Vec<Step>),
+    /// The token is a piece of what the request asks.
+    Above,
+    /// Two fields of one record, or of records one inside another.
+    Apart,
+    /// The roots do not convert: decided equality says.
+    Other,
+}
+
+/// How the address `held` of a token stands to the address `asked`:
+/// by the roots, by conversion, then step by step from the root.
+/// O(the steps).
+pub(crate) fn relation(check: &mut Ck<'_>, asked: &Address, held: &Address) -> Elab<Relation> {
+    if !check.converts_as_it_stands(asked.root, held.root)? {
+        return Ok(Relation::Other);
+    }
+    let common = asked.steps.len().min(held.steps.len());
+    if asked.steps[..common] != held.steps[..common] {
+        return Ok(Relation::Apart);
+    }
+    Ok(if asked.steps.len() == held.steps.len() {
+        Relation::Same
+    } else if held.steps.len() < asked.steps.len() {
+        Relation::Below(asked.steps[common..].to_vec())
+    } else {
+        Relation::Above
+    })
+}
+
+/// Whether an address is the one `target` reads as.
+pub(crate) fn is_at(check: &mut Ck<'_>, address: Value<Unknown>, target: &Address) -> Elab<bool> {
+    let read = read(check, address)?;
+    Ok(matches!(relation(check, target, &read)?, Relation::Same))
+}
+
 /// The root of an address: the value it starts from once read through
-/// what it is bound to.
+/// what it is bound to and its steps taken off.
 pub(crate) fn root(check: &mut Ck<'_>, address: Value<Unknown>) -> Elab<Value<Unknown>> {
-    Ok(check.read_through(address)?)
+    Ok(read(check, address)?.root)
 }
 
 /// The key of a token of the former `head` whose address is `address`, or
