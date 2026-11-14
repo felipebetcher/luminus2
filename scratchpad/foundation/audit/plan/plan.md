@@ -1,10 +1,14 @@
 # The work left on the compiler, cut into units
 
-This plan cuts what is left into 61 units, in the order they are built.
+This plan cuts what is left into 62 units, in the order they are built.
 When the last is done, the compiler builds every rule of `language/` and
 fast checking stands as `scratchpad/foundation/cache.md` asks. Every one
 of the 299 rows of the seven maps is closed by exactly one unit. Where a
 row is cut in two, each half is named with the unit that closes it.
+
+**Numbers are names.** Sessions use the numbers of the units, so a
+unit keeps its number when the order changes. The order is the order of
+the sections: unit 22 comes third, and unit 16b follows unit 16.
 
 **How rows are cited.** `a3.17` is the 17th row of the table of
 `a3/map2.md`, counted from the top. A program is cited by its path under
@@ -28,10 +32,12 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **"Not built yet" is a code, not a defect.** Unit 2 gives every "does
   not read this yet" its own code, LUS9004 (1.17). The LUS9003 that
   remain are then faults of the compiler alone. Each fault is fixed in
-  the stage of defects except one: `a6/p2/defect_full_term.lus`, a term
-  the checker writes for `Full`. It refuses a valid program and accepts
-  nothing wrong. It lives in the table of `contents.rs` that unit 31
-  replaces, and unit 32 fixes it over the rules that replace it.
+  the stage of defects except two, both terms the checker writes for
+  `Full` or `Filled` that the kernel refuses:
+  `a6/p2/defect_full_term.lus` and #965's `filled_slice_kernel.lus`.
+  They refuse valid programs and accept nothing wrong. They live in the
+  table of `contents.rs` that unit 31 replaces, and unit 32 fixes them
+  over the rules that replace it.
 - **Structures before the mechanisms that would pay for them.** Some
   structures make every later mechanism cheaper: the walk of a type,
   elaboration split by lifetime, the place, the roles, the driver of
@@ -115,6 +121,50 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Size.** S, about 1,200 lines: one code at some thirty sites, options
   in `arguments.rs`, and the factor where budgets are read.
 
+#### 22. The printer and the messages
+
+- **Subject.** `errors.md`:
+  - one printer of a core term, written to resolve where the error
+    stands, with its module;
+  - `luminus dump core`;
+  - each error shows what its section says, as `data` a test can read.
+- **Compiler.**
+  - A printer in `luminus_diagnostics` or the elaborator.
+  - The messages of LUS2001, LUS2015, LUS2021, LUS2024, LUS2029,
+    LUS3002, LUS3006, LUS3007, LUS3008 and LUS4019, and of the failed
+    hole by what asked for it.
+  - The runner gains a mark that reads a field of `data`. Without it,
+    no row of a message can stand in `tests/` (section 2).
+  - From phases 33:
+    - the class a declaration owes, blamed on its own member;
+    - LUS2025 against LUS2024;
+    - LUS2053 asked of a default on a constructor's field.
+- **Rows.**
+  - a7.32: `a7/p/report/main.lus`, `a7/p/big_number.lus`.
+  - a7.33: `a7/p/holes.lus`.
+  - a7.34.
+  - a7.35: the command.
+  - a1.31: `a1/p/c/hole_runtime_msg.lus`.
+  - a1.32: `a1/p/c/mismatch_msg.lus`.
+  - a1.33: `a1/p/c/ctor_match_former.lus`, `a1/p/i/nameless_message.lus`.
+  - a3.45: `a3/p/const_computing.lus`.
+  - a5.11: `a5/p/part_went.lus`.
+  - a6.8: `a6/p/outcome*.lus`.
+  - a6.19.
+  - a6.34, a6.36 and a6.38: each a program refused by its code, with
+    its `data` marked.
+- **Library and model.** None.
+- **Needs.** Nothing.
+- **Why it comes third.** Every later unit pays for it. In #965's first
+  run of the library, 37 of 138 diagnostics were LUS2001 or LUS2002 with an
+  empty message, and every LUS4018 said only "none of its type is here".
+  Each cause took a series of probes, eight for one step of a
+  transitivity chain (logical 2147), and four sessions named it what
+  slowed them most. LUS4018 names the request and the candidates it
+  read. `errors.md` keeps one error per top-level definition; that is a
+  rule, not a defect.
+- **Size.** L, about 3,000 lines.
+
 #### 3. The walk of a type, and polarity
 
 - **Subject.** 1.2 as a structure (`s1 f1`): one decomposition of a type
@@ -148,6 +198,8 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a7.9: `a7/m2/tracked_ghost_field.lus`.
   - Defects: a1 1 and a7 1, the soundness hole `Bad = ghost type {
     Make(n: Neg(Self)) }`; a7 3, the token lost.
+- **From the library (#965).** `library/programs/tracked_list_fields.lus` (linked_list 238,
+  253, 372), a second program of a1.36.
 - **Library and model.** `#[polarity]` on the formers that need it, in
   `library/` and `tests/std`: `Pointer`, `Box`, `Array`, the sides of
   `Trade`, `Give`, and the left side of a wand. No `external` is added.
@@ -204,6 +256,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a7.2: `a7/m2/tracked_result.lus`.
   - a7.10: `a7/m2/lowest_sort.lus`.
   - a5.27, a defect: `a5/m2/invariant_level.lus`.
+- **From the library (#965).** One more row, beside a7.2: a tracked function holds
+  its own binders as the fields of a value held `tracked` (a `free` one at
+  `ghost`, a `linear` one `tracked`). Today one passed to a tracked callee,
+  to `self` or into its result is LUS4001 (memory 1483, 1499; mutex 398):
+  `library/programs/tracked_argument.lus`, `library/programs/tracked_binder_linear.lus`.
 - **Library and model.** `lowest` on `Invariant`'s `P` and on the kept
   part of `Trade`, in `library/` and `tests/std`.
 - **Needs.** Unit 3.
@@ -336,6 +393,12 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 
   A call that reads by place at an erased callee keeps its meaning with
   no name.
+- **From the library (#965).** A default on a value parameter of a former whose class
+  runs (`A: Allocator = memory.malloc`, `n: u64 = 3`) is LUS2022 today. It
+  is a default of Application, and `ArrayList`, the linked list and the
+  chain need it: `library/programs/type_parameter_default.lus`,
+  `library/programs/default_on_parameter_of_former.lus`. It leaves unit 51's
+  list from block 8. Linked_list's indexed ghost propositions are a1.24's.
 - **Library and model.** `tests/std` takes the reorders of `7e0868d`
   where it copies those files. Nothing in the model.
 - **Needs.** Nothing.
@@ -370,6 +433,9 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a3.40: `a3/p2/string_top_level.lus`.
   - a3.56: `a3/p2/checked_convert_literal.lus`.
   - a3.7: a program reading `text_of` of a string with no zero.
+- **From the library (#965).** At an erased call, a key's argument is an erased
+  argument and is not computed (examples/seq_cell 49):
+  `library/programs/type_argument_of_erased_call.lus`.
 - **Library and model.**
   - `text_of` and `text_frozen` over the bytes as written, in
     `library/memory.lus` and `tests/std`.
@@ -400,6 +466,8 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a7.24, a defect: `a7/m2/instance_erases.lus`.
   - a7.22, a defect: `a7/m2/no_layout.lus`.
   - a4.37: `a4/m2/arrays.lus` (lines 4, 8).
+- **From the library (#965).** `library/programs/key_stuck_at_own_key.lus` (bytes 1851, 1855, and so
+  `device.lus` and every importer of bytes), a second program of a3.48.
 - **Library and model.** None.
 - **Needs.** Unit 9.
 - **Size.** L, about 3,000 lines. No precedent: it is a new pass.
@@ -506,6 +574,8 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a4.3: `a4/m2/reading_is_knowing.lus`.
   - Also: `answer.pointer.dereference` of a constant, from a5 (its
     `p/frozen.lus:30`).
+- **From the library (#965).** `library/programs/read_element_is_content.lus` (examples/exposed,
+  table), a second program of a4.3.
 - **Library and model.** None.
 - **Needs.** Unit 13.
 - **Size.** M, about 2,500 lines.
@@ -530,6 +600,13 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a2.17, a crash: `a2/p2/meet_parts.lus`.
   - a2.15: `a2/p2/meet_tokens_leave.lus`, `head_of_path`.
   - a2.12: `a2/p2/match_read_back.lus`.
+- **From the library (#965).** A `match` on a call does not refine the expected type:
+  a scrutinee that is no name is a binding, read as such in the expected
+  type (`syntax.md`, Refinement; atomic 180, 191):
+  `library/programs/refine_call_scrutinee.lus`. And a path on an action,
+  `give().made`, takes that field. The call's other `tracked` and erased
+  fields come into scope with no name (`syntax.md`, `7dfe977`). The unit
+  writes its program.
 - **Library and model.** None.
 - **Needs.** Unit 11.
 - **Size.** M, about 2,500 lines. Phase 24c, the same mechanism, was
@@ -569,6 +646,45 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
     (`p - q`, for which a `Part` has no `-`), and the code of the
     mend's second rule.
 - **Size.** L, about 3,000 lines. Phase 24, the search's core, was 3,476.
+
+#### 16b. Requests by any head, and open arguments
+
+- **Subject.** What a request is, whatever its head, and how its open
+  arguments are found:
+  - a request is searched by what its type reduces to: a former, a type
+    variable (`inner: P`), or a projection of a key record that does not
+    reduce (`A.Owned(…)`, `A.State(instance)`). Today it is LUS9003, "does
+    not search for the token yet";
+  - open arguments that depend on each other, or that sit inside another
+    argument (`.Prepend(item, rest)`), are found by unification. a5.4 is
+    the same for facts;
+  - where exactly one candidate answers, it is taken, and nothing is
+    mended to make another.
+- **Why a unit of its own.** It is the most common cause in `arc`,
+  `chain`, `mutex`, `array_list` and `logical`. With unit 16's eight rows
+  it is more than one session.
+- **Compiler.** `tokens.rs` `read` takes the head after reduction, not
+  only `Shape::Rigid`. The unification of a request's open arguments
+  reads them as one pattern.
+- **Rows** (from #965, `scratchpad/foundation/audit/library/findings.md`):
+  - a head that is no former: `library/programs/token_head_not_former.lus`,
+    `library/programs/token_of_a_key_former.lus`,
+    `library/programs/token_typed_by_binder.lus`;
+  - open arguments: `library/programs/token_open_type.lus`,
+    `library/programs/open_request.lus`, `library/programs/open_request_update.lus`,
+    `library/programs/token_open_inside_argument.lus`;
+  - one candidate answers: `library/programs/one_answers_no_mend.lus` (memory
+    1495).
+- **Library and model.** None. `Allocator` and the library's locks
+  depend on it.
+- **Needs.** Unit 16.
+- **Text.** `tokens.md`, The search (`7dfe977`; decisions 2.3). The
+  head is what the type reduces to: a declared former, a `type`'s
+  former, a type variable, or a projection that does not reduce. A
+  `match` that waits has no head, and the program names the token. An
+  argument open in part is unified with the candidate, argument by
+  argument, in order.
+- **Size.** M, about 2,500 lines.
 
 ### Stage 2: the checker whole
 
@@ -637,6 +753,13 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a6.2: `a6/p2/contradiction.lus`.
   - a2.8: `a2/p2/match_contradiction.lus`.
   - a6.13: `a6/p2/filled.lus`, `solid_linear` and `solid_array`.
+- **From the library (#965).** Two programs no row names: a decided hole's certificate
+  under a branch's hypothesis (arc 208, LUS9003), and `Objective` under a
+  refinement (arc 519): `library/programs/decided_hole_hypothesis_of_branch.lus`,
+  `library/programs/objective_under_refinement.lus`. LUS2053 no longer warns on a
+  binder a decider answers (`Full`, `Filled`, `NoMask`, `Plain`, `Valid`,
+  `Kept`, `Pads`): it warns only where no stage of What is left out
+  answers the binder (`syntax.md`, `7dfe977`).
 - **Library and model.** None.
 - **Needs.** Unit 17: deciders are chosen by the role of a goal's head.
 - **Size.** L, about 3,000 lines.
@@ -718,43 +841,6 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - From section 3, the text: which code a failed order is.
 - **Size.** L, about 3,000 lines.
 
-#### 22. The printer and the messages
-
-- **Subject.** `errors.md`:
-  - one printer of a core term, written to resolve where the error
-    stands, with its module;
-  - `luminus dump core`;
-  - each error shows what its section says, as `data` a test can read.
-- **Compiler.**
-  - A printer in `luminus_diagnostics` or the elaborator.
-  - The messages of LUS2001, LUS2015, LUS2021, LUS2024, LUS2029,
-    LUS3002, LUS3006, LUS3007, LUS3008 and LUS4019, and of the failed
-    hole by what asked for it.
-  - The runner gains a mark that reads a field of `data`. Without it,
-    no row of a message can stand in `tests/` (section 2).
-  - From phases 33:
-    - the class a declaration owes, blamed on its own member;
-    - LUS2025 against LUS2024;
-    - LUS2053 asked of a default on a constructor's field.
-- **Rows.**
-  - a7.32: `a7/p/report/main.lus`, `a7/p/big_number.lus`.
-  - a7.33: `a7/p/holes.lus`.
-  - a7.34.
-  - a7.35: the command.
-  - a1.31: `a1/p/c/hole_runtime_msg.lus`.
-  - a1.32: `a1/p/c/mismatch_msg.lus`.
-  - a1.33: `a1/p/c/ctor_match_former.lus`, `a1/p/i/nameless_message.lus`.
-  - a3.45: `a3/p/const_computing.lus`.
-  - a5.11: `a5/p/part_went.lus`.
-  - a6.8: `a6/p/outcome*.lus`.
-  - a6.19.
-  - a6.34, a6.36 and a6.38: each a program refused by its code, with
-    its `data` marked.
-- **Library and model.** None.
-- **Needs.** Nothing structural. It sits here so that every unit after it
-  writes messages through the printer.
-- **Size.** L, about 3,000 lines.
-
 #### 23. Numbers
 
 - **Subject.** 1.7's core and `s1 f3`, with `s1 f4`:
@@ -777,6 +863,12 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a7.14: `a7/m2/number_systems.lus`.
   - a3.9 and a6.5: the roles of the operations, each read by
     `a7/m2/number_systems.lus` and `s1`'s `integer_sum`.
+- **From the library (#965).** A cost row. Reading a number reads a shared term once
+  per occurrence, so `power_of_two(K)` costs 2^K steps (`reading.rs`
+  `read_number`). The reader keeps what it read of a shared term, so a
+  term read twice is read once. This is no rule of the language but a
+  cost of the reader (decisions 2.3). Until then `rounding.lus` and
+  `examples/error.lus` never end: `library/programs/power_of_two_read_once.lus`.
 - **Library and model.** `#[role]` on the operations of `Natural`,
   `Integer`, `Part` and `Rational` (prelude, `memory.lus`,
   `rationals.lus`).
@@ -892,10 +984,16 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a6.15: `a6/p2/dependent.lus`.
   - a6.14: `a6/p2/reflexive.lus`.
   - a6.18: `a6/p2/arrays_as_lists.lus`.
+- **From the library (#965).** Two more rows:
+  - a token whose type goes through a definition (`Token` unfolding to
+    `Own`), cast inside a tracked function, is LUS4002 (logical 271):
+    `library/programs/tracked_cast.lus`;
+  - a constructor value is cast along a hypothesis as a variable is
+    (linked_list 456): `library/programs/cast_of_a_constructor.lus`.
 - **Library and model.** `equal_contents_give_equal_arrays` in
   `tests/std`.
 - **Needs.** Unit 18.
-- **Size.** M, about 2,500 lines.
+- **Size.** L, about 3,000 lines.
 
 #### 28. Shared equalities and inversion
 
@@ -914,6 +1012,9 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a1.30: `a1/p2/inversion.lus`.
   - a4.38: `a4/m2/arrays.lus:12`.
   - a1.29: `a1/p2/unify_pattern.lus`.
+- **From the library (#965).** Two programs of a6.16: `library/programs/part_sum_in_constructor.lus`
+  (arc 93, 398) and `library/programs/equality_shared_through_call.lus` (arc 1213).
+  Threads 103 and the arrays of `binary_search` are a1.29 and a4.38.
 - **Library and model.** None.
 - **Needs.** Units 18 and 23.
 - **Size.** L, about 3,000 lines.
@@ -938,6 +1039,13 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a1.16: `a1/p2/attribute_unfold_closed.lus`.
   - a3.15: `a3/p2/not_not_word.lus`.
   - a4.46: `a4/m2/aligned.lus`.
+- **From the library (#965).** Three programs:
+  - `library/programs/word_equation_as_numbers.lus` (bytes 1912), for a6.16: an
+    equation of two words read as one of their numbers, through the view;
+  - `library/programs/view_range_first_spelling.lus` (examples/bits 60): a view's
+    atom first met as `pattern(x)` states its range;
+  - `library/programs/constant_operation_number.lus` (examples/bits 156):
+    `natural(s)` of a constant operation's result is computed, not an atom.
 - **Library and model.**
   - The views `natural` and `integer`, with `integer_injective` and the
     range laws, in `fixed_integers.lus`.
@@ -963,6 +1071,13 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a4.43: `a4/m2/floats.lus`.
   - a3.5: `a3/p2/literal_comparison_nothing_runs.lus`.
   - a3.12: `a3/p2/meet_open_binder.lus`.
+- **From the library (#965).** Two programs:
+  - `{ a + b }` of words where nothing runs is a grouping in `Natural`,
+    not a sum at `u64` (`values.md`, Propositions over numbers;
+    examples/bits 72, 83): `library/programs/grouped_leaves.lus`;
+  - `to_integer` of a float an `external` gave (examples/floating 148):
+    `library/programs/float_result_is_literal.lus`. The unit judges first what the
+    text says it computes to.
 - **Library and model.** None.
 - **Needs.** Units 23 and 24.
 - **Size.** M, about 2,500 lines.
@@ -1007,6 +1122,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a6.12: `a6/p2/filled.lus`.
   - a4.39: `a4/m2/in_hand.lus`.
   - Also the fault `a6/p2/defect_full_term.lus`.
+- **From the library (#965).** `library/programs/full_without_array.lus`, `library/programs/full_by_the_type.lus`
+  (a6.11, a6.12; chain 139, arc 723, linked_list). And a second fault: a
+  `Filled` hole of a slice of a local array, which the checker accepts and
+  the kernel refuses (LUS7001; examples/lanes 113):
+  `library/programs/filled_slice_kernel.lus`.
 - **Library and model.** The `Full` and `Filled` lemmas as rules.
 - **Needs.** Unit 31.
 - **Size.** M, about 2,500 lines.
@@ -1070,6 +1190,8 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a5.18: `a5/m2/checker_facts.lus`.
   - a6.21: two cells of one array apart.
   - a4.1: `a4/m2/address_bound.lus`.
+- **From the library (#965).** `library/programs/allocations_apart.lus` (examples/files, widths,
+  lanes, error): a frame local and a constant are two allocations.
 - **Library and model.**
   - The roles of the facts.
   - The laws of apartness in `memory.lus`, proved in `model/`. They can
@@ -1094,6 +1216,8 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a4.5, a4.15, a4.21, a4.25: `a4/m2/some_type_cell.lus`.
   - a4.22, a4.23, a4.24: `a4/m2/views.lus`.
   - a7.21: `a7/m2/some_type_layout.lus`.
+- **From the library (#965).** `library/programs/some_type_by_name.lus` (array_list, twelve lines),
+  a second program of a1.27, a1.28 and a4.5.
 - **Library and model.** None.
 - **Needs.** Units 13 and 33.
 - **Size.** L, about 3,000 lines.
@@ -1165,6 +1289,13 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a2.4: `a2/p2/fn_tracked_lambda.lus`.
   - a2.5: `a2/p2/fn_environment.lus`.
   - a5.31: `a5/m2/kept.lus`.
+- **From the library (#965).** Two programs:
+  - a `match` in a tracked lambda on a token `Out(old)` is LUS2029 where
+    it passes outside the lambda (arc 1178):
+    `library/programs/tracked_lambda_match_on_indexed.lus`;
+  - a lambda given as an entry waits for an unknown that a token of its
+    statement fixes (`syntax.md`, `7dfe977`; arc 749, examples/flag 68):
+    `library/programs/lambda_binder_from_token.lus`.
 - **Library and model.** `make` of `trade.lus` and `create` of
   `invariant.lus` take the shape of 1.15. `spawn` takes it in unit 44.
 - **Needs.** Units 16 and 19.
@@ -1360,6 +1491,9 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Compiler.** `valid.rs` and `rep.rs`.
 - **Rows.**
   - a6.25, a6.26, a6.27, a6.31: `a6/p2/valid.lus`.
+- **From the library (#965).** `rep(pack(x))` is `rep(x)` at every `T`,
+  since `layout(Unaligned(T))` is `.Unaligned(layout(T))` (`memory.md`,
+  `7dfe977`; bytes 2760): `library/programs/rep_of_pack.lus`.
 - **Library and model.** None.
 - **Needs.** Units 20, 32 and 47.
 - **Size.** M, about 2,500 lines.
@@ -1407,7 +1541,6 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - `lexicographic_accessible` at `prelude.lus:1766`;
   - a decimal numeral read in the square of its digits;
   - the class of a `type` that holds itself at other value arguments;
-  - a default the result of a constructor leaves out;
   - `read_after` off the syntax;
   - the brand of a value against a rollback.
 - **Rows.** a5.38: `luminus check --root std=library` on every file.
@@ -1633,6 +1766,18 @@ Every row of the maps is placed. Four groups need a word.
   - 31 and 32: units 46 and 52 to 55;
   - 33: units 22 and 50;
   - block 8: unit 51.
+- **From #965, the library as the root**
+  (`scratchpad/foundation/audit/library/findings.md`). Each cause is
+  placed: unit 16b, and programs or rows in units 3, 5, 8, 9, 10, 14, 15,
+  18, 23, 27 to 30, 32, 35, 36, 40 and 48. Two causes are not minimized:
+  - the conversion of a chain against a lambda's expected type (logical
+    2147);
+  - LUS4021 at a tracked call whose proposition hole is decided (memory
+    1927, 1951).
+
+  Small programs of the same shapes pass, so neither has a unit. Unit 51
+  meets them if no earlier unit removes them, and the printer of unit 22
+  is what makes them cheap to minimize.
 - **One placement that could move.** The net of unit 50 finds valid
   programs the elaborator refuses. It is placed where phases.md had it.
   If stage 1 shows such refusals, it is worth more early.
@@ -1644,6 +1789,13 @@ these fixes. Each must land before the unit named:
 - the code of coherence, a5.23 (unit 25);
 - which code a failed memory order is, LUS3001 or decided equality's
   (unit 21).
+
+From #965, settled in the text at `7dfe977` (decisions 2.3), each cited
+in its unit: the head of a request and an argument open in part (16b), a
+lambda that waits on its statement's tokens (40), `rep(pack(x))` (48),
+LUS2053 (18), and `give().made` (15). A term read twice is no rule but a
+cost of `reading.rs` (23). `library.md`, `main`, lists no `Blocking`,
+which the library expects: unit 44 replaces `Blocking`.
 
 ---
 
@@ -1691,11 +1843,11 @@ but none of these builds the compiler.
 
 | Stage | Units | Hours |
 |---|---|---|
-| 1. Defects | 16 (1 to 16) | about 41 |
-| 2. The checker whole | 35 (17 to 51) | about 96 |
+| 1. Defects | 18 (1 to 16, 16b, and 22) | about 47 |
+| 2. The checker whole | 34 (17 to 51, less 22) | about 94 |
 | 3. The cache | 4 (52 to 55) | about 12 |
 | 4. Code generation | 6 (56 to 61) | about 18 |
-| **Total** | **61** | **about 167** |
+| **Total** | **62** | **about 171** |
 
 The hours are session time on the main line, a third of it in builds and
 tests. They do not count the coordinator's reading of plans and reports.
@@ -1727,14 +1879,17 @@ about 7 days around the clock.
 ## 5. For the user: the plan in a page
 
 The compiler checks about two thirds of the language today. What is left
-comes in 61 pieces of work. Each is about one session of two to three
+comes in 62 pieces of work. Each is about one session of two to three
 and a half hours, and has a fixed list of rules it must make true.
 
-**Stage 1: fix what is wrong (16 pieces, about 41 hours).**
+**Stage 1: fix what is wrong (18 pieces, about 47 hours).**
 - First the compiler stops accepting wrong programs, and stops crashing.
 - The worst defect is a soundness hole: an `external` type former counts
   as positive, so `Bad = ghost type { Make(n: Neg(Self)) }` proves
   `Empty` from nothing.
+- Third in line is a printer of terms, so errors show what differs.
+  The sessions that checked the library lost most of their time to
+  messages that showed nothing.
 - Some fixes also bring the structure they need:
   - one walk over a type, in place of seven;
   - one notion of a path in memory;
@@ -1743,7 +1898,7 @@ and a half hours, and has a fixed list of rules it must make true.
   crashes. "Not built yet" gets its own code, LUS9004, so any LUS9003
   left is a real bug.
 
-**Stage 2: check the whole language (35 pieces, about 96 hours).**
+**Stage 2: check the whole language (34 pieces, about 94 hours).**
 - The library declares what the compiler reads, in place of the compiler
   knowing names:
   - roles;
@@ -1792,8 +1947,8 @@ estimate).**
   Also prove the lemmas of the `external`s the pieces add.
 - **The library.** It is already in the order piece 8 requires; the
   examples follow. Then find why five library files do not check.
-- **The text.** Settle four small points it leaves open, each before
-  the piece that needs it.
+- **The text.** Settle the few small points it still leaves open, each
+  before the piece that needs it.
 
-**Total:** about 167 hours of sessions, about a week around the clock
+**Total:** about 171 hours of sessions, about a week around the clock
 with one session at a time.
