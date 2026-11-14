@@ -3,7 +3,9 @@
 //! It is one text, run by an elaborator to search and by the kernel to
 //! check: both read the same goal and the same hypotheses into the same
 //! problem, its unknowns numbered in the order they are met, so a
-//! certificate found over one refutes the other.
+//! certificate found over one refutes the other. Nothing of a reading is
+//! stored in the term: two readers, one to search and one to check, each
+//! with its own text, read two problems; one rule run by both reads one.
 //!
 //! **A proposition** is read by its head as it stands, before it is
 //! computed: `m <= n` at the `Natural` (the member stated `LessOrEqual`)
@@ -2221,7 +2223,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
-    /// The polynomial of a number of a sort.
     /// Whether `nodes` reads a value of a type by its constructors: a
     /// `type` that is no proposition and no quotient. Two proofs of one
     /// proposition are one value, and so are two related classes, so

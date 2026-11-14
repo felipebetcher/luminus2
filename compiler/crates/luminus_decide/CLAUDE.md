@@ -11,7 +11,12 @@ into the problem and checks the certificate (`luminus_terms`,
   bounds are asserted and taken back, and its tableau is kept across
   branches. A conflict row is the Farkas sum. A bound read off a fact
   of the integer sort is rounded, one of the rational sort is exact, and
-  an unknown of the rational sort has no bound of its own.
+  an unknown of the rational sort has no bound of its own. It is the
+  engine in place of the omega test because its tableau is shared:
+  a split costs a few pivots where an elimination is done again for
+  each branch, a fact of products adds a row where Fourier–Motzkin
+  multiplies pairs, and the rational sort is the same simplex with no
+  rounding.
 - `search`: the branches above it, a loop over a stack. It splits
   lazily on a difference or a guard that the values break, and writes
   the certificate in preorder as it goes. Then `cut` drops the steps no

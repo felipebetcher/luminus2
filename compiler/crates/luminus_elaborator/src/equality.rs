@@ -33,6 +33,11 @@
 //! proof of its sides, or the equation of a node with a term built over it
 //! under constructors, refuted inside a function of that node, where it
 //! is a variable, as the kernel's unification refutes a cycle.
+//! The proof is a term and not a certificate of steps checked by
+//! lookups (Z3's proof DAG): injectivity and disjointness are already
+//! the rows of `Equal` at constructors, so a checker of steps would
+//! state them a second time. Each step is named once and mentioned
+//! after, so a step two paths reach is written once.
 //! A goal of the arithmetic that is none of these is decided here only
 //! where the equations alone contradict each other (`contradicted`): the
 //! `match` with no branch at that goal.

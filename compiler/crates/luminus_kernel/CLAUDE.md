@@ -221,7 +221,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   value through `.Initialized` (`equation.rs`, `named_by_constructor`);
   an allocator (`Known::Allocates`) never fails while the checker runs
   (`State::checker`) and gives new variables of origin `Allocated`,
-  which no value form holds (LUS2035, `StuckAt::Allocated`).
+  which no value form holds (LUS2035, `StuckAt::Allocated`). Two
+  allocations are two variables, never one value, and nothing orders
+  them, so no counter has to agree between the elaborator and the
+  kernel. A store of cells would be a second account of what a cell
+  holds beside the type of its access, which the kernel would have to
+  run again or trust.
 - `equation.rs` is a declared function computed by the equation of its
   result: where the result is an integer of a fixed type and an
   equation of its number, or of that number modulo the size of the

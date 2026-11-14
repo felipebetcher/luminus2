@@ -322,7 +322,7 @@ so no stage decides an unknown from another scope. A walk kept to be
 taken up and a call of a join point with a fuel stand where their
 unknown was made. The search for a token has no
 filler yet; the table is asked again when the definition ends, where
-the number it reads was open. Two decisions are built. First the
+the number it reads was open. Of the decisions of proofs, first the
 hypothesis in scope: an unknown whose type is a proposition, or a fact
 of a declared former, takes the innermost variable in scope, or field at
 any depth of a record or of a tuple in scope, whose type converts with
@@ -453,7 +453,7 @@ label.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; the value unification
 would give, in the message of LUS2021; a write through a field or an
-field of a local with an address, a jump out of a block that holds a
+index of a local with an address, a jump out of a block that holds a
 cell and the loop that carries one (phase 24); a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
 a loop whose carried token changes its type,
