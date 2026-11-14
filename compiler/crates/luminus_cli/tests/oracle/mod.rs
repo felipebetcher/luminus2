@@ -24,16 +24,17 @@
 //! fails where a reason said to be reached is not.
 //!
 //! A filter is a part of a path under `tests/`, and `operator=` a part of
-//! the name of an operator. Each operator is tried at every place it
-//! applies to. A block shared by several programs, as those of
-//! `tests/std`, is mutated once. A program the compiler refuses in part
+//! the name of an operator. Each operator writes a mutant at every place
+//! it applies to, and a run shows the kernel one of each kind, and every
+//! one with `tunings=all` (`select`). A block shared by several programs,
+//! as those of `tests/std`, is mutated once. A program the compiler refuses in part
 //! is mutated too: the blocks it admitted are admitted blocks.
 //!
 //! Each block a program admits is taken once with its mutants, and the
 //! runs of its mutants are pieces of the work of the whole run.
 //!
-//! Time: for each mutant, one copy of its block and one check of it, two
-//! with `tunings=all`. A mutant is refused where its change stands, so a
+//! Time: for each mutant shown, one copy of its block and one check of
+//! it, two with `tunings=all`. A mutant is refused where its change stands, so a
 //! member of n places costs O(n^2) over its mutants. The kernel checks a
 //! member by a walk whose state is in the frames of the thread, so a
 //! check cannot be taken up at the place of a change.
@@ -42,7 +43,7 @@ mod copy;
 mod mutants;
 mod refusals;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
@@ -57,7 +58,7 @@ use luminus_terms::{Block, Class, Read, Target, TermBuilder};
 
 use crate::runner::{Tunings, caught, on_large_stack};
 use copy::{Change, Others, copy, walk};
-use mutants::{Mutant, Operator, mutants, unit_of};
+use mutants::{Mutant, MutantKind, Operator, mutants, unit_of};
 use refusals::{Reach, reached, reasons};
 
 /// What a run asks of the oracle.
@@ -99,6 +100,62 @@ impl Options {
         let name = format!("{operator:?}").to_lowercase();
         self.operators.is_empty() || self.operators.iter().any(|asked| name.contains(asked))
     }
+}
+
+/// Keeps of the mutants made at a place one of each kind, on the
+/// smallest block that has it, and every change to a whole member,
+/// unless the run takes every tuning, as the
+/// run that closes a phase does, which shows every mutant.
+///
+/// A mutant is refused by the rule of the form it stands in, read at
+/// the place it stands, so one of each kind tries each rule at each
+/// place of a form, in a type and where code runs or not, for every
+/// operator (`MutantKind`). Most mutants are one kind written again at
+/// every place of every block: selective mutation (Offutt and others,
+/// "An experimental determination of sufficient mutant operators",
+/// 1996) found few mutants as strong as all, and the context of a
+/// mutant tells most of what it finds (Just, Kurtz and Ammann,
+/// "Inferring mutant utility from program context", 2017). The block
+/// of the fewest mutants costs the least to check again; the smallest
+/// of a kind over every program is the smallest in a run that names its
+/// program, so a failure is repeated by that name. What the selection
+/// can miss, and the run that closes a phase finds: a rule that is
+/// wrong only for some values of a kind, as a type that is known, a
+/// binder far out, a term shared with another place, or a large block.
+///
+/// Time: O(the mutants), and space O(the kinds). Gives how many
+/// mutants the units had.
+pub fn select(units: &mut [Unit], options: &Options) -> usize {
+    let all = units.iter().map(|unit| unit.mutants.len()).sum();
+    if options.tunings == Tunings::All {
+        return all;
+    }
+    let mut least: HashMap<&MutantKind, (usize, u64, usize, usize)> = HashMap::new();
+    let mut chosen: Vec<Vec<usize>> = vec![Vec::new(); units.len()];
+    for (unit, kept) in units.iter().enumerate() {
+        for (index, mutant) in kept.mutants.iter().enumerate() {
+            let Some(kind) = &mutant.kind else {
+                chosen[unit].push(index);
+                continue;
+            };
+            let order = (kept.mutants.len(), kept.print, index, unit);
+            least
+                .entry(kind)
+                .and_modify(|least| *least = (*least).min(order))
+                .or_insert(order);
+        }
+    }
+    for (_, _, index, unit) in least.into_values() {
+        chosen[unit].push(index);
+    }
+    for (unit, mut chosen) in units.iter_mut().zip(chosen) {
+        chosen.sort_unstable();
+        unit.mutants = chosen
+            .into_iter()
+            .map(|index| unit.mutants[index].clone())
+            .collect();
+    }
+    all
 }
 
 /// What the run found.
@@ -198,7 +255,7 @@ pub fn piece(units: &[Unit], piece: &Piece, options: &Options) -> Found {
 
 /// Writes what the oracle found over a run, and says whether it passed.
 /// Where the run is whole, every reason said to be reached must be.
-pub fn finish(found: Found, programs: usize, blocks: usize, whole: bool) -> bool {
+pub fn finish(found: Found, programs: usize, blocks: usize, all: usize, whole: bool) -> bool {
     let mut failures = found.failures;
     if whole {
         if let Err(missing) = refusals::whole() {
@@ -228,8 +285,9 @@ pub fn finish(found: Found, programs: usize, blocks: usize, whole: bool) -> bool
         let _ = writeln!(summary, "  refused for {reason}: {count}");
     }
     eprint!("{summary}");
+    let tried: usize = found.tried.values().map(|(tried, _)| tried).sum();
     eprintln!(
-        "oracle: {programs} programs, {blocks} blocks, {} failed",
+        "oracle: {programs} programs, {blocks} blocks, {tried} mutants (of {all}), {} failed",
         failures.len()
     );
     failures.is_empty()

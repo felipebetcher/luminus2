@@ -21,17 +21,131 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use luminus_terms::{
-    Acts, Block, Class, Declaration, Form, Kind, Kinded, Known, Member, Read, SequenceStatement,
-    Target, Term,
+    Acts, Block, Class, Declaration, Form, Kind, Kinded, Known, Member, Never, Read,
+    SequenceStatement, Target, Term,
 };
 
-use super::copy::{Change, Edit, Entry, Other, Others, Seen, resolve, walk};
+use super::copy::{Change, Edit, Entry, Other, Others, Seen, resolve, shape, walk};
 
-/// One mutant: the operator that wrote it and its change.
+/// One mutant: the operator that wrote it, its kind and its change.
 #[derive(Clone, Debug)]
 pub struct Mutant {
     pub operator: Operator,
+    /// None for a change to a whole member, which is made once for each
+    /// member it applies to and not at every place.
+    pub kind: Option<MutantKind>,
     pub change: Change,
+}
+
+/// The kind of a mutant made at a place: its operator, what its edit
+/// writes with no position in it, what the rule that must refuse it
+/// reads of the part it changes, the form it changes, the form that
+/// form is a term of and which of its terms, and whether it stands in a
+/// type and where code runs.
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub struct MutantKind {
+    operator: Operator,
+    edit: String,
+    part: Part,
+    form: &'static str,
+    within: Option<(&'static str, usize)>,
+    in_type: bool,
+    runs: bool,
+}
+
+impl MutantKind {
+    fn at(operator: Operator, block: &Block, seen: &Seen<'_>, edit: &Edit) -> Self {
+        let mut written = format!("{edit:?}");
+        written.retain(|character| !character.is_ascii_digit());
+        Self {
+            operator,
+            edit: written,
+            part: Part::of(block, seen.form, edit),
+            form: shape(&seen.form),
+            within: seen.within,
+            in_type: seen.in_type,
+            runs: seen.runs,
+        }
+    }
+}
+
+/// What the rule a mutant breaks reads of the part of a form its edit
+/// changes, beside what the edit writes: the mark and the key a binder
+/// has, which a change of either is checked against, and whether a
+/// branch binds fields and hypotheses, which its names are counted
+/// against.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+enum Part {
+    Form,
+    Binder { mark: Option<Class>, key: bool },
+    Branch { fields: bool, hypotheses: bool },
+}
+
+impl Part {
+    fn of(block: &Block, form: Form<'_, Never>, edit: &Edit) -> Self {
+        let binder = |binder: usize| {
+            let binders = match form {
+                Form::Function { binders, .. } | Form::FunctionType { binders, .. } => binders,
+                _ => return Self::Form,
+            };
+            let written = binders.get(binder);
+            Self::Binder {
+                mark: written.mark,
+                key: written.constant,
+            }
+        };
+        let branch = |number: u32| {
+            let Form::Match { branches, .. } = form else {
+                return Self::Form;
+            };
+            branches
+                .iter()
+                .find(|(at, _)| *at == number)
+                .map_or(Self::Form, |(_, branch)| {
+                    let read = block.branch_form(branch);
+                    Self::Branch {
+                        fields: read.fields() > 0,
+                        hypotheses: !read.hypotheses.is_empty(),
+                    }
+                })
+        };
+        match *edit {
+            Edit::Mark { binder: at, .. }
+            | Edit::Key { binder: at }
+            | Edit::Default { binder: at } => binder(at),
+            Edit::BranchNumber { from: number, .. }
+            | Edit::ExtraField { number }
+            | Edit::Hypothesis { number }
+            | Edit::DropBranch { number } => branch(number),
+            Edit::Poison
+            | Edit::Other(_)
+            | Edit::Own(_)
+            | Edit::Kind(_)
+            | Edit::ExtraBinder
+            | Edit::DropRespects
+            | Edit::Swap { .. }
+            | Edit::Double { .. }
+            | Edit::DropArgument(_)
+            | Edit::Collapse(_)
+            | Edit::Negative
+            | Edit::Lambda
+            | Edit::Applied
+            | Edit::Tupled
+            | Edit::TakeConstructor { .. }
+            | Edit::OpenToTake { .. }
+            | Edit::BindType { .. }
+            | Edit::TakeType { .. }
+            | Edit::JoinOrder { .. }
+            | Edit::JoinKey { .. }
+            | Edit::NumberType
+            | Edit::Huge
+            | Edit::Inline
+            | Edit::Variable(_)
+            | Edit::SortClass(_)
+            | Edit::ShorterCertificate
+            | Edit::FewerFacts => Self::Form,
+        }
+    }
 }
 
 /// The operators. Each variant is one way to break a block, and says why
@@ -253,6 +367,7 @@ pub fn mutants(block: &Block, others: &Others) -> Vec<Mutant> {
         }
         found.push(Mutant {
             operator: Operator::Ghost,
+            kind: None,
             change: Change::MarkMember {
                 member,
                 binder,
@@ -263,6 +378,7 @@ pub fn mutants(block: &Block, others: &Others) -> Vec<Mutant> {
     for (member, binder, operator, mark) in marks(block, &members.given) {
         found.push(Mutant {
             operator,
+            kind: None,
             change: Change::MarkMember {
                 member,
                 binder,
@@ -273,6 +389,7 @@ pub fn mutants(block: &Block, others: &Others) -> Vec<Mutant> {
     for member in members.erased {
         found.push(Mutant {
             operator: Operator::Erased,
+            kind: None,
             change: Change::KindMember {
                 member,
                 kind: Kind::Erased,
@@ -295,17 +412,17 @@ struct Members {
     given: BTreeSet<(Member, usize, Class)>,
 }
 
-fn term(found: &mut Vec<Mutant>, operator: Operator, at: usize, edit: Edit) {
+fn term(found: &mut Vec<Mutant>, block: &Block, operator: Operator, seen: &Seen<'_>, edit: Edit) {
     found.push(Mutant {
         operator,
-        change: Change::Term { at, edit },
+        kind: Some(MutantKind::at(operator, block, seen, &edit)),
+        change: Change::Term { at: seen.at, edit },
     });
 }
 
 /// The mutants at one occurrence.
 fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &mut Members) {
-    let at = seen.at;
-    term(found, Operator::Poison, at, Edit::Poison);
+    term(found, block, Operator::Poison, seen, Edit::Poison);
     if seen.root
         && let Some(member) = seen.member
     {
@@ -315,8 +432,9 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         Form::Mend { pieces, .. } if !pieces.is_empty() => {
             term(
                 found,
+                block,
                 Operator::DropPiece,
-                at,
+                seen,
                 Edit::DropArgument(pieces.len() - 1),
             );
         }
@@ -330,16 +448,22 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 Kind::Runs => Kind::Erased,
                 Kind::Erased | Kind::Tracked | Kind::Checked => Kind::Runs,
             };
-            term(found, Operator::Kind, at, Edit::Kind(other));
+            term(found, block, Operator::Kind, seen, Edit::Kind(other));
             for binder in 0..binders.len() {
                 let mark = match binders.get(binder).mark {
                     Some(Class::Ghost) => Some(Class::Linear),
                     _ => Some(Class::Ghost),
                 };
-                term(found, Operator::Mark, at, Edit::Mark { binder, mark });
-                term(found, Operator::Key, at, Edit::Key { binder });
+                term(
+                    found,
+                    block,
+                    Operator::Mark,
+                    seen,
+                    Edit::Mark { binder, mark },
+                );
+                term(found, block, Operator::Key, seen, Edit::Key { binder });
             }
-            term(found, Operator::ExtraBinder, at, Edit::ExtraBinder);
+            term(found, block, Operator::ExtraBinder, seen, Edit::ExtraBinder);
         }
         Form::Match {
             branches, default, ..
@@ -348,13 +472,26 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 let to = 1 << 20;
                 term(
                     found,
+                    block,
                     Operator::BranchNumber,
-                    at,
+                    seen,
                     Edit::BranchNumber { from: number, to },
                 );
-                term(found, Operator::ExtraField, at, Edit::ExtraField { number });
+                term(
+                    found,
+                    block,
+                    Operator::ExtraField,
+                    seen,
+                    Edit::ExtraField { number },
+                );
                 if !block.branch_form(branch).hypotheses.is_empty() {
-                    term(found, Operator::Hypothesis, at, Edit::Hypothesis { number });
+                    term(
+                        found,
+                        block,
+                        Operator::Hypothesis,
+                        seen,
+                        Edit::Hypothesis { number },
+                    );
                 }
             }
             // A variable with no value: one bound to a constructor needs
@@ -370,11 +507,23 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 && other.constructors(former).len() == branches.len()
             {
                 for (number, _) in branches.iter() {
-                    term(found, Operator::DropBranch, at, Edit::DropBranch { number });
+                    term(
+                        found,
+                        block,
+                        Operator::DropBranch,
+                        seen,
+                        Edit::DropBranch { number },
+                    );
                 }
             }
             if seen.form_respects() {
-                term(found, Operator::DropRespects, at, Edit::DropRespects);
+                term(
+                    found,
+                    block,
+                    Operator::DropRespects,
+                    seen,
+                    Edit::DropRespects,
+                );
             }
             if seen.runs
                 && let Some(Entry {
@@ -401,15 +550,22 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                     if let (Some(a), Some(b)) = (formers[left], formers[right])
                         && a != b
                     {
-                        term(found, Operator::Swap, at, Edit::Swap { left, right });
+                        term(
+                            found,
+                            block,
+                            Operator::Swap,
+                            seen,
+                            Edit::Swap { left, right },
+                        );
                     }
                 }
             }
             if !arguments.is_empty() {
                 term(
                     found,
+                    block,
                     Operator::DropArgument,
-                    at,
+                    seen,
                     Edit::DropArgument(arguments.len() - 1),
                 );
             }
@@ -439,7 +595,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
             if let Some(former) = seen.in_field
                 && target == Target::Own(former)
             {
-                term(found, Operator::Negative, at, Edit::Negative);
+                term(found, block, Operator::Negative, seen, Edit::Negative);
             }
             if let Some(former) = seen.in_constructor
                 && seen.in_field.is_none()
@@ -447,8 +603,9 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
             {
                 term(
                     found,
+                    block,
                     Operator::ConstructorResult,
-                    at,
+                    seen,
                     Edit::Other(Other::PoisonType),
                 );
             }
@@ -457,7 +614,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 && let Some(Declaration::Constructor { type_, .. }) = other.declaration(member)
                 && !matches!(other.form(type_), Form::FunctionType { .. })
             {
-                term(found, Operator::Lambda, at, Edit::Lambda);
+                term(found, block, Operator::Lambda, seen, Edit::Lambda);
             }
         }
         Form::Sequence { statements, .. } => {
@@ -466,12 +623,19 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 match form {
                     SequenceStatement::Take { others, .. } => {
                         takes = true;
-                        term(found, Operator::TakeType, at, Edit::TakeType { statement });
+                        term(
+                            found,
+                            block,
+                            Operator::TakeType,
+                            seen,
+                            Edit::TakeType { statement },
+                        );
                         for (to, _) in others.iter() {
                             term(
                                 found,
+                                block,
                                 Operator::TakeConstructor,
-                                at,
+                                seen,
                                 Edit::TakeConstructor { statement, to },
                             );
                         }
@@ -479,13 +643,20 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                     SequenceStatement::Open { .. } => {
                         term(
                             found,
+                            block,
                             Operator::OpenToTake,
-                            at,
+                            seen,
                             Edit::OpenToTake { statement },
                         );
                     }
                     SequenceStatement::Bind { .. } => {
-                        term(found, Operator::BindType, at, Edit::BindType { statement });
+                        term(
+                            found,
+                            block,
+                            Operator::BindType,
+                            seen,
+                            Edit::BindType { statement },
+                        );
                     }
                     // A label's body is the rest of its sequence, which no
                     // list is stated of.
@@ -496,8 +667,9 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                         ) {
                             term(
                                 found,
+                                block,
                                 Operator::JoinOrder,
-                                at,
+                                seen,
                                 Edit::JoinOrder { statement },
                             );
                         }
@@ -508,8 +680,9 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                         {
                             term(
                                 found,
+                                block,
                                 Operator::JoinKey,
-                                at,
+                                seen,
                                 Edit::JoinKey { statement, binder },
                             );
                         }
@@ -517,22 +690,22 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 }
             }
             if takes && !seen.in_type {
-                term(found, Operator::Applied, at, Edit::Applied);
+                term(found, block, Operator::Applied, seen, Edit::Applied);
             }
         }
         Form::Number { type_, .. } => {
-            term(found, Operator::NumberType, at, Edit::NumberType);
+            term(found, block, Operator::NumberType, seen, Edit::NumberType);
             if let Form::Application { function, .. } = block.form(type_)
                 && let Form::Mention(target, _) = block.form(function)
                 && resolve(block, target).is_some_and(|(other, member)| {
                     matches!(other.known(member), Some(Known::FixedInteger { .. }))
                 })
             {
-                term(found, Operator::Huge, at, Edit::Huge);
+                term(found, block, Operator::Huge, seen, Edit::Huge);
             }
         }
         Form::Offset { .. } | Form::List { .. } | Form::Array { .. } => {
-            term(found, Operator::NumberType, at, Edit::NumberType);
+            term(found, block, Operator::NumberType, seen, Edit::NumberType);
         }
         Form::Variable(_) => variable(block, seen, found, members),
         // A decided hole with no certificate is a judgment read off a
@@ -543,10 +716,16 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
             ..
         } => {
             if !hypotheses.is_empty() {
-                term(found, Operator::Fact, at, Edit::FewerFacts);
+                term(found, block, Operator::Fact, seen, Edit::FewerFacts);
             }
         }
-        Form::Decided { .. } => term(found, Operator::Certificate, at, Edit::ShorterCertificate),
+        Form::Decided { .. } => term(
+            found,
+            block,
+            Operator::Certificate,
+            seen,
+            Edit::ShorterCertificate,
+        ),
         Form::Sort(..)
         | Form::FunctionType { .. }
         | Form::Function {
@@ -569,8 +748,9 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
     {
         term(
             found,
+            block,
             Operator::FieldNotObjective,
-            at,
+            seen,
             Edit::Other(Other::PoisonType),
         );
     }
@@ -578,21 +758,32 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
 
 /// The mutants at the declared type of a member.
 fn roots(block: &Block, seen: &Seen<'_>, member: Member, found: &mut Vec<Mutant>) {
-    let at = seen.at;
     if member.index() == 0
         && let Some(last) = block.members().last()
         && last != member
     {
-        term(found, Operator::Undeclared, at, Edit::Own(last));
+        term(found, block, Operator::Undeclared, seen, Edit::Own(last));
     }
     match (block.declaration(member), seen.form) {
         (Some(Declaration::External { .. }), Form::Sort(Some(_), _)) => {
-            term(found, Operator::BareType, at, Edit::SortClass(None));
+            term(
+                found,
+                block,
+                Operator::BareType,
+                seen,
+                Edit::SortClass(None),
+            );
         }
         (Some(Declaration::External { mark, .. }), Form::Mention(..))
             if mark != Some(Class::Ghost) =>
         {
-            term(found, Operator::DeclaredOnce, at, Edit::Other(Other::Once));
+            term(
+                found,
+                block,
+                Operator::DeclaredOnce,
+                seen,
+                Edit::Other(Other::Once),
+            );
         }
         (
             Some(Declaration::Definition { .. }),
@@ -610,7 +801,13 @@ fn roots(block: &Block, seen: &Seen<'_>, member: Member, found: &mut Vec<Mutant>
                     && block.free_range(written.type_) == 0
                     && holds_at_run(block, written.type_)
                 {
-                    term(found, Operator::Default, at, Edit::Default { binder });
+                    term(
+                        found,
+                        block,
+                        Operator::Default,
+                        seen,
+                        Edit::Default { binder },
+                    );
                 }
             }
         }
@@ -623,11 +820,10 @@ fn variable(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &m
     let Some(variable) = &seen.variable else {
         return;
     };
-    let at = seen.at;
     if seen.in_type || !seen.runs {
         return;
     }
-    term(found, Operator::Tupled, at, Edit::Tupled);
+    term(found, block, Operator::Tupled, seen, Edit::Tupled);
     let counted = is_counted_place(block, seen) && seen.argument_of.is_some();
     if counted
         && let Some(origin) = variable.entry.origin
@@ -653,7 +849,7 @@ fn variable(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &m
         && let Form::Mention(target, _) = block.form(function)
         && resolve(block, target).is_some_and(|(other, member)| other.acts(member).is_action())
     {
-        term(found, Operator::Inline, at, Edit::Inline);
+        term(found, block, Operator::Inline, seen, Edit::Inline);
     }
     let Some((type_, mark)) = variable.entry.held else {
         return;
@@ -672,7 +868,13 @@ fn variable(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &m
             continue;
         }
         if counted && stated_once(block, type_) && variable.entry.value.is_none() {
-            term(found, Operator::Exchange, at, Edit::Variable(*index));
+            term(
+                found,
+                block,
+                Operator::Exchange,
+                seen,
+                Edit::Variable(*index),
+            );
         }
         // Bound by the innermost lambda, and the other around it.
         if seen.lambdas >= 2
@@ -680,7 +882,13 @@ fn variable(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &m
             && variable.entry.lambdas + 1 == seen.lambdas
             && near.lambdas + 1 < seen.lambdas
         {
-            term(found, Operator::Capture, at, Edit::Variable(*index));
+            term(
+                found,
+                block,
+                Operator::Capture,
+                seen,
+                Edit::Variable(*index),
+            );
         }
     }
 }
@@ -779,7 +987,13 @@ fn doubled(block: &Block, seen: &Seen<'_>, function: Term, count: usize, found: 
                 && let (Some(to_type), Some(from_type)) = (binders[to].1, binders[from].1)
                 && to_type.structure() == from_type.structure()
             {
-                term(found, Operator::Double, seen.at, Edit::Double { from, to });
+                term(
+                    found,
+                    block,
+                    Operator::Double,
+                    seen,
+                    Edit::Double { from, to },
+                );
             }
         }
     }
@@ -830,7 +1044,7 @@ fn collapsed(
                     if *mark != Some(Class::Ghost) && stated_once(block, *type_))
             });
         if dropped && others && type_.structure() == result.structure() {
-            term(found, Operator::Collapse, seen.at, Edit::Collapse(kept));
+            term(found, block, Operator::Collapse, seen, Edit::Collapse(kept));
         }
     }
 }
@@ -990,7 +1204,13 @@ fn marks(
 
 /// The mutants of what a block states of a member.
 fn stated(block: &Block, member: Member, found: &mut Vec<Mutant>) {
-    let push = |found: &mut Vec<Mutant>, operator, change| found.push(Mutant { operator, change });
+    let push = |found: &mut Vec<Mutant>, operator, change| {
+        found.push(Mutant {
+            operator,
+            kind: None,
+            change,
+        });
+    };
     match block.declaration(member) {
         Some(Declaration::Definition { type_, .. }) => {
             let acts = match block.acts(member) {

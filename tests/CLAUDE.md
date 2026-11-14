@@ -89,10 +89,16 @@ the oracle and the test of meetings (below). Each program is checked
 once as written, and that check serves the three; then the work of all
 three is one queue over the threads, the costliest first. A run takes
 the nets it names with `net=`, or else those its options are of, or
-else the net of programs alone (`luminus_cli/tests/programs.rs`). The
-oracle and meetings over every program cost three times the net of
-programs: run them by name on the folders a change concerns, and let
-the run that closes a phase take them on every program.
+else all three (`luminus_cli/tests/programs.rs`).
+
+The oracle and meetings make one check of each kind, on the smallest
+place that has it, where every check would cost seventy times as much
+for the oracle and forty for meetings: what a kind is, and what one of
+each can miss, is said below for each. So the three nets cost about
+twice the net of programs alone and run before every commit, and the
+run that closes a phase makes every check. The smallest of a kind over
+every program is also the smallest in a run that names its program, so
+a failure is repeated by that name.
 
 The compiler builds no program yet, so no test of the third kind exists.
 
@@ -130,10 +136,18 @@ cargo test -p luminus_cli --test programs -- net=oracle tunings=all
 
 A mutant costs a check of its whole block, so a block of one large
 member is most of the oracle: its work is put in the queue by runs of
-mutants, not by program. A run that names the oracle shows each mutant
-to the kernel as the compiler runs it; `tunings=all` shows it to a kernel with
-no shortcut too, which costs about three times as much and finds a rule
-that is wrong only where a shortcut stands in for it.
+mutants, not by program. Most mutants are one change written again at
+every place of every block, so a run shows the kernel one mutant of each
+kind, on the block of the fewest mutants that has it, and every change
+to a whole member. The kind of a mutant is its operator, what it
+writes, the form it changes, the form that is a term of and which term,
+and whether it stands in a type and where code runs (`MutantKind`):
+what decides which rule must refuse it. One of each kind can miss a
+rule that is wrong only for some values of a kind (a type that is
+known, a binder far out, a term shared with another place) or only in a
+large block. `tunings=all` shows every mutant, each to a kernel with no
+shortcut too, which costs about three times as much again and finds a
+rule that is wrong only where a shortcut stands in for it.
 
 `refusals.rs` says, for every reason the kernel refuses for, the mutant
 that reaches it, the one owed, or why no block can. A reason added to
@@ -171,13 +185,19 @@ cargo test -p luminus_cli --test programs -- matching/ pairs
 ```
 
 The first is for while you work: a part of a path and a part of the
-name of a rewrite, a second or two. The second is every rewrite over
-every program, and each rewrite applied to what another gave on the
-smallest program that has a place for both: about 2,500 checks, and the
-suite runs it. The third adds the pairs to a run that names programs or
-rewrites. `pairs=all` takes every program for every pair, and is for
-the run that closes a phase. Each check of a rewrite is a piece of the
-work of the run.
+name of a rewrite, a second or two. The second is every rewrite and
+each rewrite applied to what another gave, one check of each kind, and
+the suite runs it. The third adds the pairs to a run that names programs
+or rewrites. A rewrite makes a part of a statement pass through one more
+feature, so the kind of its check is that feature met with each feature
+of a statement it writes in, the meetings the table is of; a pair of
+rewrites is a kind of its own. Each kind is checked on the smallest
+program that has it. One of each kind can miss a defect that needs the
+rewrite and two features of the statement, or a pair and a feature, a
+shape no feature tells (a type, a depth, which part of the statement),
+or only a larger program. `pairs=all` takes every rewrite and every
+pair on every program, and is for the run that closes a phase. Each
+check of a rewrite is a piece of the work of the run.
 
 A failure is written with the fewest places of the rewrite that still
 fail, as the statements that changed. Read it. It is one of two things:
@@ -196,14 +216,16 @@ fail, as the statements that changed. Read it. It is one of two things:
   for each feature before it, `p` where a program as written has such a
   statement, `r` where only a program a rewrite gave has one, `.` where
   none has. The test computes the table at each whole run and fails
-  where the file differs; `write-table` writes it. A `.` is a program
-  to write;
+  where the file differs; `write-table` writes it. A rewrite the run
+  does not check is written and its statements counted all the same,
+  so the table is that of every rewrite. A `.` is a program to write;
 - `waits.txt`, the failures that are known and owed, one on a line as
   `program rewrite statement code phase`: the code reported in that
   statement of that program under that rewrite, and the phase that fixes
   it. The rewrite is `-` where the program itself is marked with a code
   that is a fault of the compiler. A line that no longer fails is a
-  failure, so the list holds only what is still wrong. It is no place
+  failure, so the list holds only what is still wrong, and every run
+  checks each rewrite of a program a line names. It is no place
   for a defect to rest: a line is written only where the fix is the
   work of a phase to come, and that phase takes it out.
 
@@ -227,16 +249,17 @@ itself:
 
 ## The run that closes a phase
 
-Before each commit `compiler/check.sh` runs the net of programs over
-every program (`CLAUDE.md`). The oracle and meetings over every program,
-and what each net leaves out for its cost, run when a phase closes,
-before its report, so the phase that broke it finds it:
+Before each commit `compiler/check.sh` runs the three nets over every
+program (`CLAUDE.md`), each check of the oracle and of meetings once of
+each kind. Every check, and what each net leaves out for its cost, run
+when a phase closes, before its report, so the phase that broke it
+finds it:
 
 ```text
 cd compiler
 cargo test -p luminus_cli --test programs -- tunings=all pairs=all
 ```
 
-It adds a collection at every turn on every program, a kernel with no
-shortcut for every mutant, and every pair of rewrites on every program
-that has a place for both.
+It adds a collection at every turn on every program, every mutant,
+each shown to a kernel with no shortcut too, and every rewrite and every
+pair of rewrites on every program that has a place for it.

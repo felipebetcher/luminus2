@@ -9,7 +9,9 @@
 //!
 //! A filter is a part of a path under `tests/`, and `rewrite=` a part of
 //! the name of a rewrite. With `pairs`, each rewrite is also applied to
-//! what another gave. `brief` writes one line for each failure.
+//! what another gave, as in a whole run. A run makes one check of each
+//! kind, and `pairs=all` every check, the pairs among them (`select`).
+//! `brief` writes one line for each failure.
 //!
 //! What is checked of a rewritten program (`Rewrite::expects`): the
 //! compiler reports the same codes on the same top-level statements of
@@ -26,14 +28,15 @@
 //! failure-inducing input", 2002, in its first step only), and the
 //! program left is written whole, to be pasted into a file of `tests/`.
 //!
-//! A program costs one check for itself and one for each rewrite that
-//! has a site in it, each O(the bytes of the program); a failure costs
-//! O(log sites) checks more. The programs run on every thread.
+//! A program costs one check for itself and one for each kind it is the
+//! smallest program of, each O(the bytes of the program), and in a whole
+//! run a rewrite of each other rewrite with a site in it, read and not
+//! checked; a failure costs O(log sites) checks more. The programs run on every thread.
 
 mod features;
 mod rewrites;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -41,7 +44,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::runner::{Checked, LIBRARY, MAIN, Program, caught, real, tests};
-use features::{Declared, Feature, NO_FEATURE, REWRITTEN, Table, WRITTEN};
+use features::{Declared, Feature, Features, NO_FEATURE, REWRITTEN, Table, WRITTEN};
 use luminus_diagnostics::{Code, Severity, Sources as _};
 use luminus_syntax::{SyntaxTree, parse};
 use rewrites::{
@@ -56,21 +59,15 @@ pub struct Options {
     /// Whether every program and every rewrite is in the run: the table
     /// and the list of waits are held against it only then.
     whole: bool,
-    /// How many programs each pair of rewrites runs on, the smallest
-    /// first; none for a run with no pairs.
-    pairs: Option<usize>,
+    /// Whether each rewrite is also applied to what another gave.
+    pairs: bool,
+    /// Whether every check is made, and not one of each kind
+    /// (`select`).
+    every: bool,
     brief: bool,
     write_table: bool,
     waits: Waits,
 }
-
-/// How many programs a pair of rewrites runs on in a whole run, or one
-/// that says `pairs`: the smallest, the same each time, so a failure is
-/// repeated by its name. A check costs about the same whatever the
-/// program, most of it the prelude, so each program more for every pair
-/// is about 350 checks more, a sixth of the rewrites alone; `pairs=all`
-/// takes every program.
-const SAMPLE: usize = 1;
 
 impl Options {
     /// The options of the test among the arguments, which it takes out:
@@ -80,7 +77,8 @@ impl Options {
             named: Vec::new(),
             rewrites: Vec::new(),
             whole: false,
-            pairs: None,
+            pairs: false,
+            every: false,
             brief: false,
             write_table: false,
             waits: Waits { lines: Vec::new() },
@@ -89,9 +87,10 @@ impl Options {
             if let Some(name) = argument.strip_prefix("rewrite=") {
                 options.named.push(name.to_owned());
             } else if argument == "pairs" {
-                options.pairs = Some(SAMPLE);
+                options.pairs = true;
             } else if argument == "pairs=all" {
-                options.pairs = Some(usize::MAX);
+                options.pairs = true;
+                options.every = true;
             } else if argument == "brief" {
                 options.brief = true;
             } else if argument == "write-table" {
@@ -106,7 +105,7 @@ impl Options {
 
     /// Whether the run asks the test anything.
     pub fn asked(&self) -> bool {
-        !self.named.is_empty() || self.pairs.is_some() || self.brief || self.write_table
+        !self.named.is_empty() || self.pairs || self.brief || self.write_table
     }
 
     /// Settles what the run takes, once its filters are known, and reads
@@ -123,10 +122,7 @@ impl Options {
             return Err("no rewrite matches".to_owned());
         }
         self.whole = filters.is_empty() && self.named.is_empty();
-        // A whole run takes each pair on its smallest program.
-        if self.whole && self.pairs.is_none() {
-            self.pairs = Some(SAMPLE);
-        }
+        self.pairs |= self.whole;
         self.waits = Waits::read()?;
         Ok(())
     }
@@ -134,13 +130,13 @@ impl Options {
 
 /// The checks of a run, each with what it is estimated to cost: the
 /// check of its program as written. An estimate orders the work and
-/// changes no answer. Each pair a run takes is put on the smallest
-/// programs it has a site in. With them, what reading the programs
-/// found.
+/// changes no answer. With them, what reading the programs found, and
+/// how many checks of rewrites and pairs the run makes of how many it
+/// could.
 pub fn jobs(
     programs: Vec<Result<(Original, Outcome), Outcome>>,
     options: &Options,
-) -> (Vec<Original>, Vec<(Job, Duration)>, Outcome) {
+) -> (Vec<Original>, Vec<(Job, Duration)>, Outcome, Made) {
     let mut total = Outcome::default();
     let mut read = Vec::new();
     for program in programs {
@@ -153,44 +149,134 @@ pub fn jobs(
             Err(outcome) => total.join(outcome),
         }
     }
-    let mut jobs = Vec::new();
-    for (program, (original, _, _)) in read.iter().enumerate() {
+    let mut candidates = Vec::new();
+    for (program, (original, pairs, _)) in read.iter().enumerate() {
         for (rewrite, sites) in original.sites.iter().enumerate() {
+            let features = &original.features[rewrite];
             if sites.is_empty() {
                 continue;
             }
             if options.rewrites[rewrite].one_at_a_time() {
-                for site in 0..sites.len() {
-                    jobs.push(Job::Rewrite(program, rewrite, vec![site]));
+                for (site, features) in features.iter().enumerate() {
+                    candidates.push((Job::Rewrite(program, rewrite, vec![site]), *features));
                 }
             } else {
-                jobs.push(Job::Rewrite(program, rewrite, (0..sites.len()).collect()));
+                let all = features
+                    .iter()
+                    .fold(Features::default(), |all, features| all.with(*features));
+                candidates.push((
+                    Job::Rewrite(program, rewrite, (0..sites.len()).collect()),
+                    all,
+                ));
             }
+        }
+        for pair in pairs {
+            candidates.push((Job::Pair(program, *pair), Features::default()));
         }
     }
-    if let Some(sample) = options.pairs {
-        let mut by_pair: BTreeMap<(Rewrite, Rewrite), Vec<(usize, usize)>> = BTreeMap::new();
-        for (program, (_, pairs, bytes)) in read.iter().enumerate() {
-            for pair in pairs {
-                by_pair.entry(*pair).or_default().push((*bytes, program));
-            }
-        }
-        for (pair, mut found) in by_pair {
-            found.sort_unstable();
-            for (_, program) in found.into_iter().take(sample) {
-                jobs.push(Job::Pair(program, pair));
-            }
-        }
-    }
+    let bytes: Vec<usize> = read.iter().map(|(_, _, bytes)| *bytes).collect();
     let originals: Vec<Original> = read.into_iter().map(|(original, _, _)| original).collect();
-    let jobs = jobs
-        .into_iter()
-        .map(|job| {
+    let chosen = select(&candidates, &originals, &bytes, options);
+    let made = Made {
+        made: chosen.iter().filter(|chosen| **chosen).count(),
+        possible: candidates.len(),
+    };
+    let mut jobs = Vec::new();
+    for ((job, _), chosen) in candidates.into_iter().zip(chosen) {
+        if chosen {
             let took = originals[job.program()].took;
-            (job, took)
-        })
-        .collect();
-    (originals, jobs, total)
+            jobs.push((job, took));
+        } else if let (Job::Rewrite(program, rewrite, sites), true) = (&job, options.whole) {
+            // The table of a whole run is that of every rewrite.
+            jobs.push((
+                Job::Count(*program, *rewrite, sites.clone()),
+                Duration::ZERO,
+            ));
+        }
+    }
+    (originals, jobs, total, made)
+}
+
+/// How many checks of rewrites and pairs a run makes, of how many it
+/// could.
+pub struct Made {
+    made: usize,
+    possible: usize,
+}
+
+/// A kind of check: a rewrite and a feature of a statement it writes
+/// in, by its place in `Feature::ALL`, or past the end for a statement
+/// of none; or a pair of rewrites, past the end.
+type Kind = (Rewrite, Option<Rewrite>, usize);
+
+/// Which of the checks a run can make it makes. With `pairs=all`, every
+/// one. Otherwise, for each kind, the check on the smallest program
+/// that has it; and each check of a rewrite on a program a wait names,
+/// so that a wait that no longer fails is told. The smallest of a kind
+/// over every program is the smallest in a run that names its program,
+/// so a failure is repeated by that name.
+///
+/// A rewrite makes a part of a statement pass through one more feature,
+/// and a kind is that feature met with one the statement has, as the
+/// table is of meetings of two features: most defects need no more than
+/// two things together (Kuhn, Wallace and Gallo, "Software fault
+/// interactions and implications for software testing", 2004), and
+/// combinatorial testing covers pairs for that reason. A pair of
+/// rewrites is a meeting of two rewrites, on the smallest program that
+/// has a site for both. What the selection can miss, and the run that
+/// closes a phase finds: a defect that needs the rewrite and two
+/// features of the statement, or a pair of rewrites and a feature; a
+/// shape no feature tells (a type, a depth, which part of the statement
+/// the site is in); a defect that only a larger program of the kind
+/// shows.
+///
+/// Time: O(the checks and their features).
+fn select(
+    candidates: &[(Job, Features)],
+    originals: &[Original],
+    bytes: &[usize],
+    options: &Options,
+) -> Vec<bool> {
+    if options.every {
+        return vec![true; candidates.len()];
+    }
+    let mut least: HashMap<Kind, usize> = HashMap::new();
+    for (index, (job, features)) in candidates.iter().enumerate() {
+        let (first, second) = job.rewrites(options);
+        let order = |index: usize| (bytes[candidates[index].0.program()], index);
+        let mut kinds: Vec<usize> = (0..Feature::ALL.len())
+            .filter(|feature| features.has(Feature::ALL[*feature]))
+            .collect();
+        if kinds.is_empty() {
+            kinds.push(Feature::ALL.len());
+        }
+        for feature in kinds {
+            least
+                .entry((first, second, feature))
+                .and_modify(|chosen| {
+                    if order(index) < order(*chosen) {
+                        *chosen = index;
+                    }
+                })
+                .or_insert(index);
+        }
+    }
+    let mut chosen = vec![false; candidates.len()];
+    for index in least.into_values() {
+        chosen[index] = true;
+    }
+    for (index, (job, _)) in candidates.iter().enumerate() {
+        if let Job::Rewrite(program, rewrite, _) = job {
+            let name = &originals[*program].name;
+            let rewrite = options.rewrites[*rewrite].name();
+            chosen[index] |= options
+                .waits
+                .lines
+                .iter()
+                .any(|wait| wait.program == *name && wait.rewrite == rewrite);
+        }
+    }
+    chosen
 }
 
 /// Runs one check of the run, and says what it found.
@@ -208,7 +294,12 @@ pub fn job(originals: &[Original], job: &Job, options: &Options) -> Outcome {
 /// Writes what the test found over a run, and says whether it passed.
 /// Where the run is whole, the waits, the folders and the table are held
 /// against it.
-pub fn finish(mut total: Outcome, programs: usize, options: &Options) -> bool {
+pub fn finish(
+    mut total: Outcome,
+    programs: usize,
+    Made { made, possible }: Made,
+    options: &Options,
+) -> bool {
     let waits = &options.waits;
     if options.whole {
         total.failures.extend(waits.stale(&total.waited));
@@ -228,9 +319,11 @@ pub fn finish(mut total: Outcome, programs: usize, options: &Options) -> bool {
     }
     let (none, rewritten) = total.table.counts();
     eprintln!(
-        "meetings: {programs} programs, {} checks, {} failed, {} wait; {none} pairs of features \
-         have no statement, {rewritten} only a rewritten one",
+        "meetings: {programs} programs, {} checks ({} of {} rewrites and pairs), {} failed, {} \
+         wait; {none} pairs of features have no statement, {rewritten} only a rewritten one",
         total.checks,
+        made,
+        possible,
         total.failures.len(),
         total.waited.len(),
     );
@@ -461,6 +554,17 @@ impl Stage {
             files,
             folder: None,
         })
+    }
+
+    /// The roots of the run but the library, which a statement names a
+    /// module by.
+    fn roots(&self) -> Vec<String> {
+        self.program
+            .roots
+            .iter()
+            .map(|(root, _)| root.clone())
+            .filter(|root| root != LIBRARY)
+            .collect()
     }
 
     fn texts(&self) -> HashMap<PathBuf, String> {
@@ -888,15 +992,31 @@ impl Met<'_> {
         sites
     }
 
+    /// The features of the statements each site writes in.
+    fn features(&self, stage: &Stage, sites: &[(usize, Site)]) -> Vec<Features> {
+        let roots = stage.roots();
+        let declared: Vec<Declared<'_>> = stage
+            .files
+            .iter()
+            .map(|file| Declared::new(&file.tree, &roots))
+            .collect();
+        sites
+            .iter()
+            .map(|(file, site)| {
+                let statements = stage.files[*file].tree.statements();
+                statements
+                    .skip(site.statement)
+                    .take(site.more + 1)
+                    .fold(Features::default(), |all, statement| {
+                        all.with(declared[*file].of(statement))
+                    })
+            })
+            .collect()
+    }
+
     /// Adds the statements of a stage the compiler accepts to the table.
     fn count(&mut self, stage: &Stage, how: u8) {
-        let roots: Vec<String> = stage
-            .program
-            .roots
-            .iter()
-            .map(|(root, _)| root.clone())
-            .filter(|root| root != LIBRARY)
-            .collect();
+        let roots = stage.roots();
         for file in &stage.files {
             if !file.tree.errors().is_empty() {
                 continue;
@@ -990,20 +1110,37 @@ pub struct Original {
     took: Duration,
     /// The sites of each rewrite of the run, in the order of the run.
     sites: Vec<Vec<(usize, Site)>>,
+    /// The features of the statements each of those sites writes in.
+    features: Vec<Vec<Features>>,
 }
 
 /// One check of the run, with the checks that narrow its failure: a
 /// rewrite of a program at some of its sites, or a pair of rewrites.
+/// Or a rewrite the run does not check, whose statements are counted in
+/// the table.
 pub enum Job {
     /// The program, the rewrite by its place in the run, and the sites.
     Rewrite(usize, usize, Vec<usize>),
     Pair(usize, (Rewrite, Rewrite)),
+    Count(usize, usize, Vec<usize>),
 }
 
 impl Job {
     fn program(&self) -> usize {
         match self {
-            Self::Rewrite(program, ..) | Self::Pair(program, _) => *program,
+            Self::Rewrite(program, ..) | Self::Pair(program, _) | Self::Count(program, ..) => {
+                *program
+            }
+        }
+    }
+
+    /// The rewrite, and the second of a pair.
+    fn rewrites(&self, options: &Options) -> (Rewrite, Option<Rewrite>) {
+        match self {
+            Self::Rewrite(_, rewrite, _) | Self::Count(_, rewrite, _) => {
+                (options.rewrites[*rewrite], None)
+            }
+            Self::Pair(_, (first, second)) => (*first, Some(*second)),
         }
     }
 }
@@ -1062,9 +1199,10 @@ impl Original {
         }
         met.count(&stage, WRITTEN);
         let mut sites = Vec::new();
+        let mut features = Vec::new();
         for &rewrite in &options.rewrites {
             let found = met.sites(&stage, rewrite);
-            if options.pairs.is_some() && !found.is_empty() {
+            if options.pairs && !found.is_empty() {
                 let given = whole(&stage, rewrite, &found);
                 for &second in &options.rewrites {
                     if second != rewrite && !met.sites(&given, second).is_empty() {
@@ -1072,6 +1210,7 @@ impl Original {
                     }
                 }
             }
+            features.push(met.features(&stage, &found));
             sites.push(found);
         }
         let outcome = met.outcome;
@@ -1083,6 +1222,7 @@ impl Original {
                 before,
                 took,
                 sites,
+                features,
             },
             outcome,
         ))
@@ -1105,6 +1245,10 @@ impl Original {
                     let chosen: Vec<usize> = chosen.iter().map(|index| group[*index]).collect();
                     self.stage.apply(rewrite, sites, &chosen)
                 });
+            }
+            Job::Count(_, rewrite, group) => {
+                let (rewrite, sites) = (options.rewrites[*rewrite], &self.sites[*rewrite]);
+                met.count(&self.stage.apply(rewrite, sites, group), REWRITTEN);
             }
             Job::Pair(_, (first, second)) => {
                 let sites = met.sites(&self.stage, *first);

@@ -15,13 +15,13 @@
 //!
 //! A filter is a part of a path under `tests/`, so it names one program or
 //! one folder; with none, every program runs. `tunings=all` takes every
-//! tuning, in the nets of programs and of the oracle, as the run that
-//! closes a phase does. `operator=` is of the oracle; `rewrite=`,
-//! `pairs`, `pairs=all`, `brief` and `write-table` are of meetings. The
-//! nets of a run are those it names with `net=`, or else those its
-//! options are of, or else the net of programs alone: the oracle and
-//! meetings over every program cost three times as much, and run when
-//! named, on the programs a change concerns, and when a phase closes.
+//! tuning, in the nets of programs and of the oracle, and every mutant,
+//! as the run that closes a phase does. `operator=` is of the oracle;
+//! `rewrite=`, `pairs`, `pairs=all`, `brief` and `write-table` are of
+//! meetings. The nets of a run are those it names with `net=`, or else
+//! those its options are of, or else all three. The oracle and meetings
+//! make one check of each kind (`oracle::select`, `meetings::select`),
+//! and every check with `tunings=all` and `pairs=all`.
 //!
 //! Each program is checked once as written, on every thread, by a kernel
 //! that keeps what it admits, and that one check serves the three nets:
@@ -161,8 +161,8 @@ fn main() -> ExitCode {
         .find(|nets| nets.any())
         .unwrap_or(Nets {
             programs: true,
-            oracle: false,
-            meetings: false,
+            oracle: true,
+            meetings: true,
         });
     if nets.meetings
         && let Err(how) = meetings.settle(&filters)
@@ -225,10 +225,11 @@ fn main() -> ExitCode {
         units.extend(first.units);
         read.extend(first.met);
     }
+    let mutants = oracle::select(&mut units, &run.oracle);
     for (piece, cost) in oracle::pieces(&units) {
         work.push((Work::Piece(piece), cost));
     }
-    let (originals, jobs, mut total) = meetings::jobs(read, &run.meetings);
+    let (originals, jobs, mut total, made) = meetings::jobs(read, &run.meetings);
     for (job, cost) in jobs {
         work.push((Work::Job(job), cost));
     }
@@ -268,10 +269,10 @@ fn main() -> ExitCode {
         passed &= count == 0;
     }
     if run.nets.oracle {
-        passed &= oracle::finish(found, checked, units.len(), oracle_whole);
+        passed &= oracle::finish(found, checked, units.len(), mutants, oracle_whole);
     }
     if run.nets.meetings {
-        passed &= meetings::finish(total, checked, &run.meetings);
+        passed &= meetings::finish(total, checked, made, &run.meetings);
     }
     if passed {
         ExitCode::SUCCESS

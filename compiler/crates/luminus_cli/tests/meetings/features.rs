@@ -236,6 +236,11 @@ impl Features {
     pub fn has(self, feature: Feature) -> bool {
         self.0 & (1 << feature as u32) != 0
     }
+
+    /// The features of either set.
+    pub fn with(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
 }
 
 /// What a file declares, which tells a feature of a statement that

@@ -223,6 +223,9 @@ pub struct Seen<'b> {
     pub held: Vec<Option<(Term, Option<Class>)>>,
     /// For a variable, what is known of its binder and those near.
     pub variable: Option<VariableSeen>,
+    /// The form it is a term of, by `shape`, and which of the terms of
+    /// that form it is, in the order of the walk; none at a root.
+    pub within: Option<(&'static str, usize)>,
 }
 
 impl Seen<'_> {
@@ -278,6 +281,8 @@ pub struct Copy<'b> {
     /// The binders of the body of a member, where the next function is
     /// that body.
     body_of: Option<Member>,
+    /// The form whose terms are walked, and how many of them were.
+    within: Option<(&'static str, usize)>,
     /// Whoever looks at each occurrence.
     seen: Option<&'b mut dyn FnMut(Seen<'b>)>,
 }
@@ -336,6 +341,7 @@ impl<'b> Copy<'b> {
             argument_next: None,
             forced: None,
             body_of: None,
+            within: None,
             seen,
         }
     }
@@ -631,6 +637,14 @@ impl<'b> Copy<'b> {
 
     /// Copies a term at the depth it stands at.
     pub fn term(&mut self, term: Term) -> Term {
+        let within = self.within;
+        self.within = Some((shape(&self.from.form(term)), 0));
+        let written = self.term_within(term, within);
+        self.within = within.map(|(form, index)| (form, index + 1));
+        written
+    }
+
+    fn term_within(&mut self, term: Term, within: Option<(&'static str, usize)>) -> Term {
         let at = self.next;
         self.next += 1;
         let from = self.from;
@@ -681,6 +695,7 @@ impl<'b> Copy<'b> {
                 lambdas: self.kinds.len() - self.join_bodies,
                 held,
                 variable,
+                within,
             };
             if let Some(look) = self.seen.as_mut() {
                 look(seen);
@@ -1285,5 +1300,34 @@ fn kind_of(kind: Kinded<Never>, edit: Option<&Edit>) -> Kind {
         (_, Some(Edit::Kind(changed))) => *changed,
         (Kinded::Is(kind), _) => kind,
         (Kinded::Waits(never), _) => match never {},
+    }
+}
+
+/// The name of the variant of a form.
+pub fn shape(form: &Form<'_, Never>) -> &'static str {
+    match form {
+        Form::Variable(_) => "Variable",
+        Form::Mention(..) => "Mention",
+        Form::Sort(..) => "Sort",
+        Form::FunctionType { .. } => "FunctionType",
+        Form::Function { .. } => "Function",
+        Form::Application { .. } => "Application",
+        Form::Match { .. } => "Match",
+        Form::Sequence { .. } => "Sequence",
+        Form::TupleType { .. } => "TupleType",
+        Form::Tuple { .. } => "Tuple",
+        Form::Projection { .. } => "Projection",
+        Form::Field { .. } => "Field",
+        Form::Cut { .. } => "Cut",
+        Form::Mend { .. } => "Mend",
+        Form::Cast { .. } => "Cast",
+        Form::Decided { .. } => "Decided",
+        Form::Ap { .. } => "Ap",
+        Form::Number { .. } => "Number",
+        Form::Offset { .. } => "Offset",
+        Form::List { .. } => "List",
+        Form::Array { .. } => "Array",
+        Form::Sized { .. } => "Sized",
+        Form::Unknown { unknown, .. } => match *unknown {},
     }
 }
