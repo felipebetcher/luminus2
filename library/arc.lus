@@ -941,7 +941,8 @@ public clone = function (
     // succeeds gives two for it, so it does not leave that exit as the loop
     // found it (lang.md 2.14). A value of the count that is zero is .Final,
     // and no exchange expects it: `some` says the guess is not zero.
-    loop (guess: u64 = seed, some: ghost { 0 < natural(guess) } = seeded, handle: Handle(count_id, mine)) unbounded {
+    guess: u64 = seed;
+    loop exchange (some: ghost { 0 < natural(guess) } = seeded, handle: Handle(count_id, mine)) unbounded {
         .Ok(value = (sum = more)) = checked_sum(a = guess, b = 1) else {
             .Error {
                 (
@@ -996,7 +997,8 @@ public clone = function (
             }
             .No {
                 (handle = back, some = above_zero) = taken;
-                self(guess = found, some = above_zero)
+                mutable guess = found;
+                exchange(some = above_zero)
             }
         }
     }

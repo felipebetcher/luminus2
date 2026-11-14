@@ -286,7 +286,7 @@ public lock = function (
     // gives them back as they were. The ticket is a state: the exchange that
     // succeeds puts it in the content, so it does not leave that exit as the
     // loop found it (lang.md 2.14).
-    loop (ticket: Tickets(book, tickets, 1)) unbounded {
+    loop take (ticket: Tickets(book, tickets, 1)) unbounded {
         // The Cell and the Mask at the level are in scope with no name.
         (inside = (w = last)) = invariant.open(handle = shared);
         // The one atomic instruction.
@@ -318,7 +318,7 @@ public lock = function (
             }
             .No {
                 (ticket = back) = taken;
-                self()
+                take()
             }
         }
     }

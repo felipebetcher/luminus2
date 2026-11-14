@@ -1659,11 +1659,11 @@ timeout_to = function (start: Instant, until: Instant) -> i32 {
 // turn that finds it did all the same waits again.
 wait_ever = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits, open: Open(file, waits) = _, events: i16)
     -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Readiness, Error)) {
-    loop (ran: List(Event) = .Nil, effects: Effects(append(ran, done)), open: Open(file, waits)) unbounded {
+    loop poll (open: Open(file, waits)) unbounded {
         (result = found) = wait_for(file, events, milliseconds = -1);
         .Ok(value = readiness) = found else { .Error(reason) { (result = .Error(reason)) } };
         .TimedOut = readiness else { .Ready { (result = .Ok(value = .Ready)) } };
-        self()
+        poll()
     }
 };
 
@@ -1689,7 +1689,7 @@ public wait_until = function (
             (result = found)
         }
     };
-    loop (ran: List(Event) = .Nil, effects: Effects(append(ran, done)), open: Open(file, waits)) unbounded {
+    loop poll (open: Open(file, waits)) unbounded {
         .Ok(value = start) = now(clock = .Monotonic).result else {
             .Error(reason) { (result = .Error(reason)) }
         };
@@ -1700,7 +1700,7 @@ public wait_until = function (
             .Error(reason) { (result = .Error(reason)) }
         };
         .Yes = later < until else { .No { (result = .Ok(value = .TimedOut)) } };
-        self()
+        poll()
     }
 };
 

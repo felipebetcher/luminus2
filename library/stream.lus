@@ -225,14 +225,14 @@ read_memory = function (
     end = at.end;
     data = stream.data;
     (minimum = count) = minimum(a = end - start, b = size);
+    i: u64 = 0;
+    got: List(u8) = .Nil;
     read: (
         got: List(u8),
         long: length(got) == count,
         access: Access(buffer, append(contents(got), drop(length(got), before))),
-    ) = loop (
-        i: u64 = 0,
+    ) = loop bytes (
         below: natural(i) <= natural(count),
-        got: List(u8) = .Nil,
         long: length(got) == i,
         access: Access(buffer, append(contents(got), drop(length(got), before))),
     ) {
@@ -243,7 +243,9 @@ read_memory = function (
         mutable buffer[i] = byte;
         step = store_after_received_adds_byte(got, byte, before, _);
         grown = appending_one_adds_one_to_length(got, byte);
-        self(i = i + 1, got = with_last(got, byte))
+        mutable i = i + 1;
+        mutable got = with_last(got, byte);
+        bytes()
     };
     fresh = read.got;
     long = read.long;
@@ -283,12 +285,12 @@ write_memory = function (
             }
         }
     };
+    i: u64 = 0;
     stored: (
         now: ghost Array(u8, stream.size) = _,
         filled: Filled(now) = _,
         stored: Access(data, now) = _,
-    ) = loop (
-        i: u64 = 0,
+    ) = loop bytes (
         below: natural(i) <= natural(taken),
         now: ghost Array(u8, stream.size),
         filled: Filled(now) = _,
@@ -299,7 +301,8 @@ write_memory = function (
         };
         byte = buffer[i];
         mutable data[end + i] = byte;
-        self(i = i + 1)
+        mutable i = i + 1;
+        bytes()
     };
     mutable at.end = end + taken;
     (open = .(data = stored.stored), result = .Ok(value = .(written = taken)))
@@ -357,12 +360,8 @@ public write_all = function (
     below: natural(written) <= natural(count) = _,
     result: Result(natural(written) == natural(count), Error),
 ) {
-    loop (
-        sent: u64 = 0,
-        below: natural(sent) <= natural(count),
-        ran: List(Event) = .Nil,
-        effects: Effects(append(ran, done)),
-    ) {
+    sent: u64 = 0;
+    loop writes (below: natural(sent) <= natural(count)) {
         .Yes = sent < count else {
             .No { (written = sent, result = .Ok(value = _)) }
         };
@@ -374,7 +373,10 @@ public write_all = function (
             .Ok(value = .(written)) {
                 match written == 0 {
                     .Yes { (written = sent, result = .Error(reason = .NoSpaceLeft)) }
-                    .No { self(sent = sent + written) }
+                    .No {
+                        mutable sent = sent + written;
+                        writes()
+                    }
                 }
             }
         }
@@ -428,14 +430,12 @@ public copy = function (
     below: natural(moved) <= natural(limit) = _,
     result: Result(Unit, Failure),
 ) {
-    loop (
-        moved: u64 = 0,
+    moved: u64 = 0;
+    loop chunks (
         below: natural(moved) <= natural(limit),
         now: ghost Array(u8, n) = before,
         filled: Filled(now) = full,
         access: Access(buffer, now),
-        ran: List(Event) = .Nil,
-        effects: Effects(append(ran, done)),
     ) {
         .Yes = moved < limit else {
             .No { (moved, result = .Ok(value = .())) }
@@ -456,7 +456,10 @@ public copy = function (
                     .Error(reason) {
                         (moved, result = .Error(reason = .WriteFailed(error = reason)))
                     }
-                    .Ok { self(moved = moved + count) }
+                    .Ok {
+                        mutable moved = moved + count;
+                        chunks()
+                    }
                 }
             }
         }
