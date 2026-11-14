@@ -135,11 +135,9 @@ by the kernel and the elaborator, and how a test runs.
 
 24. Done. The search for tokens. `tokens.md`: The search for tokens.
 
-24b. The cut and the mend by field. `memory.md`: A record in a cell;
-    `tokens.md`: The moves of the checker, What the checker knows of its
-    tokens.
-
-    Built; what it did not take is owed by 24d.
+24b. Done. The cut and the mend by field. `memory.md`: A record in a
+    cell; `tokens.md`: The moves of the checker, What the checker knows
+    of its tokens.
 
 24c. Where paths meet. `values.md`: The carried type; `syntax.md`:
     `match`.
@@ -438,8 +436,7 @@ Owes:
 - A vector literal (`memory.md`, Vectors): where a `Vector` is expected,
   a list of exactly `count(lanes)` items is `splat` of the first then
   `insert` of each next, a value form where all are literals. Not read:
-  no program of `tests/` writes one; `examples/lanes.lus` does. Moved
-  from phase 23.
+  no program of `tests/` writes one; `examples/lanes.lus` does.
 - A list written in the left side of a rule of computation is no
   pattern (`rules_in_force.rs`, `Rule::read`; kernel `CLAUDE.md`): it
   asks a key of the tree for a list, read a cell at a time as a closed
