@@ -1670,6 +1670,17 @@ fn operand<'s>(
             Postfix::Index(_) => {
                 return Err(not_read(check, node, "an index after a field or a call"));
             }
+            // `break` is the one field of the name of a loop, which a
+            // jump reads (`loops.rs`, `jump`); no other value has it.
+            Postfix::Break => {
+                return Err(check.run_mut().error(
+                    Code::NoSuchField,
+                    at_node(node),
+                    Message::new(
+                        "only the name of a loop has the field `break`, called: `name.break(value)`",
+                    ),
+                ));
+            }
             _ => return Err(not_read(check, node, "this after an operand")),
         };
         // What stands before the dot is the type of the constructor.

@@ -22,8 +22,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the search tells two addresses apart.
 - `arrays`: a list written where an array is expected, and a list of
   cells seen as an array.
-- `attributes`: the attributes of a top-level statement, read in one
-  place.
+- `attributes`: the attributes of a top-level statement, read against
+  one table of their arguments and places.
 - `blocks`: the statements of a file grouped into blocks, and the paths a
   file writes from a root.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a

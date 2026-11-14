@@ -157,11 +157,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         return Err(Wrong::Malformed.into());
                     }
                 }
-                self.declared_class(type_, true, mark)
+                self.declared_class(type_, true, mark).map(|_| ())
             }
             Declaration::Definition { type_, .. } => {
                 let type_ = self.evaluate(type_, Environment::EMPTY)?;
-                self.declared_class(type_, false, None)
+                self.declared_class(type_, false, None).map(|_| ())
             }
             Declaration::Declared { .. } => Ok(()),
         }
@@ -196,6 +196,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the type as on a binder, and the class is the one the name then
     /// holds the value at.
     ///
+    /// The answer says what the declaration is, which is where its
+    /// attributes may stand (`language/syntax.md`, Attributes).
+    ///
     /// # Errors
     ///
     /// `BareType`, `DeclaredValueNothingGives`, and what `class_of`
@@ -205,15 +208,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         type_: Value<R::Unknown>,
         external: bool,
         mark: Option<Class>,
-    ) -> Result<(), Refusal<R::Unknown>> {
+    ) -> Result<Declared, Refusal<R::Unknown>> {
         if let Some(mark) = mark {
             self.oblige(crate::rules::count::Obligation::Fits { mark, type_ })?;
         }
         let mut result = self.weak_head(type_)?;
-        let function = matches!(result, Value::FunctionType(_));
-        if function {
+        let mut kind = None;
+        let mut sorts = Vec::new();
+        if matches!(result, Value::FunctionType(_)) {
             let mut telescope = self.telescope(result)?;
+            kind = Some(self.telescope_kind(&telescope)?);
             while telescope.given() < telescope.count() {
+                let parameter = self.parameter(&telescope)?;
+                sorts.push(matches!(self.weak_head(parameter)?, Value::Sort(..)));
                 self.bind(&mut telescope)?;
             }
             let under = self.result(&telescope)?;
@@ -222,11 +229,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Value::Sort(class, _) = result {
             return match class {
                 None if external => Err(Wrong::Fault(FaultKind::BareType).into()),
-                _ => Ok(()),
+                _ => Ok(Declared::Sort { class, sorts }),
             };
         }
-        if function {
-            return Ok(());
+        if let Some(kind) = kind {
+            return Ok(Declared::Function(kind));
         }
         let nothing_gives = match mark {
             Some(mark) => self.held(Some(mark), type_, Held::Linear)?.once(),
@@ -262,7 +269,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if nothing_gives || empty || (external && in_program && !address) {
             return Err(Wrong::Fault(FaultKind::DeclaredValueNothingGives).into());
         }
-        Ok(())
+        Ok(Declared::Value)
     }
 
     /// Checks that a `type` that states a class may have it: one written
@@ -1135,4 +1142,20 @@ impl Default for Kernel {
     fn default() -> Self {
         Self::new(Limits::default())
     }
+}
+
+/// What a declaration or a definition is by its type: what
+/// `Check::declared_class` answers.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Declared {
+    /// A type or a former, of the class its sort writes; for a former,
+    /// whether each of its binders, in order, is of a sort.
+    Sort {
+        class: Option<Class>,
+        sorts: Vec<bool>,
+    },
+    /// A function of the kind its type gives, whose result is no sort.
+    Function(luminus_terms::Kind),
+    /// Any other value.
+    Value,
 }

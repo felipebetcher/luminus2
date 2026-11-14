@@ -55,3 +55,9 @@ of_integer: Equal(-1, Integer.Negative(0)) = .Reflexivity;
 // A number waits for the type a later argument fixes.
 pair = function (T: free Type = _, first: T, second: T) -> T { first };
 waited: u16 = pair(1, high_u16);
+
+// A number may be hexadecimal, its digits grouped by `_`.
+base: u64 = 0x4000_1000;
+small: u8 = 0xFF;
+highest: u64 = 0xffff_ffff_ffff_ffff;
+lowest: i8 = -0x80;

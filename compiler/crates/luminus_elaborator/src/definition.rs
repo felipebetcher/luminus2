@@ -561,7 +561,8 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             declared_type,
             symbol,
         } => {
-            crate::attributes::tagged(check, attributes, false)?;
+            let attributes =
+                crate::attributes::read(check, attributes, crate::attributes::Target::External)?;
             let written = new_name(check, name)?;
             // A mark before the type says how the name holds the value.
             let (mark, constant, unmarked) = crate::expression::marked_type(check, declared_type);
@@ -573,7 +574,8 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 ));
             }
             let declared = declared(check, unmarked, first).and_then(|(typed, type_)| {
-                top_level_class(check, type_, true, mark, declared_type)?;
+                let what = top_level_class(check, type_, true, mark, declared_type)?;
+                crate::attributes::placed(check, &attributes, &what, Some(unmarked))?;
                 Ok((typed, type_))
             });
             let member = declared.as_ref().ok().map(|(typed, _)| {
@@ -612,7 +614,9 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 _ => (None, value),
             };
             let is_type = matches!(statement.expression(form), Expression::Type { .. });
-            let tag = crate::attributes::tagged(check, attributes, is_type)?;
+            let target = crate::attributes::Target::definition(statement, value);
+            let attributes = crate::attributes::read(check, attributes, target)?;
+            let tag = attributes.tag;
             if let Some(ahead) = ahead {
                 // The export is that of the declaration, and the name is
                 // `public` where either says so.
@@ -629,7 +633,9 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     .expect("the declaration is there")
                     .defined = true;
                 if !is_type {
-                    return define_ahead(check, member, value, first);
+                    return define_ahead(check, member, value, first).and_then(|declared| {
+                        crate::attributes::placed(check, &attributes, &declared, None)
+                    });
                 }
                 // A `type` declared ahead is the member its declaration
                 // made, so what mentioned it before mentions the type.
@@ -682,7 +688,10 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 return untyped(check, written, outcome);
             }
             let mut member = None;
-            let outcome = definition(check, name, declared_type, value, first, &mut member);
+            let outcome = definition(check, name, declared_type, value, first, &mut member)
+                .and_then(|declared| {
+                    crate::attributes::placed(check, &attributes, &declared, declared_type)
+                });
             if let (Ok(()), Some(member)) = (&outcome, member) {
                 check.run_mut().logs.known_owed.push((written, member));
             }
@@ -1358,7 +1367,12 @@ fn signature(
 }
 
 /// The body of a member declared ahead, against its declared type.
-fn define_ahead(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -> Elab<()> {
+fn define_ahead(
+    check: &mut Ck<'_>,
+    member: Member,
+    value: Node,
+    first: usize,
+) -> Elab<luminus_kernel::Declared> {
     let Some(Declaration::Declared { type_ }) = check.run().writer.declaration(member) else {
         return Err(Wrong::Malformed.into());
     };
@@ -1436,7 +1450,7 @@ fn definition<'s>(
     value: Node,
     first: usize,
     member: &mut Option<Member>,
-) -> Elab<()> {
+) -> Elab<luminus_kernel::Declared> {
     // The member is reserved before its type is walked: a mention there
     // of a member of its own cycle is one of its own
     // (`language/syntax.md`, Termination).
@@ -1455,7 +1469,7 @@ fn definition_of<'s>(
     value: Node,
     first: usize,
     member: &mut Option<Member>,
-) -> Elab<()> {
+) -> Elab<luminus_kernel::Declared> {
     let statement = check.run().statement;
     if let Some(declared_type) = declared_type {
         let (typed, type_) = signature(check, reserved, declared_type, first)?;
@@ -1512,7 +1526,7 @@ fn definition_of<'s>(
             return Err(Wrong::Malformed.into());
         }
         check.run_mut().writer.define(reserved, &written.typed);
-        return Ok(());
+        return top_level_class(check, written.typed.type_(), false, None, value);
     }
     let subject = check.subject();
     check.caller_begins(reserved, false);
@@ -1547,7 +1561,7 @@ fn top_level_class(
     external: bool,
     mark: Option<luminus_terms::Class>,
     node: Node,
-) -> Elab<()> {
+) -> Elab<luminus_kernel::Declared> {
     check
         .declared_class(type_, external, mark)
         .map_err(|refusal| blame(check, refusal.into(), at_node(node)))
@@ -1593,7 +1607,7 @@ fn type_definition(
         );
         let needs = check.own_needs_tag(former)?;
         if !held || erased || !needs {
-            return Err(crate::attributes::misplaced(check, at));
+            return Err(crate::attributes::tag_does_not_fit(check, at));
         }
     }
     Ok(())

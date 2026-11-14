@@ -1,0 +1,31 @@
+// Each attribute takes the arguments and stands where its entry says
+// (`language/syntax.md`, Attributes); anywhere else is LUS1015, and a name
+// that is no attribute LUS1014.
+
+#[inline] inlined = function (x: u64) -> u64 { x };
+#[noinline] by_lambda: function (x: u64) -> u64 = function (x) { x };
+#[cold] external quit: function (status: i32) -> u64;
+#[cold, budget(0x10)] rare = function (x: u64) -> u64 { x };
+#[budget(2)] checked_longer: u64 = 1;
+
+#[inline(1)] f = function (x: u64) -> u64 { x }; //~ ERROR LUS1015
+#[inline, noinline] g = function (x: u64) -> u64 { x }; //~ ERROR LUS1015
+#[inline, inline] h = function (x: u64) -> u64 { x }; //~ ERROR LUS1015
+#[budget(0)] k = function (x: u64) -> u64 { x }; //~ ERROR LUS1015
+#[budget] m = function (x: u64) -> u64 { x }; //~ ERROR LUS1015
+#[budget(-1)] n = function (x: u64) -> u64 { x }; //~ ERROR LUS1015
+
+#[inline] T = type { A, B }; //~ ERROR LUS1015
+#[noinline] v: u64 = 1; //~ ERROR LUS1015
+#[inline] external e: function (x: u64) -> u64; //~ ERROR LUS1015
+#[budget(2)] external d: function (x: u64) -> u64; //~ ERROR LUS1015
+#[inline] erased = ghost function (x: u64) -> u64 { x }; //~ ERROR LUS1015
+#[cold] external Word: free Type; //~ ERROR LUS1015
+#[role(natural_sum)] plus = function (a: u64, b: u64) -> u64 { a }; //~ ERROR LUS1015
+
+#[polarity(n = strict)] external Sized: function (T: Type, n: u64) -> free Type; //~ ERROR LUS1015
+#[polarity(U = strict)] external Box: function (T: Type) -> free Type; //~ ERROR LUS1015
+#[polarity(T = strict)] external Count: function (T: Type) -> u64; //~ ERROR LUS1015
+#[polarity(T = sideways)] external Odd: function (T: Type) -> free Type; //~ ERROR LUS1015
+
+#[fast] q = 1; //~ ERROR LUS1014

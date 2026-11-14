@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Source, Value};
 use luminus_elaborator::{Reached, reaches, writes_cells};
 use luminus_structures::Lines;
-use luminus_syntax::{SyntaxTree, parse};
+use luminus_syntax::{Statement, SyntaxTree, parse};
 
 use crate::in_parallel;
 
@@ -545,11 +545,13 @@ impl Loader<'_> {
                 }
             };
             let file = SourceFile::new(shown, (*module).clone(), text)?;
-            // A file with a syntax error is not checked, and reaches
-            // nothing.
+            // A file with a syntax error is not checked, and reaches what
+            // its statements that parsed whole write, so that the errors
+            // of the files only it reaches are reported too
+            // (`language/errors.md`, What a run reports).
             let mut written = Vec::new();
-            if file.tree.errors().is_empty() && !names.is_empty() {
-                let statements: Vec<_> = file.tree.statements().collect();
+            if !names.is_empty() {
+                let statements = whole_statements(&file.tree);
                 for path in reaches(&statements, &names) {
                     let statement = statements[path.statement as usize];
                     let last = path.steps.last().copied().unwrap_or(path.head);
@@ -703,4 +705,19 @@ fn collect(path: &Path, named: bool, files: &mut Vec<PathBuf>) -> Result<(), Rea
         files.push(path.to_owned());
     }
     Ok(())
+}
+
+/// The statements of a tree that hold no syntax error, in order.
+/// O(the statements and the errors, and the sort of the errors).
+fn whole_statements(tree: &SyntaxTree) -> Vec<Statement<'_>> {
+    let mut starts: Vec<u32> = tree.errors().iter().map(|error| error.start).collect();
+    starts.sort_unstable();
+    let mut next = starts.iter().peekable();
+    tree.statements()
+        .filter(|statement| {
+            let bytes = statement.node_bytes(statement.root());
+            while next.next_if(|&&start| start < bytes.start).is_some() {}
+            !next.peek().is_some_and(|&&start| start < bytes.end)
+        })
+        .collect()
 }

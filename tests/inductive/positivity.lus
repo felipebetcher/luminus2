@@ -43,3 +43,7 @@ Node = ghost type { (kind: Kind, box: List(MailOf(kind))) };
 external Box: function (T: Type) -> free Type;
 Boxed = type { Leaf, Inside(box: Box(Self)) };
 Listed = type (T: Type) { End, More(objective: Objective(T), rest: Self(T)) };
+
+// `polarity(T = p)` names a binder of an `external` that gives a sort.
+#[polarity(T = strict)] external Strict: function (T: Type) -> free Type;
+Branching = type { Leaf, Node(children: Strict(Self)) };

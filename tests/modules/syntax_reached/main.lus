@@ -1,0 +1,5 @@
+// Every syntax error of every file is reported (`language/errors.md`,
+// What a run reports): this file has one, and still reaches
+// `app/broken.lus` through a statement that parsed whole.
+(broken) = app.broken;
+x: u8 = 0 0; //~ ERROR LUS0001
