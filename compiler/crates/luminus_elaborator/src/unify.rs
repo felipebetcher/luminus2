@@ -738,6 +738,22 @@ pub(crate) struct Hypotheses {
     /// The tokens, by the head of their type: each a local or a field at
     /// any depth of one (`tokens.rs`).
     by_token_head: std::collections::HashMap<(usize, u32), Vec<Token>>,
+    /// The same tokens, by the root of their address as written
+    /// (`addresses.rs`).
+    by_root: std::collections::HashMap<crate::addresses::Root, Vec<Token>>,
+    /// The links the equations of addresses in scope make, by the local
+    /// each defines and by the root it defines it under (`addresses.rs`).
+    defined_by: std::collections::HashMap<luminus_kernel::Local<Unknown>, Vec<Linked>>,
+    defined_under: std::collections::HashMap<luminus_kernel::Local<Unknown>, Vec<Linked>>,
+}
+
+/// A link of the scope: the binder of the equation that makes it, with
+/// its place in the scope.
+#[derive(Clone, Copy)]
+struct Linked {
+    position: u32,
+    binder: u32,
+    link: crate::addresses::Link,
 }
 
 /// A token of the scope: the binder it is, or is a field of, with its
@@ -746,6 +762,7 @@ pub(crate) struct Hypotheses {
 pub(crate) struct Token {
     position: u32,
     binder: u32,
+    pub(crate) head: (usize, u32),
     pub(crate) local: luminus_kernel::Local<Unknown>,
     pub(crate) path: Vec<u32>,
     pub(crate) type_: Value<Unknown>,
@@ -828,17 +845,44 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                 let found = Token {
                     position: position as u32,
                     binder,
+                    head,
                     local,
                     path: path.clone(),
                     type_,
                 };
-                check
-                    .run_mut()
-                    .hypotheses
+                let address = crate::tokens::address_of(check, type_)?;
+                let root = crate::addresses::key(check, head, address)?;
+                let hypotheses = &mut check.run_mut().hypotheses;
+                hypotheses
+                    .by_root
+                    .entry(root)
+                    .or_default()
+                    .push(found.clone());
+                hypotheses
                     .by_token_head
                     .entry(head)
                     .or_default()
                     .push(found);
+            }
+            // An equation of addresses links a local to the root it is
+            // defined under.
+            if let Some(link) = address_link(check, type_)? {
+                let linked = Linked {
+                    position: position as u32,
+                    binder,
+                    link,
+                };
+                let hypotheses = &mut check.run_mut().hypotheses;
+                hypotheses
+                    .defined_by
+                    .entry(link.defined)
+                    .or_default()
+                    .push(linked);
+                hypotheses
+                    .defined_under
+                    .entry(link.root)
+                    .or_default()
+                    .push(linked);
             }
             if matches!(check.found_in_scope(type_), Ok(true)) {
                 let head = head_of(check, type_)?;
@@ -897,6 +941,86 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
         }
     }
     Ok(())
+}
+
+/// The link an equation of two addresses makes (`addresses.rs`); none
+/// for any other type.
+fn address_link(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<crate::addresses::Link>> {
+    if !matches!(check.known_head(type_)?, Some(Known::Equal { .. })) {
+        return Ok(None);
+    }
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    if arguments.count() != 3 {
+        return Ok(None);
+    }
+    let of = check.argument_at(arguments, 0)?;
+    if !crate::addresses::is_address_type(check, of)? {
+        return Ok(None);
+    }
+    let left = check.argument_at(arguments, 1)?;
+    let right = check.argument_at(arguments, 2)?;
+    crate::addresses::link(check, left, right)
+}
+
+/// The links in scope where the walk stands that define a local, or that
+/// define a local under a root. O(those links).
+pub(crate) fn defined_by(
+    check: &mut Ck<'_>,
+    local: luminus_kernel::Local<Unknown>,
+) -> Elab<Vec<crate::addresses::Link>> {
+    enter_scope(check)?;
+    let hypotheses = &check.run().hypotheses;
+    Ok(live_links(hypotheses, hypotheses.defined_by.get(&local)))
+}
+
+pub(crate) fn defined_under(
+    check: &mut Ck<'_>,
+    root: luminus_kernel::Local<Unknown>,
+) -> Elab<Vec<crate::addresses::Link>> {
+    enter_scope(check)?;
+    let hypotheses = &check.run().hypotheses;
+    Ok(live_links(hypotheses, hypotheses.defined_under.get(&root)))
+}
+
+/// The links of a list that still stand in scope, innermost first.
+fn live_links(hypotheses: &Hypotheses, links: Option<&Vec<Linked>>) -> Vec<crate::addresses::Link> {
+    let mut found: Vec<&Linked> = links
+        .map(|links| {
+            links
+                .iter()
+                .filter(|linked| {
+                    hypotheses.indexed.get(linked.position as usize) == Some(&linked.binder)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort_by_key(|linked| std::cmp::Reverse(linked.position));
+    found.into_iter().map(|linked| linked.link).collect()
+}
+
+/// The tokens in scope where the walk stands kept under a root,
+/// innermost first. O(the tokens of that root).
+pub(crate) fn tokens_at(check: &mut Ck<'_>, root: crate::addresses::Root) -> Elab<Vec<Token>> {
+    enter_scope(check)?;
+    let run = check.run_mut();
+    let indexed = &run.hypotheses.indexed;
+    let mut found: Vec<Token> = run
+        .hypotheses
+        .by_root
+        .get(&root)
+        .map(|tokens| {
+            tokens
+                .iter()
+                .filter(|token| indexed.get(token.position as usize) == Some(&token.binder))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort_by_key(|token| std::cmp::Reverse(token.position));
+    Ok(found)
 }
 
 /// The tokens in scope where the walk stands whose type has the head

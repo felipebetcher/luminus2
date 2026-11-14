@@ -342,6 +342,11 @@ const DECIDERS: &[Decider] = &[
                  began",
             ),
             (
+                "luminus_elaborator/src/tokens.rs free cast_to",
+                "a token cast to the address asked, a statement in front that uses the token as \
+                 a move does",
+            ),
+            (
                 "luminus_elaborator/src/front.rs free taken_apart",
                 "the equation a read gives, taken apart in front so that the value read is the \
                  content",

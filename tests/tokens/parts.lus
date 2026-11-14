@@ -50,3 +50,10 @@ compared = function (at: Pointer(u64), value: ghost u64, held: Access(at, value)
     same_cells(a = at, b = at);
     (held = _)
 };
+
+// Two halves at addresses an equation of the scope makes one are joined,
+// whichever was bound first.
+across = function (p: Pointer(u64), x: ghost u64, one: Access(p, x, part = 1/2), q: Pointer(u64),
+                   other: Access(q, x, part = 1/2), same: Equal(q, p)) -> (whole: Access(p, x)) {
+    (whole = _)
+};

@@ -92,7 +92,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   after its moves. Among the tokens of its former in scope, a local or a
   field of one, that no use on the path spent (`Check::spent`), the
   address, the first argument of type `Pointer`, chooses by conversion
-  and then decided equality. Pieces at one address are joined, the part
+  and then decided equality: first those at the roots of the class of
+  the address, each through the equations in scope that define a root
+  (`addresses.rs`), then, where none of those answers, every other. Pieces at one address are joined, the part
   asked split off, a free content forgotten where `.Uninitialized` is
   asked, and a `Frozen` thawed where no access answers a request that
   leaves its part open and frozen again after the statement, each a move
