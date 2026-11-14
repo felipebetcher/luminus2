@@ -51,11 +51,11 @@ Lemma subst_program x es e :
 Proof.
   intros Hp Hw. revert e. fix FIX 1.
   intros [y|f xl e|h el|l|op e|op e1 e2| |e el|e|o e|o e1 e2|e0 e1 e2 orf or ow
-         | | | |a e|e1 e2|w op e1 e2 or ow|k w e0 e1 e2| |e0 e1 e2|g c el|t e];
+         | | | |a e|e1 e2|w op e1 e2 or ow|k w e0 e1 e2| |e0 e1 e2|g c el];
     simpl; rewrite ?andb_True; intros Hprog; try done.
   - by case_bool_decide.
   - (* App: the function is written where it is. *)
-    destruct h as [ |f xl body| | | | | | | | | | | | | | | | | | | | | ]; try (destruct Hprog as [[] _]). simpl in *.
+    destruct h as [ |f xl body| | | | | | | | | | | | | | | | | | | | ]; try (destruct Hprog as [[] _]). simpl in *.
     destruct Hprog as [Hb Hel].
     assert (program (if bool_decide (BNamed x ≠ f ∧ BNamed x ∉ xl) then subst x es body
       else body) ∧ weight (if bool_decide (BNamed x ≠ f ∧ BNamed x ∉ xl) then subst x es body
@@ -130,7 +130,7 @@ Lemma fill_item_program Ki x :
   ∃ w, ∀ x', weight (fill_item Ki x') = w + weight x'.
 Proof.
   intros Hp Hx. destruct Ki as [op|op e2|op v1|el|v vl el|o|o e2|o v1|orf or ow e1 e2
-    |orf or ow v0 e2|orf or ow v0 v1|a|e2|v1|el|w op or ow e2|w op or ow v1|t];
+    |orf or ow v0 e2|orf or ow v0 v1|a|e2|v1|el|w op or ow e2|w op or ow v1];
     simpl in *; rewrite ?andb_True in Hp.
   - split; [done|]. split; [done|]. exists 1. intros x'. simpl. lia.
   - destruct Hp as [Hx' He2]. split; [done|]. split; [intros; by apply andb_True|].
@@ -169,7 +169,6 @@ Proof.
     exists (S (weight e2)). intros x'. simpl. lia.
   - destruct Hp as [Hv Hx']. split; [done|]. split; [intros; by apply andb_True|].
     exists (S (weight (of_val v1))). intros x'. simpl. lia.
-  - done.
 Qed.
 
 Lemma fill_program K x :
@@ -211,19 +210,18 @@ Proof.
   - destruct (value_shape (of_val vr) vr (to_of_val vr)) as [? ->]. split; [done|simpl; lia].
 Qed.
 
-Lemma base_step_not_runs M 𝓥 x evt y efs :
-  base.base_step M 𝓥 x evt y efs → is_rec x = false ∧ ∀ t e, x ≠ Runs t e.
+Lemma base_step_not_rec M 𝓥 x evt y efs : base.base_step M 𝓥 x evt y efs → is_rec x = false.
 Proof. by inversion 1. Qed.
 
 Lemma proph_step_program x 𝓥 ρ κ y 𝓥' ρ' :
   nopro_lang.proph_step (mkExpr x 𝓥) ρ κ (mkExpr y 𝓥') ρ' [] → program x →
-  program y ∧ weight y < weight x ∧ is_rec x = false ∧ ∀ t e, x ≠ Runs t e.
+  program y ∧ weight y < weight x ∧ is_rec x = false.
 Proof.
   intros Hstep Hp. inversion Hstep as [e0 σ κ0 e0' σ' efs ps xs MemStep| | | |]; subst.
   - inversion MemStep; subst.
     all: try lazymatch goal with
       | H : base.base_step _ _ _ _ _ _ |- _ =>
-          destruct (base_step_not_runs _ _ _ _ _ _ H);
+          pose proof (base_step_not_rec _ _ _ _ _ _ H);
           destruct (base_step_program _ _ _ _ _ H Hp); by split_and!
       end.
     + split; [done|]. simpl. split; [lia|done].
@@ -243,40 +241,15 @@ Proof.
   by rewrite /nopro_lang.fill_item /= IH.
 Qed.
 
-Lemma nopro_ectx_fill K x 𝓥 :
-  @ectx_language.fill nopro_ectx_lang K (mkExpr x 𝓥) = mkExpr (fill K x) 𝓥.
-Proof. exact (nopro_fill K x 𝓥). Qed.
-
-Lemma fill_app_item K Ki x : fill (K ++ [Ki]) x = fill_item Ki (fill K x).
-Proof. by rewrite /fill foldl_app. Qed.
-
-(** A step of a thread that is no ghost step keeps it a program, at the same
-    [Runs], and makes its weight go down. *)
-Lemma real_step_program t e 𝓥 ρ κ e' ρ' :
-  program e →
-  @language.prim_step nopro_lang (mkExpr (Runs t e) 𝓥) ρ κ e' ρ' [] →
-  ∃ e2 𝓥2, e' = mkExpr (Runs t e2) 𝓥2 ∧ program e2 ∧ weight e2 < weight e.
+Lemma waits_fill K t x 𝓥 :
+  @ectx_language.fill waits_ectx_lang K (WExpr t (mkExpr x 𝓥)) = WExpr t (mkExpr (fill K x) 𝓥).
 Proof.
-  intros Hp Hstep. inversion Hstep as [K [x 𝓥x] [y 𝓥y] Hfill Hfill' Hbase]; subst.
-  rewrite nopro_ectx_fill in Hfill. injection Hfill as Hfill <-.
-  rewrite nopro_ectx_fill.
-  destruct (decide (K = [])) as [->|HK].
-  - simpl in Hfill. subst x. exfalso.
-    inversion Hbase; subst.
-    lazymatch goal with H : nopro_lang.base_step _ _ _ _ _ _ |- _ => inversion H; subst end;
-      lazymatch goal with H : base.base_step _ _ _ _ _ _ |- _ => inversion H end.
-  - destruct (exists_last HK) as (K' & Ki & ->).
-    rewrite fill_app_item in Hfill.
-    destruct Ki; simpl in Hfill; try discriminate. injection Hfill as -> Hfill.
-    assert (is_rec x = false) as Hx.
-    { destruct x; try done. inversion Hbase; subst.
-      lazymatch goal with H : nopro_lang.base_step _ _ _ _ _ _ |- _ => inversion H; subst end;
-        lazymatch goal with H : base.base_step _ _ _ _ _ _ |- _ => inversion H end. }
-    rewrite Hfill in Hp.
-    destruct (fill_program K' x Hp Hx) as (Hpx & Hfill_p & [w Hw]).
-    destruct (proph_step_program _ _ _ _ _ _ _ Hbase Hpx) as (Hpy & Hlt & _).
-    exists (fill K' y), 𝓥y. split; [by rewrite fill_app_item|].
-    split; [by apply Hfill_p|]. rewrite Hfill !Hw. lia.
+  change (@ectx_language.fill waits_ectx_lang K (WExpr t (mkExpr x 𝓥)))
+    with (ectxi_language.fill (Λ := waits_ectxi_lang) K (WExpr t (mkExpr x 𝓥))).
+  revert x. induction K as [|Ki K IH]; intros x; [done|].
+  change (ectxi_language.fill (Λ := waits_ectxi_lang) (Ki :: K) (WExpr t (mkExpr x 𝓥)))
+    with (ectxi_language.fill (Λ := waits_ectxi_lang) K (wfill_item Ki (WExpr t (mkExpr x 𝓥)))).
+  by rewrite /wfill_item /nopro_lang.fill_item /= IH.
 Qed.
 
 (** * Each ghost step is a step of [system.v] *)
@@ -333,56 +306,99 @@ Proof.
   by destruct (subst_l_program _ _ _ _ Hall Hsub Hb).
 Qed.
 
-(** A step of thread [Runs t x] either is no ghost step, keeps the ghost state
-    and makes the weight go down or ends the thread, or is a step of thread
-    [t] of [system.v]. *)
-Lemma machine_step_cases t x 𝓥 ρ c lab κ e' ρ' c' lab' efs :
+(** The literals of a ghost operation are values, and programs of no
+    weight. *)
+Lemma literal_program n : program (literal n) ∧ weight (literal n) = 0.
+Proof. done. Qed.
+
+(** How many waits on [s] are left to the threads, and whether a label is a
+    wait on [s]. *)
+Definition tokens (s : nat) (obs : list (nat * nat)) : nat :=
+  length (filter (λ o, o.2 = s) obs).
+
+Definition waits_on (s : nat) (lab : option (nat * kind)) : nat :=
+  match lab with Some (_, Wait s') => if decide (s' = s) then 1 else 0 | _ => 0 end.
+
+Lemma tokens_app s obs1 obs2 : tokens s (obs1 ++ obs2) = tokens s obs1 + tokens s obs2.
+Proof. by rewrite /tokens filter_app length_app. Qed.
+
+(** A step of a thread with the number [t], at a program [x], either is no
+    ghost step, keeps the ghost state and makes the weight go down, or is a
+    step of thread [t] of [system.v]. Neither adds a wait on a signal that is
+    set, and a wait on [s] spends one. *)
+Lemma machine_step_cases t x 𝓥 ρ c obs lab κ e' ρ' c' obs' lab' efs :
   program x →
-  machine_step (mkExpr (Runs t x) 𝓥) (ρ, c, lab) κ e' (ρ', c', lab') efs →
-  (lab' = None ∧ c' = c ∧ efs = [] ∧
-    ((∃ x' 𝓥', e' = mkExpr (Runs t x') 𝓥' ∧ program x' ∧ weight x' < weight x) ∨
-     (is_Some (nopro_lang.to_val e') ∧ ∃ owed, config_threads c !! t = Some (Thread [] owed)))) ∨
-  (∃ k, lab' = Some (t, k) ∧ wstep c t k c' ∧
-    (∃ x' 𝓥', e' = mkExpr (Runs t x') 𝓥' ∧ program x') ∧
+  @language.prim_step waits_lang (WExpr t (mkExpr x 𝓥)) (WState ρ c obs lab) κ e'
+    (WState ρ' c' obs' lab') efs →
+  (∀ s, s ∈ config_set c → tokens s obs' + waits_on s lab' ≤ tokens s obs) ∧
+  ((lab' = None ∧ c' = c ∧ efs = [] ∧
+    ∃ x' 𝓥', e' = WExpr t (mkExpr x' 𝓥') ∧ program x' ∧ weight x' < weight x) ∨
+   (∃ k, lab' = Some (t, k) ∧ wstep c t k c' ∧
+    (∃ x' 𝓥', e' = WExpr t (mkExpr x' 𝓥') ∧ program x') ∧
     ((efs = [] ∧ k ≠ Spawn) ∨ (k = Spawn ∧ ∃ body 𝓥', program body ∧
-      efs = [mkExpr (Runs (length (config_threads c)) body) 𝓥']))).
+      efs = [WExpr (length (config_threads c)) (mkExpr body 𝓥')])))).
 Proof.
   intros Hx Hstep.
-  inversion Hstep; subst.
+  inversion Hstep as [K [t1 [x1 𝓥1]] [t2 [x2 𝓥2]] Hfill Hfill' Hbase]; subst.
+  rewrite waits_fill in Hfill. injection Hfill as -> Hfill <-.
+  rewrite waits_fill. subst x.
+  assert (∀ y, program y → program (fill K y)) as Hfill_p.
+  { intros y Hy. destruct (decide (is_rec x1 = false)) as [Hr|Hr].
+    - destruct (fill_program K x1 Hx Hr) as (_ & Hf & _). by apply Hf.
+    - destruct x1; try done. exfalso. inversion Hbase; subst.
+      match goal with H : nopro_lang.proph_step _ _ _ _ _ _ |- _ => inversion H; subst end.
+      match goal with H : nopro_lang.base_step _ _ _ _ _ _ |- _ => inversion H; subst end;
+        match goal with H : base.base_step _ _ _ _ _ _ |- _ => inversion H end. }
+  inversion Hbase; subst.
   - (* A step of the machine of [lang.v]. *)
-    left. split; [done|]. split; [done|]. split; [done|]. left.
-    by eapply real_step_program.
-  - (* The thread ends. *)
-    left. split; [done|]. split; [done|]. split; [done|]. right.
-    split; [rewrite /nopro_lang.to_val /= to_of_val; by eexists|]. eauto.
-  - (* A call. *)
-    destruct (fill_program K _ Hx eq_refl) as (_ & Hfill & _).
-    right. eexists. split; [done|]. split; [by eapply after_call_step|].
-    split; [eexists _, _; split; [done|]; apply Hfill; by eapply call_body_program|]. left. split; [done|discriminate].
-  -
-    destruct (fill_program K _ Hx eq_refl) as (_ & Hfill & _).
-    right. eexists. split; [done|]. split; [by eapply after_self_call_step|].
-    split; [eexists _, _; split; [done|]; apply Hfill; by eapply call_body_program|]. left. split; [done|discriminate].
-  -
-    destruct (fill_program K _ Hx eq_refl) as (_ & Hfill & _).
-    right. eexists. split; [done|]. split; [by eapply after_wait_step|].
-    split; [eexists _, _; split; [done|]; apply Hfill; by eapply call_body_program|]. left. split; [done|discriminate].
-  -
-    destruct (fill_program K _ Hx eq_refl) as (_ & Hfill & _).
-    right. eexists. split; [done|]. split; [by eapply after_return_step|].
-    split; [eexists _, _; split; [done|]; apply Hfill; by destruct (value_shape (of_val v) v (to_of_val v))|]. left. split; [done|discriminate].
-  -
-    destruct (fill_program K _ Hx eq_refl) as (_ & Hfill & _).
-    right. eexists. split; [done|]. split; [by eapply after_spawn_step|].
-    split; [eexists _, _; split; [done|]; apply Hfill; done|]. right. split; [done|]. by eexists _, _.
-  -
-    destruct (fill_program K _ Hx eq_refl) as (_ & Hfill & _).
-    right. eexists. split; [done|]. split; [by eapply after_make_step|].
-    split; [eexists _, _; split; [done|]; apply Hfill; done|]. left. split; [done|discriminate].
-  -
-    destruct (fill_program K _ Hx eq_refl) as (_ & Hfill & _).
-    right. eexists. split; [done|]. split; [by eapply after_set_step|].
-    split; [eexists _, _; split; [done|]; apply Hfill; by destruct (value_shape (of_val v) v (to_of_val v))|]. left. split; [done|discriminate].
+    split; [intros; simpl; lia|]. left. split; [done|]. split; [done|]. split; [done|].
+    match goal with H : nopro_lang.proph_step _ _ _ _ _ _ |- _ => rename H into Hp end.
+    assert (is_rec x1 = false) as Hr0.
+    { destruct x1; try done. inversion Hp; subst.
+      match goal with H : nopro_lang.base_step _ _ _ _ _ _ |- _ => inversion H; subst end;
+        match goal with H : base.base_step _ _ _ _ _ _ |- _ => inversion H end. }
+    destruct (proph_step_program _ _ _ _ _ _ _ Hp) as (Hy & Hlt & Hr).
+    { by destruct (fill_program K x1 Hx Hr0). }
+    exists (fill K x2), 𝓥2. split; [done|]. split.
+    + destruct (fill_program K x1 Hx Hr) as (Hx1 & Hf & _). by apply Hf.
+    + destruct (fill_program K x1 Hx Hr) as (_ & _ & [w Hw]). rewrite !Hw. lia.
+  - split; [intros; simpl; lia|]. right. eexists. split; [done|].
+    split; [by eapply after_call_step|]. split; [eexists _, _; split; [done|];
+      apply Hfill_p; by eapply call_body_program|]. left. split; [done|discriminate].
+  - split; [intros; simpl; lia|]. right. eexists. split; [done|].
+    split; [by eapply after_self_call_step|]. split; [eexists _, _; split; [done|];
+      apply Hfill_p; by eapply call_body_program|]. left. split; [done|discriminate].
+  - split.
+    { intros s' Hs'. rewrite !tokens_app /tokens /waits_on /=.
+      rewrite filter_cons /=. destruct (decide (s = s')); simpl; lia. }
+    right. eexists. split; [done|].
+    split; [by eapply after_wait_step|]. split; [eexists _, _; split; [done|];
+      apply Hfill_p; by eapply call_body_program|]. left. split; [done|discriminate].
+  - split; [intros; simpl; lia|]. right. eexists. split; [done|].
+    split; [by eapply after_return_step|]. split; [eexists _, _; split; [done|];
+      apply Hfill_p; by destruct (value_shape (of_val v) v (to_of_val v))|].
+    left. split; [done|discriminate].
+  - split; [intros; simpl; lia|]. right. eexists. split; [done|].
+    split; [by eapply after_spawn_step|]. split; [eexists _, _; split; [done|];
+      by apply Hfill_p|]. right. split; [done|]. by eexists _, _.
+  - split; [intros; simpl; lia|]. right. eexists. split; [done|].
+    split; [by eapply after_make_step|]. split; [eexists _, _; split; [done|];
+      by apply Hfill_p|]. left. split; [done|discriminate].
+  - split; [intros; simpl; lia|]. right. eexists. split; [done|].
+    split; [by eapply after_set_step|]. split; [eexists _, _; split; [done|];
+      apply Hfill_p; by destruct (value_shape (of_val v) v (to_of_val v))|].
+    left. split; [done|discriminate].
+  - (* An observation: no ghost step. *)
+    split.
+    { intros s' Hs'. simpl. destruct (decide (v = LitV u)) as [Hv|Hv]; [|lia].
+      match goal with H : v = LitV u → _ |- _ => destruct (H Hv) as [_ Hnot] end.
+      rewrite /tokens filter_cons /=. rewrite decide_False; [lia|].
+      simpl. intros ->. done. }
+    left. split; [done|]. split; [done|]. split; [done|].
+    eexists (fill K (of_val v)), _. split; [done|].
+    destruct (fill_program K _ Hx eq_refl) as (_ & Hf & [w Hw]).
+    destruct (value_shape (of_val v) v (to_of_val v)) as [Hpv Hwv].
+    split; [by apply Hf|]. rewrite !Hw Hwv. simpl. lia.
 Qed.
 
 (** * Runs of the machine *)
@@ -395,118 +411,104 @@ Proof.
   - specialize (IH i Hi Hlt). lia.
 Qed.
 
-Lemma wstep_spawn_length c t c' :
-  wstep c t Spawn c' → length (config_threads c') = S (length (config_threads c)).
-Proof.
-  inversion 1; subst. simpl. rewrite length_app length_insert. simpl. lia.
-Qed.
-
-Lemma wstep_length c t k c' :
-  wstep c t k c' → length (config_threads c) ≤ length (config_threads c').
-Proof. intros Hstep. apply (grows_threads _ _ (grows_step _ _ _ _ _ _ _ Hstep)). Qed.
-
 Lemma wstep_alive c t k c' :
   wstep c t k c' → ∃ f fs owed, config_threads c !! t = Some (Thread (f :: fs) owed).
 Proof. apply step_top. Qed.
 
 (** A step of the pool: thread [p] steps, and the threads it makes go at the
     end. *)
-Definition pool_step (es : list nopro_lang.expr) (σ : wstate) (p : nat)
-    (es' : list nopro_lang.expr) (σ' : wstate) : Prop :=
-  ∃ e κ e' efs, es !! p = Some e ∧ machine_step e σ κ e' σ' efs ∧ es' = <[p := e']> es ++ efs.
+Definition pool_step (es : list wexpr) (σ : wstate) (p : nat) (es' : list wexpr) (σ' : wstate) :
+    Prop :=
+  ∃ e κ e' efs, es !! p = Some e ∧ @language.prim_step waits_lang e σ κ e' σ' efs ∧
+    es' = <[p := e']> es ++ efs.
+
+Lemma lookup_pool (es efs : list wexpr) p e' q :
+  p < length es →
+  (<[p := e']> es ++ efs) !! q =
+    if decide (q = p) then Some e'
+    else if decide (q < length es) then es !! q else efs !! (q - length es).
+Proof.
+  intros Hp. destruct (decide (q = p)) as [->|Hne].
+  - rewrite lookup_app_l; [|by rewrite length_insert]. by rewrite list_lookup_insert_eq.
+  - destruct (decide (q < length es)).
+    + rewrite lookup_app_l; [|by rewrite length_insert]. by rewrite list_lookup_insert_ne.
+    + rewrite lookup_app_r; [|rewrite length_insert; lia]. by rewrite length_insert.
+Qed.
 
 Section machine_run.
-  Context (configs : nat → list nopro_lang.expr * wstate) (labels : nat → nat).
+  Context (configs : nat → list wexpr * wstate) (labels : nat → nat).
 
   Definition machine_run : Prop :=
     ∀ j, pool_step (configs j).1 (configs j).2 (labels j) (configs (S j)).1 (configs (S j)).2.
 
   (** A thread that is not a value takes a step later. *)
   Definition machine_fair : Prop :=
-    ∀ j p e, (configs j).1 !! p = Some e → nopro_lang.to_val e = None →
-      ∃ j', j ≤ j' ∧ labels j' = p.
+    ∀ j p e, (configs j).1 !! p = Some e → wto_val e = None → ∃ j', j ≤ j' ∧ labels j' = p.
 
-  Definition ghost_state (j : nat) : wconfig := (configs j).2.1.2.
+  Definition ghost_state (j : nat) : wconfig := wstate_ghost (configs j).2.
+  Definition observed (j : nat) : list (nat * nat) := wstate_observed (configs j).2.
 
   (** The label of the step at [j], where it is a ghost step. *)
-  Definition ghost_label (j : nat) : option (nat * kind) := (configs (S j)).2.2.
+  Definition ghost_label (j : nat) : option (nat * kind) := wstate_label (configs (S j)).2.
 
-  (** Once a signal is set, ghost waits on it stop. *)
-  Definition machine_visible : Prop :=
-    ∀ s j, s ∈ config_set (ghost_state j) →
-      ∃ n, ∀ j' t, n ≤ j' → ghost_label j' ≠ Some (t, Wait s).
+  (** A thread that has ended has no frame left in the ghost state. *)
+  Definition machine_ended : Prop :=
+    ∀ j p e, (configs j).1 !! p = Some e → is_Some (wto_val e) →
+      ∀ f fs owed, config_threads (ghost_state j) !! wexpr_thread e ≠ Some (Thread (f :: fs) owed).
 
   Context (Hrun : machine_run).
 
-  (** The threads of the machine and the threads of the ghost state. *)
-  Record roots (es : list nopro_lang.expr) (c : wconfig) : Prop := {
-    roots_shape : ∀ p e, es !! p = Some e →
-      is_Some (nopro_lang.to_val e) ∨ ∃ t x 𝓥, e = mkExpr (Runs t x) 𝓥 ∧ program x;
+  (** Every thread runs a program, and a thread of the ghost state with a
+      frame is a thread of the pool. *)
+  Record roots (es : list wexpr) (c : wconfig) : Prop := {
+    roots_program : ∀ p e, es !! p = Some e → program (nopro_lang.expr_expr (wexpr_expr e));
     roots_alive : ∀ t f fs owed, config_threads c !! t = Some (Thread (f :: fs) owed) →
-      ∃ p x 𝓥, es !! p = Some (mkExpr (Runs t x) 𝓥);
+      ∃ p e, es !! p = Some e ∧ wexpr_thread e = t;
   }.
 
-  Lemma lookup_pool (es efs : list nopro_lang.expr) p e' q :
-    p < length es →
-    (<[p := e']> es ++ efs) !! q =
-      if decide (q = p) then Some e'
-      else if decide (q < length es) then es !! q else efs !! (q - length es).
+  Lemma roots_step es ρ c obs lab p es' ρ' c' obs' lab' :
+    roots es c → pool_step es (WState ρ c obs lab) p es' (WState ρ' c' obs' lab') →
+    roots es' c'.
   Proof.
-    intros Hp. destruct (decide (q = p)) as [->|Hne].
-    - rewrite lookup_app_l; [|by rewrite length_insert]. by rewrite list_lookup_insert_eq.
-    - destruct (decide (q < length es)).
-      + rewrite lookup_app_l; [|by rewrite length_insert]. by rewrite list_lookup_insert_ne.
-      + rewrite lookup_app_r; [|rewrite length_insert; lia]. by rewrite length_insert.
-  Qed.
-
-  Lemma roots_step es ρ c lab p es' ρ' c' lab' :
-    roots es c → pool_step es (ρ, c, lab) p es' (ρ', c', lab') → roots es' c'.
-  Proof.
-    intros [Hshape Halive] (e & κ & e' & efs & Hp & Hstep & ->).
+    intros [Hprog Halive] (e & κ & e' & efs & Hp & Hstep & ->).
     assert (p < length es) as Hplen by (by eapply lookup_lt_Some).
-    destruct (Hshape p e Hp) as [[v Hv]|(t & x & 𝓥 & -> & Hx)].
-    { by rewrite (machine_val_stuck _ _ _ _ _ _ Hstep) in Hv. }
-    destruct (machine_step_cases _ _ _ _ _ _ _ _ _ _ _ _ Hx Hstep)
-      as [(-> & -> & -> & Hreal)|(k & -> & Hw & (x' & 𝓥' & -> & Hx') & Hefs)].
-    - (* No ghost step: the ghost state stays, and thread [p] keeps its root or ends. *)
-      constructor.
+    destruct e as [t [x 𝓥]].
+    destruct (machine_step_cases _ _ _ _ _ _ _ _ _ _ _ _ _ _ (Hprog _ _ Hp) Hstep)
+      as [_ [(-> & -> & -> & x' & 𝓥' & -> & Hx' & _)|(k & -> & Hw & (x' & 𝓥' & -> & Hx') & Hefs)]].
+    - constructor.
       + intros q e0. rewrite lookup_pool; [|done].
-        destruct (decide (q = p)) as [->|Hne].
-        * intros [= <-]. destruct Hreal as [(x' & 𝓥' & -> & Hx' & _)|[Hv _]]; [|by left].
-          right. eauto.
-        * destruct (decide (q < length es)); [by apply Hshape|by rewrite lookup_nil].
-      + intros t0 f fs owed Ht0. destruct (Halive t0 f fs owed Ht0) as (p0 & x0 & 𝓥0 & Hp0).
+        destruct (decide (q = p)) as [->|Hne]; [by intros [= <-]|].
+        destruct (decide (q < length es)); [by apply Hprog|by rewrite lookup_nil].
+      + intros t0 f fs owed Ht0. destruct (Halive t0 f fs owed Ht0) as (p0 & e0 & Hp0 & <-).
         destruct (decide (p0 = p)) as [->|Hne].
-        * rewrite Hp in Hp0. injection Hp0 as <- <- <-.
-          destruct Hreal as [(x' & 𝓥' & -> & _)|[_ (owed' & Ht')]].
-          -- exists p, x', 𝓥'. rewrite lookup_pool; [|done]. by rewrite decide_True.
-          -- by rewrite Ht0 in Ht'.
-        * exists p0, x0, 𝓥0. rewrite lookup_pool; [|done].
+        * rewrite Hp in Hp0. injection Hp0 as <-. exists p, (WExpr t (mkExpr x' 𝓥')).
+          rewrite lookup_pool; [|done]. by rewrite decide_True.
+        * exists p0, e0. rewrite lookup_pool; [|done].
           rewrite decide_False; [|done]. rewrite decide_True; [done|].
           by eapply lookup_lt_Some.
-    - (* A ghost step of thread [t]. *)
-      constructor.
+    - constructor.
       + intros q e0. rewrite lookup_pool; [|done].
-        destruct (decide (q = p)) as [->|Hne].
-        * intros [= <-]. right. eauto.
-        * destruct (decide (q < length es)); [by apply Hshape|].
-          destruct Hefs as [[-> _]|(_ & body & 𝓥b & Hb & ->)]; [by rewrite lookup_nil|].
-          destruct (q - length es) as [|]; simpl; [|by rewrite lookup_nil].
-          intros [= <-]. right. eauto.
+        destruct (decide (q = p)) as [->|Hne]; [by intros [= <-]|].
+        destruct (decide (q < length es)); [by apply Hprog|].
+        destruct Hefs as [[-> _]|(_ & body & 𝓥b & Hb & ->)]; [by rewrite lookup_nil|].
+        destruct (q - length es) as [|]; simpl; [|by rewrite lookup_nil].
+        by intros [= <-].
       + intros t0 f fs owed Ht0.
         destruct (decide (t0 = t)) as [->|Hne].
-        { exists p, x', 𝓥'. rewrite lookup_pool; [|done]. by rewrite decide_True. }
-        assert (t0 < length (config_threads c') ) as Ht0len by (by eapply lookup_lt_Some).
+        { exists p, (WExpr t (mkExpr x' 𝓥')). rewrite lookup_pool; [|done].
+          by rewrite decide_True. }
+        assert (t0 < length (config_threads c')) as Ht0len by (by eapply lookup_lt_Some).
         destruct (step_length _ _ _ _ _ _ _ _ Hw Ht0len) as [Hold|[-> ->]].
         * rewrite (step_other _ _ _ _ _ _ _ _ Hw Hne Hold) in Ht0.
-          destruct (Halive t0 f fs owed Ht0) as (p0 & x0 & 𝓥0 & Hp0).
+          destruct (Halive t0 f fs owed Ht0) as (p0 & e0 & Hp0 & <-).
           destruct (decide (p0 = p)) as [->|Hnep].
-          { rewrite Hp in Hp0. by injection Hp0 as <- _ _. }
-          exists p0, x0, 𝓥0. rewrite lookup_pool; [|done].
+          { rewrite Hp in Hp0. by injection Hp0 as <-. }
+          exists p0, e0. rewrite lookup_pool; [|done].
           rewrite decide_False; [|done]. rewrite decide_True; [done|].
           by eapply lookup_lt_Some.
         * destruct Hefs as [[_ Hns]|(_ & body & 𝓥b & Hb & ->)]; [done|].
-          exists (length es), body, 𝓥b. rewrite lookup_pool; [|done].
+          exists (length es), (WExpr (length (config_threads c)) (mkExpr body 𝓥b)).
+          rewrite lookup_pool; [|done].
           rewrite decide_False; [|lia]. rewrite decide_False; [|lia].
           by rewrite Nat.sub_diag.
   Qed.
@@ -517,67 +519,59 @@ Section machine_run.
   Proof.
     induction j as [|j IH]; [done|].
     pose proof (Hrun j) as Hstep. unfold ghost_state in *.
-    destruct (configs j) as [es [[ρ c] lab]], (configs (S j)) as [es' [[ρ' c'] lab']].
+    destruct (configs j) as [es [ρ c obs lab]], (configs (S j)) as [es' [ρ' c' obs' lab']].
     by eapply roots_step.
   Qed.
 
   (** The weight of the threads of the pool. *)
-  Definition pool_weight (es : list nopro_lang.expr) : nat :=
-    sum_list ((λ e, weight (nopro_lang.expr_expr e)) <$> es).
+  Definition pool_weight (es : list wexpr) : nat :=
+    sum_list ((λ e, weight (nopro_lang.expr_expr (wexpr_expr e))) <$> es).
 
   (** What the step at [j] does. *)
   Lemma step_at j :
-    ∃ t x 𝓥, (configs j).1 !! labels j = Some (mkExpr (Runs t x) 𝓥) ∧ program x ∧
+    ∃ t x 𝓥, (configs j).1 !! labels j = Some (WExpr t (mkExpr x 𝓥)) ∧ program x ∧
       (∀ q, q ≠ labels j → q < length (configs j).1 →
         (configs (S j)).1 !! q = (configs j).1 !! q) ∧
+      (∀ s, s ∈ config_set (ghost_state j) →
+        tokens s (observed (S j)) + waits_on s (ghost_label j) ≤ tokens s (observed j)) ∧
       ((ghost_label j = None ∧ ghost_state (S j) = ghost_state j ∧
-        length (configs (S j)).1 = length (configs j).1 ∧
         pool_weight (configs (S j)).1 < pool_weight (configs j).1 ∧
-        ((∃ x' 𝓥', (configs (S j)).1 !! labels j = Some (mkExpr (Runs t x') 𝓥') ∧
+        ∃ x' 𝓥', (configs (S j)).1 !! labels j = Some (WExpr t (mkExpr x' 𝓥')) ∧
            weight x' < weight x) ∨
-         (∃ owed, config_threads (ghost_state j) !! t = Some (Thread [] owed)))) ∨
        (∃ k, ghost_label j = Some (t, k) ∧ wstep (ghost_state j) t k (ghost_state (S j)))).
   Proof.
     pose proof (Hrun j) as (e & κ & e' & efs & Hp & Hstep & Hes').
-    pose proof (roots_at j) as [Hshape _].
-    unfold ghost_label, ghost_state in *.
-    destruct (configs j) as [es [[ρ c] lab]], (configs (S j)) as [es'' [[ρ' c'] lab']].
+    pose proof (roots_at j) as [Hprog _].
+    unfold ghost_label, ghost_state, observed in *.
+    destruct (configs j) as [es [ρ c obs lab]], (configs (S j)) as [es'' [ρ' c' obs' lab']].
     simpl in *. subst es''.
     assert (labels j < length es) as Hplen by (by eapply lookup_lt_Some).
-    destruct (Hshape _ e Hp) as [[v Hv]|(t & x & 𝓥 & -> & Hx)].
-    { by rewrite (machine_val_stuck _ _ _ _ _ _ Hstep) in Hv. }
+    destruct e as [t [x 𝓥]].
+    pose proof (Hprog _ _ Hp) as Hx. simpl in Hx.
     exists t, x, 𝓥. split; [done|]. split; [done|]. split.
     { intros q Hq Hqlen. rewrite lookup_pool; [|done].
       rewrite decide_False; [|done]. by rewrite decide_True. }
-    destruct (machine_step_cases _ _ _ _ _ _ _ _ _ _ _ _ Hx Hstep)
-      as [(-> & -> & -> & Hreal)|(k & -> & Hw & _)]; [left|right; by eexists].
-    split; [done|]. split; [done|]. rewrite app_nil_r length_insert. split; [done|].
-    assert (∀ e0, weight (nopro_lang.expr_expr e0) < weight (Runs t x) →
-      pool_weight (<[labels j := e0]> es) < pool_weight es) as Hpool.
-    { intros e0 Hlt. unfold pool_weight. rewrite list_fmap_insert.
-      apply (sum_insert_lt _ _ (weight (Runs t x))); [|done].
-      by rewrite list_lookup_fmap Hp. }
-    destruct Hreal as [(x' & 𝓥' & -> & _ & Hlt)|[[v Hv] Hend]].
-    - split; [apply Hpool; simpl; lia|]. left. exists x', 𝓥'.
-      rewrite list_lookup_insert_eq; [|done]. split; [done|lia].
-    - split; [|by right]. apply Hpool.
-      apply nopro_lang.of_to_val in Hv as <-. destruct v as [v 𝓥v].
-      simpl. destruct (value_shape (of_val v) v (to_of_val v)) as [_ ->]. lia.
+    destruct (machine_step_cases _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hx Hstep)
+      as [Htok [(-> & -> & -> & x' & 𝓥' & -> & _ & Hlt)|(k & -> & Hw & _)]];
+      (split; [done|]); [left|right; by eexists].
+    split; [done|]. split; [done|]. rewrite app_nil_r. split.
+    - unfold pool_weight. rewrite list_fmap_insert.
+      apply (sum_insert_lt _ _ (weight x)); [|done]. by rewrite list_lookup_fmap Hp.
+    - exists x', 𝓥'. rewrite list_lookup_insert_eq; [|done]. split; [done|lia].
   Qed.
 
   Lemma ghost_none j : ghost_label j = None → ghost_state (S j) = ghost_state j.
   Proof.
-    intros Hn. destruct (step_at j) as (t & x & 𝓥 & _ & _ & _ & [(_ & -> & _)|(k & Hk & _)]);
+    intros Hn. destruct (step_at j) as (t & x & 𝓥 & _ & _ & _ & _ & [(_ & -> & _)|(k & Hk & _)]);
       [done|]. by rewrite Hn in Hk.
   Qed.
 
   Lemma ghost_some j t k : ghost_label j = Some (t, k) →
-    wstep (ghost_state j) t k (ghost_state (S j)) ∧
-    ∃ x 𝓥, (configs j).1 !! labels j = Some (mkExpr (Runs t x) 𝓥).
+    wstep (ghost_state j) t k (ghost_state (S j)).
   Proof.
-    intros Hk. destruct (step_at j) as (t' & x & 𝓥 & Hp & _ & _ & [(Hn & _)|(k' & Hk' & Hw)]).
+    intros Hk. destruct (step_at j) as (t' & x & 𝓥 & _ & _ & _ & _ & [(Hn & _)|(k' & Hk' & Hw)]).
     - by rewrite Hn in Hk.
-    - rewrite Hk in Hk'. injection Hk' as -> ->. eauto.
+    - rewrite Hk in Hk'. by injection Hk' as -> ->.
   Qed.
 
   Definition no_thread_alive (c : wconfig) : Prop :=
@@ -591,8 +585,8 @@ Section machine_run.
       assert (∀ n j, pool_weight (configs j).1 < n → no_thread_alive (ghost_state j) → False)
         as Hall; [|apply (Hall (S (pool_weight (configs j).1)) j); [lia|done]].
       clear j Hnone. induction n as [|n IH]; intros j Hlt Hnone; [lia|].
-      destruct (step_at j) as (t & x & 𝓥 & _ & _ & _ &
-        [(Hn & Hst & _ & Hw & _)|(k & Hk & Hstep)]).
+      destruct (step_at j) as (t & x & 𝓥 & _ & _ & _ & _ &
+        [(Hn & Hst & Hw & _)|(k & Hk & Hstep)]).
       + apply (IH (S j)); [lia|by rewrite Hst].
       + destruct (wstep_alive _ _ _ _ Hstep) as (f & fs & owed & Ht).
         unfold no_thread_alive in Hnone. rewrite Forall_lookup in Hnone.
@@ -602,10 +596,47 @@ Section machine_run.
       apply list_elem_of_lookup in Hin as [t Ht]. by exists t, f, fs, owed.
   Qed.
 
-  Context (Hfair : machine_fair).
+  (** ** Once a signal is set, waits on it stop *)
 
-  (** A stretch with no ghost step of [t] and no step of [p] leaves [p] and the
-      frames of [t] as they are. *)
+  Lemma set_grows j j' s : j ≤ j' → s ∈ config_set (ghost_state j) → s ∈ config_set (ghost_state j').
+  Proof.
+    induction 1 as [|j' _ IH]; [done|]. intros Hs. specialize (IH Hs).
+    destruct (step_at j') as (t & x & 𝓥 & _ & _ & _ & _ & [(_ & -> & _)|(k & _ & Hw)]); [done|].
+    by apply (grows_set _ _ (grows_step _ _ _ _ _ _ _ Hw)).
+  Qed.
+
+  Definition wait_at (s i : nat) : bool := bool_decide (waits_on s (ghost_label i) = 1).
+
+  (** After [s] is set, the waits on it are no more than the observations of
+      it left then. *)
+  Lemma waits_after_set j s n :
+    s ∈ config_set (ghost_state j) → tokens s (observed j) ≤ n →
+    ¬¬ ∃ N, ∀ j' t, N ≤ j' → ghost_label j' ≠ Some (t, Wait s).
+  Proof.
+    revert j. induction n as [|n IH]; intros j Hs Htok.
+    all: apply (nn_cases (∃ j', j ≤ j' ∧ wait_at s j')).
+    2,4: intros Hnone; apply nn_return; exists j; intros j' t Hj' Hw;
+      apply Hnone; exists j'; split; [done|]; unfold wait_at; rewrite Hw /waits_on;
+      by rewrite decide_True.
+    all: intros [j1 [Hj1 Hw1]].
+    all: destruct (least (λ i, j ≤ i ∧ wait_at s i) j1 (conj Hj1 Hw1)) as (m & _ & [Hm Hwm] & Hleast).
+    all: assert (∀ i, j ≤ i → i ≤ m → tokens s (observed i) ≤ tokens s (observed j)) as Hmono.
+    1,3: intros i Hi Him; induction Hi as [|i Hi IHi]; [done|];
+      pose proof (step_at i) as (_ & _ & _ & _ & _ & _ & Htk & _);
+      specialize (Htk s (set_grows j i s Hi Hs)); specialize (IHi ltac:(lia)); lia.
+    all: pose proof (step_at m) as (_ & _ & _ & _ & _ & _ & Htk & _).
+    all: specialize (Htk s (set_grows j m s Hm Hs)).
+    all: assert (waits_on s (ghost_label m) = 1) as Hone
+      by (unfold wait_at in Hwm; by apply bool_decide_spec in Hwm).
+    all: pose proof (Hmono m Hm ltac:(lia)).
+    - lia.
+    - apply (IH (S m)); [apply (set_grows j (S m) s); [lia|done]|lia].
+  Qed.
+
+  (** ** Every thread of the ghost state with a frame steps later *)
+
+  Context (Hfair : machine_fair) (Hended : machine_ended).
+
   Lemma quiet j j1 t p e th :
     j ≤ j1 →
     (∀ i, j ≤ i → i < j1 → labels i ≠ p ∧ ∀ k, ghost_label i ≠ Some (t, k)) →
@@ -615,7 +646,7 @@ Section machine_run.
     induction 1 as [|j1 Hle IH]; intros Hq Hp Ht; [done|].
     destruct IH as [Hp1 Ht1]; [intros i ??; apply Hq; lia|done|done|].
     destruct (Hq j1 Hle ltac:(lia)) as [Hnp Hnt].
-    destruct (step_at j1) as (t' & x & 𝓥 & Hp' & _ & Hother & [(Hn & Hst & _)|(k & Hk & Hstep)]).
+    destruct (step_at j1) as (t' & x & 𝓥 & Hp' & _ & Hother & _ & [(Hn & Hst & _)|(k & Hk & Hstep)]).
     - rewrite Hst. split; [|done]. rewrite Hother; [done|done|]. by eapply lookup_lt_Some.
     - split.
       + rewrite Hother; [done|done|]. by eapply lookup_lt_Some.
@@ -627,35 +658,45 @@ Section machine_run.
   Definition labelled (t i : nat) : bool :=
     match ghost_label i with Some (t', _) => bool_decide (t' = t) | None => false end.
 
-  (** A thread of the ghost state with a frame takes a ghost step later. *)
   Lemma eventually_steps w : ∀ j t p x 𝓥 f fs owed,
     weight x < w →
-    (configs j).1 !! p = Some (mkExpr (Runs t x) 𝓥) →
+    (configs j).1 !! p = Some (WExpr t (mkExpr x 𝓥)) →
     config_threads (ghost_state j) !! t = Some (Thread (f :: fs) owed) →
     ∃ j' k, j ≤ j' ∧ ghost_label j' = Some (t, k).
   Proof.
     induction w as [|w IH]; intros j t p x 𝓥 f fs owed Hw Hp Ht; [lia|].
-    destruct (Hfair j p (mkExpr (Runs t x) 𝓥) Hp eq_refl) as (j1 & Hj1 & Hl1).
+    assert (wto_val (WExpr t (mkExpr x 𝓥)) = None) as Hnv.
+    { destruct (wto_val _) eqn:Hv; [|done]. exfalso.
+      by apply (Hended j p _ Hp ltac:(by eexists) f fs owed). }
+    destruct (Hfair j p _ Hp Hnv) as (j1 & Hj1 & Hl1).
     destruct (least (λ i, j ≤ i ∧ labels i = p) j1 (conj Hj1 Hl1))
       as (j2 & _ & [Hj2 Hl2] & Hleast).
     destruct (decide (Exists (λ i, j ≤ i ∧ labelled t i) (seq 0 j2))) as [Hsome|Hnone].
     { apply Exists_exists in Hsome as (i & _ & Hi & Hl).
       unfold labelled in Hl. destruct (ghost_label i) as [[t' k]|] eqn:Hk; [|done].
       apply bool_decide_spec in Hl as ->. by exists i, k. }
-    destruct (quiet j j2 t p (mkExpr (Runs t x) 𝓥) (Thread (f :: fs) owed) Hj2)
+    destruct (quiet j j2 t p (WExpr t (mkExpr x 𝓥)) (Thread (f :: fs) owed) Hj2)
       as [Hp2 Ht2]; [|exact Hp|exact Ht|].
     { intros i ??. split; [intros Heq; by apply (Hleast i)|].
       intros k Hk. apply Hnone. apply Exists_exists. exists i.
       split; [apply elem_of_seq; lia|]. split; [done|].
       unfold labelled. rewrite Hk. by apply bool_decide_spec. }
-    destruct (step_at j2) as (t' & x' & 𝓥' & Hp' & _ & _ & Hcase).
+    destruct (step_at j2) as (t' & x' & 𝓥' & Hp' & _ & _ & _ & Hcase).
     rewrite Hl2 Hp2 in Hp'. injection Hp' as <- <- <-.
-    destruct Hcase as [(Hn & Hst & _ & _ & [(x'' & 𝓥'' & Hp'' & Hlt)|(owed' & Ht')])|(k & Hk & _)].
+    destruct Hcase as [(Hn & Hst & _ & x'' & 𝓥'' & Hp'' & Hlt)|(k & Hk & _)].
     - destruct (IH (S j2) t p x'' 𝓥'' f fs owed) as (j' & k & ? & ?); [lia|by rewrite -Hl2|
         by rewrite Hst|].
       exists j', k. split; [lia|done].
-    - by rewrite Ht2 in Ht'.
     - exists j2, k. split; [lia|done].
+  Qed.
+
+  Lemma first_alive_steps j t f fs owed :
+    config_threads (ghost_state j) !! t = Some (Thread (f :: fs) owed) →
+    ∃ j' k, j ≤ j' ∧ ghost_label j' = Some (t, k).
+  Proof.
+    intros Ht. destruct (roots_alive _ _ (roots_at j) t f fs owed Ht) as (p & [t' [x 𝓥]] & Hp & Ht').
+    simpl in Ht'. subst t'.
+    apply (eventually_steps (S (weight x)) j t p x 𝓥 f fs owed); [lia|done|done].
   Qed.
 
   (** * The ghost steps, in order *)
@@ -668,9 +709,7 @@ Section machine_run.
   Lemma first_after_exists j : ∃ j', first_after j j'.
   Proof.
     destruct (some_alive j) as (t & f & fs & owed & Ht).
-    destruct (roots_alive _ _ (roots_at j) t f fs owed Ht) as (p & x & 𝓥 & Hp).
-    destruct (eventually_steps (S (weight x)) j t p x 𝓥 f fs owed) as (j1 & k & Hj1 & Hk);
-      [lia|done|done|].
+    destruct (first_alive_steps j t f fs owed Ht) as (j1 & k & Hj1 & Hk).
     destruct (least (λ i, j ≤ i ∧ ghost_at i) j1) as (m & _ & [Hm Hgm] & Hleast).
     { split; [done|]. unfold ghost_at. by rewrite Hk. }
     exists m. split; [done|]. split; [done|]. apply Forall_forall. intros i Hi.
@@ -748,7 +787,7 @@ Section machine_run.
   Proof.
     intros n. pose proof (abstract_label_eq n) as Hl.
     destruct (abstract_label n) as [t k]. simpl.
-    destruct (ghost_some _ _ _ Hl) as [Hstep _]. unfold abstract_config.
+    pose proof (ghost_some _ _ _ Hl) as Hstep. unfold abstract_config.
     rewrite (state_quiet (S (nth_ghost n)) (nth_ghost (S n))); [done| |].
     - intros i ??. apply (first_after_quiet _ _ i (nth_ghost_first (S n))); [done|done].
     - apply (nth_ghost_first (S n)).
@@ -763,17 +802,16 @@ Section machine_run.
   Lemma abstract_fair : fair abstract_config abstract_label.
   Proof.
     intros n t (f & fs & owed & Ht).
-    destruct (roots_alive _ _ (roots_at (nth_ghost n)) t f fs owed Ht) as (p & x & 𝓥 & Hp).
-    destruct (eventually_steps (S (weight x)) (nth_ghost n) t p x 𝓥 f fs owed)
-      as (j & k & Hj & Hk); [lia|done|done|].
+    destruct (first_alive_steps (nth_ghost n) t f fs owed Ht) as (j & k & Hj & Hk).
     destruct (nth_ghost_all n j Hj) as (m & Hm & Heq); [unfold ghost_at; by rewrite Hk|].
     exists m. split; [done|]. pose proof (abstract_label_eq m) as Hl.
     rewrite Heq Hk in Hl. injection Hl as <-. done.
   Qed.
 
-  Lemma abstract_visible : machine_visible → visible abstract_config abstract_label.
+  Lemma abstract_visible : visible abstract_config abstract_label.
   Proof.
-    intros Hvis s n Hs. destruct (Hvis s (nth_ghost n) Hs) as [N HN].
+    intros s n Hs. apply (nn_bind _ _ (waits_after_set (nth_ghost n) s _ Hs (le_n _))).
+    intros [N HN]. apply nn_return.
     exists N. intros m Hm Hw. pose proof (abstract_label_eq m) as Hl.
     destruct (abstract_label m) as [t k]. simpl in Hw. subst k.
     apply (HN (nth_ghost m) t); [pose proof (nth_ghost_ge m); lia|done].
@@ -781,26 +819,26 @@ Section machine_run.
 End machine_run.
 
 (** The theorem: a fair run of the machine of the rule of waits, from one
-    thread that runs a program, in which once a signal is set ghost waits on
-    it stop, is no run: every fair run of it is finite. *)
+    thread that runs a program, in which a thread that ends has no frame left,
+    is no run: every such run is finite. *)
 Theorem machine_no_fair_infinite_run (e0 : expr) 𝓥0 ρ0 ceiling rank configs labels :
   program e0 → shortlex rank ceiling →
-  configs 0 = ([mkExpr (Runs 0 e0) 𝓥0], (ρ0, initial ceiling rank, None)) →
-  machine_run configs labels → machine_fair configs labels → machine_visible configs →
+  configs 0 = ([WExpr 0 (mkExpr e0 𝓥0)], WState ρ0 (initial ceiling rank) [] None) →
+  machine_run configs labels → machine_fair configs labels → machine_ended configs →
   False.
 Proof.
-  intros He0 Hr Hinit Hrun Hfair Hvis.
+  intros He0 Hr Hinit Hrun Hfair Hended.
   assert (roots (configs 0).1 (ghost_state configs 0)) as Hroots.
   { unfold ghost_state. rewrite Hinit. constructor; simpl.
-    - intros [|p] e; simpl; [intros [= <-]; right; eauto|by rewrite lookup_nil].
+    - intros [|p] e; simpl; [by intros [= <-]|by rewrite lookup_nil].
     - intros [|t] f fs owed; simpl; [|by rewrite lookup_nil].
-      intros _. exists 0, e0, 𝓥0. done. }
+      intros _. by exists 0, (WExpr 0 (mkExpr e0 𝓥0)). }
   apply (no_fair_infinite_run shortlex shortlex shortlex_wf shortlex_wf shortlex_trans
-    ceiling rank (abstract_config configs labels Hrun Hroots Hfair)
-    (abstract_label configs labels Hrun Hroots Hfair)); [done| | | |].
-  - rewrite (abstract_initial configs labels Hrun Hroots Hfair).
+    ceiling rank (abstract_config configs labels Hrun Hroots Hfair Hended)
+    (abstract_label configs labels Hrun Hroots Hfair Hended)); [done| | | |].
+  - rewrite (abstract_initial configs labels Hrun Hroots Hfair Hended).
     unfold ghost_state. by rewrite Hinit.
   - apply abstract_run.
   - apply abstract_fair.
-  - by apply abstract_visible.
+  - apply abstract_visible.
 Qed.

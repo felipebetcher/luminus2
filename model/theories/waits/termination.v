@@ -832,7 +832,7 @@ Section termination.
         - by rewrite (levels_stable i j s l' l Hl' Hs) in Hl'. }
       (* [s] is never set. *)
       assert (∀ q, s ∉ config_set (configs q)) as Hunset.
-      { intros q Hq. destruct (Hvisible s q Hq) as [n Hn]. apply Hnot. by exists n. }
+      { intros q Hq. apply (Hvisible s q Hq). intros [n Hn]. apply Hnot. by exists n. }
       apply (frames_bounded (owes s) k0).
       - intros i t Hi HP Hlt. unfold owes in HP.
         destruct (config_threads (configs (S i)) !! t) as [th'|] eqn:Ht'; [|done].

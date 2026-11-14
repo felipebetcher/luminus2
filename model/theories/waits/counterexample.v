@@ -325,7 +325,7 @@ Section run.
 
   Lemma counterexample_visible : visible configs labels.
   Proof.
-    intros s j _. exists (8 * s + 5). intros j' Hle Hw.
+    intros s j _ Hno. apply Hno. exists (8 * s + 5). intros j' Hle Hw.
     destruct (waits_in_round j' s Hw) as [Hk Hi].
     destruct (split_time j') as [Hj' _]. lia.
   Qed.

@@ -191,10 +191,12 @@ Section system.
   Definition fair (configs : nat → config) (labels : nat → nat * kind) : Prop :=
     ∀ j t, alive (configs j) t → ∃ j', j ≤ j' ∧ (labels j').1 = t.
 
-  (** Once a signal is set, waits on it stop. *)
+  (** Once a signal is set, waits on it stop. It is stated under a double
+      negation, which is what the proof of [termination.v] uses: a run need
+      only make it impossible that the waits go on. *)
   Definition visible (configs : nat → config) (labels : nat → nat * kind) : Prop :=
     ∀ s j, s ∈ config_set (configs j) →
-      ∃ n, ∀ j', n ≤ j' → (labels j').2 ≠ Wait s.
+      ¬¬ ∃ n, ∀ j', n ≤ j' → (labels j').2 ≠ Wait s.
 End system.
 
 Arguments Frame {Rank}.

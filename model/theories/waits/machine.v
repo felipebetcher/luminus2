@@ -1,9 +1,9 @@
 (** The machine of the rule of waits: the machine of [gpfsl/lang/lang.v],
     with the ghost state of [system.v] beside its state, and the steps of the
-    ghost forms [Ghost] and [Runs] that it has not.
+    ghost operations [Ghost] that it has not.
 
-    - A thread is [Runs t e]: it runs [e] as thread [t] of the ghost state.
-      Every ghost operation in [e] acts on thread [t].
+    - A thread is an expression of [lang.v] and the number of its thread in
+      the ghost state. Every ghost operation it runs acts on that thread.
     - A step of the machine of [lang.v] is a step here, with the ghost state
       unchanged, but a fork: a thread is made by a ghost spawn, which gives it
       its number.
@@ -11,7 +11,10 @@
       the step of the machine that goes with it. A call and a turn take the
       step of their closure in the same step, a spawn makes the thread, and a
       set takes the step of its store.
-    - [Runs t v] gives [v] once thread [t] has no frame left.
+    - An observation is a load: where it reads the value that says a signal
+      is unset, the signal must be unset in the ghost state, and the thread
+      gets one wait on it. A turn that waits spends one. So once a signal is
+      set, its thread can wait on it only as often as it observed it before.
 
     Levels and ranks are lists of naturals, the shorter first and then in
     lexicographic order ([shortlex]): well founded, with no largest. The
@@ -19,7 +22,8 @@
     and [counts] says how many there are of each kind.
 
     The state keeps the label of the last ghost step, [None] after any other
-    step. A run of this machine then reads as a run of [system.v]. *)
+    step. A run of this machine then reads as a run of [system.v]
+    ([bridge.v]). *)
 
 From stdpp Require Import base list decidable sets.
 From iris.program_logic Require Import language ectx_language ectxi_language.
@@ -135,8 +139,8 @@ End after.
 
     A program of this machine applies a closure only by a ghost call or a
     ghost turn: an [App] applies a function written where it is, as [let]
-    does. It makes threads only by a ghost spawn, and has no [Runs]. A
-    closure is not looked into until a call runs it, which checks its body.
+    does. It makes threads only by a ghost spawn. A closure is not looked
+    into until a call runs it, which checks its body.
     Then each step but a ghost one makes [weight] go down
     ([bridge.v]). *)
 Fixpoint program (e : expr) : bool :=
@@ -145,7 +149,7 @@ Fixpoint program (e : expr) : bool :=
   | App h el =>
       match h with Rec _ _ body => program body | _ => false end && forallb program el
   | UnOp _ e | Read _ e | Alloc _ e => program e
-  | Fork _ | Runs _ _ => false
+  | Fork _ => false
   | BinOp _ e1 e2 | Write _ e1 e2 | Free e1 e2 | RmwAt _ _ e1 e2 _ _ =>
       program e1 && program e2
   | Case e el => program e && forallb program el
@@ -164,7 +168,7 @@ Fixpoint weight (e : expr) : nat :=
       S (match h with Rec _ _ body => weight body | _ => weight h end +
          sum_list (weight <$> el))
   | NdInt | FenceAcq | FenceRel | FenceSC | NewProph => 1
-  | UnOp _ e | Read _ e | Alloc _ e | Fork e | Runs _ e => S (weight e)
+  | UnOp _ e | Read _ e | Alloc _ e | Fork e => S (weight e)
   | BinOp _ e1 e2 | Write _ e1 e2 | Free e1 e2 | RmwAt _ _ e1 e2 _ _ =>
       S (weight e1 + weight e2)
   | Case e el => S (weight e + sum_list (weight <$> el))
@@ -178,53 +182,59 @@ Fixpoint weight (e : expr) : nat :=
 Definition literal (n : nat) : expr := Lit (LitInt (Z.of_nat n)).
 Definition literals (ns : list nat) : list expr := literal <$> ns.
 
-(** [Runs t] around [e], in the context [K]. *)
-Definition in_thread (t : nat) (K : list ectx_item) (e : expr) : expr := Runs t (fill K e).
-
 (** * The machine *)
 
-Definition wstate : Type := pstate * wconfig * option (nat * kind).
+Record wexpr := WExpr { wexpr_thread : nat; wexpr_expr : nopro_lang.expr }.
+Record wval := WVal { wval_thread : nat; wval_val : nopro_lang.val }.
+
+Record wstate := WState {
+  wstate_memory : pstate;
+  wstate_ghost : wconfig;
+  (** One element [(t, s)] for each wait on [s] that thread [t] may take. *)
+  wstate_observed : list (nat * nat);
+  wstate_label : option (nat * kind);
+}.
+
+Definition wof_val (v : wval) : wexpr := WExpr (wval_thread v) (nopro_lang.of_val (wval_val v)).
+Definition wto_val (e : wexpr) : option wval :=
+  WVal (wexpr_thread e) <$> nopro_lang.to_val (wexpr_expr e).
+Definition wfill_item (Ki : ectx_item) (e : wexpr) : wexpr :=
+  WExpr (wexpr_thread e) (nopro_lang.fill_item Ki (wexpr_expr e)).
 
 Section machine.
   Implicit Types (ρ : pstate) (c : wconfig).
 
-  Inductive machine_step :
-    nopro_lang.expr → wstate → list observation → nopro_lang.expr → wstate →
-      list nopro_lang.expr → Prop :=
+  Inductive base_step :
+    wexpr → wstate → list observation → wexpr → wstate → list wexpr → Prop :=
     (** A step of the machine of [lang.v] that makes no thread. *)
-    | real_step e ρ c lab κ e' ρ' :
-        @language.prim_step nopro_lang e ρ κ e' ρ' [] →
-        machine_step e (ρ, c, lab) κ e' (ρ', c, None) []
-    (** A thread with no frame left ends. *)
-    | end_step t v 𝓥 ρ c lab owed :
-        config_threads c !! t = Some (Thread [] owed) →
-        machine_step (mkExpr (Runs t (of_val v)) 𝓥) (ρ, c, lab) []
-          (mkExpr (of_val v) 𝓥) (ρ, c, None) []
-    | call_step t K 𝓥 ρ c lab f fs owed fb xl body args body' signals rest r :
+    | real_step t e ρ c obs lab κ e' ρ' :
+        nopro_lang.proph_step e ρ κ e' ρ' [] →
+        base_step (WExpr t e) (WState ρ c obs lab) κ (WExpr t e') (WState ρ' c obs None) []
+    | call_step t 𝓥 ρ c obs lab f fs owed fb xl body args body' signals rest r :
         config_threads c !! t = Some (Thread (f :: fs) owed) →
         Closed (fb :b: xl +b+ []) body → program body →
         Forall (λ a, is_Some (to_val a)) args →
         subst_l (fb :: xl) (Rec fb xl body :: args) body = Some body' →
         shortlex rest (frame_rank f) → shortlex r (frame_rank f) →
         Forall (λ s, s < length (config_levels c)) signals →
-        machine_step
-          (mkExpr (in_thread t K (Ghost GhostCall
-             [length args; length rest; length r; length signals]
-             (Rec fb xl body :: args ++ literals rest ++ literals r ++ literals signals))) 𝓥)
-          (ρ, c, lab) [] (mkExpr (in_thread t K body') 𝓥)
-          (ρ, after_call c t f fs owed signals rest r, Some (t, Call)) []
-    | self_call_step t K 𝓥 ρ c lab f fs owed fb xl body args body' rest r :
+        base_step
+          (WExpr t (mkExpr (Ghost GhostCall [length args; length rest; length r; length signals]
+             (Rec fb xl body :: args ++ literals rest ++ literals r ++ literals signals)) 𝓥))
+          (WState ρ c obs lab) [] (WExpr t (mkExpr body' 𝓥))
+          (WState ρ (after_call c t f fs owed signals rest r) obs (Some (t, Call))) []
+    | self_call_step t 𝓥 ρ c obs lab f fs owed fb xl body args body' rest r :
         config_threads c !! t = Some (Thread (f :: fs) owed) →
         Closed (fb :b: xl +b+ []) body → program body →
         Forall (λ a, is_Some (to_val a)) args →
         subst_l (fb :: xl) (Rec fb xl body :: args) body = Some body' →
         shortlex rest (frame_rank f) → shortlex r (frame_rank f) →
-        machine_step
-          (mkExpr (in_thread t K (Ghost GhostSelfCall [length args; length rest; length r]
-             (Rec fb xl body :: args ++ literals rest ++ literals r))) 𝓥)
-          (ρ, c, lab) [] (mkExpr (in_thread t K body') 𝓥)
-          (ρ, after_turn c t f fs owed rest r, Some (t, SelfCall)) []
-    | wait_step t K 𝓥 ρ c lab f fs owed fb xl body args body' s ceiling rest r :
+        base_step
+          (WExpr t (mkExpr (Ghost GhostSelfCall [length args; length rest; length r]
+             (Rec fb xl body :: args ++ literals rest ++ literals r)) 𝓥))
+          (WState ρ c obs lab) [] (WExpr t (mkExpr body' 𝓥))
+          (WState ρ (after_turn c t f fs owed rest r) obs (Some (t, SelfCall))) []
+    (** A turn that waits spends one observation of its signal. *)
+    | wait_step t 𝓥 ρ c obs1 obs2 lab f fs owed fb xl body args body' s ceiling rest r :
         config_threads c !! t = Some (Thread (f :: fs) owed) →
         Closed (fb :b: xl +b+ []) body → program body →
         Forall (λ a, is_Some (to_val a)) args →
@@ -233,69 +243,117 @@ Section machine.
         s ∈ signals_of c f →
         below shortlex c s owed →
         shortlex rest (frame_rank f) → shortlex r ceiling →
-        machine_step
-          (mkExpr (in_thread t K (Ghost GhostWait [length args; length rest; length r]
-             (Rec fb xl body :: args ++ literals rest ++ literals r ++ [literal s]))) 𝓥)
-          (ρ, c, lab) [] (mkExpr (in_thread t K body') 𝓥)
-          (ρ, after_turn c t f fs owed rest r, Some (t, Wait s)) []
-    | return_step t K 𝓥 ρ c lab f fs owed v :
+        base_step
+          (WExpr t (mkExpr (Ghost GhostWait [length args; length rest; length r]
+             (Rec fb xl body :: args ++ literals rest ++ literals r ++ [literal s])) 𝓥))
+          (WState ρ c (obs1 ++ (t, s) :: obs2) lab) [] (WExpr t (mkExpr body' 𝓥))
+          (WState ρ (after_turn c t f fs owed rest r) (obs1 ++ obs2) (Some (t, Wait s))) []
+    | return_step t 𝓥 ρ c obs lab f fs owed v :
         config_threads c !! t = Some (Thread (f :: fs) owed) →
         (fs = [] → owed = []) →
-        machine_step
-          (mkExpr (in_thread t K (Ghost GhostReturn [] [of_val v])) 𝓥)
-          (ρ, c, lab) [] (mkExpr (in_thread t K (of_val v)) 𝓥)
-          (ρ, after_return c t fs owed, Some (t, Return)) []
-    | spawn_step t K 𝓥 ρ c lab f fs owed body given rest r :
+        base_step (WExpr t (mkExpr (Ghost GhostReturn [] [of_val v]) 𝓥))
+          (WState ρ c obs lab) [] (WExpr t (mkExpr (of_val v) 𝓥))
+          (WState ρ (after_return c t fs owed) obs (Some (t, Return))) []
+    | spawn_step t 𝓥 ρ c obs lab f fs owed body given rest r :
         config_threads c !! t = Some (Thread (f :: fs) owed) →
         Closed [] body → program body →
         given ⊆ owed →
         shortlex rest (frame_rank f) → shortlex r (frame_rank f) →
-        machine_step
-          (mkExpr (in_thread t K (Ghost GhostSpawn [length rest; length r; length given]
-             (Rec BAnon [] body :: literals rest ++ literals r ++ literals given))) 𝓥)
-          (ρ, c, lab) [] (mkExpr (in_thread t K (Lit LitPoison)) 𝓥)
-          (ρ, after_spawn c t f fs owed given rest r, Some (t, Spawn))
-          [mkExpr (Runs (length (config_threads c)) body) (nopro_lang.forkView 𝓥)]
-    | make_step t K 𝓥 ρ c lab f fs owed l rest :
+        base_step
+          (WExpr t (mkExpr (Ghost GhostSpawn [length rest; length r; length given]
+             (Rec BAnon [] body :: literals rest ++ literals r ++ literals given)) 𝓥))
+          (WState ρ c obs lab) [] (WExpr t (mkExpr (Lit LitPoison) 𝓥))
+          (WState ρ (after_spawn c t f fs owed given rest r) obs (Some (t, Spawn)))
+          [WExpr (length (config_threads c)) (mkExpr body (nopro_lang.forkView 𝓥))]
+    | make_step t 𝓥 ρ c obs lab f fs owed l rest :
         config_threads c !! t = Some (Thread (f :: fs) owed) →
         shortlex rest (frame_rank f) →
-        machine_step
-          (mkExpr (in_thread t K (Ghost GhostMake [length rest; length l]
-             (literals rest ++ literals l))) 𝓥)
-          (ρ, c, lab) []
-          (mkExpr (in_thread t K (literal (length (config_levels c)))) 𝓥)
-          (ρ, after_make c t f fs owed l rest, Some (t, Make)) []
-    | set_step t K 𝓥 𝓥' σ σ' ps xs c lab f fs owed e1 v s rest :
+        base_step
+          (WExpr t (mkExpr (Ghost GhostMake [length rest; length l]
+             (literals rest ++ literals l)) 𝓥))
+          (WState ρ c obs lab) []
+          (WExpr t (mkExpr (literal (length (config_levels c))) 𝓥))
+          (WState ρ (after_make c t f fs owed l rest) obs (Some (t, Make))) []
+    | set_step t 𝓥 𝓥' σ σ' ps xs c obs lab f fs owed e1 v s rest :
         config_threads c !! t = Some (Thread (f :: fs) owed) →
         s ∈ owed →
         shortlex rest (frame_rank f) →
         nopro_lang.base_step (mkExpr e1 𝓥) σ [] (mkExpr (of_val v) 𝓥') σ' [] →
-        machine_step
-          (mkExpr (in_thread t K (Ghost GhostSet [length rest]
-             (e1 :: literal s :: literals rest))) 𝓥)
-          (mkPState σ ps xs, c, lab) []
-          (mkExpr (in_thread t K (of_val v)) 𝓥')
-          (mkPState σ' ps xs, after_set c t f fs owed s rest, Some (t, SetSignal s)) [].
+        base_step
+          (WExpr t (mkExpr (Ghost GhostSet [length rest] (e1 :: literal s :: literals rest)) 𝓥))
+          (WState (mkPState σ ps xs) c obs lab) []
+          (WExpr t (mkExpr (of_val v) 𝓥'))
+          (WState (mkPState σ' ps xs) (after_set c t f fs owed s rest) obs
+             (Some (t, SetSignal s))) []
+    (** A load that observes [s]: where it reads [u], [s] is unset, and the
+        thread may wait on it once. *)
+    | observe_step t 𝓥 𝓥' σ σ' ps xs c obs lab e1 v s u :
+        nopro_lang.base_step (mkExpr e1 𝓥) σ [] (mkExpr (of_val v) 𝓥') σ' [] →
+        (v = LitV u → s < length (config_levels c) ∧ s ∉ config_set c) →
+        base_step
+          (WExpr t (mkExpr (Ghost GhostObserve [] [e1; literal s; Lit u]) 𝓥))
+          (WState (mkPState σ ps xs) c obs lab) []
+          (WExpr t (mkExpr (of_val v) 𝓥'))
+          (WState (mkPState σ' ps xs) c
+             (if decide (v = LitV u) then (t, s) :: obs else obs) None) [].
 
-  Lemma in_thread_not_val t K e : base.to_val (in_thread t K e) = None.
-  Proof. done. Qed.
+  Lemma wto_of_val v : wto_val (wof_val v) = Some v.
+  Proof. destruct v as [t v]. rewrite /wto_val /wof_val /=. by rewrite nopro_lang.to_of_val. Qed.
 
-  Lemma machine_val_stuck e σ κ e' σ' efs :
-    machine_step e σ κ e' σ' efs → nopro_lang.to_val e = None.
+  Lemma wof_to_val e v : wto_val e = Some v → wof_val v = e.
   Proof.
-    destruct 1; try done.
-    by eapply (@language.val_stuck nopro_lang).
+    destruct e as [t e]. rewrite /wto_val /=.
+    destruct (nopro_lang.to_val e) as [v'|] eqn:He; [|done]. intros [= <-].
+    rewrite /wof_val /=. by rewrite (nopro_lang.of_to_val _ _ He).
   Qed.
 
-  Lemma machine_mixin :
-    LanguageMixin (expr := nopro_lang.expr) (val := nopro_lang.val) (state := wstate)
-      (observation := observation) nopro_lang.of_val nopro_lang.to_val machine_step.
+  Lemma ghost_not_val t g cs el 𝓥 : wto_val (WExpr t (mkExpr (Ghost g cs el) 𝓥)) = None.
+  Proof. done. Qed.
+
+  Lemma base_val_stuck e σ κ e' σ' efs : base_step e σ κ e' σ' efs → wto_val e = None.
   Proof.
-    split.
-    - apply nopro_lang.to_of_val.
-    - apply nopro_lang.of_to_val.
-    - apply machine_val_stuck.
+    destruct 1; try done. rewrite /wto_val /=.
+    by erewrite nopro_lang.proph_val_stuck.
+  Qed.
+
+  Lemma wfill_item_val Ki e : is_Some (wto_val (wfill_item Ki e)) → is_Some (wto_val e).
+  Proof.
+    destruct e as [t e]. rewrite /wto_val /wfill_item /=. intros ?%fmap_is_Some.
+    apply fmap_is_Some. by eapply nopro_lang.fill_item_val.
+  Qed.
+
+  Global Instance wfill_item_inj Ki : Inj (=) (=) (wfill_item Ki).
+  Proof.
+    intros [t1 e1] [t2 e2] Heq.
+    pose proof (f_equal wexpr_thread Heq) as Ht. pose proof (f_equal wexpr_expr Heq) as He.
+    simpl in Ht, He. subst t2. f_equal. by apply (inj (nopro_lang.fill_item Ki)).
+  Qed.
+
+  Lemma wfill_item_no_val_inj Ki1 Ki2 e1 e2 :
+    wto_val e1 = None → wto_val e2 = None → wfill_item Ki1 e1 = wfill_item Ki2 e2 → Ki1 = Ki2.
+  Proof.
+    destruct e1 as [t1 e1], e2 as [t2 e2]. rewrite /wto_val /wfill_item /=.
+    intros H1%fmap_None H2%fmap_None Heq.
+    apply (nopro_lang.fill_item_no_val_inj Ki1 Ki2 e1 e2); [done|done|].
+    apply (f_equal wexpr_expr) in Heq. simpl in Heq. exact Heq.
+  Qed.
+
+  Lemma base_ctx_step_val Ki e σ κ e2 σ2 efs :
+    base_step (wfill_item Ki e) σ κ e2 σ2 efs → is_Some (wto_val e).
+  Proof.
+    destruct e as [t [e 𝓥]]. rewrite /wfill_item /wto_val /=. intros Hstep. apply fmap_is_Some.
+    destruct Ki; inversion Hstep; subst;
+      by eapply (nopro_lang.proph_base_ctx_step_val _ (mkExpr e 𝓥)).
+  Qed.
+
+  Lemma waits_ectxi_mixin :
+    EctxiLanguageMixin wof_val wto_val wfill_item base_step.
+  Proof.
+    split; eauto using wto_of_val, wof_to_val, base_val_stuck, wfill_item_val,
+      wfill_item_no_val_inj, base_ctx_step_val with typeclass_instances.
   Qed.
 End machine.
 
-Canonical Structure waits_lang : language := Language machine_mixin.
+Canonical Structure waits_ectxi_lang := EctxiLanguage waits_ectxi_mixin.
+Canonical Structure waits_ectx_lang := EctxLanguageOfEctxi waits_ectxi_lang.
+Canonical Structure waits_lang := LanguageOfEctx waits_ectx_lang.
