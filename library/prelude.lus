@@ -3238,7 +3238,7 @@ public second_update_overwrites_first = function (T: Type = _, c: List(Content(T
 // the access to an array is cast along such a lemma. The checker calls it
 // where it cuts and where it mends.
 public equal_contents_give_equal_arrays = function (
-    T: Type = _,
+    T: linear Type = _,
     n: Natural = _,
     a: ghost Array(T, n) = _,
     b: ghost Array(T, n) = _,

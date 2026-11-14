@@ -2,6 +2,7 @@
 //! kernel's rules with unknowns, and frozen for the kernel to admit.
 
 mod actions;
+mod arrays;
 mod attributes;
 mod blocks;
 mod call;

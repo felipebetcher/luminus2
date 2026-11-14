@@ -148,6 +148,7 @@ names! {
     Not = "Not",
     // What a cell holds, and its full form (`language/memory.md`).
     Content = "Content",
+    ArrayLength = "array_length",
     Full = "Full",
     Filled = "Filled",
     DecideNot = "decide_not",

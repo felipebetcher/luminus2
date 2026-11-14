@@ -895,6 +895,8 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         Name::FromBits => companion(Name::BitsOf).map(|bits_of| Known::FromBits { bits_of }),
         Name::Natural => Some(Known::Natural),
         Name::List => Some(Known::List),
+        Name::Content => Some(Known::Content),
+        Name::ArrayLength => Some(Known::ArrayLength),
         Name::Sign => Some(Known::Sign),
         Name::Width => Some(Known::Width),
         Name::Part => Some(Known::Part),
@@ -1101,7 +1103,6 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::DecideFixedIntegerLessOrEqual
         | Name::DecideFixedIntegerEqual
         | Name::DecideFixedIntegerNotEqual
-        | Name::Content
         | Name::Full
         | Name::Filled
         | Name::Read

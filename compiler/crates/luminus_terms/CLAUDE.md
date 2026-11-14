@@ -55,7 +55,8 @@ only way to make one, and the block a finished one is frozen into.
   a declared former a judgment reads otherwise than by its class
   (`Former`), `Computes` with its
   `Equal`, the types of numbers (`Natural`, `Integer`, `List`, `Sign`,
-  `Width`, `FixedInteger`), the functions the kernel computes in
+  `Width`, `FixedInteger`), `Content` and `array_length`
+  (`ArrayLength`), the functions the kernel computes in
   binary (`Computed`, `bits_of` among them), `layout` (`Layout`), an
   allocator (`Allocates`), `from_bits` (`FromBits`), the functions of numbers decided arithmetic
   reads by their rule (`Interpreted`), `Part`, and a fraction type with
@@ -90,6 +91,11 @@ only way to make one, and the block a finished one is frozen into.
   search that writes a `Multiply` both go through it. `Decided` is the
   term of a hole the checker decided: a goal, the hypotheses and those
   words.
+- `Array` is the values of an array where code runs, at the type it
+  states and the type of its cells, one item `repeated` or each;
+  `Sized` is a list of cells seen as an array, with the proof of its
+  length and the mention of `array_length` that states it. Only the
+  checker writes a `Sized`.
 - `Cast` and `Ap` are terms only the checker writes: a value seen at
   another type along a proof that the two types are equal, and the proof
   that a family gives equal types at two equal values.

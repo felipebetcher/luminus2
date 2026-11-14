@@ -633,7 +633,14 @@ impl Freezer<'_> {
                     word(item, 0);
                 }
             }
-            Tag::Cast | Tag::Ap => {
+            Tag::Array => {
+                word(extra[0], 0);
+                word(extra[1], 0);
+                for &item in &extra[3..3 + (extra[2] >> 1) as usize] {
+                    word(item, 0);
+                }
+            }
+            Tag::Cast | Tag::Ap | Tag::Sized => {
                 for &part in &extra[..4] {
                     word(part, 0);
                 }
@@ -924,7 +931,21 @@ impl Freezer<'_> {
                 }
                 Node::new(Tag::List, range, start as u32)?
             }
-            tag @ (Tag::Cast | Tag::Ap) => {
+            Tag::Array => {
+                let type_ = self.copied(piece, extra[0], 0);
+                let cells = self.copied(piece, extra[1], 0);
+                height = self.height(type_).max(self.height(cells));
+                range = self.range(type_, 0).max(self.range(cells, 0));
+                self.to.extra.extend([type_, cells, extra[2]]);
+                for &item in &extra[3..3 + (extra[2] >> 1) as usize] {
+                    let item = self.copied(piece, item, 0);
+                    height = height.max(self.height(item));
+                    range = range.max(self.range(item, 0));
+                    self.to.extra.push(item);
+                }
+                Node::new(Tag::Array, range, start as u32)?
+            }
+            tag @ (Tag::Cast | Tag::Ap | Tag::Sized) => {
                 range = 0;
                 for &part in &extra[..4] {
                     let part = self.copied(piece, part, 0);

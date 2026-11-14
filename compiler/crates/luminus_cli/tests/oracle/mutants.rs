@@ -519,7 +519,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 term(found, Operator::Huge, at, Edit::Huge);
             }
         }
-        Form::Offset { .. } | Form::List { .. } => {
+        Form::Offset { .. } | Form::List { .. } | Form::Array { .. } => {
             term(found, Operator::NumberType, at, Edit::NumberType);
         }
         Form::Variable(_) => variable(block, seen, found, members),
@@ -545,6 +545,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         | Form::Tuple { .. }
         | Form::Projection { .. }
         | Form::Cast { .. }
+        | Form::Sized { .. }
         | Form::Ap { .. }
         | Form::Unknown { .. } => {}
     }

@@ -452,6 +452,16 @@ pub enum Known {
     /// `List(T)`: a `type` of one parameter and two constructors, the
     /// first of no field and the second of a `T` and a list.
     List,
+    /// `Content(T)`: a `type` of one parameter and two constructors, the
+    /// first of no field and the second of a `T`, what a cell holds.
+    /// An `Array(T, n)` fits a `List` of it (`language/memory.md`,
+    /// Arrays).
+    Content,
+    /// `array_length(T, n, a)`, a declared function of three binders,
+    /// the last an erased `Array(T, n)`, to an `Equal` at its second:
+    /// the length of the cells of an array, which a list seen as an
+    /// array proves (`Form::Sized`).
+    ArrayLength,
     /// `Sign`: a `type` of two constructors of no field, unsigned then
     /// signed.
     Sign,
@@ -638,6 +648,8 @@ impl Known {
             | Self::Allocates
             | Self::Natural
             | Self::List
+            | Self::Content
+            | Self::ArrayLength
             | Self::Sign
             | Self::Width
             | Self::Part
@@ -989,6 +1001,30 @@ pub enum Form<'t, U> {
         type_: Term,
         items: Terms<'t>,
     },
+    /// The values of an array where code runs, at the type the term
+    /// states, `Array(T, n)` written out, whose value is the list of
+    /// `.Initialized` of each item, a list of the type `cells` states,
+    /// `List(Content(T))` written out (`language/memory.md`, Arrays).
+    /// Where `repeated` holds there is one item, taken `n` times, and
+    /// `n` is a closed number.
+    Array {
+        type_: Term,
+        cells: Term,
+        items: Terms<'t>,
+        repeated: bool,
+    },
+    /// A list of cells where an array is expected: `cells`, a
+    /// `List(Content(T))`, seen at the type `type_`, `Array(T, n)`
+    /// written out, with `length` the proof of what `statement`, the
+    /// mention of `array_length`, states of `cells` at `T` and `n`
+    /// (`language/memory.md`, The length of a content). Its value is
+    /// that of `cells`. Only the checker writes one.
+    Sized {
+        type_: Term,
+        cells: Term,
+        length: Term,
+        statement: Term,
+    },
     /// An unknown, read in the scope it was made in: `under` binders were
     /// opened since, and stand between that scope and this mention.
     Unknown {
@@ -1118,6 +1154,28 @@ impl<'t, U> Form<'t, U> {
                     part(item, 0);
                 }
             }
+            Self::Array {
+                type_,
+                cells,
+                items,
+                ..
+            } => {
+                part(type_, 0);
+                part(cells, 0);
+                for item in items.iter() {
+                    part(item, 0);
+                }
+            }
+            Self::Sized {
+                type_,
+                cells,
+                length,
+                statement,
+            } => {
+                for term in [type_, cells, length, statement] {
+                    part(term, 0);
+                }
+            }
             Self::Cast {
                 from,
                 to,
@@ -1207,6 +1265,28 @@ impl<'t, U> Form<'t, U> {
                 magnitude,
             },
             Self::List { type_, items } => Form::List { type_, items },
+            Self::Array {
+                type_,
+                cells,
+                items,
+                repeated,
+            } => Form::Array {
+                type_,
+                cells,
+                items,
+                repeated,
+            },
+            Self::Sized {
+                type_,
+                cells,
+                length,
+                statement,
+            } => Form::Sized {
+                type_,
+                cells,
+                length,
+                statement,
+            },
             Self::Offset { type_, by, rest } => Form::Offset { type_, by, rest },
             Self::Cast {
                 from,

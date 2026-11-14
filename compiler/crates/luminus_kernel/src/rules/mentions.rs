@@ -308,7 +308,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let type_ = check.mentions(walk, Value::Rigid(of), false)?;
                     Ok(type_.and(check.mentions(walk, rest, under_constructors)?))
                 }
-                LiteralNode::List { of, items } => {
+                LiteralNode::List { of, items, .. } => {
                     let type_ = check.mentions(walk, Value::Rigid(of), false)?;
                     Ok(type_.and(check.mentions_arguments(
                         walk,

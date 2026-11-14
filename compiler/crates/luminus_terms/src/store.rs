@@ -101,11 +101,13 @@ pub(crate) enum Tag {
     List = 16,
     Offset = 17,
     Decided = 18,
+    Array = 19,
+    Sized = 20,
 }
 
 impl Tag {
     /// Every tag, by its number.
-    const ALL: [Self; 19] = [
+    const ALL: [Self; 21] = [
         Self::Variable,
         Self::Mention,
         Self::Sort,
@@ -125,6 +127,8 @@ impl Tag {
         Self::List,
         Self::Offset,
         Self::Decided,
+        Self::Array,
+        Self::Sized,
     ];
 }
 
@@ -554,6 +558,25 @@ impl Store {
                     },
                 }
             }
+            Tag::Array => {
+                let head = self.extra[start + 2];
+                let count = (head >> 1) as usize;
+                Form::Array {
+                    type_: term_at(0, 0),
+                    cells: term_at(1, 1),
+                    items: Terms {
+                        words: &self.extra[start + 3..start + 3 + count],
+                        offsets: offsets.from(2),
+                    },
+                    repeated: head & 1 != 0,
+                }
+            }
+            Tag::Sized => Form::Sized {
+                type_: term_at(0, 0),
+                cells: term_at(1, 1),
+                length: term_at(2, 2),
+                statement: term_at(3, 3),
+            },
             Tag::Decided => {
                 let count = self.extra[start + 1] as usize;
                 let words = start + 2 + count;

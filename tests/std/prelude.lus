@@ -1234,6 +1234,49 @@ public Content = ghost type (T: Type) {
     public Initialized(value: T),
 };
 
+// The content of an array Array(T, n) is n cells long. It is the one equation
+// of an array the checker takes on trust (lang.md 2.10). `a` is erased, so it
+// is the content of the array, a List(Content(T)). It is here, with Array, so
+// that it holds wherever an array can be written, whatever the file imports.
+//
+// So a binder that stands for the content of an array is written as an erased
+// array, `cells: ghost Array(T, n)`, and never as a bare list: its length is then
+// known to be `n`. A list given where the content of an Array(T, n) is
+// expected owes that its length is `n`, which the checker decides.
+public external array_length: function (T: linear Type = _, n: Natural = _, a: ghost Array(T, n)) -> length(a) == n;
+
+// The content of an array full of `items`.
+public contents = function (T: Type = _, items: List(T)) -> List(Content(T)) {
+    match items {
+        .Nil { .Nil }
+        .Prepend(head, tail) { .Prepend(.Initialized(head), self(tail)) }
+    }
+};
+
+public content_at = function (T: Type = _, c: List(Content(T)), i: Natural) -> Content(T) {
+    match c {
+        .Nil { .Uninitialized }
+        .Prepend(head, tail) {
+            match i {
+                .Zero { head }
+                .Successor(i1) { self(tail, i1) }
+            }
+        }
+    }
+};
+
+public update = function (T: Type = _, c: List(Content(T)), i: Natural, value: Content(T)) -> List(Content(T)) {
+    match c {
+        .Nil { .Nil }
+        .Prepend(head, tail) {
+            match i {
+                .Zero { .Prepend(value, tail) }
+                .Successor(i1) { .Prepend(head, self(tail, i1, value)) }
+            }
+        }
+    }
+};
+
 // What a scalar is seen as: its bytes, and for an address beside them its
 // number and the size of a cell of what it points to, which say where that
 // cell ends (lang.md 2.10).

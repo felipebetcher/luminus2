@@ -1110,6 +1110,29 @@ impl<'b> Copy<'b> {
                 let items: Vec<Term> = items.iter().map(|item| self.term(item)).collect();
                 self.builder.list(type_, &items)
             }
+            Form::Array {
+                type_,
+                cells,
+                items,
+                repeated,
+            } => {
+                let (type_, cells) = self.typed(|copy| (copy.term(type_), copy.term(cells)));
+                let type_ = self.number_type(type_, edit.as_ref());
+                let items: Vec<Term> = items.iter().map(|item| self.term(item)).collect();
+                self.builder.array(type_, cells, &items, repeated)
+            }
+            Form::Sized {
+                type_,
+                cells,
+                length,
+                statement,
+            } => {
+                let (type_, statement) =
+                    self.typed(|copy| (copy.term(type_), copy.term(statement)));
+                let cells = self.term(cells);
+                let length = self.term(length);
+                self.builder.sized(type_, cells, length, statement)
+            }
             Form::Unknown { unknown, .. } => match unknown {},
         }
     }

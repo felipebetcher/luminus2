@@ -168,7 +168,7 @@ impl<U> LiteralNode<U> {
                 visitor.value(rest);
             }
             Self::Word { of, .. } => visitor.value(of),
-            Self::List { of, items } => {
+            Self::List { of, items, .. } => {
                 visitor.rigid(of);
                 visitor.arguments(items);
             }
@@ -180,7 +180,7 @@ impl<U> LiteralNode<U> {
         match self {
             Self::Natural { magnitude, .. } | Self::Word { magnitude, .. } => Some(magnitude),
             Self::Offset { by, .. } => Some(by),
-            Self::List { .. } => None,
+            Self::List { repeated, .. } => repeated.as_mut(),
         }
     }
 }

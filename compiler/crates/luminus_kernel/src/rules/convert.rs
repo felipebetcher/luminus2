@@ -116,7 +116,7 @@
 //! for each elimination: O(the eliminations) the first time, kept for the
 //! neutral, O(1) after.
 
-use luminus_terms::{Declaration, Kinded, OneKind, Term};
+use luminus_terms::{Declaration, Kinded, Known, OneKind, Term};
 
 use crate::rules::arithmetic::Cancelled;
 use crate::rules::check::Check;
@@ -403,6 +403,72 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(answer)
     }
 
+    /// An `Array(T, n)` against a `List` of `Content(T)`, where the
+    /// first is to fit the second (`language/memory.md`, Arrays): the
+    /// pair of the two element types, or the `Content(T)` a run that
+    /// has unknowns writes where the list is of an unknown. None where
+    /// the two are no such pair.
+    fn array_as_cells(
+        &mut self,
+        array: crate::rules::value::RigidNode,
+        list: crate::rules::value::RigidNode,
+        mode: Mode,
+    ) -> Answer<Option<Next<R::Unknown>>> {
+        let is_array = matches!(
+            self.known_name(array.global()),
+            Some(Known::Former {
+                table: Some(luminus_terms::Table::Array),
+                ..
+            })
+        );
+        if !is_array || self.known_name(list.global()) != Some(Known::List) {
+            return Ok(None);
+        }
+        let (Some(array_given), Some(list_given)) = (array.arguments, list.arguments) else {
+            return Ok(None);
+        };
+        if array_given.count != 2 || list_given.count != 1 {
+            return Ok(None);
+        }
+        let held = self
+            .state
+            .region
+            .value(array_given.start)
+            .ok_or(Wrong::Malformed)?;
+        let of = self
+            .state
+            .region
+            .value(list_given.start)
+            .ok_or(Wrong::Malformed)?;
+        let of = self.state.force(&self.run, of)?;
+        let content = if self.state.flexible(of).is_some() {
+            match R::content_of(self, held)? {
+                Some(content) => content,
+                None => return Ok(None),
+            }
+        } else {
+            match self.known_applied(of)? {
+                Some((Known::Content, given)) if given.len() == 1 => {
+                    return Ok(Some(Next::Pair {
+                        before: Conversion::Equal,
+                        left: held,
+                        right: given[0],
+                        mode,
+                        keeps: false,
+                    }));
+                }
+                _ => return Ok(None),
+            }
+        };
+        Ok(Some(Next::Pair {
+            before: Conversion::Equal,
+            left: content,
+            right: of,
+            mode,
+            keeps: false,
+        }))
+    }
+
     fn compare_heads(
         &mut self,
         left: Value<R::Unknown>,
@@ -491,6 +557,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.state.region.rigids[right.0],
                 );
                 if !self.state.same_global(left.global(), right.global()) {
+                    // An array is the list of its cells: it fits a list
+                    // of the contents of its element.
+                    if fit && let Some(next) = self.array_as_cells(left, right, mode)? {
+                        return Ok(next);
+                    }
                     return Ok(Next::Answer(Conversion::Different));
                 }
                 let (Some(left_given), Some(right_given)) = (left.arguments, right.arguments)
@@ -583,13 +654,44 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     Some(Next::Answer(equal_if(same)))
                 }
                 (
-                    Some(LiteralNode::List { items: left, .. }),
-                    Some(LiteralNode::List { items: right, .. }),
-                ) => Some(if left.count == right.count {
-                    self.compare_calls(left, right, mode, None)?
+                    Some(LiteralNode::List {
+                        items: left_items,
+                        repeated: None,
+                        ..
+                    }),
+                    Some(LiteralNode::List {
+                        items: right_items,
+                        repeated: None,
+                        ..
+                    }),
+                ) => Some(if left_items.count == right_items.count {
+                    self.compare_calls(left_items, right_items, mode, None)?
                 } else {
                     Next::Answer(Conversion::Different)
                 }),
+                // One item repeated as many times on each side is that
+                // item on each side; any other pair with a repeat is
+                // compared a copy at a time.
+                (
+                    Some(LiteralNode::List {
+                        items: left_items,
+                        repeated: Some(left_count),
+                        ..
+                    }),
+                    Some(LiteralNode::List {
+                        items: right_items,
+                        repeated: Some(right_count),
+                        ..
+                    }),
+                ) if *self.state.region.words(left_count)
+                    == *self.state.region.words(right_count) =>
+                {
+                    Some(self.compare_calls(left_items, right_items, mode, None)?)
+                }
+                (Some(LiteralNode::List { .. }), Some(LiteralNode::List { .. })) => Some(pair(
+                    self.state.constructor_form(&self.run, left)?,
+                    self.state.constructor_form(&self.run, right)?,
+                )),
                 (Some(LiteralNode::List { .. }), None) if matches!(right, Value::Rigid(_)) => {
                     Some(pair(self.state.constructor_form(&self.run, left)?, right))
                 }

@@ -67,6 +67,13 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   `fraction(n, 1)` of the module of its type (`part_fraction`,
   `rational_fraction`), LUS2039 for a part not above zero; a `Natural`
   where one is expected is LUS2001 with its conversion named.
+- `arrays`: a list written where an array is expected, the array of
+  its items where code runs (`Check::array`) and the list of its cells
+  seen as the array where nothing runs; `[e; n]` the same, its count a
+  closed number where code runs; a count other than the length expected
+  walked at its own and cast. A list of cells where an array is expected
+  (`expression.rs`, `fit_or_cast`, `checked`) is `Sized`, its length a
+  hole decided at the end of the statement.
 - `library`: the names of the library the compiler knows, each a
   variant of `Name` with its spelling written once, and the one lookup
   of each: the names the rules know, what an operator, a literal or a
@@ -432,7 +439,7 @@ any scrutinee that is no name; a part whose walk waited on an unknown and that t
 new value, which has no statement to be bound in front of (LUS2002);
 a loop whose carried token changes its type,
 which waits for the search for tokens; a
-string, an array and a vector, whose values are of `memory.lus`; a name
+string and a vector, whose values are of `memory.lus`; a name
 of a binder standing unapplied, which is checked
 as it stands. A term in a message is not
 written: a mismatch says no more than its code and its place, and a

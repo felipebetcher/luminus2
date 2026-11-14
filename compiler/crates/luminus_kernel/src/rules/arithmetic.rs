@@ -182,6 +182,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A value read as a number through every layer: its closed part,
     /// and what that is more than, opened, where it is not closed.
     /// O(the layers, each costing the words of its closed part).
+    /// A value of the `Natural` as the closed number it computes to, in
+    /// words; none where it is more than a value that is no number.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn closed_natural(&mut self, value: Value<R::Unknown>) -> Result<Option<Vec<u32>>, Wrong> {
+        let form = self.natural_form(value)?;
+        Ok(form.rest.is_none().then_some(form.closed))
+    }
+
     pub(crate) fn natural_form(
         &mut self,
         mut value: Value<R::Unknown>,

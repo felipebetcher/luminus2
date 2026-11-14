@@ -330,6 +330,22 @@ pub trait Run<'s>: Sized {
     /// them was given up.
     fn facts_undo(&mut self, _mark: usize) {}
 
+    /// Asked for `Content(held)`, where an `Array(held, n)` is to fit a
+    /// `List` of a type that is an unsolved unknown: whoever has
+    /// unknowns writes it from the `Content` of its library. None where
+    /// it has none, and the fit is then not shown. The kernel's own run
+    /// meets no unknown and never asks.
+    ///
+    /// # Errors
+    ///
+    /// What making the value refuses.
+    fn content_of(
+        _check: &mut Check<'s, Self>,
+        _held: Value<Self::Unknown>,
+    ) -> Result<Option<Value<Self::Unknown>>, Wrong> {
+        Ok(None)
+    }
+
     /// Compares two values where the head of `flexible` is the unsolved
     /// `unknown`. Whoever has unknowns solves here, or answers that the
     /// comparison waits on one.

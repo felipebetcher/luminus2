@@ -567,6 +567,17 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`convert.rs`, `operands_step`), and a decision on closed values
   takes the side proved or refuted by rows, tuples and negations as
   well as by the reading (`equation.rs`, `proved_closed`).
+- An array is the list of its cells (`language/memory.md`, Arrays): a
+  value of `Array(T, n)` is a list of `Content(T)`, and the array fits
+  that list (`convert.rs`, `array_as_cells`, with `Known::Content`). The
+  other way is `Form::Sized`, a list seen as an array with the proof of
+  its length, of the type `array_length` states of it (`typing.rs`,
+  `sized`; `Known::ArrayLength`), whose value is the list's. An array
+  where code runs is `Form::Array` (`typing.rs`, `array`): its items at
+  `T`, its value the list of `.Initialized` of each, the constructors
+  read off the type of its cells it states; one item repeated is one
+  literal of the list, read a copy at a time (`LiteralNode::List`,
+  `repeated`).
 - `layout.rs` is `layout(T)` (`Known::Layout`): the layout of a type as
   a value of `Layout`, read where a rule that compares opens the call,
   as the equation of an external is (`equation.rs`, `called_value`).
@@ -766,5 +777,5 @@ values over a field of another fraction type; a closed value is a
 rational coefficient, and a form is made whole by the least common
 multiple of its denominators.
 The layout of a type and its niches are there, and floats as values
-with their row and their arithmetic on literals. Not there yet:
-arrays as values, with their rows.
+with their row and their arithmetic on literals, and arrays as
+values, a list of cells each.

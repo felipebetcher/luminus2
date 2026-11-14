@@ -1302,41 +1302,28 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 self.region.literal(LiteralNode::Offset { of, by, rest })
             }
             Form::List { type_, items } => {
-                // The type of a list is its `type` at the type of its
-                // values, written out.
-                let Form::Application {
-                    function,
-                    arguments,
-                } = self.form(run, instance, type_)
-                else {
-                    return Err(Wrong::Malformed);
-                };
-                let Form::Mention(target, site) = self.form(run, instance, function) else {
-                    return Err(Wrong::Malformed);
-                };
-                let global = self.resolve(run, instance, target);
-                if self.known(run, global) != Some(Known::List) {
-                    return Err(Wrong::Malformed);
-                }
-                let parameters = self.region.reserve(arguments.len());
-                for (position, argument) in arguments.iter().enumerate() {
-                    let value = self.argument(run, instance, argument, environment)?;
-                    self.region.give(parameters.start + position as u32, value);
-                }
-                let mention = self.mention_of(run, instance, target, site)?;
-                let Value::Rigid(of) = self.region.rigid(RigidNode {
-                    mention,
-                    arguments: Some(parameters),
-                }) else {
-                    return Err(Wrong::Malformed);
-                };
+                let of = self
+                    .written_known(run, instance, type_, environment, Known::List)?
+                    .0;
                 let given = self.region.reserve(items.len());
                 for (position, item) in items.iter().enumerate() {
                     let value = self.argument(run, instance, item, environment)?;
                     self.region.give(given.start + position as u32, value);
                 }
-                self.region.literal(LiteralNode::List { of, items: given })
+                self.region.literal(LiteralNode::List {
+                    of,
+                    items: given,
+                    repeated: None,
+                })
             }
+            Form::Array {
+                cells,
+                items,
+                repeated,
+                type_,
+            } => self.array(run, instance, environment, [type_, cells], items, repeated)?,
+            // A list of cells seen as an array is that list.
+            Form::Sized { cells, .. } => return Ok(Control::Enter(inside(cells))),
             Form::Cast {
                 from,
                 to,
@@ -1921,6 +1908,117 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         })
     }
 
+    /// A type written out as a known former applied, as a literal
+    /// states its type: the former as a value at its arguments, and the
+    /// terms of the arguments. `Malformed` for any other term.
+    fn written_known<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        instance: Instance,
+        type_: Term,
+        environment: Environment,
+        known: Known,
+    ) -> Result<(crate::rules::value::Rigid, Vec<Term>), Wrong> {
+        let Form::Application {
+            function,
+            arguments,
+        } = self.form(run, instance, type_)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let Form::Mention(target, site) = self.form(run, instance, function) else {
+            return Err(Wrong::Malformed);
+        };
+        let global = self.resolve(run, instance, target);
+        if self.known(run, global) != Some(known) {
+            return Err(Wrong::Malformed);
+        }
+        let terms: Vec<Term> = arguments.iter().collect();
+        let parameters = self.region.reserve(terms.len());
+        for (position, argument) in terms.iter().enumerate() {
+            let value = self.argument(run, instance, *argument, environment)?;
+            self.region.give(parameters.start + position as u32, value);
+        }
+        let mention = self.mention_of(run, instance, target, site)?;
+        let Value::Rigid(of) = self.region.rigid(RigidNode {
+            mention,
+            arguments: Some(parameters),
+        }) else {
+            return Err(Wrong::Malformed);
+        };
+        Ok((of, terms))
+    }
+
+    /// The value of an array where code runs: the list of `.Initialized`
+    /// of each item, at the type of its cells, `List(Content(T))`
+    /// written out; one item repeated as many times as the length its
+    /// type `Array(T, n)` states, a closed number, is one node.
+    fn array<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        instance: Instance,
+        environment: Environment,
+        [type_, cells]: [Term; 2],
+        items: luminus_terms::Terms<'_>,
+        repeated: bool,
+    ) -> Result<Value<U>, Wrong> {
+        let (of, content) = self.written_known(run, instance, cells, environment, Known::List)?;
+        let [content] = content[..] else {
+            return Err(Wrong::Malformed);
+        };
+        let (content, held) =
+            self.written_known(run, instance, content, environment, Known::Content)?;
+        let [held] = held[..] else {
+            return Err(Wrong::Malformed);
+        };
+        let held = self.argument(run, instance, held, environment)?;
+        let initialized = self
+            .constructor_mention(run, self.region.rigids[content.0].mention, 1)
+            .ok_or(Wrong::Malformed)?;
+        let items: Vec<Term> = items.iter().collect();
+        let given = self.region.reserve(items.len());
+        for (position, item) in items.iter().enumerate() {
+            let value = self.argument(run, instance, *item, environment)?;
+            let fields = self.region.reserve(2);
+            self.region.give(fields.start, held);
+            self.region.give(fields.start + 1, value);
+            let cell = self.region.rigid(RigidNode {
+                mention: initialized,
+                arguments: Some(fields),
+            });
+            self.region.give(given.start + position as u32, cell);
+        }
+        let repeated = if repeated {
+            let Form::Application { arguments, .. } = self.form(run, instance, type_) else {
+                return Err(Wrong::Malformed);
+            };
+            let Some(count) = arguments.iter().nth(1) else {
+                return Err(Wrong::Malformed);
+            };
+            let Form::Number { magnitude, .. } = self.form(run, instance, count) else {
+                return Err(Wrong::Malformed);
+            };
+            if items.len() != 1 {
+                return Err(Wrong::Malformed);
+            }
+            if magnitude.is_empty() {
+                return Ok(self.region.literal(LiteralNode::List {
+                    of,
+                    items: Arguments::NONE,
+                    repeated: None,
+                }));
+            }
+            Some(self.region.magnitude(magnitude))
+        } else {
+            None
+        };
+        Ok(self.region.literal(LiteralNode::List {
+            of,
+            items: given,
+            repeated,
+        }))
+    }
+
     /// The value of a term that stands as an argument.
     pub(crate) fn argument<R: Run<'s, Unknown = U>>(
         &mut self,
@@ -1934,6 +2032,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             | Form::Match { .. }
             | Form::Projection { .. }
             | Form::Cast { .. }
+            | Form::Sized { .. }
             | Form::Ap { .. }
             | Form::Sequence { .. } => {
                 let suspension = self.region.suspensions.push(SuspensionNode {

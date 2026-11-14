@@ -21,6 +21,9 @@ use luminus_terms::{
 };
 
 use crate::rules::check::Check;
+
+/// A known name applied: the name, and its arguments.
+pub type KnownApplied<U> = (Known, Vec<Value<U>>);
 use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::value::{Arguments, Global, Instance, RigidNode, Value};
 
@@ -171,6 +174,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     && self.is_integer(global, natural)?
             }
             Known::List => self.is_list(global)?,
+            Known::Content => self.is_content(global)?,
+            Known::ArrayLength => self.is_array_length(global)?,
             Known::Sign => self.is_enumeration(global, 2)?,
             Known::Width => self.is_enumeration(global, 4)?,
             Known::Part | Known::Rational => self.is_part(global)?,
@@ -640,6 +645,104 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(self.same(types[1], own[0])?
             && self.is_at(types[2], global, &[own[0]])?
             && self.is_at(result, global, &[own[0]])?)
+    }
+
+    /// `Content`: a `type` of one parameter, a type, and two
+    /// constructors, the first of no field and the second of one of the
+    /// parameter.
+    fn is_content(&mut self, global: Global) -> Rule<'s, bool, R> {
+        let Some((type_, 1)) = self.former_type(global)? else {
+            return Ok(false);
+        };
+        let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
+            return Ok(false);
+        };
+        if !(matches!(self.weak_head(types[0])?, Value::Sort(..))
+            && matches!(self.weak_head(result)?, Value::Sort(..)))
+        {
+            return Ok(false);
+        }
+        let [empty, initialized] = self.constructor_types(global)?[..] else {
+            return Ok(false);
+        };
+        let Some((_, own, result)) = self.opened_binders(empty, 1)? else {
+            return Ok(false);
+        };
+        if !self.is_at(result, global, &[own[0]])? {
+            return Ok(false);
+        }
+        let Some((types, own, result)) = self.opened_binders(initialized, 2)? else {
+            return Ok(false);
+        };
+        Ok(self.same(types[1], own[0])? && self.is_at(result, global, &[own[0]])?)
+    }
+
+    /// `array_length`: a declared function of a type, a `Natural` and
+    /// an `Array` of them, to an `Equal` at the `Natural` whose right
+    /// side is the second binder.
+    fn is_array_length(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Some((types, own, result)) = self.opened_binders(type_, 3)? else {
+            return Ok(false);
+        };
+        if !(matches!(self.weak_head(types[0])?, Value::Sort(..))
+            && self.known_head(types[1])? == Some(Known::Natural))
+        {
+            return Ok(false);
+        }
+        let Some((
+            Known::Former {
+                table: Some(Table::Array),
+                ..
+            },
+            array,
+        )) = self.known_applied(types[2])?
+        else {
+            return Ok(false);
+        };
+        if !(array.len() == 2 && self.same(array[0], own[0])? && self.same(array[1], own[1])?) {
+            return Ok(false);
+        }
+        let Some((Known::Equal { .. }, equal)) = self.known_applied(result)? else {
+            return Ok(false);
+        };
+        Ok(equal.len() == 3
+            && self.known_head(equal[0])? == Some(Known::Natural)
+            && self.same(equal[2], own[1])?)
+    }
+
+    /// The known name at the weak head of a value, with its arguments;
+    /// none for a value that is no known name applied.
+    pub fn known_applied(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<KnownApplied<R::Unknown>>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(value)? else {
+            return Ok(None);
+        };
+        let rigid = self.state.region.rigids[rigid.0];
+        let Some(known) = self.known_name(rigid.global()) else {
+            return Ok(None);
+        };
+        let given = rigid
+            .arguments
+            .unwrap_or(crate::rules::value::Arguments::NONE);
+        let mut arguments = Vec::with_capacity(given.count());
+        for position in 0..given.count() {
+            arguments.push(
+                self.state
+                    .region
+                    .value(given.start + position as u32)
+                    .ok_or(Wrong::Malformed)?,
+            );
+        }
+        Ok(Some((known, arguments)))
     }
 
     /// A `type` of no binder whose constructors, that many, have no

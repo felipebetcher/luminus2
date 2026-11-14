@@ -308,6 +308,10 @@ const DECIDERS: &[Decider] = &[
                 "the value a cast stands where it does: a cast compiles to its value",
             ),
             (
+                "luminus_elaborator/src/arrays.rs free cells_where_array",
+                "the list a `Sized` sees as an array, which stands where the `Sized` does",
+            ),
+            (
                 "luminus_elaborator/src/some.rs free formed",
                 "the former of a some-type, applied by its last field where nothing is counted",
             ),

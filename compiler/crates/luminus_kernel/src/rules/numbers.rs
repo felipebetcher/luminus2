@@ -359,7 +359,36 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 let before = self.more(of, &before, rest);
                 Some((1, self.run_of(&[before])))
             }
-            LiteralNode::List { of, items } => {
+            LiteralNode::List {
+                of,
+                items,
+                repeated: Some(count),
+            } => {
+                // One copy, and the rest: the item once fewer times.
+                let first = self.region.value(items.start)?;
+                let words = self.region.words(count);
+                let fewer = natural::difference(&words, &[1]).expect("above zero");
+                let rest = if fewer.is_empty() {
+                    self.region.literal(LiteralNode::List {
+                        of,
+                        items: Arguments::NONE,
+                        repeated: None,
+                    })
+                } else {
+                    let fewer = self.region.magnitude(&fewer);
+                    self.region.literal(LiteralNode::List {
+                        of,
+                        items,
+                        repeated: Some(fewer),
+                    })
+                };
+                Some((1, self.run_of(&[first, rest])))
+            }
+            LiteralNode::List {
+                of,
+                items,
+                repeated: None,
+            } => {
                 if items.count == 0 {
                     return Some((0, Arguments::NONE));
                 }
@@ -370,6 +399,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                         start: items.start + 1,
                         count: items.count - 1,
                     },
+                    repeated: None,
                 });
                 Some((1, self.run_of(&[first, rest])))
             }

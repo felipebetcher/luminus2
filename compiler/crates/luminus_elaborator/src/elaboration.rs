@@ -1490,6 +1490,21 @@ impl<'s> Run<'s> for Elaboration<'s> {
     ) -> Result<Conversion<Unknown>, Wrong> {
         crate::unify::flexible(check, unknown, flexible, other)
     }
+
+    fn content_of(
+        check: &mut Ck<'s>,
+        held: Value<Unknown>,
+    ) -> Result<Option<Value<Unknown>>, Wrong> {
+        let now = check.run().statement_index;
+        let Some((block, member)) = check
+            .run_mut()
+            .library_member(crate::library::Name::Content, Some(now))
+        else {
+            return Ok(None);
+        };
+        let content = check.run_mut().import(block, member);
+        check.member_at(content, &[held]).map(Some)
+    }
 }
 
 impl<'s> Writes<'s> for Elaboration<'s> {

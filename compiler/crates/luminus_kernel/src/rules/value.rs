@@ -518,8 +518,15 @@ pub(crate) enum LiteralNode<U> {
         magnitude: Magnitude,
     },
     /// The values of a list of the type `of`, a `type` stated to be
-    /// `List` at its argument.
-    List { of: Rigid, items: Arguments },
+    /// `List` at its argument. Where `repeated` holds a closed number
+    /// above zero, `items` is one value taken that many times, read one
+    /// copy at a time (`[e; n]` at an array, `language/values.md`,
+    /// Lists and arrays).
+    List {
+        of: Rigid,
+        items: Arguments,
+        repeated: Option<Magnitude>,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]

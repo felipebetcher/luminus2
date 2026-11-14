@@ -409,9 +409,23 @@ impl Quote {
                     let type_ = self.value(check, of)?;
                     Ok(Self::builder(check).number(type_, negative, &words))
                 }
-                LiteralShape::List { of, items } => {
+                LiteralShape::List {
+                    of,
+                    items,
+                    repeated,
+                } => {
                     let type_ = self.value(check, of)?;
-                    let terms = self.arguments(check, items)?;
+                    let mut terms = self.arguments(check, items)?;
+                    // A list repeated is written as its copies: one node
+                    // of that many words, each the one term of the item.
+                    // A copy past the bytes a check may hold is refused.
+                    if let (Some(count), [item]) = (repeated, &terms[..]) {
+                        let count = luminus_structures::natural::to_word(&count)
+                            .and_then(|count| usize::try_from(count).ok())
+                            .filter(|count| count.saturating_mul(4) <= check.state.space)
+                            .ok_or(Escape::Wrong(Wrong::Bound))?;
+                        terms = vec![*item; count];
+                    }
                     Ok(Self::builder(check).list(type_, &terms))
                 }
             },

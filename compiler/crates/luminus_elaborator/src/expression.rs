@@ -459,7 +459,16 @@ fn check_form<'s>(
             crate::literals::number(check, node, token, Some(expected), false)
         }
         Expression::Float(_) => crate::literals::float(check, node, Some(expected)),
-        Expression::List { items } => crate::literals::list(check, items, expected),
+        Expression::List { items } => match crate::arrays::list(check, node, items, expected)? {
+            Some(array) => Ok(array),
+            None => crate::literals::list(check, items, expected),
+        },
+        Expression::Array { item, count } => {
+            match crate::arrays::repeated(check, node, item, count, expected)? {
+                Some(array) => Ok(array),
+                None => check_inferred(check, node, expected),
+            }
+        }
         Expression::Operation { operands, .. } => crate::operators::operation(
             check,
             node,
@@ -702,11 +711,28 @@ fn check_inferred(
     } else {
         infer(check, node)?
     };
-    let found = typed.type_();
     stand_at(check, at_node(node));
+    fit_or_cast(check, node, typed, expected)
+}
+
+/// A part walked against the type expected: the two fit, or a list of
+/// cells is seen as the array expected, or one former at arguments
+/// proved equal is cast; any other pair is the mismatch.
+pub(crate) fn fit_or_cast(
+    check: &mut Ck<'_>,
+    node: Node,
+    typed: Typed<Unknown>,
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let found = typed.type_();
+    let wanted = expected.type_();
     let typed = match check.checked(typed, expected)? {
         Ok(checked) => return Ok(checked),
         Err(luminus_kernel::Mismatched(typed)) => typed,
+    };
+    let typed = match crate::arrays::cells_where_array(check, node, typed, wanted)? {
+        Ok(sized) => return Ok(sized),
+        Err(typed) => typed,
     };
     // Two types that differ: one former at arguments proved equal is a
     // cast, and any other pair the mismatch.
@@ -739,7 +765,12 @@ pub(crate) fn checked(
     let found = typed.type_();
     match check.checked(typed, expected)? {
         Ok(checked) => Ok(checked),
-        Err(_) => {
+        Err(luminus_kernel::Mismatched(typed)) => {
+            if let Ok(sized) =
+                crate::arrays::cells_where_array(check, node, typed, expected.type_())?
+            {
+                return Ok(sized);
+            }
             if let Some(message) = conversion_named(check, found, expected.type_()) {
                 return Err(check.run_mut().error(
                     Code::TypeMismatch,

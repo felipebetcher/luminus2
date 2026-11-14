@@ -1195,6 +1195,29 @@ pub fn places(block: &Block) -> Vec<Place> {
                 work.push((type_, inside, false));
                 work.extend(items.iter().map(|item| (item, inside, false)));
             }
+            Form::Array {
+                type_,
+                cells,
+                items,
+                ..
+            } => {
+                work.push((type_, inside, false));
+                work.push((cells, inside, false));
+                work.extend(items.iter().map(|item| (item, inside, false)));
+            }
+            // The length is a proof, and the mention of `array_length`
+            // reads it.
+            Form::Sized {
+                type_,
+                cells,
+                length,
+                statement,
+            } => {
+                work.push((type_, inside, false));
+                work.push((cells, inside, false));
+                work.push((length, Standing::Irrelevant, false));
+                work.push((statement, Standing::Irrelevant, false));
+            }
             Form::Match {
                 scrutinee,
                 motive,

@@ -1788,6 +1788,174 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(self.typed(node, type_, None, |builder| builder.list(stated, &items)))
     }
 
+    /// The rule of an array where code runs (`language/memory.md`,
+    /// Arrays): its type is `Array(T, n)`, `n` the number of its items
+    /// or, where one item is `repeated`, a closed number written out; the
+    /// type of its cells, `cells`, is the `List` of `Content(T)` the
+    /// array fits; each item is a `T`, held as a field of the array is,
+    /// and a repeated one at class `free`, since it is taken `n` times.
+    /// O(the items), in a loop.
+    ///
+    /// # Errors
+    ///
+    /// `ListUnexpected` where the type is no array, `Mismatch` where the
+    /// count or the cells differ, the unknown it waits on, and what
+    /// `item` refuses.
+    pub fn array<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        expected: Expected<R::Unknown>,
+        cells: Value<R::Unknown>,
+        count: usize,
+        repeated: bool,
+        mut item: impl FnMut(&mut Self, usize, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>
+        + Send,
+    ) -> Result<Typed<R::Unknown>, E> {
+        let type_ = expected.type_();
+        let head = self.weak_head(type_).map_err(refusal)?;
+        if let Some(unknown) = self.state.flexible(head) {
+            return Err(Refusal::Stuck(unknown).into());
+        }
+        let Some((
+            Known::Former {
+                table: Some(luminus_terms::Table::Array),
+                ..
+            },
+            arguments,
+        )) = self.known_applied(head).map_err(refusal)?
+        else {
+            return Err(self.refuse(head, Wrong::ListUnexpected).into());
+        };
+        let [held, length] = arguments[..] else {
+            return Err(Refusal::from(Wrong::Malformed).into());
+        };
+        if repeated && count != 1 {
+            return Err(Refusal::from(Wrong::Malformed).into());
+        }
+        let closed = self.natural_form(length).map_err(refusal)?;
+        let stated_count = luminus_structures::natural::from_word(count as u64);
+        if closed.rest.is_some() || (!repeated && closed.closed != stated_count) {
+            return Err(Refusal::from(Wrong::Mismatch).into());
+        }
+        self.fits(head, cells).map_err(E::from)?;
+        let mark = repeated.then_some(Class::Free);
+        let mut items = Vec::with_capacity(count);
+        for position in 0..count {
+            self.enter_held(held, mark, Given::Built).map_err(refusal)?;
+            self.given_starts(true);
+            let raised = self.raised();
+            let asked = self.expected(held);
+            let part = item(self, position, asked)?;
+            self.part_at::<E>(&part, asked)?;
+            self.argument_ends(raised).map_err(refusal)?;
+            items.push(part);
+        }
+        let sort = Value::sort(None);
+        let type_term = self
+            .stated(node, head, sort, |form| match form {
+                Form::Array { type_, .. } => Some(type_),
+                _ => None,
+            })
+            .map_err(E::from)?;
+        // A repeated item is taken as many times as a closed number
+        // written out says, which evaluation reads off the term.
+        if repeated
+            && !matches!(
+                self.run.root().form(type_term),
+                Form::Application { arguments, .. }
+                    if arguments.iter().nth(1).is_some_and(|count| matches!(self.run.root().form(count), Form::Number { .. }))
+            )
+        {
+            return Err(Refusal::from(Wrong::Mismatch).into());
+        }
+        let cells_term = self
+            .stated(node, cells, sort, |form| match form {
+                Form::Array { cells, .. } => Some(cells),
+                _ => None,
+            })
+            .map_err(E::from)?;
+        let items: Vec<Term> = items.iter().map(|part| self.here(part)).collect();
+        Ok(self.typed(node, head, None, |builder| {
+            builder.array(type_term, cells_term, &items, repeated)
+        }))
+    }
+
+    /// The rule of a list of cells seen as an array (`language/memory.md`,
+    /// The length of a content): `type_` answers the array type,
+    /// `Array(T, n)`; `statement` the mention of a member stated
+    /// `array_length`; `cells` the list, where the array stands, whose
+    /// type the array type fits; and `length` is given the type
+    /// `statement` gives at `T`, `n` and the list, where nothing is
+    /// counted. The value is the list's. O(1) beside the parts.
+    ///
+    /// # Errors
+    ///
+    /// `NotAType`, `KnownShape` where the statement is no `array_length`,
+    /// `Mismatch` where the cells or the proof are of another type, and
+    /// what the parts refuse.
+    pub fn sized<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        type_: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+        statement: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+        cells: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+        length: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
+    ) -> Result<Typed<R::Unknown>, E> {
+        self.enter_erased();
+        let stated = (|| {
+            let type_ = type_(self)?;
+            self.take(&type_).map_err(Refusal::from)?;
+            self.is_sort(type_.type_())?;
+            let statement = statement(self)?;
+            self.take(&statement).map_err(Refusal::from)?;
+            Ok::<_, E>((type_, statement))
+        })();
+        self.leave();
+        let (type_, statement) = stated?;
+        let array = self.value(&type_).map_err(refusal)?;
+        let Some((
+            Known::Former {
+                table: Some(luminus_terms::Table::Array),
+                ..
+            },
+            arguments,
+        )) = self.known_applied(array).map_err(refusal)?
+        else {
+            return Err(Refusal::from(Wrong::Mismatch).into());
+        };
+        let [held, count] = arguments[..] else {
+            return Err(Refusal::from(Wrong::Malformed).into());
+        };
+        let known = self.value(&statement).map_err(refusal)?;
+        let Value::Rigid(rigid) = self.weak_head(known).map_err(refusal)? else {
+            return Err(Refusal::from(Wrong::KnownShape).into());
+        };
+        let rigid = self.state.region.rigids[rigid.0];
+        if rigid.arguments.is_some() || self.known_name(rigid.global()) != Some(Known::ArrayLength)
+        {
+            return Err(Refusal::from(Wrong::KnownShape).into());
+        }
+        let cells = cells(self)?;
+        self.take(&cells).map_err(Refusal::from)?;
+        self.fits(array, cells.type_()).map_err(E::from)?;
+        let list = self.value(&cells).map_err(refusal)?;
+        let mut telescope = self.telescope(statement.type_())?;
+        for given in [held, count, list] {
+            self.give(&mut telescope, given).map_err(refusal)?;
+        }
+        let proved = self.result(&telescope).map_err(refusal)?;
+        self.enter_erased();
+        let asked = self.expected(proved);
+        let proof = length(self, asked);
+        self.leave();
+        let proof = proof?;
+        self.part_at::<E>(&proof, asked)?;
+        let parts = [&type_, &cells, &proof, &statement].map(|part| self.here(part));
+        Ok(self.typed(node, array, None, |builder| {
+            builder.sized(parts[0], parts[1], parts[2], parts[3])
+        }))
+    }
+
     /// The rule of a projection: the type of the value is a record with
     /// that field, and the projection has the type of the field under the
     /// fields before it, each the projection of the value. The answer is
@@ -3134,6 +3302,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Form::Number { .. } | Form::List { .. } | Form::Offset { .. } => {
                 self.infer_literal(term, environment)
             }
+            Form::Array { .. } => self.infer_array(term, environment),
+            Form::Sized { .. } => self.infer_sized(term, environment),
             Form::Sequence { .. } => self.infer_sequence(term, environment),
             Form::FunctionType { .. } => self.infer_function_type(term, environment, false),
             Form::Application { .. } => self.infer_application(term, environment),
@@ -3229,6 +3399,72 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 )
             }
         }
+    }
+
+    /// The type of an array of a finished term: the type it states,
+    /// whose cells are the type it states of them.
+    #[inline(never)]
+    fn infer_array(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Form::Array {
+            type_,
+            cells,
+            items,
+            repeated,
+        } = self.run.root().form(term)
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        let items: Vec<Term> = items.iter().collect();
+        let mut stated = [type_, cells].map(|_| Value::sort(None));
+        self.enter_erased();
+        let walked = (|| {
+            for (place, written) in [type_, cells].into_iter().enumerate() {
+                let sort = self.infer(written, environment)?.type_();
+                self.is_sort(sort)?;
+                stated[place] = self.evaluate(written, environment)?;
+            }
+            Ok::<_, Refusal<R::Unknown>>(())
+        })();
+        self.leave();
+        walked?;
+        let expected = self.expected(stated[0]);
+        self.array(
+            Self::read_node(term, environment),
+            expected,
+            stated[1],
+            items.len(),
+            repeated,
+            |check, position, expected| check.check(items[position], environment, expected.type_()),
+        )
+    }
+
+    /// The type of a list of cells seen as an array, of a finished term.
+    #[inline(never)]
+    fn infer_sized(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Form::Sized {
+            type_,
+            cells,
+            length,
+            statement,
+        } = self.run.root().form(term)
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        self.sized(
+            Self::read_node(term, environment),
+            |check| check.infer(type_, environment),
+            |check| check.infer(statement, environment),
+            |check| check.infer(cells, environment),
+            |check, expected| check.check(length, environment, expected.type_()),
+        )
     }
 
     /// The type of a tuple type of a finished term. Each form that holds

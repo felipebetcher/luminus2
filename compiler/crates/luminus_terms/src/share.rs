@@ -356,7 +356,16 @@ impl Sharer {
                 }
                 1 + count
             }
-            Tag::Cast | Tag::Ap => {
+            Tag::Array => {
+                let count = (extra[2] >> 1) as usize;
+                child(0, 0, false);
+                child(1, 1, false);
+                for item in 0..count {
+                    child(3 + item, 2 + item, false);
+                }
+                2 + count
+            }
+            Tag::Cast | Tag::Ap | Tag::Sized => {
                 for part in 0..4 {
                     child(part, part, false);
                 }
@@ -391,7 +400,8 @@ impl Sharer {
             Tag::Projection => 2,
             Tag::Number | Tag::Offset => 3 + extra[2] as usize,
             Tag::List => 2 + extra[1] as usize,
-            Tag::Cast | Tag::Ap => 4,
+            Tag::Array => 3 + (extra[2] >> 1) as usize,
+            Tag::Cast | Tag::Ap | Tag::Sized => 4,
             Tag::Decided => {
                 let words = 2 + extra[1] as usize;
                 words + 1 + extra[words] as usize

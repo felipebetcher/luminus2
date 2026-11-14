@@ -82,8 +82,13 @@ pub enum LiteralShape<U> {
         negative: bool,
         words: Vec<u32>,
     },
-    /// The values of a list of the type `of`.
-    List { of: Value<U>, items: Arguments },
+    /// The values of a list of the type `of`; where `repeated` is a
+    /// number, its one item that many times.
+    List {
+        of: Value<U>,
+        items: Arguments,
+        repeated: Option<Vec<u32>>,
+    },
 }
 
 /// A shape and the value it is of, forced.
@@ -362,9 +367,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 negative,
                 words: region.words(magnitude).to_vec(),
             },
-            LiteralNode::List { of, items } => LiteralShape::List {
+            LiteralNode::List {
+                of,
+                items,
+                repeated,
+            } => LiteralShape::List {
                 of: Value::Rigid(of),
                 items,
+                repeated: repeated.map(|count| region.words(count).to_vec()),
             },
         }
     }

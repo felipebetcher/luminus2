@@ -868,6 +868,21 @@ fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
                 work.push(type_);
                 work.extend(items.iter());
             }
+            Form::Array {
+                type_,
+                cells,
+                items,
+                ..
+            } => {
+                work.extend([type_, cells]);
+                work.extend(items.iter());
+            }
+            Form::Sized {
+                type_,
+                cells,
+                length,
+                statement,
+            } => work.extend([type_, cells, length, statement]),
             Form::Cast {
                 from,
                 to,

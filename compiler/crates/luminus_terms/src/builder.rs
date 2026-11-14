@@ -700,6 +700,33 @@ impl TermBuilder {
         Term(self.large(Tag::List, range, start), 0)
     }
 
+    /// The values of an array where code runs, at its type, with the
+    /// type of its cells; where `repeated`, one item taken as many times
+    /// as the type's length.
+    pub fn array(&mut self, type_: Term, cells: Term, items: &[Term], repeated: bool) -> Term {
+        let start = self.store.extra.len();
+        let mut range = self
+            .store
+            .free_range(type_.0)
+            .max(self.store.free_range(cells.0));
+        self.store.extra.extend([
+            type_.0.word(),
+            cells.0.word(),
+            count(items.len()) << 1 | u32::from(repeated),
+        ]);
+        for item in items {
+            range = range.max(self.store.free_range(item.0));
+            self.store.extra.push(item.0.word());
+        }
+        Term(self.large(Tag::Array, range, start), 0)
+    }
+
+    /// A list of cells seen as an array, with the proof of its length
+    /// and the mention of `array_length` that states it.
+    pub fn sized(&mut self, type_: Term, cells: Term, length: Term, statement: Term) -> Term {
+        Term(self.four(Tag::Sized, [type_, cells, length, statement]), 0)
+    }
+
     /// The field `field`, counted from zero, of a value.
     pub fn projection(&mut self, value: Term, field: u32) -> Term {
         let start = self.store.extra.len();
