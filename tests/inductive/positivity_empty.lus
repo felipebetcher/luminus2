@@ -1,0 +1,10 @@
+// A declared former that states no polarity is mixed in each binder. With
+// an introduction and an elimination that read its argument negatively, as
+// a wand's, a type that stood through it would prove `Empty` from no
+// hypothesis (syntax.md, Inductive types, Positivity).
+external Neg: function (T: ghost Type) -> ghost Type;
+external intro: ghost function (T: ghost Type = _, f: ghost function (t: T) -> Empty) -> Neg(T);
+external elim: ghost function (T: ghost Type = _, n: Neg(T), t: T) -> Empty;
+Bad = ghost type { Make(n: Neg(Self)) }; //~ ERROR LUS5004
+refute = ghost function (b: Bad) -> Empty { match b { .Make(n) { elim(n, b) } } };
+contradiction: Empty = refute(.Make(intro(refute)));
