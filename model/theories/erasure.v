@@ -59,13 +59,15 @@ Fixpoint erase_expr (e : expr) : expr :=
   | Wide k w e0 e1 e2 => Wide k w (erase_expr e0) (erase_expr e1) (erase_expr e2)
   | NewProph => Skip
   | Resolve e0 _ _ => erase_expr e0
+  | Ghost g c el => Ghost g c (map erase_expr el)
+  | CallFrame id e => CallFrame id (erase_expr e)
   end.
 
 Lemma erase_expr_closed X e : is_closed X e → is_closed X (erase_expr e).
 Proof.
   revert e X. fix FIX 1.
   intros [x|f xl e|e el|l|op e|op e1 e2| |e el|e|o e|o e1 e2|e0 e1 e2 orf or ow
-         | | | |a e|e1 e2|w op e1 e2 or ow|k w e0 e1 e2| |e0 e1 e2] X; simpl;
+         | | | |a e|e1 e2|w op e1 e2 or ow|k w e0 e1 e2| |e0 e1 e2|g c el|id e] X; simpl;
     rewrite ?andb_True.
   - done.
   - apply FIX.
@@ -92,6 +94,9 @@ Proof.
   - intros [[??]?]. split_and!; by apply FIX.
   - done.
   - intros [[??]?]. by apply FIX.
+  - intros Hel. induction el as [|e' el IH]; [done|]. simpl in *. rewrite andb_True in Hel.
+    rewrite andb_True. destruct Hel as [He' Hel]. split; [by apply FIX|by apply IH].
+  - apply FIX.
 Qed.
 
 Definition erase_val (v : val) : val :=
@@ -131,7 +136,7 @@ Lemma erase_subst x es e :
 Proof.
   revert e. fix FIX 1.
   intros [y|f xl e|e el|l|op e|op e1 e2| |e el|e|o e|o e1 e2|e0 e1 e2 orf or ow
-         | | | |a e|e1 e2|w op e1 e2 or ow|k w e0 e1 e2| |e0 e1 e2]; simpl.
+         | | | |a e|e1 e2|w op e1 e2 or ow|k w e0 e1 e2| |e0 e1 e2|g c el|id e]; simpl.
   - by repeat case_bool_decide.
   - case_bool_decide; by rewrite ?FIX.
   - rewrite FIX. f_equal. induction el as [|e' el IH]; [done|]. simpl. by rewrite FIX IH.
@@ -153,6 +158,8 @@ Proof.
   - by rewrite !FIX.
   - by repeat case_bool_decide.
   - apply FIX.
+  - f_equal. induction el as [|e' el IH]; [done|]. simpl. by rewrite FIX IH.
+  - by rewrite FIX.
 Qed.
 
 Lemma erase_subst' b es e :
@@ -185,6 +192,7 @@ Definition erase_ectx_item (Ki : ectx_item) : ectx_item :=
   | CaseCtx el => CaseCtx (map erase_expr el)
   | RmwLCtx w op or ow e2 => RmwLCtx w op or ow (erase_expr e2)
   | RmwRCtx w op or ow v1 => RmwRCtx w op or ow (erase_val v1)
+  | CallFrameCtx id => CallFrameCtx id
   end.
 
 Lemma erase_fill_item Ki e :
