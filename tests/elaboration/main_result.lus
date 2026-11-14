@@ -3,5 +3,5 @@
 // `self` inside it is LUS2041 (library.md, main).
 (Effects, Exited) = std.effects;
 main = function (effects: Effects(.Nil)) -> Result((effects: Effects(_)), Exited) {
-    .Ok((effects = effects))
+    .Ok(value = (effects = effects))
 };

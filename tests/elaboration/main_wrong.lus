@@ -8,4 +8,4 @@ named = function (x: u64) -> u64 {
     run(x)
 };
 // Where nothing runs, `main` may be named.
-same: main(1) == main(1) = .Reflexivity;
+same: main(x = 1) == main(x = 1) = .Reflexivity;
