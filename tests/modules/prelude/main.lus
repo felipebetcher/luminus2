@@ -41,4 +41,4 @@ of_a_call = function (a: Natural) -> Natural {
 };
 
 // A name close to one in scope is said.
-typo: Natural = onee; //~ ERROR LUS1004
+typo: Natural = onee; //~ ERROR LUS1004 name="onee" close="one"

@@ -44,9 +44,17 @@ pub enum Value {
 }
 
 impl Value {
-    /// The value as a message writes it: a list and a record on one line,
-    /// their parts separated by `, `. O(what is written).
-    fn write(&self, out: &mut String) {
+    /// The value as a message writes it. O(what is written).
+    #[must_use]
+    pub fn written(&self) -> String {
+        let mut out = String::new();
+        self.write(&mut out);
+        out
+    }
+
+    /// Writes the value as a message does: a list and a record on one
+    /// line, their parts separated by `, `. O(what is written).
+    pub fn write(&self, out: &mut String) {
         match self {
             Self::Text(text) => out.push_str(text),
             Self::Count(count) => write!(out, "{count}").expect("a string takes any text"),
@@ -105,6 +113,15 @@ impl Message {
     #[must_use]
     pub fn data(&self) -> &[(&'static str, Value)] {
         &self.data
+    }
+
+    /// The value the message names `name`, where it names one.
+    #[must_use]
+    pub fn value(&self, name: &str) -> Option<&Value> {
+        self.data
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| value)
     }
 
     /// Whether the message says nothing.

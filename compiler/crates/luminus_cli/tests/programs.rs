@@ -62,8 +62,8 @@ use luminus_cli::{Report, available_threads, check_with, in_parallel};
 use luminus_diagnostics::{Diagnostic, FixRound, Location, Sources as _};
 use luminus_kernel::Limits;
 use runner::{
-    Checked, Program, Tunings, caught, on_large_stack, programs, real, severity_word, tuning_holds,
-    tunings,
+    Checked, Mark, Program, Tunings, caught, on_large_stack, programs, real, severity_word,
+    tuning_holds, tunings,
 };
 
 /// The nets a run takes.
@@ -346,17 +346,40 @@ fn written(program: &Program, checked: &Checked<'_>, tunings: Tunings) -> Result
         marks.extend(runner::marks(&real(file), &text)?);
     }
     let mut how = String::new();
-    marks.sort();
+    marks.sort_by(|one, other| one.at.cmp(&other.at));
     let mut unmarked = Vec::new();
     for diagnostic in checked.report.diagnostics() {
-        match marks.binary_search(&checked.expected(diagnostic)) {
-            Ok(index) => {
-                marks.remove(index);
+        let at = checked.expected(diagnostic);
+        let first = marks.partition_point(|mark| mark.at < at);
+        let same = first + marks[first..].partition_point(|mark| mark.at == at);
+        match marks[first..same]
+            .iter()
+            .position(|mark| mark.holds(diagnostic))
+        {
+            Some(index) => {
+                marks.remove(first + index);
             }
-            Err(_) => unmarked.push(diagnostic),
+            None if first < same => {
+                let mark = marks.remove(first);
+                for (name, text) in &mark.data {
+                    let said = diagnostic.message.value(name).map(|value| value.written());
+                    if said.as_ref() == Some(text) {
+                        continue;
+                    }
+                    let said =
+                        said.map_or_else(|| "nothing".to_owned(), |said| format!("\"{said}\""));
+                    writeln!(how, "  {name}: marked \"{text}\", and its data says {said}").unwrap();
+                }
+                checked.write(diagnostic, &mut how);
+            }
+            None => unmarked.push(diagnostic),
         }
     }
-    for (file, line, code) in marks {
+    for Mark {
+        at: (file, line, code),
+        ..
+    } in marks
+    {
         let word = severity_word(code.severity());
         let file = file.file_name().unwrap_or_default().to_string_lossy();
         writeln!(

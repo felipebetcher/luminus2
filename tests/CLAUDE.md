@@ -9,7 +9,11 @@ are three kinds:
 - the program runs and prints a given output.
 
 No test reads the text of a message, so a message can be reworded and no
-test changes.
+test changes. What a message names is its `data` (`language/errors.md`),
+and a mark may name fields of it after the code, each with the text its
+value writes, `\"` and `\\` for `"` and `\`:
+`//~ ERROR LUS2001 expected="u32" found="u64"`. A field the mark does not
+name is not compared.
 
 Each `.lus` file under this folder is one test, in the folder of what it
 is about, but for the two cases below. Its marks say its kind: with none,

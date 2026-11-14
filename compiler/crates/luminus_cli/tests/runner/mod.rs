@@ -395,45 +395,101 @@ pub fn tuning_holds(
     Ok(())
 }
 
+/// One mark: where it stands and its code, and the fields of `data` it
+/// names, each with the text its value writes.
+pub struct Mark {
+    pub at: Expected,
+    pub data: Vec<(String, String)>,
+}
+
+impl Mark {
+    /// Whether each field the mark names is a field of the diagnostic's
+    /// `data` whose value writes the text marked. A field the mark does
+    /// not name is not compared.
+    pub fn holds(&self, diagnostic: &Diagnostic<Location>) -> bool {
+        self.data.iter().all(|(name, text)| {
+            diagnostic
+                .message
+                .value(name)
+                .is_some_and(|value| value.written() == *text)
+        })
+    }
+}
+
 /// The marks of a program: each `//~ ERROR LUS0001` or `//~ WARNING
-/// LUS2053` of a line, with its line. A mark is read from the text of the
-/// line, whatever the tokens are, and several may stand on one line.
-pub fn marks(file: &Path, text: &str) -> Result<Vec<Expected>, String> {
+/// LUS2053` of a line, with its line, and after the code any fields of
+/// `data` as `name="text"`, where `\"` and `\\` stand for `"` and `\`.
+/// A mark is read from the text of the line, whatever the tokens are, and
+/// several may stand on one line.
+pub fn marks(file: &Path, text: &str) -> Result<Vec<Mark>, String> {
     let mut marks = Vec::new();
     for (index, line) in text.lines().enumerate() {
         let number = index as u32 + 1;
         for mark in line.split("//~").skip(1) {
-            let mut words = mark.split_whitespace();
             // A root the program lists, and a build, are no marks.
             if mark.trim_start().starts_with("ROOT ") || mark.trim() == BUILD {
                 continue;
             }
-            let severity = match words.next() {
-                Some("ERROR") => Some(Severity::Error),
-                Some("WARNING") => Some(Severity::Warning),
-                _ => None,
+            let wrong = || {
+                format!(
+                    "  line {number}: a mark is `//~ ERROR LUS0001` or `//~ WARNING \
+                     LUS2053`, with a code the compiler has, and after it only fields \
+                     of its data as `name=\"text\"`\n"
+                )
             };
-            let code = words.next().and_then(|word| word.parse::<Code>().ok());
-            match (severity, code, words.next()) {
-                (Some(severity), Some(code), None) if code.severity() == severity => {
-                    marks.push((file.to_owned(), number, code));
-                }
-                (Some(_), Some(code), None) => {
-                    let word = severity_word(code.severity());
-                    return Err(format!(
-                        "  line {number}: {code} is marked `//~ {word} {code}`\n"
-                    ));
-                }
-                _ => {
-                    return Err(format!(
-                        "  line {number}: a mark is `//~ ERROR LUS0001` or `//~ WARNING \
-                         LUS2053`, with a code the compiler has and nothing after it\n"
-                    ));
-                }
+            let mut words = mark.trim_start().splitn(3, char::is_whitespace);
+            let severity = match words.next() {
+                Some("ERROR") => Severity::Error,
+                Some("WARNING") => Severity::Warning,
+                _ => return Err(wrong()),
+            };
+            let code = words
+                .next()
+                .and_then(|word| word.parse::<Code>().ok())
+                .ok_or_else(wrong)?;
+            if code.severity() != severity {
+                let word = severity_word(code.severity());
+                return Err(format!(
+                    "  line {number}: {code} is marked `//~ {word} {code}`\n"
+                ));
             }
+            let data = fields(words.next().unwrap_or("")).ok_or_else(wrong)?;
+            marks.push(Mark {
+                at: (file.to_owned(), number, code),
+                data,
+            });
         }
     }
     Ok(marks)
+}
+
+/// The fields `name="text" name="text"` of a mark, or nothing where the
+/// rest is not of that form. O(the rest).
+fn fields(rest: &str) -> Option<Vec<(String, String)>> {
+    let mut fields = Vec::new();
+    let mut rest = rest.trim_start();
+    while !rest.is_empty() {
+        let (name, after) = rest.split_once("=\"")?;
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+        {
+            return None;
+        }
+        let mut text = String::new();
+        let mut characters = after.char_indices();
+        let end = loop {
+            match characters.next()? {
+                (at, '"') => break at,
+                (_, '\\') => text.push(characters.next()?.1),
+                (_, character) => text.push(character),
+            }
+        };
+        fields.push((name.to_owned(), text));
+        rest = after[end + 1..].trim_start();
+    }
+    Some(fields)
 }
 
 pub fn severity_word(severity: Severity) -> &'static str {
