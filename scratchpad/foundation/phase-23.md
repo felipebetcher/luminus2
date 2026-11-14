@@ -274,3 +274,20 @@ alone should bring `memory.lus` and `prelude.lus` to the tokens and
   free, then `write`; `x[i]` is `read_at`/`write_at`; the block's end
   ends each cell (`forget` where free, `end_cell`), before its value is
   given and before each jump out.
+- **E built (base), dacafdf.** `cells.rs` and `tokens.rs`; `held`
+  (`Known::Held`, a name held in the program, `Check::in_hand`); a file
+  whose local names `Array` reaches `std.memory` (`writes_cells`), and
+  the run names that module (`Program::memory`). Defects met: a block's
+  value bound with no end of statement left its tokens unfound when the
+  cells ended; a nested block clobbered the mark of the statement
+  around it (now kept by node); `Region::cast` dropped a cast of a type
+  to itself, which `Sized` is. Not yet: a jump out of a block that
+  holds a cell (`ended_value`, LUS9003), the loop that carries a cell,
+  `x[i] = e`, a field of a cell (phase 24). A whole array read from
+  another local waits for `rep` at an array (23a, `waits.txt`).
+- **Left, in order:** the loop that carries a cell and the jump out of
+  a block with cells; C (records: one use whole or by fields, a path
+  refined, `mutable v.f = e`); F (a `match` on an address); G (static
+  memory); the oracle's operators for `Sized`, the frame mark and
+  `held` (owed in `refusals.rs`); `x[i] = e` and `index` in tests/std;
+  then the closing run and the report.
