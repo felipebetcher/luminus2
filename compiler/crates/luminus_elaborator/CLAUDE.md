@@ -147,6 +147,11 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   that read it over the variable (`generalized`,
   `Check::over_variable`), then splits the variable; LUS3002 where the
   goal is not proved.
+- `contents`: a hole of `Full(content)`, which a read asks, decided at
+  the end of its statement where the content is `.Initialized(v)`: the
+  constructor of `Full` at `v`, `filled` the one value `Filled(v)` has
+  where the layout of the type of `v` computes it; LUS4005 otherwise.
+  A fact `Solid(T)` in scope does not answer yet.
 - `measure`: the measure the checker finds where a loop, or a function
   written in a body, calls itself and no list of its binders goes down
   (`language/values.md`, How it ends). Its join point has a fuel binder

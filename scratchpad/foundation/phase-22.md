@@ -252,3 +252,7 @@ its tests. A needs the reads of E.
   (proposed).** `memory.md` reads it with the cut of a record in a cell:
   a record is its fields, each path counted, a whole use the constructor
   of the fields as they are then. One model, built once there.
+- **`Full` built** where the content is `.Initialized(v)` and `Filled(v)`
+  computes to a value (a type with no array). Not yet: a fact `Solid(T)`
+  or `Filled(v)` in scope answering for a type whose layout waits. The
+  oracle's `Ghost` operator marked a binder already `ghost`; fixed.

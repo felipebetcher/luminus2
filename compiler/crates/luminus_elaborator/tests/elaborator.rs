@@ -268,7 +268,7 @@ fn a_type_written_back_keeps_the_site_it_was_read_at() {
     // a site of the block of `word`, read under the mention of `word`. A
     // type with no level, as `Natural`, is written back with no site.
     let text = format!(
-        "{NATURALS}external Word: free Type;
+        "{NATURALS}external Word: ghost Type;
 external word: Word;
 identity = function (T: Type, value: T) -> T {{ value }};
 same = identity(_, word);"

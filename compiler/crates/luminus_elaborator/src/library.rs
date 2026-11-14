@@ -147,6 +147,8 @@ names! {
     Not = "Not",
     // What a cell holds, and its full form (`language/memory.md`).
     Content = "Content",
+    Full = "Full",
+    Filled = "Filled",
     DecideNot = "decide_not",
     Accessible = "Accessible",
     EveryNaturalIsAccessible = "every_natural_is_accessible",

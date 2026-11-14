@@ -143,8 +143,8 @@ pub enum Operator {
     /// runs, is given the default the checker finds.
     Default,
     /// A binder of a definition, of a type whose values exist where code
-    /// runs, that its body counts and that is no key, is held `ghost`, in
-    /// its type and in its body alike.
+    /// runs, that its body counts and that is no key and not held `ghost`
+    /// already, is held `ghost`, in its type and in its body alike.
     Ghost,
     /// A binder of a definition of a type stated used once, with no mark,
     /// is held `free`, in its type and in its body alike: a mark the type
@@ -367,9 +367,10 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
             if seen.runs
                 && let Some(Entry {
                     origin: Some(origin),
-                    held: Some((type_, _)),
+                    held: Some((type_, mark)),
                     ..
                 }) = seen.scrutinee
+                && mark != Some(Class::Ghost)
                 && holds_at_run(block, type_)
             {
                 members.ghost.insert(origin);
@@ -615,7 +616,8 @@ fn variable(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &m
     let counted = is_counted_place(block, seen) && seen.argument_of.is_some();
     if counted
         && let Some(origin) = variable.entry.origin
-        && let Some((type_, _)) = variable.entry.held
+        && let Some((type_, mark)) = variable.entry.held
+        && mark != Some(Class::Ghost)
         && holds_at_run(block, type_)
     {
         members.ghost.insert(origin);

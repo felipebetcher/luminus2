@@ -462,6 +462,25 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     {
         return drain(check);
     }
+    // `Full(content)`, which a read asks.
+    if matches!(role, Role::Binder { .. } | Role::Hole { .. }) {
+        let from = stand_under(check, refined);
+        let decided = crate::contents::full(check, unknown, type_);
+        stand_under(check, from);
+        match decided.map_err(|stop| blame(check, stop, at))? {
+            crate::contents::Decided::Full => return drain(check),
+            crate::contents::Decided::NotFull => {
+                return Err(check.run_mut().error(
+                    Code::ReadOfCellNotFull,
+                    at,
+                    Message::new(
+                        "the cell is read and its content is not full: write it first, or give `Filled` of its value",
+                    ),
+                ));
+            }
+            crate::contents::Decided::Other => {}
+        }
+    }
     let (owed, code) = match role {
         Role::Token { name } => {
             return Err(check.run_mut().error(

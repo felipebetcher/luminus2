@@ -6,7 +6,7 @@
 // A read gives the value and that it is the content: reading is knowing.
 peek = function (at: Pointer(u64), value: ghost u64, held: Access(at, value))
     -> (got: u64, held: Access(at, value), same: Content.Initialized(got) == Content.Initialized(value)) {
-    (got, same, access) = read(at = at, full = .(filled = .()), access = held);
+    (got, same, access) = read(at = at, access = held);
     (got = got, held = access, same = same)
 };
 
@@ -14,6 +14,26 @@ peek = function (at: Pointer(u64), value: ghost u64, held: Access(at, value))
 fill = function (at: Pointer(u64), held: Access(at, .Uninitialized)) -> (held: Access(at, 7)) {
     (access) = write(at = at, access = held, value = 7);
     (held = access)
+};
+
+// A value used once moves out, and leaves the cell empty. That the content
+// is full is decided: a value of a type that holds no array is filled.
+Resource = linear type { (handle: u64) };
+take = function (at: Pointer(Resource), value: ghost Resource, held: Access(at, value))
+    -> (got: Resource, held: Access(at, .Uninitialized)) {
+    (got, same, access) = move_out(at = at, access = held);
+    (got = got, held = access)
+};
+
+// An empty cell is not read, and neither is a cell whose type may hold an
+// array with no fact that its value is filled.
+empty = function (at: Pointer(u64), held: Access(at, .Uninitialized)) -> (got: u64, held: Access(at, .Uninitialized)) {
+    (got, same, access) = read(at = at, access = held); //~ ERROR LUS4005
+    (got = got, held = access)
+};
+open = function (T: free Type, at: Pointer(T), value: ghost T, held: Access(at, value)) -> (got: T, held: Access(at, value)) {
+    (got, same, access) = read(at = at, access = held); //~ ERROR LUS4005
+    (got = got, held = access)
 };
 
 // `p.dereference` is a read, and `mutable p.dereference = e;` a write: each
