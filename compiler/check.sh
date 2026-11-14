@@ -3,6 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 PATH="$HOME/.cargo/bin:$PATH"
+sh ../model/rows.sh
 cargo fmt --check
 cargo clippy -q --all-targets -- -D warnings
 cargo test -q -p luminus_cli --test structure

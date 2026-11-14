@@ -16,8 +16,9 @@ is your call, and you will keep building on it.
 - A test is a program and what the compiler must say of it
   (`tests/CLAUDE.md`).
 - While you iterate, run the one test a change concerns. Before a
-  commit run `compiler/check.sh` once: format, lints and the structure
-  test first, which take seconds, then every test, with the three nets
+  commit run `compiler/check.sh` once: the rows of the model, format,
+  lints and the structure test first, which take seconds, then every
+  test, with the three nets
   over every program, the oracle and meetings one check of each kind;
   it stops at the first failure. Fix a failure and rerun only what
   failed, then `check.sh` once more before the commit. Every check of
