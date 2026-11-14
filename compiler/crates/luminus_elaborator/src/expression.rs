@@ -1207,6 +1207,12 @@ fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknow
     {
         return own(check, member);
     }
+    // The label of a `type` being written names it, as `Self` does.
+    if let Some(label) = crate::local::label(check, written) {
+        let subject = check.subject();
+        let closed = label.closed.unwrap_or_default();
+        return crate::local::former_at(check, node, (label.former, &closed), None, subject);
+    }
     match crate::local::find(check, written).map(|local| local.former) {
         Some(true) => {
             let subject = check.subject();
@@ -1417,14 +1423,26 @@ fn operand<'s>(
     // A member a block bound by name stands only as a callee.
     // `Self` inside a `type` a block binds is applied to the locals it
     // closes over first.
-    if matches!(statement.expression(primary), Expression::SelfType)
-        && check.run().of_statement.self_closed.is_some()
+    // So is the label of a `type` that closes over locals.
+    let closed = match statement.expression(primary) {
+        Expression::SelfType => check
+            .run()
+            .of_statement
+            .self_closed
+            .clone()
+            .zip(check.run().of_statement.self_type),
+        Expression::Name(name) => crate::local::label(check, statement.token_text(name))
+            .and_then(|label| label.closed.zip(Some(label.former))),
+        _ => None,
+    };
+    if let Some((closed, former)) = closed
         && let Some(Postfix::Call(entries)) = postfixes.peek()
     {
         let entries = *entries;
         postfixes.next();
         let subject = subjects.pop().expect("one subject for each postfix");
-        let typed = crate::local::self_called(check, node, Some(entries), subject)?;
+        let typed =
+            crate::local::former_at(check, node, (former, &closed), Some(entries), subject)?;
         if postfixes.peek().is_none() {
             return Ok(typed);
         }

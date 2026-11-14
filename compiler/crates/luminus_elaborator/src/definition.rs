@@ -1637,7 +1637,35 @@ pub(crate) fn type_in_block(
         .ok_or(Wrong::Malformed.into())
 }
 
+/// A `type`, whose label names it in its body from its former on.
 fn type_over(
+    check: &mut Ck<'_>,
+    written: (Token, Option<luminus_terms::Class>, Node),
+    first: usize,
+    constructors: &mut Vec<Constructor>,
+    ahead: Option<Member>,
+    closed: &[crate::expression::Item],
+    tag: Option<u8>,
+) -> Elab<()> {
+    let labelled = |check: &Ck<'_>| {
+        check
+            .run()
+            .context
+            .innermost::<crate::local::TypeLabel<'_>>()
+            .map(|(at, _)| at)
+    };
+    let around = labelled(check);
+    let outcome = type_labelled(check, written, first, constructors, ahead, closed, tag);
+    if labelled(check) != around {
+        check
+            .run_mut()
+            .context
+            .pop::<crate::local::TypeLabel<'_>>();
+    }
+    outcome
+}
+
+fn type_labelled(
     check: &mut Ck<'_>,
     (name, class, node): (Token, Option<luminus_terms::Class>, Node),
     first: usize,
@@ -1648,9 +1676,9 @@ fn type_over(
 ) -> Elab<()> {
     let statement = check.run().statement;
     let Expression::Type {
+        name: label,
         parameters,
         constructors: declared,
-        ..
     } = statement.expression(node)
     else {
         return Err(Wrong::Malformed.into());
@@ -1690,6 +1718,14 @@ fn type_over(
     let run = check.run_mut();
     run.writer.former(former, &former_type, stated as u32, tag);
     run.of_statement.self_type = Some(former);
+    if let Some(label) = label {
+        let label = crate::local::TypeLabel {
+            name: statement.token_text(label),
+            former,
+            closed: (!closed.is_empty()).then(|| closed.to_vec()),
+        };
+        run.context.push(label);
+    }
     run.own_types.insert(former, Vec::new());
     run.of_statement.forming = Some(former);
 

@@ -1,0 +1,11 @@
+// `type Name (params) { ... }` binds the label `Name` in its body, and
+// not in its parameters (syntax.md, Definitions; Inductive types).
+Natural = type N { Zero, Successor(predecessor: N) };
+List = type L (T: Type) { Nil, Prepend(head: T, rest: L(T)) };
+Wrong = type W (x: W) { A }; //~ ERROR LUS1004
+// In a block, the label is the former at the locals it closes over.
+count = function (T: free Type, t: T) -> u64 {
+    Chain = type C { End, Link(value: T, next: C) };
+    two: Chain = .Link(value = t, next = .Link(value = t, next = .End));
+    0
+};

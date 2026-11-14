@@ -306,6 +306,30 @@ pub(crate) fn not_called(check: &mut Ck<'_>, name: Token) -> Stop {
     )
 }
 
+/// The label of a `type` being written, which names it in its body as
+/// `Self` does there: the former, and the binders it is applied to first
+/// where it closes over locals.
+#[derive(Clone)]
+pub(crate) struct TypeLabel<'s> {
+    pub(crate) name: &'s str,
+    pub(crate) former: Member,
+    pub(crate) closed: Option<Vec<crate::expression::Item>>,
+}
+
+/// The label of a `type` being written that a name is, where no binder
+/// hides it: the innermost of that name.
+pub(crate) fn label<'s>(check: &Ck<'s>, name: &str) -> Option<TypeLabel<'s>> {
+    let run = check.run();
+    if run.find(name).is_some() {
+        return None;
+    }
+    run.context
+        .iter::<TypeLabel<'s>>()
+        .map(|(_, label)| label)
+        .find(|label| label.name == name)
+        .cloned()
+}
+
 /// `Self` inside a `type` a block binds: the former at the binders that
 /// stand for the locals it closes over, then at the entries written.
 pub(crate) fn self_called<'s>(
@@ -315,12 +339,24 @@ pub(crate) fn self_called<'s>(
     subject: Subject,
 ) -> Elab<Typed<Unknown>> {
     let run = check.run();
-    let former = run
-        .of_statement
-        .self_type
-        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let former = run.of_statement.self_type.ok_or(luminus_kernel::Wrong::Malformed)?;
+    let closed = run.of_statement.self_closed.clone().unwrap_or_default();
+    former_at(check, node, (former, &closed), entries, subject)
+}
+
+/// A `type` named in its body, by `Self` or by its label: the former at
+/// the binders that stand for the locals it closes over, then at the
+/// entries written.
+pub(crate) fn former_at<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    (former, closed): (Member, &[crate::expression::Item]),
+    entries: Option<Children<'s>>,
+    subject: Subject,
+) -> Elab<Typed<Unknown>> {
+    let run = check.run();
     let mut levels = Vec::new();
-    for item in run.of_statement.self_closed.iter().flatten() {
+    for item in closed {
         let crate::expression::Item::Closed(index, _) = *item else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };

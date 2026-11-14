@@ -16,6 +16,7 @@
 //! each, whatever the frames of other kinds between them.
 
 use crate::front::Front;
+use crate::local::TypeLabel;
 use crate::loops::{Ends, InWork, Recursive};
 use crate::measure::Fuel;
 use crate::tokens::CallInWork;
@@ -37,9 +38,12 @@ pub(crate) enum Frame<'s> {
     Fuel(Fuel),
     /// A call whose arguments are walked (`tokens.rs`).
     Call(CallInWork),
+    /// A `type` with a label, whose constructors are written: the label
+    /// names it in its body (`local.rs`).
+    Type(TypeLabel<'s>),
 }
 
-const KINDS: usize = 7;
+const KINDS: usize = 8;
 
 /// A kind of frame.
 pub(crate) trait Framed<'s>: Sized + 's {
@@ -99,6 +103,7 @@ framed! {
     4 Recursive(Recursive<'s>),
     5 Fuel(Fuel),
     6 Call(CallInWork),
+    7 Type(TypeLabel<'s>),
 }
 
 struct Entry<'s> {
