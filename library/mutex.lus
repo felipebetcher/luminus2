@@ -290,21 +290,23 @@ public lock = function (
         // The Cell and the Mask at the level are in scope with no name.
         (inside = (w = last)) = invariant.open(handle = shared);
         // The one atomic instruction.
-        (ok, saw = seen_here) = atomic.compare_exchange(
+        (ok = ok, saw = seen_here, outcome = exchanged) = atomic.compare_exchange(
             at = flag,
             expected = 0,
             desired = 1,
             success = .Acquire,
             failure = .Acquire,
         );
-        // The two cases, before the close.
+        // The two cases, before the close. The outcome is named: its type
+        // is a `match` on `ok`, which has no former the search reads.
         (held = fresh, got = taken) = settle(
-            flag,
-            id,
-            thread,
-            last,
-            ok,
+            flag = flag,
+            id = id,
+            thread = thread,
+            last = last,
+            ok = ok,
             saw = seen_here,
+            outcome = exchanged,
         );
         invariant.close(handle = shared, inside = (held = fresh));
         // The part of the Seen is the thread's again.
@@ -358,7 +360,7 @@ public try_lock = function (
     atomic.in_none();
     atomic.released_none(thread);
     (inside = (w = last)) = invariant.open(handle = shared);
-    (found, ok, saw = seen_here) = atomic.compare_exchange(
+    (found, ok, saw = seen_here, outcome = exchanged) = atomic.compare_exchange(
         at = flag,
         expected = 0,
         desired = 1,
@@ -366,12 +368,13 @@ public try_lock = function (
         failure = .Acquire,
     );
     (held = fresh, got = taken) = settle(
-        flag,
-        id,
-        thread,
-        last,
-        ok,
+        flag = flag,
+        id = id,
+        thread = thread,
+        last = last,
+        ok = ok,
         saw = seen_here,
+        outcome = exchanged,
     );
     invariant.close(handle = shared, inside = (held = fresh));
     atomic.at_elimination();
