@@ -147,9 +147,8 @@ by the kernel and the elaborator, and how a test runs.
 
     - A local with an address makes its definition an action: one call of
       `Check::reason` where the local is bound (`action.rs`; `theory.md`,
-      Rules, rule 6). A loop whose body writes a local with an address
-      carries its cell: its content as an erased written variable of the
-      loop and its access over it (`memory.md`, A local with an address).
+      Rules, rule 6). The loop that carries its cell is phase 24's
+      (`phase-23.md`).
     - An array and a vector are values of `memory.lus`: an array is one
       more case of `Check::list`, whose node holds its type already, with
       the rows of `Equal` at arrays. Today `prelude.lus` 2311
@@ -205,6 +204,15 @@ by the kernel and the elaborator, and how a test runs.
       for `rows.rs`, `kind`, refused by positivity under a type of the
       block. A record, a cell of one and a branch on one are one
       model, built once.
+    - Moved from phase 23, with the token a loop carries below: a loop
+      whose body writes a local with an address carries its cell, its
+      content an erased written variable of the loop and its access over
+      it, so a counter, an accumulator or a buffer filled in place is a
+      plain loop (`memory.md`, A local with an address); and a jump out
+      of a block that holds a cell ends the cell first (`expression.rs`,
+      `ended_value`, LUS9003 today). Each is a token carried across a
+      jump whose type the turn changes: one mechanism with the next
+      item.
     - A string literal, a `Pointer(Text)` whose bytes
       are a `Text` in an erased position (one more literal node of the
       terms), used through `Frozen(literal, bytes)`, which the search

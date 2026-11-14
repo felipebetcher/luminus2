@@ -296,3 +296,8 @@ alone should bring `memory.lus` and `prelude.lus` to the tokens and
   of a cell) and a `match` on an address, which is the cut of a cell at
   a constructor: one model with the cut and the mend, built once there.
   To phase 25: `memory.static`, whose access is in scope in `main`.
+- **Moved to 24 too: the loop that carries a cell, and a jump out of a
+  block with cells.** Each is a token carried across a jump whose type
+  the turn changes, which is phase 24's owed "a token a loop carries
+  keeps its type at the entry": built twice it would be two
+  implementations of one thing.
