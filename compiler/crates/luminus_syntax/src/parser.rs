@@ -43,7 +43,7 @@
 //! errors at its time, and a node closes as itself only when the count has
 //! not moved.
 
-use crate::error::{Expectation, Misplaced, SyntaxError, SyntaxErrorKind};
+use crate::error::{Expectation, Expectations, Misplaced, SyntaxError, SyntaxErrorKind};
 use crate::token::TokenKind;
 use crate::tree::{NodeKind, Record, SyntaxTree, flag};
 
@@ -330,43 +330,53 @@ const fn token(kind: TokenKind) -> Expectation {
     Expectation::Token(kind)
 }
 
-const EXPRESSION: &[Expectation] = &[Expectation::Expression];
-const PATTERN: &[Expectation] = &[Expectation::Pattern];
-const NAME: &[Expectation] = &[token(TokenKind::Name)];
-const COLON: &[Expectation] = &[token(TokenKind::Colon)];
-const EQUAL: &[Expectation] = &[token(TokenKind::Equal)];
-const STRING: &[Expectation] = &[token(TokenKind::String)];
-const SEMICOLON: &[Expectation] = &[token(TokenKind::Semicolon)];
-const LEFT_BRACE: &[Expectation] = &[token(TokenKind::LeftBrace)];
-const LEFT_BRACKET: &[Expectation] = &[token(TokenKind::LeftBracket)];
-const LEFT_PARENTHESIS: &[Expectation] = &[token(TokenKind::LeftParenthesis)];
-const RIGHT_BRACKET: &[Expectation] = &[token(TokenKind::RightBracket)];
-const DEFINITION: &[Expectation] = &[token(TokenKind::Name), token(TokenKind::External)];
-const EQUAL_OR_SEMICOLON: &[Expectation] = &[token(TokenKind::Equal), token(TokenKind::Semicolon)];
-const AFTER_HEAD: &[Expectation] = &[
+const EXPRESSION: Expectations = Expectations::one(Expectation::Expression);
+const PATTERN: Expectations = Expectations::one(Expectation::Pattern);
+const BINDER: Expectations = Expectations::one(Expectation::Binder);
+const ATTRIBUTE: Expectations = Expectations::one(Expectation::Attribute);
+const CONSTRUCTOR: Expectations = Expectations::one(Expectation::Constructor);
+const NAME: Expectations = Expectations::one(token(TokenKind::Name));
+const COLON: Expectations = Expectations::one(token(TokenKind::Colon));
+const EQUAL: Expectations = Expectations::one(token(TokenKind::Equal));
+const STRING: Expectations = Expectations::one(token(TokenKind::String));
+const SEMICOLON: Expectations = Expectations::one(token(TokenKind::Semicolon));
+const LEFT_BRACE: Expectations = Expectations::one(token(TokenKind::LeftBrace));
+const LEFT_BRACKET: Expectations = Expectations::one(token(TokenKind::LeftBracket));
+const LEFT_PARENTHESIS: Expectations = Expectations::one(token(TokenKind::LeftParenthesis));
+const RIGHT_BRACKET: Expectations = Expectations::one(token(TokenKind::RightBracket));
+const DEFINITION: Expectations =
+    Expectations::new(token(TokenKind::Name), &[token(TokenKind::External)]);
+const EQUAL_OR_SEMICOLON: Expectations =
+    Expectations::new(token(TokenKind::Equal), &[token(TokenKind::Semicolon)]);
+const AFTER_HEAD: Expectations = Expectations::new(
     token(TokenKind::Equal),
-    token(TokenKind::Semicolon),
-    token(TokenKind::RightBrace),
-];
-const AFTER_ENTRY: &[Expectation] = &[token(TokenKind::Comma), token(TokenKind::RightParenthesis)];
-const AFTER_ITEM: &[Expectation] = &[token(TokenKind::Comma), token(TokenKind::RightBracket)];
-const AFTER_FIRST_ITEM: &[Expectation] = &[
+    &[token(TokenKind::Semicolon), token(TokenKind::RightBrace)],
+);
+const AFTER_ENTRY: Expectations = Expectations::new(
     token(TokenKind::Comma),
-    token(TokenKind::Semicolon),
-    token(TokenKind::RightBracket),
-];
-const AFTER_CONSTRUCTOR: &[Expectation] = &[token(TokenKind::Comma), token(TokenKind::RightBrace)];
-const AFTER_DOT: &[Expectation] = &[
+    &[token(TokenKind::RightParenthesis)],
+);
+const AFTER_ITEM: Expectations =
+    Expectations::new(token(TokenKind::Comma), &[token(TokenKind::RightBracket)]);
+const AFTER_FIRST_ITEM: Expectations = Expectations::new(
+    token(TokenKind::Comma),
+    &[token(TokenKind::Semicolon), token(TokenKind::RightBracket)],
+);
+const AFTER_CONSTRUCTOR: Expectations =
+    Expectations::new(token(TokenKind::Comma), &[token(TokenKind::RightBrace)]);
+const AFTER_DOT: Expectations = Expectations::new(
     token(TokenKind::Name),
-    token(TokenKind::LeftParenthesis),
-    token(TokenKind::Dereference),
-    token(TokenKind::Pointer),
-    token(TokenKind::Break),
-];
-const CONSTRUCTOR_NAME: &[Expectation] =
-    &[token(TokenKind::Name), token(TokenKind::LeftParenthesis)];
+    &[
+        token(TokenKind::LeftParenthesis),
+        token(TokenKind::Dereference),
+        token(TokenKind::Pointer),
+        token(TokenKind::Break),
+    ],
+);
+const CONSTRUCTOR_NAME: Expectations =
+    Expectations::new(token(TokenKind::Name), &[token(TokenKind::LeftParenthesis)]);
 /// After a comparison, where a second one stands: comparisons do not chain.
-const NO_OPERATOR: &[Expectation] = &[];
+const COMPARISON_END: Expectations = Expectations::one(Expectation::ComparisonEnd);
 
 /// The parse of one file.
 pub(crate) struct Parser {
@@ -607,7 +617,7 @@ impl Parser {
         }
     }
 
-    fn unexpected(&mut self, expected: &'static [Expectation]) {
+    fn unexpected(&mut self, expected: Expectations) {
         self.report_here(SyntaxErrorKind::Unexpected {
             found: self.at(),
             expected,
@@ -615,7 +625,7 @@ impl Parser {
     }
 
     /// Reports the token the parser stands at and recovers.
-    fn fail(&mut self, expected: &'static [Expectation]) {
+    fn fail(&mut self, expected: Expectations) {
         self.unexpected(expected);
         self.recover();
     }
@@ -1274,7 +1284,7 @@ impl Parser {
 
     /// Reports the token the parser stands at inside a statement, which
     /// still ends at its `;`.
-    fn fail_statement(&mut self, mark: Mark, expected: &'static [Expectation]) {
+    fn fail_statement(&mut self, mark: Mark, expected: Expectations) {
         self.push(Frame::StatementEnd {
             mark,
             kind: NodeKind::Error,
@@ -1655,7 +1665,7 @@ impl Parser {
         }
         if level != 0 && operators {
             if level == COMPARISON && open & COMPARISON != 0 {
-                self.fail(NO_OPERATOR);
+                self.fail(COMPARISON_END);
                 return;
             }
             self.advance();
@@ -1712,7 +1722,8 @@ impl Parser {
             ListKind::Call
             | ListKind::UnnamedConstructor
             | ListKind::Tuple
-            | ListKind::LambdaParameters => {
+            | ListKind::LambdaParameters
+            | ListKind::AttributeArguments => {
                 let mark = self.mark();
                 let mut flags = 0;
                 if self.at() == TokenKind::Public && mode != Mode::Expression {
@@ -1778,7 +1789,7 @@ impl Parser {
                         self.close(mark, NodeKind::Given, 0);
                     }
                 }
-                _ => self.fail(&[Expectation::Binder]),
+                _ => self.fail(BINDER),
             },
             ListKind::Items => {
                 if self.two() == (TokenKind::Dot, TokenKind::Dot) {
@@ -1796,7 +1807,7 @@ impl Parser {
             }
             ListKind::Attributes => {
                 if self.at() != TokenKind::Name {
-                    self.fail(&[Expectation::Attribute]);
+                    self.fail(ATTRIBUTE);
                     return;
                 }
                 let mark = self.mark();
@@ -1808,9 +1819,6 @@ impl Parser {
                     self.close(mark, NodeKind::Attribute, 0);
                 }
             }
-            ListKind::AttributeArguments => self.push(Frame::Entry {
-                mode: Mode::Expression,
-            }),
         }
     }
 
@@ -1923,7 +1931,7 @@ impl Parser {
                     count,
                     unnamed,
                 });
-                self.fail(&[Expectation::Constructor]);
+                self.fail(CONSTRUCTOR);
                 return;
             }
         }

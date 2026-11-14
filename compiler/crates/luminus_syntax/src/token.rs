@@ -243,7 +243,7 @@ pub(crate) fn token_end(kind: TokenKind, bytes: &[u8], start: usize) -> usize {
         TokenKind::Name => run(bytes, start, |byte| {
             matches!(class(byte), ByteClass::Letter | ByteClass::Digit)
         }),
-        TokenKind::Number => digits(bytes, start + usize::from(bytes[start] == b'-')),
+        TokenKind::Number => number_end(bytes, start + usize::from(bytes[start] == b'-')),
         TokenKind::Float => float_end(bytes, start),
         TokenKind::String | TokenKind::UnclosedString => string_end(bytes, start).0,
         TokenKind::Unknown => unknown_end(bytes, start),
@@ -256,6 +256,34 @@ fn run(bytes: &[u8], start: usize, within: impl Fn(u8) -> bool) -> usize {
         .iter()
         .position(|&byte| !within(byte))
         .map_or(bytes.len(), |length| start + length)
+}
+
+/// The end of the digits of a number, its sign taken: `0x`, then
+/// hexadecimal digits and `_` with at least one digit, or else decimal
+/// digits (`language/values.md`, Literals).
+fn number_end(bytes: &[u8], start: usize) -> usize {
+    if let Some(digits_start) = hex_digits(bytes, start) {
+        return run(bytes, digits_start, |byte| {
+            byte.is_ascii_hexdigit() || byte == b'_'
+        });
+    }
+    digits(bytes, start)
+}
+
+/// Where the digits of a hexadecimal number at `start` begin, after its
+/// `0x`, if one stands there.
+pub(crate) fn hex_digits(bytes: &[u8], start: usize) -> Option<usize> {
+    if !bytes[start..].starts_with(b"0x") {
+        return None;
+    }
+    let after = start + 2;
+    let end = run(bytes, after, |byte| {
+        byte.is_ascii_hexdigit() || byte == b'_'
+    });
+    bytes[after..end]
+        .iter()
+        .any(u8::is_ascii_hexdigit)
+        .then_some(after)
 }
 
 fn digits(bytes: &[u8], start: usize) -> usize {

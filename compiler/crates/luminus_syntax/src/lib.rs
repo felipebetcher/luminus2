@@ -7,12 +7,12 @@ mod parser;
 mod token;
 mod tree;
 
-pub use error::{Expectation, Misplaced, SyntaxError, SyntaxErrorKind};
+pub use error::{Expectation, Expectations, Misplaced, SyntaxError, SyntaxErrorKind};
 pub use form::{
     Attribute, BinderForm, Branch, ConstructorDeclaration, Entry, Expression, Level, Mark,
     Operands, Pattern, Postfix, StatementForm,
 };
-pub use lexer::string_bytes;
+pub use lexer::{number_value, string_bytes};
 pub use token::TokenKind;
 pub use tree::{Children, Node, NodeKind, Statement, SyntaxTree, Token};
 

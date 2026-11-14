@@ -29,7 +29,7 @@ pub enum SyntaxErrorKind {
     /// "found `t`, expected ...".
     Unexpected {
         found: TokenKind,
-        expected: &'static [Expectation],
+        expected: Expectations,
     },
     /// `(e)`: a list of one entry is not a value.
     Grouped,
@@ -67,7 +67,31 @@ pub enum SyntaxErrorKind {
     NotAllowedHere(Misplaced),
 }
 
-/// What a parser state could have taken where it found something else.
+/// What a parser state could have taken where it found something else:
+/// one expectation at least, since a list is its first and the rest, so
+/// a syntax error never says "expected" of nothing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Expectations {
+    first: Expectation,
+    rest: &'static [Expectation],
+}
+
+impl Expectations {
+    pub(crate) const fn new(first: Expectation, rest: &'static [Expectation]) -> Self {
+        Self { first, rest }
+    }
+
+    pub(crate) const fn one(first: Expectation) -> Self {
+        Self::new(first, &[])
+    }
+
+    /// Each expectation, in the order the message writes them.
+    pub fn iter(self) -> impl Iterator<Item = Expectation> {
+        std::iter::once(self.first).chain(self.rest.iter().copied())
+    }
+}
+
+/// One thing a parser state could have taken.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Expectation {
     Token(TokenKind),
@@ -77,6 +101,8 @@ pub enum Expectation {
     Binder,
     Constructor,
     Attribute,
+    /// The end of a comparison, where a second comparison follows the first.
+    ComparisonEnd,
 }
 
 /// What stands where it is not allowed.
@@ -177,6 +203,7 @@ impl Expectation {
             Self::Binder => "a binder",
             Self::Constructor => "a constructor",
             Self::Attribute => "an attribute",
+            Self::ComparisonEnd => "the end of the comparison, since comparisons do not chain",
         }
         .to_owned()
     }

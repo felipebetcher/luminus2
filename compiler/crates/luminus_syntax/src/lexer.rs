@@ -13,10 +13,12 @@
 //! number unless the token before may end an operand, and a number right
 //! after a `.` is never a float.
 
-use luminus_structures::find_byte;
+use luminus_structures::{find_byte, natural};
 
 use crate::error::{SyntaxError, SyntaxErrorKind};
-use crate::token::{ByteClass, TokenKind, class, float_end, string_end, token_end, word};
+use crate::token::{
+    ByteClass, TokenKind, class, float_end, hex_digits, string_end, token_end, word,
+};
 
 /// The tokens of one file. The last one is `End`, at the length of the text.
 pub(crate) struct Tokens {
@@ -84,11 +86,36 @@ fn error(kind: SyntaxErrorKind, start: usize, end: usize) -> SyntaxError {
 /// The kind of the number at `at`, which may start with its sign.
 fn number(bytes: &[u8], at: usize, previous: TokenKind) -> TokenKind {
     let plain = token_end(TokenKind::Number, bytes, at);
-    if previous != TokenKind::Dot && float_end(bytes, at) != plain {
+    let hex = hex_digits(bytes, at + usize::from(bytes[at] == b'-')).is_some();
+    if !hex && previous != TokenKind::Dot && float_end(bytes, at) != plain {
         TokenKind::Float
     } else {
         TokenKind::Number
     }
+}
+
+/// The number a number token stands for: whether it is below zero, and
+/// its magnitude (`luminus_structures::natural`), read from its decimal
+/// or its hexadecimal digits. Minus zero is zero. O(d²/81) for d decimal
+/// digits, O(d) for hexadecimal ones.
+#[must_use]
+pub fn number_value(text: &str) -> (bool, Vec<u32>) {
+    let (negative, digits) = match text.strip_prefix('-') {
+        Some(digits) => (true, digits),
+        None => (false, text),
+    };
+    let magnitude = match hex_digits(digits.as_bytes(), 0) {
+        Some(start) => {
+            let hex: Vec<u8> = digits.as_bytes()[start..]
+                .iter()
+                .copied()
+                .filter(|&byte| byte != b'_')
+                .collect();
+            natural::from_hex(&hex)
+        }
+        None => natural::from_decimal(digits.as_bytes()),
+    };
+    (negative && !magnitude.is_empty(), magnitude)
 }
 
 /// The bytes a string token stands for, its quotes taken off and each

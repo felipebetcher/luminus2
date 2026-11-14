@@ -99,15 +99,9 @@ fn library_type(
     Ok(check.value(&typed)?)
 }
 
-/// The sign and the words of a decimal number as written.
+/// The sign and the words of a number as written.
 pub(crate) fn read(check: &Ck<'_>, token: Token) -> (bool, Vec<u32>) {
-    let text = check.run().statement.token_text(token);
-    let (negative, digits) = match text.strip_prefix('-') {
-        Some(digits) => (true, digits),
-        None => (false, text),
-    };
-    let words = natural::from_decimal(digits.as_bytes());
-    (negative && !words.is_empty(), words)
+    luminus_syntax::number_value(check.run().statement.token_text(token))
 }
 
 /// A number against the type expected of it, or with a type to be

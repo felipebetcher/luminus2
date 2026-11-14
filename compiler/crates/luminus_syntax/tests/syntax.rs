@@ -158,7 +158,7 @@ impl Printer<'_, '_> {
         let attribute = self.statement.attribute(node);
         self.text(attribute.name);
         if !attribute.arguments.is_empty() {
-            self.list("(", attribute.arguments, Self::expression);
+            self.list("(", attribute.arguments, Self::entry_expression);
         }
     }
 
@@ -467,6 +467,10 @@ fn the_statements_of_the_top_level() {
         "#[cold] public external exit: function (status: i32) -> Exited = \"_exit\";",
         "(attributes cold) (public-external exit (function (status:i32) -> Exited) \"_exit\")",
     );
+    shows(
+        "#[polarity(T = strict, U = negative)] external Box: function (T: Type, U: Type) -> free Type;",
+        "(attributes polarity(T=strict U=negative)) (external Box (function (T:Type U:Type) -> (Free Type)))",
+    );
     shows("external Byte: free Type;", "(external Byte (Free Type))");
     shows(
         "(Pointer, public Access, freeze = pin) = std.memory;",
@@ -493,6 +497,25 @@ fn the_statements_of_a_block() {
     shows(
         "f = function () { match o { .A | .B(_) { 1 } .(x, y) as p { 2 } z { 3 } } };",
         "(define f (lambda () { => (match o [(or .A .B(_)) { => 1 }] [(as .(x y) p) { => 2 }] [z { => 3 }]) }))",
+    );
+}
+
+/// A chain of comparisons says what was expected after the first: no
+/// syntax error says "expected" of nothing, since `Expectations` holds
+/// one at least.
+#[test]
+fn a_chain_of_comparisons_says_what_was_expected() {
+    let tree = tree("f = function (a: u64, b: u64, c: u64) -> u64 { x = a < b < c; a };");
+    let [error] = tree.errors() else {
+        panic!("one error: {:?}", tree.errors());
+    };
+    let luminus_syntax::SyntaxErrorKind::Unexpected { found, expected } = error.kind else {
+        panic!("found and expected: {error:?}");
+    };
+    assert_eq!(found, TokenKind::Less);
+    assert_eq!(
+        expected.iter().collect::<Vec<_>>(),
+        [luminus_syntax::Expectation::ComparisonEnd]
     );
 }
 
@@ -552,6 +575,22 @@ fn numbers_and_strings() {
         r#"x = "a\n\t\\\"\0\x1F é";"#,
         r#"(define x "a\n\t\\\"\0\x1F é")"#,
     );
+    shows(
+        "x = 0x4000_1000 + -0xFF + 0x_a;",
+        "(define x (sum 0x4000_1000 + -0xFF + 0x_a))",
+    );
+    // `0x` with no digit is the number 0 and the name `x`.
+    assert_ne!(tree("x = 0x;").errors(), []);
+    assert_eq!(
+        luminus_syntax::number_value("0x4000_1000"),
+        (false, vec![0x4000_1000])
+    );
+    assert_eq!(
+        luminus_syntax::number_value("-0x1_0000_0000"),
+        (true, vec![0, 1])
+    );
+    assert_eq!(luminus_syntax::number_value("-0x0"), (false, vec![]));
+    assert_eq!(luminus_syntax::number_value("12"), (false, vec![12]));
     // A number right after a dot is no fraction.
     let tree = tree("x = pair.0.1;");
     let statement = tree.statements().next().unwrap();

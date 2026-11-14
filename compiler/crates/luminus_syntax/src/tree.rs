@@ -59,7 +59,7 @@ pub enum NodeKind {
     Path,
     /// `#[...]`. `Attribute` nodes.
     Attributes,
-    /// `name` or `name(arguments)`. The arguments.
+    /// `name` or `name(arguments)`. The arguments, entries as a call's.
     Attribute,
     Name,
     Number,

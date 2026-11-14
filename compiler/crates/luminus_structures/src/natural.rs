@@ -14,6 +14,7 @@
 //! | `product` | O(n·m) | Knuth, TAOCP 2, 4.3.1, algorithm M |
 //! | `quotient_and_remainder` | O((n - m + 1)·m) | Knuth, TAOCP 2, 4.3.1, algorithm D; Warren, Hacker's Delight, `divmnu` |
 //! | `from_decimal`, `to_decimal` | O(n²), nine digits a step | |
+//! | `from_hex` | O(n), eight digits a word | |
 //!
 //! Space: the result. A decimal numeral is the one thing that costs more
 //! than its bits: reading d digits is d²/81 steps of a word, and a
@@ -352,6 +353,28 @@ pub fn from_decimal(digits: &[u8]) -> Vec<u32> {
             #[allow(clippy::cast_possible_truncation)]
             words.push(carry as u32);
         }
+    }
+    words
+}
+
+/// The number of hexadecimal digits, the most significant first. O(n).
+///
+/// # Panics
+///
+/// Where a byte is no hexadecimal digit.
+#[must_use]
+pub fn from_hex(digits: &[u8]) -> Vec<u32> {
+    let mut words: Vec<u32> = digits
+        .rchunks(8)
+        .map(|chunk| {
+            chunk.iter().fold(0u32, |word, &byte| {
+                let digit = char::from(byte).to_digit(16).expect("a hexadecimal digit");
+                (word << 4) | digit
+            })
+        })
+        .collect();
+    while words.last() == Some(&0) {
+        words.pop();
     }
     words
 }
