@@ -1,0 +1,5 @@
+f = function (a: u64) -> u64 {
+    x: u64 = 1;
+    mutable x = [1, 2];
+    2
+};

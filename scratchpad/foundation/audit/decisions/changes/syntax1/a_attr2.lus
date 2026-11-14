@@ -1,0 +1,2 @@
+#[tagged(u8)]
+f = function (n: u64) -> u64 { n };

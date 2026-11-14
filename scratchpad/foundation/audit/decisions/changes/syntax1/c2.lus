@@ -1,0 +1,2 @@
+external die: function (code: u64) -> Empty;
+f = function (n: u64) -> u64 { x = die(n); match x { } };

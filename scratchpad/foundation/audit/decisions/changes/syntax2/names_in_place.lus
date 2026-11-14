@@ -1,0 +1,45 @@
+// Entries stand in the order of the declaration at every callee (LUS2058).
+// Where the callee runs, each written binder is named, `name = e` or the bare
+// name of a variable of that name (LUS2059); where it is erased, entries are
+// read by their place (syntax.md, Application, One order, Names at a callee
+// that runs; `match`, Patterns; Functions, Lambdas; Tuple types).
+Pair = (first: u64, second: u64);
+first: u64 = 1;
+second: u64 = 2;
+// A tuple of a type that runs: unnamed entries, and a bare name of another field.
+swapped: Pair = (second, first); //~ ERROR LUS2059
+unnamed: Pair = (1, 2); //~ ERROR LUS2059
+meant: Pair = (first = second, second = first);
+in_order: Pair = (first, second);
+out_of_order: Pair = (second = 2, first = 1); //~ ERROR LUS2058
+// A tuple of a `ghost` type is read by place.
+GhostPair = (low: Natural, high: Natural);
+low: Natural = 1;
+high: Natural = 2;
+by_place: GhostPair = (high, low);
+// Patterns follow their constructor.
+taken = function (pair: Pair) -> u64 {
+    (second, first) = pair; //~ ERROR LUS2059
+    first
+};
+renamed = function (pair: Pair) -> u64 {
+    (first = second, second = first) = pair;
+    first
+};
+Record = free type { (low: u64, high: u64) };
+opened = function (r: Record) -> u64 {
+    .(high, low) = r; //~ ERROR LUS2059
+    low
+};
+Bounds = ghost type { (low: Natural, high: Natural) };
+erased_record = function (b: Bounds) -> Natural {
+    .(high, low) = b;
+    low
+};
+// A labelled entry out of order at an erased callee.
+join = function (a: Natural, b: Natural) -> Natural { a };
+reordered: Natural = join(b = 1, a = 2); //~ ERROR LUS2058
+in_place: Natural = join(high, low);
+// A lambda's list names its binders freely, in order.
+apply = function (f: function (left: u64, right: u64) -> u64) -> u64 { f(left = 1, right = 2) };
+crossed = function (x: ghost u64) -> u64 { apply(f = function (right, left) { left }) };

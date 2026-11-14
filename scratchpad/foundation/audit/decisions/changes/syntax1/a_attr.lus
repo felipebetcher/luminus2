@@ -1,0 +1,4 @@
+#[inline]
+Nat = type { Zero, Succ(p: Self) };
+#[cold]
+lemma = ghost function (n: u64) -> u64 { n };

@@ -1,0 +1,7 @@
+// Two Frozen at one address with different contents, the call fixes only the address.
+// Old: the search takes the first. New: LUS4020.
+(Pointer, Frozen) = std.memory;
+external needs_frozen: function (at: Pointer(u64), v: ghost u64 = _, f: Frozen(at, v) = _) -> u64;
+two = function (at: Pointer(u64), v: ghost u64, w: ghost u64, a: Frozen(at, v), b: Frozen(at, w)) -> u64 {
+    needs_frozen(at = at)
+};

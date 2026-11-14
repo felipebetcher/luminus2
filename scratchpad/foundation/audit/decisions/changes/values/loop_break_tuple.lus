@@ -1,0 +1,20 @@
+// `name.break()` at a loop that gives a tuple whose fields are all found; and an empty block at a tuple.
+by_break = function (start: Natural) -> (done: start == start) {
+    n = start;
+    loop l {
+        match n {
+            .Zero { l.break() }
+            .Successor(p) { mutable n = p; l() }
+        }
+    }
+};
+by_block = function (start: Natural) -> (done: start == start) {
+    n = start;
+    loop l {
+        match n {
+            .Zero { }
+            .Successor(p) { mutable n = p; l() }
+        }
+    }
+};
+plain = function (start: Natural) -> (done: start == start) { };

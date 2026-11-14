@@ -1,0 +1,2 @@
+external Ticket: tracked Type;
+Holder = tracked type { (t: Ticket) };

@@ -1,0 +1,6 @@
+// proofs.md, Depth: a declared former reaches what its declaration states.
+// Old text: it reaches what its type parameters reach.
+(ThreadId, Mask) = std.invariant;
+external Wrap: function (T: Type) -> tracked Type;
+// Mask at bound 5 is reached through Wrap by the old rule, so 5 < 4 fails; by the new rule Wrap reaches nothing.
+deep = function (thread: ThreadId) -> depth(Wrap(Mask(thread, .At(5)))) < 4 { _ };

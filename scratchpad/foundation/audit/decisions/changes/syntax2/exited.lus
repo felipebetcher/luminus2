@@ -1,0 +1,5 @@
+// old rule: a path whose value is an `Exited` is an end control never reaches.
+external Token: tracked Type;
+Exited = tracked type { };
+external exit: function (status: u64) -> Exited;
+stopped = function (t: Token) -> Exited { exit(status = 1) };

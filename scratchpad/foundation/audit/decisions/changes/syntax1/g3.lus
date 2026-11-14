@@ -1,0 +1,2 @@
+Thunk = function () -> u64;
+f: Thunk = function () { 1 };

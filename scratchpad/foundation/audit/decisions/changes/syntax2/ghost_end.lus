@@ -1,0 +1,3 @@
+// old: a binding written ghost whose value may not end still runs. new: LUS5003.
+forever = function () -> u64 { loop spin unbounded { spin() } };
+ghost_use = function () -> u64 { g: ghost u64 = forever(); 1 };

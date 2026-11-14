@@ -1,0 +1,8 @@
+// Fixed argument of a type that is not an address, a Natural, an Integer or a Part.
+// Old: conversion alone. New: conversion, then decided equality, whatever the type.
+external Count: function (xs: List(u64)) -> tracked Type;
+external take: function (xs: List(u64), c: Count(xs) = _) -> (c: Count(xs));
+by_equal = function (a: List(u64), b: List(u64), same: Equal(a, b), c: Count(a), x: u64) -> (c: Count(b), x: u64) {
+    take(xs = b);
+    (c = _, x = x)
+};

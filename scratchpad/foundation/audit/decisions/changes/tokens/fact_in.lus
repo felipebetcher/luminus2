@@ -1,0 +1,6 @@
+// `In(v)` is a fact of a thread. New: found by type like any fact. Old text: four named formers, `In` not among them.
+(View, In) = std.atomic;
+external needs_in: function (v: View, saw: In(v) = _) -> u64;
+use_in = function (v: View, saw: In(v)) -> u64 {
+    needs_in(v = v)
+};

@@ -1,0 +1,3 @@
+// `function () { body }` with no `->` where nothing is expected is a
+// function with no value (syntax.md, Functions).
+nothing = function () { };

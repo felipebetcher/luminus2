@@ -1,0 +1,2 @@
+Done = type { () };
+w = function (x: Done) -> Done { x };

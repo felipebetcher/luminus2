@@ -1,0 +1,15 @@
+// A path whose value is of an empty type (not the library's Exited) has ended.
+Never = free type { };
+external halt: function (status: u64) -> Never;
+g = function (n: u64) -> u64 {
+    .Yes = n < 5 else { .No { halt(status = 1) } };
+    n
+};
+f = function (m: Natural) -> u64 {
+    loop l {
+        match m {
+            .Zero { halt(status = 1) }
+            .Successor(p) { l.break(7) }
+        }
+    }
+};

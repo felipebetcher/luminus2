@@ -1,0 +1,2 @@
+#[polarity(T = positive)]
+external Box2: function (T: Type) -> free Type;

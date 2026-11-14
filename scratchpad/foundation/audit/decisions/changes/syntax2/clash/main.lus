@@ -1,0 +1,5 @@
+//~ ROOT std=../../std
+//~ ROOT Natural=Natural //~ ERROR LUS1013
+// A root named as a `public` name bare in every file is LUS1013 (syntax.md,
+// Modules and visibility, Roots and paths).
+one: Natural = 1;

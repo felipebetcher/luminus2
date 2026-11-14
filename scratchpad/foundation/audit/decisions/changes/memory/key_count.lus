@@ -1,0 +1,4 @@
+sized = function (n: constant Natural) -> u64 {
+    a: Array(u64, n) = [0; n];
+    0
+};

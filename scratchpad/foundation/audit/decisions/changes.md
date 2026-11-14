@@ -15,8 +15,11 @@ error code alone (the list at the end).
 - **Decision**: the place in `decisions.md`. **none** where no decision
   made the change.
 
-The programs are in the session's tmp folder `changes/p/` and under
-`scratchpad/foundation/audit/`.
+The programs are in `changes/`, beside this file, one folder per part
+of the comparison, and under `scratchpad/foundation/audit/`. Each part's
+own table, `changes/<part>.md`, names the program of each of its rows;
+run them from the root of the repository with
+`compiler/target/debug/luminus check --root std=tests/std FILE`.
 
 ## Entries, names and syntax
 
@@ -80,7 +83,6 @@ The programs are in the session's tmp folder `changes/p/` and under
 | 41 | `#[unfold_closed]` | `bitwise` and `to_bytes` held back by name. | Any definition written so. | old | no | 1.7 |
 | 42 | Facts found by their type | Four facts by name: `Frozen`, `Invariant`, `Permanent`, `Exposed`; where several answer, the first. | Any declared former of sort `ghost Type`, `In` and a program's own included; two that do not convert are LUS4020. | new (by type); neither (two facts: LUS2002) | no | 1.4 |
 | 43 | The five facts of the tokens | Hypotheses of a hole only where it speaks of what they speak of. | Hypotheses of every hole, so a contradictory state of tokens decides anything. | neither (none stated) | no | 2.3 |
-| 44 | `Filled` of an element of filled contents | `nth(items, i, in_bounds)` is filled where every value of `items` is (`element_of_filled_contents_is_filled`). | No sentence says it; `Filled` of an array is left to the rules of the library over lists, and no such rule exists yet. | not run | no | **none**: lost in the rewrite. It should return as a rule the library states. |
 
 ## Memory and the search
 
@@ -144,9 +146,11 @@ compiler says LUS2001; a form not built yet is LUS9004.
 - Rows 1, 11, 18, 37, 49, 63, 64, 66 and 67 changed a rule the old text
   argued for. Of these, row 1 and row 63 were decided by the user; the
   others carry their argument in `decisions.md` (2.2, 1.6, 1.5, 1.10, 1.14).
-- Two changes had no decision named for them and are not in section 7:
-  row 21 (the defaults of a declared `ghost` or `tracked` former) and row
-  44 (`Filled` of an element, lost). Row 18 is in section 7 in narrower
-  words than the text.
-- Of the 77 rows, the compiler follows the old text in 41, the new in 12,
-  neither in 19, part of the new in 1, and 4 could not be run.
+- One change had no decision named for it and is not in section 7: row
+  21 (the defaults of a declared `ghost` or `tracked` former), which units
+  19 and 20 of the plan declare in the library. Row 18 is in section 7 in
+  narrower words than the text. The rule that an element of filled
+  contents is filled, lost in the rewrite, is back in `proofs.md`,
+  `Filled`, as a rule the library states.
+- Of the 76 rows, the compiler follows the old text in 41, the new in 12,
+  neither in 19, part of the new in 1, and 3 could not be run.

@@ -1,0 +1,4 @@
+#[unfold_closed]
+f = function (n: u64) -> u64 { n };
+#[instance]
+g = function (n: u64) -> u64 { n };

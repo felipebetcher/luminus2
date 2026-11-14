@@ -1,0 +1,7 @@
+f = function (n: Natural) -> Natural {
+    P = type L { A, B };
+    Q = type M { A, B };
+    x: P = .A;
+    y: Q = x;
+    n
+};

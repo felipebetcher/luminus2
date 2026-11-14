@@ -1,0 +1,5 @@
+// proofs.md, Decided holes, One value: a binder whose type has one value is left out of a call.
+// Old text: only a binder of type `Unit` is left out.
+One = type { Only };
+take = function (n: u64, tag: One) -> u64 { n };
+use = function () -> u64 { take(1) };

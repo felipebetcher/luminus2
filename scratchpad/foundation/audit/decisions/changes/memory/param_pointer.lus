@@ -1,0 +1,5 @@
+(Pointer) = std.memory;
+parameter = function (x: u64) -> u64 {
+    p = x.pointer;
+    x
+};

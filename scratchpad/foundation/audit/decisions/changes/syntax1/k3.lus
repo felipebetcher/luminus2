@@ -1,0 +1,2 @@
+Vec2 = type (n: Natural) { (len: Natural) };
+f = function (a: (n: ghost Natural, self: Vec2(n))) -> Natural { a.n };

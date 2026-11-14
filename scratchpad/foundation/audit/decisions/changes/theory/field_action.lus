@@ -1,0 +1,13 @@
+// theory.md, rule 6: a code address in a field of a record given to such a binder obeys the same rule.
+external Handle: linear Type;
+external open: function (n: u64) -> Handle;
+external close: function (h: Handle) -> u64;
+act = function (x: u64) -> u64 { close(open(x)) };
+apply = function (r: (k: function (x: u64) -> u64), x: u64) -> (value: u64, same: value == r.k(x)) {
+    value = r.k(x);
+    (value)
+};
+bad = function () -> u64 {
+    (value) = apply((k = act), 1);
+    value
+};

@@ -1,0 +1,6 @@
+// new: a fact a statement leaves with no name is in scope, for every declared former of sort ghost Type.
+// old: only Frozen, Invariant, Permanent, Exposed.
+external Seen: function (n: u64) -> ghost Type;
+external see: ghost function (n: u64) -> Seen(n);
+external need: function (n: u64, seen: Seen(n) = _) -> u64;
+use = function (n: u64) -> u64 { see(n); need(n) };

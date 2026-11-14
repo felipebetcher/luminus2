@@ -1,0 +1,5 @@
+// A program's own former declared of its thread, then stored in a type.
+// Old: only Mask, Opened and Blocking are never stored, by name. New: any former that declares of_thread (LUS4025).
+#[property(of_thread)]
+external Ticket: tracked Type;
+Holder = tracked type { (t: Ticket) };

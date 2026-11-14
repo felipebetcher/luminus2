@@ -240,6 +240,11 @@ at the value (LUS4005):
   cell `.Uninitialized` fails;
 - a tuple or a `type` whose layout computes is read field by field, and
   `pack(x)` at `Unaligned(U)` at `U`;
+- a rule the library states gives `Filled` of a value under a condition,
+  the condition a hole decided where the rule is read, as a rule of
+  [Contents](#contents) is: so an element `nth(items, i, _)` of a list whose
+  cells `contents(items)` are all filled is filled
+  (`element_of_filled_contents_is_filled`);
 - a fact `Filled(v)`, or `function (value: T) -> Filled(value)`, answers for
   what is not written, and a value in hand is filled by `held(value)`, which
   only the checker writes and the kernel takes of a value in hand alone;
