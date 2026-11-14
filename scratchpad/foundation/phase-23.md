@@ -291,3 +291,8 @@ alone should bring `memory.lus` and `prelude.lus` to the tokens and
   memory); the oracle's operators for `Sized`, the frame mark and
   `held` (owed in `refusals.rs`); `x[i] = e` and `index` in tests/std;
   then the closing run and the report.
+- **Moved, decided while building.** To phase 24: the model of a record
+  as its fields (one use whole or by fields, `mutable v.f = e;`, a field
+  of a cell) and a `match` on an address, which is the cut of a cell at
+  a constructor: one model with the cut and the mend, built once there.
+  To phase 25: `memory.static`, whose access is in scope in `main`.

@@ -156,9 +156,9 @@ by the kernel and the elaborator, and how a test runs.
       (`array_length`) is LUS2001. A list written in the left side of a
       rule of computation is no pattern yet (`rules.rs`; kernel
       `CLAUDE.md`).
-    - `memory.static`: a cell of static memory, whose name is an address.
-      Its levels are phase 31's, and `.pointer` of a constant phase 24's
-      (`phase-23.md`).
+    - The levels of the program are phase 31's, `memory.static` phase
+      25's, `.pointer` of a constant, the model of a record as its
+      fields and a `match` on an address phase 24's (`phase-23.md`).
     - A path is not refined as it stands (`syntax.md`, Refinement): `match
       pair.first` learns of `pair.first` only in the type expected, and
       `F(pair.first)` stays stuck in the branch. Owed: where the value a
@@ -185,6 +185,26 @@ by the kernel and the elaborator, and how a test runs.
 
     Owes:
 
+    - Built by phase 23, and grown here: the base of the search
+      (`luminus_elaborator`, `tokens.rs`): the innermost access in scope
+      at the address asked, a local or a field of one, used where the
+      binder stood (`Check::found_at`). The search proper grows this one
+      stage.
+    - Moved from phase 23, the model of a record as its fields, which
+      the cut and the mend are (`memory.md`, Records, A record in a
+      cell): two branches that use one record, one whole and one field
+      by field, are refused as disagreeing (`count.rs`, top, Records;
+      `BranchesDisagree`), and are one use; `mutable v.f = e;` of a local
+      with no address binds `v` again to its constructor with the field
+      replaced, checked in one go; a field of a cell, `x.f` and
+      `x.f.pointer` of a local with an address (`cells.rs`); and a
+      `match` on an address (`syntax.md`, A `match` on an address),
+      whose branches cut the cell at their constructor and cast the
+      access along their hypothesis, and which reads the tag through a
+      shell where no access is in scope: a scrutinee of another kind
+      for `rows.rs`, `kind`, refused by positivity under a type of the
+      block. A record, a cell of one and a branch on one are one
+      model, built once.
     - A string literal, a `Pointer(Text)` whose bytes
       are a `Text` in an erased position (one more literal node of the
       terms), used through `Frozen(literal, bytes)`, which the search
@@ -231,6 +251,13 @@ by the kernel and the elaborator, and how a test runs.
 
     Owes:
 
+    - Moved from phase 23: `memory.static` (`values.md`, `memory.static`),
+      a cell of static memory whose name is its address and whose access
+      is in scope in `main` from its first statement: the cell, its
+      access and `main` come together. Today `name =
+      memory.static(...)` is LUS2029, and `mutable name.dereference = e;`
+      of a top-level name LUS2040 (`loops.rs`, `written_through` reads a
+      local alone). Its levels are phase 31's.
     - A path that gives an `Exited` (`syntax.md`, "A path that gives an
       `Exited`"; `exit` of `effects.lus`) is not read: nothing in the
       compiler names `Exited`.
