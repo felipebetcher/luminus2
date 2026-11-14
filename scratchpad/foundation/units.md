@@ -54,11 +54,17 @@ with their paths, the mechanisms on `main` it stands on, and each
 mechanism it adds that another unit will call, with the shape it is
 called by. What exists is in `compiler/architecture.md` and in the
 `CLAUDE.md` of each crate, a line per module; where the one that exists
-falls short, change it rather than write one beside it. The plan
-(`audit/plan/plan.md`, "Who owns what") gives the unit that owns each
-shared mechanism: a unit that needs a change to one it does not own asks
-its owner through the coordinator. What you add for others gets its line
-in those documents in the commit that lands it.
+falls short, change it rather than write one beside it or work around
+it. Every part of the codebase is yours to change, whichever unit built
+it: the right change at its cause, in the kernel or in another unit's
+module, is the work. No one's leave is needed. What is needed is that
+the others hear of it: when you change the shape or the meaning of
+something another unit calls, tell the coordinator in a line as soon as
+you know, and it tells the sessions that build on it, so they meet a
+change they expect and not a conflict. The plan (`audit/plan/plan.md`,
+"What is shared") says which units build on each shared mechanism. What
+you add for others gets its line in those documents in the commit that
+lands it.
 
 Send your plan to the coordinator (#494) when it is written, and go on
 building: it reads the plan, and writes only where something in it is
