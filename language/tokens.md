@@ -98,9 +98,9 @@ checker asks whether its address is the same as the one asked or apart from it
 - where all are proved apart, there is no access (LUS4018).
 
 A request that fixes the content compares it with the content of that
-candidate as it compares any argument; a failure is LUS3002. Where
-`.Uninitialized` is asked, a content of class `free` is forgotten first
-([Cells and paths](memory.md)). A token with no address is found by the
+candidate as it compares any argument; a failure is LUS3002. Where a
+request asks a cell empty, the search forgets its content first, as
+[Cells and paths](memory.md), Forgetting, says. A token with no address is found by the
 arguments its request fixes: a `Stake` by its name, a `Heap` by its type. Two
 tokens whose types are definitions over one former, as `Count` and `Handle` of
 `arc.lus` over `Own`, are told apart by the arguments that differ; a request
@@ -203,13 +203,17 @@ proves the cover. A request for cells that nothing held covers is LUS4018.
 - **By field.** An access to a record or a variant whose constructor is visible
   is cut where a request asks a field, and mended where a request asks the
   record. What the cut gives and what the mend gives back is
-  [Cells and paths](memory.md). Asked `.Uninitialized`, the access is cut, its
-  fields forgotten, and mended to `.Uninitialized`.
+  [Cells and paths](memory.md). Where a request asks the record empty, the
+  access is cut, each field is forgotten (Forgetting, in
+  [Cells and paths](memory.md)), and the pieces are mended to
+  `.Uninitialized`.
 - **By range and by cell.** An access to an array is cut at an index into two
   ranges, and into one cell ([Cells and paths](memory.md));
   [Decided arithmetic](proofs.md#decided-arithmetic) decides which piece a
-  request falls in. Where it cuts, the checker states the laws of addresses
-  and spells the content of each piece as [Cells and paths](memory.md) says.
+  request falls in. The address and the content of each piece are as
+  [Cells and paths](memory.md) says, and their laws are rules of
+  computation of `memory.lus`
+  ([Conversion and equality](theory.md#conversion-and-equality)).
 - **By part.** A token of part `p` is **split** into two at the same address
   and content whose parts sum to `p`, and two parts are **joined**, through
   the instance of `Fractional` of its former.
