@@ -864,9 +864,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Whether a value of a type left out of a call is looked for among
-    /// the hypotheses in scope (`language/syntax.md`, What is left out):
-    /// the type is known to be a proposition, or is a declared former of
-    /// class `ghost` applied, a fact.
+    /// the hypotheses in scope (`language/syntax.md`, What is left out, A
+    /// proposition left out): the type is known to be a proposition, or it
+    /// is of class `ghost` and stated of values. A declared former of
+    /// class `ghost` applied is a fact; a `type` is stated of values where
+    /// it has a parameter or index that is no type, or no constructor. A
+    /// type that takes no value, as `List(T)`, is data and is not looked
+    /// for. A function type to one of these is a fact of function type,
+    /// which the elaborator keeps by the head of its result.
     ///
     /// # Errors
     ///
@@ -877,15 +882,48 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if class.proposition {
             return Ok(true);
         }
-        let Value::Rigid(rigid) = type_ else {
+        if class != crate::rules::class::TypeClass::GHOST {
+            return Ok(false);
+        }
+        match type_ {
+            Value::Rigid(rigid) => {
+                let former = self.state.region.rigids[rigid.0];
+                match self
+                    .state
+                    .declaration(&self.run, former.global(), Part::Kind)
+                {
+                    Some(Declaration::External { .. }) => Ok(true),
+                    Some(Declaration::Former { .. }) => Ok(self.stated_of_values(former)?),
+                    _ => Ok(false),
+                }
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// Whether a `type` is stated of values: it has no constructor, or a
+    /// binder of its former that is no type. O(its binders).
+    fn stated_of_values(&mut self, former: RigidNode) -> Result<bool, Wrong> {
+        if self
+            .state
+            .constructor_mentions(&self.run, former.mention)
+            .is_empty()
+        {
+            return Ok(true);
+        }
+        let type_ = self.state.declared_type(&self.run, former.mention)?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let global = self.state.region.rigids[rigid.0].global();
-        Ok(class == crate::rules::class::TypeClass::GHOST
-            && matches!(
-                self.state.declaration(&self.run, global, Part::Kind),
-                Some(Declaration::External { .. })
-            ))
+        let mut telescope = self.telescope_of(closure)?;
+        while telescope.given() < telescope.count() {
+            let binder = self.parameter(&telescope)?;
+            if !matches!(self.weak_head(binder)?, Value::Sort(..)) {
+                return Ok(true);
+            }
+            self.bind(&mut telescope)?;
+        }
+        Ok(false)
     }
 
     /// The type of the two sides of an equality and the two sides, where

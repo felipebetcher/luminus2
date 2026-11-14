@@ -397,6 +397,7 @@ pub(crate) fn settle_statement(check: &mut Ck<'_>, since: Since) -> Elab<()> {
         next += 1;
         settle(check, index, false)?;
     }
+    propositions_with_unknowns(check, since.unknowns)?;
     check.run_mut().unknowns.unknowns_settled(since.unknowns);
     let mut next = since.walks;
     while let Some(kept) = check.run().unknowns.unsettled_walk_at(next) {
@@ -1006,9 +1007,12 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     .entry(head)
                     .or_default()
                     .push(found);
-                continue;
-            }
-            if let Some(head) = result_head(check, type_)? {
+                // A record stated of values is a hypothesis, and so is
+                // each of its fields.
+                if !matches!(check.class_of(type_), Ok(class) if !class.proposition) {
+                    continue;
+                }
+            } else if let Some(head) = result_head(check, type_)? {
                 let found = Hypothesis {
                     position: position as u32,
                     entered,
@@ -1395,9 +1399,26 @@ fn hypothesis(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>) -> Elab<bool
     if !matches!(check.found_in_scope(type_), Ok(true)) {
         return Ok(false);
     }
+    for (value, held) in candidates(check, own, type_)? {
+        if check.converts_as_it_stands(held, type_)?
+            && check.solve_to(unknown, value, None)?.is_ok()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The hypotheses in scope that may answer a type, innermost first: each
+/// value and type. Those of the head of the type, and those with no
+/// former at their head, which may compute to any. The cost is that of
+/// `Hypotheses`.
+fn candidates(
+    check: &mut Ck<'_>,
+    own: &Own,
+    type_: Value<Unknown>,
+) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
     enter_hypotheses(check, own)?;
-    // Those of the head of the type, and those with no former at their
-    // head, which may compute to any: the innermost first.
     let head = head_of(check, type_)?;
     let mut candidates: Vec<Hypothesis> = Vec::new();
     for key in [head, None] {
@@ -1413,12 +1434,70 @@ fn hypothesis(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>) -> Elab<bool
         }
     }
     candidates.sort_by_key(|found| std::cmp::Reverse(found.position));
-    for found in candidates {
-        if check.converts_as_it_stands(found.type_, type_)?
-            && check.solve_to(unknown, found.value, None)?.is_ok()
+    Ok(candidates
+        .into_iter()
+        .map(|found| (found.value, found.type_))
+        .collect())
+}
+
+/// The propositions of a statement whose types hold an unknown, which no
+/// stage answered: at the end of the statement, after the tokens, the
+/// hypotheses that unify with each answer it in order, the innermost
+/// first, and the one taken fixes the unknown. Where a later proposition
+/// is then left with no answer, the next is tried (`language/syntax.md`,
+/// A proposition left out). Where no choice answers them all, none is
+/// kept, and what stays open is said where the definition ends. Every
+/// choice is a variable in scope, erased, so none changes what runs.
+/// Time: the product of the hypotheses that unify with each, at worst,
+/// each tried by one comparison; one where the first choices answer.
+fn propositions_with_unknowns(check: &mut Ck<'_>, since: usize) -> Elab<()> {
+    let mut open = Vec::new();
+    let mut next = since;
+    while let Some(index) = check.run().unknowns.unsettled_at(next) {
+        next += 1;
+        let entry = &check.run().unknowns.at(index);
+        if entry.dead
+            || !matches!(entry.role, Role::Binder { default: None, .. } | Role::Hole { .. })
+            || check.run().writer.solution(entry.unknown).is_some()
         {
+            continue;
+        }
+        let (unknown, type_) = (entry.unknown, entry.type_.ok_or(Wrong::Malformed)?);
+        if in_own_scope(check, unknown, |check, _| {
+            matches!(check.found_in_scope(type_), Ok(true))
+        }) {
+            open.push((unknown, type_));
+        }
+    }
+    if !open.is_empty() {
+        answer_from(check, &open)?;
+    }
+    Ok(())
+}
+
+/// Answers the first of `open` and then the rest, by the hypotheses that
+/// unify with it, innermost first: whether every one is answered. What a
+/// choice that leaves a later one with no answer solved is given up.
+fn answer_from(check: &mut Ck<'_>, open: &[(Unknown, Value<Unknown>)]) -> Elab<bool> {
+    let Some((&(unknown, type_), rest)) = open.split_first() else {
+        return Ok(true);
+    };
+    if check.run().writer.solution(unknown).is_some() {
+        return answer_from(check, rest);
+    }
+    let found = in_own_scope(check, unknown, |check, own| candidates(check, own, type_))?;
+    for (value, held) in found {
+        let trial = crate::elaboration::attempt(check);
+        let fits = in_own_scope(check, unknown, |check, _| {
+            Ok::<_, crate::elaboration::Stop>(
+                check.fits(held, type_).is_ok() && check.solve_to(unknown, value, None)?.is_ok(),
+            )
+        })?;
+        if fits && drain(check).is_ok() && answer_from(check, rest)? {
+            crate::elaboration::keep(check, trial);
             return Ok(true);
         }
+        crate::elaboration::give_up(check, trial);
     }
     Ok(false)
 }

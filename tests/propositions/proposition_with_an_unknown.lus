@@ -7,3 +7,5 @@ needs = function (n: Natural = _, proof: Holds(n) = _) -> Natural { n };
 a = function (m: Natural, h: Holds(m)) -> Equal(needs(), m) { .Reflexivity };
 both = function (n: Natural = _, p: Holds(n) = _, q: Other(n) = _) -> Natural { n };
 b = function (m: Natural, k: Natural, hm: Holds(m), om: Other(m), hk: Holds(k)) -> Equal(both(), m) { .Reflexivity };
+// Where no choice answers every proposition, none is kept.
+c = function (m: Natural, k: Natural, hk: Holds(k), om: Other(m)) -> Natural { both() }; //~ ERROR LUS2002

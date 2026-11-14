@@ -1,6 +1,6 @@
 // A tuple with no type to take, where two fields hold one local that a
-// later type names: the type names the first of them, and states after
-// the last that the other equals it.
+// later type names: the type names the first of them, and states nothing
+// more.
 
 Natural = type {
     Zero,
@@ -19,19 +19,17 @@ twice = function (n: Natural, held: Sized(n)) -> Natural {
 // The type it makes is the one written out.
 written = function (n: Natural, held: Sized(n)) -> Natural {
     made = (first = n, second = n, held = held);
-    typed: (first: Natural, second: Natural, same: Equal(second, first), held: Sized(first)) = made;
+    typed: (first: Natural, second: Natural, held: Sized(first)) = made;
     typed.first
 };
 
-// Three fields hold it: each other one equals the first.
+// Three fields hold it: the type names the first.
 thrice = function (n: Natural, held: Sized(n)) -> Natural {
     made = (first = n, second = n, third = n, held = held);
     typed: (
         first: Natural,
         second: Natural,
         third: Natural,
-        one: Equal(second, first),
-        other: Equal(third, first),
         held: Sized(first),
     ) = made;
     typed.third

@@ -6,3 +6,7 @@ a = function (n: Natural, z: IsZero(n)) -> Natural { needs(n) };
 Never = type { };
 needs_never = function (n: Natural, proof: Never = _) -> Natural { n };
 b = function (n: Natural, nope: Never) -> Natural { needs_never(n) };
+// A type that takes no value is data, and is never searched.
+Flag = type { Up, Down };
+needs_flag = function (n: Natural, flag: Flag = _) -> Natural { n }; //~ WARNING LUS2053
+c = function (n: Natural, up: Flag) -> Natural { needs_flag(n) }; //~ ERROR LUS2002
