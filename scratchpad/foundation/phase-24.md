@@ -4,6 +4,24 @@ The plan, for the coordinator to read. It is built in parts, A to H, each
 committed with its programs, in this order: each part reads what the one
 before it built.
 
+## Where the work stands
+
+- A is built: `Check::read_through`.
+- B is built but for what E takes (a loop's call and exit). What the
+  plan said and the code does differently: a request is answered where
+  its call's other arguments end, not where its statement is bound. The
+  rule of a call gives last the tracked binders it leaves out and the
+  binders their types read (`Argument::Last`, `Check::given_last`), asks
+  the driver once where the other arguments ended, where the search
+  writes its moves, and asks those binders again after. So a move that
+  gives a new value (`thaw`'s part) is in scope of the request's open
+  arguments, and no statement is walked twice.
+- C: the count of a record used whole or by fields is built. Left: `mutable
+  v.f = e;` of a local with no address, the address of a field and the
+  cut and mend by field, `x.f` of a cell, a variant in a cell and a
+  `match` on an address.
+- D to H: not started.
+
 ## Where things stand
 
 `luminus check --root std=library library`: 101 errors, 52 s. 15 are
