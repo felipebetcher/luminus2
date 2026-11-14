@@ -31,6 +31,11 @@ programs the language accepts: research, decide, and write the decision
 and its reason where it belongs. Ask the user, through the coordinator,
 only where what you would decide contradicts what the user said.
 
+`phase-N.md` beside this file holds your plan while the phase runs. When
+the phase closes, what is still true moves next to the code or the rule
+it is about, and the file is deleted. Every file here says what is true
+now: what was done, moved or tried is in git.
+
 The phase is done when what it owes is built and committed, and the
 run that closes a phase passes (`tests/CLAUDE.md`). A report sent
 while something is still open says what blocks it. The report is read by
@@ -107,36 +112,27 @@ by the kernel and the elaborator, and how a test runs.
 
 17. Done. Decided arithmetic, first part, and how a hole is decided and
     its proof handed to the kernel. `proofs.md`: the opening, Decided
-    arithmetic. The plan and the choice of the engine are in
-    `phase-17.md` beside this file.
+    arithmetic.
 
-18. Done. Decided arithmetic, second part. `phase-18.md` beside this file
-    holds the engine chosen and the defects met; what is left is owed by
-    phases 20, 21 and 23.
+18. Done. Decided arithmetic, second part.
 
 19. Done. Decided equality, equal types, no size. `proofs.md`.
-    `phase-19.md` beside this file holds what was built.
 
-20. Done. Two shapes of phase 19, `Part` and `Rational`, and how a part
-    is written. `phase-20.md` beside this file holds what was built.
-    `Valid` moved to phase 23a: it reads layouts, `Filled`, addresses and
-    arrays, which phases 22 and 23 build.
+20. Done. `Part` and `Rational`, and how a part is written.
 
-21. Done. Depth, `Splits`, `Objective`. `proofs.md`. `phase-21.md`
-    beside this file holds what was built.
+21. Done. Depth, `Splits`, `Objective`. `proofs.md`.
 
 ### Block 5: memory and tokens
 
 22. Done. Cells and paths, first part: addresses, accesses, reads and
-    writes. `memory.md`. `phase-22.md` beside this file holds what was
-    built.
+    writes. `memory.md`.
 
 23. Cells and paths, second part: locals with an address, fields, arrays,
     static memory.
 
     Owes:
 
-    - Taken from phase 22: the steps of the contents (`proofs.md`,
+    - The steps of the contents (`proofs.md`,
       Contents) and `Filled` at an array, which read a list of cells that
       only an array gives; a fact `Solid(T)` or `Filled(v)` in scope
       answering a hole of `Full` where the layout of `T` waits
@@ -176,13 +172,13 @@ by the kernel and the elaborator, and how a test runs.
       are refused as disagreeing (`count.rs`, top, Records;
       `BranchesDisagree`): they are to be read as one use.
 
-23a. `Valid` and bytes. `proofs.md`: `Valid`. Moved from phase 20.
+23a. `Valid` and bytes. `proofs.md`: `Valid`.
 
 24. The search for tokens. `tokens.md`: The search for tokens.
 
     Owes:
 
-    - Taken from phase 22: a string literal, a `Pointer(Text)` whose bytes
+    - A string literal, a `Pointer(Text)` whose bytes
       are a `Text` in an erased position (one more literal node of the
       terms), used through `Frozen(literal, bytes)`, which the search
       reads. `p.dereference` and `mutable p.dereference = e;` are calls
