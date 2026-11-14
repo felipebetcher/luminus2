@@ -117,21 +117,44 @@ not lie apart. A value of the library is a value of its type, as
 
 **The rule of waits.** `waits/` proves the rule of a turn that waits
 ([Waits](../language/concurrency.md#waits)) over an abstract system of
-threads, frames, activations and signals, not over the machine.
+threads, frames, activations and signals, and then over a machine that
+carries that system as its ghost state.
 
-- `no_fair_infinite_run` of `waits/termination.v`: no run that is fair, and in
-  which every set signal becomes visible, is infinite. A turn that waits
-  gives the next turn of its loop a rank below the ceiling of the loop: the
-  rank of the frame that entered it.
+- `no_fair_infinite_run` of `waits/termination.v`: no run of the system that
+  is fair, and in which every set signal becomes visible, is infinite. A turn
+  that waits gives the next turn of its loop a rank below the ceiling of the
+  loop: the rank of the frame that entered it.
 - `rule_as_written_does_not_end` of `waits/counterexample.v`: where the next
   turn of a wait has no bound, a run is fair, waits only on unset signals,
   and never ends.
+- `machine_no_fair_infinite_run` of `waits/bridge.v`: the machine of
+  `waits/machine.v` has no fair infinite run from a program, where the ghost
+  waits on a signal stop once it is set. It is the machine of `lang.v` with
+  the ghost state of the system beside its state; each ghost step is a step
+  of the system, and the ghost steps of a run, in order, are a run of the
+  system. Every other step of a thread makes the weight of its program go
+  down.
+
+The ghost operations are expressions of the machine, `Ghost` and `Runs` of
+`lang.v`, because the run of the system has to be read off a run of the
+machine with no choice left. A refinement carried by the weakest
+precondition, as Trillium does it, asks that a step of the program be related
+to finitely many steps of the model, and a call here takes its rank from an
+infinite order; and it builds the infinite run with König's lemma, which
+needs an axiom. The machine of `lang.v` has no step for the two expressions,
+so its logic and the erasure of prophecies stand as they are, for every
+program.
 
 **What the model does not cover.**
 
-- Liveness of the machine: that a loop of a program ends, that a wait comes
-  back. A wait on another agent is no step of the machine, and that a
-  program of the machine is a run of the system of `waits/` is not proved.
+- Liveness of the machine of `lang.v`: that a loop of a program ends, that a
+  wait comes back. A wait on another agent is no step of the machine. What
+  stands between it and `machine_no_fair_infinite_run` is not proved: that a
+  run of a program of `lang.v` is a run of `waits/machine.v` with its ghost
+  operations taken out; that a program proved in a logic of the ghost state
+  is safe on `waits/machine.v`; and that its ghost waits on a signal stop
+  once the signal is set, which a load at `.Sequential` gives and a load at
+  `.Acquire` gives only where stores become visible.
 - The system: no descriptor, no clock, no environment, no step the system
   or the kernel takes. The externals of `system.lus` have no lemma; its
   section says what each owes.
