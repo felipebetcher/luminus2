@@ -1589,34 +1589,34 @@ public decided_is_double_negation = function (P: proposition Type = _, decision:
 // The instances of the numbers of the prelude, which the table gives. A
 // program never writes one: where the table fills the binder, writing its
 // instance is LUS2046 (lang.md 4.7).
-public order_of_natural: Order(Natural) = .(NaturalLess, _, _, decide_order_of_natural, _, _, LessOrEqual = NaturalLessOrEqual);
-public order_of_integer: Order(Integer) = .(IntegerLess, _, _, decide_order_of_integer, _, _, LessOrEqual = IntegerLessOrEqual);
+public order_of_natural: Order(Natural) = .(NaturalLess, LessOrEqual = NaturalLessOrEqual, _, _, decide_order_of_natural, _, _);
+public order_of_integer: Order(Integer) = .(IntegerLess, LessOrEqual = IntegerLessOrEqual, _, _, decide_order_of_integer, _, _);
 
 public addition_of_natural: Addition(Natural) = .(sum = function (a, b) { a + b });
 public subtraction_of_natural: Subtraction(Natural) = .(
-    difference = function (a, b, owes = fits) { a - b },
     Owes = function (a, b) { b <= a },
+    difference = function (a, b, owes = fits) { a - b },
 );
 public multiplication_of_natural: Multiplication(Natural) = .(product = function (a, b) { a * b });
 public division_of_natural: Division(Natural) = .(
-    quotient = function (a, b, owes = nonzero) { a / b },
     Owes = function (a, b) { b != 0 },
+    quotient = function (a, b, owes = nonzero) { a / b },
 );
 public remainder_of_natural: Remainder(Natural) = .(
-    remainder = function (a, b, nonzero) { a % b },
     Owes = function (a, b) { b != 0 },
+    remainder = function (a, b, nonzero) { a % b },
 );
 
 public addition_of_integer: Addition(Integer) = .(sum = function (a, b) { a + b });
 public subtraction_of_integer: Subtraction(Integer) = .(difference = function (a, b) { a - b });
 public multiplication_of_integer: Multiplication(Integer) = .(product = function (a, b) { a * b });
 public division_of_integer: Division(Integer) = .(
-    quotient = function (a, b, owes = nonzero) { a / b },
     Owes = function (a, b) { b != 0 },
+    quotient = function (a, b, owes = nonzero) { a / b },
 );
 public remainder_of_integer: Remainder(Integer) = .(
-    remainder = function (a, b, nonzero) { a % b },
     Owes = function (a, b) { b != 0 },
+    remainder = function (a, b, nonzero) { a % b },
 );
 
 // One function for each operation, which reads an instance of its trait.
@@ -1748,18 +1748,18 @@ public lexicographic_accessible = function lexicographic_accessible(
     objective_a: Objective(A),
     objective_b: Objective(B),
 ) -> Accessible(
+    T = (first: A, second: B),
     function (small, big) { Lexicographic(less_a, less_b, small, big) },
     (first = a, second = b),
-    T = (first: A, second: B),
 ) {
     inner = function (b: B = _, fuel_b: Accessible(less_b, b)) -> Accessible(
+        T = (first: A, second: B),
         function (small, big) { Lexicographic(less_a, less_b, small, big) },
         (first = a, second = b),
-        T = (first: A, second: B),
     ) {
         // `y`, the pair below, is implicit: bound by name, to take it apart.
         // The indices of `smaller` then speak of its two parts.
-        .(function (smaller, y = pair) {
+        .(function (y = pair, smaller) {
             (first, second) = pair;
             match smaller {
                 .LexicographicFirst(down) {
@@ -2444,7 +2444,7 @@ public Full = ghost type (T: Type = _, content: Content(T)) {
 public full_content_is_initialized_filled_value = function (T: Type = _, content: Content(T) = _, full: Full(content))
     -> (value: ghost T = _, filled: Filled(value), same: content == .Initialized(value)) {
     match full {
-        .(filled, value = value) { (filled, .Reflexivity) }
+        .(value = value, filled) { (filled, .Reflexivity) }
     }
 };
 
@@ -2713,7 +2713,7 @@ public writing_next_cell_grows_filled_prefix = function (
         .Zero { .Reflexivity }
         .Successor(k1) {
             prepend_same(
-                self(item, .Successor(k1), .Reflexivity, .Reflexivity, rest = rest),
+                self(item, .Successor(k1), .Reflexivity, rest = rest, .Reflexivity),
             )
         }
     }
@@ -3242,7 +3242,7 @@ public equal_contents_give_equal_arrays = function (
     n: Natural = _,
     a: ghost Array(T, n) = _,
     b: ghost Array(T, n) = _,
-    same: Equal(a, b, T = List(Content(T))),
+    same: Equal(T = List(Content(T)), a, b),
 ) -> a == b {
     .Reflexivity = same;
     .Reflexivity

@@ -2,7 +2,7 @@
 // An array parameter written into a cell, then read back whole: its cells are in hand, so full.
 stored = function (at: Pointer(Array(u64, 2)), held: Access(at, .Uninitialized), a: Array(u64, 2)) -> (got: Array(u64, 2), held: Access(at, a)) {
     (access) = write(at = at, value = a);
-    (got, same, back) = read(at = at, access = access);
+    (got, same, access = back) = read(at = at, access = access);
     (got = got, held = back)
 };
 // An element read after the array was written.

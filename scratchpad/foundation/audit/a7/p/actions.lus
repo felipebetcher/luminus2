@@ -24,14 +24,14 @@ through_field = function (b: Box, w: Word) -> Word {
 };
 
 // 3. A former applied to an action only mentions it.
-fresh = function (word: Word) -> Word { eat(make(word)) };
+fresh = function (word: Word) -> Word { eat(resource = make(word)) };
 Kept = ghost type (f: function (w: Word) -> Word) { Shown };
 kept: Kept(fresh) = .Shown;
 
 // 4. A declared function that runs and neither takes nor gives a value
 // used once is a function of its arguments: its call stands in a type.
 in_type = function (w: Word) -> Word {
-    proof: Same(add(w, w), add(w, w)) = reflexive(add(w, w));
+    proof: Same(add(left = w, right = w), add(left = w, right = w)) = reflexive(add(left = w, right = w));
     w
 };
 

@@ -1,2 +1,2 @@
 add = function (a: u64, b: u64) -> u64 { a };
-r = add(1, _);
+r = add(a = 1, b = _);

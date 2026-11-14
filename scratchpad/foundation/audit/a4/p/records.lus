@@ -40,7 +40,7 @@ Bag = linear type { Empty, Full(one: Coin, two: Coin) };
 in_branch = function (b: Bag) -> (a: Coin, c: Coin) {
     match b {
         .Empty { (a = .Heads, c = .Tails) }
-        .Full(_, _) { (a = b.one, c = b.two) }
+        .Full(one = _, two = _) { (a = b.one, c = b.two) }
     }
 };
 // mutable v.field = e writes that path only; v as a whole is the constructor of its fields as they are.

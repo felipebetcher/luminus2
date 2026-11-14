@@ -11,8 +11,8 @@ Pick = free type { Left, Right };
 // constructors (rule 5), and holds a `free` binder at `ghost`.
 tracked_match = tracked function (n: Count, p: Pick, t: Token, u: Token) -> Token {
     match p {
-        .Left { join(t, u) }
-        .Right { join(u, t) }
+        .Left { join(a = t, b = u) }
+        .Right { join(a = u, b = t) }
     }
 };
 // A free binder of a tracked function is held at ghost: used twice or

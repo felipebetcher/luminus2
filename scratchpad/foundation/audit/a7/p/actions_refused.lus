@@ -11,7 +11,7 @@ Count = type { Zero, More(less: Self) };
 // used once, so a call is no term.
 takes = function (T: tracked Type, x: T, w: Word) -> (x: T, w: Word) { (x = x, w = w) };
 in_type = function (t: Token, w: Word) -> Token {
-    proof: Same(takes(Token, t, w).w, w) = reflexive(w); //~ LUS4021
+    proof: Same(takes(T = Token, x = t, w).w, w) = reflexive(w); //~ LUS4021
     t
 };
 

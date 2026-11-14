@@ -17,7 +17,7 @@ GhostPair = (left: Natural, right: Natural);
 ghost_pair: GhostPair = (1, 2);
 // A non-ghost tuple by position is read as if written by name (Application).
 FreePair = (left: u64, right: u64);
-by_position: FreePair = (1, 2);
+by_position: FreePair = (left = 1, right = 2);
 // Equality is structural, up to names; a default is no part of the type.
 names: Same((a: u64, b: u64), (x: u64, y: u64)) = .Shown(.Reflexivity);
 defaults: Same((a: u64, b: u64 = 7), (a: u64, b: u64)) = .Shown(.Reflexivity);

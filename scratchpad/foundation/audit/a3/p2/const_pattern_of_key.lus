@@ -4,5 +4,5 @@ pick = function (flag: constant Flag) -> Flag { flag };
 // A name a pattern binds out of a closed value is closed.
 pattern_of_key = function (p: constant Pair) -> Flag {
     .Both(a, b) = p;
-    pick(a)
+    pick(flag = a)
 };

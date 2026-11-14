@@ -1,7 +1,7 @@
 // A call whose type only the place fixes, taken at T, is its .Initialized.
 Pair = type { (left: u8, right: u8) };
 make = function (T: Type, x: T) -> T { x };
-called: Equal(T = Content(u8), make(_, 3), .Initialized(3)) = .Reflexivity;
+called: Equal(T = Content(u8), make(T = _, x = 3), .Initialized(3)) = .Reflexivity;
 generic = function (T: Type = _, x: T) -> T { x };
 called_implicit: Equal(T = Content(u8), generic(x = 3), .Initialized(3)) = .Reflexivity;
 // Full: an .Initialized value with no array that is not full.

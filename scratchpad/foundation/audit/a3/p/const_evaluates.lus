@@ -2,13 +2,13 @@ side = function (P: proposition Type = _, decision: Decision(P)) -> u8 {
     match decision { .Yes { 1 } .No { 0 } }
 };
 // A decision of the fixed integers on literals is decided.
-three_four: u8 = side(decide_fixed_integer_less(sign = .Unsigned, width = .Bits8, a = 3, b = 4));
+three_four: u8 = side(decision = decide_fixed_integer_less(sign = .Unsigned, width = .Bits8, a = 3, b = 4));
 yes: Equal(three_four, 1) = .Reflexivity;
-via_operator = function () -> u8 { a: u8 = 3; constant side(a < 4) };
+via_operator = function () -> u8 { a: u8 = 3; constant side(decision = a < 4) };
 // the operators reduce on literals
 sum: u8 = 4 + 5;
 // a checked form gives .Ok or .Error
-checked_ok: u8 = match checked_sum(sign = .Unsigned, width = .Bits8, a = 200, b = 100) { .Ok(r) { 1 } .Error(e) { 0 } };
+checked_ok: u8 = match checked_sum(sign = .Unsigned, width = .Bits8, a = 200, b = 100) { .Ok(value = r) { 1 } .Error(reason = e) { 0 } };
 checked_is: Equal(checked_ok, 0) = .Reflexivity;
 convert_checked: u8 = match checked_convert(from_sign = .Unsigned, from_width = .Bits16, sign = .Unsigned, width = .Bits8, x = 300) { .Some(r) { 1 } .None { 0 } };
 convert_is: Equal(convert_checked, 0) = .Reflexivity;
@@ -21,7 +21,7 @@ count = function (n: u64) -> u64 {
         walk()
     }
 };
-ten: u64 = count(10);
+ten: u64 = count(n = 10);
 // a loop that goes down by natural(x) of a written variable, no test of `<`
 down = function (n: u64) -> u64 {
     i = n;
@@ -31,4 +31,4 @@ down = function (n: u64) -> u64 {
         walk()
     }
 };
-zero: u64 = down(10);
+zero: u64 = down(n = 10);

@@ -3,10 +3,10 @@ Flag = free type { Yes, No };
 external input: function () -> Flag;
 pick = function (flag: constant Flag) -> Flag { flag };
 per_copy = function (k: constant Flag) -> Flag {
-    pick(match k { .Yes { .No } .No { input() } })
+    pick(flag = match k { .Yes { .No } .No { input() } })
 };
-call_yes = function () -> Flag { per_copy(.Yes) };
-call_no = function () -> Flag { per_copy(.No) }; // LUS2029 at this copy
+call_yes = function () -> Flag { per_copy(k = .Yes) };
+call_no = function () -> Flag { per_copy(k = .No) }; // LUS2029 at this copy
 // A default on a key is allowed.
 defaulted = function (k: constant Flag = .Yes, x: Flag) -> Flag { k };
 use_default = function (x: Flag) -> Flag { defaulted(x = x) };

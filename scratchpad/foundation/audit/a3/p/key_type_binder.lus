@@ -1,6 +1,6 @@
 // T: Type and a binder of a family of types are keys without the word; an instance is a key whose fields are code addresses.
 wrap = function (T: free Type, x: T) -> T { x };
-use = function (x: u8) -> u8 { wrap(u8, x) };
+use = function (x: u8) -> u8 { wrap(T = u8, x) };
 less = function (T: free Type = _, order: constant DecidableOrder(T) = _, a: T, b: T) -> u8 {
     match order.decide(a, b) { .Less { 1 } .Equal { 0 } .Greater { 2 } }
 };

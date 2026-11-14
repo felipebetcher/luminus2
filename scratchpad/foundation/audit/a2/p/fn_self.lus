@@ -5,21 +5,21 @@ Box = type { (get: function (n: Count) -> Count) };
 // self in a lambda is the enclosing function
 by_self = function (n: Count) -> Box {
     match n {
-        .None { .(function (m) { m }) }
-        .More(k) { .(function (m) { self(k).get(m) }) } //~ ERROR LUS4004
+        .None { .(get = function (m) { m }) }
+        .More(less = k) { .(get = function (m) { self(n = k).get(n = m) }) } //~ ERROR LUS4004
     }
 };
 external keep: function (w: Word) -> Count;
 // a local function that calls itself is closed over erased variables only
 closed = function (start: Count, w: Word) -> Count {
     walk = function (n: Count) -> Count {
-        match n { .None { keep(w) } .More(less) { self(less) } } //~ ERROR LUS4004
+        match n { .None { keep(w) } .More(less) { self(n = less) } } //~ ERROR LUS4004
     };
-    walk(start)
+    walk(n = start)
 };
 // a path is captured: an erased field of a variable that runs
-apply = function (f: function (x: u64) -> u64) -> u64 { f(1) };
+apply = function (f: function (x: u64) -> u64) -> u64 { f(x = 1) };
 Pair = free type { (n: ghost u64, w: Word) };
 path = function (pair: Pair) -> u64 {
-    apply(function (x) { h: ghost u64 = pair.n; x })
+    apply(f = function (x) { h: ghost u64 = pair.n; x })
 };

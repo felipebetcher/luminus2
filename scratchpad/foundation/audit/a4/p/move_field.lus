@@ -6,7 +6,7 @@ Handle = linear type { (fd: u64) };
 Holder = linear type { (handle: Handle, n: u64) };
 // A whole Coin moved out of its cell.
 whole_coin = function (at: Pointer(Coin), v: ghost Coin, held: Access(at, v)) -> (held: Access(at, .Uninitialized), got: Coin) {
-    (got = at.dereference, held = _)
+    (held = _, got = at.dereference)
 };
 // A linear record field of one constructor moved out.
 handle = function (at: Pointer(Holder), v: ghost Holder, held: Access(at, v)) -> (held: Access(at, _), got: Handle) {

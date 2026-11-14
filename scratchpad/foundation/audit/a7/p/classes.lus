@@ -24,14 +24,14 @@ copy_item = function (s: Shape, x: s.Item) -> (a: s.Item, b: s.Item) { (a = x, b
 // A proposition belongs to `ghost Type` and to `tracked Type`.
 props = function (a: Count, b: Count, p: Equal(a, b), t: Token) -> Token {
     q = twice_ghost(Equal(a, b), p);
-    r = out_of_program(Equal(Count.Zero, Count.Zero), .Reflexivity);
+    r = out_of_program(T = Equal(Count.Zero, Count.Zero), x = .Reflexivity);
     t
 };
 
 // The class after substitution.
-opt_free = function (o: Maybe(u64)) -> (a: Maybe(u64), b: Maybe(u64)) { twice_free(Maybe(u64), o) };
+opt_free = function (o: Maybe(u64)) -> (a: Maybe(u64), b: Maybe(u64)) { twice_free(T = Maybe(u64), x = o) };
 opt_ghost = function (o: Maybe(Count)) -> (a: Maybe(Count), b: Maybe(Count)) { twice_ghost(Maybe(Count), o) };
-opt_token = function (o: Maybe(Token)) -> Maybe(Token) { in_program(Maybe(Token), o) };
+opt_token = function (o: Maybe(Token)) -> Maybe(Token) { in_program(T = Maybe(Token), x = o) };
 
 // A type variable of sort `tracked Type` counts as tracked.
 held = function (T: tracked Type, x: T) -> T { out_of_program(T, x) };

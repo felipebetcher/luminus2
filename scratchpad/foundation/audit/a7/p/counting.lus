@@ -6,12 +6,12 @@ external both: function (a: u64, b: u64) -> u64;
 // once, and `y` is copied.
 copied = function (t: Token) -> u64 {
     y: u64 = take(t);
-    both(y, y)
+    both(a = y, b = y)
 };
 // The value a block ends in flows into its position: a block that ends
 // in a token given to a tracked binder uses it once.
 external keep: tracked function (t: Token) -> Token;
-block_value = function (t: Token) -> Token { keep({ u = t; u }) };
+block_value = function (t: Token) -> Token { keep(t = { u = t; u }) };
 // A ghost binding is an erased position: a token mentioned there is not
 // used, and every binder a term there brings is held ghost.
 external Holds: function (t: Token) -> ghost Type;

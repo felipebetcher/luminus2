@@ -16,7 +16,7 @@ plain_leaves = function (p: Plain) -> Plain {
 };
 // A token whose type names a local of the block leaves in the value of the block, or as a token outside.
 leaves = function (x: u64) -> u64 {
-    v = { y = x; make(y); y };
+    v = { y = x; make(n = y); y };
     v
 }; //~ ERROR LUS4001
 // An Allocation left at the end of a block is a leak: LUS4001.

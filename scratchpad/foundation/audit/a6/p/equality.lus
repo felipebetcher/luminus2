@@ -8,18 +8,18 @@ by_arith = function (m: Map, i: Natural, j: Natural, h: i + 2 == j + 2) -> Equal
 // A later parameter's type mentions a differing position: cast.
 Sized = type (n: Natural) { public (value: Natural) };
 external sized: function (n: Natural, s: Sized(n)) -> Map;
-dependent = function (n: Natural, k: Natural, same: Equal(n, k), s: Sized(n), t: Sized(k), st: Equal(s.value, t.value)) -> Equal(sized(n, s), sized(k, t)) { _ };
+dependent = function (n: Natural, k: Natural, same: Equal(n, k), s: Sized(n), t: Sized(k), st: Equal(s.value, t.value)) -> Equal(sized(n, s), sized(n = k, s = t)) { _ };
 // Field of a tuple equal to tuple.
 fields = function (e: (a: Map, b: Natural), x: Map, h: Equal(e, (a = x, b = 3))) -> Equal(e.a, x) { _ };
 fields_num = function (e: (a: Map, b: Natural), x: Map, h: Equal(e, (a = x, b = 3))) -> e.b + 1 == 4 { _ };
 // Injective through a side that computes to the constructor.
-wrap = function (n: Natural) -> Option(Natural) { .Some(n) };
-computes = function (a: Natural, b: Natural, h: Equal(wrap(a), Option.Some(b))) -> a == b { _ };
+wrap = function (n: Natural) -> Option(Natural) { .Some(value = n) };
+computes = function (a: Natural, b: Natural, h: Equal(wrap(a), Option.Some(value = b))) -> a == b { _ };
 // A field written with a constructor, taken apart again.
-nested = function (a: Natural, b: Natural, h: Equal(Option(Option(Natural)).Some(.Some(a)), .Some(.Some(b)))) -> a == b { _ };
+nested = function (a: Natural, b: Natural, h: Equal(Option(Option(Natural)).Some(value = .Some(value = a)), .Some(value = .Some(value = b)))) -> a == b { _ };
 // Disjoint, in a nested field.
-nested_disjoint = function (a: Natural, m: Map, n: Map, h: Equal(Option(Option(Natural)).Some(.Some(a)), .Some(.None))) -> Equal(m, n) { _ };
+nested_disjoint = function (a: Natural, m: Map, n: Map, h: Equal(Option(Option(Natural)).Some(value = .Some(value = a)), .Some(value = .None))) -> Equal(m, n) { _ };
 // Contradiction decides an arithmetic goal.
-contra_arith = function (a: Natural, x: Option(Natural), h1: Equal(x, .None), h2: Equal(x, .Some(a))) -> a < 1 { _ };
+contra_arith = function (a: Natural, x: Option(Natural), h1: Equal(x, .None), h2: Equal(x, .Some(value = a))) -> a < 1 { _ };
 // A goal Not(Equal) at a non-number type: with the equation added, a difference meets.
-not_eq = function (x: Option(Map), y: Option(Map), h: Equal(x, .None), m0: Map, g: Equal(y, .Some(m0))) -> Not(Equal(x, y)) { _ };
+not_eq = function (x: Option(Map), y: Option(Map), h: Equal(x, .None), m0: Map, g: Equal(y, .Some(value = m0))) -> Not(Equal(x, y)) { _ };

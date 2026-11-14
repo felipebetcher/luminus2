@@ -5,7 +5,7 @@ external count: function (m: Map) -> Natural;
 double = function (n: Natural) -> Natural { n + n };
 through_def = function (n: Natural) -> double(n) == 2 * n { _ };
 // Stuck match is an atom.
-pick = function (o: Option(Natural)) -> Natural { match o { .None { 0 } .Some(v) { v } } };
+pick = function (o: Option(Natural)) -> Natural { match o { .None { 0 } .Some(value = v) { v } } };
 stuck_atom = function (o: Option(Natural), h: pick(o) < 3) -> pick(o) <= 2 { _ };
 // Two atoms that convert are one unknown.
 conv_atoms = function (m: Map, h: count(m) < 3) -> count(m) + 0 < 4 { _ };

@@ -2,4 +2,4 @@
 // Old text: only a binder of type `Unit` is left out.
 One = type { Only };
 take = function (n: u64, tag: One) -> u64 { n };
-use = function () -> u64 { take(1) };
+use = function () -> u64 { take(n = 1) };

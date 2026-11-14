@@ -12,7 +12,7 @@ as_twice = function (h: Held) -> Held {
 // `as` nests, and works in a binding.
 Outer = linear type { (inner: Held, k: u64) };
 nested = function (o: Outer) -> Held {
-    .(.(r, n) as inner, k) = o;
+    .(inner = .(r, n) as inner, k) = o;
     inner
 };
 // A linear field left out of a scrutinee that is no name: a usage error.

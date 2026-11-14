@@ -9,4 +9,4 @@ size = function (c: Count) -> u8 {
         }
     }
 };
-z: u8 = size(.More(.More(.None)));
+z: u8 = size(c = .More(less = .More(less = .None)));

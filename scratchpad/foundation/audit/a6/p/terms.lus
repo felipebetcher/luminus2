@@ -18,7 +18,7 @@ closed_q = function () -> natural_total_quotient(7, 2) == 3 { _ };
 closed_name = function (a: Natural) -> Natural { k = 5; h: a * k == 5 * a = _; a };
 closed_by_pattern = function (a: Natural, o: Option(Natural)) -> Natural {
     match o {
-        .Some(v) { a }
+        .Some(value = v) { a }
         .None { a }
     }
 };

@@ -4,7 +4,7 @@ Pair = type (A: Type, B: Type) { (first: A, second: B) };
 Point = type { (x: u64, y: u64) };
 a = Natural.Successor(.Zero);
 b = Point.(x = 0, y = 0);
-c = function (n: Natural) -> u64 { l = List.Prepend(n, .Nil); 1 };
+c = function (n: Natural) -> u64 { l = List.Prepend(head = n, rest = .Nil); 1 };
 d = Pair(u64, u64).(first = 1, second = 2);
 e = Pair(A = u64, B = u64).(first = 1, second = 2);
 f = function (n: Natural) -> u64 { p = Pair(B = u64).(first = n, second = 2); 1 };

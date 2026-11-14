@@ -32,5 +32,5 @@ wrong_break2 = function (n: Count) -> Count {
 };
 // self names the function, never a loop
 self_fn = function (n: Count) -> Count {
-    match n { .None { n } .More(less) { self(less) } }
+    match n { .None { n } .More(less) { self(n = less) } }
 };

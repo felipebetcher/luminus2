@@ -7,5 +7,5 @@ coin = function (c: ghost Coin) -> Full(.Initialized(c)) { _ };
 choice = function (c: ghost Choice) -> Full(.Initialized(c)) { _ };
 // A linear variant moved out of its cell.
 whole_coin = function (at: Pointer(Coin), v: ghost Coin, held: Access(at, v)) -> (held: Access(at, .Uninitialized), got: Coin) {
-    (got = at.dereference, held = _)
+    (held = _, got = at.dereference)
 };

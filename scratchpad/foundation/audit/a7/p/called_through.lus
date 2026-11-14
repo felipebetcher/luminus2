@@ -13,7 +13,7 @@ spin = function (x: Word) -> Word {
     y = x;
     loop again unbounded { again() }
 };
-given_spin = function (x: Word) -> Word { apply(spin, x).value }; //~ LUS5003
+given_spin = function (x: Word) -> Word { apply(k = spin, x).value }; //~ LUS5003
 // A ghost function value: allowed.
 given_ghost = function (k: ghost function (x: Word) -> Word, x: Word) -> Word { apply(k, x).value };
 // A call of another function given the binder is no call through it.

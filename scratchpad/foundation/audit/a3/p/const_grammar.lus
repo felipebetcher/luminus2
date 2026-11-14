@@ -2,7 +2,7 @@ Flag = free type { Yes, No };
 pick8 = function (n: constant u8) -> u8 { n };
 f = function (x: u8) -> u8 { x };
 // constant covers the sum: tighter than an operator? `constant { f(x) + y }` covers the sum
-covers = function () -> u8 { pick8(constant { f(2) + 3 }) };
+covers = function () -> u8 { pick8(n = constant { f(x = 2) + 3 }) };
 // constant Type is Type
 same_type = function (T: constant Type) -> Type { T };
 // a value form fits constant T

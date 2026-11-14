@@ -14,8 +14,8 @@ nothing = function (n: u64) { };
 use_nothing = function (n: u64) -> u64 { nothing(n); n };
 bound_nothing = function (n: u64) -> Unit { u = nothing(n); u };
 // lambda from expected type
-apply = function (f: function (x: u64) -> u64, y: u64) -> u64 { f(y) };
-lam = function (y: u64) -> u64 { apply(function (z) { z }, y) };
+apply = function (f: function (x: u64) -> u64, y: u64) -> u64 { f(x = y) };
+lam = function (y: u64) -> u64 { apply(f = function (z) { z }, y) };
 // function type
 F = function (x: u64) -> u64;
 use_type: F = function (x) { x };

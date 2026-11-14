@@ -1,7 +1,0 @@
-// The same entries `(b, a)` bind by name at a counted constructor and by
-// position at an erased one: the class of the type decides which.
-Natural = type { Zero, Successor(predecessor: Self) };
-Counted = free type { (a: u64, b: u64) };
-Erased = type { (a: Natural, b: Natural) };
-first_counted = function (a: u64, b: u64) -> Equal(Counted.(b, a).a, a) { .Reflexivity };
-first_erased = function (a: Natural, b: Natural) -> Equal(Erased.(b, a).a, b) { .Reflexivity };

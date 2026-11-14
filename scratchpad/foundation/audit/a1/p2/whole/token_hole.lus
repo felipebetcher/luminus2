@@ -1,4 +1,4 @@
 // `_` in the place of a token is a request to the search.
 external Tok: tracked Type;
 external use: tracked function (t: Tok) -> (t: Tok);
-f = tracked function (t: Tok) -> (t: Tok) { use(_) };
+f = tracked function (t: Tok) -> (t: Tok) { use(t = _) };

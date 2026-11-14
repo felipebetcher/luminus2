@@ -7,7 +7,7 @@ Box = type (T: Type) { (n: Count) };
 boxed: Box(Type) = .(n = .Zero);
 inside: Box(Box(Type)) = .(n = .Zero);
 of_box = List(Box(Type));
-nested: List(Box(Type)) = .Prepend(boxed, .Nil);
+nested: List(Box(Type)) = .Prepend(head = boxed, tail = .Nil);
 // A function type stands at the max of its parts.
 Poly = function (T: Type, x: T) -> T;
 polys: List(Poly) = .Nil;
@@ -16,4 +16,4 @@ Marked = type { (T: free Type, x: T) };
 m: Marked = .(T = u64, x = 1);
 // proposition Type has levels as Type has.
 Props = List(proposition Type);
-ps: Props = .Prepend(Equal(Count.Zero, Count.Zero), .Nil);
+ps: Props = .Prepend(head = Equal(Count.Zero, Count.Zero), tail = .Nil);

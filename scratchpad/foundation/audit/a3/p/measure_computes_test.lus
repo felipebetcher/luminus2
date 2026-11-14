@@ -17,4 +17,4 @@ upto_word = function (n: u64) -> u64 {
         again()
     }
 };
-three_word: Equal(upto_word(3), 3) = .Reflexivity;
+three_word: Equal(upto_word(n = 3), 3) = .Reflexivity;

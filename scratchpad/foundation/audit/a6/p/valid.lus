@@ -2,13 +2,13 @@
 (number, piece, Valid, Kept, to_bytes, Plain, numbers, address_as) = std.bytes;
 Choice = type { First(a: u8), Second(b: u8) };
 // A tag byte from a u8 of the scope: a match on t == i per constructor.
-tag_var = function (t: u8, small: t < 2, x: u8) -> Valid(Choice, [.Initialized(number(t)), .Initialized(number(x))]) { _ };
+tag_var = function (t: u8, small: t < 2, x: u8) -> Valid(Choice, [.Initialized(number(n = t)), .Initialized(number(n = x))]) { _ };
 // A tag of several bytes.
 #[tagged(u16)]
 Wide = type { A(x: u8), B(y: u8) };
-tag_wide = function (low: u8, high: u8, top: high == 0, below: low < 2, x: u8) -> Valid(Wide, [.Initialized(number(low)), .Initialized(number(high)), .Initialized(number(x)), .Uninitialized]) { _ };
+tag_wide = function (low: u8, high: u8, top: high == 0, below: low < 2, x: u8) -> Valid(Wide, [.Initialized(number(n = low)), .Initialized(number(n = high)), .Initialized(number(n = x)), .Uninitialized]) { _ };
 // A scalar from a variable byte.
-var_byte = function (a: u8, b: u8) -> Valid(u16, [.Initialized(number(a)), .Initialized(number(b))]) { _ };
+var_byte = function (a: u8, b: u8) -> Valid(u16, [.Initialized(number(n = a)), .Initialized(number(n = b))]) { _ };
 // Bytes of a value at another type: a record with padding read as an array of bytes.
 Padded = type { (a: u8, b: u16) };
 to_arr = function (p: Padded) -> Valid(Array(Byte, 4), to_bytes(p)) { _ }; //~ ERROR LUS3005 padding uninitialized

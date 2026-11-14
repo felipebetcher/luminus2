@@ -28,7 +28,7 @@ branch = function (a: u8, c: Decision(a < 100)) -> u8 {
 };
 lambda_body = function (a: u8) -> u8 {
     f = function (x: u8, small: x < 100) -> u8 { x + 1 };
-    f(1)
+    f(x = 1)
 };
 // In an erased position an operator stands in place.
 Holds = type (x: u8) { () };

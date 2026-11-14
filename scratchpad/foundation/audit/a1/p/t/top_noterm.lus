@@ -2,4 +2,4 @@
 external UART0: Pointer(u64);
 external read: function (p: Pointer(u64)) -> u64;
 Box = free type { (v: u64) };
-a: Box = .(v = read(UART0));
+a: Box = .(v = read(p = UART0));

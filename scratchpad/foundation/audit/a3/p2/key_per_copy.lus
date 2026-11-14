@@ -3,7 +3,7 @@ external input: function () -> Flag;
 pick = function (flag: constant Flag) -> Flag { flag };
 // A key's argument stuck only at keys is computed in each copy, and is LUS2029 at a copy where it stays stuck.
 per_copy = function (k: constant Flag) -> Flag {
-    pick(match k { .Yes { .No } .No { input() } })
+    pick(flag = match k { .Yes { .No } .No { input() } })
 };
-call_yes = function () -> Flag { per_copy(.Yes) };
-call_no = function () -> Flag { per_copy(.No) }; //~ ERROR LUS2029
+call_yes = function () -> Flag { per_copy(k = .Yes) };
+call_no = function () -> Flag { per_copy(k = .No) }; //~ ERROR LUS2029

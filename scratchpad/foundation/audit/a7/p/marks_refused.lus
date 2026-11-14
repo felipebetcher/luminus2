@@ -18,7 +18,7 @@ prop_var = function (T: Type, x: proposition T) -> Word; //~ LUS2018
 
 // `linear` at an instance of class `ghost`. LUS2019.
 once = function (T: Type, value: linear T) -> T { value };
-once_ghost = function (n: Count) -> Count { once(Count, n) }; //~ LUS2019
+once_ghost = function (n: Count) -> Count { once(T = Count, value = n) }; //~ LUS2019
 
 // `linear` on a type of class `ghost`. LUS2018.
 lin_ghost = function (n: linear Count, w: Word) -> Word { w }; //~ LUS2018

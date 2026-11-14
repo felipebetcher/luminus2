@@ -10,10 +10,10 @@ size = function (c: Count) -> u64 {
         }
     }
 };
-two: Equal(size(.More(.More(.None))), 2) = .Reflexivity;
+two: Equal(size(c = .More(less = .More(less = .None))), 2) = .Reflexivity;
 // A decision of a word test inside a function, computed.
 test = function (i: u64, n: u64) -> u64 {
     .Yes = i < n else { .No { 0 } };
     1
 };
-one: Equal(test(1, 2), 1) = .Reflexivity;
+one: Equal(test(i = 1, n = 2), 1) = .Reflexivity;

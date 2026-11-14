@@ -19,4 +19,4 @@ never_ends = function (start: Count) -> Count {
     start
 };
 // A constant that reaches it is stuck.
-stuck = function (seed: constant Count) -> constant Count { wait(seed) };
+stuck = function (seed: constant Count) -> constant Count { wait(start = seed) };

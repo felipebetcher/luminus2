@@ -10,4 +10,4 @@ arithmetic_at_equality = function (a: Natural, x: Option(Natural), y: Option(Nat
 difference_at_arithmetic = function (m: Map, t: Tree, h: Not(Equal(t, t))) -> count(m) <= 3 { _ };
 // A contradiction at a judgment.
 at_judgment = function (T: Type, a: Natural, h: a < a) -> Objective(T) { _ };
-constructors_at_judgment = function (T: Type, x: Option(Natural), n: Equal(x, .None), s: Equal(x, .Some(1))) -> Splits(T) { _ };
+constructors_at_judgment = function (T: Type, x: Option(Natural), n: Equal(x, .None), s: Equal(x, .Some(value = 1))) -> Splits(T) { _ };

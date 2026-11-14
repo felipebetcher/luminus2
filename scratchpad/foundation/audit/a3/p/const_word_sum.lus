@@ -3,4 +3,4 @@ inc = function (i: u64, small: i < 10) -> u64 {
     j = i + 1;
     j
 };
-four: Equal(inc(3, _), 4) = .Reflexivity;
+four: Equal(inc(i = 3, small = _), 4) = .Reflexivity;

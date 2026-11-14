@@ -10,7 +10,7 @@ size = function (c: Count) -> u8 {
         }
     }
 };
-seven: Equal(size(.More(.None)), 7) = .Reflexivity;
+seven: Equal(size(c = .More(less = .None)), 7) = .Reflexivity;
 // The same with Natural.
 size_natural = function (c: Count) -> Natural {
     m = c;
@@ -22,4 +22,4 @@ size_natural = function (c: Count) -> Natural {
         }
     }
 };
-seven_natural: Equal(size_natural(.More(.None)), 7) = .Reflexivity;
+seven_natural: Equal(size_natural(.More(less = .None)), 7) = .Reflexivity;

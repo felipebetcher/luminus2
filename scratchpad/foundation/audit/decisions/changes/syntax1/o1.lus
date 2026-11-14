@@ -2,7 +2,7 @@ minimum = function (a: u64, b: u64) -> u64 { match a < b { .Yes { a } .No { b } 
 Pair = type { (first: u64, second: u64) };
 x: u64 = 1;
 y: u64 = 2;
-r1 = minimum(b = y, a = x);
-r2 = minimum(x, y);
-r3: Pair = .(second = y, first = x);
+r1 = minimum(a = x, b = y);
+r2 = minimum(a = x, b = y);
+r3: Pair = .(first = x, second = y);
 swap = function (p: Pair) -> u64 { .(second, first) = p; first };

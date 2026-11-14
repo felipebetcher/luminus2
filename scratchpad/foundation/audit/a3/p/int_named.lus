@@ -28,8 +28,8 @@ shifts = function (a: u32, b: u32, shifts: Shifts(b)) -> u32 { shift_left(a = a,
 wraps = function (a: u8, b: u8) -> u8 { wrapping_sum(a = a, b = b).sum };
 checks = function (a: u8, b: u8) -> u8 {
     match checked_sum(a = a, b = b) {
-        .Ok(r) { r.sum }
-        .Error(e) { 0 }
+        .Ok(value = r) { r.sum }
+        .Error(reason = e) { 0 }
     }
 };
 on_literals: Equal(not(sign = .Unsigned, width = .Bits8, a = 0).result, 255) = .Reflexivity;

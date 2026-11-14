@@ -2,5 +2,5 @@
 // callee hands to an external at a binder in the program is LUS6008.
 external show: function (T: Type, x: T) -> u64;
 hand = function (T: Type, x: T) -> u64 { show(T, x) };
-kept = function (n: u64) -> u64 { hand(u64, n) };
-erases = function (n: Natural) -> u64 { hand(Natural, n) }; //~ ERROR LUS6008
+kept = function (n: u64) -> u64 { hand(T = u64, x = n) };
+erases = function (n: Natural) -> u64 { hand(T = Natural, x = n) }; //~ ERROR LUS6008

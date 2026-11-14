@@ -27,12 +27,12 @@ one_ctor = function (n: Natural, s: Sized(n)) -> s.value + 1 <= n { _ };
 Outer = type (n: Natural) { public (inner: Sized(n), extra: Natural) };
 deep = function (n: Natural, o: Outer(n)) -> o.inner.value < n { _ };
 // Branch hypotheses: Equal(e, .C(fields)) on a non-variable.
-get = function (o: Option(Natural)) -> Natural { match o { .None { 0 } .Some(v) { v } } };
-wrap = function (n: Natural) -> Option(Natural) { match n { .Zero { .None } .Successor(m) { .Some(m) } } };
+get = function (o: Option(Natural)) -> Natural { match o { .None { 0 } .Some(value = v) { v } } };
+wrap = function (n: Natural) -> Option(Natural) { match n { .Zero { .None } .Successor(m) { .Some(value = m) } } };
 branch = function (n: Natural) -> Natural {
     match wrap(n) {
         .None { 0 }
-        .Some(v) { h: get(wrap(n)) == v = _; v }
+        .Some(value = v) { h: get(wrap(n)) == v = _; v }
     }
 };
 // Operator equations.
@@ -50,12 +50,12 @@ external pick: function (n: Natural) -> Option(Natural);
 branch_eq = function (n: Natural) -> Natural {
     match pick(n) {
         .None { 0 }
-        .Some(v) { h: Equal(pick(n), .Some(v)) = _; v }
+        .Some(value = v) { h: Equal(pick(n), .Some(value = v)) = _; v }
     }
 };
 branch_closed = function (n: Natural) -> Natural {
     match pick(n) {
         .None { 0 }
-        .Some(v) { match v { .Zero { h: get(pick(n)) == 0 = _; 0 } .Successor(w) { 1 } } }
+        .Some(value = v) { match v { .Zero { h: get(pick(n)) == 0 = _; 0 } .Successor(w) { 1 } } }
     }
 };

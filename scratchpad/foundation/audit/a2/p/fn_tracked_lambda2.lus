@@ -5,5 +5,5 @@ external swap: tracked function (t: Token) -> Other;
 named = tracked function (t: Token) -> (o: Other) { o = swap(t); };
 unnamed = tracked function (t: Token) -> (o: Other) { swap(t); };
 step = function (f: tracked function (t: Token) -> (o: Other), t: Token) -> Other { (o) = f(t); o };
-by_lambda = function (t: Token) -> Other { step(function (t) { swap(t); }, t) };
-by_name = function (t: Token) -> Other { step(named, t) };
+by_lambda = function (t: Token) -> Other { step(f = function (t) { swap(t); }, t) };
+by_name = function (t: Token) -> Other { step(f = named, t) };

@@ -8,13 +8,13 @@ tracked_result = tracked function (w: Word, t: Token) -> (t: Token, a: Word) { (
 // Any match in a tracked function.
 tracked_match = tracked function (p: Pick, t: Token, u: Token) -> Token {
     match p {
-        .Left { tjoin(t, u) }
-        .Right { tjoin(u, t) }
+        .Left { tjoin(a = t, b = u) }
+        .Right { tjoin(a = u, b = t) }
     }
 };
 // A call of a function that runs and is no action, in a tracked function.
 plain = function (w: Word) -> Word { w };
 external zero: Word;
-tracked_calls_term = tracked function (t: Token) -> (t: Token, v: Word) { (t = t, v = plain(zero)) };
+tracked_calls_term = tracked function (t: Token) -> (t: Token, v: Word) { (t = t, v = plain(w = zero)) };
 double = function (n: Count) -> Count { .More(n) };
 as_value = function (w: Word) -> function (n: Count) -> Count { double };

@@ -3,4 +3,4 @@
 Padded = type { (a: u8, b: u16) };
 to_arr = function (p: Padded) -> Valid(Array(Byte, 4), to_bytes(p)) { _ };
 p7 = function () -> Plain(Byte) { _ };
-var_byte = function (a: u8, b: u8) -> Valid(u16, [.Initialized(number(a)), .Initialized(number(b))]) { _ };
+var_byte = function (a: u8, b: u8) -> Valid(u16, [.Initialized(number(n = a)), .Initialized(number(n = b))]) { _ };

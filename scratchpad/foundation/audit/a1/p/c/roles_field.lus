@@ -1,4 +1,4 @@
 external Word: free Type;
 Box = type { (pick: function (T: Type = _, value: T) -> T) };
-f = function (b: Box, w: Word) -> Word { b.pick(w) };
+f = function (b: Box, w: Word) -> Word { b.pick(value = w) };
 g = function (pick: function (T: Type = _, value: T) -> T, w: Word) -> Word { pick(value = w) };

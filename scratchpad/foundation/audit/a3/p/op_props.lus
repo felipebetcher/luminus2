@@ -15,7 +15,7 @@ meet = function (c: u8, n: Natural) -> Type { pick(c, n) };     // binder solved
 meet_int = function (c: i8, n: Natural) -> Type { pick(n, c) }; // binder solved Integer, whichever first
 // in code that runs, two types stay a type error
 pick_runs = function (T: Type = _, a: T, b: T) -> T { a };
-runs = function (c: u8, d: u16) -> u8 { pick_runs(c, d) }; // type error
+runs = function (c: u8, d: u16) -> u8 { pick_runs(a = c, b = d) }; // type error
 // Equal at an integer type computes to the equality of the numbers
 eq_numbers = function (a: u8, b: u8, e: a == b) -> Equal(natural(a), natural(b)) { e };
 // the operand with a type of its own is read first

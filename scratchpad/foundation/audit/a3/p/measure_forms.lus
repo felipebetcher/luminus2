@@ -37,7 +37,7 @@ by_nodes = ghost function (t: Tree) -> Natural {
     loop walk {
         match rest {
             .Leaf { 0 }
-            .Node(l, r) { mutable rest = pick(l, r); walk() }
+            .Node(left = l, right = r) { mutable rest = pick(a = l, b = r); walk() }
         }
     }
 };

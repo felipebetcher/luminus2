@@ -9,10 +9,10 @@ by_sort = function (T: tracked Type, x: T, w: Word) -> (x: T, w: Word) { (x = x,
 by_type = function (x: Token, w: Word) -> (x: Token, w: Word) { (x = x, w = w) };
 
 sort_in_type = function (t: ghost Token, w: Word) -> Word {
-    proof: Same(by_sort(Token, t, w).w, by_sort(Token, t, w).w) = reflexive(by_sort(Token, t, w).w); //~ LUS4021 expected
+    proof: Same(by_sort(T = Token, x = t, w).w, by_sort(T = Token, x = t, w).w) = reflexive(by_sort(T = Token, x = t, w).w); //~ LUS4021 expected
     w
 };
 type_in_type = function (t: ghost Token, w: Word) -> Word {
-    proof: Same(by_type(t, w).w, by_type(t, w).w) = reflexive(by_type(t, w).w); //~ LUS4021 expected
+    proof: Same(by_type(x = t, w).w, by_type(x = t, w).w) = reflexive(by_type(x = t, w).w); //~ LUS4021 expected
     w
 };

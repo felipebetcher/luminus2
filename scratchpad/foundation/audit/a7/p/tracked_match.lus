@@ -4,9 +4,9 @@ external Q: tracked Type;
 Writes = free type { Yes, No };
 Held = function (w: Writes) -> Type { match w { .Yes { Q } .No { Unit } } };
 pass = function (w: Writes, held: tracked Held(w)) -> (held: tracked Held(w)) { (held = held) };
-with_q = function (q: Q) -> Q { pass(.Yes, q).held };
+with_q = function (q: Q) -> Q { pass(w = .Yes, held = q).held };
 // At `.No` the binder is of type Unit: left out of the call.
-with_unit = function () -> u8 { r = pass(.No); 0 };
+with_unit = function () -> u8 { r = pass(w = .No); 0 };
 // A ghost binder of a type whose fields may hold a token holds none.
 mention = function (l: ghost List(Q), q: Q) -> Q { q };
 // The same binder `tracked` owns them, and is used once.

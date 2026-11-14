@@ -15,7 +15,7 @@ Box = free type { Empty0, Full(value: u64) };
 written = function (b: Box) -> u64 {
     c = b;
     match c {
-        .Full(v) { mutable c = Box.Empty0; v }
+        .Full(value = v) { mutable c = Box.Empty0; v }
         .Empty0 { 0 }
     }
 };
@@ -23,7 +23,7 @@ written = function (b: Box) -> u64 {
 kept = function (b: Box, w: Word) -> u64 {
     c = b;
     match c {
-        .Full(v) { mutable c = Box.Empty0; seen: Equal(b, Box.Full(v)) = _; v }
+        .Full(value = v) { mutable c = Box.Empty0; seen: Equal(b, Box.Full(value = v)) = _; v }
         .Empty0 { 0 }
     }
 };

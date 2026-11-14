@@ -3,13 +3,13 @@
 external Key: tracked Type;
 Coin = linear type { Heads, Tails };
 P = type { (a: u64, b: Pointer(u64)) };
-records = function (p: P) -> (x: P, y: P) { (p, p) };
-functions = function (f: function (a: u64) -> u64) -> (x: function (a: u64) -> u64, y: function (a: u64) -> u64) { (f, f) };
-pointers = function (p: Pointer(Coin)) -> (x: Pointer(Coin), y: Pointer(Coin)) { (p, p) };
-generic_free = function (T: free Type, x: T) -> (a: T, b: T) { (x, x) };
-generic_any = function (T: Type, x: T) -> (a: T, b: T) { (x, x) }; // expect LUS4001
+records = function (p: P) -> (x: P, y: P) { (x = p, y = p) };
+functions = function (f: function (a: u64) -> u64) -> (x: function (a: u64) -> u64, y: function (a: u64) -> u64) { (x = f, y = f) };
+pointers = function (p: Pointer(Coin)) -> (x: Pointer(Coin), y: Pointer(Coin)) { (x = p, y = p) };
+generic_free = function (T: free Type, x: T) -> (a: T, b: T) { (a = x, b = x) };
+generic_any = function (T: Type, x: T) -> (a: T, b: T) { (a = x, b = x) }; // expect LUS4001
 Box = type (T: Type) { public (held: T) };
-box_free = function (b: Box(u64)) -> (x: Box(u64), y: Box(u64)) { (b, b) };
-box_coin = function (b: Box(Coin)) -> (x: Box(Coin), y: Box(Coin)) { (b, b) }; // expect LUS4001
+box_free = function (b: Box(u64)) -> (x: Box(u64), y: Box(u64)) { (x = b, y = b) };
+box_coin = function (b: Box(Coin)) -> (x: Box(Coin), y: Box(Coin)) { (x = b, y = b) }; // expect LUS4001
 Holds = type { (k: Key) };
-holds = function (h: Holds) -> (x: Holds, y: Holds) { (h, h) }; // expect LUS4001
+holds = function (h: Holds) -> (x: Holds, y: Holds) { (x = h, y = h) }; // expect LUS4001

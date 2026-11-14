@@ -2,4 +2,4 @@
 external Handle: linear Type;
 external open: function (n: u64) -> Handle;
 external close: function (h: Handle) -> u64;
-top: u64 = close(open(1));
+top: u64 = close(h = open(n = 1));

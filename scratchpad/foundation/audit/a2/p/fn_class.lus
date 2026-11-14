@@ -8,12 +8,12 @@ kinds2: Same(tracked function (x: u64) -> u64, ghost function (x: u64) -> u64) =
 // Names of binders do not matter.
 names: Same(function (x: u64) -> u64, function (y: u64) -> u64) = .Shown(.Reflexivity);
 // free before function states no kind: the function runs.
-free_mark = function (f: free function (x: u64) -> u64) -> u64 { f(1) };
-linear_mark = function (f: linear function (x: u64) -> u64) -> u64 { f(1) };
-linear_twice = function (f: linear function (x: u64) -> u64) -> u64 { f(f(1)) }; //~ ERROR LUS4001
+free_mark = function (f: free function (x: u64) -> u64) -> u64 { f(x = 1) };
+linear_mark = function (f: linear function (x: u64) -> u64) -> u64 { f(x = 1) };
+linear_twice = function (f: linear function (x: u64) -> u64) -> u64 { f(x = f(x = 1)) }; //~ ERROR LUS4001
 // a function type with no -> runs
 external Word: free Type;
-noarrow = function (f: function (x: Word), w: Word) { f(w); };
+noarrow = function (f: function (x: Word), w: Word) { f(x = w); };
 // a ghost function value can't run
 g = ghost function (x: u64) -> u64 { x };
 call_g = function (x: u64) -> u64 { g(x) }; //~ ERROR LUS4002

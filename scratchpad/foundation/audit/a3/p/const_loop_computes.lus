@@ -7,5 +7,5 @@ count = function (n: u64) -> u64 {
         walk()
     }
 };
-big: u64 = count(10);
+big: u64 = count(n = 10);
 ten: Equal(big, 10) = .Reflexivity;

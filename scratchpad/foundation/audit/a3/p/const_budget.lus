@@ -2,7 +2,7 @@
 deep = function (n: Natural) -> u8 {
     match n {
         .Zero { 0 }
-        .Successor(p) { self(p) }
+        .Successor(p) { self(n = p) }
     }
 };
-big: u8 = deep(100000000);
+big: u8 = deep(n = 100000000);

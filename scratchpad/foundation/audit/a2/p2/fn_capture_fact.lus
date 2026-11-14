@@ -4,7 +4,7 @@
 (View, In) = std.atomic;
 Holds = type (f: function (n: u64) -> u64) { Held };
 keep = function (v: ghost View, seen: In(v)) { };
-use_fact = function (v: ghost View, seen: In(v), f: function (n: u64) -> u64) -> u64 { f(1) };
+use_fact = function (v: ghost View, seen: In(v), f: function (n: u64) -> u64) -> u64 { f(n = 1) };
 runs = function (v: ghost View, seen: In(v)) -> u64 {
     use_fact(v, seen, f = function (n) { keep(v, seen); n }) //~ ERROR LUS4028
 };
