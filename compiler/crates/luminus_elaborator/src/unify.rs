@@ -919,26 +919,30 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
         // The variable, then its fields at any depth, each a record met
         // once on the way down. A local held at `ghost` holds no token in
         // hand: what its fields name is erased.
-        let ghost = check.run().mark_of_local(local) == Some(luminus_terms::Class::Ghost);
+        // A token is held `tracked`: a field of a value held so is read by
+        // its fields (`language/theory.md`, The class), and a local held at
+        // `ghost` holds no token in hand.
+        let held = check
+            .held_local(local)
+            .unwrap_or(luminus_kernel::Held::Ghost);
         let mut work = vec![(
             value,
             check.local_type(local),
             Vec::new(),
             Vec::new(),
-            ghost,
+            held,
+            false,
         )];
-        while let Some((value, type_, inside, path, hidden)) = work.pop() {
+        while let Some((value, type_, inside, path, held, hidden)) = work.pop() {
             // A token inside a constructor the module may not write is no
             // token of the search (`language/tokens.md`, Opening), and the
             // mark of a cell in the frame is taken by its end alone.
             if !hidden
+                && held == luminus_kernel::Held::Tracked
                 && !matches!(
                     check.known_head(type_),
                     Ok(Some(luminus_terms::Known::Frame))
                 )
-                && let Ok(class) = check.class_of(type_)
-                && class.in_program == luminus_kernel::Answer::No
-                && class.used_once == luminus_kernel::Answer::Yes
                 && let Some(head) = head_of(check, type_)?
             {
                 let found = Token {
@@ -1018,7 +1022,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     .push(found);
                 continue;
             }
-            let Ok(Some((fields, _))) = crate::expression::field_signs(check, type_) else {
+            let Ok(Some((fields, signs))) = crate::expression::field_signs(check, type_) else {
                 continue;
             };
             let head = head_of(check, type_)?;
@@ -1032,12 +1036,23 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                 continue;
             };
             for field in 0..fields.count {
+                let mark = signs.get(field).and_then(|sign| sign.mark);
                 let field_type = check.parameter(&telescope)?;
                 let field_value = check.field_of(value, field as u32)?;
                 check.give(&mut telescope, field_value)?;
                 let mut deeper = path.clone();
                 deeper.push(field as u32);
-                work.push((field_value, field_type, inside.clone(), deeper, hidden));
+                let field_held = check
+                    .held(mark, field_type, held)
+                    .unwrap_or(luminus_kernel::Held::Ghost);
+                work.push((
+                    field_value,
+                    field_type,
+                    inside.clone(),
+                    deeper,
+                    field_held,
+                    hidden,
+                ));
             }
         }
     }

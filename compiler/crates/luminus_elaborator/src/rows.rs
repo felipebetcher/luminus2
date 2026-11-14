@@ -458,7 +458,20 @@ impl Rows {
         let Place { at, type_, value } = self.places[place];
         let local = matches!(value, Value::Local(local) if check.run().locals.contains_key(&local));
         if !matches!(at, Stands::Root) || local {
-            writing.bind_place(check, |check| self.placed(check, place), type_, name)?;
+            // A name of a value held `tracked` holds it so, where its class
+            // alone would not: a `ghost type` is read by its fields there
+            // (`language/theory.md`, The class).
+            let mark = match value {
+                Value::Local(local)
+                    if check.held_local(local)? == luminus_kernel::Held::Tracked
+                        && check.held(None, type_, luminus_kernel::Held::Linear)?
+                            != luminus_kernel::Held::Tracked =>
+                {
+                    Some(luminus_terms::Class::Tracked)
+                }
+                _ => None,
+            };
+            writing.bind_place(check, |check| self.placed(check, place), type_, mark, name)?;
             return Ok(());
         }
         let written = writing.written(check, name)?;

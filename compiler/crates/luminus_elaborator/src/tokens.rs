@@ -21,8 +21,10 @@
 //! their address, and `Stake` by all its arguments.
 //!
 //! **Candidates** are the tokens of the scope whose type has that former,
-//! each a local or a field at any depth of one (`unify.rs`,
-//! `Hypotheses`), that no use on the path to here spent
+//! each a local or a field at any depth of one held `tracked`
+//! (`Check::held_local`, so a field of a value held `tracked` of a
+//! `ghost type` is one; `unify.rs`, `Hypotheses`), that no use on the
+//! path to here spent
 //! (`Check::spent`). A local bound to a value is read through its value.
 //!
 //! **The answer.** Where the former has an address, the address chooses:

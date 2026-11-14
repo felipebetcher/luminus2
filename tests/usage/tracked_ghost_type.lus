@@ -1,0 +1,36 @@
+// Inside a value held `tracked`, a `ghost type` is read by its fields
+// (theory.md, The class): a field or a binder marked `tracked` over a
+// `List` of tokens holds the tokens, and so does each field a `match` on
+// it binds.
+external Tok: tracked Type;
+
+// A field so marked makes the record used once.
+Hold = type { (l: tracked List(Tok)) };
+drop = function (h: Hold) -> u64 { 0 }; //~ ERROR LUS4001
+tuple_drop = function (h: (l: tracked List(Tok))) -> u64 { 0 }; //~ ERROR LUS4001
+one_field = function (l: tracked List(Tok)) -> (l: tracked List(Tok)) { (l = l) };
+
+// A list built of a token uses the token.
+one = tracked function (last: Tok) -> (nodes: tracked List(Tok)) {
+    (nodes = .Prepend(last, .Nil))
+};
+
+// The fields of a `match` on such a list are held `tracked`: `rest` is a
+// token the search finds, and a constructor that takes it uses it.
+external count: tracked function (list: tracked List(Tok) = _) -> (list: tracked List(Tok));
+rest_found = tracked function (list: tracked List(Tok)) -> (nodes: tracked List(Tok)) {
+    match list {
+        .Nil { (nodes = .Nil) }
+        .Prepend(entry, rest) {
+            (list = back) = count();
+            (nodes = .Prepend(entry, back))
+        }
+    }
+};
+external entry2: tracked function () -> Tok;
+rest_built = tracked function (list: tracked List(Tok)) -> (nodes: tracked List(Tok)) {
+    match list {
+        .Nil { (nodes = .Nil) }
+        .Prepend(entry, rest) { (nodes = .Prepend(entry, .Prepend(entry2(), rest))) }
+    }
+};

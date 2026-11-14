@@ -86,7 +86,9 @@ use luminus_terms::{Class, Declaration, Kind, Known};
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
-use crate::rules::value::{Arguments, ClosureNode, Elimination, Global, Head, RigidNode, Value};
+use crate::rules::value::{
+    Arguments, ClosureNode, Elimination, Global, Head, Holding, Local, Origin, RigidNode, Value,
+};
 
 /// One answer of a class.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -595,7 +597,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         while telescope.given() < telescope.count() {
             let mark = self.next_binder(&telescope)?.mark;
             let field = self.parameter(&telescope)?;
-            class = class.join(self.class_of(field)?.marked(mark));
+            // A field held `tracked` reads a `ghost type` by its fields,
+            // as a binder held so does (`held`).
+            let read = if mark == Some(Class::Tracked) {
+                self.class_under_tracked(field)?
+            } else {
+                self.class_of(field)?
+            };
+            class = class.join(read.marked(mark));
             let variable = self.state.region.local(field);
             self.give(&mut telescope, variable)?;
         }
@@ -919,6 +928,56 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.class_of(type_)?
         };
         Ok(inside.holds(Held::of(mark, class)))
+    }
+
+    /// How a local is held where it is bound: by the mark of its binder,
+    /// inside the value it is a field of where a `match` or a statement
+    /// took it out of a variable (`language/syntax.md`, Taking a value
+    /// apart). A local no rule bound, and a constant, are held as their
+    /// type says. O(the variables from the outermost it is a field of).
+    ///
+    /// # Errors
+    ///
+    /// What `class_of` refuses.
+    pub fn held_local(&mut self, local: Local<R::Unknown>) -> Rule<'s, Held, R> {
+        let mut chain = vec![local];
+        while let Origin::Field {
+            from: Value::Local(from),
+            ..
+        } = self.state.region.locals[chain[chain.len() - 1].0].origin
+        {
+            if chain.contains(&from) {
+                break;
+            }
+            chain.push(from);
+        }
+        let mut held = Held::Linear;
+        for &local in chain.iter().rev() {
+            let node = self.state.region.locals[local.0];
+            held = match node.origin {
+                Origin::Bound(Holding::Erased)
+                | Origin::Field {
+                    holding: Holding::Erased,
+                    ..
+                } => Held::Ghost,
+                Origin::Bound(Holding::Held { mark, tracked })
+                | Origin::Field {
+                    holding: Holding::Held { mark, tracked },
+                    ..
+                } => {
+                    let inside = if tracked && held != Held::Ghost {
+                        Held::Tracked
+                    } else {
+                        held
+                    };
+                    self.held(mark, node.type_, inside)?
+                }
+                Origin::Made | Origin::Constant | Origin::Allocated | Origin::Join { .. } => {
+                    self.held(None, node.type_, held)?
+                }
+            };
+        }
+        Ok(held)
     }
 
     /// Whether a type is of class `ghost` at its declaration: a tuple type

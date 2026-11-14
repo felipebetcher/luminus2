@@ -3299,10 +3299,11 @@ impl<'s> Writing<'s> {
         check: &mut Ck<'s>,
         value: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>>,
         type_: Value<Unknown>,
+        mark: Option<Class>,
         name: Option<Token>,
     ) -> Elab<u32> {
         let written = self.written(check, name)?;
-        let binding = self.bound(check, value, type_, None, written)?;
+        let binding = self.bound(check, value, type_, mark, written)?;
         Ok(self.entered(check, written, binding))
     }
 

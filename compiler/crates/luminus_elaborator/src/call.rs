@@ -308,7 +308,11 @@ pub(crate) fn hole(
     }
     let held = match check.standing() {
         Standing::Erased => Ok(Held::Ghost),
-        Standing::Held { type_, mark } => check.held(mark, type_, Held::Linear),
+        Standing::Held {
+            type_,
+            mark,
+            inside,
+        } => check.held(mark, type_, inside),
         Standing::Result { type_ } => check.held(None, type_, Held::Linear),
         // The type found for the value says how it is held: where it
         // runs, nothing but a written value fixes it.
@@ -317,7 +321,7 @@ pub(crate) fn hole(
         Standing::Constant { .. } => Ok(Held::Ghost),
     };
     let owed = |check: &Ck<'_>| match check.standing() {
-        Standing::Held { type_, mark } => Some((mark, type_)),
+        Standing::Held { type_, mark, .. } => Some((mark, type_)),
         Standing::Result { type_ } => Some((None::<Class>, type_)),
         Standing::Erased | Standing::Untyped | Standing::Constant { .. } => None,
     };

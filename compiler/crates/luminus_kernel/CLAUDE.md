@@ -163,7 +163,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the kind a term holds as stated.
   A rule that reads only whether a type is in the program and whether it
   is used once asks `Check::counted_class`: the whole class of a function
-  type costs its nesting.
+  type costs its nesting. Inside a value held `tracked` a `ghost type` is
+  read by its fields (`class_under_tracked`): a field or a binder marked
+  so, a field a `match` takes out of such a value (`held_local`), and a
+  part a value is built of where the value is held so (`count.rs`,
+  `held_inside`, and its replay in `held_position`).
 - `count.rs` is the count of uses. A rule of typing says where each part
   stands before it asks its driver for the part, and logs what it binds
   and what is used; `Check::settle` replays the log of a member once the

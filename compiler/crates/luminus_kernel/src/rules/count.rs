@@ -509,10 +509,14 @@ pub(crate) enum Given {
 pub enum Standing<U> {
     /// Where nothing is counted.
     Erased,
-    /// Given to a binder, a field or a name of this type and mark.
+    /// Given to a binder, a field or a name of this type and mark,
+    /// inside a value held at `inside`: a part a value is built of is
+    /// held as the value holds it (`language/theory.md`, The class), and
+    /// any other is held alone, at `Linear`.
     Held {
         type_: Value<U>,
         mark: Option<Class>,
+        inside: Held,
     },
     /// The result of a function, of this type.
     Result { type_: Value<U> },
@@ -1520,11 +1524,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<(), Wrong> {
         if self.count.erased == 0 {
             let erases = to != Given::Name || mark == Some(Class::Ghost);
-            match self.held(mark, type_, Held::Linear) {
+            let inside = self.held_inside(to)?;
+            match self.held(mark, type_, inside) {
                 Ok(Held::Ghost) if erases => {}
                 Ok(_) | Err(Refusal::Stuck(_)) => {
                     self.count.events.push(Event::EnterHeld { type_, mark, to });
-                    self.flow(Standing::Held { type_, mark });
+                    self.flow(Standing::Held {
+                        type_,
+                        mark,
+                        inside,
+                    });
                     return Ok(());
                 }
                 Err(Refusal::Wrong(wrong)) => return Err(wrong),
@@ -1532,6 +1541,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         self.count.erased += 1;
         Ok(())
+    }
+
+    /// How the value a part given `to` is a part of is held: a part a
+    /// value is built of, or a field of a tuple, is held inside the value
+    /// it builds, which a field held `tracked` holds so; any other part is
+    /// held alone. The replay reads the same off its position
+    /// (`held_position`).
+    fn held_inside(&mut self, to: Given) -> Result<Held, Wrong> {
+        if !matches!(to, Given::Built | Given::Field) {
+            return Ok(Held::Linear);
+        }
+        let Some(&(
+            Standing::Held {
+                type_,
+                mark,
+                inside,
+            },
+            _,
+        )) = self.count.flows.last()
+        else {
+            return Ok(Held::Linear);
+        };
+        Ok(match self.held(mark, type_, inside) {
+            Ok(Held::Tracked) => Held::Tracked,
+            Ok(_) | Err(Refusal::Stuck(_)) => Held::Linear,
+            Err(Refusal::Wrong(wrong)) => return Err(wrong),
+        })
     }
 
     /// Enters the position of the body of a function.
@@ -3271,7 +3307,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             At::Unheld if matches!(to, Given::Built | Given::Field) => return Ok(At::Unheld),
             _ => {}
         }
-        Ok(match self.held(mark, type_, Held::Linear)? {
+        // A part a value is built of is held inside it (`held_inside`).
+        let inside = match flow {
+            At::Once { tracked: true } if matches!(to, Given::Built | Given::Field) => {
+                Held::Tracked
+            }
+            _ => Held::Linear,
+        };
+        Ok(match self.held(mark, type_, inside)? {
             Held::Ghost if to == Given::Name && mark != Some(Class::Ghost) => At::Unheld,
             Held::Ghost => At::Erased,
             Held::Free if to == Given::Field && matches!(flow, At::Result) => {
