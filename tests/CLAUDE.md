@@ -92,9 +92,9 @@ the nets it names with `net=`, or else those its options are of, or
 else all three (`luminus_cli/tests/programs.rs`).
 
 The oracle and meetings make one check of each kind, on the smallest
-place that has it, where every check would cost seventy times as much
-for the oracle and forty for meetings: what a kind is, and what one of
-each can miss, is said below for each. So the three nets cost about
+place that has it: about a thirtieth of the mutants and a fortieth of
+the checks of rewrites and pairs. What a kind is, and what one of each
+can miss, is said below for each. So the three nets cost less than
 twice the net of programs alone and run before every commit, and the
 run that closes a phase makes every check. The smallest of a kind over
 every program is also the smallest in a run that names its program, so

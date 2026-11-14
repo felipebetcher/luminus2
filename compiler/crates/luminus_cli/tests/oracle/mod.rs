@@ -124,11 +124,11 @@ impl Options {
 /// binder far out, a term shared with another place, or a large block.
 ///
 /// Time: O(the mutants), and space O(the kinds). Gives how many
-/// mutants the units had.
-pub fn select(units: &mut [Unit], options: &Options) -> usize {
+/// mutants are kept, and how many the units had.
+pub fn select(units: &mut [Unit], options: &Options) -> (usize, usize) {
     let all = units.iter().map(|unit| unit.mutants.len()).sum();
     if options.tunings == Tunings::All {
-        return all;
+        return (all, all);
     }
     let mut least: HashMap<&MutantKind, (usize, u64, usize, usize)> = HashMap::new();
     let mut chosen: Vec<Vec<usize>> = vec![Vec::new(); units.len()];
@@ -155,7 +155,7 @@ pub fn select(units: &mut [Unit], options: &Options) -> usize {
             .map(|index| unit.mutants[index].clone())
             .collect();
     }
-    all
+    (units.iter().map(|unit| unit.mutants.len()).sum(), all)
 }
 
 /// What the run found.
@@ -255,7 +255,13 @@ pub fn piece(units: &[Unit], piece: &Piece, options: &Options) -> Found {
 
 /// Writes what the oracle found over a run, and says whether it passed.
 /// Where the run is whole, every reason said to be reached must be.
-pub fn finish(found: Found, programs: usize, blocks: usize, all: usize, whole: bool) -> bool {
+pub fn finish(
+    found: Found,
+    programs: usize,
+    blocks: usize,
+    (kept, all): (usize, usize),
+    whole: bool,
+) -> bool {
     let mut failures = found.failures;
     if whole {
         if let Err(missing) = refusals::whole() {
@@ -285,9 +291,8 @@ pub fn finish(found: Found, programs: usize, blocks: usize, all: usize, whole: b
         let _ = writeln!(summary, "  refused for {reason}: {count}");
     }
     eprint!("{summary}");
-    let tried: usize = found.tried.values().map(|(tried, _)| tried).sum();
     eprintln!(
-        "oracle: {programs} programs, {blocks} blocks, {tried} mutants (of {all}), {} failed",
+        "oracle: {programs} programs, {blocks} blocks, {kept} mutants of {all}, {} failed",
         failures.len()
     );
     failures.is_empty()
