@@ -52,17 +52,18 @@ fi
                     sub(/[ \t]*:$/, "", found)
                     print "external\t" file "\t" found
                 }
-                # Each `#[polarity(...)]` with the external it stands before,
-                # other attributes and `public` between them.
+                # Each `polarity(...)` with the external its list of
+                # attributes stands before, other attributes of the list
+                # and `public` around them.
                 rest = all
-                while (match(rest, /#\[polarity\([^)]*\)\]([ \t]*#\[[^]]*\])*[ \t]*(public[ \t]+)?external[ \t]+[A-Za-z_][A-Za-z0-9_]*/)) {
+                while (match(rest, /#\[[^]]*polarity\([^)]*\)[^]]*\][ \t]*(public[ \t]+)?external[ \t]+[A-Za-z_][A-Za-z0-9_]*/)) {
                     found = substr(rest, RSTART, RLENGTH)
                     rest = substr(rest, RSTART + RLENGTH)
                     former = found
                     sub(/^.*external[ \t]+/, "", former)
                     arguments = found
-                    sub(/^#\[polarity\(/, "", arguments)
-                    sub(/\)\].*$/, "", arguments)
+                    sub(/^.*polarity\(/, "", arguments)
+                    sub(/\).*$/, "", arguments)
                     count = split(arguments, pair, ",")
                     for (i = 1; i <= count; i++) {
                         binder = pair[i]; polarity = pair[i]
