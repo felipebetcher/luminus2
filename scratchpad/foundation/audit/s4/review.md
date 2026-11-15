@@ -551,8 +551,11 @@ the stages around them were not made one.
   answers `GoalHead::{Stopped, Waits, Result}`; the loops of
   `judgment_goal`, `reading.rs` `goal_function`, the deciders' `opened`,
   `at_head` and `answers`, `decide::head`, `operators` `applied` and
-  `state_instance` call it. **[report]** Reached the mechanism; to read
-  once it is on `main`.
+  `state_instance` call it (`ddf2121f`). **[code]** Reached the
+  mechanism: eight callers, no loop of their own to a goal's head. Four
+  loops over function types are left in `operators.rs` (`field_member`,
+  `gives_tuple`, `held_by` and one in between); they open a member's own
+  type to its result, not a goal, and are not this question.
 - Units 30 and 43, the same function fixed twice on two branches:
   `operands_step` (`rules/convert.rs`) found the computed call only
   where it was the neutral itself, so a call under a `match` or a
