@@ -196,6 +196,8 @@ pub fn elaborate<'s>(
     let mut whole = true;
     for &index in &source.statements {
         check.run_mut().start(statements[index as usize], index);
+        // No reading is open between two top-level statements.
+        check.forget_met();
         // Each statement spends within the budgets of the run, and its
         // `budget(n)` raises them from the attribute on.
         let run = check.run().kernel.limits();

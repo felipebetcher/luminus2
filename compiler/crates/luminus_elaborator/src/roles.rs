@@ -714,7 +714,7 @@ fn compared(
         }
     };
     let answer = compare(check)?;
-    if matches!(answer, Conversion::Different) {
+    if matches!(answer, Conversion::Different(_)) {
         return Ok(false);
     }
     // What waited on a hole the comparison filled is taken up, and the
@@ -739,16 +739,17 @@ fn by_binders(
     else {
         return Ok(check.convert_at_last(expected, declared)?);
     };
+    let start = check.reading_starts();
     let mut expected = check.telescope(expected)?;
     let mut declared = check.telescope(declared)?;
     if expected.count() != declared.count() {
-        return Ok(Conversion::Different);
+        return Ok(check.different_since(start));
     }
     let mut answer = Conversion::Equal;
     for _ in 0..expected.count() {
         let (one, other) = (check.parameter(&expected)?, check.parameter(&declared)?);
         match check.convert_at_last(one, other)? {
-            Conversion::Different => return Ok(Conversion::Different),
+            different @ Conversion::Different(_) => return Ok(different),
             Conversion::Equal => {}
             waits => answer = waits,
         }

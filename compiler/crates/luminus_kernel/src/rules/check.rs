@@ -27,10 +27,9 @@ pub struct Check<'s, R: Run<'s>> {
     /// The mentions, in the bodies in work, of definitions whose cycle
     /// of calls is not whole (`termination.rs`).
     pub(crate) recursion: Recursion<R::Unknown, R::Place>,
-    /// The unknown a rule of computation waited on since this was last
-    /// taken: a comparison that would answer that two values differ is
-    /// stuck on it (`computation.rs`).
-    pub(crate) rule_waits: Option<R::Unknown>,
+    /// The reading of the turn of conversion in work, which a difference
+    /// found in it rests on (`convert.rs`, `different`).
+    pub(crate) comparing: Option<crate::rules::convert::Comparing>,
     /// Whether the rule that takes a part now is one that takes a frame
     /// mark: `end_cell` at its mark, a statement that opens a value.
     pub(crate) frame_taken: bool,
@@ -54,7 +53,7 @@ pub struct Checkpoint<'s, U, P> {
     walking: crate::rules::walk::Walking<U>,
     level_refused: bool,
     recursion: RecursionMark<U, P>,
-    rule_waits: Option<U>,
+    comparing: Option<crate::rules::convert::Comparing>,
     frame_taken: bool,
     frame_binder: Option<usize>,
     given_last: Vec<crate::rules::value::Local<U>>,
@@ -76,7 +75,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             walking: crate::rules::walk::Walking::new(),
             level_refused: false,
             recursion: Recursion::new(),
-            rule_waits: None,
+            comparing: None,
         }
     }
 
@@ -122,7 +121,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             walking,
             level_refused,
             recursion,
-            rule_waits,
+            comparing,
             frame_taken,
             frame_binder,
             given_last,
@@ -136,7 +135,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             walking: walking.clone(),
             level_refused: *level_refused,
             recursion: recursion.mark(),
-            rule_waits: *rule_waits,
+            comparing: *comparing,
             frame_taken: *frame_taken,
             frame_binder: *frame_binder,
             given_last: given_last.clone(),
@@ -159,7 +158,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             walking,
             level_refused,
             recursion,
-            rule_waits,
+            comparing,
             frame_taken,
             frame_binder,
             given_last,
@@ -172,7 +171,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.walking = walking;
         self.level_refused = level_refused;
         self.recursion.back(recursion);
-        self.rule_waits = rule_waits;
+        self.comparing = comparing;
         self.frame_taken = frame_taken;
         self.frame_binder = frame_binder;
         self.given_last = given_last;

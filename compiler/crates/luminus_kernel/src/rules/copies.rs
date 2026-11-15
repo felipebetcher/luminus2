@@ -450,14 +450,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(words) = self.layout_words(layout)? else {
             return Ok(true);
         };
-        // What the layout waits on is asked of no comparison after it.
-        let waits = self.rule_waits.take();
         let outer = self
             .layout_stuck
             .replace(crate::rules::layout::Stuck::default());
         let laid = self.laid(words, type_, &mut Vec::new());
         let stuck = std::mem::replace(&mut self.layout_stuck, outer).unwrap_or_default();
-        self.rule_waits = waits;
         if laid?.is_some() {
             return Ok(true);
         }

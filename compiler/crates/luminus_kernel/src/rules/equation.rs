@@ -236,19 +236,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             // A sign or a width not known yet: a comparison that asked
             // waits on it.
-            Err(crate::rules::run::Refusal::Stuck(unknown)) => {
-                self.rule_waits.get_or_insert(unknown);
+            Err(crate::rules::run::Refusal::Stuck(_)) => {
                 return Ok(None);
             }
             Err(crate::rules::run::Refusal::Wrong(wrong)) => return Err(wrong),
             Ok(Numeric::Other) => return self.named_by_constructor(closure),
             // A number of a type whose sign, width or precision is open
             // is named by no constructor: the call stays as it is, and a
-            // comparison that asked waits on an unknown the type holds.
+            // comparison that asked waits on an unknown the type holds,
+            // which reading it notes (`Region::met`).
             Ok(_) => {
-                if let Some(unknown) = self.unknown_held(word_type)? {
-                    self.rule_waits.get_or_insert(unknown);
-                }
+                self.unknown_held(word_type)?;
                 return Ok(None);
             }
         };
@@ -267,10 +265,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let Some((mut negative, mut magnitude)) = self.closed_integer(number)? else {
             // A number that waits on an unknown may be closed once it is
-            // solved: a comparison that asked waits on it.
-            if let Some(unknown) = self.unknown_held(number)? {
-                self.rule_waits.get_or_insert(unknown);
-            }
+            // solved: the read noted it (`Region::met`), and a comparison
+            // that asked waits on it.
             return Ok(None);
         };
         // The number modulo the size of the range: within the range one
@@ -480,9 +476,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             },
         };
         let Some((false, magnitude)) = self.closed_integer(number)? else {
-            if let Some(unknown) = self.unknown_held(number)? {
-                self.rule_waits.get_or_insert(unknown);
-            }
             return Ok(None);
         };
         let Value::Rigid(float) = self.weak_head(float_type)? else {

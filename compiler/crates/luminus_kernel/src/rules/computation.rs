@@ -422,10 +422,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         Ok(match waits {
-            Some(unknown) => {
-                self.rule_waits.get_or_insert(unknown);
-                Reading::Waits(unknown)
-            }
+            Some(unknown) => Reading::Waits(unknown),
             None => Reading::None,
         })
     }
@@ -549,7 +546,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .evaluate(&self.run, instance, rule.lhs, environment)?;
         match self.calls_one(call.call, left)? {
             Conversion::Equal => {}
-            Conversion::Different => return Ok(Reading::None),
+            Conversion::Different(_) => return Ok(Reading::None),
             Conversion::Stuck(unknown) => return Ok(Reading::Waits(unknown)),
         }
         let mut value = self
@@ -568,6 +565,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
     ) -> Result<Conversion<R::Unknown>, Wrong> {
+        let start = self.reading_starts();
         match (left, right) {
             (Value::Neutral(_), Value::Neutral(_)) => self.written_one(left, right, Mode::Lazy),
             (Value::Rigid(left), Value::Rigid(right)) => {
@@ -577,10 +575,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 );
                 let (Some(left_given), Some(right_given)) = (left.arguments, right.arguments)
                 else {
-                    return Ok(Conversion::Different);
+                    return Ok(self.different_since(start));
                 };
                 if !self.state.same_global(left.global(), right.global()) {
-                    return Ok(Conversion::Different);
+                    return Ok(self.different_since(start));
                 }
                 let answer = self.compare_arguments(
                     left_given,
@@ -590,11 +588,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     None,
                 )?;
                 if answer == Conversion::Equal && !self.rigids_one(left, right, false)? {
-                    return Ok(Conversion::Different);
+                    return Ok(self.different_since(start));
                 }
                 Ok(answer)
             }
-            _ => Ok(Conversion::Different),
+            _ => Ok(self.different_since(start)),
         }
     }
 

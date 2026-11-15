@@ -1334,8 +1334,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
         self.pending.extend(first);
         let mut result = self.turns(run, base, outermost, control);
-        if result.is_err() {
-            self.pending.truncate(base);
+        match result {
+            // A value that waits on an unsolved unknown is noted for
+            // whoever reads it (`Region::met`).
+            Ok(value) => {
+                if let Some(unknown) = self.flexible(value) {
+                    self.region.met(unknown);
+                }
+            }
+            Err(_) => self.pending.truncate(base),
         }
         if outermost {
             self.running = false;
@@ -2713,6 +2720,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 Value::Unknown(flexible) => {
                     let node = self.region.flexibles[flexible.0];
                     if node.solved.is_none() && run.solution(node.unknown).is_none() {
+                        self.region.met(node.unknown);
                         return Ok(value);
                     }
                     node.solved

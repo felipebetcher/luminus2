@@ -948,13 +948,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         compare: &mut Compare<'_, 's, R>,
     ) -> Answer<Conversion<R::Unknown>> {
         if left.count() - left.given() != right.count() - right.given() {
-            return Ok(Conversion::Different);
+            return Ok(self.different());
         }
         let mut answer = Conversion::Equal;
         if results {
             let (left, right) = (self.telescope_kind(&left), self.telescope_kind(&right));
             answer = self.kinds_one(left, right)?;
-            if answer == Conversion::Different {
+            if answer.differs() {
                 return Ok(answer);
             }
         }
@@ -965,11 +965,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             );
             let (one, other) = (self.parameter(&left)?, self.parameter(&right)?);
             answer = answer.and(compare(self, one, other)?);
-            if answer == Conversion::Different {
+            if answer.differs() {
                 return Ok(answer);
             }
             answer = answer.and(self.marks_one(marks.0, marks.1, one)?);
-            if answer == Conversion::Different {
+            if answer.differs() {
                 return Ok(answer);
             }
             let variable = self.state.region.local(one);
@@ -1259,7 +1259,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             match answer {
                 Conversion::Equal => return Ok(()),
                 Conversion::Stuck(unknown) => first = first.or(Some(unknown)),
-                Conversion::Different => {}
+                Conversion::Different(_) => {}
             }
         }
         match first {

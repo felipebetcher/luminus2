@@ -2202,8 +2202,8 @@ fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
                         });
                 }
             }
-            Ok(Conversion::Different) if !blames => give_up(check, trial),
-            Ok(Conversion::Different) => {
+            Ok(Conversion::Different(_)) if !blames => give_up(check, trial),
+            Ok(Conversion::Different(_)) => {
                 give_up(check, trial);
                 let from = stand_under(check, refined);
                 let error = crate::printer::mismatch(check, found, expected, place.at);

@@ -15,6 +15,7 @@ pub use rules::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use rules::check::{Check, Checkpoint};
 pub use rules::class::{Answer, Answered, Held, TypeClass};
 pub use rules::computation::Matched;
+pub use rules::convert::{No, RestsOn};
 pub use rules::copies::{
     Copied, Copies, CopiesWalked, Copy, CopyFails, Crossed, Cycles, Demanded, Stopped,
 };
@@ -53,8 +54,8 @@ pub use rules::typing::{
 };
 pub use rules::unify::Equation;
 pub use rules::value::{
-    Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, Refinement, Region, Rigid,
-    Suspended, Tuple, Value,
+    Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadingStart, Refinement,
+    Region, Rigid, Suspended, Tuple, Value,
 };
 pub use writer::applied::Callee;
 pub use writer::builder::{Fresh, Writer};

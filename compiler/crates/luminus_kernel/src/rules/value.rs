@@ -838,6 +838,16 @@ pub(crate) type ReadsOf = (u32, Term, bool);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Since(u32);
 
+/// Where a reading began: what a rule read from here on, of what may
+/// change, is what its answer rests on (`Check::reads`). Only the region
+/// makes one, and nested readings need no saving and restoring, since
+/// each is a place in what the region notes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ReadingStart {
+    dependent: u32,
+    met: u32,
+}
+
 /// The storage of the values of one check. It is handed from one check to
 /// the next, cleared, so that its memory is asked for once.
 pub struct Region<U> {
@@ -965,6 +975,15 @@ pub struct Region<U> {
     /// filled, an answer kept under a refinement (`evaluate.rs`,
     /// `Pending::Opening`). Read only through `since` and `keeps`.
     dependent: u32,
+    /// Each unknown a read found unsolved where a rule needed its value,
+    /// in the order met, the same one met again in a row noted once. It
+    /// is written in one place, where evaluation gives back a value whose
+    /// head is such an unknown (`State::force`, `machine`), so no rule
+    /// notes one by hand; a reading reads it from where it began
+    /// (`Check::reads`). Cut back by a rollback, and emptied by whoever
+    /// drives the rules where no reading is open (`forget_met`). The
+    /// kernel's own run has no unknown and never writes it.
+    met: Vec<U>,
     /// Every refinement made, each under the one it was made under.
     refinements: Table<RefinementNode<U>>,
     /// Those in force, outermost first.
@@ -978,6 +997,7 @@ pub(crate) struct RegionMark<U> {
     ran: usize,
     settled: u64,
     dependent: u32,
+    met: usize,
     refined: Option<Refinement<U>>,
     refinements: usize,
     provisional: Vec<crate::rules::action::Leaned<U>>,
@@ -1037,6 +1057,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             written: Vec::new(),
             collecting: None,
             dependent: 0,
+            met: Vec::new(),
             refinements: Table::new(),
             in_force: Vec::new(),
         }
@@ -1066,6 +1087,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.young = None;
         self.written.clear();
         self.dependent = 0;
+        self.met.clear();
         self.refinements.truncate(0);
         self.in_force.clear();
     }
@@ -1189,6 +1211,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             written,
             collecting: _,
             dependent,
+            met,
             refinements,
             in_force: _,
         } = self;
@@ -1198,6 +1221,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             ran: ran_before.len(),
             settled: *settled,
             dependent: *dependent,
+            met: met.len(),
             refined: self.in_force.last().map(|in_force| in_force.refinement),
             refinements: refinements.len(),
             provisional: provisional.clone(),
@@ -1250,6 +1274,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.release(&mark.lengths);
         self.settled = mark.settled;
         self.dependent = mark.dependent;
+        self.met.truncate(mark.met);
         self.refinements.truncate(mark.refinements);
         self.provisional = mark.provisional;
         self.written.truncate(mark.written);
@@ -1282,6 +1307,40 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// what it finds is kept in a cell (`keep_step`, `keep_weak_head`).
     pub(crate) fn since(&self) -> Since {
         Since(self.dependent)
+    }
+
+    /// Where a reading begins (`ReadingStart`). O(1).
+    pub(crate) fn reading_starts(&self) -> ReadingStart {
+        ReadingStart {
+            dependent: self.dependent,
+            met: self.met.len() as u32,
+        }
+    }
+
+    /// Whether a reading that began at `start` read what may rest on a
+    /// refinement. O(1).
+    pub(crate) fn read_refined_since(&self, start: ReadingStart) -> bool {
+        self.dependent != start.dependent
+    }
+
+    /// The unknowns met unsolved since a reading began, solved since or
+    /// not. Empty where none was, which costs one comparison.
+    pub(crate) fn met_since(&self, start: ReadingStart) -> &[U] {
+        self.met.get(start.met as usize..).unwrap_or(&[])
+    }
+
+    /// Notes an unknown a read found unsolved where a rule needed its
+    /// value. O(1).
+    pub(crate) fn met(&mut self, unknown: U) {
+        if self.met.last() != Some(&unknown) {
+            self.met.push(unknown);
+        }
+    }
+
+    /// Forgets what was met: no reading is open, as at the head of a
+    /// statement of whoever drives the rules.
+    pub(crate) fn forget_met(&mut self) {
+        self.met.clear();
     }
 
     /// Notes that an opening read what may rest on a refinement: a

@@ -321,10 +321,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn in_program(&mut self, type_: Value<R::Unknown>) -> Result<Option<Answer>, Wrong> {
         match self.class_of(type_) {
             Ok(class) => Ok(Some(class.in_program)),
-            Err(Refusal::Stuck(unknown)) => {
-                self.rule_waits.get_or_insert(unknown);
-                Ok(None)
-            }
+            Err(Refusal::Stuck(_)) => Ok(None),
             Err(Refusal::Wrong(wrong)) => Err(wrong),
         }
     }
@@ -535,10 +532,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         .laid_scalar(words, ScalarKind::Code {}, WORD, None, CType::Address)
                         .map(Some),
                     Ok(_) => Ok(None),
-                    Err(Refusal::Stuck(unknown)) => {
-                        self.rule_waits.get_or_insert(unknown);
-                        Ok(None)
-                    }
+                    Err(Refusal::Stuck(_)) => Ok(None),
                     Err(Refusal::Wrong(wrong)) => Err(wrong),
                 }
             }
@@ -593,10 +587,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         self.laid_scalar(words, ScalarKind::Number { signed }, bytes, None, c)
                             .map(Some)
                     }
-                    Err(Refusal::Stuck(unknown)) => {
-                        self.rule_waits.get_or_insert(unknown);
-                        Ok(None)
-                    }
+                    Err(Refusal::Stuck(_)) => Ok(None),
                     Err(Refusal::Wrong(wrong)) => Err(wrong),
                     Ok(_) => Ok(self.stuck_on(type_)),
                 };
@@ -723,8 +714,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let built = match self.constructors_built(node) {
             Ok(built) => built,
-            Err(Refusal::Stuck(unknown)) => {
-                self.rule_waits.get_or_insert(unknown);
+            Err(Refusal::Stuck(_)) => {
                 return Ok(None);
             }
             Err(Refusal::Wrong(wrong)) => return Err(wrong),
@@ -763,8 +753,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let needs_tag = match self.needs_tag(global) {
             Ok(needs) => needs,
-            Err(Refusal::Stuck(unknown)) => {
-                self.rule_waits.get_or_insert(unknown);
+            Err(Refusal::Stuck(_)) => {
                 return Ok(None);
             }
             Err(Refusal::Wrong(wrong)) => return Err(wrong),

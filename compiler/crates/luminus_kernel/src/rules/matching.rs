@@ -1293,7 +1293,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match answer {
             Conversion::Equal => Ok(()),
             Conversion::Stuck(unknown) => Err(Refusal::Stuck(unknown)),
-            Conversion::Different => Err(Wrong::HypothesisType.into()),
+            Conversion::Different(_) => Err(Wrong::HypothesisType.into()),
         }
     }
 

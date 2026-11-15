@@ -167,12 +167,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match self.convert(equation.left_type, equation.right_type)? {
             Conversion::Equal => {}
             Conversion::Stuck(unknown) => return Err(Refusal::Stuck(unknown)),
-            Conversion::Different => return Ok(Step::Waits),
+            Conversion::Different(_) => return Ok(Step::Waits),
         }
         match self.convert(left, right)? {
             Conversion::Equal => return Ok(Step::Dropped),
             Conversion::Stuck(unknown) => return Err(Refusal::Stuck(unknown)),
-            Conversion::Different => {}
+            Conversion::Different(_) => {}
         }
         let variable = |check: &Self, value| match value {
             Value::Local(local) if check.state.region.locals[local.0].value.is_none() => {

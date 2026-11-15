@@ -385,7 +385,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         match self.class_of(type_) {
             Ok(class) if held_alike(left, right, class) => Ok(Conversion::Equal),
-            Ok(_) => Ok(Conversion::Different),
+            Ok(_) => Ok(self.different()),
             Err(Refusal::Stuck(unknown)) => Ok(Conversion::Stuck(unknown)),
             Err(Refusal::Wrong(wrong)) => Err(wrong),
         }

@@ -308,12 +308,12 @@ impl<'s> Run<'s> for Proposal<'s> {
     }
 
     fn flexible(
-        _check: &mut Check<'s, Self>,
+        check: &mut Check<'s, Self>,
         _unknown: Unknown,
         _flexible: Value<Unknown>,
         _other: Value<Unknown>,
     ) -> Result<Conversion<Unknown>, Wrong> {
-        Ok(Conversion::Different)
+        Ok(check.different())
     }
 }
 

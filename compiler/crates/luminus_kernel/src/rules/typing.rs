@@ -550,11 +550,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn waits_on(&mut self, value: Value<R::Unknown>) -> Result<Option<R::Unknown>, Wrong> {
-        let waited_before = self.rule_waits.take();
+        let start = self.reading_starts();
         let weak = self.weak_head(value)?;
         // A rule that would read the head once an unknown is solved.
-        let waited = std::mem::replace(&mut self.rule_waits, waited_before);
-        Ok(self.state.flexible(weak).or(waited))
+        Ok(self.state.flexible(weak).or(self.rests_on(start).unknown))
     }
 
     /// Why a value is not what a rule asks: it waits on the unknown at its
@@ -1029,14 +1028,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Rule<'s, (), R> {
         self.level_refused = false;
         let compared = self.convert_fit(found, expected);
-        let differ = matches!(compared, Ok(Conversion::Different)) && !self.level_refused;
+        let differ = matches!(compared, Ok(Conversion::Different(_))) && !self.level_refused;
         R::fitted(self, differ.then_some(Differ { found, expected }));
         match compared? {
             Conversion::Equal => Ok(()),
             // A comparison that a fact about levels refused is refused
             // over the levels.
-            Conversion::Different if self.level_refused => Err(Wrong::Level.into()),
-            Conversion::Different => Err(Wrong::Mismatch.into()),
+            Conversion::Different(_) if self.level_refused => Err(Wrong::Level.into()),
+            Conversion::Different(_) => Err(Wrong::Mismatch.into()),
             Conversion::Stuck(unknown) => Err(Refusal::Stuck(unknown)),
         }
     }
@@ -3218,7 +3217,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     check.fits(found, asked.type_())?;
                     match check.marks_one(part.mark, mark, found).map_err(refusal)? {
                         Conversion::Equal => {}
-                        Conversion::Different => return Err(refusal(Wrong::Mark)),
+                        Conversion::Different(_) => return Err(refusal(Wrong::Mark)),
                         Conversion::Stuck(unknown) => return Err(Refusal::Stuck(unknown).into()),
                     }
                     Ok(Binder {

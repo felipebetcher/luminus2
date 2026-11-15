@@ -101,7 +101,7 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
         stand_under(check, from);
         let wrong = match compared {
             Ok(Conversion::Equal) => continue,
-            Ok(Conversion::Different) => Wrong::Mismatch.into(),
+            Ok(Conversion::Different(_)) => Wrong::Mismatch.into(),
             Ok(Conversion::Stuck(_)) => Stop::from(Wrong::Mismatch),
             Err(wrong) => wrong.into(),
         };

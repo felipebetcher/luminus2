@@ -381,7 +381,10 @@ pub enum Part {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Conversion<U> {
     Equal,
-    Different,
+    /// They differ, whatever is solved later: made only by
+    /// `Check::different`, which gives `Stuck` where what was read
+    /// met an unknown not solved yet.
+    Different(crate::rules::convert::No),
     /// Not known until this unknown is solved.
     Stuck(U),
 }
@@ -391,10 +394,15 @@ impl<U> Conversion<U> {
     /// decides, and otherwise the first that waits.
     pub(crate) fn and(self, other: Self) -> Self {
         match (self, other) {
-            (Self::Different, _) | (_, Self::Different) => Self::Different,
+            (Self::Different(no), _) | (_, Self::Different(no)) => Self::Different(no),
             (Self::Equal, other) => other,
             (stuck, _) => stuck,
         }
+    }
+
+    /// Whether the two differ, whatever is solved later.
+    pub fn differs(&self) -> bool {
+        matches!(self, Self::Different(_))
     }
 }
 

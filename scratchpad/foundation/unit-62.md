@@ -193,6 +193,38 @@ to, so unit 29's case (`903384e`) is held by the rule and not by one
 writer. The runner's shortcut net compares the data of each diagnostic,
 its code and its place, not only the verdict.
 
+### What the window of a reading covers, and what guards the rest
+
+A reading covers what was read between its start and its "no".
+`Check::different()` reads from the start of the innermost turn of
+`compare_pairs`. The driver of deciders begins its reading before it
+asks the decider. A value is an index into the region, not a copy, so a
+rule that reads a value held in a Rust local reads it again through
+`force`. That notes the unknown at its head again, however early the
+value was made. The window does not cover an answer computed before it
+and kept as a Rust `bool` or enum, or an entry of an index. Each
+instance of the review is guarded at one step:
+
+| Instance of the review | Guarded by | Step |
+|---|---|---|
+| Unit 29 held call, `is_closed` | the note in `force`, and the maker | 1 |
+| Unit 24 `waiting_on` scans after the fact | the driver's reading | 1 |
+| A quiet goal splits a provisional failure | the reading, for every `When` | 1 |
+| The three quiet callers read open as no | `Quietly::Blocked`, then each waits | 1 (type), 2 (wait) |
+| Unit 25b, 25: a default and the holes met in an unsettled order | the one list of stages | 2 |
+| The stages written three times | the driver of stages | 2 |
+| An order that decides an answer | the net of late waits, in reverse | 2 |
+| Unit 18, 15: the index of hypotheses under a branch, `stuck` | `Kept` and its stamp | 3 |
+| Unit 23, 28: `cuts` of the closure | `Kept` and its stamp | 3 |
+| Unit 28: three deciders return values of an attempt given up | `Leaves` on giving up | 3 |
+| `give_up` clears `differ` and `inversions` by hand; `run.refined` | logs, and `refined` gone | 3 |
+| Unit 28, 29: a message reads the cells | `quote_settled`, and the net over data | 3 |
+| Unit 43: the checker's kept value decides a verdict | the net with every memo off | 3 |
+| A Rust-local answer computed before a window | the two nets over every program | 2, 3 |
+
+Until step 3, an index keeps what it keeps today. Step 1 makes nothing
+worse there.
+
 ## Rows
 
 1. `luminus_cli/tests/structure.rs`: `No(())` appears once, in

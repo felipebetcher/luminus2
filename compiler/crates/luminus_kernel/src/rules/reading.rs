@@ -238,6 +238,15 @@ enum Extent {
     Linear { opens: bool },
 }
 
+/// How two atoms of a reading compare: one atom, two atoms, or, where
+/// the reading reads the whole and one waits on an unknown, not read.
+#[derive(Clone, Copy)]
+enum Atoms {
+    One,
+    Two,
+    Waits,
+}
+
 /// The sorts a number is read at: the `Natural`, the `Integer`, and a
 /// fraction type, by its place among the fractions the reading met.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -883,17 +892,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         extent: Extent,
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
-    ) -> Result<Conversion<R::Unknown>, Wrong> {
-        Ok(match extent {
-            Extent::Whole => self.atoms_compared(left, right)?,
-            Extent::Linear { opens: true } => match self.atoms_compared(left, right)? {
-                Conversion::Equal => Conversion::Equal,
-                _ => Conversion::Different,
-            },
-            Extent::Linear { opens: false } => match self.as_written(left, right)? {
-                Conversion::Equal => Conversion::Equal,
-                _ => Conversion::Different,
-            },
+    ) -> Result<Atoms, Wrong> {
+        let compared = match extent {
+            Extent::Whole | Extent::Linear { opens: true } => self.atoms_compared(left, right)?,
+            Extent::Linear { opens: false } => self.as_written(left, right)?,
+        };
+        Ok(match (compared, extent) {
+            (Conversion::Equal, _) => Atoms::One,
+            (Conversion::Stuck(_), Extent::Whole) => Atoms::Waits,
+            _ => Atoms::Two,
         })
     }
 
@@ -1729,9 +1736,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 continue;
             }
             match self.atoms_one(reader.extent, atom, met)? {
-                Conversion::Equal => return Ok(Ok(single(unknown))),
-                Conversion::Stuck(_) => return Ok(Err(Unread)),
-                Conversion::Different => {}
+                Atoms::One => return Ok(Ok(single(unknown))),
+                Atoms::Waits => return Ok(Err(Unread)),
+                Atoms::Two => {}
             }
         }
         let unknown = reader.new_rational(StandsFor::Fraction(met));
@@ -3085,12 +3092,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 continue;
             }
             match self.atoms_one(reader.extent, atom, met)? {
-                Conversion::Equal => {
+                Atoms::One => {
                     found = Some(unknown);
                     break;
                 }
-                Conversion::Stuck(_) => return Ok(Err(Unread)),
-                Conversion::Different => {}
+                Atoms::Waits => return Ok(Err(Unread)),
+                Atoms::Two => {}
             }
         }
         let first = match found {
