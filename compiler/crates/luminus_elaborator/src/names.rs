@@ -784,11 +784,7 @@ impl Program {
     /// The instance a module of the run declares at a slot, and the names
     /// of its instances whose type failed: the module of a block, by its
     /// address. O(1) expected.
-    pub(crate) fn instance(
-        &self,
-        address: usize,
-        slot: Slot,
-    ) -> Option<InModule<'_>> {
+    pub(crate) fn instance(&self, address: usize, slot: Slot) -> Option<InModule<'_>> {
         let module = self.home(address)?;
         Some((
             module.names.instances.get(&slot),
