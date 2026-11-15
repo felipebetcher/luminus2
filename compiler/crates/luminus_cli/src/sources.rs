@@ -31,7 +31,6 @@
 //! of the files under `std`) to find the modules of roles, and O(1)
 //! expected for each step of each path written. Space: the trees.
 
-use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -41,6 +40,7 @@ use luminus_structures::Lines;
 use luminus_syntax::{Statement, SyntaxTree, parse};
 
 use crate::in_parallel;
+use luminus_structures::{Map, Set};
 
 /// The root whose `prelude` and `fixed_integers` are in scope in every
 /// file, and whose files may declare roles.
@@ -158,16 +158,16 @@ struct Loader<'run> {
     roots: &'run [Root],
     /// Files read before the waves, by their real path: the modules bare
     /// in every file, whose names the roots are checked against.
-    ready: HashMap<PathBuf, SourceFile>,
-    texts: &'run HashMap<PathBuf, String>,
+    ready: Map<PathBuf, SourceFile>,
+    texts: &'run Map<PathBuf, String>,
     threads: usize,
     files: Vec<SourceFile>,
     /// The number of each file loaded or about to be, by its real path.
-    numbers: HashMap<PathBuf, File>,
+    numbers: Map<PathBuf, File>,
     /// The files of the next wave.
     wave: Vec<Wanted>,
-    entries: HashMap<(PathBuf, String), Entry>,
-    reached: HashMap<String, Reached>,
+    entries: Map<(PathBuf, String), Entry>,
+    reached: Map<String, Reached>,
     diagnostics: Vec<Diagnostic<Location>>,
 }
 
@@ -184,7 +184,7 @@ impl Sources {
     pub fn load(
         roots: &[(String, PathBuf)],
         paths: &[PathBuf],
-        texts: &HashMap<PathBuf, String>,
+        texts: &Map<PathBuf, String>,
         threads: usize,
     ) -> Result<Self, ReadError> {
         let Given {
@@ -195,8 +195,8 @@ impl Sources {
         // The modules bare in every file are read first: a root named as
         // one of their `public` names is refused (LUS1013) before any
         // path is followed through it.
-        let mut ready = HashMap::new();
-        let mut bare_names = HashSet::new();
+        let mut ready = Map::default();
+        let mut bare_names = Set::default();
         if let Some(library) = roots.iter().find(|root| root.name == LIBRARY) {
             for name in BARE {
                 let file = format!("{name}.lus");
@@ -239,10 +239,10 @@ impl Sources {
             texts,
             threads,
             files: Vec::new(),
-            numbers: HashMap::new(),
+            numbers: Map::default(),
             wave: Vec::new(),
-            entries: HashMap::new(),
-            reached: HashMap::new(),
+            entries: Map::default(),
+            reached: Map::default(),
             diagnostics: Vec::new(),
         };
         for shown in named {
@@ -559,11 +559,7 @@ struct Given {
 
 /// The text of a file: the one given for its real path, or the one on
 /// disk.
-fn read_text(
-    texts: &HashMap<PathBuf, String>,
-    shown: &Path,
-    real: &Path,
-) -> Result<String, ReadError> {
+fn read_text(texts: &Map<PathBuf, String>, shown: &Path, real: &Path) -> Result<String, ReadError> {
     if let Some(text) = texts.get(real) {
         return Ok(text.clone());
     }
@@ -681,7 +677,7 @@ impl Loader<'_> {
     /// then follows the paths each writes, which fills the next wave.
     fn load_wave(&mut self) -> Result<(), ReadError> {
         let wave = std::mem::take(&mut self.wave);
-        let names: HashSet<&str> = self.roots.iter().map(|root| root.name.as_str()).collect();
+        let names: Set<&str> = self.roots.iter().map(|root| root.name.as_str()).collect();
         let modules: Vec<String> = wave.iter().map(|wanted| self.module(wanted)).collect();
         let texts = self.texts;
         let ready: Vec<std::sync::Mutex<Option<SourceFile>>> = wave

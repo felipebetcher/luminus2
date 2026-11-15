@@ -74,7 +74,6 @@
 //! The comparison of a pair is conversion as it stands: a pair that
 //! would join only by another order of reading is refused.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use luminus_terms::{
@@ -90,6 +89,7 @@ use crate::rules::rules_in_force::{
 use crate::rules::run::{Conversion, Limits, Refusal, Run, Wrong};
 use crate::rules::value::{Environment, Instance, Local, Region, Value};
 use crate::writer::builder::Writer;
+use luminus_structures::Map;
 
 /// Why a lemma that states a rule is no rule.
 #[derive(Clone, Debug)]
@@ -154,7 +154,7 @@ pub fn rule_stands<'a>(
     let run = Proposal {
         writer: Writer::new(),
         imported: Vec::new(),
-        mentions: HashMap::new(),
+        mentions: Map::default(),
         rules: &with,
         beyond: &|head| beyond(head),
     };
@@ -233,7 +233,7 @@ pub fn rule_stands<'a>(
 struct Proposal<'s> {
     writer: Writer,
     imported: Vec<(&'s Arc<Block>, Member)>,
-    mentions: HashMap<Symbol, Term>,
+    mentions: Map<Symbol, Term>,
     /// The rules of the file, the one asked about among them.
     rules: &'s Rules,
     /// The rules on a head of another module.
@@ -315,8 +315,8 @@ struct Shapes<'f> {
     /// Each node, its head and its children, these in the order the
     /// lexicographic status reads them (`argument_order`).
     nodes: Vec<(Symbolic, Vec<u32>)>,
-    greater: HashMap<(u32, u32), bool>,
-    equal: HashMap<(u32, u32), bool>,
+    greater: Map<(u32, u32), bool>,
+    equal: Map<(u32, u32), bool>,
     stack: GrowingStack,
     /// The status of a member another file chose; none for one of the
     /// file, whose status is in `assigned` or open.
@@ -618,8 +618,8 @@ fn ends(
     while let Some(assigned) = work.pop() {
         let mut shapes = Shapes {
             nodes: Vec::new(),
-            greater: HashMap::new(),
-            equal: HashMap::new(),
+            greater: Map::default(),
+            equal: Map::default(),
             stack: GrowingStack::new(limits.stack, limits.tuning.stacks),
             fixed,
             assigned,
@@ -709,9 +709,9 @@ fn unify(
     rules: [&Rule; 2],
     left: Position,
     right: Position,
-) -> Option<HashMap<(usize, u32), Position>> {
-    let mut defined: HashMap<(usize, u32), Position> = HashMap::new();
-    let resolve = |defined: &HashMap<(usize, u32), Position>, mut at: Position| loop {
+) -> Option<Map<(usize, u32), Position>> {
+    let mut defined: Map<(usize, u32), Position> = Map::default();
+    let resolve = |defined: &Map<(usize, u32), Position>, mut at: Position| loop {
         match rules[at.0].keys[at.1] {
             Key::Parameter(parameter) => match defined.get(&(at.0, parameter)) {
                 Some(next) => at = *next,
@@ -720,26 +720,25 @@ fn unify(
             Key::Applied { .. } | Key::Number => return at,
         }
     };
-    let occurs =
-        |defined: &HashMap<(usize, u32), Position>, parameter: (usize, u32), at: Position| {
-            let mut work = vec![at];
-            while let Some(at) = work.pop() {
-                let at = resolve(defined, at);
-                let rule = rules[at.0];
-                for position in at.1..rule.end(at.1) {
-                    match rule.keys[position] {
-                        Key::Parameter(inner) if (at.0, inner) == parameter => return true,
-                        Key::Parameter(inner) => {
-                            if let Some(next) = defined.get(&(at.0, inner)) {
-                                work.push(*next);
-                            }
+    let occurs = |defined: &Map<(usize, u32), Position>, parameter: (usize, u32), at: Position| {
+        let mut work = vec![at];
+        while let Some(at) = work.pop() {
+            let at = resolve(defined, at);
+            let rule = rules[at.0];
+            for position in at.1..rule.end(at.1) {
+                match rule.keys[position] {
+                    Key::Parameter(inner) if (at.0, inner) == parameter => return true,
+                    Key::Parameter(inner) => {
+                        if let Some(next) = defined.get(&(at.0, inner)) {
+                            work.push(*next);
                         }
-                        Key::Applied { .. } | Key::Number => {}
                     }
+                    Key::Applied { .. } | Key::Number => {}
                 }
             }
-            false
-        };
+        }
+        false
+    };
     let mut work = vec![(left, right)];
     while let Some((one, other)) = work.pop() {
         let (one, other) = (resolve(&defined, one), resolve(&defined, other));

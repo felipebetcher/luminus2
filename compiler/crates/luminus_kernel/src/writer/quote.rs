@@ -48,9 +48,6 @@
 //! what it opens to, once. Space: the term, and the neutrals that
 //! escaped.
 
-use std::collections::HashSet;
-
-use luminus_structures::WordBuildHasher;
 use luminus_terms::{
     Binder, Bound, Default, JoinEnds, Kind, Site, Target as Mention, Term, TermBuilder, Unknown,
 };
@@ -64,6 +61,7 @@ use crate::rules::shape::{
 };
 use crate::rules::value::{Arguments, Closure, Environment, Instance, Local, Neutral, Seen, Value};
 use crate::writer::writes::Writes;
+use luminus_structures::Set;
 
 /// Where the term of a quote stands.
 #[derive(Clone, Copy)]
@@ -151,7 +149,7 @@ struct Quote {
     in_place: bool,
     /// The neutrals found not to be written in the scope, opened as far
     /// as they open: what the quote meets again of them escapes at once.
-    escaped: HashSet<Value<Unknown>, WordBuildHasher>,
+    escaped: Set<Value<Unknown>>,
     /// How many definitions stand opened one inside another.
     unfolding: u32,
     /// Whether the term is for a message, where every neutral that
@@ -192,7 +190,7 @@ pub fn quote_settled<'s, R: Writes<'s>>(
         abstracted: None,
         defines: false,
         in_place: false,
-        escaped: HashSet::default(),
+        escaped: Set::default(),
         unfolding: 0,
         settled: true,
     };
@@ -220,7 +218,7 @@ pub fn quote_naming<'s, R: Writes<'s>>(
         abstracted: None,
         defines: false,
         in_place: false,
-        escaped: HashSet::default(),
+        escaped: Set::default(),
         unfolding: 0,
         settled: false,
     };
@@ -250,7 +248,7 @@ pub fn quote_within<'s, R: Writes<'s>>(
         abstracted: None,
         defines: false,
         in_place: true,
-        escaped: HashSet::default(),
+        escaped: Set::default(),
         unfolding: 0,
         settled: false,
     }
@@ -278,7 +276,7 @@ pub fn quote_closed<'s, R: Writes<'s>>(
         abstracted: None,
         defines: true,
         in_place: false,
-        escaped: HashSet::default(),
+        escaped: Set::default(),
         unfolding: 0,
         settled: false,
     }
@@ -304,7 +302,7 @@ pub fn quote_renamed<'s, R: Writes<'s>>(
         abstracted: None,
         defines: false,
         in_place: false,
-        escaped: HashSet::default(),
+        escaped: Set::default(),
         unfolding: 0,
         settled: false,
     }
@@ -340,7 +338,7 @@ pub fn quote_over_spine<'s, R: Writes<'s>>(
         abstracted: None,
         defines: false,
         in_place: false,
-        escaped: HashSet::default(),
+        escaped: Set::default(),
         unfolding: 0,
         settled: false,
     };
@@ -382,7 +380,7 @@ pub fn quote_abstracting<'s, R: Writes<'s>>(
         abstracted: Some((scrutinee, level)),
         defines: false,
         in_place: false,
-        escaped: HashSet::default(),
+        escaped: Set::default(),
         unfolding: 0,
         settled: false,
     }

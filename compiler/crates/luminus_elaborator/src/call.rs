@@ -36,8 +36,6 @@
 //! and by a map where the binders are many. Space: one slot for each
 //! binder.
 
-use std::collections::HashMap;
-
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_kernel::{
     Argument, Asked, DefaultShape, Expected, Held, Parameter, Refusal, Sign, Standing, Typed,
@@ -48,6 +46,7 @@ use luminus_terms::{Class, Unknown};
 use crate::elaboration::{Ck, Elab, node as at_node, token as at_token};
 use crate::expression::check_against;
 use crate::unknowns::Purpose;
+use luminus_structures::Map;
 
 /// What the entries are applied to, for whether they are named.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -110,8 +109,8 @@ pub(crate) fn read_entries(
 ) -> Elab<Vec<Option<Node>>> {
     let statement = check.run().statement;
     let entries: Vec<Node> = entries.collect();
-    let by_name: Option<HashMap<&str, usize>> = (signs.len() > SCANNED).then(|| {
-        let mut map = HashMap::with_capacity(signs.len());
+    let by_name: Option<Map<&str, usize>> = (signs.len() > SCANNED).then(|| {
+        let mut map = Map::with_capacity(signs.len());
         for (position, sign) in signs.iter().enumerate().rev() {
             if let Some(name) = &sign.name {
                 map.insert(name.as_str(), position);

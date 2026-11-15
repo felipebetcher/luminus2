@@ -30,7 +30,8 @@
 //!
 //! Time: O(the bytes of the sources).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use luminus_structures::Map;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Each function on a cycle of calls that passes no guard, by the crate
@@ -1122,7 +1123,7 @@ fn unguarded_cycles(text: &str, kernel: bool) -> Vec<String> {
 fn integer_constants(text: &str) -> Vec<String> {
     let integers = ["u8", "u16", "u32", "u64", "u128", "usize", "i32", "i64"];
     let mut found = Vec::new();
-    let mut seen: HashMap<String, usize> = HashMap::new();
+    let mut seen: Map<String, usize> = Map::default();
     for line in text.lines() {
         let line = line.trim_start();
         let line = line

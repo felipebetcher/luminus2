@@ -17,15 +17,14 @@
 //! that no mark is open: shrinking inside one would lose what coming
 //! back to the mark must restore.
 
-use std::collections::HashMap;
-use std::hash::{BuildHasher, Hash};
+use std::hash::Hash;
 
 use luminus_diagnostics::Diagnostic;
 use luminus_kernel::{Local, Value};
-use luminus_structures::WordBuildHasher;
 use luminus_terms::{Member, Unknown};
 
 use crate::names::{At, NotChecked, Place};
+use luminus_structures::Map;
 
 /// What an attempt appends to, and drops when it is given up.
 pub(crate) trait Log {
@@ -127,28 +126,28 @@ impl<T> Log for Appended<T> {
 
 /// A map whose changes are undone back to a mark: while one is open,
 /// each change keeps what the key held before.
-pub(crate) struct Keyed<K, V, S = WordBuildHasher> {
-    map: HashMap<K, V, S>,
+pub(crate) struct Keyed<K, V> {
+    map: Map<K, V>,
     changes: Vec<(K, Option<V>)>,
     marks: u32,
 }
 
-impl<K, V, S: Default> Default for Keyed<K, V, S> {
+impl<K, V> Default for Keyed<K, V> {
     fn default() -> Self {
         Self {
-            map: HashMap::default(),
+            map: Map::default(),
             changes: Vec::new(),
             marks: 0,
         }
     }
 }
 
-impl<K: Copy + Eq + Hash, V, S: BuildHasher> Keyed<K, V, S> {
+impl<K: Copy + Eq + Hash, V> Keyed<K, V> {
     pub(crate) fn get(&self, key: &K) -> Option<&V> {
         self.map.get(key)
     }
 
-    pub(crate) fn map(&self) -> &HashMap<K, V, S> {
+    pub(crate) fn map(&self) -> &Map<K, V> {
         &self.map
     }
 
@@ -174,10 +173,7 @@ impl<K: Copy + Eq + Hash, V, S: BuildHasher> Keyed<K, V, S> {
     }
 
     /// Takes every entry.
-    pub(crate) fn take(&mut self) -> HashMap<K, V, S>
-    where
-        S: Default,
-    {
+    pub(crate) fn take(&mut self) -> Map<K, V> {
         assert_eq!(self.marks, 0, "a log shrinks only where no attempt is open");
         std::mem::take(&mut self.map)
     }
@@ -188,7 +184,7 @@ impl<K: Copy + Eq + Hash, V, S: BuildHasher> Keyed<K, V, S> {
     }
 }
 
-impl<K: Copy + Eq + Hash, V, S: BuildHasher> Log for Keyed<K, V, S> {
+impl<K: Copy + Eq + Hash, V> Log for Keyed<K, V> {
     type Mark = usize;
 
     fn mark(&mut self) -> usize {

@@ -41,17 +41,17 @@
 //! constructor through `Elaboration::may_write`. Each lookup of a name in
 //! another module is kept (`Elaborated::names_read`).
 
-use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::Diagnostic;
 use luminus_kernel::{Part, Rules, Symbol};
-use luminus_structures::{PersistentMap, WordBuildHasher};
+use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Known, Member, Read as _, Stating, Target};
 
 use crate::roles::{Role, Roles};
+use luminus_structures::{Map, Set};
 
 /// A token or a node of a statement.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -337,10 +337,10 @@ impl Below {
 /// and an addition are O(1) expected.
 pub struct Names {
     pub(crate) header: Header,
-    pub(crate) entries: HashMap<String, Named>,
+    pub(crate) entries: Map<String, Named>,
     /// The constructors of each `type`, by the address of its block and
     /// its member.
-    pub(crate) types: HashMap<(usize, Member), Vec<Constructor>, WordBuildHasher>,
+    pub(crate) types: Map<(usize, Member), Vec<Constructor>>,
     /// The rules of computation in force after the blocks added: those
     /// of the lemmas of each block that stands before, in the order
     /// `blocks` gives the blocks of the file. So the rules a block is
@@ -351,34 +351,34 @@ pub struct Names {
     /// head of the file, and no rule on any other.
     pub(crate) rules: Rules,
     /// The roles the blocks added play, each with its block and member.
-    pub(crate) roles: HashMap<Role, (Arc<Block>, Member)>,
+    pub(crate) roles: Map<Role, (Arc<Block>, Member)>,
     /// The role each member that plays one plays, by the address of its
     /// block: the other way of `roles`, for what prints a member.
-    played: HashMap<(usize, Member), Role, WordBuildHasher>,
+    played: Map<(usize, Member), Role>,
     /// The role of each member that plays one a rule asks for by the
     /// member it names (`Known::stating`), by that kind and the address
     /// of the block and the member named: how the run answers
     /// `Run::stated` (`elaboration.rs`).
-    pub(crate) stated: HashMap<(Stating, Option<(usize, Member)>), Role>,
+    pub(crate) stated: Map<(Stating, Option<(usize, Member)>), Role>,
     /// The symbol of each declared function of the blocks added, by the
     /// address of its block and its member, for a copy that calls it
     /// (`copies.rs`).
-    pub(crate) external_symbols: HashMap<(usize, Member), Vec<u8>, WordBuildHasher>,
+    pub(crate) external_symbols: Map<(usize, Member), Vec<u8>>,
     /// The instances the blocks added declare, by their slot: the table of
     /// instances of the file (`operators.rs`).
-    pub(crate) instances: HashMap<Slot, (Arc<Block>, Member)>,
+    pub(crate) instances: Map<Slot, (Arc<Block>, Member)>,
     /// The instances whose type failed, which have no slot.
     pub(crate) instances_failed: Vec<(String, Failure)>,
     /// The place of each block added among them, by its address: a
     /// definition is above those of the blocks before its own in the
     /// order of the rules.
-    pub(crate) order: HashMap<usize, u32, WordBuildHasher>,
+    pub(crate) order: Map<usize, u32>,
     /// The blocks added, which keeps each address one block's.
     pub(crate) blocks: Vec<Arc<Block>>,
     /// The blocks of the shapes of the `type`s that nothing binds the file
     /// writes, which belong to no module: their constructors are read
     /// through any module that writes them (`Program::add`).
-    shapes: HashMap<usize, Arc<Block>, WordBuildHasher>,
+    shapes: Map<usize, Arc<Block>>,
     /// How the file writes each member a name of it reaches, made the
     /// first time a message asks and forgotten when a block is added
     /// (`written`).
@@ -387,7 +387,7 @@ pub struct Names {
 
 /// How a file writes each member a name of it reaches, by the address of
 /// its block.
-type Written = HashMap<(usize, Member), (Reach, String), WordBuildHasher>;
+type Written = Map<(usize, Member), (Reach, String)>;
 
 /// How a name of a file reaches a member, the nearest first: its own
 /// name, a `public` name of a module bare in it, or a `public` name of a
@@ -414,18 +414,18 @@ impl Names {
     pub fn new(header: Header) -> Self {
         Self {
             header,
-            entries: HashMap::new(),
-            types: HashMap::default(),
+            entries: Map::default(),
+            types: Map::default(),
             rules: Rules::new(),
-            roles: HashMap::new(),
-            played: HashMap::default(),
-            stated: HashMap::new(),
-            external_symbols: HashMap::default(),
-            instances: HashMap::new(),
+            roles: Map::default(),
+            played: Map::default(),
+            stated: Map::default(),
+            external_symbols: Map::default(),
+            instances: Map::default(),
             instances_failed: Vec::new(),
-            order: HashMap::default(),
+            order: Map::default(),
             blocks: Vec::new(),
-            shapes: HashMap::default(),
+            shapes: Map::default(),
             written: OnceLock::new(),
         }
     }
@@ -709,8 +709,8 @@ pub enum Reached {
 /// costs nothing (`PersistentMap`).
 #[derive(Clone, Default)]
 pub struct Program {
-    roots: Arc<HashSet<String>>,
-    paths: Arc<HashMap<String, Reached>>,
+    roots: Arc<Set<String>>,
+    paths: Arc<Map<String, Reached>>,
     /// Each module as a path that ends in its file holds it.
     modules: PersistentMap<u32, Stands>,
     /// The module of each block, by the address of the block.

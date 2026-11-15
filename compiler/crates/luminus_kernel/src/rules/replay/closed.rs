@@ -28,16 +28,13 @@
 //! constant standing. Space: a count for each event, and a bit for each
 //! part left and each binder.
 
-use std::collections::HashMap;
-
-use luminus_structures::WordBuildHasher;
-
 use super::{Analysis, At, Entered, Paths, Rule, Using, closed_by_origin};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::{Event, Fault, FaultKind, StuckAt, SubjectKind};
 use crate::rules::run::{Run, Wrong};
 use crate::rules::value::Value;
+use luminus_structures::Map;
 
 pub(super) struct Closed {
     /// How many open parts were met.
@@ -47,7 +44,7 @@ pub(super) struct Closed {
     opens_at: Vec<u32>,
     /// Whether the part entered at an event was closed, once it is left,
     /// for the statements that bind its value or its fields.
-    closed_parts: HashMap<u32, bool, WordBuildHasher>,
+    closed_parts: Map<u32, bool>,
     /// Whether each binder is closed, and whether it is a constant whose
     /// value was refused.
     binders: Vec<Binder>,
@@ -84,7 +81,7 @@ impl Closed {
         Self {
             opens: 0,
             opens_at: vec![0; events],
-            closed_parts: HashMap::default(),
+            closed_parts: Map::default(),
             binders: Vec::new(),
             new_values: 0,
             refused_uses: 0,

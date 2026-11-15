@@ -1,10 +1,10 @@
 //! The codes, a message and a round of fixes, through the public interface
 //! of the crate.
 
-use std::collections::HashSet;
 use std::path::Path;
 
 use luminus_diagnostics::{Code, Diagnostic, File, FixRound, Location, Message, Severity, Value};
+use luminus_structures::Set;
 
 /// The anchor GitHub gives a heading: small letters, the spaces as `-`,
 /// and nothing that is not a letter, a digit, `-` or `_`.
@@ -23,9 +23,9 @@ fn anchor(heading: &str) -> String {
 
 /// Every section of `language/`: each file, and each heading of it as
 /// `file.md#anchor`.
-fn sections() -> HashSet<String> {
+fn sections() -> Set<String> {
     let language = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../language");
-    let mut sections = HashSet::new();
+    let mut sections = Set::default();
     for entry in std::fs::read_dir(language).unwrap() {
         let path = entry.unwrap().path();
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -114,7 +114,7 @@ fn every_rule_of_a_code_is_a_section_of_the_language() {
 /// as `file.md#anchor`. A code in a code span or a fenced block is an
 /// example of what is written, and is not read. A span ends with its
 /// paragraph.
-fn codes_written() -> Vec<(String, String, HashSet<String>)> {
+fn codes_written() -> Vec<(String, String, Set<String>)> {
     let language = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../language");
     let mut found = Vec::new();
     for entry in std::fs::read_dir(language).unwrap() {
@@ -152,7 +152,7 @@ fn codes_written() -> Vec<(String, String, HashSet<String>)> {
                         .take_while(u8::is_ascii_digit)
                         .count();
                     if digits == 4 {
-                        let mut stands_in: HashSet<String> = headings
+                        let mut stands_in: Set<String> = headings
                             .iter()
                             .map(|(_, heading)| format!("{file}#{heading}"))
                             .collect();

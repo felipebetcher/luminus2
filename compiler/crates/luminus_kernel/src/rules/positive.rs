@@ -72,9 +72,6 @@
 //! check. Space: the answers kept for each `type` and each definition
 //! met.
 
-use std::collections::HashMap;
-
-use luminus_structures::WordBuildHasher;
 use luminus_terms::{Declaration, Member, Polarity, Target};
 
 use crate::rules::check::Check;
@@ -85,6 +82,7 @@ use crate::rules::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Local, Mention, Neutral,
     RigidNode, Value,
 };
+use luminus_structures::Map;
 
 /// What is looked for.
 #[derive(Clone, Copy)]
@@ -106,7 +104,7 @@ struct Reading<U> {
     matches: Vec<ClosureNode>,
     /// The parameters each `type` and each definition uses only
     /// positively, once found.
-    positive: HashMap<(u32, Member), Vec<bool>, WordBuildHasher>,
+    positive: Map<(u32, Member), Vec<bool>>,
     /// Those being found, outermost first, with what is assumed of each.
     assumed: Vec<((u32, Member), Vec<bool>)>,
     /// The outermost of them that an answer leaned on since it was last
@@ -114,7 +112,7 @@ struct Reading<U> {
     leaned: usize,
     /// Whether the body of a definition, with each parameter a variable,
     /// holds a type of the block only strictly positively.
-    bodies: HashMap<(u32, Member), bool, WordBuildHasher>,
+    bodies: Map<(u32, Member), bool>,
 }
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
@@ -134,10 +132,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             sought: Sought::Block,
             opened: Vec::new(),
             matches: Vec::new(),
-            positive: HashMap::default(),
+            positive: Map::default(),
             assumed: Vec::new(),
             leaned: usize::MAX,
-            bodies: HashMap::default(),
+            bodies: Map::default(),
         };
         let root = self.state.root;
         for &former in formers {

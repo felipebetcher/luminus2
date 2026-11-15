@@ -22,13 +22,13 @@
 //! on the smallest stacks, on a thread of the room they are said to have,
 //! so a walk that nests with no guard overflows it.
 
-use std::collections::HashMap;
 use std::fmt::Write;
 
 mod runner;
 
 use luminus_cli::Sources;
 use luminus_kernel::{Limits, Stacks, Tuning};
+use luminus_structures::Map;
 
 const TYPES: &str = "
 Bool = type { No, Yes };
@@ -53,7 +53,7 @@ fn diagnostics(name: &str, text: &str) -> usize {
     let main = folder.join("main.lus");
     std::fs::write(&main, text).expect("a file is written");
     let roots = vec![(runner::LIBRARY.to_owned(), runner::library())];
-    let sources = Sources::load(&roots, &[main], &HashMap::new(), 4).expect("the files are read");
+    let sources = Sources::load(&roots, &[main], &Map::default(), 4).expect("the files are read");
     let report = runner::base(Limits::default()).check(&sources);
     // Again on the smallest stacks, on a thread of the room they are said
     // to have: a walk that nests with no guard overflows it.
@@ -274,7 +274,7 @@ fn a_stack_one_definition_grew_is_not_spent_by_the_next() {
         std::fs::write(&main, &text).expect("a file is written");
         let roots = vec![(runner::LIBRARY.to_owned(), runner::library())];
         let sources =
-            Sources::load(&roots, &[main], &HashMap::new(), 4).expect("the files are read");
+            Sources::load(&roots, &[main], &Map::default(), 4).expect("the files are read");
         let report = runner::base(limits).check(&sources);
         let _ = std::fs::remove_dir_all(&folder);
         let shallow_at = text.find("shallow =").expect("`shallow` is defined") as u32;

@@ -34,11 +34,10 @@
 //! The certificate is held as words in a node of a term (`to_words`),
 //! read back in one loop with no nesting (`from_words`).
 
-use std::collections::HashMap;
-
 use luminus_structures::{Integer, Rational, natural};
 
 use crate::store::{head_count, head_kind, head_word};
+use luminus_structures::Map;
 
 /// `constant + Σ coefficient·unknown`: the terms sorted by unknown, with
 /// no coefficient zero, so a form has one spelling.
@@ -261,8 +260,8 @@ impl Problem {
 /// number a new product alike through it. O(1) for each product looked
 /// up.
 pub struct Products {
-    factors: HashMap<u32, Vec<u32>>,
-    unknown_of: HashMap<Vec<u32>, u32>,
+    factors: Map<u32, Vec<u32>>,
+    unknown_of: Map<Vec<u32>, u32>,
     pub unknowns: u32,
 }
 
@@ -272,8 +271,8 @@ impl Products {
     #[must_use]
     pub fn of(problem: &Problem) -> Option<Self> {
         let mut products = Self {
-            factors: HashMap::new(),
-            unknown_of: HashMap::new(),
+            factors: Map::default(),
+            unknown_of: Map::default(),
             unknowns: problem.unknowns,
         };
         for (unknown, factors) in &problem.products {

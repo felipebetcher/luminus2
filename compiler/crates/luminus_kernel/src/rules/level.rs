@@ -46,7 +46,6 @@
 //! O(the terms): where each site stands. The variance of a path is the
 //! place of its first site joined with the variance below it.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use luminus_structures::Id;
@@ -59,6 +58,7 @@ use crate::rules::check::Check;
 use crate::rules::evaluate::State;
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::value::{Global, Instance, InstanceNode, Mention, Region, Source, Value};
+use luminus_structures::Set;
 
 /// A sort of a block read under an instance.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -998,7 +998,7 @@ impl Standing {
 #[must_use]
 pub fn places(block: &Block) -> Vec<Option<Place>> {
     let mut places: Vec<Option<Place>> = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen = Set::default();
     let mut work: Vec<(Term, Standing, bool)> = Vec::new();
     for member in block.members() {
         let Some(declaration) = block.declaration(member) else {

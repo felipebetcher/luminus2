@@ -1,5 +1,6 @@
 //! The builder and the frozen block through their public interface.
 
+use luminus_structures::Set;
 use luminus_terms::{
     Atom, Binder, Declaration, Default, Edge, Form, FreezeError, Kind, Levels, One, OneKind, Place,
     Read, Target, TermBuilder, Variance,
@@ -532,7 +533,7 @@ fn a_block_holds_a_structure_once_and_its_sites_beside_it() {
     // has the same two at both ends, and every other pair two of its own.
     assert_eq!(read.len(), 2 * 102);
     assert_eq!(read[..2], read[read.len() - 2..]);
-    let distinct: std::collections::HashSet<_> = read.iter().collect();
+    let distinct: Set<_> = read.iter().collect();
     assert_eq!(distinct.len(), 2 * 101);
 }
 

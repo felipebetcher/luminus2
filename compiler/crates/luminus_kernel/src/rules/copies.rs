@@ -60,6 +60,7 @@ use crate::rules::count::StuckAt;
 use crate::rules::crossing::Prototype;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::value::{ClosureNode, Environment, Head, Instance, Mention, RigidNode, Value};
+use luminus_structures::Map;
 
 /// A copy: a definition that runs, and the value of each of its instance
 /// binders, by position; none for a binder that is not one.
@@ -1281,14 +1282,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 /// (`luminus_structures::strongly_connected`). Space: the same.
 #[derive(Debug)]
 pub struct Cycles<P> {
-    binders: std::collections::HashMap<(luminus_terms::Member, u32), usize>,
+    binders: Map<(luminus_terms::Member, u32), usize>,
     edges: Vec<(usize, usize, bool, P)>,
 }
 
 impl<P> Default for Cycles<P> {
     fn default() -> Self {
         Self {
-            binders: std::collections::HashMap::new(),
+            binders: Map::default(),
             edges: Vec::new(),
         }
     }

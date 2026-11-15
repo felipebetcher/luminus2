@@ -46,15 +46,14 @@
 //! at most P parameters, O(P · C) for a column and at most P + 1
 //! columns. Space: the mentions of the open definitions.
 
-use std::collections::{HashMap, HashSet};
-
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_kernel::{Below, Candidates, CycleMention, HeldWhere, HoldsQuestion, Passed};
-use luminus_structures::{WordBuildHasher, strongly_connected};
+use luminus_structures::strongly_connected;
 use luminus_terms::{Declaration, Holds, Measure, Member, Read, Target};
 
 use crate::elaboration::Ck;
 use crate::names::Place;
+use luminus_structures::{Map, Set};
 
 type Mention = CycleMention<Option<Place>>;
 
@@ -68,15 +67,15 @@ pub(crate) struct Cycles {
     open: Vec<Member>,
     /// The mentions each open definition makes of definitions that were
     /// not whole.
-    mentions: HashMap<Member, Vec<Mention>, WordBuildHasher>,
+    mentions: Map<Member, Vec<Mention>>,
     /// The members with no body yet that an open definition mentions.
-    awaited: HashSet<Member, WordBuildHasher>,
+    awaited: Set<Member>,
     /// Where the bodies of the open definitions hold what may not end
     /// (`language/syntax.md`, Termination, In a record), by definition.
-    pub(crate) not_ending: HashMap<Member, Vec<Holds>, WordBuildHasher>,
+    pub(crate) not_ending: Map<Member, Vec<Holds>>,
     /// What those bodies held of definitions whose places were not
     /// stated yet, by the definition that held it.
-    pub(crate) asked: HashMap<Member, Vec<HoldsQuestion<Option<Place>>>, WordBuildHasher>,
+    pub(crate) asked: Map<Member, Vec<HoldsQuestion<Option<Place>>>>,
     /// Whether an instance binder grows around a cycle (LUS6004): the
     /// copies of the block are then not walked, since they have no end.
     pub(crate) copies_without_end: bool,
@@ -134,7 +133,7 @@ fn close(check: &mut Ck<'_>, candidates: &[Member]) {
         return;
     }
     let run = check.run_mut();
-    let index: HashMap<Member, usize, WordBuildHasher> = candidates
+    let index: Map<Member, usize> = candidates
         .iter()
         .enumerate()
         .map(|(at, member)| (*member, at))
@@ -186,7 +185,7 @@ fn close(check: &mut Ck<'_>, candidates: &[Member]) {
 fn close_part(check: &mut Ck<'_>, members: &[Member]) {
     let (holds, ends) = holds_of_part(check, members);
     let run = check.run_mut();
-    let index: HashMap<Member, usize, WordBuildHasher> = members
+    let index: Map<Member, usize> = members
         .iter()
         .enumerate()
         .map(|(at, member)| (*member, at))
@@ -393,8 +392,7 @@ fn lists(count: usize, calls: &[Call]) -> Result<Vec<Vec<Measure>>, Vec<usize>> 
         if left.is_empty() {
             continue;
         }
-        let place: HashMap<usize, usize, WordBuildHasher> =
-            part.iter().enumerate().map(|(at, of)| (*of, at)).collect();
+        let place: Map<usize, usize> = part.iter().enumerate().map(|(at, of)| (*of, at)).collect();
         let mut edges = vec![Vec::new(); part.len()];
         for &at in &left {
             edges[place[&calls[at].caller]].push(place[&calls[at].callee]);
@@ -434,7 +432,7 @@ fn fits_a_column(
     calls: &[Call],
     column: &mut [Option<u32>],
 ) -> bool {
-    let mut into: HashMap<usize, Vec<usize>, WordBuildHasher> = HashMap::default();
+    let mut into: Map<usize, Vec<usize>> = Map::default();
     for &at in inside {
         into.entry(calls[at].callee).or_default().push(at);
     }

@@ -122,7 +122,7 @@ fn from_hypotheses(
     // the rules with a condition (`conditional.rs`), whose right sides
     // bring atoms of their own, read in turn.
     let mut stepped = Vec::new();
-    let mut visited = crate::conditional::Visited::new();
+    let mut visited = crate::conditional::Visited::default();
     let mut undecided = Vec::new();
     let mut conditions = Vec::new();
     let mut reading = reading;

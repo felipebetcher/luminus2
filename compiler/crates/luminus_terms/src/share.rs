@@ -42,12 +42,11 @@
 //! number, a binder by its position and a statement by its cursor
 //! included.
 
-use std::collections::HashMap;
-
-use luminus_structures::{Id, Table, WordBuildHasher};
+use luminus_structures::{Id, Table};
 
 use crate::form::{ABSOLUTE, Declaration, Term};
 use crate::store::{Node, StatementKind, Store, Tag};
+use luminus_structures::Map;
 
 /// A child of a node: where its word is in the record of the node, the
 /// number of its offset, and whether the word packs it above a mark.
@@ -84,7 +83,7 @@ struct Sharer {
     to: Store,
     nodes: Table<Node>,
     done: Vec<Option<Shared>>,
-    known: HashMap<Vec<u32>, Id<Node>, WordBuildHasher>,
+    known: Map<Vec<u32>, Id<Node>>,
 }
 
 /// The store of a frozen block from the copy `freeze` made, in which a
@@ -105,7 +104,7 @@ pub(crate) fn share(mut from: Store, kept: &[Term]) -> (Store, Vec<Term>) {
         from,
         to,
         nodes: Table::new(),
-        known: HashMap::default(),
+        known: Map::default(),
     };
     for entry in members {
         let mut entry = entry.expect("freezing declared every member");

@@ -72,6 +72,7 @@ use crate::rules::typed::Typed;
 use crate::rules::typing::Telescope;
 use crate::rules::value::ClosureNode;
 use crate::rules::value::{Holding, Local, Origin, Value};
+use luminus_structures::{Map, Set};
 
 /// Why the classes or the count refuse.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -773,7 +774,7 @@ pub(crate) struct Count<U, P> {
     /// The results of functions that are the value of a definition, by
     /// the serial of their flow: they hold what is written in them
     /// (`holds.rs`).
-    held: std::collections::HashSet<u32>,
+    held: Set<u32>,
     /// How many calls that are no term were typed and are not bound.
     pub(crate) new_values: u32,
     /// The members not decided yet that the calls typed and not bound
@@ -814,20 +815,15 @@ pub(crate) struct Count<U, P> {
     /// Each use logged, by its local: the event of the use and the event
     /// it stands at, which differ for a part walked later (`resume`), for
     /// whoever asks whether a path used a value (`Check::spent`).
-    pub(crate) uses:
-        std::collections::HashMap<Local<U>, Vec<(u32, u32)>, luminus_structures::WordBuildHasher>,
+    pub(crate) uses: Map<Local<U>, Vec<(u32, u32)>>,
     /// Each field a pattern bound out of a local: the local, the field and
     /// the event of the binding, for whoever asks whether a use of the
     /// local through the field since used it (`Check::spent`).
-    pub(crate) fields_out_of: std::collections::HashMap<
-        Local<U>,
-        (Local<U>, u32, u32),
-        luminus_structures::WordBuildHasher,
-    >,
+    pub(crate) fields_out_of: Map<Local<U>, (Local<U>, u32, u32)>,
     /// The `Splice` of each part walked apart or later, by the first event
     /// of its walk: a use there stands where the part does, inside the
     /// subjects around the splice (`spent`).
-    pub(crate) splices: std::collections::HashMap<u32, u32, luminus_structures::WordBuildHasher>,
+    pub(crate) splices: Map<u32, u32>,
     /// Where a part walked later stands while it is walked: the uses
     /// logged then stand there.
     standing_at: Option<u32>,
@@ -896,7 +892,7 @@ pub(crate) struct CountMark<U, P> {
     serials: u32,
     definition: Option<(usize, u32)>,
     branch_fields: (u32, u32),
-    held: std::collections::HashSet<u32>,
+    held: Set<u32>,
     new_values: u32,
     undecided: Vec<Leaned<U>>,
     leans: usize,
@@ -941,7 +937,7 @@ impl<U, P: Default> Count<U, P> {
             serials: 0,
             definition: None,
             branch_fields: (0, 0),
-            held: std::collections::HashSet::new(),
+            held: Set::default(),
             new_values: 0,
             undecided: Vec::new(),
             leans: Vec::new(),
@@ -954,9 +950,9 @@ impl<U, P: Default> Count<U, P> {
             declaring: false,
             owed_kinds: Vec::new(),
             owed: Vec::new(),
-            uses: std::collections::HashMap::default(),
-            fields_out_of: std::collections::HashMap::default(),
-            splices: std::collections::HashMap::default(),
+            uses: Map::default(),
+            fields_out_of: Map::default(),
+            splices: Map::default(),
             standing_at: None,
             open_branches: Vec::new(),
             paths: Vec::new(),

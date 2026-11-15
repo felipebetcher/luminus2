@@ -48,14 +48,13 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Began, Expected, Fresh, Standing, StatementDepth, Typed, Value, Verdict};
-use luminus_structures::WordBuildHasher;
 use luminus_syntax::{Node, Statement};
 use luminus_terms::Unknown;
-use std::collections::HashMap;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::stand_at;
 use crate::statements::Writing;
+use luminus_structures::Map;
 
 /// Where a part that gives a new value is bound.
 pub(crate) enum Front<'s> {
@@ -594,7 +593,7 @@ pub(crate) type Leaned = luminus_kernel::Leaned<Unknown>;
 /// yet. A statement reserved in front is what its part gave, which may
 /// lean on others in turn: a walk of those, O(what it reaches).
 pub(crate) fn decided(
-    reserved: &HashMap<Unknown, (Verdict, Vec<Leaned>), WordBuildHasher>,
+    reserved: &Map<Unknown, (Verdict, Vec<Leaned>)>,
     leaned: Leaned,
     acts: impl Fn(luminus_terms::Member) -> Option<bool>,
 ) -> Option<bool> {

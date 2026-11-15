@@ -46,9 +46,7 @@
 //! made. Space: O(the tries).
 
 use std::cell::Cell;
-use std::collections::HashMap;
 
-use luminus_structures::WordBuildHasher;
 use luminus_terms::{
     Block, Branch, BranchForm, Declaration, Form, Member, Name, Never, OfSite, Read, Site, Stated,
     Term, Written,
@@ -58,6 +56,7 @@ use crate::oracle::admit::{Admission, Reading};
 use crate::rules::check::Check;
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::value::{Environment, Value};
+use luminus_structures::Map;
 
 /// What a try answered.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -80,7 +79,7 @@ pub enum Tried {
 pub(crate) struct Trying<'s> {
     block: &'s Block,
     /// The group of each term that has tries.
-    groups: HashMap<Term, usize, WordBuildHasher>,
+    groups: Map<Term, usize>,
     /// For each group, its tries: the index of each and its alternative.
     tries: Vec<Vec<(usize, Term)>>,
     /// Whether each group's term was read.
@@ -94,7 +93,7 @@ pub(crate) struct Trying<'s> {
 
 impl<'s> Trying<'s> {
     pub(crate) fn new(block: &'s Block, tries: &[(Term, Term)]) -> Self {
-        let mut groups: HashMap<Term, usize, WordBuildHasher> = HashMap::default();
+        let mut groups: Map<Term, usize> = Map::default();
         let mut grouped: Vec<Vec<(usize, Term)>> = Vec::new();
         for (index, &(at, alternative)) in tries.iter().enumerate() {
             let group = *groups.entry(at).or_insert_with(|| {

@@ -7,6 +7,7 @@ use luminus_diagnostics::{Code, Severity, write_json, write_json_string, write_t
 
 use crate::arguments::{self, Command, Format, USAGE};
 use crate::{Sources, available_threads, check_within};
+use luminus_structures::Map;
 
 /// The run has no error.
 const PASSED: u8 = 0;
@@ -41,7 +42,7 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
             PASSED
         }
         Command::DumpCore(arguments) => {
-            let texts = std::collections::HashMap::new();
+            let texts = Map::default();
             let threads = available_threads();
             let loaded = Sources::load(&arguments.roots, &arguments.paths, &texts, threads);
             let sources = match loaded {
@@ -61,7 +62,7 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
             if report.fails(false) { FAILED } else { PASSED }
         }
         Command::Check(arguments) => {
-            let texts = std::collections::HashMap::new();
+            let texts = Map::default();
             let threads = available_threads();
             let loaded = Sources::load(&arguments.roots, &arguments.paths, &texts, threads);
             let sources = match loaded {

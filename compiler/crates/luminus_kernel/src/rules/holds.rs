@@ -39,9 +39,6 @@
 //! path, O(places × path); a definition that holds nothing answers in
 //! O(1). Space: the places walked.
 
-use std::collections::{HashMap, HashSet};
-
-use luminus_structures::WordBuildHasher;
 use luminus_terms::{Declaration, Holds, Member, Read, Target};
 
 use crate::rules::check::Check;
@@ -49,6 +46,7 @@ use crate::rules::evaluate::State;
 use crate::rules::run::{Part, Run, Wrong};
 use crate::rules::typed::{Typed, Writing};
 use crate::rules::value::{Global, Value};
+use luminus_structures::{Map, Set};
 
 /// What a value holds below a path.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -123,7 +121,7 @@ pub enum HeldWhere {
 
 /// The places of the definitions of the block in work not stated yet,
 /// that a question reads in place of none.
-pub type Candidates = HashMap<Member, Vec<Holds>, WordBuildHasher>;
+pub type Candidates = Map<Member, Vec<Holds>>;
 
 impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// What a definition holds below `path`, reading the places of the
@@ -137,7 +135,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         candidates: &Candidates,
     ) -> Below {
         let mut found = Below::Nothing;
-        let mut seen: HashSet<(u32, Member, Vec<u32>, bool)> = HashSet::new();
+        let mut seen: Set<(u32, Member, Vec<u32>, bool)> = Set::default();
         let mut questions = vec![(global, path.to_vec(), false)];
         while let Some((global, path, any)) = questions.pop() {
             if !seen.insert((global.source.0, global.member, path.clone(), any)) {

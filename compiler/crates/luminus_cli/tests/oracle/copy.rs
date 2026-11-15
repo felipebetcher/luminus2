@@ -18,9 +18,9 @@
 //! Time: O(the occurrences of the terms of the block). Space: the block
 //! written again, and a word for each site.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
+use luminus_structures::Map;
 use luminus_terms::{
     Binder, Block, Bound, Branch, Class, Declaration, Default, Form, Kind, Kinded, Known, Measure,
     Member, Name, Never, OfSite, Read, SequenceStatement, Site, Stated, Target, Term, TermBuilder,
@@ -268,8 +268,8 @@ pub struct Copy<'b> {
     pub builder: TermBuilder,
     change: Change,
     others: Others,
-    sites: HashMap<Site, Site>,
-    names: HashMap<Name, Name>,
+    sites: Map<Site, Site>,
+    names: Map<Name, Name>,
     /// Each binder open in the block, the innermost last.
     scope: Vec<Entry>,
     /// The kind of each function whose body is walked, the innermost
@@ -282,7 +282,7 @@ pub struct Copy<'b> {
     join_next: bool,
     /// The type written for each member declared ahead, which its
     /// declaration writes again.
-    ahead: HashMap<Member, Term>,
+    ahead: Map<Member, Term>,
     /// The number of the next occurrence.
     next: usize,
     member: Option<Member>,
@@ -312,7 +312,7 @@ pub struct Copy<'b> {
     open: Vec<usize>,
     /// For each occurrence a try is at, the changes written in its place
     /// beside the block, each with its index among the tries.
-    tries: HashMap<usize, Vec<(usize, Change)>>,
+    tries: Map<usize, Vec<(usize, Change)>>,
     /// The term written at each occurrence a try is at, and the term
     /// written for each try.
     tried: Vec<Option<(Term, Term)>>,
@@ -381,13 +381,13 @@ impl<'b> Copy<'b> {
             builder: TermBuilder::new(),
             change,
             others,
-            sites: HashMap::new(),
-            names: HashMap::new(),
+            sites: Map::default(),
+            names: Map::default(),
             scope: Vec::new(),
             kinds: Vec::new(),
             join_bodies: 0,
             join_next: false,
-            ahead: HashMap::new(),
+            ahead: Map::default(),
             next: 0,
             member: None,
             in_type: 0,
@@ -402,7 +402,7 @@ impl<'b> Copy<'b> {
             within: None,
             seen,
             open: Vec::new(),
-            tries: HashMap::new(),
+            tries: Map::default(),
             tried: Vec::new(),
         }
     }
@@ -416,7 +416,7 @@ impl<'b> Copy<'b> {
         }
         // What each member states, with the members it names as the copy
         // names them.
-        let mut stated: HashMap<Member, Stated> = HashMap::new();
+        let mut stated: Map<Member, Stated> = Map::default();
         for &member in &members {
             let renamed = from
                 .stated(member)
@@ -426,7 +426,7 @@ impl<'b> Copy<'b> {
         }
         // Each event at its position: a declaration, a body, a cycle.
         let mut events: Vec<(u32, Event)> = Vec::new();
-        let mut cycles: HashMap<u32, Vec<Member>> = HashMap::new();
+        let mut cycles: Map<u32, Vec<Member>> = Map::default();
         for &member in &members {
             let written = from
                 .written(member)

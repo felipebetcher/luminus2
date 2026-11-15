@@ -36,7 +36,7 @@
 mod features;
 mod rewrites;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -46,6 +46,7 @@ use std::time::Duration;
 use crate::runner::{Checked, LIBRARY, MAIN, Program, caught, real, tests};
 use features::{Declared, Feature, Features, NO_FEATURE, REWRITTEN, Table, WRITTEN};
 use luminus_diagnostics::{Code, Severity, Sources as _};
+use luminus_structures::Map;
 use luminus_syntax::{SyntaxTree, parse};
 use rewrites::{
     Expectation, FIRST_MODULE, Moved, Rewrite, Site, cut_of, mentions, name_of, render, sites,
@@ -240,7 +241,7 @@ fn select(
     if options.every {
         return vec![true; candidates.len()];
     }
-    let mut least: HashMap<Kind, usize> = HashMap::new();
+    let mut least: Map<Kind, usize> = Map::default();
     for (index, (job, features)) in candidates.iter().enumerate() {
         let (first, second) = job.rewrites(options);
         let order = |index: usize| (bytes[candidates[index].0.program()], index);
@@ -567,7 +568,7 @@ impl Stage {
             .collect()
     }
 
-    fn texts(&self) -> HashMap<PathBuf, String> {
+    fn texts(&self) -> Map<PathBuf, String> {
         self.files
             .iter()
             .map(|file| (file.path.clone(), file.tree.text().to_owned()))

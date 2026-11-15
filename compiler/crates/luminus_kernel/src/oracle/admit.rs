@@ -43,10 +43,8 @@
 //! the bodies, so its positions go back, and an answer may hold a value
 //! opened where more unfolds.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use luminus_structures::WordBuildHasher;
 use luminus_terms::{
     Block, Class, Declaration, Form, Import, Known, Member, Never, OneKind, Read, Shape, Site,
     Stating, Tag, Target, Term,
@@ -64,6 +62,7 @@ use crate::rules::run::{Conversion, Limits, Refusal, Run, Wrong};
 use crate::rules::typed::Typed;
 use crate::rules::typed::{Expected, Reads};
 use crate::rules::value::{Environment, Global, Instance, Region, Value};
+use luminus_structures::Map;
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// Checks the declared type of a member of the block in work: it is a
@@ -636,7 +635,7 @@ pub(crate) struct Admission<'s, T = &'s Block> {
 /// lemma of a rule naming itself.
 pub(crate) struct Stated {
     rules: Rules,
-    mentions: HashMap<(Stating, Option<Symbol>), Term>,
+    mentions: Map<(Stating, Option<Symbol>), Term>,
 }
 
 impl Stated {
@@ -652,7 +651,7 @@ impl Stated {
     pub(crate) fn of(block: &Block) -> Result<Self, Wrong> {
         let mut stated = Self {
             rules: Rules::new(),
-            mentions: HashMap::new(),
+            mentions: Map::default(),
         };
         for &mention in block.rules() {
             let Form::Mention(Target::Imported(import), _) = block.form(mention) else {
@@ -896,13 +895,13 @@ pub struct Shown {
 /// (`Kernel::over`).
 #[derive(Clone, Default)]
 pub struct AdmittedBlocks {
-    blocks: Arc<HashMap<usize, Arc<Block>, WordBuildHasher>>,
+    blocks: Arc<Map<usize, Arc<Block>>>,
     shapes: Arc<Shapes>,
 }
 
 /// The block of each shape admitted (`Kernel::admit_shape`), by its
 /// shape and what its proposer adds to the key.
-type Shapes = HashMap<(Shape, Vec<u8>), Arc<Block>>;
+type Shapes = Map<(Shape, Vec<u8>), Arc<Block>>;
 
 impl AdmittedBlocks {
     /// Every block, in no order. O(the blocks).
@@ -921,7 +920,7 @@ impl AdmittedBlocks {
 pub struct Kernel {
     /// The blocks admitted, by their address, which each entry keeps
     /// alive and so its own. Every kernel of a run shares them.
-    admitted: Arc<Mutex<HashMap<usize, Arc<Block>, WordBuildHasher>>>,
+    admitted: Arc<Mutex<Map<usize, Arc<Block>>>>,
     /// The block of each shape admitted in the run, shared as the blocks
     /// are.
     shapes: Arc<Mutex<Shapes>>,

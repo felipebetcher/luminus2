@@ -42,6 +42,7 @@ use luminus_terms::{
 };
 
 use crate::elaboration::Ck;
+use luminus_structures::Set;
 
 /// How a mention is written where the error stands.
 pub(crate) struct Mentioned {
@@ -881,7 +882,7 @@ impl<'r, 's> Spelling<'r, 's> {
         // A name an inner binder hides is written with `✝`, as Lean writes
         // one that cannot be reached: two binders of one name are told
         // apart, the innermost bare.
-        let mut seen_names = std::collections::HashSet::new();
+        let mut seen_names = Set::default();
         for name in levels.iter_mut().rev().flatten() {
             if !seen_names.insert(name.clone()) {
                 name.push('✝');

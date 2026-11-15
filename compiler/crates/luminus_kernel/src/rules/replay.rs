@@ -67,9 +67,6 @@ mod region;
 mod runs;
 mod uses;
 
-use std::collections::{HashMap, HashSet};
-
-use luminus_structures::WordBuildHasher;
 use luminus_terms::{Class, Kind};
 
 use crate::rules::check::Check;
@@ -80,6 +77,7 @@ use crate::rules::value::{Holding, Local, Origin, Refinement, Value};
 
 use closed::Closed;
 use compiled::Compiled;
+use luminus_structures::{Map, Set};
 use region::Region;
 use runs::Runs;
 use uses::Uses;
@@ -192,9 +190,9 @@ struct Paths<U, P> {
     fronts: Vec<Vec<Entered<U>>>,
     /// How many positions stood where each statement began, by the event
     /// that marks it.
-    begun: HashMap<u32, u32, WordBuildHasher>,
+    begun: Map<u32, u32>,
     binders: Vec<Binder<U, P>>,
-    of_local: HashMap<Local<U>, u32, WordBuildHasher>,
+    of_local: Map<Local<U>, u32>,
     functions: Vec<Frame>,
     /// The position among `functions` of each that is no join point,
     /// innermost last: a value the program holds is not read inside one.
@@ -206,7 +204,7 @@ struct Paths<U, P> {
     /// Whether no path of the function that ended last got to its end.
     function_never_returned: bool,
     /// The join points no path of whose function gets to its end.
-    never_ending: HashSet<Local<U>, WordBuildHasher>,
+    never_ending: Set<Local<U>>,
     constant: Option<Computing>,
 }
 
@@ -215,16 +213,16 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Paths<U, P> {
         Self {
             positions: Vec::new(),
             fronts: Vec::new(),
-            begun: HashMap::default(),
+            begun: Map::default(),
             binders: Vec::new(),
-            of_local: HashMap::default(),
+            of_local: Map::default(),
             functions: Vec::new(),
             closures: Vec::new(),
             matches: Vec::new(),
             match_number: 0,
             never_returns: false,
             function_never_returned: false,
-            never_ending: HashSet::default(),
+            never_ending: Set::default(),
             constant: None,
         }
     }

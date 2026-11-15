@@ -22,9 +22,6 @@
 //! asked once where the answer matters. Space: the members around, and
 //! the subjects that are a constant.
 
-use std::collections::HashSet;
-
-use luminus_structures::WordBuildHasher;
 use luminus_terms::Member;
 
 use super::{Analysis, At, Entered, Match, Paths, Rule, Using};
@@ -33,6 +30,7 @@ use crate::rules::class::Held;
 use crate::rules::count::{Event, FaultKind, SubjectKind};
 use crate::rules::run::{Run, Wrong};
 use crate::rules::value::Origin;
+use luminus_structures::Set;
 
 pub(super) struct Runs<P> {
     /// The members whose functions stand around this point.
@@ -44,7 +42,7 @@ pub(super) struct Runs<P> {
     ghost_match: Option<(usize, P)>,
     /// The subjects, by their event, that are a constant: a `match` on
     /// one is decided in each copy, whatever the class of its type.
-    decided: HashSet<u32, WordBuildHasher>,
+    decided: Set<u32>,
 }
 
 impl<P: Copy> Runs<P> {
@@ -52,7 +50,7 @@ impl<P: Copy> Runs<P> {
         Self {
             members: Vec::new(),
             ghost_match: None,
-            decided: HashSet::default(),
+            decided: Set::default(),
         }
     }
 

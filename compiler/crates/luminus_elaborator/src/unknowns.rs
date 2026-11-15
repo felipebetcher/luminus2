@@ -40,15 +40,13 @@
 //! made can be reached again. Nothing is put on the trail outside an
 //! attempt.
 
-use std::collections::HashSet;
-
 use luminus_kernel::{KindQuestion, Refinement, Value, Writer};
-use luminus_structures::WordBuildHasher;
 use luminus_terms::{Class, Kind, Unknown};
 
 use crate::elaboration::Standing;
 use crate::names::Place;
 use crate::walk::Walk;
+use luminus_structures::Set;
 
 /// What an unknown stands for: which stage of the end of its statement
 /// fills it, and what is said where nothing does.
@@ -211,7 +209,7 @@ pub(crate) struct Unknowns<'s> {
     /// The unknowns that stand for a kind which is the least so far: it
     /// reads a `type` of the block that lacks constructors, and is
     /// final when the block ends.
-    kinds_least: HashSet<Unknown, WordBuildHasher>,
+    kinds_least: Set<Unknown>,
     trail: Vec<Undo<'s>>,
     attempts: u32,
     floor: Floor,

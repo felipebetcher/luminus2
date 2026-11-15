@@ -13,7 +13,6 @@
 //! - the queue of a run: a chain of things runs on the caller's thread
 //!   alone, and things side by side on several.
 
-use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -22,6 +21,7 @@ use std::thread::ThreadId;
 use luminus_cli::{Base, Sources, available_threads, check, in_order};
 use luminus_diagnostics::Sources as _;
 use luminus_kernel::Limits;
+use luminus_structures::{Map, Set};
 
 /// A folder of this test's own, emptied.
 fn folder(name: &str) -> PathBuf {
@@ -40,7 +40,7 @@ fn write(path: &Path, text: &str) {
 fn load(folder: &Path, main: &str) -> Sources {
     let roots = vec![("lib".to_owned(), folder.join("lib"))];
     let paths = vec![folder.join(main)];
-    Sources::load(&roots, &paths, &HashMap::new(), 4).expect("the files are read")
+    Sources::load(&roots, &paths, &Map::default(), 4).expect("the files are read")
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn a_run_over_a_base_takes_each_module_that_is_the_same() {
     let folder = folder("base");
     chain(&folder, LENGTH);
     let roots = vec![("lib".to_owned(), folder.join("lib"))];
-    let library = Sources::load(&roots, &[folder.join("lib")], &HashMap::new(), 4)
+    let library = Sources::load(&roots, &[folder.join("lib")], &Map::default(), 4)
         .expect("the files are read");
     let (base, _) = Base::new(&library, Limits::default());
     let last = LENGTH - 1;
@@ -256,9 +256,9 @@ fn a_ladder_of_thousands_of_modules_is_checked() {
 
 /// The threads `in_order` ran the things on, each thing waiting on
 /// those `waits_on` lists.
-fn threads_of(waits_on: &[Vec<usize>]) -> HashSet<ThreadId> {
+fn threads_of(waits_on: &[Vec<usize>]) -> Set<ThreadId> {
     let rank = vec![0; waits_on.len()];
-    let seen = Mutex::new(HashSet::new());
+    let seen = Mutex::new(Set::default());
     let done = in_order(
         waits_on,
         &rank,
@@ -283,7 +283,7 @@ fn a_chain_of_things_starts_no_thread() {
         .map(|thing| if thing == 0 { vec![] } else { vec![thing - 1] })
         .collect();
     let threads = threads_of(&chain);
-    assert_eq!(threads, HashSet::from([std::thread::current().id()]));
+    assert_eq!(threads, Set::from_iter([std::thread::current().id()]));
     if available_threads() > 1 {
         let side_by_side: Vec<Vec<usize>> = vec![Vec::new(); 64];
         assert!(threads_of(&side_by_side).len() > 1);

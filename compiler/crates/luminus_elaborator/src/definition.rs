@@ -76,6 +76,7 @@ use crate::resolve::{no_field, stands_for};
 use crate::roles::Role;
 use crate::signatures::{as_written, binders_to};
 use crate::unify::finish;
+use luminus_structures::{Map, Set};
 
 /// Elaborates one block of a file, given the statements of the file, the
 /// names the blocks before it gave and the modules of the run, which
@@ -229,7 +230,7 @@ pub fn elaborate<'s>(
     // A row of a `match` reached on several paths is walked on each, and
     // says there what it says once.
     let mut diagnostics = run.logs.diagnostics.into_vec();
-    let mut said = std::collections::HashSet::new();
+    let mut said = Set::default();
     diagnostics.retain(|diagnostic| said.insert((diagnostic.code, diagnostic.place)));
     // A block that said an error does not stand, whichever stage said it:
     // what mentions it rests on that error.
@@ -442,7 +443,7 @@ pub fn elaborate<'s>(
 /// member its former is once frozen: the block, or the block a `type`
 /// that nothing binds was set apart in. In the order of the formers.
 fn types_of(
-    own_types: &std::collections::HashMap<Member, Vec<Constructor>>,
+    own_types: &Map<Member, Vec<Constructor>>,
     (block, members): (&Arc<Block>, &[Option<Member>]),
     set_apart: &[(Arc<Block>, Vec<Member>)],
 ) -> Vec<(Arc<Block>, Member, Vec<Constructor>)> {
@@ -480,10 +481,7 @@ fn types_of(
 /// binds was set apart in, to know it by: the name and the `public` of
 /// each constructor, which the program reads it by. The label is in no
 /// table, so two `type`s that differ only by it are one.
-pub(crate) fn shape_key(
-    own_types: &std::collections::HashMap<Member, Vec<Constructor>>,
-    former: Member,
-) -> Vec<u8> {
+pub(crate) fn shape_key(own_types: &Map<Member, Vec<Constructor>>, former: Member) -> Vec<u8> {
     let mut key = Vec::new();
     for constructor in own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]) {
         key.push(u8::from(constructor.public));

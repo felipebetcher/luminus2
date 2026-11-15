@@ -40,14 +40,13 @@
 //! first named one fact for each mention above it that is one with
 //! another. Space: the levels named and the facts kept.
 
-use std::collections::HashMap;
-
 use luminus_terms::{Atom, Block, Edge, Levels, Member, One, OneKind, Site};
 
 use crate::rules::level::{
     Relation, block_at, places, raised_under, rank_at, read_whole, relation, variance,
 };
 use crate::rules::run::{Limits, Wrong};
+use luminus_structures::Map;
 use luminus_structures::{GrowingStack, deeper};
 
 /// A level, or a mention on the way to one, by its path.
@@ -116,15 +115,15 @@ enum Undo {
 pub struct Facts<'s> {
     root: &'s Block,
     nodes: Vec<NodeOf<'s>>,
-    named: HashMap<(Option<Node>, Site), Node>,
+    named: Map<(Option<Node>, Site), Node>,
     /// The facts kept, by their ends, with their steps.
-    facts: HashMap<(Option<Node>, Option<Node>), u32>,
+    facts: Map<(Option<Node>, Option<Node>), u32>,
     pairs: Vec<(Node, Node, OneKind, Member)>,
     /// For the sort of each `type`: what is at most it, none being the
     /// lowest level, each some steps up. A part may be the sort of a
     /// `type` of another block read under a mention, which is kept as it
     /// is written.
-    below: HashMap<Node, Vec<(Option<Node>, u32)>>,
+    below: Map<Node, Vec<(Option<Node>, u32)>>,
     /// The facts above the sort of a `type`: the sort, the steps and the
     /// upper end. They are kept of each level the sort comes to, once it
     /// is defined.
@@ -155,10 +154,10 @@ impl<'s> Facts<'s> {
         Self {
             root,
             nodes: Vec::new(),
-            named: HashMap::new(),
-            facts: HashMap::new(),
+            named: Map::default(),
+            facts: Map::default(),
             pairs: Vec::new(),
-            below: HashMap::new(),
+            below: Map::default(),
             above: Vec::new(),
             trail: Vec::new(),
             blamed: None,
@@ -532,7 +531,7 @@ impl<'s> Facts<'s> {
         sort: Node,
         inside: &mut Vec<Node>,
     ) -> Result<Vec<(Option<Node>, u32)>, Wrong> {
-        let mut parts: HashMap<Option<Node>, u32> = HashMap::new();
+        let mut parts: Map<Option<Node>, u32> = Map::default();
         inside.push(sort);
         for (lower, steps) in self.below.get(&sort).cloned().unwrap_or_default() {
             let under = match lower {
@@ -575,7 +574,7 @@ impl<'s> Facts<'s> {
         let sorts: Vec<Node> = (0..self.nodes.len() as Node)
             .filter(|node| self.nodes[*node as usize].definable)
             .collect();
-        let mut maxes: HashMap<Node, Vec<(Option<Node>, u32)>> = HashMap::new();
+        let mut maxes: Map<Node, Vec<(Option<Node>, u32)>> = Map::default();
         for sort in &sorts {
             let blame = Some(self.nodes[*sort as usize].site);
             let defined = self.defined(*sort, &mut Vec::new());

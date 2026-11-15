@@ -58,7 +58,6 @@
 //! (`TermBuilder::attach`), whatever the walk answers.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
@@ -66,7 +65,7 @@ use luminus_kernel::{
     Budget, Check, Checkpoint, Conversion, Environment, KindQuestion, Local, Part, Refinement,
     Refusal, Rules, Run, Symbol, Value, Writer, Writes, Writing, Wrong,
 };
-use luminus_structures::{PersistentMap, WordBuildHasher};
+use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Class, Import, Kind, Member, Site, Target, Term, Unknown};
 
@@ -76,6 +75,7 @@ use crate::names::{
     At, Constructor, Failure, Found, Module, NameRead, Names, Place, Program, Stands,
 };
 use crate::unknowns::{Purpose, UnknownEntry, Unknowns, Waiting, Waits};
+use luminus_structures::{Map, Set};
 
 pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
 
@@ -285,7 +285,7 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) aliases: u32,
     /// The names looked up in other modules, each once.
     names_read: Vec<NameRead>,
-    names_seen: HashSet<(usize, &'s str)>,
+    names_seen: Set<(usize, &'s str)>,
     /// The roles read of other modules, each once.
     pub(crate) roles_read: Vec<crate::roles::Role>,
     /// The roles the block in work plays, each once a statement declared
@@ -299,11 +299,11 @@ pub(crate) struct Elaboration<'s> {
     /// What the field of the instance at a former holds, once read
     /// (`operators.rs`, `Elaboration::held`): a memo of the run, which
     /// changes no answer.
-    pub(crate) held: HashMap<(crate::names::Key, crate::operators::Held), Option<Held<'s>>>,
+    pub(crate) held: Map<(crate::names::Key, crate::operators::Held), Option<Held<'s>>>,
     /// Each premise of an instance the table gave, an unknown, with the
     /// unknown the instance was given to and the slot and the type of
     /// that one's goal: the chain of goals (`operators.rs`, `from_table`).
-    pub(crate) premises: HashMap<
+    pub(crate) premises: Map<
         luminus_terms::Unknown,
         (
             luminus_terms::Unknown,
@@ -315,8 +315,8 @@ pub(crate) struct Elaboration<'s> {
     /// (`roles.rs`, `fits_expected`): its names are roles.
     pub(crate) reading_role: Option<crate::roles::Reading>,
     imported: Vec<(&'s Arc<Block>, Member)>,
-    pub(crate) own: HashMap<&'s str, Own>,
-    pub(crate) own_types: HashMap<Member, Vec<Constructor>>,
+    pub(crate) own: Map<&'s str, Own>,
+    pub(crate) own_types: Map<Member, Vec<Constructor>>,
     /// Each `type` that nothing binds and mentions no other member of the
     /// block, its former and then its constructors, with the block of its
     /// shape the kernel admitted when it had its last constructor: it is
@@ -327,16 +327,16 @@ pub(crate) struct Elaboration<'s> {
     /// `type` that is it is written (`local.rs`, `unbound_type`).
     pub(crate) kernel: &'s mut luminus_kernel::Kernel,
     /// Where each constructor of the block was written.
-    pub(crate) fields: HashMap<Member, Written>,
+    pub(crate) fields: Map<Member, Written>,
 
     pub(crate) scope: Vec<ScopeEntry<'s>>,
-    innermost: HashMap<&'s str, usize>,
+    innermost: Map<&'s str, usize>,
     /// The innermost entry of each origin in scope.
-    innermost_of: HashMap<Local<Unknown>, usize, WordBuildHasher>,
+    innermost_of: Map<Local<Unknown>, usize>,
     pub(crate) binders: Vec<BinderRecord<'s>>,
     spans: Vec<Span>,
     pub(crate) statements_made: u32,
-    pub(crate) locals: HashMap<Local<Unknown>, u32, WordBuildHasher>,
+    pub(crate) locals: Map<Local<Unknown>, u32>,
 
     clock: u64,
 
@@ -372,7 +372,7 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) site_places: Vec<(Site, Place)>,
     /// The mention of the lemma of each rule of computation a comparison
     /// read, by the address of its block and its member.
-    rule_mentions: HashMap<(usize, Member), Term>,
+    rule_mentions: Map<(usize, Member), Term>,
 
     reads: RefCell<Reads<'s>>,
 
@@ -407,7 +407,7 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) dependents: crate::loops::Dependents,
     /// The members decided while the block is written: an action by its
     /// type, or an erased function, which is none.
-    pub(crate) decided: HashMap<Member, bool, WordBuildHasher>,
+    pub(crate) decided: Map<Member, bool>,
 }
 
 /// What lives for the statement in work: `start` makes it anew, so
@@ -416,7 +416,7 @@ pub(crate) struct Elaboration<'s> {
 pub(crate) struct OfStatement<'s> {
     /// The part in work each block, `match` or loop ends, by its node
     /// (`loops.rs`, `hand_on`).
-    pub(crate) ends_at: HashMap<Node, usize>,
+    pub(crate) ends_at: Map<Node, usize>,
     /// The `type` whose constructors are being written.
     pub(crate) forming: Option<Member>,
     /// Where the binders of the function type whose result is written
@@ -467,7 +467,7 @@ pub(crate) struct OfStatement<'s> {
 
 #[derive(Default)]
 struct Reads<'s> {
-    seen: HashSet<(usize, Member, Part), WordBuildHasher>,
+    seen: Set<(usize, Member, Part)>,
     order: Vec<(&'s Arc<Block>, Member, Part)>,
 }
 
@@ -483,13 +483,13 @@ impl<'s> Elaboration<'s> {
             alias_versions: vec![PersistentMap::new()],
             aliases: 0,
             names_read: Vec::new(),
-            names_seen: HashSet::new(),
+            names_seen: Set::default(),
             roles_read: Vec::new(),
             roles_in_work: Vec::new(),
             instances_in_work: Vec::new(),
             instances_failed: Vec::new(),
-            held: HashMap::new(),
-            premises: HashMap::new(),
+            held: Map::default(),
+            premises: Map::default(),
             reading_role: None,
             writer: Writer::new(),
             statement,
@@ -497,19 +497,19 @@ impl<'s> Elaboration<'s> {
             standing_at: At::Node(statement.root()),
             names,
             imported: Vec::new(),
-            own: HashMap::new(),
-            own_types: HashMap::new(),
+            own: Map::default(),
+            own_types: Map::default(),
             shapes: Vec::new(),
             refined: None,
             differ: None,
-            fields: HashMap::new(),
+            fields: Map::default(),
             scope: Vec::new(),
-            innermost: HashMap::new(),
-            innermost_of: HashMap::default(),
+            innermost: Map::default(),
+            innermost_of: Map::default(),
             binders: Vec::new(),
             spans: Vec::new(),
             statements_made: 0,
-            locals: HashMap::default(),
+            locals: Map::default(),
             clock: 0,
             unknowns: Unknowns::default(),
             logs: Logs::default(),
@@ -522,7 +522,7 @@ impl<'s> Elaboration<'s> {
             cycles: crate::termination::Cycles::default(),
             places: Vec::new(),
             site_places: Vec::new(),
-            rule_mentions: HashMap::new(),
+            rule_mentions: Map::default(),
             reads: RefCell::default(),
             sequences_ended: Vec::new(),
             closed: Vec::new(),
@@ -531,7 +531,7 @@ impl<'s> Elaboration<'s> {
             meetings: Vec::new(),
             unreached: 0,
             dependents: crate::loops::Dependents::default(),
-            decided: HashMap::default(),
+            decided: Map::default(),
         }
     }
 

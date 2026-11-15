@@ -24,9 +24,6 @@
 //! Time and space: O(1) for each value, each term and environment, and
 //! each variable met, once each.
 
-use std::collections::HashSet;
-
-use luminus_structures::WordBuildHasher;
 use luminus_terms::{Declaration, Form, Term};
 
 use crate::rules::check::Check;
@@ -35,6 +32,7 @@ use crate::rules::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Instance, LiteralNode, Local,
     Value,
 };
+use luminus_structures::Set;
 
 /// What a walk met that it may be looking for.
 #[derive(Clone, Copy, Debug)]
@@ -87,8 +85,8 @@ pub(crate) struct Walk<'a, U> {
     /// The locals with a value not walked through: each is itself, and
     /// what its value names is not named.
     opaque: &'a [Local<U>],
-    values: HashSet<(Value<U>, bool), WordBuildHasher>,
-    terms: HashSet<(Instance, Term, Environment, u32, u32), WordBuildHasher>,
+    values: Set<(Value<U>, bool)>,
+    terms: Set<(Instance, Term, Environment, u32, u32)>,
 }
 
 impl<'a, U: Copy + Eq + std::hash::Hash> Walk<'a, U> {
@@ -98,8 +96,8 @@ impl<'a, U: Copy + Eq + std::hash::Hash> Walk<'a, U> {
             types_after: None,
             values_only: false,
             opaque: &[],
-            values: HashSet::default(),
-            terms: HashSet::default(),
+            values: Set::default(),
+            terms: Set::default(),
         }
     }
 

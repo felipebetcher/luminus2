@@ -91,8 +91,6 @@
 //! `n`, as any decision tree does (Maranget 2008, section 9). Space: the
 //! rows of the splits on the way.
 
-use std::collections::HashMap;
-
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
     Arm, BinderPart, BranchPart, DefaultPart, Equation, Exclusion, Expected, Fresh, Hypothesis,
@@ -110,6 +108,7 @@ use crate::front::{self, Front};
 use crate::loops::Handed;
 use crate::names::Constructor;
 use crate::statements::Writing;
+use luminus_structures::Map;
 
 /// A value a pattern may look at.
 #[derive(Clone, Copy)]
@@ -170,11 +169,11 @@ pub(crate) struct Rows {
     /// The place each place is a field of, with the name of the field,
     /// and how each place that was split is taken apart: what the value
     /// no row takes is written from (`witness`).
-    from: HashMap<usize, (usize, Option<String>)>,
-    taken: HashMap<usize, Taken>,
+    from: Map<usize, (usize, Option<String>)>,
+    taken: Map<usize, Taken>,
     /// The join point of each body that more than one leaf takes, by the
     /// node of the body (`join_row`).
-    joins: HashMap<Node, Join>,
+    joins: Map<Node, Join>,
     /// The label the sides of a binding with `else` call, whose body is
     /// the rest of the block (`sides_with_exits`).
     rest: Option<Join>,
@@ -272,9 +271,9 @@ pub(crate) fn match_rows<'s>(
         subject: Some(subject.kept()),
         root: Some(root.kept()),
         order: None,
-        from: HashMap::new(),
-        taken: HashMap::new(),
-        joins: HashMap::new(),
+        from: Map::default(),
+        taken: Map::default(),
+        joins: Map::default(),
         rest: None,
         dead: 0,
         block: None,
@@ -329,9 +328,9 @@ pub(crate) fn bind_rows<'s>(
         subject: Some(subject.kept()),
         root: Some(root.kept()),
         order: None,
-        from: HashMap::new(),
-        taken: HashMap::new(),
-        joins: HashMap::new(),
+        from: Map::default(),
+        taken: Map::default(),
+        joins: Map::default(),
         rest: None,
         dead: 0,
         block: Some((writing.depth, writing.ends)),
@@ -354,7 +353,7 @@ pub(crate) fn bind_rows<'s>(
     // given, and the branches after `else` several leaves take, each
     // then one join point in front of the binding (`match_rows`).
     let mut reached = match others.is_empty() {
-        true => HashMap::new(),
+        true => Map::default(),
         false => rows.reached(check, &written)?,
     };
     let rest = reached.remove(&Gives::Rest);
@@ -1030,7 +1029,7 @@ impl Rows {
         type_: Value<Unknown>,
     ) -> Elab<(Vec<Option<u32>>, Vec<u32>, bool)> {
         let statement = check.run().statement;
-        let by_name: HashMap<Option<&str>, u32> = constructors
+        let by_name: Map<Option<&str>, u32> = constructors
             .iter()
             .enumerate()
             .map(|(number, constructor)| (constructor.name.as_deref(), number as u32))
@@ -1258,7 +1257,7 @@ impl Rows {
 
     /// The bodies of `reached` that more than one leaf takes, in the order
     /// they are written.
-    fn taken_twice(reached: HashMap<Gives, Reached>) -> Vec<(Node, Reached)> {
+    fn taken_twice(reached: Map<Gives, Reached>) -> Vec<(Node, Reached)> {
         let mut shared: Vec<(Node, Reached)> = reached
             .into_iter()
             .filter_map(|(gives, reached)| match gives {
@@ -1599,8 +1598,8 @@ impl Rows {
     }
 
     /// What each body of the rows is reached by (`reach`).
-    fn reached(&mut self, check: &mut Ck<'_>, rows: &[Row]) -> Elab<HashMap<Gives, Reached>> {
-        let mut reached = HashMap::new();
+    fn reached(&mut self, check: &mut Ck<'_>, rows: &[Row]) -> Elab<Map<Gives, Reached>> {
+        let mut reached = Map::default();
         let places = self.places.len();
         let counted = check.nested(|check| self.reach(check, rows.to_vec(), &mut reached));
         self.places.truncate(places);
@@ -1618,7 +1617,7 @@ impl Rows {
         &mut self,
         check: &mut Ck<'_>,
         rows: Vec<Row>,
-        reached: &mut HashMap<Gives, Reached>,
+        reached: &mut Map<Gives, Reached>,
     ) -> Elab<()> {
         let rows = self.read(check, rows)?;
         let (place, pattern) = match rows.first() {

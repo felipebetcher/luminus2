@@ -52,7 +52,6 @@ mod meetings;
 mod oracle;
 mod runner;
 
-use std::collections::HashMap;
 use std::fmt::Write;
 use std::path::Path;
 use std::process::ExitCode;
@@ -61,6 +60,7 @@ use std::time::{Duration, Instant};
 use luminus_cli::{Report, available_threads, check_with, in_parallel};
 use luminus_diagnostics::{Diagnostic, FixRound, Location, Sources as _};
 use luminus_kernel::Limits;
+use luminus_structures::Map;
 use runner::{
     Checked, Mark, Program, Tunings, caught, on_large_stack, programs, real, severity_word,
     tuning_holds, tunings,
@@ -287,12 +287,12 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
     let program = Program::new(name, path)?;
     if name.starts_with("syntax/") {
         if run.nets.programs {
-            let checked = Checked::once(&program, &HashMap::new())?;
+            let checked = Checked::once(&program, &Map::default())?;
             first.failed = written(&program, &checked, run.tunings)?;
         }
         return Ok(());
     }
-    let sources = program.sources(&HashMap::new())?;
+    let sources = program.sources(&Map::default())?;
     let base = runner::base(Limits::default());
     let mut kernel = base.kernel();
     let poison = run.nets.oracle.then(|| oracle::poison(&mut kernel));
@@ -330,7 +330,7 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
 fn tuned(program: &Program, report: &Report, run: Tunings, tuning: usize) -> String {
     let (limits, said) = tunings(run, &program.name)[tuning];
     let holds = caught(|| {
-        let sources = program.sources(&HashMap::new())?;
+        let sources = program.sources(&Map::default())?;
         tuning_holds(program, &sources, report, limits, said)
     })
     .unwrap_or_else(|message| Err(format!("  the compiler panicked {said}: {message}\n")));
@@ -409,7 +409,7 @@ fn fixes_hold(
 ) -> Result<(), String> {
     let diagnostics = before.report.diagnostics();
     let round = FixRound::choose(diagnostics);
-    let mut texts = HashMap::new();
+    let mut texts = Map::default();
     for file in round.files() {
         let source = before.sources.source(file);
         texts.insert(real(Path::new(source.path)), round.apply(file, source.text));

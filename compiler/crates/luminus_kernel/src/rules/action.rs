@@ -57,6 +57,7 @@ use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::value::{
     Closure, Elimination, Global, Head, Holding, LiteralNode, Local, Neutral, Origin, Value,
 };
+use luminus_structures::Set;
 
 /// What the rule of a call answers of the call.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -529,7 +530,7 @@ fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
         work.push((binders.get(position).type_, position as u32, 0));
     }
     work.push((result, binders.len() as u32, 0));
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = Set::default();
     while let Some((term, before, inside)) = work.pop() {
         // A term that sees no binder of the type calls through none.
         if reader.free_range(term) <= inside || !seen.insert((term, before, inside)) {

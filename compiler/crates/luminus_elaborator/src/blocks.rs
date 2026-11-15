@@ -45,10 +45,11 @@
 //! blocks) for the order. Space: the names of the file and the mentions.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::BinaryHeap;
 
 use luminus_structures::strongly_connected;
 
+use luminus_structures::{Map, Set};
 use luminus_syntax::{
     BinderForm, Children, Expression, Node, Pattern, Postfix, Statement, StatementForm, Token,
 };
@@ -107,10 +108,10 @@ struct Hidden<'a, 's> {
     /// The names followed that a local binds, innermost last.
     bound: Vec<&'s str>,
     /// How many locals hide each.
-    times: HashMap<&'s str, u32>,
+    times: Map<&'s str, u32>,
     /// Where writes are followed: the place in `bound` of each local of
     /// each name, innermost last.
-    places: Option<HashMap<&'s str, Vec<u32>>>,
+    places: Option<Map<&'s str, Vec<u32>>>,
     /// Where writes are followed: the token of the binder of each local
     /// of `bound`, none for `self`.
     binders: Vec<Option<Token>>,
@@ -181,13 +182,13 @@ pub(crate) struct Uses<'s> {
     /// The names each block, `match`, `loop`, lambda and function of the
     /// statement writes and does not bind, in the order of their first
     /// write.
-    pub(crate) written: HashMap<Node, Vec<Written<'s>>>,
+    pub(crate) written: Map<Node, Vec<Written<'s>>>,
     /// For each binder, by the token of its name, the paths from it that
     /// take an address (`language/memory.md`, A local with an address):
     /// fields, then `.pointer` or an index. Whether one goes through a
     /// `Pointer`, and so takes no address of the binder, is told by the
     /// types where the binder is bound (`places.rs`, `has_cell`).
-    pub(crate) addressed: HashMap<Token, Vec<Addressing>>,
+    pub(crate) addressed: Map<Token, Vec<Addressing>>,
 }
 
 /// A path from a binder that takes an address: its fields, then
@@ -296,8 +297,8 @@ fn walk_with<'s>(
     let mut hidden = Hidden {
         followed,
         bound: Vec::new(),
-        times: HashMap::new(),
-        places: writes.is_some().then(HashMap::new),
+        times: Map::default(),
+        places: writes.is_some().then(Map::default),
         binders: Vec::new(),
     };
     let mut work = Vec::new();
@@ -609,8 +610,8 @@ pub fn blocks(statements: &[Statement<'_>]) -> Vec<BlockSource> {
     let mut node: Vec<usize> = (0..count).collect();
     // The statement that brought each name into scope, and the
     // declarations that have no definition yet.
-    let mut scope: HashMap<&str, usize> = HashMap::new();
-    let mut declared: HashMap<&str, usize> = HashMap::new();
+    let mut scope: Map<&str, usize> = Map::default();
+    let mut declared: Map<&str, usize> = Map::default();
     let mut edges: Vec<Vec<usize>> = vec![Vec::new(); count];
     for (index, statement) in statements.iter().enumerate() {
         if let Role::Defines(name) = role(*statement)
@@ -711,7 +712,7 @@ pub struct PathWritten {
 /// or alone, that no local of its statement and no statement of the top
 /// level before its own hides. O(the nodes of the file).
 #[must_use]
-pub fn reaches(statements: &[Statement<'_>], roots: &HashSet<&str>) -> Vec<PathWritten> {
+pub fn reaches(statements: &[Statement<'_>], roots: &Set<&str>) -> Vec<PathWritten> {
     let mut visible = roots.clone();
     let mut paths = Vec::new();
     for (index, statement) in statements.iter().enumerate() {

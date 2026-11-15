@@ -54,14 +54,13 @@
 //! candidate, and one quiet question for each condition. Space: the
 //! values visited.
 
-use std::collections::HashSet;
-
 use luminus_kernel::{Budget, ProofPart, ProofStep, Shape, Value};
 use luminus_terms::Unknown;
 
 use crate::deciders::{Answer, Goal};
 use crate::elaboration::{Ck, Elab};
 use crate::roles::Role;
+use luminus_structures::Set;
 
 /// What the rules with a condition gave of some values.
 #[derive(Default)]
@@ -80,7 +79,7 @@ pub(crate) struct Steps {
 
 /// The values visited by the steps of one goal, kept across the
 /// readings of its procedure, so that each is visited once.
-pub(crate) type Visited = HashSet<Value<Unknown>>;
+pub(crate) type Visited = Set<Value<Unknown>>;
 
 /// The instances of the rules with a condition at the values and at what
 /// they hold, and at the right side of each instance in turn.

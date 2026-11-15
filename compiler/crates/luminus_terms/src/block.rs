@@ -24,20 +24,18 @@ use std::sync::Arc;
 use luminus_structures::{Id, Name};
 
 use crate::builder::TermBuilder;
-use std::collections::HashMap;
-
-use luminus_structures::WordBuildHasher;
 
 use crate::form::{Declaration, Import, Kind, Member, Site, Target, Term, Termination, Unknown};
 use crate::levels::Levels;
 use crate::store::{Entry, Node, StatementKind, Store, Tag, WAITS, pack_kind};
+use luminus_structures::Map;
 
 pub struct Block {
     pub(crate) store: Store,
     pub(crate) levels: Levels,
     /// The site of each path, by the site it stands under and the site
     /// read there.
-    path_sites: HashMap<(u32, u32), u32, WordBuildHasher>,
+    path_sites: Map<(u32, u32), u32>,
 }
 
 impl Drop for Block {
@@ -408,7 +406,7 @@ impl TermBuilder {
             kinds: &self.kinds,
             to: Store::new(),
             terms: vec![0; self.store.nodes.len()],
-            raised: HashMap::default(),
+            raised: Map::default(),
             shifts: std::cell::RefCell::default(),
             imports: vec![None; self.store.imports.len()],
             names: Vec::new(),
@@ -421,8 +419,8 @@ impl TermBuilder {
                 .collect(),
             heights: Vec::new(),
             placed,
-            apart_imports: HashMap::default(),
-            apart_sites: HashMap::default(),
+            apart_imports: Map::default(),
+            apart_sites: Map::default(),
         };
         // A definition whose cycle nobody closed is closed here, alone,
         // after every position of the builder.
@@ -623,7 +621,7 @@ struct Link {
 #[derive(Default)]
 struct Shifts {
     links: Vec<(Link, u32)>,
-    numbers: HashMap<Link, u32, WordBuildHasher>,
+    numbers: Map<Link, u32>,
 }
 
 impl Shifts {
@@ -710,7 +708,7 @@ struct Freezer<'b> {
     /// For each term of the builder, the word of its plain copy, or zero.
     terms: Vec<u32>,
     /// The word of each copy that raises variables.
-    raised: HashMap<Piece, u32, WordBuildHasher>,
+    raised: Map<Piece, u32>,
     shifts: std::cell::RefCell<Shifts>,
     imports: Vec<Option<Import>>,
     /// For each name of the builder, the word of its copy, or zero.
@@ -718,7 +716,7 @@ struct Freezer<'b> {
     /// For each site of the builder, the word of its copy, or zero.
     sites: Vec<u32>,
     /// The sites of the builder that are paths.
-    paths: HashMap<u32, (u32, u32), WordBuildHasher>,
+    paths: Map<u32, (u32, u32)>,
     /// For each term of the block, the greatest height of the definitions
     /// of other blocks it mentions.
     heights: Vec<u32>,
@@ -726,9 +724,9 @@ struct Freezer<'b> {
     placed: &'b [Placed],
     /// The slot of each member of a block set apart that the block
     /// mentions, by the member of the builder it was.
-    apart_imports: HashMap<u32, Import, WordBuildHasher>,
+    apart_imports: Map<u32, Import>,
     /// The site the mentions of each slot of a block set apart share.
-    apart_sites: HashMap<u32, u32, WordBuildHasher>,
+    apart_sites: Map<u32, u32>,
 }
 
 /// Where a member of a builder is in a block a freeze writes: one of its

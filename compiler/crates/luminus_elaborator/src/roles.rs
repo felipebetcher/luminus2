@@ -36,7 +36,6 @@
 //! The texts are parsed once in a process, and `fits_expected` costs the
 //! walk of the text and one conversion.
 
-use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
@@ -47,6 +46,7 @@ use luminus_terms::{Block, Member, Read, Stating, Term, Unknown};
 use crate::elaboration::{Ck, Elab, Elaboration, Stop, attempt, give_up, node as at_node};
 use crate::expression::{own, role_mention};
 use crate::names::Stands;
+use luminus_structures::Map;
 
 macro_rules! roles {
     (@expected) => {
@@ -407,7 +407,7 @@ pub struct Roles {
     /// The file and the name of each module of roles, by its number
     /// among them.
     modules: Vec<(u32, String)>,
-    declared: HashMap<Role, (u32, u32)>,
+    declared: Map<Role, (u32, u32)>,
 }
 
 impl Roles {
@@ -507,14 +507,14 @@ pub(crate) struct Reading {
 /// part, by its role and its constructor.
 struct Texts {
     tree: SyntaxTree,
-    statements: HashMap<(Role, Option<u32>), usize>,
+    statements: Map<(Role, Option<u32>), usize>,
 }
 
 fn texts() -> &'static Texts {
     static TEXTS: OnceLock<Texts> = OnceLock::new();
     TEXTS.get_or_init(|| {
         let mut source = String::new();
-        let mut statements = HashMap::new();
+        let mut statements = Map::default();
         for &role in Role::ALL {
             let Some(expected) = role.expected() else {
                 continue;

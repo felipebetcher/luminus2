@@ -96,15 +96,14 @@
 //! since its mark and forgets every answer kept since, which both name
 //! values past the mark.
 
-use std::collections::HashMap;
-
-use luminus_structures::{Id, Memo, Table, WordBuildHasher};
+use luminus_structures::{Id, Memo, Table};
 use luminus_terms::{Class, Member, Read as _, Site, Term};
 
 use crate::rules::action::Ran;
 
 use crate::rules::collect::{Collecting, Written, Young};
 use crate::rules::level::{Found, Level, LevelNode};
+use luminus_structures::Map;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Value<U> {
@@ -917,24 +916,24 @@ pub struct Region<U> {
     pub(crate) walked: Memo<(crate::rules::walk::Asked, Value<U>), crate::rules::walk::Kept>,
     /// What the body of each function of the block in work ran, where it
     /// ran an action or leans on a member not decided yet (`action.rs`).
-    pub(crate) ran: HashMap<Term, Ran, WordBuildHasher>,
+    pub(crate) ran: Map<Term, Ran>,
     /// What `ran` held for each key kept while a checkpoint is open,
     /// for its rollback.
     ran_before: Vec<(Term, Option<Ran>)>,
     /// Whether a declared function is an action by its type, by its block
     /// and its member.
-    pub(crate) by_type: HashMap<(u32, Member), bool, WordBuildHasher>,
+    pub(crate) by_type: Map<(u32, Member), bool>,
     /// Whether a `type` needs a tag, by its block and its member
     /// (`matching.rs`).
-    pub(crate) tags: HashMap<(u32, Member), bool, WordBuildHasher>,
+    pub(crate) tags: Map<(u32, Member), bool>,
     /// The binders the type of a function calls through, for each
     /// function type read: a range of `called_positions`.
-    pub(crate) called: HashMap<(u32, Term), (u32, u32), WordBuildHasher>,
+    pub(crate) called: Map<(u32, Term), (u32, u32)>,
     pub(crate) called_positions: Vec<u32>,
     /// For each member read, where its skipped positions start among
     /// `skipped_positions`, how many binders it has, and whether one is
     /// skipped (`convert.rs`).
-    pub(crate) skipped: HashMap<(u32, Member), (u32, u32, bool), WordBuildHasher>,
+    pub(crate) skipped: Map<(u32, Member), (u32, u32, bool)>,
     /// Whether each binder of those members is declared of a proposition
     /// or of a token type.
     pub(crate) skipped_positions: Vec<bool>,
@@ -942,7 +941,7 @@ pub struct Region<U> {
     /// `read_entries`, or none where it may read all it sees
     /// (`reads.rs`). By the block of the term, the term, and whether the
     /// scrutinee of a `match` is passed over.
-    pub(crate) reads: HashMap<ReadsOf, Option<(u32, u32)>, WordBuildHasher>,
+    pub(crate) reads: Map<ReadsOf, Option<(u32, u32)>>,
     /// The variables those terms read, each with a field or `WHOLE`.
     pub(crate) read_entries: Vec<(u32, u32)>,
     /// The members the provisional bindings lean on.
@@ -1019,15 +1018,15 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             settled: 0,
             dropped: 0,
             walked: Memo::new(),
-            ran: HashMap::default(),
+            ran: Map::default(),
             ran_before: Vec::new(),
-            by_type: HashMap::default(),
-            tags: HashMap::default(),
-            called: HashMap::default(),
+            by_type: Map::default(),
+            tags: Map::default(),
+            called: Map::default(),
             called_positions: Vec::new(),
-            skipped: HashMap::default(),
+            skipped: Map::default(),
             skipped_positions: Vec::new(),
-            reads: HashMap::default(),
+            reads: Map::default(),
             read_entries: Vec::new(),
             provisional: Vec::new(),
             trail: Vec::new(),

@@ -105,8 +105,6 @@
 //! the proof, O(its steps), each a quote of the values it names. Space:
 //! the nodes.
 
-use std::collections::HashMap;
-
 use luminus_decide::closure::{
     By, Closed, Closure, Conflict, Constructor, Head, HeadForm, Node, Position, Step,
 };
@@ -120,6 +118,7 @@ use luminus_terms::{Member, Read as _, Target as Import, Unknown};
 use crate::deciders::{self, Answer, Failure, Proof, Split};
 use crate::elaboration::{Ck, Elab};
 use crate::roles::Role;
+use luminus_structures::{Map, Set};
 
 /// The form of a goal: an equation, or `Empty`, which a contradiction of
 /// the hypotheses decides.
@@ -187,12 +186,12 @@ struct Lemmas {
 struct Reader {
     closure: Closure,
     nodes: Vec<Read>,
-    heads: HashMap<(usize, Member), Option<Head>>,
+    heads: Map<(usize, Member), Option<Head>>,
     callees: Vec<Callee>,
     /// The leaves of each variable, one for each type it is read at that
     /// converts with no other: an equation at `List(Content(T))` says
     /// nothing of an array read at `Array(T, n)`.
-    locals: HashMap<Local<Unknown>, Vec<Node>>,
+    locals: Map<Local<Unknown>, Vec<Node>>,
     /// The leaves that are no variable, told apart by conversion.
     others: Vec<Node>,
     /// The heads of tuples and of fields made, each with the type it reads,
@@ -209,9 +208,9 @@ struct Reader {
     /// read at, where its reading met no record being expanded: a value
     /// two places share, as both operands of `self(w1) + self(w1)`, is
     /// read once, inside the expansion of a record as outside.
-    interned: HashMap<(Value<Unknown>, bool), (Value<Unknown>, Node)>,
+    interned: Map<(Value<Unknown>, bool), (Value<Unknown>, Node)>,
     /// Each former whose constructors were met, numbered.
-    formers: HashMap<(usize, Member), u32>,
+    formers: Map<(usize, Member), u32>,
     quotient: Option<(usize, Member)>,
     /// The proof and the type of each equation given, by its place.
     equations: Vec<Given>,
@@ -273,7 +272,7 @@ pub(crate) fn closure(check: &mut Ck<'_>, goal: &deciders::Goal<'_>) -> Elab<Ans
             sides.extend([left, right]);
         }
     }
-    let mut visited = crate::conditional::Visited::new();
+    let mut visited = crate::conditional::Visited::default();
     let steps =
         check.nested(|check| crate::conditional::steps(check, goal, &sides, &mut visited))?;
     if let Some(budget) = steps.stopped {
@@ -435,16 +434,16 @@ fn new_reader(check: &mut Ck<'_>) -> Reader {
     Reader {
         closure: Closure::new(),
         nodes: Vec::new(),
-        heads: HashMap::new(),
+        heads: Map::default(),
         callees: Vec::new(),
-        locals: HashMap::new(),
+        locals: Map::default(),
         others: Vec::new(),
         tuples: Vec::new(),
         fields: Vec::new(),
         expanding: Vec::new(),
         cuts: 0,
-        interned: HashMap::new(),
-        formers: HashMap::new(),
+        interned: Map::default(),
+        formers: Map::default(),
         quotient,
         equations: Vec::new(),
         differences: Vec::new(),
@@ -503,7 +502,7 @@ fn stated_equal(
     let type_ = equation_of(check, reader, lemmas, left, right)?;
     let mut writing = Writing {
         steps: Vec::new(),
-        placed: HashMap::new(),
+        placed: Map::default(),
     };
     let place = proof_of(check, reader, lemmas, &mut writing, left, right)?;
     solved_hole(check, type_, &writing, place)
@@ -611,7 +610,7 @@ fn on_values(
     };
     let mut writing = Writing {
         steps: Vec::new(),
-        placed: HashMap::new(),
+        placed: Map::default(),
     };
     let mut proofs = Vec::with_capacity(replaced.len());
     for &(position, argument, value) in replaced {
@@ -799,7 +798,7 @@ fn search(
     };
     let mut writing = Writing {
         steps: Vec::new(),
-        placed: HashMap::new(),
+        placed: Map::default(),
     };
     let result = match (conflict, goal) {
         (Some(conflict), _) => {
@@ -874,16 +873,16 @@ struct Exchange {
     /// Each pair of numbers asked of the arithmetic, with how many
     /// equations had been stated when it was asked: asked again only once
     /// more are.
-    asked: HashMap<(Node, Node), usize>,
+    asked: Map<(Node, Node), usize>,
     /// The pairs of calls asked cast.
     cast: Vec<(Node, Node)>,
     /// The pairs asked of the arithmetic that it did not prove equal.
     undecided: Vec<(Node, Node)>,
     /// Each call made equal to what it computes to, with the nodes put
     /// in place of its arguments (`reduced`).
-    reduced: std::collections::HashSet<Vec<u32>>,
+    reduced: Set<Vec<u32>>,
     /// Whether each node is of a number type the arithmetic reads.
-    numbers: HashMap<Node, bool>,
+    numbers: Map<Node, bool>,
 }
 
 impl Exchange {
@@ -1126,7 +1125,7 @@ fn shared(
             }
         }
     }
-    let mut firsts: HashMap<Node, Node> = HashMap::new();
+    let mut firsts: Map<Node, Node> = Map::default();
     for at in 0..reader.nodes.len() {
         let node = Node(at as u32);
         if !exchange.is_number(check, reader, node) {
@@ -2151,7 +2150,7 @@ fn numbers_apart(
 /// explanation was written at.
 struct Writing {
     steps: Vec<ProofStep>,
-    placed: HashMap<u32, usize>,
+    placed: Map<u32, usize>,
 }
 
 impl Writing {

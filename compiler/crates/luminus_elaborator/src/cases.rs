@@ -78,7 +78,6 @@
 //! read); then a probe and the driver's question at each node, the nodes
 //! at most the budget. Space: the proof, one branch for each node.
 
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use luminus_kernel::{
@@ -89,6 +88,7 @@ use luminus_terms::{Read as _, Unknown};
 use crate::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
 use crate::elaboration::{Ck, Elab};
 use crate::roles::Role;
+use luminus_structures::Set;
 
 /// The former of a type, as the hypotheses are kept by head
 /// (`unify.rs`, `head_of`).
@@ -439,7 +439,7 @@ fn former_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Former>> 
 /// value a neutral eliminates, and not under a binder. O(the values
 /// read).
 fn waited(check: &mut Ck<'_>, roots: &[Value<Unknown>]) -> Elab<Vec<Waited>> {
-    let mut seen = HashSet::new();
+    let mut seen = Set::default();
     let mut found = Vec::new();
     let mut work: Vec<Value<Unknown>> = roots.iter().rev().copied().collect();
     while let Some(value) = work.pop() {

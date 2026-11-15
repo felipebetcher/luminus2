@@ -72,6 +72,7 @@ use crate::rules::value::{
     Magnitude, Neutral, NeutralNode, Origin, Region, Rigid, RigidNode, Suspended, SuspensionNode,
     TupleNode, Value,
 };
+use luminus_structures::Set;
 
 /// Where the region stood when the run of the machine in work began.
 #[derive(Clone, Copy, Debug)]
@@ -311,7 +312,7 @@ pub(crate) struct Collecting<U> {
     work: Vec<Work<U>>,
     seen: Vec<u32>,
     followed: Marks,
-    followed_older: std::collections::HashSet<u32, luminus_structures::WordBuildHasher>,
+    followed_older: Set<u32>,
     way: Vec<Neutral<U>>,
     /// The neutrals of the definitions mentioned in the run.
     mentioned: Vec<Neutral<U>>,
@@ -326,7 +327,7 @@ impl<U> Default for Collecting<U> {
             work: Vec::new(),
             seen: Vec::new(),
             followed: Marks::new(0, 0),
-            followed_older: std::collections::HashSet::default(),
+            followed_older: Set::default(),
             way: Vec::new(),
             mentioned: Vec::new(),
             older: Vec::new(),
@@ -383,7 +384,7 @@ struct Marker<'r, U> {
     /// The young neutrals whose steps were followed already.
     followed: Marks,
     /// The older ones.
-    followed_older: std::collections::HashSet<u32, luminus_structures::WordBuildHasher>,
+    followed_older: Set<u32>,
     /// The neutrals on the way of the steps being followed.
     way: Vec<Neutral<U>>,
     /// Whether an answer was kept through a neutral during the run.

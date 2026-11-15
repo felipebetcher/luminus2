@@ -14,14 +14,12 @@
 //! Whoever renames or drops what the keys name asks again about each
 //! answer added since a mark (`keep_since`): O(1) for each.
 
-use std::collections::HashMap;
+use crate::Map;
 use std::hash::Hash;
-
-use crate::WordBuildHasher;
 
 pub struct Memo<K, V> {
     /// Each answer with its place in `order`.
-    answers: HashMap<K, (V, u32), WordBuildHasher>,
+    answers: Map<K, (V, u32)>,
     order: Vec<K>,
 }
 
@@ -29,7 +27,7 @@ impl<K: Copy + Eq + Hash, V: Copy> Memo<K, V> {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            answers: HashMap::default(),
+            answers: Map::default(),
             order: Vec::new(),
         }
     }
@@ -54,10 +52,10 @@ impl<K: Copy + Eq + Hash, V: Copy> Memo<K, V> {
     pub fn insert_since(&mut self, key: K, answer: V, floor: usize) {
         let at = self.order.len() as u32;
         match self.answers.entry(key) {
-            std::collections::hash_map::Entry::Vacant(entry) => {
+            crate::Entry::Vacant(entry) => {
                 entry.insert((answer, at));
             }
-            std::collections::hash_map::Entry::Occupied(mut entry) => {
+            crate::Entry::Occupied(mut entry) => {
                 if entry.get().1 as usize >= floor {
                     return;
                 }

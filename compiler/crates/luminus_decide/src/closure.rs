@@ -67,7 +67,7 @@
 //! explanation O(the steps it writes), each pair once; the cycle O(n).
 //! A budget of merges only refuses (`Closed::Stopped`). Space: O(n).
 
-use std::collections::HashMap;
+use luminus_structures::Map;
 
 /// A node: a leaf or a head applied to nodes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
@@ -209,7 +209,7 @@ pub struct Closure {
     heads: Vec<HeadForm>,
     shapes: Vec<Shape>,
     arguments: Vec<Node>,
-    interned: HashMap<Vec<u32>, Node>,
+    interned: Map<Vec<u32>, Node>,
     /// The class of each node, the node that names it.
     class: Vec<Node>,
     /// The members of each class, read where the node is its name.
@@ -220,7 +220,7 @@ pub struct Closure {
     constructor: Vec<Option<Node>>,
     /// The table of signatures: a head and the classes of its compared
     /// arguments and the nodes of its fixed ones.
-    signatures: HashMap<Vec<u32>, Node>,
+    signatures: Map<Vec<u32>, Node>,
     forest: Vec<Option<(Node, Edge)>>,
     given: Vec<(Node, Node)>,
     differences: Vec<(Node, Node)>,
@@ -251,12 +251,12 @@ impl Closure {
             heads: Vec::new(),
             shapes: Vec::new(),
             arguments: Vec::new(),
-            interned: HashMap::new(),
+            interned: Map::default(),
             class: Vec::new(),
             members: Vec::new(),
             uses: Vec::new(),
             constructor: Vec::new(),
-            signatures: HashMap::new(),
+            signatures: Map::default(),
             forest: Vec::new(),
             given: Vec::new(),
             differences: Vec::new(),
@@ -706,7 +706,7 @@ impl Closure {
     /// that agree but in their numbers).
     #[must_use]
     pub fn numbers_asked(&self) -> Vec<(Node, Node)> {
-        let mut groups: HashMap<Vec<u32>, Vec<Node>> = HashMap::new();
+        let mut groups: Map<Vec<u32>, Vec<Node>> = Map::default();
         for node in 0..self.closed {
             let node = Node(node as u32);
             let Some((head, arguments)) = self.applied(node) else {
@@ -737,7 +737,7 @@ impl Closure {
             groups.entry(key).or_default().push(node);
         }
         let mut asked: Vec<(Node, Node)> = Vec::new();
-        let mut seen: HashMap<(Node, Node), ()> = HashMap::new();
+        let mut seen: Map<(Node, Node), ()> = Map::default();
         for calls in groups.values() {
             for (at, &one) in calls.iter().enumerate() {
                 for &other in &calls[at + 1..] {
@@ -778,7 +778,7 @@ impl Closure {
     /// agree but at those positions).
     #[must_use]
     pub fn casts_asked(&self) -> Vec<(Node, Node)> {
-        let mut groups: HashMap<Vec<u32>, Vec<Node>> = HashMap::new();
+        let mut groups: Map<Vec<u32>, Vec<Node>> = Map::default();
         for node in 0..self.closed {
             let node = Node(node as u32);
             let Some((head, arguments)) = self.applied(node) else {
@@ -915,7 +915,7 @@ impl Closure {
 struct Explainer<'c> {
     closure: &'c Closure,
     steps: Vec<Step>,
-    proved: HashMap<(Node, Node), u32>,
+    proved: Map<(Node, Node), u32>,
 }
 
 impl<'c> Explainer<'c> {
@@ -923,7 +923,7 @@ impl<'c> Explainer<'c> {
         Self {
             closure,
             steps: Vec::new(),
-            proved: HashMap::new(),
+            proved: Map::default(),
         }
     }
 
@@ -1000,7 +1000,7 @@ impl<'c> Explainer<'c> {
     fn path(&self, from: Node, to: Node) -> Vec<(Node, Node, Edge)> {
         let forest = &self.closure.forest;
         let mut up_from: Vec<(Node, Node, Edge)> = Vec::new();
-        let mut on_path: HashMap<Node, usize> = HashMap::new();
+        let mut on_path: Map<Node, usize> = Map::default();
         let mut at = from;
         on_path.insert(at, 0);
         while let Some((parent, edge)) = forest[at.0 as usize] {

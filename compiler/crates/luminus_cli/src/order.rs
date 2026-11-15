@@ -22,6 +22,7 @@ use luminus_diagnostics::File;
 use luminus_structures::strongly_connected;
 
 use crate::Sources;
+use luminus_structures::Map;
 
 /// The order of the modules of a run.
 pub(crate) struct Order {
@@ -126,7 +127,7 @@ fn cycle(sources: &Sources, reaches: &[Vec<usize>], members: &[usize], part: &[u
             .filter(|target| inside(*target))
     };
     // The file each was first reached from.
-    let mut from: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    let mut from: Map<usize, usize> = Map::default();
     let mut queue = std::collections::VecDeque::from([first]);
     let mut last = first;
     'search: while let Some(file) = queue.pop_front() {
@@ -135,7 +136,7 @@ fn cycle(sources: &Sources, reaches: &[Vec<usize>], members: &[usize], part: &[u
                 last = file;
                 break 'search;
             }
-            if let std::collections::hash_map::Entry::Vacant(entry) = from.entry(target) {
+            if let luminus_structures::Entry::Vacant(entry) = from.entry(target) {
                 entry.insert(file);
                 queue.push_back(target);
             }

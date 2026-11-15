@@ -109,8 +109,6 @@
 //! other), a truncated difference O(the facts made), and a function read
 //! by cases at most four cases. Space: the problem and the atoms.
 
-use std::collections::HashMap;
-
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{FractionLaw, Known, LawKind, Operation, Stating};
@@ -120,6 +118,7 @@ use crate::rules::judgment::Bound;
 use crate::rules::numbers::Computed;
 use crate::rules::run::{Conversion, Run, Wrong};
 use crate::rules::value::{Elimination, Global, Head, Value};
+use luminus_structures::Map;
 
 /// What each unknown of the problem stands for.
 #[derive(Clone, Debug)]
@@ -244,7 +243,7 @@ struct FractionSort {
 /// A polynomial: a coefficient for each product of unknowns, sorted;
 /// the empty product is the constant. A coefficient is rational, as the
 /// value of a closed part is; a form is whole (`Reader::form`).
-type Polynomial = HashMap<Vec<u32>, Rational>;
+type Polynomial = Map<Vec<u32>, Rational>;
 
 /// What a proposition says.
 enum Said {
@@ -294,10 +293,10 @@ struct Reader<U> {
     atoms: Vec<(Value<U>, Sort, u32)>,
     /// What each value met was read as, at a sort: a value met again,
     /// as a term shared by two places of a sum, is read once.
-    read: HashMap<(Value<U>, Sort), Result<Polynomial, Unread>>,
-    products: HashMap<Vec<u32>, u32>,
+    read: Map<(Value<U>, Sort), Result<Polynomial, Unread>>,
+    products: Map<Vec<u32>, u32>,
     /// The calls read as unknowns: which call, and its operands.
-    made: HashMap<(u8, Vec<Form>), u32>,
+    made: Map<(u8, Vec<Form>), u32>,
     /// The calls read as a product, a quotient or a remainder.
     calls: Vec<Value<U>>,
     /// Where what is read now comes from.
@@ -327,9 +326,9 @@ impl<U: Copy> Reader<U> {
             unknowns: Vec::new(),
             extent: Extent::Whole,
             atoms: Vec::new(),
-            read: HashMap::new(),
-            products: HashMap::new(),
-            made: HashMap::new(),
+            read: Map::default(),
+            products: Map::default(),
+            made: Map::default(),
             calls: Vec::new(),
             source: Source::Goal,
             excluded,
@@ -524,7 +523,7 @@ fn constant(value: Integer) -> Polynomial {
 
 /// A rational constant.
 fn ratio(value: Rational) -> Polynomial {
-    let mut polynomial = Polynomial::new();
+    let mut polynomial = Polynomial::default();
     if !value.is_zero() {
         polynomial.insert(Vec::new(), value);
     }
@@ -556,7 +555,7 @@ fn atom_polynomial(unknown: u32, sort: Sort) -> Polynomial {
 }
 
 fn single(unknown: u32) -> Polynomial {
-    let mut polynomial = Polynomial::new();
+    let mut polynomial = Polynomial::default();
     polynomial.insert(vec![unknown], Rational::whole(Integer::ONE));
     polynomial
 }
@@ -577,13 +576,13 @@ fn add(polynomial: &mut Polynomial, other: Polynomial, times: &Integer) {
 }
 
 fn multiplied(left: &Polynomial, right: &Polynomial) -> Polynomial {
-    let mut product = Polynomial::new();
+    let mut product = Polynomial::default();
     for (one, of_one) in left {
         for (other, of_other) in right {
             let mut factors = one.clone();
             factors.extend_from_slice(other);
             factors.sort_unstable();
-            let mut term = Polynomial::new();
+            let mut term = Polynomial::default();
             term.insert(factors, of_one.times(of_other));
             add(&mut product, term, &Integer::ONE);
         }
@@ -2761,7 +2760,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             });
         }
         Ok(Some(Ok(match largest {
-            None => Polynomial::new(),
+            None => Polynomial::default(),
             Some(largest) => polynomial_of(reader, &largest),
         })))
     }
@@ -3221,7 +3220,7 @@ fn interpret<U: Copy>(
     let mut next = || operands.next().unwrap_or_default();
     match (operation, system) {
         (Operation::Negation, _) => {
-            let mut negated = Polynomial::new();
+            let mut negated = Polynomial::default();
             add(&mut negated, next(), &Integer::from(-1));
             negated
         }
@@ -3255,7 +3254,7 @@ fn interpret<U: Copy>(
             by_signs(reader, operation, x, y)
         }
         // An order is no number: its fact is read where a proposition is.
-        _ => Polynomial::new(),
+        _ => Polynomial::default(),
     }
 }
 
@@ -3326,7 +3325,7 @@ fn polynomial_of<U: Copy>(reader: &Reader<U>, form: &Form) -> Polynomial {
             StandsFor::Product(factors) => factors.clone(),
             _ => vec![*unknown],
         };
-        let mut term = Polynomial::new();
+        let mut term = Polynomial::default();
         term.insert(monomial, Rational::whole(Integer::ONE));
         add(&mut polynomial, term, coefficient);
     }
@@ -3349,7 +3348,7 @@ fn guard(form: Form) -> Vec<Form> {
 /// a remainder of the same forms share `q`.
 fn quotient<U: Copy>(reader: &mut Reader<U>, a: Form, n: Form) -> Polynomial {
     if n.is_constant() && n.constant.is_zero() {
-        return Polynomial::new();
+        return Polynomial::default();
     }
     single(quotient_unknown(reader, a, n))
 }
@@ -3512,13 +3511,13 @@ fn by_signs<U: Copy>(reader: &mut Reader<U>, function: Operation, x: Form, y: Fo
             let (a, n) = (magnitude(&x, *x_above), magnitude(&y, *y_above));
             let read = match function {
                 Operation::Quotient => {
-                    let mut read = Polynomial::new();
+                    let mut read = Polynomial::default();
                     let sign = if x_above == y_above { 1 } else { -1 };
                     add(&mut read, quotient(reader, a, n), &Integer::from(sign));
                     read
                 }
                 Operation::Remainder => {
-                    let mut read = Polynomial::new();
+                    let mut read = Polynomial::default();
                     let sign = if *x_above { 1 } else { -1 };
                     add(&mut read, remainder(reader, a, n), &Integer::from(sign));
                     read
@@ -3562,7 +3561,7 @@ fn by_signs<U: Copy>(reader: &mut Reader<U>, function: Operation, x: Form, y: Fo
                         }
                     }
                 }
-                _ => Polynomial::new(),
+                _ => Polynomial::default(),
             };
             let guards: Vec<Form> = x_guard.iter().chain(y_guard).cloned().collect();
             cases.push((guards, read));

@@ -118,6 +118,7 @@ use crate::names::{At, Place};
 use crate::unknowns::{Purpose, Waiting, Waits};
 use crate::walk::take_up;
 use luminus_kernel::{Escape, Renaming};
+use luminus_structures::Map;
 
 /// Compares two values where the head of `flexible` is the unsolved
 /// `unknown`. The unknown is solved with the other value as conversion
@@ -1015,29 +1016,29 @@ pub(crate) struct Hypotheses {
     /// The fewest binders `indexed` held since the innermost mark
     /// (`Log`).
     lowest: usize,
-    by_head: std::collections::HashMap<Option<(usize, u32)>, Vec<Hypothesis>>,
+    by_head: Map<Option<(usize, u32)>, Vec<Hypothesis>>,
     /// The equations, each under the head of each of its sides
     /// (`side_of`): a cast looks one up by the sides it asks
     /// (`equations_of_sides`).
-    by_side: std::collections::HashMap<Side, Vec<Hypothesis>>,
+    by_side: Map<Side, Vec<Hypothesis>>,
     /// The facts of function type that end in a type looked for in scope
     /// and no proposition, by the head of that result: a fact of a
     /// judgment read off a type, `function (n: Natural) ->
     /// Splits(F(n))` (`language/proofs.md`, Proofs).
-    by_result_head: std::collections::HashMap<(usize, u32), Vec<Hypothesis>>,
+    by_result_head: Map<(usize, u32), Vec<Hypothesis>>,
     /// The binders of a type no constructor of which can be built: each
     /// is a contradiction (`language/proofs.md`, Contradiction).
     never_built: Vec<Hypothesis>,
     /// The tokens, by the head of their type: each a local or a field at
     /// any depth of one (`tokens/`).
-    by_token_head: std::collections::HashMap<crate::tokens::Head, Vec<Token>>,
+    by_token_head: Map<crate::tokens::Head, Vec<Token>>,
     /// The same tokens, by the root of their address as written
     /// (`addresses.rs`).
-    by_root: std::collections::HashMap<crate::addresses::Root, Vec<Token>>,
+    by_root: Map<crate::addresses::Root, Vec<Token>>,
     /// The links the equations of addresses in scope make, by the local
     /// each defines and by the root it defines it under (`addresses.rs`).
-    defined_by: std::collections::HashMap<luminus_kernel::Local<Unknown>, Vec<Linked>>,
-    defined_under: std::collections::HashMap<luminus_kernel::Local<Unknown>, Vec<Linked>>,
+    defined_by: Map<luminus_kernel::Local<Unknown>, Vec<Linked>>,
+    defined_under: Map<luminus_kernel::Local<Unknown>, Vec<Linked>>,
 }
 
 /// A binder of the scope entered, the number it was entered under, and
@@ -1125,10 +1126,14 @@ pub(crate) struct Token {
 }
 
 /// A hypothesis: the binder it is, or is a field of, with its place in
-/// the scope, its value and its type.
+/// the scope, its value and its type. The binder and its fields share a
+/// place, and stand in the order they were entered (`order`), so the
+/// hypotheses gathered from the index stand in one order in every run:
+/// the index is keyed by heads, which name blocks by their address.
 #[derive(Clone, Copy)]
 struct Hypothesis {
     position: u32,
+    order: u32,
     entered: u32,
     value: Value<Unknown>,
     type_: Value<Unknown>,
@@ -1198,6 +1203,11 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
         let Value::Local(local) = value else {
             continue;
         };
+        let mut order = 0;
+        let mut next = || {
+            order += 1;
+            order
+        };
         // The variable, then its fields at any depth, each a record met
         // once on the way down. A local held at `ghost` holds no token in
         // hand: what its fields name is erased.
@@ -1217,6 +1227,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
         if matches!(check.built(type_), Ok(luminus_kernel::Built::Never)) {
             let found = Hypothesis {
                 position: position as u32,
+                order: next(),
                 entered,
                 value,
                 type_,
@@ -1235,6 +1246,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
             if let Some([_, left, right]) = check.equal_sides(type_)? {
                 let found = Hypothesis {
                     position: position as u32,
+                    order: next(),
                     entered,
                     value,
                     type_,
@@ -1305,6 +1317,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                 let head = head_of(check, type_)?;
                 let found = Hypothesis {
                     position: position as u32,
+                    order: next(),
                     entered,
                     value,
                     type_,
@@ -1325,6 +1338,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
             } else if let Some(head) = result_head(check, type_)? {
                 let found = Hypothesis {
                     position: position as u32,
+                    order: next(),
                     entered,
                     value,
                     type_,
@@ -1343,6 +1357,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                 // as `Solid(T)` to `Filled(value)`: kept with no head.
                 let found = Hypothesis {
                     position: position as u32,
+                    order: next(),
                     entered,
                     value,
                     type_,
@@ -1533,7 +1548,7 @@ pub(crate) fn facts_here(
                 .collect()
         })
         .unwrap_or_default();
-    found.sort_by_key(|fact| std::cmp::Reverse(fact.position));
+    found.sort_by_key(|fact| std::cmp::Reverse((fact.position, fact.order)));
     Ok(found
         .into_iter()
         .map(|fact| (fact.value, fact.type_))
@@ -2064,7 +2079,7 @@ pub(crate) fn hypotheses_in_scope(
         .filter(|found| standing(indexed, found.position, found.entered))
         .copied()
         .collect();
-    all.sort_by_key(|found| found.position);
+    all.sort_by_key(|found| (found.position, found.order));
     Ok(all
         .into_iter()
         .map(|found| (found.value, found.type_))

@@ -1,0 +1,4 @@
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "its order follows the hash of its keys, which changes between runs: use luminus_structures::Map" },
+    { path = "std::collections::HashSet", reason = "its order follows the hash of its keys, which changes between runs: use luminus_structures::Set" },
+]

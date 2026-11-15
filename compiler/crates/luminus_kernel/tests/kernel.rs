@@ -1,13 +1,13 @@
 //! The kernel through its public interface: blocks it admits, blocks it
 //! refuses, and the rules run by someone who has unknowns.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use luminus_kernel::{
     Check, Conversion, Environment, Facts, Fresh, Kernel, LeastRanks, Limits, Node, Ranks, Refusal,
     Refused, Region, Run, Shown, Value, Writer, Wrong,
 };
+use luminus_structures::Map;
 use luminus_terms::{
     Binder, Block, Bound, Declaration, Default, Import, Kind, Measure, Member, Read, Target, Term,
     TermBuilder, Unknown, Variable,
@@ -493,7 +493,7 @@ struct Trial<'s> {
     writer: Writer,
     blocks: &'s [Arc<Block>],
     /// The term of each value the test may solve an unknown to.
-    terms: HashMap<Value<Unknown>, Term>,
+    terms: Map<Value<Unknown>, Term>,
 }
 
 impl<'s> Run<'s> for Trial<'s> {
@@ -559,7 +559,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     let trial = Trial {
         writer: Writer::over(builder),
         blocks: &blocks,
-        terms: HashMap::new(),
+        terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
     let mut value = |term| {
@@ -592,7 +592,7 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
     let trial = Trial {
         writer: Writer::default(),
         blocks: &[],
-        terms: HashMap::new(),
+        terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
 

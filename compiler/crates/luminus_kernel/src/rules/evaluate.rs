@@ -92,6 +92,7 @@ use crate::rules::value::{
     Global, Head, Instance, InstanceNode, LiteralNode, Mention, Neutral, Region, RigidNode, Since,
     Source, Suspended, SuspensionNode, Value,
 };
+use luminus_structures::Set;
 
 struct SourceNode<'s> {
     /// None for the block in work.
@@ -607,7 +608,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     pub(crate) fn closed_as_they_stand(&mut self, arguments: Arguments) -> Result<bool, Wrong> {
         use crate::rules::value::Elimination;
         let mut stack = Vec::new();
-        let mut seen: std::collections::HashSet<Value<U>> = std::collections::HashSet::new();
+        let mut seen: Set<Value<U>> = Set::default();
         let environment = |region: &crate::rules::value::Region<U>,
                            stack: &mut Vec<Value<U>>,
                            mut at: Environment|

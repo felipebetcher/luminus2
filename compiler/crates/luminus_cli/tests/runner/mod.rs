@@ -16,7 +16,6 @@
 // Each test uses a part of this.
 #![allow(dead_code)]
 
-use std::collections::HashMap;
 use std::fmt::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -26,6 +25,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use luminus_cli::{Base, Report, Sources, check_syntax};
 use luminus_diagnostics::{Code, Diagnostic, Location, Severity, Sources as _, write_text};
 use luminus_kernel::{Collection, Limits, Shortcuts, Stacks, Tuning};
+use luminus_structures::Map;
 
 /// The folder of the programs.
 pub fn tests() -> PathBuf {
@@ -101,7 +101,7 @@ pub fn base(limits: Limits) -> Arc<Base> {
     };
     let made = cell.get_or_init(|| {
         let roots = [(LIBRARY.to_owned(), library())];
-        let sources = Sources::load(&roots, &[], &HashMap::new(), 1)
+        let sources = Sources::load(&roots, &[], &Map::default(), 1)
             .expect("the library of the tests is read");
         Arc::new(Base::new(&sources, limits).0)
     });
@@ -247,7 +247,7 @@ impl Program {
     /// The files of the program, with the text of a file, by its path as
     /// the file system names it, where it is not the one on disk; a
     /// build where the program is marked one.
-    pub fn sources(&self, texts: &HashMap<PathBuf, String>) -> Result<Sources, String> {
+    pub fn sources(&self, texts: &Map<PathBuf, String>) -> Result<Sources, String> {
         let mut sources = Sources::load(&self.roots, &self.paths, texts, 1)
             .map_err(|error| format!("  {error}\n"))?;
         if let Some(built) = &self.built
@@ -278,10 +278,7 @@ pub struct Checked<'program> {
 impl<'program> Checked<'program> {
     /// Checks a program once, with the text of a file, by its path as the
     /// file system names it, where it is not the one on disk.
-    pub fn once(
-        program: &'program Program,
-        texts: &HashMap<PathBuf, String>,
-    ) -> Result<Self, String> {
+    pub fn once(program: &'program Program, texts: &Map<PathBuf, String>) -> Result<Self, String> {
         let failed = |error| format!("  {error}\n");
         // A program of `syntax/` is about what the parser says of it.
         let (sources, report) = if program.name.starts_with("syntax/") {
@@ -310,7 +307,7 @@ impl<'program> Checked<'program> {
     /// `tunings` the run takes (`tuning_holds`).
     pub fn new(
         program: &'program Program,
-        texts: &HashMap<PathBuf, String>,
+        texts: &Map<PathBuf, String>,
         run: Tunings,
     ) -> Result<Self, String> {
         let checked = Self::once(program, texts)?;

@@ -9,6 +9,7 @@ use luminus_elaborator::{
     roles_declared,
 };
 use luminus_kernel::{Collection, Kernel, Limits, Part, Region, Tuning};
+use luminus_structures::Set;
 use luminus_syntax::parse;
 use luminus_terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement, Unknown};
 
@@ -864,8 +865,8 @@ struct Stated {
 /// The mention nodes of a block, and how many there would be if a site
 /// were no part of a mention.
 fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
-    let mut seen = std::collections::HashSet::new();
-    let mut found = std::collections::HashSet::new();
+    let mut seen = Set::default();
+    let mut found = Set::default();
     let mut work = Vec::new();
     for member in block.members() {
         match block.declaration(member).unwrap() {
@@ -1011,7 +1012,7 @@ fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
             }
         }
     }
-    let targets: std::collections::HashSet<_> = found.iter().map(|(target, _)| target).collect();
+    let targets: Set<_> = found.iter().map(|(target, _)| target).collect();
     (found.len(), targets.len())
 }
 

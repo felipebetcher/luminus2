@@ -62,13 +62,13 @@ use luminus_elaborator::{
     Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, elaborate, written,
 };
 use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Prototype, Region, Rule};
-use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
 use crate::order::{Order, order};
 use crate::parallel::in_order;
 use crate::{Sources, available_threads};
+use luminus_structures::{Map, Set};
 
 /// What could not be checked: a definition, behind the name of its
 /// module, and the first name it mentions that has no type; or a module
@@ -250,7 +250,7 @@ pub struct Base {
     limits: Limits,
     admitted: AdmittedBlocks,
     /// Each module, by its name.
-    modules: HashMap<String, Kept>,
+    modules: Map<String, Kept>,
 }
 
 /// A module of a base and what it was checked from.
@@ -271,7 +271,7 @@ impl Base {
         Self {
             limits,
             admitted: AdmittedBlocks::default(),
-            modules: HashMap::new(),
+            modules: Map::default(),
         }
     }
 
@@ -282,7 +282,7 @@ impl Base {
         let none = Self::none(limits);
         let kernel = none.kernel();
         let run = run(sources, &kernel, &none);
-        let mut modules = HashMap::new();
+        let mut modules = Map::default();
         for file in sources.files() {
             let Some(module) = &run.modules[file.index()] else {
                 continue;
@@ -450,9 +450,9 @@ fn reached_failures(sources: &Sources, found: &[Found]) -> Vec<Diagnostic<Locati
             .iter()
             .any(|diagnostic| diagnostic.code.severity() == Severity::Error)
     };
-    let mut by_address = HashMap::new();
-    let mut by_head: HashMap<usize, Vec<(File, usize)>> = HashMap::new();
-    let mut by_module = HashMap::new();
+    let mut by_address = Map::default();
+    let mut by_head: Map<usize, Vec<(File, usize)>> = Map::default();
+    let mut by_module = Map::default();
     for file in sources.files() {
         by_module.insert(sources.module(file), file);
         for (index, failed) in found[file.index()].failed.iter().enumerate() {
@@ -493,7 +493,7 @@ fn reached_failures(sources: &Sources, found: &[Found]) -> Vec<Diagnostic<Locati
             .collect()
     };
     let mut reported = Vec::new();
-    let mut seen: HashSet<(File, usize)> = HashSet::new();
+    let mut seen: Set<(File, usize)> = Set::default();
     for file in sources.files().filter(|file| sources.named(*file)) {
         for (index, from) in found[file.index()].failed.iter().enumerate() {
             let mut work = next(file, index);
@@ -799,7 +799,7 @@ fn symbols_agree(
     found: &[Found],
     diagnostics: &mut Vec<Diagnostic<Location>>,
 ) {
-    let mut first: HashMap<&[u8], &Symbol> = HashMap::new();
+    let mut first: Map<&[u8], &Symbol> = Map::default();
     for file in order.files.iter().filter(|file| !sources.library(**file)) {
         let mut symbols: Vec<&Symbol> = found[file.index()].symbols.iter().collect();
         symbols.sort_by_key(|symbol| symbol.place.start);

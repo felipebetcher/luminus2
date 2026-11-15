@@ -43,16 +43,13 @@
 //! fields once where its scope ends. Space: one slot for each local
 //! bound, and one for each field a path names.
 
-use std::collections::HashMap;
-
-use luminus_structures::WordBuildHasher;
-
 use super::{Analysis, At, Entered, Match, Paths, Rule, Using};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::{Event, Fault, FaultKind, SubjectKind};
 use crate::rules::run::{Run, Wrong};
 use crate::rules::value::{Origin, Value};
+use luminus_structures::Map;
 
 /// What a `match` counted at a slot: its number, how many of its branches
 /// used the slot, and where one did.
@@ -99,7 +96,7 @@ pub(super) struct Uses<P> {
     /// The binders in scope that are checked where their scope ends.
     bound: Vec<u32>,
     /// The slot each subject that was taken apart filled, by its event.
-    taken: HashMap<u32, u32, WordBuildHasher>,
+    taken: Map<u32, u32>,
     branches: Vec<Branches<P>>,
     /// Where `bound` stood where each function around began.
     functions: Vec<usize>,
@@ -112,7 +109,7 @@ impl<P: Copy> Uses<P> {
             slots: Vec::new(),
             trail: Vec::new(),
             bound: Vec::new(),
-            taken: HashMap::default(),
+            taken: Map::default(),
             branches: Vec::new(),
             functions: Vec::new(),
         }

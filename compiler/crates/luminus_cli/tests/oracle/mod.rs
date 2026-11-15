@@ -48,7 +48,7 @@ mod copy;
 mod mutants;
 mod refusals;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
@@ -64,6 +64,7 @@ use luminus_terms::{Block, Class, Read, Target, Term, TermBuilder};
 
 use crate::runner::{Tunings, caught, on_large_stack};
 use copy::{Change, Others, copy, copy_trying, walk};
+use luminus_structures::{Map, Set};
 use mutants::{Mutant, MutantKind, Operator, mutants, unit_of};
 use refusals::{Reach, reached, reasons};
 
@@ -74,7 +75,10 @@ pub struct Options {
     tunings: Tunings,
     /// The blocks mutated so far, by their fingerprint: a block that
     /// several programs elaborate is mutated once.
-    seen: Mutex<HashSet<u64>>,
+    seen: Mutex<Set<u64>>,
+    /// The fingerprint of each block reached, by its address, with the
+    /// block, so that no other block takes the address (`fingerprint`).
+    prints: Mutex<Prints>,
     /// Whether the blocks of the base the programs are checked over were
     /// given to the oracle: with the first program, which reads them
     /// beneath its own.
@@ -96,7 +100,8 @@ impl Options {
         Self {
             operators,
             tunings,
-            seen: Mutex::new(HashSet::new()),
+            seen: Mutex::new(Set::default()),
+            prints: Mutex::new(Map::default()),
             beneath: AtomicBool::new(false),
         }
     }
@@ -133,7 +138,7 @@ impl Options {
 /// are checked whole, and how many the units have.
 pub fn select(units: &mut [Unit]) -> (usize, usize) {
     let all = units.iter().map(|unit| unit.mutants.len()).sum();
-    let mut least: HashMap<&MutantKind, (usize, u64, usize, usize)> = HashMap::new();
+    let mut least: Map<&MutantKind, (usize, u64, usize, usize)> = Map::default();
     let mut evidence: Vec<Vec<bool>> = units
         .iter()
         .map(|unit| vec![false; unit.mutants.len()])
@@ -414,7 +419,7 @@ pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options)
     let kernel = Arc::new(kernel);
     let mut units = Vec::new();
     for block in blocks {
-        let print = fingerprint(&block, &others);
+        let print = fingerprint(&block, &others, &options.prints);
         if !options.seen.lock().unwrap().insert(print) {
             continue;
         }
@@ -435,13 +440,62 @@ pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options)
     units
 }
 
-/// A hash of what a block holds, so that one block that several programs
-/// elaborate is mutated once.
-fn fingerprint(block: &Block, others: &Others) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    let mut seen = |seen: copy::Seen<'_>| format!("{:?}", seen.form).hash(&mut hasher);
-    walk(block, others, &mut seen);
-    hasher.finish()
+/// The fingerprint of each block reached, by its address, with the block.
+type Prints = Map<usize, (Arc<Block>, u64)>;
+
+/// A hash of what a block holds, what it states of each member, and each
+/// block it names, so that one block that several programs elaborate is
+/// mutated once, and two blocks that differ only in what they import or
+/// state are not taken for one. A block's
+/// print is found once a run, after those of the blocks it imports, by a
+/// stack of its own: O(the occurrences of the blocks reached).
+fn fingerprint(block: &Arc<Block>, others: &Others, prints: &Mutex<Prints>) -> u64 {
+    let address = |block: &Arc<Block>| Arc::as_ptr(block) as usize;
+    let mut stack = vec![(Arc::clone(block), false)];
+    while let Some((top, imports_done)) = stack.pop() {
+        if prints.lock().unwrap().contains_key(&address(&top)) {
+            continue;
+        }
+        if !imports_done {
+            stack.push((Arc::clone(&top), true));
+            stack.extend(top.imports().map(|import| (Arc::clone(import), false)));
+            continue;
+        }
+        let imported: Map<usize, u64> = {
+            let printed = prints.lock().unwrap();
+            top.imports()
+                .map(|import| (address(import), printed[&address(import)].1))
+                .collect()
+        };
+        let mut hasher = DefaultHasher::new();
+        let mut seen = |seen: copy::Seen<'_>| {
+            format!("{:?}", seen.form).hash(&mut hasher);
+            if let luminus_terms::Form::Mention(Target::Imported(import), _) = seen.form {
+                let (block, member) = top.imported(import);
+                imported[&address(block)].hash(&mut hasher);
+                member.index().hash(&mut hasher);
+            }
+        };
+        walk(&top, others, &mut seen);
+        // What the block states of each member beside its terms, which
+        // the changes to a whole member are made of.
+        for member in top.members() {
+            format!(
+                "{:?} {:?} {:?} {:?}",
+                top.declaration(member),
+                top.stated(member),
+                top.written(member),
+                top.constructors(member)
+            )
+            .hash(&mut hasher);
+        }
+        let print = hasher.finish();
+        prints
+            .lock()
+            .unwrap()
+            .insert(address(&top), (Arc::clone(&top), print));
+    }
+    prints.lock().unwrap()[&address(block)].1
 }
 
 /// For each occurrence of a block, the occurrence a change there is
@@ -458,7 +512,7 @@ fn tried_at(block: &Block, others: &Others) -> Vec<Option<usize>> {
         seen.push((seen_here.term, seen_here.parent));
     };
     walk(block, others, &mut look);
-    let mut places: HashMap<Term, u32> = HashMap::new();
+    let mut places: Map<Term, u32> = Map::default();
     for (term, _) in &seen {
         *places.entry(*term).or_default() += 1;
     }
@@ -770,7 +824,7 @@ fn shown(
             frozen,
             Lowered {
                 ranks,
-                own: HashSet::new(),
+                own: Set::default(),
                 lowered: Arc::clone(lowered),
             },
         ),
@@ -787,7 +841,7 @@ fn shown(
 struct Lowered {
     ranks: LeastRanks,
     /// The levels asked of that are sorts of the block.
-    own: HashSet<Node>,
+    own: Set<Node>,
     lowered: Arc<AtomicBool>,
 }
 

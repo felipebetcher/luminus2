@@ -109,6 +109,7 @@ use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
 use crate::expression::{Operand, call_with, check_against, stand_at, unknown_type};
 use crate::front;
 use crate::signatures::{Item, SourceBinders};
+use luminus_structures::Map;
 
 /// A part in work whose ends give what it writes.
 pub(crate) struct Ends<'s> {
@@ -379,7 +380,7 @@ pub(crate) fn parent_of(check: &mut Ck<'_>, node: Node) -> Option<Node> {
 /// Where each name is written in a statement, by the place of its token,
 /// and the parent of each node. O(the tokens and the nodes).
 fn places_of<'s>(statement: luminus_syntax::Statement<'s>) -> NamePlaces<'s> {
-    let mut places: std::collections::HashMap<&'s str, Vec<u32>> = std::collections::HashMap::new();
+    let mut places: Map<&'s str, Vec<u32>> = Map::default();
     for token in statement.tokens(statement.root()) {
         if statement.token_kind(token) == luminus_syntax::TokenKind::Name {
             places
@@ -401,10 +402,7 @@ fn places_of<'s>(statement: luminus_syntax::Statement<'s>) -> NamePlaces<'s> {
 
 /// Where each name is written in a statement, and the parent of each
 /// node (`places_of`).
-pub(crate) type NamePlaces<'s> = (
-    std::collections::HashMap<&'s str, Vec<u32>>,
-    Vec<Option<Node>>,
-);
+pub(crate) type NamePlaces<'s> = (Map<&'s str, Vec<u32>>, Vec<Option<Node>>);
 
 /// The names a part of the statement in work writes and does not bind,
 /// each with whether some write is of the name whole.
@@ -1799,11 +1797,7 @@ fn handed_locals<'s>(
 #[derive(Default)]
 pub(crate) struct Dependents {
     indexed: Vec<u32>,
-    of: std::collections::HashMap<
-        luminus_kernel::Local<Unknown>,
-        Vec<Dependent>,
-        luminus_structures::WordBuildHasher,
-    >,
+    of: Map<luminus_kernel::Local<Unknown>, Vec<Dependent>>,
 }
 
 /// A local whose type names another: its binder and its place in the

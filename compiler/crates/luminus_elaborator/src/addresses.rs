@@ -22,10 +22,10 @@
 //! a class is O(the links of its locals), each a lookup.
 
 use luminus_kernel::{Local, Shape, Value};
-use luminus_structures::WordBuildHasher;
 use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab};
+use luminus_structures::Set;
 
 /// The key the tokens of the scope are kept under: the local an address
 /// starts from, or, for a token whose address starts from no local or
@@ -160,8 +160,7 @@ pub(crate) fn link(
 /// reads: the root its links lead up to, then every local the links
 /// define under that one, each once.
 pub(crate) fn class(check: &mut Ck<'_>, root: Local<Unknown>) -> Elab<Vec<Local<Unknown>>> {
-    let mut seen: std::collections::HashSet<Local<Unknown>, WordBuildHasher> =
-        std::collections::HashSet::default();
+    let mut seen: Set<Local<Unknown>> = Set::default();
     seen.insert(root);
     let mut top = root;
     while let Some(up) = crate::unify::defined_by(check, top)?
@@ -172,8 +171,7 @@ pub(crate) fn class(check: &mut Ck<'_>, root: Local<Unknown>) -> Elab<Vec<Local<
         seen.insert(top);
     }
     let mut class = vec![top];
-    let mut reached: std::collections::HashSet<Local<Unknown>, WordBuildHasher> =
-        std::collections::HashSet::default();
+    let mut reached: Set<Local<Unknown>> = Set::default();
     reached.insert(top);
     let mut at = 0;
     while at < class.len() {

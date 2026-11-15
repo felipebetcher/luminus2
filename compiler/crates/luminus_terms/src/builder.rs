@@ -16,10 +16,9 @@
 //! binders aside in O(1) and stands at a depth of binders no `Variable`
 //! names, which is how a solution is written after its binders closed.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use luminus_structures::{Id, InternTable, Name, WordBuildHasher, hash_words};
+use luminus_structures::{Id, InternTable, Name, hash_words};
 
 use crate::block::Block;
 use crate::form::{
@@ -31,6 +30,7 @@ use crate::store::{
     Entry, Node, OPEN, Store, TAKE, Tag, WAITS, pack_class, pack_kind, pack_mark,
     pack_mark_and_default, pack_target, read_store,
 };
+use luminus_structures::Map;
 
 /// A binder that `bind` opened, until a constructor closes it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -108,8 +108,8 @@ pub struct TermBuilder {
     pub(crate) solutions: Vec<Option<Term>>,
     /// The kind each unknown that stands for one was found to be.
     pub(crate) kinds: Vec<Option<Kind>>,
-    slots: HashMap<(usize, Member), Import, WordBuildHasher>,
-    paths: HashMap<(u32, u32), Site, WordBuildHasher>,
+    slots: Map<(usize, Member), Import>,
+    paths: Map<(u32, u32), Site>,
     /// The clock of the block: it advances at each declaration, at each
     /// body and at each cycle closed, so that each is written at a
     /// position of its own.
@@ -137,8 +137,8 @@ impl TermBuilder {
             serials: 0,
             solutions: Vec::new(),
             kinds: Vec::new(),
-            slots: HashMap::default(),
-            paths: HashMap::default(),
+            slots: Map::default(),
+            paths: Map::default(),
             clock: 0,
             rules: Vec::new(),
             too_large: false,

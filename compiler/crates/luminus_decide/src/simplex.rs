@@ -22,6 +22,7 @@
 //! operation on rationals; `check` makes pivots by Bland's rule, which
 //! ends. Space: the tableau, a row for each basic variable.
 
+use luminus_structures::Map;
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{FactRef, Form};
 
@@ -145,7 +146,7 @@ pub(crate) enum Checked {
 }
 
 pub(crate) struct Tableau {
-    slacks: std::collections::HashMap<Vec<(u32, Integer)>, usize>,
+    slacks: Map<Vec<(u32, Integer)>, usize>,
     /// The form of each slack, by its variable less the unknowns.
     slack_forms: Vec<Vec<(u32, Integer)>>,
     unknowns: usize,
@@ -171,7 +172,7 @@ impl Tableau {
     pub(crate) fn new(unknowns: u32, rational: &[bool]) -> Self {
         let count = unknowns as usize;
         let mut tableau = Self {
-            slacks: std::collections::HashMap::new(),
+            slacks: Map::default(),
             slack_forms: Vec::new(),
             unknowns: count,
             lower: vec![None; count],
