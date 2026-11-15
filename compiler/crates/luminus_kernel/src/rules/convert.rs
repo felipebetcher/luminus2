@@ -2423,6 +2423,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let former = self.state.region.rigids[former.0];
         let constructors = self.state.constructor_mentions(&self.run, former.mention);
+        // A scrutinee whose type is no `type` of the constructors the
+        // branches name, as an array a `match` on a list reads as the
+        // list of its cells (`language/memory.md`, Arrays): the two terms
+        // are not shown one.
+        if branches
+            .iter()
+            .any(|&(number, _)| constructors.get(number as usize).is_none())
+        {
+            return Ok(Conversion::Different);
+        }
         let scrutinee = self.state.region.local(type_);
         let mut arms = vec![(Arm::Motive, vec![scrutinee])];
         for (number, fields) in branches {
