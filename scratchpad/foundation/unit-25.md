@@ -164,14 +164,28 @@ per instance in the module that declares it.
   operator trait's field holds at that instance (`operator_of` reads the
   slot's fields, not the role list).
 
-## Steps, each landing alone
+## Where it stands
 
-1. The table: `Reading::Instance`, the key, the orphan check, LUS1007,
-   the chain of goals, `Names::instances`, the lookup, the stage generalized to
-   every slot, a failed slot. The prelude's and the library's instances
-   written `#[instance]`. Rows a1.15, a5.21, a5.22, a5.23. Lands first,
-   so 19, 20 and 26 build on it.
-2. The kernel's `Stating::Instance` and `Check::instance`.
-3. Operators and `decide` through the instance's fields; the tables and
-   the instance roles leave `roles.rs`. Rows a5.24, a3.10, a3.11, a3.13,
-   a3.14.
+Built, with every row's program in `tests/` (`traits/instances.lus`,
+`traits/instance_errors.lus`, `traits/operators.lus`,
+`traits/judgments.lus`, `operators/decide.lus`, `modules/instances/`):
+the table, its stage asked first wherever a hole is decided, LUS1007 and
+the orphan rule, the chain of premises, a failed instance's slot,
+LUS2016 with its fix, `decide(P)` (`decide.rs`, shared with unit 24),
+`Known::Instance` and `Check::instance_at`. The closed `Trait` table and
+`instance` left `operators.rs`, and the 32 instance roles left
+`roles.rs`.
+
+Left: `row` and `decision` in `operators.rs`, which still name the
+operation at a number by a role. The instance's field cannot stand for
+them until the library's traits change:
+- `order_of_fixed_integer` gives `Less` as the prelude's generic `Less`,
+  which reads the instance itself: read as a field, it loops;
+- `DecidableOrder` has no decision of `<` or `<=`, only `decide`, a
+  `Comparison`, so `a < b` at `u8` would be two instructions and a
+  `match`;
+- `DecidableOrder` is a `free type` over a `free Type`, so the `Natural`,
+  the `Integer` and `Part`, whose decisions are ghost, have none;
+- each trait of arithmetic needs its `Gives` (decision 1.6) for an
+  operator of the machine to give `(r, same)` from the field;
+- the printer reads the operator of a call by its role (`operator_of`).
