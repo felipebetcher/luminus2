@@ -48,7 +48,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a7.24, a defect: `a7/m2/instance_erases.lus`.
   - a7.22, a defect: `a7/m2/no_layout.lus`, all but line 6, which is
     unit 43's.
-  - a4.37: `a4/m2/arrays.lus` (lines 4, 8).
+  - a4.37: `a4/m2/arrays.lus` line 8. Line 4 is unit 30's.
 - **From the library (#965).** `library/programs/key_stuck_at_own_key.lus` (bytes 1851, 1855, and so
   `device.lus` and every importer of bytes), a second program of a3.48.
 - **From unit 7** (`compilation.md`, `10582f4`; `changes.md` rows 86
@@ -519,6 +519,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   settle its proposition, so a wrapper takes the proposition as a binder
   of its own. The proof a keyed term owes, decided at the definition by
   cases over the key's finite type (a3.47), may settle it instead.
+- **From unit 10.** a4.37 line 4 of `a4/m2/arrays.lus`: `[0; n]` with `n`
+  a key needs the value form of a repeated array whose count is no closed
+  number. It gives LUS9004 until then.
 - **Library and model.** None.
 - **Needs.** Units 23 and 24.
 - **Size.** M, about 2,500 lines.
@@ -844,11 +847,18 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a3.36, a3.57: `a3/p2/measured_word_loop_computes.lus`.
 - **From unit 10.** a7.22, line 6 of `a7/m2/no_layout.lus` (`by_value`
   with `Chain(u8)`): LUS6002 for a type that holds itself where code runs.
-  About 25 programs of `tests/` run values of such a type (loops, usage,
-  actions, matching, and `a3/p2/key_cycle.lus`), since a structural
+  21 programs of `tests/` run values of such a type, since a structural
   measure over one is today the only way to end a recursion that runs.
-  With measures over words, this unit rewrites them to loops over words;
-  unit 10's report lists them.
+  They pass only by one condition in `copies.rs`, `has_layout`
+  (`stuck.holds_itself`), which goes when they are rewritten to loops over
+  words: `actions/definitions`, `actions/errors`,
+  `concurrency/atomic_region`, `constants/key_cycle`,
+  `constants/meetings`, `inductive/in_block`, `loops/after_a_jump`,
+  `loops/carried`, `loops/errors`, `loops/in_an_expression`,
+  `loops/local_recursion`, `loops/may_not_end`, `loops/meetings`,
+  `loops/runs`, `matching/tagless`, `meetings/contradictions`,
+  `meetings/recursion_through_unknowns`, `meetings/used_once`,
+  `usage/classes`, `usage/match_nothing_keeps`, `usage/nonregular`.
 - **Library and model.** None.
 - **Needs.** Unit 29 (words read through their view).
 - **Size.** L, about 3,000 lines.
