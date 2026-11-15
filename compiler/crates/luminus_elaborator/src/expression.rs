@@ -691,7 +691,7 @@ pub(crate) fn unapplied<'s>(
                 .iter()
                 .map(|entry| entry.local)
                 .collect();
-            front::body(check, result, |check| {
+            front::body(check, (result, None), |check| {
                 let function = crate::resolve::member(check, block, member)?;
                 let mut operands = Vec::new();
                 for local in locals {
@@ -2168,7 +2168,8 @@ pub(crate) fn match_on<'s>(
     if let Some(on) = check.waits_on(scrutinee_type)? {
         // Its ends are walked when the walk is taken up, after its
         // statement may have gone on.
-        crate::meetings::decided_before(check, node, expected)?;
+        let ends = crate::loops::ends_at(check, node);
+        crate::meetings::decided_before(check, node, ends)?;
         let step = Step::Match {
             node,
             scrutinee,
@@ -2186,7 +2187,8 @@ pub(crate) fn match_on<'s>(
         .collect();
     // A rule that reads the motive before its branches reads it decided.
     if check.reads_motive(scrutinee_type)? {
-        crate::meetings::decided_before(check, node, expected)?;
+        let ends = crate::loops::ends_at(check, node);
+        crate::meetings::decided_before(check, node, ends)?;
     }
     let sides = (scrutinee_type, scrutinee_value);
     if let Some(cast) = transport(check, node, &rows, sides, &subject, expected)? {

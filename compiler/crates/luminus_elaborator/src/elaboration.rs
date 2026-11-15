@@ -370,6 +370,9 @@ pub(crate) struct Elaboration<'s> {
 /// nothing of it outlives its statement.
 #[derive(Default)]
 pub(crate) struct OfStatement<'s> {
+    /// The part in work each block, `match` or loop ends, by its node
+    /// (`loops.rs`, `hand_on`).
+    pub(crate) ends_at: HashMap<Node, usize>,
     /// The `type` whose constructors are being written.
     pub(crate) forming: Option<Member>,
     /// Where the binders of the function type whose result is written

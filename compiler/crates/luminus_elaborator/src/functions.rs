@@ -194,7 +194,7 @@ fn function_with<'s>(
                 .map(|entry| entry.local)
                 .collect();
             crate::loops::function_body(check, |check| {
-                front::body(check, result, |check| match recursive {
+                front::body(check, (result, None), |check| match recursive {
                     true => crate::loops::local_recursion(
                         check,
                         node,
@@ -327,7 +327,7 @@ pub(crate) fn lambda<'s>(
                 })
                 .collect();
             crate::loops::function_body(check, |check| {
-                front::body(check, result, |check| {
+                front::body(check, (result, None), |check| {
                     // Each pattern is a binding of its binder, in order, in
                     // front of the body.
                     for (pattern, local) in opened {

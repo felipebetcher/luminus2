@@ -182,9 +182,10 @@ pub(crate) struct Rows {
     /// not fit: a leaf there is no code, and is written in place.
     dead: u32,
     /// Of a binding with `else`, how deep the scope was where its block
-    /// began: a branch after `else` gives the block's value, so the cells
-    /// the block bound end first on that path.
-    block: Option<usize>,
+    /// began, and the part in work the block ends: a branch after `else`
+    /// gives the block's value, so the cells the block bound end first on
+    /// that path, and it ends what the block ends.
+    block: Option<(usize, Option<usize>)>,
 }
 
 /// The join point of a body that several leaves take: its name, the
@@ -287,7 +288,10 @@ pub(crate) fn match_rows<'s>(
         front::put(check, writing);
         joined?;
     }
-    front::body(check, expected, |check| rows.tree(check, written, expected))
+    let ends = crate::loops::ends_at(check, node);
+    front::body(check, (expected, ends), |check| {
+        rows.tree(check, written, expected)
+    })
 }
 
 /// A binding by a pattern, as statements of the sequence being written:
@@ -323,7 +327,7 @@ pub(crate) fn bind_rows<'s>(
         joins: HashMap::new(),
         rest: None,
         dead: 0,
-        block: Some(writing.depth),
+        block: Some((writing.depth, writing.ends)),
     };
     let sides = has_sides(check, pattern);
     if sides && others.is_empty() {
@@ -404,11 +408,9 @@ impl Rows {
             .collect();
         // A proof is opened where its sequence reads its type, which a
         // meeting of the ends gives once decided (`meetings.rs`).
-        if let Some(expected) = writing.sequence.expected()
-            && check.reads_motive(value.type_())?
-        {
+        if writing.ends.is_some() && check.reads_motive(value.type_())? {
             let node = check.run().statement.root();
-            crate::meetings::decided_before(check, node, expected)?;
+            crate::meetings::decided_before(check, node, writing.ends)?;
         }
         let mut bindings = Vec::with_capacity(names.len());
         check.open_statement(
@@ -907,7 +909,7 @@ impl Rows {
                 // The type expected is read for the scrutinee before any
                 // branch: a meeting of the ends is decided first.
                 if waits {
-                    crate::meetings::decided_if_read(check, node, expected, value)?;
+                    crate::meetings::decided_if_read(check, node, value)?;
                 }
                 let places = self.places.len();
                 let missing = std::cell::Cell::new(None);
@@ -1093,7 +1095,8 @@ impl Rows {
         let dead = u32::from(offer.dead);
         self.dead += dead;
         check.run_mut().unreached += dead;
-        let body = front::body(check, expected, |check| {
+        let ends = crate::loops::ends_at(check, self.node);
+        let body = front::body(check, (expected, ends), |check| {
             check.nested(|check| self.tree(check, inner, expected))
         });
         check.run_mut().unreached -= dead;
@@ -1134,14 +1137,18 @@ impl Rows {
                 }
                 _ => {
                     self.name_places(check, row)?;
+                    // A branch ends what the `match` ends.
+                    if let Some(ends) = crate::loops::ends_at(check, self.node) {
+                        crate::loops::hand_on(check, body, ends);
+                    }
                     match self.block {
                         // A branch after `else` gives the value of the
                         // block around it (`paths.rs`).
-                        Some(depth) => crate::paths::leave(
+                        Some(around) => crate::paths::leave(
                             check,
                             body,
                             Some(body),
-                            crate::paths::Leaves::Around(depth),
+                            crate::paths::Leaves::Around(around),
                             Some(expected),
                         ),
                         None => check_against(check, body, expected),
@@ -1242,8 +1249,14 @@ impl Rows {
     ) -> Elab<()> {
         // A join point's type is written before its body is walked: a
         // meeting of the ends is decided first.
-        crate::meetings::decided_before(check, self.node, expected)?;
+        let ends = crate::loops::ends_at(check, self.node);
+        crate::meetings::decided_before(check, self.node, ends)?;
         for (body, reached) in shared {
+            // The body ends what the `match` ends, walked once in its join
+            // point.
+            if let Some(ends) = ends {
+                crate::loops::hand_on(check, body, ends);
+            }
             let facts = self.facts(check, rows, body)?;
             let join = Self::join_row(check, writing, body, (&reached.names, &facts), expected)?;
             self.joins.insert(body, join);
@@ -1371,7 +1384,12 @@ impl Rows {
                     None => check.run_mut().enter_marked(name, local, mark),
                 }
             },
-            |check, _, asked| front::body(check, asked, |check| check_against(check, body, asked)),
+            |check, _, asked| {
+                let ends = crate::loops::ends_at(check, body);
+                front::body(check, (asked, ends), |check| {
+                    check_against(check, body, asked)
+                })
+            },
         );
         check.run_mut().leave(inside);
         let function = function?;
@@ -1744,7 +1762,10 @@ impl Rows {
                 carried: carried.iter().map(|handed| handed.origin).collect(),
                 gives: expected.type_(),
             });
-            let entry = front::body(check, expected, |check| self.tree(check, rows, expected));
+            let ends = crate::loops::ends_at(check, self.node);
+            let entry = front::body(check, (expected, ends), |check| {
+                self.tree(check, rows, expected)
+            });
             self.rest = None;
             check.label_ends(
                 &mut writing.sequence,
@@ -1792,7 +1813,9 @@ impl Rows {
             names: Vec::new(),
             gives: Gives::Names,
         }];
-        let typed = front::body(check, motive, |check| self.tree(check, written, motive))?;
+        let typed = front::body(check, (motive, None), |check| {
+            self.tree(check, written, motive)
+        })?;
         let order = self.order.take().unwrap_or_default();
         let Some((_, signs)) = field_signs(check, motive.type_())? else {
             return Err(Wrong::Malformed.into());

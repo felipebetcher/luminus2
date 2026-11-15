@@ -62,6 +62,9 @@ pub(crate) struct Writing<'s> {
     pub(crate) serial: u32,
     /// How deep the scope was where it began.
     pub(crate) depth: usize,
+    /// The part in work the block of the sequence ends, where it ends
+    /// one (`loops.rs`, `hand_on`).
+    pub(crate) ends: Option<usize>,
     /// Whether a block with no statement of its own stands in the
     /// statement in work: its value is a part of that statement, and a
     /// name given to it is bound in front of it, not after it.
@@ -87,6 +90,7 @@ impl<'s> Writing<'s> {
             serial,
             depth: check.run().scope.len(),
             lent: false,
+            ends: None,
         }
     }
 
@@ -318,7 +322,8 @@ fn block_in<'s>(
     let aliases = run.aliases;
     // The block is a front: a part of a statement, or of its value, that
     // gives a new value is bound in it.
-    let writing = Writing::new(check, items.len(), expected);
+    let mut writing = Writing::new(check, items.len(), expected);
+    writing.ends = crate::loops::ends_at(check, node);
     check.run_mut().context.push(Front::Writing(writing));
     let mut walked = Ok(());
     if !owed.is_empty() {

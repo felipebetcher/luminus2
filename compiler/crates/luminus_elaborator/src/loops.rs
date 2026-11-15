@@ -36,9 +36,10 @@
 //! that part's result only where it jumps to a loop around it; any other
 //! is a value there, with a result of its own (`paths.rs`, `hands_on`).
 //!
-//! The types of a loop, and what its parts in work are checked against
-//! while its body is walked, are written over its binders in place of the
-//! locals they stand for, as its body reads them (`Rebinding`). A join
+//! The types of a loop, and the value of each part in work while its
+//! body is walked (`under_binders`), are written over its binders in
+//! place of the locals they stand for, as its body reads them
+//! (`Rebinding`). A join
 //! point, a loop and a label are handed the values used once that their
 //! body reads and every local whose type names one handed, with a name or
 //! with none, each found by the local it stands for (`Handed`,
@@ -56,11 +57,14 @@
 //! and its value is the call's. So a loop there hands out every written
 //! variable, and its fuel goes down at the call as at a jump.
 //!
-//! **An end** of a part is a block whose value is the part's: a block is
-//! one where the type expected of it is the tuple type of a part in work,
-//! so the branches of a `match`, the other branches of a binding with
-//! `else` and a block that ends a block are ends by the type they are
-//! checked against, and nothing is listed. At an end, a call of a loop or
+//! **An end** of a part is a block whose value is the part's. Which part
+//! a block ends is read from the walk by the block's node, never from the
+//! type it is checked against (`hand_on`): a part in work begins at its
+//! node, a `match` hands what it ends on to each branch, a block to a
+//! value that is a block, a `match` or a loop that jumps, a binding with
+//! `else` to its other branches, and a join point to its body. This is
+//! the destination rustc's MIR builder threads through each expression it
+//! lowers. At an end, a call of a loop or
 //! `name.break(e)` is a jump, of the result of the loop; any other value
 //! is the tuple of the current values of the names written and carried
 //! and of that value. A jump anywhere else in code that runs is LUS5002.
@@ -108,8 +112,7 @@ use crate::signatures::{Item, SourceBinders};
 
 /// A part in work whose ends give what it writes.
 pub(crate) struct Ends<'s> {
-    /// The tuple type of its result: a block checked against it is an
-    /// end of it.
+    /// The tuple type of its result.
     result: Expected<Unknown>,
     /// The names its ends give the current values of, written then
     /// carried, before and after the value.
@@ -128,6 +131,9 @@ pub(crate) struct Ends<'s> {
     /// Where its ends meet as those of a `match`, its place among
     /// `Elaboration::meetings` (`meetings.rs`).
     meeting: Option<usize>,
+    /// The nodes it was handed on to, each with the part it ended before,
+    /// given back where this one ends (`hand_on`).
+    tails: Vec<(Node, Option<usize>)>,
 }
 
 impl Ends<'_> {
@@ -587,15 +593,71 @@ fn result_type<'s>(
     typed
 }
 
-/// The part in work a block checked against `expected` is an end of.
-pub(crate) fn ends_of(check: &Ck<'_>, expected: Option<Expected<Unknown>>) -> Option<usize> {
-    let expected = expected?.type_();
-    check
+/// The part in work whose end the block, `match` or loop at `node` is.
+/// O(1).
+pub(crate) fn ends_at(check: &Ck<'_>, node: Node) -> Option<usize> {
+    check.run().of_statement.ends_at.get(&node).copied()
+}
+
+/// The part at `node` ends the part in work `ends`: a block there is an
+/// end of it, a `match` there hands it on to each branch, and a block
+/// to a value that is a block, a `match` or a loop that jumps. So which
+/// part a path ends is read from the walk, and never from the type it
+/// is checked against. O(1).
+pub(crate) fn hand_on(check: &mut Ck<'_>, node: Node, ends: usize) {
+    let run = check.run_mut();
+    let before = run.of_statement.ends_at.insert(node, ends);
+    run.context.get_mut::<Ends>(ends).tails.push((node, before));
+}
+
+/// A part in work begins at `node`: its frame, handed on to the node.
+fn begin_ends<'s>(check: &mut Ck<'s>, node: Node, ends: Ends<'s>) -> usize {
+    let at = check.run_mut().context.push(ends);
+    hand_on(check, node, at);
+    at
+}
+
+/// Walks a body that reads the binders of a join point in place of the
+/// locals they stand for: the value of each part in work is read under
+/// them while it is walked, as an end there gives it.
+pub(crate) fn under_binders<'s, T>(
+    check: &mut Ck<'s>,
+    (rebinding, inside): (&Rebinding, usize),
+    walk: impl FnOnce(&mut Ck<'s>) -> Elab<T>,
+) -> Elab<T> {
+    let saved: Vec<(usize, Value<Unknown>)> = check
         .run()
         .context
         .iter::<Ends>()
-        .find(|(_, ends)| ends.result.type_() == expected)
-        .map(|(at, _)| at)
+        .map(|(at, end)| (at, end.value))
+        .collect();
+    let mut seen = Vec::with_capacity(saved.len());
+    for &(at, value) in &saved {
+        seen.push((at, rebinding.read(check, value, inside)?));
+    }
+    let context = &mut check.run_mut().context;
+    for (at, value) in seen {
+        context.get_mut::<Ends>(at).value = value;
+    }
+    let walked = walk(check);
+    let context = &mut check.run_mut().context;
+    for (at, value) in saved {
+        context.get_mut::<Ends>(at).value = value;
+    }
+    walked
+}
+
+/// The part in work innermost ends: the nodes it was handed on to end
+/// what they ended before.
+fn end_ends(check: &mut Ck<'_>) {
+    let run = check.run_mut();
+    let ends = run.context.pop::<Ends>();
+    for (node, before) in ends.tails.into_iter().rev() {
+        match before {
+            Some(before) => run.of_statement.ends_at.insert(node, before),
+            None => run.of_statement.ends_at.remove(&node),
+        };
+    }
 }
 
 /// The tuple a part's end gives: the current value of each name written,
@@ -974,7 +1036,7 @@ pub(crate) fn loop_<'s>(
     // At an end of another part a loop that jumps to a loop around it
     // gives that part's result, as its jumps do; any other is a value
     // there, with a result of its own (`paths.rs`, `hands_on`).
-    let inherited = ends_of(check, expected).filter(|_| calls_a_loop(check, body));
+    let inherited = ends_at(check, node).filter(|_| calls_a_loop(check, body));
     // Anywhere else, one that jumps to a loop around it is the entry of a
     // label (`label`).
     if inherited.is_none() && calls_a_loop(check, body) {
@@ -1011,6 +1073,7 @@ pub(crate) fn loop_<'s>(
                 label: None,
                 depth,
                 meeting: Some(meeting),
+                tails: Vec::new(),
             });
             (ends, Some((value, meeting)))
         }
@@ -1034,7 +1097,7 @@ pub(crate) fn loop_<'s>(
         Ok((call, tuple))
     });
     if own.is_some() {
-        check.run_mut().context.pop::<Ends>();
+        end_ends(check);
     }
     let (call, tuple) = walked?;
     let Some((value, meeting)) = own else {
@@ -1151,7 +1214,7 @@ fn join_in<'s>(
             Ok(true)
         )
     {
-        crate::meetings::decided_before(check, node, check.run().context.get::<Ends>(ends).result)?;
+        crate::meetings::decided_before(check, node, Some(ends))?;
     }
     // The join point is a name of the sequence with no name of the
     // source: the loop's name is in scope in its body alone.
@@ -1209,35 +1272,15 @@ fn join_in<'s>(
             }
             None => source.bound(check, position - given, local),
         },
-        // The body reads the binders in place of the locals they stand
-        // for, so the parts in work are seen through them while it is
-        // walked: the result of this one is the result its function's
-        // type gives, by which its ends are told, and the value of each
-        // is read under the binders.
+        // The body ends the part whose result the loop gives, and reads
+        // the binders in place of the locals they stand for.
         |check, _, asked| {
-            let saved: Vec<(usize, Expected<Unknown>, Value<Unknown>)> = check
-                .run()
-                .context
-                .iter::<Ends>()
-                .map(|(at, end)| (at, end.result, end.value))
-                .collect();
-            let mut seen = Vec::with_capacity(saved.len());
-            for &(at, result, value) in &saved {
-                let result = if at == ends { asked } else { result };
-                seen.push((at, result, rebinding.read(check, value, inside)?));
-            }
-            let context = &mut check.run_mut().context;
-            for (at, result, value) in seen {
-                let end = context.get_mut::<Ends>(at);
-                (end.result, end.value) = (result, value);
-            }
-            let walked = front::body(check, asked, |check| self::body(check, body, asked));
-            let context = &mut check.run_mut().context;
-            for (at, result, value) in saved {
-                let end = context.get_mut::<Ends>(at);
-                (end.result, end.value) = (result, value);
-            }
-            walked
+            hand_on(check, body, ends);
+            under_binders(check, (&rebinding, inside), |check| {
+                front::body(check, (asked, Some(ends)), |check| {
+                    self::body(check, body, asked)
+                })
+            })
         },
     );
     check.run_mut().leave(inside);
@@ -2000,10 +2043,7 @@ pub(crate) fn label<'s>(
     };
     // The sequence stands at an end of a part in work, whose jumps stand
     // at the ends of the part.
-    let at = match writing.sequence.expected() {
-        Some(result) => ends_of(check, Some(result)).map(|at| (at, result)),
-        None => None,
-    };
+    let at = writing.ends.zip(writing.sequence.expected());
     let Some((outer, result)) = at else {
         front::put(check, writing);
         return Err(not_a_jump(check, node));
@@ -2039,22 +2079,29 @@ pub(crate) fn label<'s>(
         check.run_mut().enter(None, binding.name());
         crate::unify::fits(check, own.type_(), result.type_(), at_node(node))?;
         let depth = check.run().scope.len();
-        check.run_mut().context.push(Ends {
-            result: own,
-            written: written.clone(),
-            carried: carried.clone(),
-            value: value.type_(),
-            label: match binding.name() {
-                Value::Local(local) => Some((local, outer)),
-                _ => None,
+        let ends = begin_ends(
+            check,
+            node,
+            Ends {
+                result: own,
+                written: written.clone(),
+                carried: carried.clone(),
+                value: value.type_(),
+                label: match binding.name() {
+                    Value::Local(local) => Some((local, outer)),
+                    _ => None,
+                },
+                depth,
+                meeting: None,
+                tails: Vec::new(),
             },
-            depth,
-            meeting: None,
-        });
+        );
         // The entry is a body of its own, where what it binds in front
         // stands.
-        let entry = front::body(check, own, |check| check_against(check, node, own));
-        check.run_mut().context.pop::<Ends>();
+        let entry = front::body(check, (own, Some(ends)), |check| {
+            check_against(check, node, own)
+        });
+        end_ends(check);
         let entry = entry?;
         check.label_ends(
             &mut writing.sequence,
@@ -2176,7 +2223,7 @@ pub(crate) fn writing_part<'s>(
     (expected, meets): (Option<Expected<Unknown>>, bool),
     walk: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
 ) -> Elab<Option<Typed<Unknown>>> {
-    if ends_of(check, expected).is_some() || check.run().of_statement.body == Some(node) {
+    if ends_at(check, node).is_some() || check.run().of_statement.body == Some(node) {
         return Ok(None);
     }
     // A part that jumps out of itself is the entry of a label, whose body
@@ -2214,15 +2261,20 @@ pub(crate) fn writing_part<'s>(
         }
     };
     let depth = check.run().scope.len();
-    check.run_mut().context.push(Ends {
-        result: asked,
-        written: written.clone(),
-        carried: Vec::new(),
-        value: value.type_(),
-        label: None,
-        depth,
-        meeting,
-    });
+    begin_ends(
+        check,
+        node,
+        Ends {
+            result: asked,
+            written: written.clone(),
+            carried: Vec::new(),
+            value: value.type_(),
+            label: None,
+            depth,
+            meeting,
+            tails: Vec::new(),
+        },
+    );
     // A constant the part writes is a constant after it: the checker
     // computes it there, which a branch on a value of the program stops
     // (LUS2034).
@@ -2240,7 +2292,7 @@ pub(crate) fn writing_part<'s>(
             .map_err(Stop::from)
             .and_then(|walked| walked)
     });
-    check.run_mut().context.pop::<Ends>();
+    end_ends(check);
     let walked = walked?;
     let after = match meeting {
         Some(meeting) => {
@@ -2499,7 +2551,7 @@ fn recursive_join<'s>(
                 check.run_mut().enter_marked(None, local, mark);
             }
         },
-        |check, _, asked| front::body(check, asked, |check| self::body(check, body, asked)),
+        |check, _, asked| front::body(check, (asked, None), |check| self::body(check, body, asked)),
     );
     check.run_mut().context.pop::<Recursive>();
     check.run_mut().leave(depth);

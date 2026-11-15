@@ -33,9 +33,10 @@ pub(crate) enum Leaves {
     /// no cells after it.
     Block(usize),
     /// The block around a branch after `else`, whose scope began at the
-    /// depth: the branch gives that block's value, so its cells end on
-    /// this path and stay cells on the others.
-    Around(usize),
+    /// depth, and the part in work it ends: the branch gives that block's
+    /// value, so its cells end on this path and stay cells on the others,
+    /// and it ends what the block ends.
+    Around((usize, Option<usize>)),
 }
 
 /// Where a path goes, and so how deep the scope it leaves began.
@@ -61,7 +62,7 @@ impl Way<'_> {
                 .depth(),
             Way::Jump(jump) => run.context.get::<crate::loops::InWork>(jump.of).depth(),
             Way::End(ends) => run.context.get::<crate::loops::Ends>(*ends).depth(),
-            Way::Value(Leaves::Block(depth) | Leaves::Around(depth)) => *depth,
+            Way::Value(Leaves::Block(depth) | Leaves::Around((depth, _))) => *depth,
         }
     }
 }
@@ -77,9 +78,14 @@ pub(crate) fn leave<'s>(
     leaves: Leaves,
     expected: Option<Expected<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
+    // A branch after `else` ends what the block around it ends.
+    let ends = match leaves {
+        Leaves::Block(_) => crate::loops::ends_at(check, node),
+        Leaves::Around((_, ends)) => ends,
+    };
     let way = match value.and_then(|value| crate::loops::jump(check, value)) {
         Some(jump) => Way::Jump(jump),
-        None => match (crate::loops::ends_of(check, expected), expected) {
+        None => match (ends, expected) {
             (Some(ends), Some(_)) => Way::End(ends),
             _ => Way::Value(leaves),
         },
@@ -107,8 +113,7 @@ pub(crate) fn leave<'s>(
             let Some(expected) = expected else {
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
-            let at = crate::loops::ends_of(check, Some(expected))
-                .ok_or(luminus_kernel::Wrong::Malformed)?;
+            let at = ends.ok_or(luminus_kernel::Wrong::Malformed)?;
             crate::loops::jumped(check, node, jump, at, named, expected)
         }
         Way::End(ends) => {
@@ -120,6 +125,7 @@ pub(crate) fn leave<'s>(
             if let Some(value) = value
                 && hands_on(check, value)
             {
+                crate::loops::hand_on(check, value, ends);
                 return crate::expression::check_against(check, value, expected);
             }
             if check

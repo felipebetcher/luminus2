@@ -59,7 +59,8 @@ pub(crate) fn transport<'s>(
         return Ok(None);
     };
     // The cast reads its result where it is written.
-    crate::meetings::decided_before(check, node, asked)?;
+    let ends = crate::loops::ends_at(check, node);
+    crate::meetings::decided_before(check, node, ends)?;
     if check.waits_on(expected)?.is_some()
         || !matches!(check.class_of(expected), Ok(class) if !class.proposition)
     {

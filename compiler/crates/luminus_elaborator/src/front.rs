@@ -62,8 +62,9 @@ pub(crate) enum Front<'s> {
     /// A sequence being written.
     Writing(Writing<'s>),
     /// The body of a function or of a branch, which has bound no name
-    /// yet, the type expected of it, and where it began.
-    Body(Expected<Unknown>, StatementDepth),
+    /// yet, the type expected of it, where it began, and the part in work
+    /// whose end it is (`loops.rs`, `hand_on`).
+    Body(Expected<Unknown>, StatementDepth, Option<usize>),
     /// Nothing is bound here: the sequence is in the hands of the
     /// statement that is being added to it, or the part is one whose walk
     /// was taken up late.
@@ -72,17 +73,18 @@ pub(crate) enum Front<'s> {
 
 /// Walks the body of a function or of a branch as a front: where a part
 /// of it is bound in front, the body is the sequence of those names over
-/// its value.
+/// its value. `ends` is the part in work the body ends, where it ends
+/// one.
 pub(crate) fn body<'s>(
     check: &mut Ck<'s>,
-    expected: Expected<Unknown>,
+    (expected, ends): (Expected<Unknown>, Option<usize>),
     walk: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
     let run = check.run_mut();
     let depth = run.scope.len();
     let begun = check.statement_depth();
     let run = check.run_mut();
-    run.context.push(Front::Body(expected, begun));
+    run.context.push(Front::Body(expected, begun, ends));
     let walked = walk(check);
     let front = check.run_mut().context.pop::<Front>();
     let typed = walked?;
@@ -107,9 +109,10 @@ pub(crate) fn take<'s>(check: &mut Ck<'s>) -> Option<Writing<'s>> {
     let front = check.run_mut().context.last_mut::<Front>()?;
     match std::mem::replace(front, Front::Closed) {
         Front::Writing(writing) => Some(writing),
-        Front::Body(expected, begun) => {
+        Front::Body(expected, begun, ends) => {
             let mut writing = Writing::new(check, 1, Some(expected));
             writing.statement = begun;
+            writing.ends = ends;
             Some(writing)
         }
         Front::Closed => None,
@@ -225,7 +228,7 @@ pub(crate) fn bound_local(
 pub(crate) fn statement_began(check: &Ck<'_>) -> Option<StatementDepth> {
     match check.run().context.last::<Front>()? {
         Front::Writing(writing) => Some(writing.statement),
-        Front::Body(_, begun) => Some(*begun),
+        Front::Body(_, begun, _) => Some(*begun),
         Front::Closed => None,
     }
 }

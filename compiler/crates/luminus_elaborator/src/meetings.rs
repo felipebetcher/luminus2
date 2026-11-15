@@ -1201,11 +1201,11 @@ pub(crate) fn opened_fields<'s>(
 
 /// Where a part must know its result before its ends are walked, as a
 /// `match` written as a `cast` does (`casts.rs`, `transport`): the
-/// meeting whose result `asked` is, where no end walked yet fixed that a
-/// token crosses, is decided with nothing crossing, and its ends give
-/// what any part's do.
-pub(crate) fn decided_before(check: &mut Ck<'_>, node: Node, asked: Expected<Unknown>) -> Elab<()> {
-    let Some(ends) = crate::loops::ends_of(check, Some(asked)) else {
+/// meeting of the part in work it ends, where no end walked yet fixed
+/// that a token crosses, is decided with nothing crossing, and its ends
+/// give what any part's do.
+pub(crate) fn decided_before(check: &mut Ck<'_>, node: Node, ends: Option<usize>) -> Elab<()> {
+    let Some(ends) = ends else {
         return Ok(());
     };
     let Some(meeting) = check
@@ -1233,16 +1233,15 @@ pub(crate) fn decided_before(check: &mut Ck<'_>, node: Node, asked: Expected<Unk
 }
 
 /// Where the rows read the type expected of a `match` for a scrutinee
-/// that is no variable (`rows.rs`): the meeting whose result `asked` is
-/// is decided first where its value names the scrutinee, so that the
-/// type read is the one its branches give.
+/// that is no variable (`rows.rs`): the meeting of the part in work the
+/// `match` at `node` ends is decided first where its value names the
+/// scrutinee, so that the type read is the one its branches give.
 pub(crate) fn decided_if_read(
     check: &mut Ck<'_>,
     node: Node,
-    asked: Expected<Unknown>,
     scrutinee: Value<Unknown>,
 ) -> Elab<()> {
-    let Some(ends) = crate::loops::ends_of(check, Some(asked)) else {
+    let Some(ends) = crate::loops::ends_at(check, node) else {
         return Ok(());
     };
     let Some(meeting) = check
@@ -1262,7 +1261,7 @@ pub(crate) fn decided_if_read(
     let written = luminus_kernel::quote(check, value, luminus_kernel::QuoteTarget::Here);
     let family = luminus_kernel::quote_abstracting(check, value, scrutinee, level);
     match (family, written) {
-        (Ok(family), Ok(written)) if family != written => decided_before(check, node, asked),
+        (Ok(family), Ok(written)) if family != written => decided_before(check, node, Some(ends)),
         _ => Ok(()),
     }
 }
