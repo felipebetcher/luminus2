@@ -22,6 +22,10 @@
 //! by `held`: `Filled` at an array computes to `FilledCells` of its cells
 //! (`luminus_kernel`, `rep.rs`).
 //!
+//! Not read yet: `held` of an array that is a parameter of a function that
+//! runs. The parameter is read through its cell, so it is no name held in
+//! the program (`Check::in_hand`).
+//!
 //! **The steps of the lengths** (`language/proofs.md`, Contents). Each
 //! `length` of a content that decided arithmetic reads as an atom is
 //! brought one step nearer a number by an equation the checker states,
