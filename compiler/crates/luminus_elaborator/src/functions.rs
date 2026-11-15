@@ -193,9 +193,18 @@ fn function_with<'s>(
     // A function written in a body that calls itself, by `self` or by
     // its label, is a function whose body is a join point called with
     // its binders (`loops.rs`, `local_recursion`).
+    // A definition walked again with a fuel is such a function, labelled
+    // by its name (`measure.rs`, `again`).
+    let again = check
+        .run()
+        .of_statement
+        .again
+        .filter(|(function, _)| *function == node)
+        .map(|(_, name)| name);
+    let label_text = again.or(label.map(|label| statement.token_text(label)));
     let recursive = declare_none
         && check.run().of_statement.self_function != Some(node)
-        && crate::loops::calls_itself(check, label, Some(body));
+        && (again.is_some() || crate::loops::calls_itself(check, label, Some(body)));
     let names: Vec<Option<&'s str>> = binders
         .iter()
         .map(|item| match item {
@@ -227,7 +236,7 @@ fn function_with<'s>(
                     true => crate::loops::local_recursion(
                         check,
                         node,
-                        label.map(|label| statement.token_text(label)),
+                        label_text,
                         (type_, &names, &locals),
                         body,
                         result,

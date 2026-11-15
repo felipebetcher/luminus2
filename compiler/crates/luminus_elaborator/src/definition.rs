@@ -78,6 +78,101 @@ use crate::signatures::{as_written, binders_to};
 use crate::unify::finish;
 use luminus_structures::{Map, Set};
 
+/// The end of a statement of the block, with what it gave: what its body
+/// runs and holds, its mentions, the bodies it wrote and the cycles they
+/// close, and the roles it owes. Whether it stands.
+pub(crate) fn statement_ends(
+    check: &mut Ck<'_>,
+    outcome: Elab<()>,
+    diagnostics: usize,
+    declared: usize,
+) -> bool {
+    let mut whole = true;
+    check.declaring(false);
+    state_budget(check, declared);
+    if outcome.is_ok() {
+        crate::root_module::defined(check);
+    }
+    state_proofs(check, declared);
+    if outcome.is_ok() {
+        whole &= crate::usage::settle(check);
+        // What the body runs is known with its replay.
+        let reasons = check.take_reasons();
+        let not_ending = check.take_not_ending();
+        let asked = check.take_asked();
+        let cycles = &mut check.run_mut().cycles;
+        for (member, place) in not_ending {
+            cycles.not_ending.entry(member).or_default().push(place);
+        }
+        for ask in asked {
+            cycles.asked.entry(ask.member).or_default().push(ask);
+        }
+        let mentions = match check.take_mentions() {
+            Ok(mentions) => mentions,
+            Err(wrong) => {
+                whole = false;
+                let root = check.run().statement.root();
+                blame(check, wrong.into(), at_node(root));
+                Vec::new()
+            }
+        };
+        let run = check.run_mut();
+        let defining = run.of_statement.defining;
+        for (of, reason) in reasons {
+            if let Some(member) = of.or(defining) {
+                run.logs.reasons.push((member, reason));
+            }
+        }
+        // A function written as a member of its own has its body now.
+        let mut bodies = Vec::new();
+        for (member, function) in run.logs.lifted.take() {
+            run.writer.define(member, &function);
+            bodies.push(member);
+        }
+        bodies.extend(defining.filter(|member| {
+            matches!(
+                run.writer.declaration(*member),
+                Some(Declaration::Definition { .. })
+            )
+        }));
+        // Each cycle of calls that is whole now is closed.
+        crate::termination::bodies_written(check, &bodies, mentions);
+        // A cycle that would make copies without end is said, and the
+        // kernel is not shown it.
+        whole &= !check.run().cycles.copies_without_end;
+        // A definition the rules know is checked by its body, which
+        // unfolds once its cycle is closed.
+        for (role, member) in check.run_mut().logs.known_owed.take() {
+            whole &= state_role(check, Some(role), Some(member)).is_ok();
+        }
+    } else {
+        check.run_mut().logs.known_owed.clear();
+        check.discard_count();
+        check.take_reasons();
+        check.take_not_ending();
+        check.take_asked();
+        // What the mentions said is dropped with the statement.
+        let _ = check.take_mentions();
+        // What the statement lifted stays as members nothing
+        // mentions, of a type that is closed.
+        let run = check.run_mut();
+        for (member, _) in run.logs.lifted.take() {
+            run.writer.failed(member);
+        }
+    }
+    if let Err(stop) = outcome {
+        whole = false;
+        let root = check.run().statement.root();
+        blame(check, stop, at_node(root));
+        debug_assert!(
+            check.run().logs.diagnostics.len() > diagnostics
+                || check.run().of_statement.mentions_untyped.is_some(),
+            "a statement that fails says why"
+        );
+    }
+    whole
+}
+
 /// Elaborates one block of a file, given the statements of the file, the
 /// names the blocks before it gave and the modules of the run, which
 /// hold every module the file reaches. A block that stands is shown to
@@ -108,88 +203,10 @@ pub fn elaborate<'s>(
         let diagnostics = check.run().logs.diagnostics.len();
         let declared = check.run().places.len();
         let outcome = statement(&mut check, &mut exports);
-        check.declaring(false);
-        state_budget(&mut check, declared);
-        if outcome.is_ok() {
-            crate::root_module::defined(&mut check);
-        }
-        state_proofs(&mut check, declared);
-        if outcome.is_ok() {
-            whole &= crate::usage::settle(&mut check);
-            // What the body runs is known with its replay.
-            let reasons = check.take_reasons();
-            let not_ending = check.take_not_ending();
-            let asked = check.take_asked();
-            let cycles = &mut check.run_mut().cycles;
-            for (member, place) in not_ending {
-                cycles.not_ending.entry(member).or_default().push(place);
-            }
-            for ask in asked {
-                cycles.asked.entry(ask.member).or_default().push(ask);
-            }
-            let mentions = match check.take_mentions() {
-                Ok(mentions) => mentions,
-                Err(wrong) => {
-                    whole = false;
-                    let root = check.run().statement.root();
-                    blame(&mut check, wrong.into(), at_node(root));
-                    Vec::new()
-                }
-            };
-            let run = check.run_mut();
-            let defining = run.of_statement.defining;
-            for (of, reason) in reasons {
-                if let Some(member) = of.or(defining) {
-                    run.logs.reasons.push((member, reason));
-                }
-            }
-            // A function written as a member of its own has its body now.
-            let mut bodies = Vec::new();
-            for (member, function) in run.logs.lifted.take() {
-                run.writer.define(member, &function);
-                bodies.push(member);
-            }
-            bodies.extend(defining.filter(|member| {
-                matches!(
-                    run.writer.declaration(*member),
-                    Some(Declaration::Definition { .. })
-                )
-            }));
-            // Each cycle of calls that is whole now is closed.
-            crate::termination::bodies_written(&mut check, &bodies, mentions);
-            // A cycle that would make copies without end is said, and the
-            // kernel is not shown it.
-            whole &= !check.run().cycles.copies_without_end;
-            // A definition the rules know is checked by its body, which
-            // unfolds once its cycle is closed.
-            for (role, member) in check.run_mut().logs.known_owed.take() {
-                whole &= state_role(&mut check, Some(role), Some(member)).is_ok();
-            }
-        } else {
-            check.run_mut().logs.known_owed.clear();
-            check.discard_count();
-            check.take_reasons();
-            check.take_not_ending();
-            check.take_asked();
-            // What the mentions said is dropped with the statement.
-            let _ = check.take_mentions();
-            // What the statement lifted stays as members nothing
-            // mentions, of a type that is closed.
-            let run = check.run_mut();
-            for (member, _) in run.logs.lifted.take() {
-                run.writer.failed(member);
-            }
-        }
-        if let Err(stop) = outcome {
-            whole = false;
-            let root = check.run().statement.root();
-            blame(&mut check, stop, at_node(root));
-            debug_assert!(
-                check.run().logs.diagnostics.len() > diagnostics
-                    || check.run().of_statement.mentions_untyped.is_some(),
-                "a statement that fails says why"
-            );
-        }
+        whole &= statement_ends(&mut check, outcome, diagnostics, declared);
+        // A definition alone in its cycle with no list is walked again,
+        // its function as one that calls itself (`measure.rs`, `again`).
+        whole &= crate::measure::again_owed(&mut check, statements);
     }
     whole &= undefined(&mut check);
     for (former, index, name) in check.run_mut().logs.formers_owed.take() {
@@ -1829,7 +1846,7 @@ fn definition<'s>(
     // of a member of its own cycle is one of its own
     // (`language/syntax.md`, Termination).
     let reserved = reserve(check, at_token(name));
-    let defined = definition_of(check, reserved, declared_type, value, first, member);
+    let defined = definition_of(check, reserved, name, declared_type, value, first, member);
     if member.is_none() {
         check.run_mut().writer.failed(reserved);
     }
@@ -1839,6 +1856,7 @@ fn definition<'s>(
 fn definition_of<'s>(
     check: &mut Ck<'s>,
     reserved: Member,
+    name: Token,
     declared_type: Option<Node>,
     value: Node,
     first: usize,
@@ -1902,7 +1920,10 @@ fn definition_of<'s>(
         if member.is_none() || written.signature.is_none() {
             return Err(Wrong::Malformed.into());
         }
-        check.run_mut().writer.define(reserved, &written.typed);
+        let run = check.run_mut();
+        run.writer.define(reserved, &written.typed);
+        let source = crate::measure::Source::new(run.statement_index, value, name);
+        run.cycles.sources.insert(reserved, source);
         return top_level_class(check, written.typed.type_(), false, None, value);
     }
     let subject = check.subject();

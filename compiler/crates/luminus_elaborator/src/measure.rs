@@ -67,7 +67,7 @@ use luminus_kernel::{
 use luminus_terms::{Member, Unknown};
 
 use crate::deciders::Failure;
-use crate::elaboration::{Ck, Elab};
+use crate::elaboration::{Ck, Elab, Elaboration};
 use crate::names::{At, Place};
 use crate::roles::Role;
 use crate::unknowns::Purpose;
@@ -1149,4 +1149,129 @@ fn solve(check: &mut Ck<'_>, unknown: Unknown, value: Value<Unknown>) -> Elab<()
         Ok(()) => crate::unify::drain(check),
         Err(_) => Err(luminus_kernel::Wrong::Malformed.into()),
     }
+}
+
+/// The function a definition is, as its statement wrote it with its
+/// body: the statement, the value and the name of the definition.
+#[derive(Clone, Copy)]
+pub(crate) struct Source {
+    pub(crate) statement: u32,
+    pub(crate) value: luminus_syntax::Node,
+    pub(crate) name: luminus_syntax::Token,
+    /// Whether it was walked again already.
+    walked: bool,
+}
+
+impl Source {
+    pub(crate) fn new(statement: u32, value: luminus_syntax::Node, name: luminus_syntax::Token) -> Self {
+        Self {
+            statement,
+            value,
+            name,
+            walked: false,
+        }
+    }
+}
+
+/// Whether a cycle whose calls go down by no list is walked again with
+/// a fuel: a definition alone in it, whose statement wrote its function
+/// and which was not walked again, where the library gives a fuel.
+pub(crate) fn walks_again(run: &mut Elaboration<'_>, members: &[Member]) -> bool {
+    let [member] = members else {
+        return false;
+    };
+    run.cycles
+        .sources
+        .get(member)
+        .is_some_and(|source| !source.walked)
+        && run.role(Role::EveryNaturalIsAccessible).is_some()
+}
+
+/// Walks again each definition owed it (`walks_again`), each in a
+/// statement of its own. Whether every one stands.
+pub(crate) fn again_owed<'s>(check: &mut Ck<'s>, statements: &[luminus_syntax::Statement<'s>]) -> bool {
+    let mut whole = true;
+    while !check.run().cycles.again.is_empty() {
+        let member = check.run_mut().cycles.again.remove(0);
+        whole &= again(check, statements, member);
+    }
+    whole
+}
+
+/// A definition alone in its cycle whose calls go down by no list,
+/// walked again from its source: its function as a function in a body
+/// that calls itself, whose body is a join point with a fuel, its
+/// measure found from that body (`language/values.md`, How it ends).
+/// Its first body was never read: it unfolds only once its cycle is
+/// whole (`Run::whole`), which it is not until now. The new body
+/// replaces it, and the statement ends as any does. What the walk says
+/// beside the measure the first walk said already; a refusal the first
+/// walk did not meet is a fault of the compiler. Time: one walk of the
+/// function, and the measure's decisions.
+fn again<'s>(check: &mut Ck<'s>, statements: &[luminus_syntax::Statement<'s>], member: Member) -> bool {
+    let Some(source) = check.run_mut().cycles.sources.get_mut(&member) else {
+        return false;
+    };
+    source.walked = true;
+    let source = *source;
+    let statement = statements[source.statement as usize];
+    let run = check.run_mut();
+    run.start(statement, source.statement);
+    let limits = run.kernel.limits();
+    check.within(limits);
+    let run = check.run_mut();
+    let diagnostics = run.logs.diagnostics.len();
+    let declared = run.places.len();
+    // What the first body ran is no reason of the definition now.
+    run.logs.reasons.retain(|(of, _)| *of != member);
+    let Some(function) = own_function(statement, source.value) else {
+        return false;
+    };
+    run.of_statement.again = Some((function, statement.token_text(source.name)));
+    run.of_statement.defining = Some(member);
+    check.caller_begins(member, true);
+    check.signature_first();
+    let first = check.run().unknowns.len();
+    let value = source.value;
+    let body = check
+        .body_of(member, |check, expected| {
+            crate::expression::check_against(check, value, expected)
+        })
+        .and_then(|body| crate::unify::finish(check, first).map(|()| body));
+    check.caller_ends();
+    let outcome = body.map(|body| check.run_mut().writer.rewrite_body(member, &body));
+    let whole = crate::definition::statement_ends(check, outcome, diagnostics, declared);
+    // The first walk said what the source says; this one adds the
+    // measure's verdict, and any other error is the compiler's.
+    let run = check.run_mut();
+    let said = run.logs.diagnostics.split_off(diagnostics);
+    for diagnostic in said {
+        let measure = matches!(diagnostic.code, Code::CannotProveItEnds | Code::BudgetPassed);
+        if measure {
+            run.logs.diagnostics.push(diagnostic);
+        } else if diagnostic.code.severity() == luminus_diagnostics::Severity::Error {
+            let place = diagnostic.place;
+            run.logs.diagnostics.push(diagnostic);
+            run.logs.diagnostics.push(luminus_diagnostics::Diagnostic::new(
+                Code::CompilerFault,
+                place,
+                Message::new("a fault of the compiler: a definition walked again with a fuel is refused where its first walk was not"),
+            ));
+        }
+    }
+    whole
+}
+
+/// The function a value is, under its mark, where it is one written
+/// with its body.
+fn own_function(statement: luminus_syntax::Statement<'_>, value: luminus_syntax::Node) -> Option<luminus_syntax::Node> {
+    let form = match crate::marks::marking(statement, value) {
+        crate::marks::Marking::Kind(_, operand) => operand,
+        _ => value,
+    };
+    matches!(
+        statement.expression(form),
+        luminus_syntax::Expression::Function { body: Some(_), .. }
+    )
+    .then_some(form)
 }

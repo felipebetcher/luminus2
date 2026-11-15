@@ -216,6 +216,23 @@ impl TermBuilder {
         self.declare(member, Declaration::Definition { type_, body });
     }
 
+    /// Gives a definition a new body, at the same type: the body its
+    /// checker rewrote once its cycle closed (`luminus_elaborator`,
+    /// `measure.rs`). What was stated of it stays.
+    ///
+    /// # Panics
+    ///
+    /// When the member is no definition.
+    pub fn rewrite_body(&mut self, member: Member, body: Term) {
+        let Some(entry) = &mut self.store.members[member.index()] else {
+            panic!("a body is rewritten of a definition");
+        };
+        let Declaration::Definition { type_, .. } = entry.declaration else {
+            panic!("a body is rewritten of a definition");
+        };
+        entry.declaration = Declaration::Definition { type_, body };
+    }
+
     /// Declares a member with a type and no body. One declared ahead keeps
     /// its type and is assumed.
     pub fn external(&mut self, member: Member, type_: Term) {

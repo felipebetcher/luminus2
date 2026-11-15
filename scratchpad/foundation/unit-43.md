@@ -57,29 +57,39 @@ match hypotheses included, and puts in the decreasing proof.
    choice of one candidate per member is NP-complete (§4.3), so the
    columns tried are bounded, and passing the bound refuses with the
    limit (a limit only refuses).
-2. **Standing at a call after the fact.** The kernel's `writer/` gets a
-   rewrite driver. It is the proposer's: it runs only in a run that
-   writes a block (`Writes`), as quote does. `Kernel::admit` never runs
-   it and cannot reach it (`luminus_cli/tests/structure.rs`). It walks a finished body of the block in work as
-   `infer`/`check` do, and the rules write each node again, under the new
-   binders. A call of a member of the part is answered by the run (one
-   new `Run` hook). The elaborator answers it with the call of the
-   member's fuel function and `fuel.below(m', p)`. Here `p` is a decided
-   hole made where the walk stands, under the refinement in force, with
-   the hypotheses of that scope. The driver reads the old term in an
-   environment whose locals are the new binders but the fuel. So reading
-   a variable gives the same local, and the writer writes it where it now
-   stands. The rules stay the one writer of terms.
-   - Pass 1 fills the table inside an attempt that is given up.
-   - Pass 2 writes, with the chosen order.
+2. **Standing at a call after the fact.** Each member's function is
+   walked once more from its source, as the body of `f#fuel`, in one
+   statement of its own made for the part. The walk has the fuel binder
+   from the start, as a function in a body has today (`measure.rs`,
+   `fueled_type`). A name of a member of the part, and `self`, stand
+   there for that member's `f#fuel`, so each call leaves its fuel out and
+   records an unknown standing where the call does, under its refinement
+   (`at_call`). When every member is walked, the table is filled at those
+   standings, the order is chosen, and each call's fuel is solved to
+   `fuel.below(m', p)`, with `p` decided there. This is the one mechanism
+   that has the hypotheses of every call: the scopes of a statement end
+   with it (`elaboration.rs`, `start`).
 
-   Each pass costs one typing of the body plus the decisions.
+   A rewrite of the finished term by the kernel's driver was tried first.
+   The rules wrote the body again from the finished term, in a rewrite
+   mode of the driver. Over the library and the programs of this unit, it
+   failed on most bodies with a loop or a label, and on an unknown solved
+   below its scope. Those are the bodies this unit rewrites, and the
+   failures sat in the crate the language is trusted through. The walk of
+   the source writes every form already.
+
+   Costs and what is dropped:
+   - A part without lists is walked twice. The first walk's diagnostics
+     stand, and the second walk adds only what the measure says (LUS5005,
+     or the limit it stopped at).
+   - The first body of `f` is replaced, so what its walk logged of `f` is
+     dropped: its reasons, what it holds and its mentions.
 3. **What the block holds.**
    - Each member `f` of the part gets a member `f#fuel` (lifted, as
      `expression.rs`, `lifted`, makes one). Its type is the type of `f`
      with a last binder `fuel: Accessible(T, less, m_f(params))`, one
      `T` and one `less` for the whole part (Lean's `checkCodomains`).
-     Its body is pass 2's term.
+     Its body is the second walk's term.
    - `f`'s body becomes `function (params) { f#fuel(params,
      maker(m_f(params))) }`. The maker is `every_natural_is_accessible`,
      or `natural_first_pairs_are_accessible` nested for an order
@@ -118,13 +128,9 @@ today. The rewrite runs only where the lists fail.
   call.
 - Space: the table, one cell per call and pair.
 
-**Risk.** The rewrite driver is new to the kernel. Every form must read
-the old term in one environment and write it in another. If a form
-cannot, the first fallback is: a substitution of the finished term in
-`luminus_terms` under one more binder, then the kernel's driver reading
-the result as the body of `f#fuel`. Its weakness: two identical call
-nodes in different branches are one `Term`, so a call is not told apart
-by its node.
+**Risk.** The second walk runs in another statement than the first.
+A name it reads resolves as it did, since every statement of the block
+sees the same names. A forward declaration's type is its type in both.
 
 ### Measured word loop computes
 
@@ -137,8 +143,8 @@ constant there).
 - `measure.rs` gains the table for a part and the rewrite. Units 44 and
   45 build on it: the measure of a member is a value over its binders,
   and the order is shared by the part.
-- The kernel's `writer/` gains the rewrite driver and its hook. It is for a run
-  that writes a block.
+- The kernel gains nothing for the measure but `rewrite_body` of the
+  builder: a definition given its new body, at its type.
 - No change to `Termination` or to `Measure`.
 
 ## Research (sources read)
@@ -184,8 +190,8 @@ constant there).
 
 1. `.break()` side (done) and the word loop that computes.
 2. LUS6002 and the 21 programs (subagent).
-3. The rewrite driver in the kernel, then the table and the rewrite for
-   one definition (a2.21, a3.30), then cycles (a3.32).
+3. The second walk of a part, the table and the order, for one
+   definition (a2.21, a3.30), then cycles (a3.32).
 4. The text: `values.md` keeps what it says. `syntax.md`, Termination
    loses the paragraph of descents no list shows (1.18). The CLAUDE.md
    files and `architecture.md`, Termination, get what is true.

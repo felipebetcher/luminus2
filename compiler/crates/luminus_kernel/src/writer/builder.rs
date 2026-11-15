@@ -246,6 +246,12 @@ impl Writer {
         self.builder.define(member, type_, body.term);
     }
 
+    /// A definition given a new body a rule typed, at its type
+    /// (`TermBuilder::rewrite_body`).
+    pub fn rewrite_body(&mut self, member: Member, body: &Typed<Unknown>) {
+        self.builder.rewrite_body(member, body.term);
+    }
+
     /// A member declared with no body, of a type a rule typed, held as a
     /// mark says, with the polarity of each binder and the binder of its
     /// depth where it is a former.

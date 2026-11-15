@@ -79,6 +79,12 @@ pub(crate) struct Cycles {
     /// Whether an instance binder grows around a cycle (LUS6004): the
     /// copies of the block are then not walked, since they have no end.
     pub(crate) copies_without_end: bool,
+    /// The function each definition is, where its statement wrote one
+    /// with its body: what a second walk reads (`measure.rs`, `again`).
+    pub(crate) sources: Map<Member, crate::measure::Source>,
+    /// The definitions alone in their cycle whose calls go down by no
+    /// list, each owed a second walk, in the order found.
+    pub(crate) again: Vec<Member>,
 }
 
 impl Cycles {
@@ -247,6 +253,15 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
     } else {
         match lists(members.len(), &calls) {
             Ok(lists) => Some(lists),
+            // A definition alone in its cycle is walked again with a
+            // fuel, as a function that calls itself (`measure.rs`), once
+            // and where its statement wrote its function. It stays open
+            // and unfolds nowhere meanwhile.
+            Err(_) if crate::measure::walks_again(run, members) => {
+                run.cycles.again.push(members[0]);
+                run.cycles.open.retain(|member| *member != members[0]);
+                return;
+            }
             Err(left) => {
                 run.logs.diagnostics.push(not_smaller(&calls, &left));
                 None
