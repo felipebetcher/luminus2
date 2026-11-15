@@ -184,7 +184,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.give(&mut telescope, precision)?;
         let word_type = self.parameter(&telescope)?;
         let fits = match self.numeric(word_type) {
-            Ok(crate::rules::typing::Numeric::Fixed {
+            Ok(crate::rules::numbers::Numeric::Fixed {
                 signed: Some(false),
                 bits: Some(width),
             }) => luminus_structures::natural::bits(bits) <= u64::from(width),

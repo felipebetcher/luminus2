@@ -712,7 +712,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let signed = match self.numeric(of) {
-            Ok(crate::rules::typing::Numeric::Fixed {
+            Ok(crate::rules::numbers::Numeric::Fixed {
                 signed: Some(false),
                 ..
             }) => false,

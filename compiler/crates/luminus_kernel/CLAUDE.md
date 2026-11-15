@@ -672,12 +672,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   value of `Array(T, n)` is a list of `Content(T)`, and the array fits
   that list (`convert.rs`, `array_as_cells`, with `Known::Content`). The
   other way is `Form::Sized`, a list seen as an array with the proof of
-  its length, of the type `array_length` states of it (`typing.rs`,
+  its length, of the type `array_length` states of it (`cells.rs`,
   `sized`; `Known::ArrayLength`), whose value is the list's: a cast of
   the array type to itself, which a rule that compares opens and a
   reader that steps a value reads through (`Check::read_through`, which
   opens bindings too). An array
-  where code runs is `Form::Array` (`typing.rs`, `array`): its items at
+  where code runs is `Form::Array` (`cells.rs`, `array`): its items at
   `T`, its value the list of `.Initialized` of each seen as the array
   as `Sized` is, which quote writes back as the array
   (`value.rs`, `Seen`), the constructors

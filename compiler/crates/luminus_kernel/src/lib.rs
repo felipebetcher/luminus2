@@ -26,6 +26,7 @@ pub use rules::level::{Found, Level};
 pub use rules::matching::{
     BranchPart, Exclusion, Hypothesis, Motive, Offer, Probe, Respects, RespectsPart, Stated, Taking,
 };
+pub use rules::numbers::Numeric;
 pub use rules::numbers::integer_spelling;
 pub use rules::reading::{
     FixedRelation, LawKind, NumberRead, Reading, Relation, Source, StandsFor,
@@ -43,8 +44,7 @@ pub use rules::termination::{CycleMention, Passed, goes_down};
 pub use rules::typed::{Expected, HoldsWhat, Mismatched, Over, Reads, Typed, Walked, Writing};
 pub use rules::typing::Statements;
 pub use rules::typing::{
-    Argument, BinderPart, Binding, Binds, DefaultPart, Fields, Numeric, Parameter, Sequence,
-    Telescope,
+    Argument, BinderPart, Binding, Binds, DefaultPart, Fields, Parameter, Sequence, Telescope,
 };
 pub use rules::unify::Equation;
 pub use rules::value::{

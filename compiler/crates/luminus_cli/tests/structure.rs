@@ -172,7 +172,7 @@ const DECIDERS: &[Decider] = &[
                 "the former of a constructor as a mention, read where the constructor is",
             ),
             (
-                "luminus_kernel/src/rules/typing.rs method numeric",
+                "luminus_kernel/src/rules/numbers.rs method numeric",
                 "the Sign and the Width of a fixed type, by the number of their constructors",
             ),
             (

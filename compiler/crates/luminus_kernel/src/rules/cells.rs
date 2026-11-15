@@ -18,14 +18,20 @@
 //! field states its type, and its rule derives the cell and compares, as
 //! a `match` states its motive.
 //!
+//! **Lists and arrays.** The rules of a list written with its values
+//! (`list`), of an array where code runs (`array`) and of a list of cells
+//! seen as an array (`sized`, `language/memory.md`, Arrays).
+//!
 //! Time: O(the binders of the frame up to the field, each walked for the
-//! binders before it its type names), per address.
+//! binders before it its type names), per address; O(the values) for a
+//! list or an array, in a loop.
 
-use luminus_terms::{Class, Known, Memory};
+use luminus_terms::{Class, Form, Known, Memory, Read, Term};
 
 use crate::rules::check::Check;
+use crate::rules::count::{Given, Obligation};
 use crate::rules::run::{Refusal, Run, Wrong};
-use crate::rules::typed::{Over, Typed};
+use crate::rules::typed::{Expected, Over, Typed};
 use crate::rules::typing::refusal;
 use crate::rules::value::Value;
 
@@ -1091,3 +1097,250 @@ type FieldOf<U> = (Value<U>, u32);
 
 /// A token a shell names: its type, and the token.
 pub type Named<U> = (Value<U>, Value<U>);
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// The rule of a list: its type is the `List` at a type, and each
+    /// value has that type, standing where the first field of the
+    /// constructor that prepends holds it. `item` is given a position
+    /// and the type expected there. O(the values), in a loop.
+    ///
+    /// # Errors
+    ///
+    /// `ListUnexpected` where the type is no `List`, the unknown it
+    /// waits on, and what `item` refuses.
+    pub fn list<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        expected: Expected<R::Unknown>,
+        count: usize,
+        mut item: impl FnMut(&mut Self, usize, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>
+        + Send,
+    ) -> Result<Typed<R::Unknown>, E> {
+        let type_ = expected.type_();
+        let head = self.weak_head(type_).map_err(refusal)?;
+        if let Some(unknown) = self.state.flexible(head) {
+            return Err(Refusal::Stuck(unknown).into());
+        }
+        let rigid = match head {
+            Value::Rigid(rigid) => self.state.region.rigids[rigid.0],
+            other => return Err(self.refuse(other, Wrong::ListUnexpected).into()),
+        };
+        let (Some(Known::List), Some(parameters)) =
+            (self.known_name(rigid.global()), rigid.arguments)
+        else {
+            return Err(self.refuse(head, Wrong::ListUnexpected).into());
+        };
+        let prepend = self
+            .state
+            .constructor_mention(&self.run, rigid.mention, 1)
+            .ok_or(Wrong::Malformed)
+            .map_err(refusal)?;
+        let declared = self
+            .state
+            .declared_type(&self.run, prepend)
+            .map_err(refusal)?;
+        let mut telescope = self.telescope(declared)?;
+        let of = self
+            .state
+            .region
+            .value(parameters.start)
+            .ok_or(Wrong::Malformed)
+            .map_err(refusal)?;
+        self.give(&mut telescope, of).map_err(refusal)?;
+        let mark = self.next_binder(&telescope).map_err(refusal)?.mark;
+        let of_item = self.parameter(&telescope).map_err(refusal)?;
+        let mut items = Vec::with_capacity(count);
+        for position in 0..count {
+            self.enter_held(of_item, mark, Given::Built)
+                .map_err(refusal)?;
+            self.given_starts(true);
+            let raised = self.raised();
+            let asked = self.expected(of_item);
+            let part = item(self, position, asked)?;
+            self.part_at::<E>(&part, asked)?;
+            self.argument_ends(raised).map_err(refusal)?;
+            if mark == Some(Class::Linear) {
+                self.oblige(Obligation::InProgram { type_: of_item })
+                    .map_err(refusal)?;
+            }
+            items.push(part);
+        }
+        let sort = Value::sort(None);
+        let stated = self
+            .stated(node, head, sort, |form| match form {
+                Form::List { type_, .. } => Some(type_),
+                _ => None,
+            })
+            .map_err(E::from)?;
+        let items: Vec<Term> = items.iter().map(|part| self.here(part)).collect();
+        Ok(self.typed(node, type_, None, |builder| builder.list(stated, &items)))
+    }
+
+    /// The rule of an array where code runs (`language/memory.md`,
+    /// Arrays): its type is `Array(T, n)`, `n` the number of its items
+    /// or, where one item is `repeated`, a closed number written out; the
+    /// type of its cells, `cells`, is the `List` of `Content(T)` the
+    /// array fits; each item is a `T`, held as a field of the array is,
+    /// and a repeated one at class `free`, since it is taken `n` times.
+    /// O(the items), in a loop.
+    ///
+    /// # Errors
+    ///
+    /// `ListUnexpected` where the type is no array, `Mismatch` where the
+    /// count or the cells differ, the unknown it waits on, and what
+    /// `item` refuses.
+    pub fn array<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        expected: Expected<R::Unknown>,
+        cells: Value<R::Unknown>,
+        count: usize,
+        repeated: bool,
+        mut item: impl FnMut(&mut Self, usize, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>
+        + Send,
+    ) -> Result<Typed<R::Unknown>, E> {
+        let type_ = expected.type_();
+        let head = self.weak_head(type_).map_err(refusal)?;
+        if let Some(unknown) = self.state.flexible(head) {
+            return Err(Refusal::Stuck(unknown).into());
+        }
+        let Some((
+            Known::Former {
+                table: Some(luminus_terms::Table::Array),
+                ..
+            },
+            arguments,
+        )) = self.known_applied(head).map_err(refusal)?
+        else {
+            return Err(self.refuse(head, Wrong::ListUnexpected).into());
+        };
+        let [held, length] = arguments[..] else {
+            return Err(Refusal::from(Wrong::Malformed).into());
+        };
+        if repeated && count != 1 {
+            return Err(Refusal::from(Wrong::Malformed).into());
+        }
+        let closed = self.natural_form(length).map_err(refusal)?;
+        let stated_count = luminus_structures::natural::from_word(count as u64);
+        if closed.rest.is_some() || (!repeated && closed.closed != stated_count) {
+            return Err(Refusal::from(Wrong::Mismatch).into());
+        }
+        self.fits(head, cells).map_err(E::from)?;
+        let mark = repeated.then_some(Class::Free);
+        let mut items = Vec::with_capacity(count);
+        for position in 0..count {
+            self.enter_held(held, mark, Given::Built).map_err(refusal)?;
+            self.given_starts(true);
+            let raised = self.raised();
+            let asked = self.expected(held);
+            let part = item(self, position, asked)?;
+            self.part_at::<E>(&part, asked)?;
+            self.argument_ends(raised).map_err(refusal)?;
+            items.push(part);
+        }
+        let sort = Value::sort(None);
+        let type_term = self
+            .stated(node, head, sort, |form| match form {
+                Form::Array { type_, .. } => Some(type_),
+                _ => None,
+            })
+            .map_err(E::from)?;
+        // A repeated item is taken as many times as a closed number
+        // written out says, which evaluation reads off the term.
+        if repeated
+            && !matches!(
+                self.run.root().form(type_term),
+                Form::Application { arguments, .. }
+                    if arguments.iter().nth(1).is_some_and(|count| matches!(self.run.root().form(count), Form::Number { .. }))
+            )
+        {
+            return Err(Refusal::from(Wrong::Mismatch).into());
+        }
+        let cells_term = self
+            .stated(node, cells, sort, |form| match form {
+                Form::Array { cells, .. } => Some(cells),
+                _ => None,
+            })
+            .map_err(E::from)?;
+        let items: Vec<Term> = items.iter().map(|part| self.here(part)).collect();
+        Ok(self.typed(node, head, None, |builder| {
+            builder.array(type_term, cells_term, &items, repeated)
+        }))
+    }
+
+    /// The rule of a list of cells seen as an array (`language/memory.md`,
+    /// The length of a content): `type_` answers the array type,
+    /// `Array(T, n)`; `statement` the mention of a member stated
+    /// `array_length`; `cells` the list, where the array stands, whose
+    /// type the array type fits; and `length` is given the type
+    /// `statement` gives at `T`, `n` and the list, where nothing is
+    /// counted. The value is the list's. O(1) beside the parts.
+    ///
+    /// # Errors
+    ///
+    /// `NotAType`, `KnownShape` where the statement is no `array_length`,
+    /// `Mismatch` where the cells or the proof are of another type, and
+    /// what the parts refuse.
+    pub fn sized<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        type_: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+        statement: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+        cells: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+        length: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
+    ) -> Result<Typed<R::Unknown>, E> {
+        self.enter_erased();
+        let stated = (|| {
+            let type_ = type_(self)?;
+            self.take(&type_).map_err(Refusal::from)?;
+            self.is_sort(type_.type_())?;
+            let statement = statement(self)?;
+            self.take(&statement).map_err(Refusal::from)?;
+            Ok::<_, E>((type_, statement))
+        })();
+        self.leave();
+        let (type_, statement) = stated?;
+        let array = self.value(&type_).map_err(refusal)?;
+        let Some((
+            Known::Former {
+                table: Some(luminus_terms::Table::Array),
+                ..
+            },
+            arguments,
+        )) = self.known_applied(array).map_err(refusal)?
+        else {
+            return Err(Refusal::from(Wrong::Mismatch).into());
+        };
+        let [held, count] = arguments[..] else {
+            return Err(Refusal::from(Wrong::Malformed).into());
+        };
+        let known = self.value(&statement).map_err(refusal)?;
+        let Value::Rigid(rigid) = self.weak_head(known).map_err(refusal)? else {
+            return Err(Refusal::from(Wrong::KnownShape).into());
+        };
+        let rigid = self.state.region.rigids[rigid.0];
+        if rigid.arguments.is_some() || self.known_name(rigid.global()) != Some(Known::ArrayLength)
+        {
+            return Err(Refusal::from(Wrong::KnownShape).into());
+        }
+        let cells = cells(self)?;
+        self.take(&cells).map_err(Refusal::from)?;
+        self.fits(array, cells.type_()).map_err(E::from)?;
+        let list = self.value(&cells).map_err(refusal)?;
+        let mut telescope = self.telescope(statement.type_())?;
+        for given in [held, count, list] {
+            self.give(&mut telescope, given).map_err(refusal)?;
+        }
+        let proved = self.result(&telescope).map_err(refusal)?;
+        self.enter_erased();
+        let asked = self.expected(proved);
+        let proof = length(self, asked);
+        self.leave();
+        let proof = proof?;
+        self.part_at::<E>(&proof, asked)?;
+        let parts = [&type_, &cells, &proof, &statement].map(|part| self.here(part));
+        Ok(self.typed(node, array, None, |builder| {
+            builder.sized(parts[0], parts[1], parts[2], parts[3])
+        }))
+    }
+}

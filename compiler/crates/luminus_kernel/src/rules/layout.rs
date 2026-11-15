@@ -57,8 +57,9 @@ use crate::rules::built::Built;
 use crate::rules::check::Check;
 use crate::rules::class::Answer;
 use crate::rules::crossing::CType;
+use crate::rules::numbers::Numeric;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
-use crate::rules::typing::{Numeric, Telescope};
+use crate::rules::typing::Telescope;
 use crate::rules::value::{Arguments, Elimination, Global, Head, Rigid, RigidNode, Value};
 
 /// The constructors of `Layout`, by number.

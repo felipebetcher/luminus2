@@ -45,8 +45,8 @@
 use luminus_terms::{Computed, Declaration, Known};
 
 use crate::rules::check::Check;
+use crate::rules::numbers::Numeric;
 use crate::rules::run::{Part, Run, Wrong};
-use crate::rules::typing::Numeric;
 use crate::rules::value::{Elimination, Head, LiteralNode, Neutral, Value};
 
 impl<'s, R: Run<'s>> Check<'s, R> {
