@@ -925,7 +925,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let shell = self.parameter(&telescope).map_err(refusal)?;
         self.shell_stands(shell, parts, &named)?;
-        self.called(false, crate::rules::action::Verdict::NoTerm, &[], false);
+        self.called(
+            luminus_terms::Kind::Runs,
+            crate::rules::action::Verdict::NoTerm,
+            &[],
+            false,
+        );
         let parts = [&access, &pieces].map(|part| self.here(part));
         Ok(self.typed(node, stated, None, |builder| {
             builder.cut(parts[0], parts[1])
@@ -1061,7 +1066,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             parts.push(given);
         }
-        self.called(false, crate::rules::action::Verdict::NoTerm, &[], false);
+        self.called(
+            luminus_terms::Kind::Runs,
+            crate::rules::action::Verdict::NoTerm,
+            &[],
+            false,
+        );
         let type_here = self.here(&type_);
         let shell_here = self.here(&shell);
         let written: Vec<luminus_terms::Term> = parts.iter().map(|part| self.here(part)).collect();

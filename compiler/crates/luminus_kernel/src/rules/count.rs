@@ -190,6 +190,11 @@ pub enum FaultKind {
     /// branch on a value of the program, or in the body of a loop that
     /// runs (`language/values.md`, Constants that change).
     UndecidedPath,
+    /// A binder in the program, or a result, holds a function type with
+    /// a key or a binder chosen at compile time, which has no value in
+    /// the program (`language/values.md`, What is chosen at compile
+    /// time).
+    ChosenInProgram,
     /// The function of a join point uses a value used once of the scope
     /// around it, which goes in as an argument (`join.rs`).
     JoinCaptured,
@@ -467,6 +472,13 @@ pub(crate) enum Obligation<U> {
         type_: Value<U>,
         sort: Class,
     },
+    /// A binder in the program of a function type that runs, or its
+    /// result, holds no function type with what is chosen at compile
+    /// time (`language/values.md`, What is chosen at compile time).
+    Unchosen {
+        mark: Option<Class>,
+        type_: Value<U>,
+    },
     /// A binder written `linear` holds a value that is in the program.
     InProgram {
         type_: Value<U>,
@@ -629,6 +641,9 @@ enum Event<U, P> {
     },
     Call {
         erased: bool,
+        /// Whether the checker runs the callee: the call stands on a path
+        /// it decides.
+        checked: bool,
         /// Whether the call is no term.
         no_term: bool,
         /// Whether what is called is an action that runs.
@@ -650,13 +665,16 @@ enum Event<U, P> {
     },
     Function {
         kind: Kinded<U>,
-        /// Whether it is the function of a join point.
-        join: bool,
+        framed: Framed,
     },
     EndFunction {
         place: P,
     },
-    Branches,
+    /// The branches of a `match` on the subject of that event, where
+    /// one was taken apart.
+    Branches {
+        subject: Option<u32>,
+    },
     Branch,
     /// The branch in work is of a constructor that does not fit: it is
     /// walked where code runs, and never returns, since no value reaches
@@ -949,11 +967,30 @@ struct Slot<U, P> {
     place: P,
 }
 
+/// What a function the rules walk is to its count.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Framed {
+    /// A function that closes over what is erased alone.
+    Function,
+    /// The function of a join point that a statement binds, a loop or a
+    /// function in a body that calls itself (`join.rs`): code of the one
+    /// around it, which runs as many times as the program decides.
+    Loop,
+    /// The rest of a sequence a label opened, its body: code of the one
+    /// around it, which runs once on each path that reaches it.
+    Label,
+}
+
 struct FunctionFrame {
     tracked: bool,
     /// Whether the checker runs it: what its body runs makes nothing
     /// around it an action.
     checked: bool,
+    /// Whether the checker runs it or a function around it: every path
+    /// in it is one the checker decides.
+    in_checker: bool,
+    /// Whether the path around it was decided.
+    undecided: bool,
     /// Whether it is the function of a join point, which closes over
     /// nothing: its body reads what is around it where it runs.
     join: bool,
@@ -966,6 +1003,8 @@ struct FunctionFrame {
 
 struct Join<U, P> {
     number: u32,
+    /// Whether the path around the `match` was decided.
+    undecided: bool,
     trail: usize,
     /// The slots made before it: a slot made inside is of one branch.
     slots: usize,
@@ -1040,6 +1079,11 @@ struct Replay<U, P> {
     bound: Vec<u32>,
     /// Whether control never gets past this point of the path.
     never_returns: bool,
+    /// Whether the path in work is one the checker does not decide: a
+    /// branch of a `match` on a value that is not closed, or the body of
+    /// a loop that runs, inside the innermost function that is no join
+    /// point (`language/values.md`, Constants that change).
+    undecided: bool,
     /// The members whose functions stand around this point.
     members: Vec<Member>,
     /// The slot each subject that was taken apart filled, by its event.
@@ -1077,6 +1121,7 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
             trail: Vec::new(),
             bound: Vec::new(),
             never_returns: false,
+            undecided: false,
             members: Vec::new(),
             taken: HashMap::default(),
             ghost_match: None,
@@ -1149,6 +1194,12 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
 
     fn erased(&self) -> bool {
         matches!(self.flow(), At::Erased)
+    }
+
+    /// Whether what stands here is code that runs: no position where
+    /// nothing is counted or where the checker computes.
+    fn runs(&self) -> bool {
+        !matches!(self.flow(), At::Erased | At::Checked)
     }
 
     fn tracked(&self) -> bool {
@@ -1639,6 +1690,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .map_or(Standing::Untyped, |(standing, _)| *standing)
     }
 
+    /// Whether what is typed here is part of what the checker computes:
+    /// a constant standing is around it, inside the function it is in,
+    /// erased positions between them included. O(the positions entered
+    /// since).
+    #[must_use]
+    pub fn computed_here(&self) -> bool {
+        for (standing, _) in self.count.flows.iter().rev() {
+            match standing {
+                Standing::Constant { .. } => return true,
+                Standing::Result { .. } => return false,
+                Standing::Erased | Standing::Held { .. } | Standing::Untyped => {}
+            }
+        }
+        false
+    }
+
     /// Enters a position that is not known to be erased.
     fn flow(&mut self, standing: Standing<R::Unknown>) {
         self.count.serials += 1;
@@ -2102,7 +2169,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// runs.
     pub(crate) fn called(
         &mut self,
-        erased: bool,
+        kind: Kind,
         verdict: Verdict,
         members: &[Leaned<R::Unknown>],
         runs_action: bool,
@@ -2128,9 +2195,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Verdict::Term => {}
         }
         let no_term = verdict == Verdict::NoTerm;
-        if erased || no_term {
+        let erased = kind == Kind::Erased;
+        let checked = kind == Kind::Checked;
+        if erased || no_term || checked {
             self.log(Event::Call {
                 erased,
+                checked,
                 no_term,
                 runs_action,
                 place,
@@ -2184,10 +2254,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.fault(FaultKind::CalledThroughMayNotEnd, None, None);
     }
 
+    /// Whether a call here of a callee of `kind` is compiled
+    /// (`language/values.md`, Keys): its callee runs, and it stands where
+    /// code runs, which the positions around say. A value held `ghost` by
+    /// the class of its type alone is no position where nothing is
+    /// compiled. A tracked function emits no code, and nothing in its body
+    /// or in that of a function the checker runs is compiled. O(1).
+    pub(crate) fn compiled_here(&self, kind: Option<Kind>) -> bool {
+        kind != Some(Kind::Tracked)
+            && self.count.erased == 0
+            && self.count.checked == 0
+            && self.count.tracked == 0
+    }
+
     /// `join` says the function is that of a join point: its body may
     /// read what is around it, but no value used once (`join.rs`).
-    pub(crate) fn function_begins(&mut self, kind: Kinded<R::Unknown>, join: bool) -> FunctionMark {
-        self.log(Event::Function { kind, join });
+    pub(crate) fn function_begins(
+        &mut self,
+        kind: Kinded<R::Unknown>,
+        framed: Framed,
+    ) -> FunctionMark {
+        self.log(Event::Function { kind, framed });
         if kind == Kinded::Is(Kind::Tracked) {
             self.count.tracked += 1;
         }
@@ -2245,12 +2332,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &self.count.leans[start as usize..end as usize]
     }
 
-    pub(crate) fn branches_begin(&mut self) {
+    /// The branches of a `match` begin, on the subject taken apart at
+    /// that event, where one was.
+    pub(crate) fn branches_begin(&mut self, subject: Option<u32>) {
         if self.count.erased == 0 {
             let event = self.count.events.len() as u32;
             self.count.open_branches.push((event, Vec::new()));
         }
-        self.log(Event::Branches);
+        self.log(Event::Branches { subject });
     }
 
     pub(crate) fn branch_begins(&mut self) {
@@ -2517,6 +2606,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.judge(Obligation::Defaulted { mark, type_, given })?
                 }
             }
+            // The walk first: the class of a function type costs its
+            // nesting, and is asked only of a type that holds one.
+            Obligation::Unchosen { mark, type_ } => (self.holds_chosen(type_)?
+                && self.held(mark, type_, Held::Linear)? != Held::Ghost)
+                .then_some(FaultKind::ChosenInProgram),
             Obligation::InProgram { type_ } => (self.class_of(type_)?.in_program
                 == crate::rules::class::Answer::No)
                 .then_some(FaultKind::ClassDoesNotBelong),
@@ -3126,11 +3220,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Event::Call {
                 erased,
+                checked,
                 no_term,
                 runs_action,
                 place,
             } => {
                 self.count.place = place;
+                // A call the checker runs stands on a path it decides
+                // (`language/values.md`, Functions the checker runs).
+                if checked && replay.undecided && !replay.tracked() && replay.runs() {
+                    self.fault(FaultKind::UndecidedPath, None, None);
+                }
                 if no_term {
                     replay.opens += 1;
                     replay.new_values += 1;
@@ -3195,15 +3295,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     }
                 }
             }
-            Event::Function { kind, join } => {
+            Event::Function { kind, framed } => {
                 let kind = self.kind_value(kind)?;
                 let erased = kind == Kind::Erased || replay.erased();
+                let join = framed != Framed::Function;
                 if !join {
                     replay.closures.push(replay.functions.len() as u32);
                 }
+                let in_checker = kind == Kind::Checked
+                    || replay
+                        .functions
+                        .last()
+                        .is_some_and(|frame| frame.in_checker);
+                let undecided = replay.undecided;
+                replay.undecided = match framed {
+                    _ if in_checker => false,
+                    Framed::Function => false,
+                    Framed::Loop => true,
+                    Framed::Label => undecided,
+                };
                 replay.functions.push(FunctionFrame {
                     tracked: kind == Kind::Tracked,
                     checked: kind == Kind::Checked,
+                    in_checker,
+                    undecided,
                     join,
                     constant: replay.constant.take(),
                     bound: replay.bound.len(),
@@ -3220,12 +3335,28 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.close(replay, frame.bound, place)?;
                 replay.function_never_returned = replay.never_returns;
                 replay.never_returns = frame.never_returns;
+                replay.undecided = frame.undecided;
                 replay.constant = frame.constant;
                 replay.leave();
             }
-            Event::Branches => {
+            Event::Branches { subject } => {
+                // A branch on a value that is not closed is a path the
+                // checker does not decide, where the checker does not run
+                // the function.
+                let undecided = replay.undecided;
+                if let Some(subject) = subject
+                    && replay.runs()
+                    && !replay
+                        .functions
+                        .last()
+                        .is_some_and(|frame| frame.in_checker)
+                    && !replay.closed(subject)
+                {
+                    replay.undecided = true;
+                }
                 replay.join_number += 1;
                 replay.joins.push(Join {
+                    undecided,
                     number: replay.join_number,
                     trail: replay.trail.len(),
                     slots: replay.slots.len(),
@@ -3275,6 +3406,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Event::EndBranches => {
                 let join = replay.joins.pop().ok_or(Wrong::Malformed)?;
+                replay.undecided = join.undecided;
                 // A `match` on a value out of the program whose branches
                 // ran nothing ran nothing.
                 if replay

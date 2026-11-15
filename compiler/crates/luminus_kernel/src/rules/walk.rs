@@ -142,6 +142,9 @@ pub(crate) enum Asked {
     /// Whether a value of the type holds the mark of a cell in the frame
     /// (`known.rs`).
     Frame,
+    /// Whether a value of the type holds a function type with what is
+    /// chosen at compile time (`typing.rs`).
+    Chosen,
     /// A judgment read off the type (`judgment.rs`).
     Judgment(crate::rules::judgment::Judgment),
     /// The class of the type (`class.rs`).
@@ -1095,6 +1098,74 @@ impl<'s, R: Run<'s>> Property<'s, R> for HoldsFrame {
 
     fn enters(&self, part: &Part<R::Unknown>) -> bool {
         part.polarity == Polarity::Strict
+    }
+
+    fn join(&self, whole: bool, part: bool) -> bool {
+        whole || part
+    }
+
+    fn settled(&self, answer: bool) -> bool {
+        answer
+    }
+
+    fn kept(&self, answer: bool) -> Option<Kept> {
+        Some(Kept::Holds(answer))
+    }
+
+    fn unkept(&self, kept: Kept) -> Option<bool> {
+        match kept {
+            Kept::Holds(answer) => Some(answer),
+            Kept::Class(_) | Kept::Built(_) => None,
+        }
+    }
+}
+
+/// Whether a value of a type holds a function type that runs with what is
+/// chosen at compile time, a key or a binder whose type is a sort or a
+/// family of types (`language/values.md`, What is chosen at compile
+/// time): such a function has no value in the program. A field, or a
+/// `strict` argument of a declared former, held other than `ghost` holds
+/// what its type holds. A type that waits holds none here; the kernel
+/// reads it again where its kind is stated.
+pub(crate) struct HoldsChosen;
+
+impl<'s, R: Run<'s>> Property<'s, R> for HoldsChosen {
+    type Answer = bool;
+
+    fn asked(&self) -> Asked {
+        Asked::Chosen
+    }
+
+    fn assumed(&self) -> bool {
+        false
+    }
+
+    fn leaf(
+        &mut self,
+        check: &mut Check<'s, R>,
+        _: Value<R::Unknown>,
+        shape: Shape<R::Unknown>,
+    ) -> Rule<'s, Option<bool>, R> {
+        Ok(match shape {
+            Shape::Function(closure) => {
+                let node = check.state.region.closures[closure.0];
+                Some(
+                    check.kind_read(node)? == luminus_terms::Kind::Runs
+                        && check.chooses_at_compile_time(closure)?,
+                )
+            }
+            Shape::Tuple(_) | Shape::Former(_) | Shape::Declared(..) => None,
+            Shape::Sort
+            | Shape::Row
+            | Shape::Ahead(_)
+            | Shape::Branches(_)
+            | Shape::Waiting
+            | Shape::Unknown(_) => Some(false),
+        })
+    }
+
+    fn enters(&self, part: &Part<R::Unknown>) -> bool {
+        part.polarity == Polarity::Strict && part.mark != Some(Class::Ghost)
     }
 
     fn join(&self, whole: bool, part: bool) -> bool {

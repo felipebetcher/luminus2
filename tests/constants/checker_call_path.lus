@@ -1,0 +1,41 @@
+// A call of a function the checker runs stands on a path the checker
+// decides (LUS2034): not in a branch on a value of the program, nor in the
+// body of a loop that runs.
+Flag = free type { Yes, No };
+crc = function (poly: constant u64) -> constant Array(u64, 2) { [poly, poly] };
+
+branch = function (x: Flag) -> u64 {
+    match x { .Yes { crc(poly = 1); 0 } .No { 0 } } //~ ERROR LUS2034
+};
+
+looped = function (x: u64) -> u64 {
+    loop walk {
+        crc(poly = 1); //~ ERROR LUS2034
+        walk.break(x)
+    }
+};
+
+// A branch on a key is decided in each copy.
+on_key = function (k: constant Flag) -> u64 {
+    match k { .Yes { crc(poly = 1); 0 } .No { 0 } }
+};
+
+// After the `match`, every path is there.
+after = function (x: Flag) -> u64 {
+    a = match x { .Yes { 1 } .No { 2 } };
+    crc(poly = 1);
+    a
+};
+
+// The body of a function is a path of its own.
+in_lambda = function (x: Flag) -> u64 {
+    match x { .Yes { f = function (y: u64) -> u64 { crc(poly = 1); y }; 0 } .No { 0 } }
+};
+
+// In a function the checker runs, every path is decided.
+in_checker = function (n: constant u64) -> constant u64 {
+    loop walk {
+        crc(poly = n);
+        walk.break(n)
+    }
+};

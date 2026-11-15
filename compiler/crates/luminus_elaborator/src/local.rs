@@ -15,6 +15,11 @@
 //! value the body needs can be written in the body at no cost, and a
 //! value of the program cannot be copied, which would run it again.
 //!
+//! A local function the checker runs is a definition of its own too, and
+//! closes over nothing: it names no local of the scope (LUS2018), so its
+//! value is the same function at every call (`language/values.md`,
+//! Functions the checker runs).
+//!
 //! A new member a block binds by name goes through `over_locals`. Its
 //! name stands only as a callee (LUS2018), and a call of it is the
 //! member at the locals it closes over, then at the entries written. A
@@ -82,9 +87,12 @@ pub(crate) struct LocalMember<'s> {
     pub(crate) former: bool,
 }
 
-/// Whether a function written in a body is a member of its own: it has a
-/// key. A function type with a key binder is a type, and no member.
-pub(crate) fn has_key(check: &Ck<'_>, node: Node) -> bool {
+/// Whether a function written in a body is a member of its own: what it
+/// has is chosen at compile time, a result `constant U` or else a key
+/// (`language/values.md`, What is chosen at compile time). A binder
+/// written `constant` of a function the checker runs is no key. A
+/// function type with a key binder is a type, and no member.
+pub(crate) fn chooses_at_compile_time(check: &Ck<'_>, node: Node) -> bool {
     let statement = check.run().statement;
     let Expression::Function {
         binders,
@@ -94,14 +102,54 @@ pub(crate) fn has_key(check: &Ck<'_>, node: Node) -> bool {
     else {
         return false;
     };
-    binders
-        .into_iter()
-        .any(|binder| match statement.binder(binder) {
-            BinderForm::Binder { declared_type, .. } => {
-                crate::constructors::marked_type(check, declared_type).1
-            }
-            _ => false,
-        })
+    runs_in_checker(check, node)
+        || binders
+            .into_iter()
+            .any(|binder| match statement.binder(binder) {
+                BinderForm::Binder { declared_type, .. } => {
+                    crate::constructors::marked_type(check, declared_type).1
+                }
+                _ => false,
+            })
+}
+
+/// Whether a function is one the checker runs: its result is written
+/// `constant U`.
+fn runs_in_checker(check: &Ck<'_>, node: Node) -> bool {
+    let statement = check.run().statement;
+    let Expression::Function {
+        result: Some(result),
+        ..
+    } = statement.expression(node)
+    else {
+        return false;
+    };
+    matches!(
+        crate::marks::marking(statement, result),
+        crate::marks::Marking::Constant(_)
+    )
+}
+
+/// A function the checker runs that a block binds names no local of the
+/// scope, nor the label of a `type` that closes over one (LUS2018): the
+/// checker decides it at its end, and it is the same function wherever it
+/// is called. The answer is the first such name.
+fn names_a_local(check: &Ck<'_>, node: Node) -> Option<Token> {
+    let statement = check.run().statement;
+    let mut first = None;
+    crate::blocks::walk_from(
+        statement,
+        node,
+        &|name| {
+            crate::loops::local_of(check, name).is_some()
+                || label(check, name).is_some_and(|label| label.closed.is_some())
+        },
+        &mut |name, _| {
+            first = Some(name);
+            true
+        },
+    );
+    first
 }
 
 /// The locals of the scope a part names, and those their types name, in
@@ -206,9 +254,20 @@ fn closed_local<'s>(check: &mut Ck<'s>, name: &'s str, local: Local<Unknown>) ->
 }
 
 /// A function a block binds by name, `name = function ...`, that is a
-/// member of its own (`has_key`): written at the top of the block, over
+/// member of its own (`chooses_at_compile_time`): written at the top of the block, over
 /// the locals it closes over, and its name the member's from here on.
 pub(crate) fn function(check: &mut Ck<'_>, name: Token, node: Node) -> Elab<()> {
+    if runs_in_checker(check, node)
+        && let Some(local) = names_a_local(check, node)
+    {
+        return Err(check.run_mut().error(
+            Code::MarkDoesNotFit,
+            at_token(local),
+            Message::new(
+                "a function the checker runs that a block binds names no local of the scope: give it as an argument",
+            ),
+        ));
+    }
     let member = crate::definition::reserve(check, at_node(node));
     let written = over_locals(check, (Some(name), node, false), |check, prefix| {
         check.member_begins(member);
@@ -511,7 +570,7 @@ pub(crate) fn not_called(check: &mut Ck<'_>, name: Token) -> Stop {
         Code::MarkDoesNotFit,
         at_token(name),
         Message::new(
-            "a function with a key that a block binds stands only as a callee: it is compiled once for each value of its keys",
+            "a function with a key, or one the checker runs, that a block binds stands only as a callee: it is a definition of its own",
         ),
     )
 }

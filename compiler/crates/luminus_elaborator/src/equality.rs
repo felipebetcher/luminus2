@@ -310,7 +310,13 @@ fn decided_as(
                     Message::new("the hypotheses in scope do not contradict each other")
                 }
             };
-            Err(check.run_mut().error(Code::EqualityHoleFails, at, message))
+            Err(crate::decided::fails(
+                check,
+                own,
+                Code::EqualityHoleFails,
+                at,
+                message,
+            ))
         }
         Outcome::Stopped(_) | Outcome::Unproved(_) => Ok(None),
     }

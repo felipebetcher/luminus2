@@ -156,8 +156,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`Check::walking`), one rule for a `type` met again and provisional
   answers that are not kept. A property (`Property`) says which parts
   it enters, its answer at a leaf, and how parts join: the class
-  (`ClassOf`), whether a type holds a code address (`HoldsCode`) or the
-  mark of a cell (`HoldsFrame`), whether every value of a type is one
+  (`ClassOf`), whether a type holds a code address (`HoldsCode`), the
+  mark of a cell (`HoldsFrame`) or a function type with what is chosen
+  at compile time (`HoldsChosen`, which a binder in the program and the
+  result of a function type that runs may not hold, an obligation of the
+  count), whether every value of a type is one
   (`OneValue`, `convert.rs`), whether a value of it can be built
   (`CanBeBuilt`, `built.rs`), and the judgments with the reach of a mask
   (`judgment.rs`). A `type` is read constructor by constructor: the
@@ -241,8 +244,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - `constant.rs` is what the checker computes (`language/values.md`,
   Constants and keys). A binder and a statement of a sequence hold
   whether their type is written `constant T`. The argument of a key at
-  a call that is compiled (its callee is no erased function and it is
-  not in a position known to be erased when written), the value of a
+  a call that is compiled (`compiled_here`: its callee is no erased or
+  tracked function, and no erased position, tracked function or function
+  the checker runs stands around it), the value of a
   constant of a sequence and the value of a definition of class `free`
   at the top level stand in a constant standing of the count's log
   (`Standing::Constant`, `Event::EnterConstant`, `At::Checked`): nothing
@@ -258,7 +262,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   that stops at a branch on a variable of the program, read where it is
   computed or used where it is not closed, and a constant binder of a
   join point, are `UndecidedPath` (LUS2034): a write to a constant on a
-  path the checker does not decide. A body of
+  path the checker does not decide. The replay keeps
+  whether its path is decided: a branch of a `match` whose subject is
+  not closed, and the body of a loop, are not, in the innermost function
+  that is no join point and that the checker does not run; a call of a
+  function the checker runs there is `UndecidedPath` too. A piece a
+  pattern takes out of a constant is a constant (`is_constant`). A body of
   a function inside a standing is code that runs again. A binder whose
   type is a sort or a family of types of a function that runs is a key
   without the word (`chosen_at_compile_time`). A key is called through,
@@ -894,8 +903,7 @@ pieces read by value, cycles of definitions, and when a definition
 unfolds inside its block.
 Keys, constants of a sequence and the values of the top level are
 there: closed, computed to a value form, a key called through, a key
-out of its place. Not there yet, of rule 6: a local with an address; LUS2034 for a call
-of a function the checker runs on a path it does not decide. What a binder its type
+out of its place. Not there yet, of rule 6: a local with an address. What a binder its type
 calls through is given ends (`CalledThroughMayNotEnd`). Of
 levels: the
 levels of the program, which need a cell of static memory to name one;

@@ -135,10 +135,11 @@ pub(crate) fn unknown_at(
     role: Purpose,
 ) -> Elab<(Unknown, Typed<Unknown>)> {
     let (unknown, typed) = check.hole(expected)?;
+    let computed = check.computed_here();
     let run = check.run_mut();
     let place = run.place(at);
     let entry = run.unknowns.entry_mut(unknown);
-    (entry.role, entry.place) = (role, place);
+    (entry.role, entry.place, entry.computed) = (role, place, computed);
     Ok((unknown, typed))
 }
 

@@ -300,13 +300,37 @@ fn lexicographic(
             return Ok(Some(Decided::NotAGoal));
         }
     }
-    Err(check.run_mut().error(
+    Err(fails(
+        check,
+        own,
         Code::ArithmeticHoleFails,
         at,
         Message::new(
             "the goal does not follow from the hypotheses in scope: neither of its two cases does",
         ),
     ))
+}
+
+/// The error of a hole that fails. Where the checker computes the part
+/// that owes it, the part is stuck at the operation that owes it, and
+/// that is the one error (`language/values.md`, Computing): LUS2029 and
+/// not the code of the hole.
+pub(crate) fn fails(check: &mut Ck<'_>, own: &Own, code: Code, at: At, message: Message) -> Stop {
+    let computed = check
+        .run()
+        .unknowns
+        .get(own.unknown())
+        .is_some_and(|entry| entry.computed);
+    match computed {
+        true => check.run_mut().error(
+            Code::ConstantIsStuck,
+            at,
+            Message::new(
+                "the checker computes this, and it is stuck at an operation whose result does not fit: what the operation owes does not hold",
+            ),
+        ),
+        false => check.run_mut().error(code, at, message),
+    }
 }
 
 /// Decides a goal of arithmetic from hypotheses, quietly: what the
@@ -501,7 +525,7 @@ fn decided_from(
             };
             let message =
                 counterexample(check, own, (goal, template), &reading, &values, hypotheses);
-            Err(check.run_mut().error(code, at, message))
+            Err(fails(check, own, code, at, message))
         }
         Answer::Holds(_) | Answer::Stopped => Err(check.run_mut().error(
             Code::BudgetPassed,

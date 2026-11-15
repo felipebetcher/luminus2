@@ -1,0 +1,14 @@
+// A function type with a key or a `Type` binder has no value in the
+// program. A binder or result in the program of a type that holds one, at
+// any depth, is LUS2018; a binder held `ghost`, a key, or a field of a key
+// may hold one.
+Flag = free type { Yes, No };
+Box = type { Boxed(f: function (k: constant Flag) -> Flag) };
+
+takes = function (f: function (k: constant Flag) -> Flag) -> Flag { .Yes }; //~ ERROR LUS2018
+inside = function (p: (f: function (k: constant Flag) -> Flag)) -> Flag { .Yes }; //~ ERROR LUS2018
+boxed = function (b: Box) -> Flag { .Yes }; //~ ERROR LUS2018
+generic = function (g: function (T: Type, x: T) -> T) -> Flag { .Yes }; //~ ERROR LUS2018
+
+takes_ghost = function (f: ghost function (k: constant Flag) -> Flag) -> Flag { .Yes };
+keyed_box = function (b: constant Box) -> Flag { .Yes };

@@ -354,9 +354,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             && matches!(self.weak_head(type_)?, Value::FunctionType(_)))
     }
 
-    /// Whether a local is a constant of the definition in work: a key, a
-    /// binder chosen at compile time, or a constant of a sequence, which
-    /// each copy is given.
     /// Whether a value that waits takes its head apart on its way: a
     /// `match` or a statement that takes a value apart is on its spine.
     /// O(the spine).
@@ -375,9 +372,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         false
     }
 
+    /// Whether a local is a constant of the definition in work, which each
+    /// copy is given: a key, a binder chosen at compile time, a constant
+    /// of a sequence, or a field a pattern took out of one
+    /// (`language/values.md`, What is closed). O(the fields it is inside).
     #[must_use]
     pub fn is_constant(&self, local: crate::rules::value::Local<R::Unknown>) -> bool {
-        matches!(self.state.region.locals[local.0].origin, Origin::Constant)
+        let mut at = local;
+        loop {
+            match self.state.region.locals[at.0].origin {
+                Origin::Constant => return true,
+                Origin::Field {
+                    from: Value::Local(whole),
+                    ..
+                } => at = whole,
+                _ => return false,
+            }
+        }
     }
 }
 
@@ -406,6 +417,34 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => Ok(false),
         }
+    }
+
+    /// Whether a function type of the closure has what is chosen at
+    /// compile time: a key, or a binder whose type is a sort or a family
+    /// of types. O(the binders, and those of each family).
+    pub(crate) fn chooses_at_compile_time(
+        &mut self,
+        closure: crate::rules::value::Closure,
+    ) -> Rule<'s, bool, R> {
+        let mut telescope = self.telescope_of(closure)?;
+        while telescope.given() < telescope.count() {
+            if self.next_binder(&telescope)?.constant {
+                return Ok(true);
+            }
+            let type_ = self.parameter(&telescope)?;
+            if self.chosen_at_compile_time(type_)? {
+                return Ok(true);
+            }
+            self.bind(&mut telescope)?;
+        }
+        Ok(false)
+    }
+
+    /// Whether a value of a type holds a function type with what is
+    /// chosen at compile time: the property of the walk of a type
+    /// (`walk.rs`, `HoldsChosen`).
+    pub(crate) fn holds_chosen(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+        self.walk(&mut crate::rules::walk::HoldsChosen, type_)
     }
 
     /// Whether a value names one of the variables, as written; one that

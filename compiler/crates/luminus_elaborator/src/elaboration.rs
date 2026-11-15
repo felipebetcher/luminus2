@@ -763,6 +763,7 @@ impl<'s> Elaboration<'s> {
             made: self.tick(),
             place,
             dead: false,
+            computed: false,
             refined: self.refined,
         }
     }
@@ -1298,6 +1299,7 @@ impl<'s> Writes<'s> for Elaboration<'s> {
             made: entry.made,
             place: entry.place,
             dead: false,
+            computed: entry.computed,
             refined: self.refined,
         };
         self.unknowns.push(entry, false);

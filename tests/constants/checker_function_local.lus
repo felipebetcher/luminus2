@@ -1,0 +1,18 @@
+// A local function the checker runs, that a block binds by name, names no
+// local of the scope (LUS2018): it is a definition of its own.
+local = function (x: u64) -> u64 {
+    y: constant u64 = 3;
+    f = function (a: constant u64) -> constant u64 { y }; //~ ERROR LUS2018
+    0
+};
+
+// Its binders are constants, written so or not, and an argument may be a
+// constant of the scope.
+given = function (x: u64) -> u64 {
+    y: constant u64 = 3;
+    f = function (a: u64) -> constant u64 { a };
+    g = function (a: constant u64) -> constant u64 { a };
+    b = f(a = y);
+    c = g(a = 4);
+    b
+};

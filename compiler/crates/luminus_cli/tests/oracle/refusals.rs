@@ -174,6 +174,13 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
                 Owed("the name of a join point given as an argument where code runs"),
             ),
             FaultKind::UndecidedPath => (68, Mutant),
+            FaultKind::ChosenInProgram => (
+                77,
+                Owed(
+                    "a key written on a binder of a function type that is the type of a \
+                     binder in the program: no operator writes `constant` on a binder",
+                ),
+            ),
             FaultKind::NotInHand => (
                 72,
                 Owed(
@@ -290,6 +297,7 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::CellType);
     reasons.push(Wrong::Cut);
     reasons.push(Wrong::Mend);
+    reasons.push(Wrong::Fault(F::ChosenInProgram));
     reasons
 }
 

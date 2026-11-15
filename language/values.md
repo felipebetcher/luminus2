@@ -729,8 +729,10 @@ address of a word of static data holding that address.
 written at a call as any binder is ([Application](syntax.md#application)).
 
 - At a call that is compiled, its argument is computed as `constant` computes.
-  Such a call is of a counted callee, in a position that runs, outside the
-  body of a function the checker runs. Stuck, the argument is LUS2029.
+  Such a call is of a function that runs or of a constructor, in a position
+  that runs, outside the body of a tracked function or of a function the
+  checker runs. A tracked function is counted and emits no code: a call of
+  it is not compiled. Stuck, the argument is LUS2029.
   Mentioning a variable of the caller it is LUS2030: "`n` is a key: give it a
   constant", listing the instances in scope for an instance. At the call a key
   is erased.

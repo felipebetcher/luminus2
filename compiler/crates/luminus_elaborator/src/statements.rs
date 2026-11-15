@@ -520,7 +520,7 @@ fn member_of_its_own(check: &Ck<'_>, value: Node) -> bool {
     if matches!(statement.expression(form), Expression::Type { .. }) {
         return check.run().context.any::<crate::front::Front>();
     }
-    crate::local::has_key(check, value)
+    crate::local::chooses_at_compile_time(check, value)
         && !matches!(
             check.standing(),
             luminus_kernel::Standing::Erased | luminus_kernel::Standing::Constant { .. }

@@ -54,6 +54,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::Stuck => Code::ConstantIsStuck,
         FaultKind::CheckerMemoryEscapes => Code::ComputedValueCannotReachRuntime,
         FaultKind::UndecidedPath => Code::ConstantDependsOnInput,
+        FaultKind::ChosenInProgram => Code::MarkDoesNotFit,
     }
 }
 
@@ -138,8 +139,11 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         FaultKind::CheckerMemoryEscapes => {
             "the checker computes this, and it holds an address of the checker's memory, which stands only in what the checker runs: free the cell there and give its value"
         }
+        FaultKind::ChosenInProgram => {
+            "a function type with a key or a `Type` binder has no value in the program: a binder or a result in the program holds none, at any depth; hold it `ghost`, or make it a key"
+        }
         FaultKind::UndecidedPath => {
-            "a constant is written on a path the checker does not decide: write it before the `match` on a value of the program or the loop, or bind it as no constant"
+            "this stands on a path the checker does not decide, a branch on a value of the program or the body of a loop: write the constant, or call the function the checker runs, before the `match` or the loop"
         }
     }
 }

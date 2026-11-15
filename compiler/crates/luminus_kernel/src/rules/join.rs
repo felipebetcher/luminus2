@@ -354,7 +354,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // The rest of the sequence is the body of the label.
         self.join_body_begins(binding.local);
         let of_caller = self.function_of_caller();
-        let begun = self.function_begins(Kinded::Is(kind), true);
+        let begun = self.function_begins(Kinded::Is(kind), crate::rules::count::Framed::Label);
         if kind == Kind::Erased {
             self.enter_erased();
         }

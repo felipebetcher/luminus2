@@ -1337,7 +1337,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.called_through_may_not_end();
             }
         }
-        self.called(erased, verdict, &members, runs_action);
+        self.called(kind, verdict, &members, runs_action);
         self.held_in_hand(function, &telescope).map_err(refusal)?;
         if let Some(mention) = in_cycle {
             let arguments = self.given(&telescope);
@@ -1762,14 +1762,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let default = self.default_of(telescope)?;
         // A key of a call that is compiled, and a binder chosen at
         // compile time, is given a value the checker computes
-        // (`constant.rs`). The call is compiled where its callee runs and
-        // it stands where code runs, which the position around says: a
-        // value held `ghost` by the class of its type alone is no
-        // position where nothing is compiled.
-        // Nothing in the body of a function the checker runs is
-        // compiled: what runs there runs in the checker.
-        let compiled =
-            !erased && to == Given::Binder && self.count.erased == 0 && self.count.checked == 0;
+        // (`constant.rs`).
+        let compiled = !erased && to == Given::Binder && self.compiled_here(telescope.kind());
         // Each argument in the program of a function the checker runs is
         // a value it computes (`language/values.md`, Functions the
         // checker runs).
@@ -3108,10 +3102,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let result = typed?;
         let result_level = self.is_sort(result.type_())?;
         let result_value = self.value(&result).map_err(refusal)?;
+        let typed_binders = binders.clone();
         let kind = match stated {
             Some(kind) => Kinded::Is(kind),
             None => self.kind_of(binders, result_value)?,
         };
+        // A function type with what is chosen at compile time has no
+        // value in the program: a binder in the program that is no key,
+        // and the result, hold none of it, at any depth
+        // (`language/values.md`, What is chosen at compile time). A field
+        // of a `type` may: a value of the `type` is then a key or held
+        // `ghost`.
+        if builds.is_none() && kind == Kinded::Is(Kind::Runs) {
+            let parts = typed_binders
+                .into_iter()
+                .enumerate()
+                .filter(|(position, _)| !written[*position].1.constant)
+                .map(|(_, part)| part)
+                .chain([(None, result_value)]);
+            for (mark, type_) in parts {
+                self.oblige(Obligation::Unchosen { mark, type_ })
+                    .map_err(refusal)?;
+            }
+        }
         // Only a default asks whether the function runs.
         let runs = !defaults.is_empty() && self.kind_value(kind)? != Kind::Erased;
         for (position, mark, type_, given) in defaults {
@@ -3489,7 +3502,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let whole_value = self.at_value_of_definition();
         let called = self.called_through(telescope.closure).map_err(refusal)?;
         let of_caller = self.function_of_caller();
-        let begun = self.function_begins(kind, of_caller == Some(true));
+        let framed = match of_caller {
+            Some(true) => crate::rules::count::Framed::Loop,
+            _ => crate::rules::count::Framed::Function,
+        };
+        let begun = self.function_begins(kind, framed);
         if kind == Kinded::Is(Kind::Erased) {
             self.enter_erased();
         }

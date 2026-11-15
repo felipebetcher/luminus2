@@ -1,0 +1,9 @@
+// At a call that is not compiled, a key's argument is an erased argument:
+// neither computed nor asked to be closed. A tracked function emits no
+// code, so `P` may name the parameter `at`.
+(Pointer, Access) = std.memory;
+external Box: function (P: tracked Type) -> tracked Type;
+external open: tracked function (P: tracked Type = _, kept: Box(P) = _) -> (held: P);
+use = function (at: Pointer(u64), kept: Box(Access(at, 3))) -> (held: Access(at, 3) = _) {
+    open(kept = kept);
+};

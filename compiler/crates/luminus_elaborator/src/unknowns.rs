@@ -101,6 +101,9 @@ pub(crate) struct UnknownEntry {
     pub(crate) place: Place,
     /// It was made by a comparison that was given up.
     pub(crate) dead: bool,
+    /// It stands in what the checker computes: where it fails, the part
+    /// is stuck there, which is the one error (`decided.rs`, `fails`).
+    pub(crate) computed: bool,
     /// The refinement in force where it was made: a branch entered since
     /// does not solve it with what only that branch knows.
     pub(crate) refined: Option<Refinement<Unknown>>,
