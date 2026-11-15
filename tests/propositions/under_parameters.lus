@@ -1,0 +1,13 @@
+// A hole whose type is a function type into a goal is decided under its
+// parameters, which are hypotheses there (proofs.md, Decided holes, Under
+// parameters); a function type to a function type, as one to `Not(P)`, is
+// a function to a function.
+Below = function (a: Natural, b: Natural) -> proposition Type { a < b };
+AtMost = function (a: Natural, b: Natural) -> proposition Type { a <= b };
+flips: function (a: Natural, b: Natural, at_most: AtMost(a, b)) -> Not(Below(b, a)) = _;
+in_a_body = function (n: Natural) -> Natural {
+    never: function (m: Natural, h: m < n) -> Not(n <= m) = _;
+    0
+};
+// What the checker computes and does not hold is stuck there.
+not_flips: function (a: Natural, b: Natural) -> Not(Below(b, a)) = _; //~ ERROR LUS2029

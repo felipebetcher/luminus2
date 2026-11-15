@@ -421,7 +421,7 @@ pub(crate) fn read_locals(
             Value::Local(local) => Some(local),
             _ => None,
         })
-        .chain(of.parameters().iter().map(|&(local, _, _)| local))
+        .chain(of.parameters().map(|&(local, _, _)| local))
         .collect();
     // A proof is read by its type alone: it is a binder whatever its
     // value, and what its value names is not read.

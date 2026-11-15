@@ -95,6 +95,10 @@ pub struct ProofCase {
     pub result: ProofPart,
 }
 
+/// A binder of a function a proof is written under: its variable
+/// (`proof_binder`), its type and its mark.
+pub type ProofBinder = (Local<Unknown>, Value<Unknown>, Option<Class>);
+
 /// A step: the statement `name: type_ = value`.
 #[derive(Clone, Debug)]
 pub struct ProofStep {
@@ -177,7 +181,8 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
 
     /// Solves a hole by a proof: under the binders of `parameters`, each
     /// with its mark, where its type is a function type and they are its
-    /// binders, the
+    /// binders, one function for each function type in turn, a function
+    /// type to a function type among them, the
     /// sequence of the steps whose value is `result`. The term is checked
     /// against the type of the hole where the hole stands, as the kernel's
     /// driver checks it, and solves the hole where it has that type; what
@@ -190,7 +195,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     pub fn solve_proof(
         &mut self,
         unknown: Unknown,
-        parameters: &[(Local<Unknown>, Value<Unknown>, Option<Class>)],
+        parameters: &[Vec<ProofBinder>],
         steps: &[ProofStep],
         result: &ProofPart,
     ) -> Result<Result<(), Escape>, Refusal<Unknown>> {
@@ -236,7 +241,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         &mut self,
         unknown: Unknown,
         goal: Value<Unknown>,
-        parameters: &[(Local<Unknown>, Value<Unknown>, Option<Class>)],
+        parameters: &[Vec<ProofBinder>],
         steps: &[ProofStep],
         result: &ProofPart,
     ) -> Result<Term, Escape> {
@@ -244,29 +249,34 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let detached = self.run.writing().builder.detach(depth);
         let written = (|| -> Result<Term, Escape> {
             let mut naming: Vec<(Local<Unknown>, u32)> = Vec::new();
-            let mut binders = Vec::with_capacity(parameters.len());
-            for &(local, type_, mark) in parameters {
-                let type_ = self.part(unknown, &ProofPart::Value(type_), &naming, &[])?;
-                let variable = self.run.writing().builder.bind();
-                let level = self.run.writing().builder.depth() - 1;
-                naming.push((local, level));
-                binders.push((
-                    variable,
-                    Binder {
-                        mark,
-                        ..binder(type_)
-                    },
-                ));
+            let mut functions = Vec::with_capacity(parameters.len());
+            for group in parameters {
+                let mut binders = Vec::with_capacity(group.len());
+                for &(local, type_, mark) in group {
+                    let type_ = self.part(unknown, &ProofPart::Value(type_), &naming, &[])?;
+                    let variable = self.run.writing().builder.bind();
+                    let level = self.run.writing().builder.depth() - 1;
+                    naming.push((local, level));
+                    binders.push((
+                        variable,
+                        Binder {
+                            mark,
+                            ..binder(type_)
+                        },
+                    ));
+                }
+                functions.push(binders);
             }
-            let body = self.proof_body(unknown, steps, result, &naming)?;
-            if parameters.is_empty() {
-                return Ok(body);
+            let mut body = self.proof_body(unknown, steps, result, &naming)?;
+            // The innermost function first.
+            for binders in functions.iter().rev() {
+                body = self
+                    .run
+                    .writing()
+                    .builder
+                    .function(Kind::Erased, binders, body);
             }
-            Ok(self
-                .run
-                .writing()
-                .builder
-                .function(Kind::Erased, &binders, body))
+            Ok(body)
         })();
         self.run.writing().builder.attach(detached);
         let term = written?;

@@ -167,7 +167,8 @@ enum Aside {
 pub(crate) struct Goal<'g> {
     own: &'g Own,
     type_: Value<Unknown>,
-    parameters: Vec<(Local<Unknown>, Value<Unknown>, Option<luminus_terms::Class>)>,
+    /// The binders opened, one run for each function type in turn.
+    parameters: Vec<Vec<luminus_kernel::ProofBinder>>,
     at: At,
     /// The hypotheses of the scope a hole that waited kept.
     given: Option<Given>,
@@ -196,11 +197,11 @@ impl Goal<'_> {
     }
 
     /// The binders of a goal of function type, opened, each its variable,
-    /// its type and its mark.
+    /// its type and its mark, outermost first.
     pub(crate) fn parameters(
         &self,
-    ) -> &[(Local<Unknown>, Value<Unknown>, Option<luminus_terms::Class>)] {
-        &self.parameters
+    ) -> impl DoubleEndedIterator<Item = &luminus_kernel::ProofBinder> {
+        self.parameters.iter().flatten()
     }
 
     /// The hypotheses of the scope, or those a hole that waited kept,
@@ -236,8 +237,7 @@ impl Goal<'_> {
     ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
         let mut found = self.scope(check)?;
         found.extend(
-            self.parameters
-                .iter()
+            self.parameters()
                 .map(|&(local, type_, _)| (Value::Local(local), type_)),
         );
         Ok(found)
@@ -248,7 +248,7 @@ impl Goal<'_> {
     /// the binders opened, then those of the scope.
     pub(crate) fn facts_of_head(&self, check: &mut Ck<'_>, head: (usize, u32)) -> Elab<Vec<Fact>> {
         let mut found = Vec::new();
-        for &(local, type_, _) in self.parameters.iter().rev() {
+        for &(local, type_, _) in self.parameters().rev() {
             if crate::unify::head_of(check, type_)? == Some(head) {
                 found.push((Value::Local(local), type_, false));
             }
@@ -587,13 +587,17 @@ fn opened<'g>(
             Shape::FunctionType => {
                 let mut telescope = check.telescope(forced)?;
                 let signs = check.signature(&telescope)?;
+                let mut binders = Vec::with_capacity(telescope.count() as usize);
                 for position in 0..telescope.count() as usize {
                     let type_ = check.parameter(&telescope)?;
                     let local = check.proof_binder(type_);
                     check.give(&mut telescope, Value::Local(local))?;
                     let mark = signs.get(position).and_then(|sign| sign.mark);
-                    parameters.push((local, type_, mark));
+                    binders.push((local, type_, mark));
                 }
+                // A function type to a function type is a function to a
+                // function: each its own run of binders.
+                parameters.push(binders);
                 value = check.result(&telescope)?;
                 result = value;
             }
