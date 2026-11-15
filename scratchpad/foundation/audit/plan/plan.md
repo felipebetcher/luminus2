@@ -26,50 +26,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 ### Stage 1: defects, and the structures their fixes need
 
-#### 10. Copies of keyed definitions
-
-- **Subject.** The set of copies a program makes, and what each owes,
-  checked before any code is made:
-  - a key stuck at a copy is LUS2029 there;
-  - an argument that grows around a cycle is LUS6004, and a local
-    function that calls itself is a cycle of one;
-  - LUS6008;
-  - LUS6002 for a binder, or a call needing a size, whose type has no
-    layout;
-  - an array count that is a key is accepted.
-- **Compiler.** A pass over the reachable copies, keyed by the member and
-  the value forms of its keys and `Type` binders (`architecture.md`,
-  Constants and keys). Unit 56 lowers the same set, so this is its
-  first half. The layout is asked at each copy.
-- **Rows.**
-  - a3.48, a defect: `a3/p2/key_per_copy.lus`.
-  - a3.50, a defect: `a3/p2/key_cycle.lus:5,10`.
-  - a3.51, a wrong code: `a3/p2/key_cycle.lus:19`.
-  - a7.24, a defect: `a7/m2/instance_erases.lus`.
-  - a7.22, a defect: `a7/m2/no_layout.lus`, all but line 6, which is
-    unit 43's.
-  - a4.37: `a4/m2/arrays.lus` line 8. Line 4 is unit 30's.
-- **From the library (#965).** `library/programs/key_stuck_at_own_key.lus` (bytes 1851, 1855, and so
-  `device.lus` and every importer of bytes), a second program of a3.48.
-- **From unit 7** (`compilation.md`, `10582f4`; `changes.md` rows 86
-  and 87):
-  - the C prototype of a declared function is read at each copy a call
-    reaches, with its `Type` arguments and keys known, and LUS6010,
-    LUS6013 and LUS6006 are checked there. Unit 7 checks it on the
-    declaration, so a binder whose layout is stuck there, such as a
-    value of an unconstrained type variable, escapes all three;
-  - a binder whose layout stays stuck at the copy is LUS6002;
-  - a tuple or a variant after `...` is a C struct, which C does not
-    promote, and it crosses. Unit 7 refuses a variant there with
-    LUS6013 (`luminus_kernel/src/rules/crossing.rs`,
-    `tests/externals/variadic.lus`), and the test changes with the rule.
-- **From unit 4.** `Check::alone` keeps the old answer for a `type` of one
-  constructor even where that constructor is never built. It should give
-  none, as `Check::built` does. This unit is its first new caller.
-- **Library and model.** None.
-- **Needs.** Unit 9.
-- **Size.** L, about 3,000 lines. No precedent: it is a new pass.
-
 #### 9b. What the checker computes on a path it cannot decide
 
 - **Subject.** The defects unit 9 met outside its rows. One rule judges a
@@ -97,6 +53,22 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Library and model.** None.
 - **Needs.** Unit 9.
 - **Size.** M, about 2,500 lines.
+
+#### 10b. A mention instantiates the levels its member reaches
+
+- **Subject.** A mention instantiates every level of its block, not only
+  those its member reaches. So a member a block states it read, with a
+  site of its own, made a level nothing tied down, and two mentions of one
+  member were never shown equal; the kernel then refused a `mend`. Unit 10
+  fixed `layout` in `Run::stated` by reading it with no site. The same leak
+  can return for every stated read that needs its sites: rule lemmas,
+  `pack` and `unpack`, the words of `rep`.
+- **Where to look.** `scratchpad/foundation/levels.md` holds the scheme;
+  Lean's and Agda's instantiation of universe-polymorphic constants.
+- **Rows.** A program for each stated read that needs its sites, beside
+  unit 10's `layout`.
+- **Needs.** Nothing.
+- **Size.** M, unknown until its plan.
 
 #### 16. The search for tokens
 
@@ -674,6 +646,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a tuple takes niches as a record does.
 - **Compiler.** `layout.rs`, `rep.rs` and `valid.rs` read one decoder.
 - **Rows.** a7.18: `a7/m2/niche.lus`.
+- **From unit 10.** Oracle mutants owed for `InstanceGrows`, `NoLayout` and
+  `CopyFails` (`refusals.rs`).
 - **Library and model.** None.
 - **Needs.** Unit 4.
 - **Size.** S, about 1,500 lines.
@@ -1192,6 +1166,9 @@ each unit researches before it builds.
 - **From unit 21.** `and`, `or`, `xor`, the shifts and the float operations
   with no role are refused in an atomic region until this table states
   them as one instruction each.
+- **From unit 10.** LUS6002 for a call that needs a size (`index`,
+  `slice`, `allocate_array` at a type with no layout) needs this table to
+  say which `Type` binder each lays out.
 - **Rows.** a5.25, a1.13, each seen in the code `luminus build` makes.
 - **Needs.** Unit 59.
 - **Size.** M, about 2,500 lines.
@@ -1281,7 +1258,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | Rules with conditions; contents as lemmas matched by head | kernel `computation.rs`, `rules_in_force.rs`; elab `contents.rs` | 31 | 32, 33, 34, 47, 48 |
 | Steps of an address: relation, cut, mend | elab `addresses.rs` (`Step`) | 33 | 34, 35, 38, 47 |
 | The decoder of a layout node | kernel `layout.rs`, `rep.rs`; elab `valid.rs` | 39 | 36, 48, 49, 56 |
-| The copies a program makes | a new pass (unit 10's plan names it) | 10 | 56 (lowers them) |
+| The walk of copies: every definition that runs is a root; a copy is recorded where the replay meets a call whose key and `Type` arguments are known, and walked once when the block ends; a failure in a copy is reported at the call that chose its values. LUS6004 by the graph of ECMA-335 II.9.2 | kernel `rules/copies.rs` | 10 (done) | 39, 43, 56 (lowers them) |
 | Measures: lists, then an inferred measure, the turn that waits | elab `termination.rs`, `measure.rs` | 43 | 44, 45 |
 | The runner's marks, `FixRound`, `tests/meetings/waits.txt` | `luminus_cli/tests/programs.rs` | the phases before the plan | every unit |
 | The records of a block and the store | `luminus_cache`, `luminus_cli` | 54 | 55, 56 |
@@ -1378,7 +1355,7 @@ units in different lanes do not rewrite the same large file at the same
 time. Where they meet, it is in a few lines. Done, and so out of the
 lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 
-1. **Copies and cells:** 10 → 9b → 39 → 36 [33] → 38 [32, 33] → 49 [25]
+1. **Copies and cells:** 9b → 10b → 39 → 36 [33] → 38 [32, 33] → 49 [25]
 2. **The search:** 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
 4. **The count:** 19 [18, 25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
@@ -1399,7 +1376,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 10, 16, 24, 25 and 51a run.
+Today 9b, 16, 24, 25 and 51a run.
 
 ### Where to start the research, by unit
 
