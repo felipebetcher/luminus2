@@ -28,6 +28,13 @@ lambda = function () -> Flag {
     .Yes
 };
 
+// A `Type` binder is chosen at compile time as a key is: a function
+// value that runs has none.
+apply = function (f: function (v: u64) -> u64, x: u64) -> u64 { f(v = x) };
+typed_lambda = function (x: u64) -> u64 {
+    apply(f = function (T: Type, v: T) -> T { v }, x) //~ ERROR LUS2018
+};
+
 // A local it closes over that is no key is erased in it: the member
 // takes no hidden argument where it runs.
 erased = function (x: Flag) -> Flag {

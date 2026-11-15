@@ -3318,8 +3318,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         crate::rules::count::FaultKind::UndecidedPath,
                     )));
                 }
+                // What is chosen at compile time belongs to a definition:
+                // a key, or a binder whose type is a sort or a family of
+                // types, of a function value that runs is LUS2018.
+                let chosen = !whole_value
+                    && of_caller.is_none()
+                    && kind == Kinded::Is(Kind::Runs)
+                    && self.chosen_at_compile_time(asked).map_err(refusal)?;
                 if written_binder.constant != expected.constant
                     || (expected.constant && !whole_value)
+                    || chosen
                 {
                     return Err(refusal(Wrong::KeyOutOfPlace));
                 }

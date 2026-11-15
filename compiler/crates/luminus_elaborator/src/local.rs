@@ -88,11 +88,14 @@ pub(crate) struct LocalMember<'s> {
 }
 
 /// Whether a function written in a body is a member of its own: what it
-/// has is chosen at compile time, a result `constant U` or else a key
-/// (`language/values.md`, What is chosen at compile time). A binder
-/// written `constant` of a function the checker runs is no key. A
-/// function type with a key binder is a type, and no member.
-pub(crate) fn chooses_at_compile_time(check: &Ck<'_>, node: Node) -> bool {
+/// has is chosen at compile time, a result `constant U`, a key, or a
+/// binder whose type is a sort or a family of types (`language/values.md`,
+/// What is chosen at compile time). The kernel's rule says which binder
+/// is chosen (`Check::type_chooses_at_compile_time`), so the signature is
+/// read in an attempt that is given up, and read again where the function
+/// is written. A function type is a type, and no member. O(the
+/// signature).
+pub(crate) fn chooses_at_compile_time(check: &mut Ck<'_>, node: Node) -> Elab<bool> {
     let statement = check.run().statement;
     let Expression::Function {
         binders,
@@ -100,17 +103,31 @@ pub(crate) fn chooses_at_compile_time(check: &Ck<'_>, node: Node) -> bool {
         ..
     } = statement.expression(node)
     else {
-        return false;
+        return Ok(false);
     };
-    runs_in_checker(check, node)
-        || binders
-            .into_iter()
-            .any(|binder| match statement.binder(binder) {
-                BinderForm::Binder { declared_type, .. } => {
-                    crate::constructors::marked_type(check, declared_type).1
-                }
-                _ => false,
-            })
+    let written = binders.into_iter().any(|binder| match statement.binder(binder) {
+        BinderForm::Binder { declared_type, .. } => {
+            crate::constructors::marked_type(check, declared_type).1
+        }
+        _ => false,
+    });
+    if runs_in_checker(check, node) || written {
+        return Ok(true);
+    }
+    let depth = check.run().scope.len();
+    let trial = crate::elaboration::attempt(check);
+    let read = crate::functions::signature(check, node, None, Vec::new());
+    let chooses = || -> Elab<bool> {
+        let (signature, _) = read?;
+        let type_ = check.value(&signature)?;
+        Ok(check.type_chooses_at_compile_time(type_)?)
+    };
+    let chooses = chooses();
+    check.run_mut().leave(depth);
+    crate::elaboration::give_up(check, trial);
+    // A signature that does not stand is said where the function is
+    // written.
+    Ok(chooses.unwrap_or(false))
 }
 
 /// Whether a function is one the checker runs: its result is written

@@ -578,21 +578,23 @@ pub(crate) fn unit(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
 /// One statement of a block.
 /// Whether a value a block binds by name is a member of its own: a
 /// `type`, or a function with a key where code runs (`local.rs`).
-fn member_of_its_own(check: &Ck<'_>, value: Node) -> bool {
+fn member_of_its_own(check: &mut Ck<'_>, value: Node) -> Elab<bool> {
     let statement = check.run().statement;
     let form = match marking(statement, value) {
         Marking::Type(_, operand) => operand,
         _ => value,
     };
     if matches!(statement.expression(form), Expression::Type { .. }) {
-        return check.run().context.any::<crate::front::Front>();
+        return Ok(check.run().context.any::<crate::front::Front>());
+    }
+    if matches!(
+        check.standing(),
+        luminus_kernel::Standing::Erased | luminus_kernel::Standing::Constant { .. }
+    ) || !check.run().context.any::<crate::front::Front>()
+    {
+        return Ok(false);
     }
     crate::local::chooses_at_compile_time(check, value)
-        && !matches!(
-            check.standing(),
-            luminus_kernel::Standing::Erased | luminus_kernel::Standing::Constant { .. }
-        )
-        && check.run().context.any::<crate::front::Front>()
 }
 
 /// A member a block binds by name (`member_of_its_own`).
@@ -630,15 +632,30 @@ pub(crate) fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
     if module_bound(check, item)? {
         return Ok(());
     }
+    // A function with a key a block binds by name is a member of its own
+    // where code runs (`local.rs`).
+    let own = match source.statement(item) {
+        StatementForm::Definition {
+            declared_type: None,
+            value,
+            ..
+        } => member_of_its_own(check, value)?,
+        StatementForm::Binding {
+            pattern,
+            value,
+            exits: None,
+        } if matches!(source.pattern(pattern), Pattern::Name(_)) => {
+            member_of_its_own(check, value)?
+        }
+        _ => false,
+    };
     match source.statement(item) {
-        // A function with a key a block binds by name is a member of its
-        // own where code runs (`local.rs`).
         StatementForm::Definition {
             name,
             declared_type: None,
             value,
             ..
-        } if member_of_its_own(check, value) => crate::local::function(check, name, value),
+        } if own => crate::local::function(check, name, value),
         StatementForm::Definition {
             name,
             declared_type,
@@ -678,7 +695,7 @@ pub(crate) fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                 .map(|branch| (branch.pattern, branch.body))
                 .collect();
             match source.pattern(pattern) {
-                Pattern::Name(name) if others.is_empty() && member_of_its_own(check, value) => {
+                Pattern::Name(name) if others.is_empty() && own => {
                     member_in_block(check, name, value)
                 }
                 Pattern::Name(name) if others.is_empty() => {

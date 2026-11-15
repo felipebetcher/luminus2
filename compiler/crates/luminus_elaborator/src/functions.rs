@@ -78,19 +78,17 @@ pub(crate) fn function_over<'s>(
     function_with(check, node, None, Before::Settled(declare), closed)
 }
 
-fn function_with<'s>(
-    check: &mut Ck<'s>,
+/// The type the binders and the result of a function write, with its
+/// binders as its rule sees them, those it closes over first.
+pub(crate) fn signature(
+    check: &mut Ck<'_>,
     node: Node,
     kind: Option<Kind>,
-    before: Before<'_, 's>,
     closed: Vec<Item>,
-) -> Elab<Written> {
+) -> Elab<(Typed<Unknown>, Vec<Item>)> {
     let statement = check.run().statement;
     let Expression::Function {
-        name: label,
-        binders,
-        result,
-        body,
+        binders, result, ..
     } = statement.expression(node)
     else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -122,7 +120,6 @@ fn function_with<'s>(
     let mut binders_of = closed;
     binders_of.extend(of_signature(check, &binders));
     let binders = binders_of;
-    let since = Since::begin(check);
     let (signature, _) = binders_to(check, stated, None, &binders, |check| match result {
         Some(result) => {
             // A result that is no tuple has no field to add.
@@ -144,6 +141,25 @@ fn function_with<'s>(
         // A function with no `->` gives a `Unit`.
         None => unit_typed(check, node),
     })?;
+    Ok((signature, binders))
+}
+
+fn function_with<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    kind: Option<Kind>,
+    before: Before<'_, 's>,
+    closed: Vec<Item>,
+) -> Elab<Written> {
+    let statement = check.run().statement;
+    let Expression::Function {
+        name: label, body, ..
+    } = statement.expression(node)
+    else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let since = Since::begin(check);
+    let (signature, binders) = signature(check, node, kind, closed)?;
     let type_ = check.value(&signature)?;
     warn_defaults(check, &binders, type_);
     let Some(body) = body else {

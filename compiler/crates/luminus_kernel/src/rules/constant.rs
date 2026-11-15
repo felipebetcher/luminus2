@@ -561,6 +561,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(false)
     }
 
+    /// Whether a type is a function type with what is chosen at compile
+    /// time (`chooses_at_compile_time`), for a driver that decides where
+    /// a function is compiled. O(the binders, and those of each family).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, or where the type cannot be read.
+    pub fn type_chooses_at_compile_time(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Result<bool, Wrong> {
+        match self.weak_head(type_)? {
+            Value::FunctionType(closure) => match self.chooses_at_compile_time(closure) {
+                Ok(chooses) => Ok(chooses),
+                Err(Refusal::Stuck(_)) => Ok(false),
+                Err(Refusal::Wrong(wrong)) => Err(wrong),
+            },
+            _ => Ok(false),
+        }
+    }
+
     /// Whether a value of a type holds a function type with what is
     /// chosen at compile time: the property of the walk of a type
     /// (`walk.rs`, `HoldsChosen`).
