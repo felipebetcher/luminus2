@@ -280,7 +280,7 @@ fn tests_of(
     check: &Ck<'_>,
     node: luminus_syntax::Node,
 ) -> Vec<(luminus_syntax::Node, luminus_syntax::Node)> {
-    use luminus_syntax::{Expression, NodeKind, StatementForm};
+    use luminus_syntax::{Expression, NodeKind, Postfix, StatementForm};
     let statement = check.run().statement;
     let (body, calls) = match statement.expression(node) {
         Expression::Loop { name, body, .. } => (body, vec![statement.token_text(name)]),
@@ -295,10 +295,25 @@ fn tests_of(
         }
         _ => return Vec::new(),
     };
+    // A call is the name followed by its arguments; `walk.break()` leaves.
     let calls_it = |part: luminus_syntax::Node| {
-        statement
-            .tokens(part)
-            .any(|token| calls.contains(&statement.token_text(token)))
+        let mut work = vec![part];
+        while let Some(at) = work.pop() {
+            if let Expression::Operand {
+                primary,
+                mut postfixes,
+            } = statement.expression(at)
+                && let Expression::Name(name) = statement.expression(primary)
+                && calls.contains(&statement.token_text(name))
+                && postfixes
+                    .next()
+                    .is_some_and(|first| matches!(statement.postfix(first), Postfix::Call(_)))
+            {
+                return true;
+            }
+            work.extend(statement.children(at));
+        }
+        false
     };
     let mut found = Vec::new();
     let mut work = vec![body];
