@@ -1,0 +1,8 @@
+// A term two places share is read once (proofs.md, Decided arithmetic,
+// Terms). `power_of_two(64 + x)` opens through its definition,
+// `self(w1) + self(w1)`, 64 steps deep: read once a step, it is
+// 2^64 power_of_two(x); read once a place, it is 2^64 readings.
+// `power_of_two(x)` is an atom, so `k` = 0 refutes the goal.
+f = function (x: Natural, k: Natural, at: power_of_two(64 + x) == k) -> 1 <= k {
+    _ //~ ERROR LUS3001
+};

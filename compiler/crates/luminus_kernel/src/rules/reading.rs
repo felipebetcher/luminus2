@@ -188,11 +188,12 @@ pub struct FixedRelation<U> {
 
 /// What the reading of a value met: an unknown of whoever runs the
 /// rules, so the value is not read.
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Unread;
 
 /// The sorts a number is read at: the `Natural`, the `Integer`, and a
 /// fraction type, by its place among the fractions the reading met.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Sort {
     Natural,
     Integer,
@@ -293,6 +294,9 @@ struct Reader<U> {
     unknowns: Vec<StandsFor<U>>,
     /// The atoms met, each with its sort and its first unknown.
     atoms: Vec<(Value<U>, Sort, u32)>,
+    /// What each value met was read as, at a sort: a value met again,
+    /// as a term shared by two places of a sum, is read once.
+    read: HashMap<(Value<U>, Sort), Result<Polynomial, Unread>>,
     products: HashMap<Vec<u32>, u32>,
     /// The calls read as unknowns: which call, and its operands.
     made: HashMap<(u8, Vec<Form>), u32>,
@@ -324,6 +328,7 @@ impl<U: Copy> Reader<U> {
             guarded: Vec::new(),
             unknowns: Vec::new(),
             atoms: Vec::new(),
+            read: HashMap::new(),
             products: HashMap::new(),
             made: HashMap::new(),
             calls: Vec::new(),
@@ -2411,7 +2416,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })))
     }
 
+    /// A number read at a sort, or what it was read as where it was met
+    /// before (`Reader::read`).
     fn read_number(
+        &mut self,
+        reader: &mut Reader<R::Unknown>,
+        value: Value<R::Unknown>,
+        sort: Sort,
+    ) -> Result<Result<Polynomial, Unread>, Wrong> {
+        if let Some(read) = reader.read.get(&(value, sort)) {
+            return Ok(read.clone());
+        }
+        let read = self.read_number_once(reader, value, sort)?;
+        reader.read.insert((value, sort), read.clone());
+        Ok(read)
+    }
+
+    fn read_number_once(
         &mut self,
         reader: &mut Reader<R::Unknown>,
         value: Value<R::Unknown>,

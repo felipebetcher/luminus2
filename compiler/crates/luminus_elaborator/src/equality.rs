@@ -170,6 +170,10 @@ struct Reader {
     /// The records being read as their constructor, so that one which
     /// reaches itself through its fields is read once.
     expanding: Vec<(usize, Member)>,
+    /// The node of each value read plain or not, with the type it was
+    /// read at, where no record was being expanded: a value two places
+    /// share, as both operands of `self(w1) + self(w1)`, is read once.
+    interned: HashMap<(Value<Unknown>, bool), (Value<Unknown>, Node)>,
     /// Each former whose constructors were met, numbered.
     formers: HashMap<(usize, Member), u32>,
     quotient: Option<(usize, Member)>,
@@ -455,6 +459,7 @@ fn new_reader(check: &mut Ck<'_>) -> Reader {
         tuples: Vec::new(),
         fields: Vec::new(),
         expanding: Vec::new(),
+        interned: HashMap::new(),
         formers: HashMap::new(),
         quotient,
         equations: Vec::new(),
@@ -1305,7 +1310,30 @@ fn intern_plain<'s>(
     check.nested(|check| intern_level(check, reader, value, type_, true))
 }
 
+/// The node of a value, or the one it was read as before. Inside the
+/// expansion of a record a value may read as a leaf that it does not read
+/// as outside, so what is read there is not kept.
 fn intern_level<'s>(
+    check: &mut Ck<'s>,
+    reader: &mut Reader,
+    value: Value<Unknown>,
+    type_: Value<Unknown>,
+    plain: bool,
+) -> Elab<Node> {
+    let key = (value, plain);
+    if let Some(&(read_at, node)) = reader.interned.get(&key)
+        && check.converts_as_it_stands(read_at, type_)?
+    {
+        return Ok(node);
+    }
+    let node = intern_once(check, reader, value, type_, plain)?;
+    if reader.expanding.is_empty() {
+        reader.interned.insert(key, (type_, node));
+    }
+    Ok(node)
+}
+
+fn intern_once<'s>(
     check: &mut Ck<'s>,
     reader: &mut Reader,
     value: Value<Unknown>,

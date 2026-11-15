@@ -2135,15 +2135,20 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             | Form::Cast { .. }
             | Form::Ap { .. }
             | Form::Sequence { .. } => {
-                let suspension = self.region.suspensions.push(SuspensionNode {
+                let key = (instance, term, environment);
+                if let Some(suspended) = self.region.suspended.get(key) {
+                    return Ok(Value::Suspended(suspended));
+                }
+                let suspended = Suspended(self.region.suspensions.push(SuspensionNode {
                     closure: ClosureNode {
                         instance,
                         term,
                         environment,
                     },
                     forced: None,
-                });
-                Ok(Value::Suspended(Suspended(suspension)))
+                }));
+                self.region.suspended.insert(key, suspended);
+                Ok(Value::Suspended(suspended))
             }
             // A list of cells seen as an array is its node at once: a
             // suspension forced towards a weak head would keep the list

@@ -93,6 +93,7 @@ pub(crate) struct Young {
     through: usize,
     stuck: usize,
     mentions: usize,
+    suspended: usize,
     trail: usize,
 }
 
@@ -819,6 +820,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
             through: self.through.len(),
             stuck: self.stuck.len(),
             mentions: self.mentions.len(),
+            suspended: self.suspended.len(),
             trail: self.trail.len(),
         });
     }
@@ -1062,6 +1064,9 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
             Visitor::<U>::neutral(mover, &mut neutral);
             Some((neutral, found))
         });
+        // A suspension the run made moves or goes: it is made again where
+        // its term is read again.
+        self.suspended.truncate(young.suspended);
         self.mentions
             .keep_since(young.mentions, |key, mut neutral| {
                 Visitor::<U>::neutral(mover, &mut neutral);

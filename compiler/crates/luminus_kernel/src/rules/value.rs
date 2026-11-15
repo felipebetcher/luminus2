@@ -889,6 +889,13 @@ pub struct Region<U> {
     /// opened once and the value is held once (`evaluate.rs`,
     /// `mention`). No answer: a cell is taken back by the trail.
     pub(crate) mentions: Memo<(Instance, u32, u32, Member), Neutral<U>>,
+    /// The suspension of each term read as an argument, by the instance,
+    /// the term and its environment: a term written twice in one
+    /// environment, as `self(w1) + self(w1)`, is one suspension, forced
+    /// once (`evaluate.rs`, `argument`). What a run made is forgotten at
+    /// each collection, which moves it; no answer, so forgetting changes
+    /// nothing but the work.
+    pub(crate) suspended: Memo<(Instance, Term, Environment), Suspended<U>>,
     /// The neutrals found to open no further, each with the count of
     /// `settled` it was found at, doubled: a spine that waits is told to
     /// wait in O(1) while nothing it could wait on changed. The low bit
@@ -963,7 +970,7 @@ pub struct Region<U> {
 /// The state of a region to come back to.
 #[derive(Debug)]
 pub struct Checkpoint {
-    lengths: [usize; 25],
+    lengths: [usize; 26],
     trail: usize,
     /// How much of the log of the count was written (`count.rs`).
     pub(crate) count: usize,
@@ -1002,6 +1009,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             through: Memo::new(),
             stuck: Memo::new(),
             mentions: Memo::new(),
+            suspended: Memo::new(),
             settled: 0,
             dropped: 0,
             walked: Memo::new(),
@@ -1030,7 +1038,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     pub(crate) fn clear(&mut self) {
         self.dropped += 1;
         self.holdings.clear();
-        self.release(&[0; 25]);
+        self.release(&[0; 26]);
         self.settled = 0;
         self.maxes.clear();
         self.atoms.clear();
@@ -1053,7 +1061,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.in_force.clear();
     }
 
-    fn lengths(&self) -> [usize; 25] {
+    fn lengths(&self) -> [usize; 26] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -1080,10 +1088,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             self.mentions.len(),
             self.literals.len(),
             self.words.len(),
+            self.suspended.len(),
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 25]) {
+    fn release(&mut self, lengths: &[usize; 26]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -1109,6 +1118,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.mentions.truncate(lengths[22]);
         self.literals.truncate(lengths[23]);
         self.words.truncate(lengths[24]);
+        self.suspended.truncate(lengths[25]);
     }
 
     /// O(1). From here to the matching `rollback` or `commit`, each cell
