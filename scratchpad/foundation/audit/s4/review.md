@@ -142,30 +142,13 @@ elaborator's answers above it (`Failure::Refuted`, `Quietly`,
   };
   ```
 
-  `measure.rs`, not run as it stands. Correct: accepted, `count` goes
-  down by `s`, which `big` shows is at least one once `?n` is `k`.
-  Expected today: LUS5005 at the loop: the measure is decided when the
-  body is walked, before `?n` is solved, and `n + 1 <= s` with `n` an
-  unknown reads as nothing. The fact is read with no split, since the
-  measure's goal splits no variable.
-
-  ```lus
-  Sized = type (size: Natural) { Make };
-  add = function (a: Natural, b: Natural) -> Natural {
-      match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
-  };
-  external at_least: function (n: Natural, sized: Sized(add(n, 2)), s: Natural) -> n + 1 <= s;
-
-  late = function (k: Natural, sized: Sized(add(k, 2)), s: Natural) -> Natural {
-      big = at_least(n = _, sized = sized, s = s);
-      count = s;
-      loop again {
-          .Yes = s <= count else { .No { count } };
-          mutable count = count - s;
-          again()
-      }
-  };
-  ```
+  `measure.rs`, no program. Each written for it fails its control too
+  (LUS5005 with `?n` given as `k`, run by unit 62): the goal of the
+  measure at the call does not have the fact of the test that leads to
+  it (`.Yes = s <= count`, with `count✝` = 0 and `s` = 1 in its
+  counterexample), so nothing there shows the open goal. That missing
+  fact is a defect of its own, not yet traced; `loops/measure.lus`,
+  `by_two`, has a test on a literal and passes.
 
   `rows.rs:2266`, **run**: LUS2002 at the `match`, since the proof that
   related values give one value is decided quietly while `T` is open;
