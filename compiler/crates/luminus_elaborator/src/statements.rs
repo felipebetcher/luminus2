@@ -371,11 +371,8 @@ fn block_in<'s>(
     // (`paths.rs`).
     let walked = walked.and_then(|()| {
         let since = Since::begin(check);
-        let thawed = check.run().logs.thawed.len();
         let written = leave(check, node, value, Leaves::Block(depth), expected)?;
         crate::unify::settle_hypotheses(check, since)?;
-        // What the value thawed is frozen again before the block ends.
-        crate::tokens::refrozen(check, thawed)?;
         Ok(written)
     });
     check.run_mut().aliases = aliases;

@@ -35,6 +35,13 @@ frozen = function (at: Pointer(u64), value: ghost u64, pinned: Frozen(at, value)
     got
 };
 
+// A record frozen answers a read of its field: the access thawed is cut
+// down to the field, and mended and frozen again after.
+Pair = type { (left: u64, right: u64) };
+frozen_field = function (at: Pointer(Pair), value: ghost Pair, pinned: Frozen(at, .Initialized(value))) -> u64 {
+    at.left
+};
+
 // A value used once is not forgotten where an empty cell is asked.
 Coin = linear type { Heads, Tails };
 overwritten = function (at: Pointer(Coin), held: Access(at, Coin.Heads)) -> (held: Access(at, Coin.Tails)) {

@@ -1,0 +1,23 @@
+// A constant named with a step or `.pointer` is a place in read-only
+// static data (`language/values.md`, The address of a constant): the
+// address of a field inside it is read through its `Frozen`, an element
+// is read in place through it, owing that the index is inside, and its
+// address reads its value.
+
+(Pointer, read) = std.memory;
+
+Pair = free type { (left: u64, right: u64) };
+pair: Pair = .(left = 1, right = 2);
+
+right = function () -> u64 {
+    at = pair.right.pointer;
+    (got, same, access) = read(at = at);
+    got
+};
+
+table: Array(u64, 4) = [10, 20, 30, 40];
+element = function (i: u64, inside: i < 4) -> u64 { table[i] };
+element_out = function (i: u64) -> u64 { table[i] }; //~ ERROR LUS3001
+
+answer: u64 = 42;
+dereferenced = function (x: u64) -> u64 { answer.pointer.dereference };

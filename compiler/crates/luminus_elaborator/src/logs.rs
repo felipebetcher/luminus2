@@ -274,8 +274,8 @@ logs! {
     /// place of its name: they are asked again when the block ends.
     formers_owed: Appended<(Member, u32, At)>,
     /// The addresses an access was thawed at for a call that gives it
-    /// back, to be frozen again after the statement, with where
-    /// (`tokens.rs`, `refrozen`).
+    /// back, to be frozen again after the read or the statement, with
+    /// where (`tokens.rs`, `refrozen`).
     thawed: Appended<(Value<Unknown>, luminus_syntax::Node)>,
     /// What the entry of a join point with a fuel passes, at the measure
     /// of the values it calls with (`measure.rs`).

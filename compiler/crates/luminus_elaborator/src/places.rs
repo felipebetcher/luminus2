@@ -452,19 +452,21 @@ fn element_read(
         Role::MoveOutAt
     };
     let began = check.began();
+    let thawed = check.run().logs.thawed.len();
     let call = element_call(check, node, name, array, index)?;
-    known_read(check, node, &began, call)
+    known_read(check, node, (&began, thawed), call)
 }
 
 /// What a read gives, `(got, same, access)`, bound in front from `began`
 /// and opened into names with none written: the access it gives back
 /// comes into scope, and the equation `same` is taken apart, so that the
 /// value read is the content, by conversion (`language/memory.md`,
-/// Access). The one end of every read, of a cell and of an element.
+/// Access). What a `Frozen` gave the read since `thawed` is frozen again
+/// after it. The one end of every read, of a cell and of an element.
 pub(crate) fn known_read(
     check: &mut Ck<'_>,
     node: Node,
-    began: &luminus_kernel::Began,
+    (began, thawed): (&luminus_kernel::Began, usize),
     read: Typed<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let names = opened(check, node, began, read, 3)?;
@@ -472,6 +474,7 @@ pub(crate) fn known_read(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     crate::front::taken_apart(check, node, same, 0)?;
+    crate::tokens::refrozen_in_front(check, thawed)?;
     Ok(check.variable(Fresh::NEW, value)?)
 }
 
