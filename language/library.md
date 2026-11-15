@@ -97,8 +97,9 @@ file binds that name to. The roles are:
 - the judgments `depth`, `Splits`, `Objective`, `Capturable`, `NoSize` and
   `NoMask`, and the goals `Full` and `Filled` ([Proofs](proofs.md#proofs));
 - `Invariant`, its kinds `.Atomic`, `.Sequential` and `.Local`, `Opened`,
-  `Mask`, `create`, `Trade` and `make`, and the sequential instructions of
-  `atomic.lus` ([Invariants](concurrency.md#invariants));
+  `Mask`, `create`, `Trade` and `make`, the instructions of `atomic.lus`,
+  atomic and sequential, and the instructions on values an atomic region
+  admits ([Invariants](concurrency.md#invariants));
 - `Obligations`, `Signal`, `Below`, `make_signal`, `set_signal`, `spawn` and
   `join`, and the signals a loop waits on ([Waits](concurrency.md#waits));
 - `Effects` and `Observable` ([The trace](#the-trace)), `static`

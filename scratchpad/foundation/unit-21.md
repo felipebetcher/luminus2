@@ -159,14 +159,19 @@ passes it takes that proposition as a binder of its own.
 ## Step 3: the library, the orders, the model
 
 - `atomic.lus`: the roles of the instructions; `LoadOrder`,
-  `StoreOrder`, `FailureOrder` and `FenceOrder`, each a proposition that
-  computes on the key, and each instruction takes `admitted:
-  LoadOrder(order) = _` (and so on) after its order. The comment table
-  of orders goes: the types say it.
+  `StoreOrder`, `FailureOrder` and `RiseStoreOrder`, each a proposition
+  that computes on the key, taken by `load`, `rise_load`, `store`,
+  `compare_exchange` (its `failure`) and `rise_store` after their order.
+  `success`, `read_modify_write` and `fence` admit any order, as C11
+  does: a fence at `.Relaxed` is no step, and the model proves a fence
+  at each of the five.
 - `invariant.lus`: `#[role(Opened)]`.
-- `tests/std`: the declarations the rows read.
-- `model/`: the lemma of each instruction whose type changes takes the
-  premise its new binder states; sent to session #964 to build.
+- `tests/std`: `invariant.lus` and `atomic.lus` as the library writes
+  them, but what the compiler does not read yet (`tests/CLAUDE.md`).
+- `model/`: no lemma changes. Each lemma takes the order of the machine
+  the README's table of orders gives, so the new proposition is read as
+  its premise on that order (`Relaxed ⊑ o`, `writes_at o = AcqRel`); the
+  README says so, and the table gains `rise_load` and `rise_store`.
 - LUS4026 goes from `code.rs` and the text.
 
 **Which code a failed order is: LUS3001.** The hole's type computes to

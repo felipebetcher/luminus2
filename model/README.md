@@ -552,7 +552,12 @@ on a lemma of `atomics/cell.v` or `atomics/views.v` for a free `tid`.
 | `rise_load` | instruction | `rise_load_thread`, over `rcell_load` | `std/atomic.v` | same |
 | `rise_store` | instruction | `rise_store_thread`, over `rcell_store` | `std/atomic.v` | same |
 
-Each order of the library is an order of the machine:
+Each order of the library is an order of the machine. An instruction takes,
+beside its order, the proposition of `atomic.lus` that the order is one this
+table lists for it (`LoadOrder`, `StoreOrder`, `FailureOrder`,
+`RiseStoreOrder`). The lemma takes the order of the machine the table gives,
+so that proposition is read as the premise on it: `Relaxed ⊑ o` of a read or
+a write, and `writes_at o = AcqRel` of `rise_store`.
 
 | External | Order | Instruction of the machine |
 |---|---|---|
@@ -562,6 +567,8 @@ Each order of the library is an order of the machine:
 | `compare_exchange` | `failure` `.Relaxed`, `.Acquire`, `.Sequential` | the first order of `CAS`: `Relaxed`, `AcqRel`, `AcqRel` |
 | `read_modify_write` | as `compare_exchange` at `success` | `Rmw op _ _` at the same orders, `op` the `PlusOp`, `MinusOp`, `OrOp` or `AndOp` of `.Sum`, `.Difference`, `.Or`, `.And` |
 | `fence` | `.Acquire`, `.Release`, `.Sequential`; `.Relaxed`; `.AcquireRelease` | one fence of the machine; no step; `FenceAcq` then `FenceRel` |
+| `rise_load` | as `load` | as `load` |
+| `rise_store` | `.Release`, `.Sequential` | `Write AcqRel` |
 | an instruction of a `SequentialCell` | none | the instruction at `SeqCst` |
 
 - `compare_exchange` gives the value it found. `cell_cas` states the outcome

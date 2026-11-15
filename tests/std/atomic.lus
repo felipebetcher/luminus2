@@ -39,8 +39,9 @@
 // The orders of C11: .AcquireRelease is acq_rel and .Sequential is seq_cst.
 // Each instruction takes, after its order, a proposition that the order is
 // one it admits, which computes on the key: a call at another order fails that
-// hole (concurrency.md, Orders). `success` of compare_exchange and the order of
-// read_modify_write admit any order.
+// hole (concurrency.md, Orders). `success` of compare_exchange, the order of
+// read_modify_write and that of a fence admit any order: a fence at .Relaxed
+// is no step.
 
 public MemoryOrder = ghost type { public Relaxed, public Acquire, public Release, public AcquireRelease, public Sequential };
 
@@ -96,17 +97,6 @@ public FailureOrder = function (order: MemoryOrder) -> proposition Type {
         .Relaxed { Unit }
         .Acquire { Unit }
         .Release { Empty }
-        .AcquireRelease { Empty }
-        .Sequential { Unit }
-    }
-};
-
-// The orders a fence admits: one that acquires, releases, or both.
-public FenceOrder = function (order: MemoryOrder) -> proposition Type {
-    match order {
-        .Relaxed { Empty }
-        .Acquire { Unit }
-        .Release { Unit }
         .AcquireRelease { Empty }
         .Sequential { Unit }
     }
@@ -403,7 +393,6 @@ public released_unpair = tracked function (
 #[role(fence)]
 public external fence: function (
     order: constant MemoryOrder,
-    admitted: FenceOrder(order) = _,
     P: tracked Type = Unit,
     Q: tracked Type = Unit,
     thread: ThreadId = _,

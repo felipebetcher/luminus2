@@ -159,8 +159,9 @@ impl Feature {
             Self::Loop | Self::Write => &["loops"],
             // A token a call leaves out is found by the search: an access
             // a read or a write of a cell takes. What crosses to C is read
-            // off the layout of each binder.
-            Self::Memory => &["memory", "tokens", "externals"],
+            // off the layout of each binder. An atomic region is calls
+            // of `open` and `close` around the instructions on a cell.
+            Self::Memory => &["memory", "tokens", "externals", "concurrency"],
         }
     }
 }
