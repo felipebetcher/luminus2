@@ -105,10 +105,16 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
             continue;
         };
         let (code, text) = match fails {
-            CopyFails::Stuck(_) => (
-                Code::ConstantIsStuck,
-                "the copy this call makes, at the values of its keys, computes a constant that is stuck there",
-            ),
+            CopyFails::Stuck(stopped) => {
+                let diagnostic = crate::usage::stuck(
+                    check,
+                    place,
+                    "the copy this call makes, at the values of its keys, computes a constant that is stuck there, at {name}",
+                    crate::usage::Stopped::At(Some(stopped)),
+                );
+                check.run_mut().logs.diagnostics.push(diagnostic);
+                continue;
+            }
             CopyFails::NoLayout(_) => (
                 Code::NoLayout,
                 "the copy this call makes, at the values of its keys and types, holds a value in the program of a type with no layout there",

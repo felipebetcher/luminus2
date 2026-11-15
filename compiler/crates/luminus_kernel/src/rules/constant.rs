@@ -414,9 +414,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (Head::Ap(_) | Head::Decided(_), _) => Stops::Not,
             // The address of a field inside an address that is a value
             // form: a symbol and a constant offset.
-            (Head::Member(rigid), Some(_))
-                if matches!(subject, Subject::Node(neutral) if self.fields_of_address(neutral)) =>
-            {
+            (Head::Member(rigid), Some(_)) if matches!(subject, Subject::Node(neutral) if self.fields_of_address(neutral)) => {
                 Stops::Reads(rigid)
             }
             // A move of tokens, which no constant holds.

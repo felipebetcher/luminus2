@@ -105,12 +105,14 @@ pub(crate) fn chooses_at_compile_time(check: &mut Ck<'_>, node: Node) -> Elab<bo
     else {
         return Ok(false);
     };
-    let written = binders.into_iter().any(|binder| match statement.binder(binder) {
-        BinderForm::Binder { declared_type, .. } => {
-            crate::constructors::marked_type(check, declared_type).1
-        }
-        _ => false,
-    });
+    let written = binders
+        .into_iter()
+        .any(|binder| match statement.binder(binder) {
+            BinderForm::Binder { declared_type, .. } => {
+                crate::constructors::marked_type(check, declared_type).1
+            }
+            _ => false,
+        });
     if runs_in_checker(check, node) || written {
         return Ok(true);
     }

@@ -153,8 +153,8 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed {
             {
                 check.constant_whole(events, entered.event)?;
             }
-            self.last_refused = check.count.faults.len() > start.faults
-                || self.refused_uses > start.refused_uses;
+            self.last_refused =
+                check.count.faults.len() > start.faults || self.refused_uses > start.refused_uses;
         }
         Ok(())
     }

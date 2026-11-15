@@ -6,4 +6,4 @@ per_copy = function (k: constant Flag) -> Flag {
     pick(flag = match k { .Yes { .No } .No { input() } })
 };
 call_yes = function () -> Flag { per_copy(k = .Yes) };
-call_no = function () -> Flag { per_copy(k = .No) }; //~ ERROR LUS2029
+call_no = function () -> Flag { per_copy(k = .No) }; //~ ERROR LUS2029 call="input()"

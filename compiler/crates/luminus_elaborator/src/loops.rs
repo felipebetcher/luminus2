@@ -242,9 +242,7 @@ fn read_after<'s>(check: &mut Ck<'s>, node: Node, names: &[&'s str]) -> Vec<&'s 
     // A constant written is handed out whether read or not: where the
     // paths meet the checker computes it, which a branch it cannot decide
     // stops (`language/values.md`, Constants that change).
-    let constant = |check: &Ck<'s>, name: &str| {
-        matches!(local_of(check, name), Some((Value::Local(local), _)) if check.is_constant(local))
-    };
+    let constant = |check: &Ck<'s>, name: &str| matches!(local_of(check, name), Some((Value::Local(local), _)) if check.is_constant(local));
     let read: Vec<bool> = names
         .iter()
         .map(|name| follows(name) || handed_on(name))

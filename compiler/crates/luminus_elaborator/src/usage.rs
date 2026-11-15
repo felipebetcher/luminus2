@@ -163,6 +163,48 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
     }
 }
 
+/// What stopped a part the checker computes (LUS2029).
+pub(crate) enum Stopped<'a> {
+    /// What the kernel found it stuck at.
+    At(Option<luminus_kernel::StuckAt<Unknown>>),
+    /// What an operation owes does not hold: the call as the source
+    /// writes it, where the hole is a binder it leaves out.
+    Operation(Option<&'a str>),
+}
+
+/// LUS2029, where the checker computes a part and it stops: the message
+/// given, with what stopped it as `name` and, where a call stopped it,
+/// the call as `call`. Every writer of LUS2029 goes through it, so each
+/// carries the same data.
+pub(crate) fn stuck(
+    check: &mut Ck<'_>,
+    place: Place,
+    message: &'static str,
+    stopped: Stopped<'_>,
+) -> Diagnostic<Place> {
+    let (name, call) = match stopped {
+        Stopped::At(stuck) => {
+            let call = match stuck {
+                Some(luminus_kernel::StuckAt::Call(call)) => {
+                    Some(crate::printer::printed(check, call))
+                }
+                _ => None,
+            };
+            (stuck_at(check, stuck), call)
+        }
+        Stopped::Operation(Some(call)) => (
+            format!("`{call}`, an operation whose result does not fit"),
+            Some(call.to_owned()),
+        ),
+        Stopped::Operation(None) => ("an operation whose result does not fit".to_owned(), None),
+    };
+    let mut message = Message::new(message).with("name", Named::Text(name));
+    if let Some(call) = call {
+        message = message.with("call", Named::Text(call));
+    }
+    Diagnostic::new(Code::ConstantIsStuck, place, message)
+}
+
 /// What the other place of a fault says.
 fn note(kind: FaultKind) -> &'static str {
     match kind {
@@ -178,9 +220,6 @@ fn note(kind: FaultKind) -> &'static str {
 /// The local of a fault as the source names it, with the fields of the
 /// path.
 fn named(check: &mut Ck<'_>, fault: &Fault<Unknown, Option<Place>>) -> String {
-    if fault.kind == FaultKind::Stuck {
-        return stuck_at(check, fault.stuck);
-    }
     let Some(local) = fault.local else {
         return String::new();
     };
@@ -256,8 +295,13 @@ fn report(check: &mut Ck<'_>, faults: Vec<Fault<Unknown, Option<Place>>>, whole:
     let mut stands = true;
     for fault in faults {
         stands &= fault.kind.is_warning();
-        let name = named(check, &fault);
         let place = fault.place.unwrap_or(whole);
+        if fault.kind == FaultKind::Stuck {
+            let diagnostic = stuck(check, place, text(fault.kind), Stopped::At(fault.stuck));
+            check.run_mut().logs.diagnostics.push(diagnostic);
+            continue;
+        }
+        let name = named(check, &fault);
         let mut message = Message::new(text(fault.kind)).with("name", Named::Text(name));
         // A local of a type with no mark: its class is why it has no bytes.
         if let (FaultKind::ErasedUsed, Some(local)) = (fault.kind, fault.local) {
@@ -280,10 +324,6 @@ fn report(check: &mut Ck<'_>, faults: Vec<Fault<Unknown, Option<Place>>>, whole:
                 "a value of `{type}` is not in the program, and its type has several constructors to tell apart: a `type` written with no mark is `ghost`, and its values have no bytes; `free type` or `linear type` puts them in the program",
             )
             .with("type", Named::Text(type_));
-        }
-        if let Some(luminus_kernel::StuckAt::Call(call)) = fault.stuck {
-            let call = crate::printer::printed(check, call);
-            message = message.with("call", Named::Text(call));
         }
         let mut diagnostic = Diagnostic::new(code(fault.kind), place, message);
         if let Some(other) = fault.other.flatten() {

@@ -1329,11 +1329,11 @@ fn reported(
             crate::elaboration::passed("the search for this goal", budget),
         ),
     };
-    let computed = check
-        .run()
-        .unknowns
-        .get(hole)
-        .is_some_and(|entry| entry.computed);
+    let entry = check.run().unknowns.get(hole);
+    let computed = entry.is_some_and(|entry| entry.computed);
+    // A binder a call leaves out stands where the call is written.
+    let of_call =
+        entry.is_some_and(|entry| matches!(entry.role, crate::unknowns::Purpose::Binder { .. }));
     // What an operation owes is a goal of arithmetic or of equality.
     let owed = matches!(
         code,
@@ -1342,15 +1342,22 @@ fn reported(
             | Code::DepthNotBelowLevel
             | Code::EqualityHoleFails
     );
-    let (code, message) = match (computed && owed, code) {
-        (true, _) => (
-            Code::ConstantIsStuck,
-            Message::new(
-                "the checker computes this, and it is stuck at an operation whose result does not fit: what the operation owes does not hold",
-            ),
-        ),
-        _ => (code, message),
-    };
+    if computed && owed {
+        let run = check.run_mut();
+        let place = run.place(at);
+        let call = match at {
+            At::Node(node) if of_call => Some(run.statement.node_text(node)),
+            _ => None,
+        };
+        let diagnostic = crate::usage::stuck(
+            check,
+            place,
+            "the checker computes this, and it is stuck at {name}: what the operation owes does not hold",
+            crate::usage::Stopped::Operation(call),
+        );
+        check.run_mut().logs.diagnostics.push(diagnostic);
+        return crate::elaboration::Stop::Reported;
+    }
     check.run_mut().error(code, at, message)
 }
 

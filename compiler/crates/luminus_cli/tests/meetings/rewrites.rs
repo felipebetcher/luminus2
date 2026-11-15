@@ -292,10 +292,7 @@ fn written_again(statement: Statement<'_>, stated: luminus_syntax::Node) -> bool
 }
 
 /// The places of a file, in the order of the source.
-fn places(
-    tree: &SyntaxTree,
-    named_elsewhere: &dyn Fn(&str) -> bool,
-) -> Vec<Place> {
+fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Place> {
     let mut places = Vec::new();
     let statements: Vec<_> = tree.statements().collect();
     let in_program = in_program(tree);
