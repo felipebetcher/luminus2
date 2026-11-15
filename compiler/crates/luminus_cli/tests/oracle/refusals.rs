@@ -116,11 +116,12 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
         Wrong::CopyFails => (
             84,
             Owed(
-                "a `Type` argument of a call written `Poison` where the callee binds a value \
-                 of that type that runs and that the call does not give, a local or a \
-                 binder of a lambda: the walk does not say whether such a binder runs, and \
-                 a binder the call gives takes a value of the type written before, since \
-                 `poison` is held `ghost`",
+                "a `Type` argument of a call written `Poison`, where the callee binds a \
+                 value of that type that runs and the call gives none: a binder the call \
+                 gives takes a value of the type written before, since `poison` is held \
+                 `ghost`; a lambda that captures nothing is a member of its own, and one \
+                 that captures a value is LUS4004; so only a statement is left, whose \
+                 value comes from a call that gives a `T`, a shape no licence reads yet",
             ),
         ),
         Wrong::InstanceGrows => (82, Mutant),
