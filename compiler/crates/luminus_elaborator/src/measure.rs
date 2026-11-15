@@ -934,7 +934,9 @@ fn columns(part: &Fuel) -> Option<Vec<Vec<Choice>>> {
     let count = part.members.len();
     let mut columns: Vec<Vec<Choice>> = vec![Vec::new()];
     for measured in &part.members {
-        let mut choices: Vec<Choice> = (0..measured.candidates.len()).map(Choice::Candidate).collect();
+        let mut choices: Vec<Choice> = (0..measured.candidates.len())
+            .map(Choice::Candidate)
+            .collect();
         if count > 1 {
             choices.extend((0..count).map(Choice::Rank));
         }
@@ -1146,7 +1148,8 @@ fn order(
     if columns.len() < 2 || calls.is_empty() {
         return Ok(None);
     }
-    let mut table: luminus_structures::Map<(usize, Choice, Choice), Step> = luminus_structures::Map::default();
+    let mut table: luminus_structures::Map<(usize, Choice, Choice), Step> =
+        luminus_structures::Map::default();
     let mut step_of = |check: &mut Ck<'_>, call: usize, column: &[Choice]| -> Elab<Step> {
         let (caller, at) = calls[call];
         let key = (call, column[caller], column[at.callee]);
@@ -1227,7 +1230,12 @@ fn steps_at(
     let measured = &part.members[caller];
     fitted(check, measured, every_type, measures[caller])?;
     if call.callee != caller {
-        fitted(check, &part.members[call.callee], every_type, measures[call.callee])?;
+        fitted(
+            check,
+            &part.members[call.callee],
+            every_type,
+            measures[call.callee],
+        )?;
     }
     // The measure at the head of the body, over the binders of the
     // caller, as the call's is over what it passes.
@@ -1464,7 +1472,9 @@ fn type_names_any(run: &Elaboration<'_>, member: Member, members: &[Member]) -> 
         match writer.form(term) {
             Form::Mention(Target::Own(named), _) if members.contains(&named) => return true,
             Form::Unknown { unknown, .. } => work.extend(writer.solution(unknown)),
-            form => form.parts(|branch| writer.branch_form(branch), &mut |part, _| work.push(part)),
+            form => form.parts(|branch| writer.branch_form(branch), &mut |part, _| {
+                work.push(part)
+            }),
         }
     }
     false
@@ -1472,7 +1482,10 @@ fn type_names_any(run: &Elaboration<'_>, member: Member, members: &[Member]) -> 
 
 /// Walks again each part owed it (`walks_again`). Whether every one
 /// stands.
-pub(crate) fn again_owed<'s>(check: &mut Ck<'s>, statements: &[luminus_syntax::Statement<'s>]) -> bool {
+pub(crate) fn again_owed<'s>(
+    check: &mut Ck<'s>,
+    statements: &[luminus_syntax::Statement<'s>],
+) -> bool {
     let mut whole = true;
     while !check.run().cycles.again.is_empty() {
         let part = check.run_mut().cycles.again.remove(0);
@@ -1488,7 +1501,10 @@ fn verdicts_only(check: &mut Ck<'_>, diagnostics: usize) {
     let run = check.run_mut();
     let said = run.logs.diagnostics.split_off(diagnostics);
     for diagnostic in said {
-        let measure = matches!(diagnostic.code, Code::CannotProveItEnds | Code::BudgetPassed);
+        let measure = matches!(
+            diagnostic.code,
+            Code::CannotProveItEnds | Code::BudgetPassed
+        );
         if measure {
             run.logs.diagnostics.push(diagnostic);
         } else if diagnostic.code.severity() == luminus_diagnostics::Severity::Error {
@@ -1588,7 +1604,8 @@ fn walk_part<'s>(
     let mut measured = Vec::with_capacity(members.len());
     for (&member, &source) in members.iter().zip(sources) {
         let statement = in_statement(check, statements, source.statement);
-        let function = own_function(statement, source.value).ok_or(luminus_kernel::Wrong::Malformed)?;
+        let function =
+            own_function(statement, source.value).ok_or(luminus_kernel::Wrong::Malformed)?;
         let names = binder_names(statement, function);
         let type_ = declared_type(check, member)?;
         let (typed, made, position) = fueled_type(check, function, type_, &names)?;
@@ -1614,7 +1631,12 @@ fn walk_part<'s>(
     });
     let walked = (|| {
         for (at, again) in part.iter().enumerate() {
-            check.run_mut().context.last_mut::<Fuel>().ok_or(luminus_kernel::Wrong::Malformed)?.current = at;
+            check
+                .run_mut()
+                .context
+                .last_mut::<Fuel>()
+                .ok_or(luminus_kernel::Wrong::Malformed)?
+                .current = at;
             let function = walk_fueled(check, statements, again)?;
             check.run_mut().logs.lifted.push((again.fueled, function));
         }
@@ -1653,7 +1675,10 @@ fn in_statement<'s>(
 fn declared_type(check: &mut Ck<'_>, member: Member) -> Elab<Value<Unknown>> {
     use luminus_terms::Read;
     let type_ = match check.run().writer.declaration(member) {
-        Some(luminus_terms::Declaration::Definition { type_, .. } | luminus_terms::Declaration::Declared { type_ }) => type_,
+        Some(
+            luminus_terms::Declaration::Definition { type_, .. }
+            | luminus_terms::Declaration::Declared { type_ },
+        ) => type_,
         _ => return Err(luminus_kernel::Wrong::Malformed.into()),
     };
     Ok(check.evaluate(type_, luminus_kernel::Environment::EMPTY)?)
@@ -1734,7 +1759,6 @@ fn walk_fueled<'s>(
                 },
             )
         })
-        .map_err(Into::into)
     });
     check.run_mut().leave(depth);
     check.caller_ends();
@@ -1796,21 +1820,35 @@ fn rewritten<'s>(
                         .iter()
                         .map(|entry| entry.local)
                         .collect();
-                    let callee = check.mention(luminus_kernel::Fresh::NEW, luminus_terms::Target::Own(fueled))?;
+                    let callee = check.mention(
+                        luminus_kernel::Fresh::NEW,
+                        luminus_terms::Target::Own(fueled),
+                    )?;
                     let subject = check.subject();
-                    let called = check.call(luminus_kernel::Fresh::NEW, callee, &subject, count + 1, |check, parameter| {
-                        if parameter.position < count {
-                            let Value::Local(local) = locals[parameter.position] else {
-                                return Err(luminus_kernel::Wrong::Malformed.into());
-                            };
-                            let typed = check.variable(luminus_kernel::Fresh::NEW, local)?;
-                            return crate::expression::checked(check, node, typed, parameter.expected);
-                        }
-                        let measure = measure_of(check, parameter.expected.type_())?;
-                        let value = check.value_applied(maker, &[measure])?;
-                        let typed = check.written_typed(value)?;
-                        crate::expression::checked(check, node, typed, parameter.expected)
-                    })?;
+                    let called = check.call(
+                        luminus_kernel::Fresh::NEW,
+                        callee,
+                        &subject,
+                        count + 1,
+                        |check, parameter| {
+                            if parameter.position < count {
+                                let Value::Local(local) = locals[parameter.position] else {
+                                    return Err(luminus_kernel::Wrong::Malformed.into());
+                                };
+                                let typed = check.variable(luminus_kernel::Fresh::NEW, local)?;
+                                return crate::expression::checked(
+                                    check,
+                                    node,
+                                    typed,
+                                    parameter.expected,
+                                );
+                            }
+                            let measure = measure_of(check, parameter.expected.type_())?;
+                            let value = check.value_applied(maker, &[measure])?;
+                            let typed = check.written_typed(value)?;
+                            crate::expression::checked(check, node, typed, parameter.expected)
+                        },
+                    )?;
                     crate::expression::checked(check, node, called, asked)
                 },
             );
@@ -1832,22 +1870,32 @@ fn rewritten<'s>(
 /// The function a value is, under its mark, where it is one written
 /// with its body: a function with its binders, or a lambda whose
 /// parameters are names.
-fn own_function(statement: luminus_syntax::Statement<'_>, value: luminus_syntax::Node) -> Option<luminus_syntax::Node> {
+fn own_function(
+    statement: luminus_syntax::Statement<'_>,
+    value: luminus_syntax::Node,
+) -> Option<luminus_syntax::Node> {
     let form = match crate::marks::marking(statement, value) {
         crate::marks::Marking::Kind(_, operand) => operand,
         _ => value,
     };
     let walked = match statement.expression(form) {
         luminus_syntax::Expression::Function { body: Some(_), .. } => true,
-        luminus_syntax::Expression::Lambda { mut parameters, .. } => parameters
-            .all(|parameter| matches!(statement.pattern(parameter), luminus_syntax::Pattern::Name(_))),
+        luminus_syntax::Expression::Lambda { mut parameters, .. } => parameters.all(|parameter| {
+            matches!(
+                statement.pattern(parameter),
+                luminus_syntax::Pattern::Name(_)
+            )
+        }),
         _ => false,
     };
     walked.then_some(form)
 }
 
 /// The body of the function a definition is (`own_function`).
-fn function_body(statement: luminus_syntax::Statement<'_>, function: luminus_syntax::Node) -> Option<luminus_syntax::Node> {
+fn function_body(
+    statement: luminus_syntax::Statement<'_>,
+    function: luminus_syntax::Node,
+) -> Option<luminus_syntax::Node> {
     match statement.expression(function) {
         luminus_syntax::Expression::Function { body, .. } => body,
         luminus_syntax::Expression::Lambda { body, .. } => Some(body),

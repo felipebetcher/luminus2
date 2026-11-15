@@ -759,6 +759,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "a mark: a start of the sites that is absolute, not relative",
     ),
     (
+        "luminus_elaborator/src/measure.rs",
+        &["MOST_COLUMNS"],
+        "a bound: the columns of candidates a part's measure is searched among, one choice a \
+         definition; past it the search stops and says so (LUS9002)",
+    ),
+    (
         "luminus_terms/src/form.rs",
         &["BINDERS"],
         "a bound: the binders of a declared former a polarity can be stated of, three bits \

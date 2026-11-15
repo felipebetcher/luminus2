@@ -1925,7 +1925,8 @@ fn definition_of<'s>(
         }
         let run = check.run_mut();
         run.writer.define(reserved, &written.typed);
-        if let Some(source) = crate::measure::Source::of(run.statement, run.statement_index, value) {
+        if let Some(source) = crate::measure::Source::of(run.statement, run.statement_index, value)
+        {
             run.cycles.sources.insert(reserved, source);
         }
         return top_level_class(check, written.typed.type_(), false, None, value);
