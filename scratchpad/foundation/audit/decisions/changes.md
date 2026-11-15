@@ -249,7 +249,7 @@ library itself.
 
 | # | Rule | Before | Now | Compiler | Argued | Decision |
 |---|---|---|---|---|---|---|
-| 105 | Which sections a diagnostic names (`errors.md`) | "The sections of its rule": a diagnostic prints every section that writes its code, ten for LUS2001, and `rules` in JSON lists them all. | A diagnostic names the one section whose rule the program broke at its place, and `rules` is a list of one; `luminus codes` still lists every section that writes the code. | old (unit 22 prints them all) | no | this list, for the open point of unit 22: a pointer to ten sections points nowhere, and the full list has its one place in the table of codes |
+| 105 | Which sections a diagnostic names (`errors.md`) | "The sections of its rule": a diagnostic prints every section that writes its code, ten for LUS2001, and `rules` in JSON lists them all. | "`luminus codes` lists every code, with what it names and every section that writes it. A diagnostic names the one section whose rule the program broke at its place: the code of a type mismatch is written by ten sections, and an error names the one it was found by." `rules` in JSON is a list of one. | old (unit 22 prints them all) | no | this list, for the open point of unit 22: a pointer to ten sections points nowhere, and the full list has its one place in the table of codes |
 
 ## Unit 2: limits and what is not built
 
