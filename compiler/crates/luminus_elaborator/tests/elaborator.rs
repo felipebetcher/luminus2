@@ -287,7 +287,7 @@ same = identity(T = _, value = word);"
     let Form::Mention(_, Some(site)) = block.form(type_) else {
         panic!("its type is a mention at a site");
     };
-    assert!(block.path(site).is_some());
+    assert!(block.of_site(site).path.is_some());
 }
 
 #[test]

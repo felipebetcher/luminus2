@@ -13,7 +13,7 @@ pub use builder::{Bound, Detached, JoinEnds, TermBuilder, Variable};
 pub use form::{
     Acts, Binder, Binders, Branch, BranchForm, BranchNames, Branches, Class, Computed, Declaration,
     Default, Ending, Ends, Form, FractionFunction, FractionLaw, Holds, Import, Interpreted, Judged,
-    Kind, Kinded, Known, Measure, Member, Memory, Never, Polarities, Polarity, Reach, Read,
+    Kind, Kinded, Known, Measure, Member, Memory, Never, OfSite, Polarities, Polarity, Reach, Read,
     RepWord, SequenceStatement, Site, Stated, StatementCursor, Statements, Table, Target, Term,
     Termination, Terms, Unknown, Written,
 };

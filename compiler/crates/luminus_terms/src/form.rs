@@ -1922,6 +1922,20 @@ impl BranchNames<'_> {
     }
 }
 
+/// What a block states of a site beside its terms. A mention of another
+/// block notes its import at its site, and so does a value a proposer
+/// offers, which no term writes (`TermBuilder::mention_read_at`); a site
+/// read under a mention of another block is a path.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OfSite {
+    /// The site of this block it stands under and the site of the block
+    /// mentioned there, for a site that is a path.
+    pub path: Option<(Site, Site)>,
+    /// The slot of the imports the mention at the site names; none where
+    /// no mention of another block is noted there.
+    pub mentioned: Option<Import>,
+}
+
 /// Where terms are read: a builder or a frozen block.
 pub trait Read {
     /// What an unknown is here.
@@ -1990,13 +2004,9 @@ pub trait Read {
         self.stated(member).and_then(|stated| stated.known)
     }
 
-    /// What a site that is a path reads: the site of this block it stands
-    /// under, and the site of the block mentioned there.
-    fn path(&self, site: Site) -> Option<(Site, Site)>;
-
-    /// The slot of the imports that the mention at a site names; none for
-    /// the site of a sort, of a path or of no mention.
-    fn mentioned_at(&self, site: Site) -> Option<Import>;
+    /// What the block states of a site beside its terms, whole: a reader
+    /// that writes the site again takes every part at once.
+    fn of_site(&self, site: Site) -> OfSite;
 
     /// The `max` a defined site stands at (`levels.rs`). A builder defines
     /// none.

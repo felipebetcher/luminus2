@@ -132,7 +132,11 @@ only way to make one, and the block a finished one is frozen into.
 - The place in the source is not in a term. A name is in a binder and in
   the table of names of its block. A site is a number of its block on a
   mention and on a sort; one read under a mention of another block is a
-  path, a pair in a table of the block. A mention of a block with no
+  path, a pair in a table of the block. A site also notes the import a
+  mention there names, and so does a site of a value a proposer offers
+  with no term written (`mention_read_at`). What a block states of a
+  site is read whole (`Read::of_site`), so whoever writes a site again
+  takes both. A mention of a block with no
   level writes no site, so two such mentions are one term.
 - A frozen block holds each structure once, and its sites beside the
   structures (`share.rs`): a `Term` is a structure and where its sites

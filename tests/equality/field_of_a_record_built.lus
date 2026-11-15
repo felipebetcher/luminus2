@@ -1,0 +1,6 @@
+// A field of a record built of integers is the integer it was built of.
+// What the checker applies here with no term written for its mention is
+// noted at a site of its own, which a copy of the block keeps.
+
+Counted = free type { (a: u64, b: u64) };
+built = function (x: u64, y: u64) -> Equal(Counted.(a = x, b = y).a, x) { .Reflexivity };

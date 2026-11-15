@@ -420,13 +420,16 @@ fn a_block_states_its_levels_by_its_sites() {
     let (mut block, sites) = builder.freeze_with_sites().expect("the block is closed");
     // The declared type is copied first, so its site is the first.
     let site = sites[0].unwrap();
-    let import = block.mentioned_at(site).expect("the site is of a mention");
+    let import = block
+        .of_site(site)
+        .mentioned
+        .expect("the site is of a mention");
     assert!(std::sync::Arc::ptr_eq(block.imported(import).0, &kinds));
     // A path under the mention is a site of the block, made once.
     assert_eq!(block.path_site(site, above), None);
     let path = block.name_path(site, above);
     assert_eq!(block.name_path(site, above), path);
-    assert_eq!(block.path(path), Some((site, above)));
+    assert_eq!(block.of_site(path).path, Some((site, above)));
     assert_eq!(block.sites(), 3);
     // Two mentions that are one are linked from each.
     let other = block.name_path(site, below);

@@ -72,13 +72,6 @@ impl Block {
         (block, *member)
     }
 
-    /// What a site that is a path reads: the site of this block it stands
-    /// under, and the site of the block mentioned there. O(log paths).
-    #[must_use]
-    pub fn path(&self, site: Site) -> Option<(Site, Site)> {
-        self.store.path(site)
-    }
-
     /// The site that is the path of `inner` under `parent`, where the
     /// block names it. O(1) expected.
     #[must_use]

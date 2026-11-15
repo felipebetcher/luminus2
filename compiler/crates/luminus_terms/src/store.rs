@@ -719,12 +719,11 @@ macro_rules! read_store {
             self.store.entry(member).map(|entry| entry.written)
         }
 
-        fn path(&self, site: Site) -> Option<(Site, Site)> {
-            self.store.path(site)
-        }
-
-        fn mentioned_at(&self, site: Site) -> Option<Import> {
-            self.store.mentioned_at(site)
+        fn of_site(&self, site: Site) -> crate::form::OfSite {
+            crate::form::OfSite {
+                path: self.store.path(site),
+                mentioned: self.store.mentioned_at(site),
+            }
         }
     };
 }

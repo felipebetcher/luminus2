@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use luminus_terms::{
     Binder, Block, Bound, Branch, Class, Declaration, Default, Form, Kind, Kinded, Known, Measure,
-    Member, Name, Never, Read, SequenceStatement, Site, Stated, Target, Term, TermBuilder,
+    Member, Name, Never, OfSite, Read, SequenceStatement, Site, Stated, Target, Term, TermBuilder,
     Variable,
 };
 
@@ -583,13 +583,19 @@ impl<'b> Copy<'b> {
         if let Some(copied) = self.sites.get(&site) {
             return *copied;
         }
-        let copied = match self.from.path(site) {
+        let OfSite { path, mentioned } = self.from.of_site(site);
+        let copied = match path {
             Some((parent, inner)) => {
                 let parent = self.site(parent);
                 TermBuilder::path(&mut self.builder, parent, inner)
             }
             None => self.builder.site(),
         };
+        if let Some(import) = mentioned
+            && let Target::Imported(import) = self.target(Target::Imported(import))
+        {
+            self.builder.mention_read_at(copied, import);
+        }
         self.sites.insert(site, copied);
         copied
     }

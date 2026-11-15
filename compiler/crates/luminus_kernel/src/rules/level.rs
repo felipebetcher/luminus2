@@ -203,8 +203,8 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         site: Site,
     ) -> Option<(Site, Site)> {
         match self.block(instance) {
-            None => run.root().path(site),
-            Some(block) => block.path(site),
+            None => run.root().of_site(site).path,
+            Some(block) => block.of_site(site).path,
         }
     }
 
@@ -224,8 +224,8 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
             None => (at, site),
         };
         let import = match self.block(under) {
-            None => run.root().mentioned_at(inner),
-            Some(block) => block.mentioned_at(inner),
+            None => run.root().of_site(inner).mentioned,
+            Some(block) => block.of_site(inner).mentioned,
         };
         let import = import.ok_or(Wrong::Malformed)?;
         let global = self.resolve(run, under, luminus_terms::Target::Imported(import));
@@ -615,7 +615,7 @@ pub fn read_whole(
 ///
 /// `Malformed` where the site is of no mention of another block.
 pub fn block_at(block: &Block, site: Site) -> Result<(&Arc<Block>, Member), Wrong> {
-    let import = block.mentioned_at(site).ok_or(Wrong::Malformed)?;
+    let import = block.of_site(site).mentioned.ok_or(Wrong::Malformed)?;
     Ok(block.imported(import))
 }
 
@@ -629,7 +629,7 @@ pub fn block_at(block: &Block, site: Site) -> Result<(&Arc<Block>, Member), Wron
 pub fn sites_of(block: &Block, mut site: Site) -> Result<Vec<Site>, Wrong> {
     let mut sites = Vec::new();
     let most = block.levels().places().len();
-    while let Some((parent, inner)) = block.path(site) {
+    while let Some((parent, inner)) = block.of_site(site).path {
         sites.push(inner);
         site = parent;
         if sites.len() > most {

@@ -415,12 +415,8 @@ impl Read for Writer {
         self.builder.written(member)
     }
 
-    fn path(&self, site: Site) -> Option<(Site, Site)> {
-        self.builder.path(site)
-    }
-
-    fn mentioned_at(&self, site: Site) -> Option<Import> {
-        self.builder.mentioned_at(site)
+    fn of_site(&self, site: Site) -> luminus_terms::OfSite {
+        self.builder.of_site(site)
     }
 
     fn defined(&self, site: Site) -> Option<&[luminus_terms::Atom]> {
