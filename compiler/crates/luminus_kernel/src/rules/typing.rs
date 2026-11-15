@@ -302,9 +302,11 @@ pub struct Fields {
     /// parameters of the type given, which come before its fields; none
     /// for a constructor with no binder.
     pub telescope: Option<Telescope>,
-    /// Whether the type is a tuple type, and not a `type` of one
-    /// constructor.
+    /// Whether the type is a tuple type, and not a `type`.
     pub of_tuple: bool,
+    /// The number of the constructor among those of its `type`; 0 for a
+    /// tuple type.
+    pub constructor: u32,
 }
 
 /// What a call that builds a value builds it with: a constructor, whose
@@ -650,6 +652,76 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             parameters,
             constructor: Some(constructor),
         }))
+    }
+
+    /// The fields of a value of a type, read off its constructor
+    /// (`language/memory.md`, Records), with the number of the
+    /// constructor: those of the record (`record`), else of the
+    /// constructor `value` is at its weak head, as a branch that refined
+    /// it knows, else of the one constructor its type leaves by its
+    /// indices and can be built (`alone`). None where nothing tells the
+    /// constructor. A field is read through it, by a projection or in a
+    /// cell; only a record has eta. O(1) beside `record`, and `alone`
+    /// where the value tells nothing.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type or an index waits on, and the bound.
+    pub(crate) fn record_by_constructor(
+        &mut self,
+        type_: Value<R::Unknown>,
+        value: Option<Value<R::Unknown>>,
+    ) -> Rule<'s, Option<(Record, u32)>, R> {
+        if let Some(record) = self.record(type_)? {
+            return Ok(Some((record, 0)));
+        }
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let former = self.state.region.rigids[rigid.0];
+        let Some(Declaration::Former { parameters, .. }) =
+            self.state
+                .declaration(&self.run, former.global(), Part::Kind)
+        else {
+            return Ok(None);
+        };
+        let told = match value {
+            Some(value) => {
+                let weak = self.weak_head(value)?;
+                self.state
+                    .constructor_of(&self.run, weak)?
+                    .map(|(_, number)| number)
+            }
+            None => None,
+        };
+        let number = match told {
+            Some(number) => number,
+            None => match self.alone(type_)? {
+                Some(number) => number,
+                None => return Ok(None),
+            },
+        };
+        let Some(&mention) = self
+            .state
+            .constructor_mentions(&self.run, former.mention)
+            .get(number as usize)
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        let (telescope, _) = self.fields_of(former, mention)?;
+        // The constructor at the parameters of the type, its indices left.
+        let arguments = former.arguments.map(|given| Arguments {
+            start: given.start,
+            count: parameters,
+        });
+        Ok(Some((
+            Record {
+                telescope,
+                parameters,
+                constructor: Some(RigidNode { mention, arguments }),
+            },
+            number,
+        )))
     }
 
     /// The fields of a type that must be a record.
@@ -1876,8 +1948,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(typed)
     }
 
-    /// The mark and the type of a field of a value of a record type,
-    /// under the fields before it. O(the fields before it).
+    /// The mark and the type of a field of a value, under the fields
+    /// before it, read off its constructor (`record_by_constructor`). O(the
+    /// fields before it).
     ///
     /// # Errors
     ///
@@ -1888,7 +1961,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         whole: Value<R::Unknown>,
         field: u32,
     ) -> Rule<'s, (Option<Class>, Value<R::Unknown>), R> {
-        let record = self.record_or_refuse(value_type)?;
+        let Some((record, _)) = self.record_by_constructor(value_type, Some(whole))? else {
+            let weak = self.weak_head(value_type)?;
+            return Err(self.refuse(weak, Wrong::NotARecord));
+        };
         let (Some(mut telescope), true) = (record.telescope, field < record.fields()) else {
             return Err(Wrong::FieldCount.into());
         };
@@ -2536,7 +2612,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             count: record.fields() as usize,
             telescope: record.telescope,
             of_tuple: record.constructor.is_none(),
+            constructor: 0,
         }))
+    }
+
+    /// The fields of a value of a type by its constructor
+    /// (`record_by_constructor`): what a path through a field reads, where a
+    /// record is a value of one constructor, a value of several is the one
+    /// a branch knows, and a `type` with an index is the one its indices
+    /// leave.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type or an index waits on, and the bound.
+    pub fn fields_by_constructor(
+        &mut self,
+        type_: Value<R::Unknown>,
+        value: Option<Value<R::Unknown>>,
+    ) -> Result<Option<Fields>, Refusal<R::Unknown>> {
+        Ok(self
+            .record_by_constructor(type_, value)?
+            .map(|(record, constructor)| Fields {
+                count: record.fields() as usize,
+                telescope: record.telescope,
+                of_tuple: record.constructor.is_none(),
+                constructor,
+            }))
     }
 
     /// The rule of a function type: each binder's type is a type, under

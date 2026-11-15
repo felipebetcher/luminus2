@@ -8,7 +8,9 @@
 //! (`reach`) types each as it takes it, and stands at one of three:
 //!
 //! - `Value`: a value held in the program, in no cell; a field is a
-//!   projection;
+//!   projection, through the constructor of the value: of a record, the
+//!   one a branch knows a value of several is, or the one its indices
+//!   leave (`expression::project`);
 //! - `Cell`: the cell at an address; a field is the address of the cell of
 //!   the field (`cells::field_address`), a term;
 //! - `Element`: an element of the array at an address, not reached yet.

@@ -462,7 +462,15 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   and opened where a rule needs the value, as a definition is.
 - A record, a tuple type or a `type` of one constructor and no index, is
   taken apart by its fields alone: `eliminate` refuses it, and conversion
-  has eta for it (`convert.rs`).
+  has eta for it (`convert.rs`). A field of any value is read through its
+  constructor (`record_by_constructor`): the record's, else the one the
+  value is at its weak head, as a branch that refined it knows, else the
+  one its type leaves by its indices (`alone`). A projection and the frame
+  of a cell read it; only a record has eta. In the count a path through a
+  local a branch refined is a path through the field it bound there
+  (`through_refined`), and the driver says where each field of a branch
+  stands (`field_stands_at`), as the rule binds them before it offers the
+  branch.
 - A `type` states how many of its binders are parameters; the rest are
   indices, which the result of each constructor fixes. What it states is
   what it is: a parameter left unstated is an index its constructors

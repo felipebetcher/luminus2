@@ -2,8 +2,10 @@
 //! cells of the fields): the frame of a cell type, the cell of each
 //! field, and the address of a field.
 //!
-//! **The frame.** A cell type is a record, a tuple type or a `type` of
-//! one constructor, or a some-type whose value is one: a tuple type whose
+//! **The frame.** A cell type is a type whose values have their fields
+//! told by their constructor (`typing.rs`, `record_by_constructor`): a
+//! tuple type, a `type` of one constructor, one whose indices leave one
+//! constructor, or a some-type whose value is one: a tuple type whose
 //! binders are all erased but the last, the value, whose type is a
 //! record. The parameters a some-type leaves out come first in its frame,
 //! then the fields of its value. A field **mentions** a binder of the
@@ -85,13 +87,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 if erased {
                     let value = self.parameter(&telescope)?;
-                    if self.record(value)?.is_some() {
+                    if self.record_by_constructor(value, None)?.is_some() {
                         return Ok(Some(value));
                     }
                 }
             }
         }
-        Ok(self.record(of)?.map(|_| of))
+        Ok(self.record_by_constructor(of, None)?.map(|_| of))
     }
 
     /// The types of the cell of a field that mentions others, a some-type:
@@ -231,7 +233,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             if erased {
                 let inner = self.parameter(&telescope)?;
-                if self.record(inner)?.is_some() {
+                if self.record_by_constructor(inner, None)?.is_some() {
                     record_type = inner;
                     record_value = match value {
                         Some(value) => Some(self.state.project(&self.run, value, count - 1)?),
@@ -245,7 +247,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         let parameters = binders.len();
-        let Some(record) = self.record(record_type)? else {
+        let Some((record, _)) = self.record_by_constructor(record_type, record_value)? else {
             return Ok(None);
         };
         let Some(mut telescope) = record.telescope else {

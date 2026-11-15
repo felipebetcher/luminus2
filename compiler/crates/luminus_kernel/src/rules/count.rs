@@ -48,7 +48,11 @@
 //! constructors is one use of the value, and its fields are new slots.
 //! Where a branch used a record bound before its `match` by its fields,
 //! each field held once among them, the record counts used whole there,
-//! so it agrees with a branch that used it whole (`whole_by_fields`).
+//! so it agrees with a branch that used it whole (`whole_by_fields`). In
+//! the branch `.C` of a `match` on a local, the local is `.C` of the
+//! fields the branch binds, so a path through it is a path through the
+//! field, one slot with the name the pattern gives it
+//! (`through_refined`).
 //!
 //! **Where paths meet.** A branch runs on a trail of the slots it filled.
 //! At its end each is stamped with the number of its `match` and counted,
@@ -762,6 +766,10 @@ pub(crate) struct Count<U, P> {
     /// walked: how many positions stand around it, and how many erased
     /// ones.
     definition: Option<(usize, u32)>,
+    /// The first event of the fields the branch entered last binds, and
+    /// how many it binds, for its driver to say where each stands
+    /// (`field_stands_at`).
+    branch_fields: (u32, u32),
     /// The results of functions that are the value of a definition, by
     /// the serial of their flow: they hold what is written in them
     /// (`holds.rs`).
@@ -847,6 +855,7 @@ impl<U, P: Default> Count<U, P> {
             fronts: Vec::new(),
             serials: 0,
             definition: None,
+            branch_fields: (0, 0),
             held: std::collections::HashSet::new(),
             new_values: 0,
             undecided: Vec::new(),
@@ -2071,6 +2080,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A field a `match` or a statement bound out of a value, with the
     /// mark of its binder; `inside` is the subject it is a field of and
     /// the number of the field.
+    /// Marks the fields of the branch entered now, which the next
+    /// `count` binds logs: its driver then says where each stands.
+    pub(crate) fn branch_fields_begin(&mut self, count: usize) {
+        self.count.branch_fields = (self.count.events.len() as u32, count as u32);
+    }
+
+    /// Says where a field of the branch entered last stands in the source,
+    /// for what is said of its binder: a rule binds the fields before the
+    /// driver is offered the branch, where the place in force is still
+    /// that of what came before. O(the fields of the branch).
+    pub fn field_stands_at(&mut self, field: u32, place: R::Place) {
+        let (first, count) = self.count.branch_fields;
+        let end = (first + count).min(self.count.events.len() as u32);
+        for event in &mut self.count.events[first as usize..end as usize] {
+            if let Event::Bind {
+                field: bound,
+                place: at,
+                ..
+            } = event
+                && *bound == field
+            {
+                *at = place;
+                return;
+            }
+        }
+    }
+
     pub(crate) fn bound_out_of(
         &mut self,
         local: Value<R::Unknown>,
@@ -3628,6 +3664,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let At::Erased | At::Unheld = base {
             return Ok(());
         }
+        let (local, parts) = self.through_refined(local, parts)?;
         let Some(&slot) = replay.of_local.get(&local) else {
             return Ok(());
         };
@@ -3777,6 +3814,56 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             fault(self, FaultKind::UsedTwice, Some(first));
         }
         Ok(())
+    }
+
+    /// A path of fields from a local, read through what the refinements
+    /// in force made it: where a branch knows the local is a constructor
+    /// applied, its field is what the branch bound there, and a path
+    /// through it is a path from that local (`language/memory.md`,
+    /// Records: in the branch `.C` of a `match` on `v`, the paths of `v`
+    /// are counted in that branch). O(the fields of the path).
+    #[allow(clippy::type_complexity)]
+    fn through_refined(
+        &mut self,
+        mut local: Local<R::Unknown>,
+        parts: Vec<(u32, Value<R::Unknown>, Option<Class>)>,
+    ) -> Rule<
+        's,
+        (
+            Local<R::Unknown>,
+            Vec<(u32, Value<R::Unknown>, Option<Class>)>,
+        ),
+        R,
+    > {
+        let mut taken = 0;
+        while let Some(&(field, _, _)) = parts.get(taken) {
+            let node = self.state.region.locals[local.0];
+            let (true, Some(value)) = (node.refined, node.value) else {
+                break;
+            };
+            let Some((rigid, _)) = self.state.constructor_of(&self.run, value)? else {
+                break;
+            };
+            let Some(former) = self.state.former_of(&self.run, rigid.global()) else {
+                break;
+            };
+            let parameters = self.state.parameters(&self.run, former)?;
+            let given = rigid
+                .arguments
+                .unwrap_or(crate::rules::value::Arguments::NONE);
+            let position = parameters.checked_add(field).ok_or(Wrong::Malformed)?;
+            if position >= given.count {
+                break;
+            }
+            let Some(Value::Local(inner)) = self.state.region.value(given.start + position) else {
+                break;
+            };
+            local = inner;
+            taken += 1;
+        }
+        let mut parts = parts;
+        parts.drain(..taken);
+        Ok((local, parts))
     }
 
     /// Whether a record has a field used once other than one field.

@@ -668,6 +668,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.refined(local, value);
         }
         let mut fields = Vec::with_capacity(constructed.fields.len());
+        self.branch_fields_begin(constructed.fields.len());
         for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
             self.bound_out_of(*variable, *mark, (taken, field as u32), scrutinee);
             fields.push(*variable);

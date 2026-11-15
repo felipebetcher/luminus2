@@ -1634,7 +1634,29 @@ pub(crate) fn field_signs(
     check: &mut Ck<'_>,
     type_: Value<Unknown>,
 ) -> Elab<Option<(luminus_kernel::Fields, Vec<Sign>)>> {
-    let Some(fields) = check.fields(type_)? else {
+    let fields = check.fields(type_)?;
+    signs_of(check, type_, fields)
+}
+
+/// The fields of a value of a type with their names, read off its
+/// constructor (`Check::fields_by_constructor`): those of a record, of
+/// the constructor a branch knows the value is, or of the one the
+/// indices of its type leave. With no value, the type alone tells.
+pub(crate) fn constructor_field_signs(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+    value: Option<Value<Unknown>>,
+) -> Elab<Option<(luminus_kernel::Fields, Vec<Sign>)>> {
+    let fields = check.fields_by_constructor(type_, value)?;
+    signs_of(check, type_, fields)
+}
+
+fn signs_of(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+    fields: Option<luminus_kernel::Fields>,
+) -> Elab<Option<(luminus_kernel::Fields, Vec<Sign>)>> {
+    let Some(fields) = fields else {
         let weak = check.weak_head(type_)?;
         if let (Shape::Unknown { unknown, .. }, _) = check.shape(weak)? {
             return Err(Stop::Refusal(Refusal::Stuck(unknown)));
@@ -1682,11 +1704,14 @@ pub(crate) fn project<'s>(
             };
             return postpone(check, step, type_, on, at_token(name));
         }
-        let position = field_signs(check, value.type_())?.and_then(|(_, signs)| {
-            signs
-                .iter()
-                .position(|field| field.name.as_deref() == Some(written))
-        });
+        let whole_value = check.value(&value)?;
+        let position = constructor_field_signs(check, value.type_(), Some(whole_value))?.and_then(
+            |(_, signs)| {
+                signs
+                    .iter()
+                    .position(|field| field.name.as_deref() == Some(written))
+            },
+        );
         let Some(position) = position else {
             // A path goes through some value of a type to the value.
             if let Some(count) = crate::some::fields(check, value.type_())? {

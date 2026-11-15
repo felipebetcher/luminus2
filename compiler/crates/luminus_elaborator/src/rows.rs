@@ -826,6 +826,21 @@ impl Rows {
         let first = self.places.len();
         let split = self.split(check, rows, place, &signs, first, |_, _| Ok(true))?;
         let names = Self::field_names(check, &split, first, fields.len());
+        // Each field stands where the first row that tests it writes its
+        // pattern.
+        for position in 0..fields.len() {
+            let written = split.iter().find_map(|row| {
+                row.tests
+                    .iter()
+                    .find(|(at, _)| *at == first + position)
+                    .map(|(_, pattern)| *pattern)
+            });
+            if let Some(pattern) = written {
+                let run = check.run_mut();
+                let place = run.place(at_node(pattern));
+                check.field_stands_at(position as u32, Some(place));
+            }
+        }
         let statement = check.run().statement;
         let mut bound = Vec::with_capacity(fields.len());
         for (position, (field, name)) in fields.iter().zip(names).enumerate() {

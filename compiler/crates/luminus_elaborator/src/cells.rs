@@ -424,11 +424,12 @@ pub(crate) fn field_address(
     let Some(record) = check.cell_record(of)? else {
         return Err(no_such_field(check));
     };
-    let position = crate::expression::field_signs(check, record)?.and_then(|(_, signs)| {
-        signs
-            .iter()
-            .position(|field| field.name.as_deref() == Some(written))
-    });
+    let position =
+        crate::expression::constructor_field_signs(check, record, None)?.and_then(|(_, signs)| {
+            signs
+                .iter()
+                .position(|field| field.name.as_deref() == Some(written))
+        });
     let Some(position) = position else {
         return Err(no_such_field(check));
     };

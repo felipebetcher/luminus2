@@ -8,7 +8,10 @@
 //! over its fields as they are then, checked in one go and bound in front
 //! of the statement under the name `v`, so a field whose type names
 //! another may be written after it and the error, if any, is at the whole
-//! use.
+//! use. A field no write gave is as it was, but an erased one whose type
+//! changed, which is decided at the fields as they are, by the rule the
+//! mend runs (`pieces.rs`, `unwritten`): dependent fields are replaced
+//! one after another.
 //!
 //! Time: O(1) for a write beside its value, and O(the fields) for a use
 //! whole after writes.
@@ -295,18 +298,62 @@ pub(crate) fn whole<'s>(
         return Ok(None);
     }
     let type_ = check.local_type(local);
-    let Some((fields, _)) = crate::expression::field_signs(check, type_)? else {
+    let Some((fields, signs)) = crate::expression::field_signs(check, type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
+    // The type of each field at the fields as they are now, and as they
+    // were when the local was bound: two telescopes, as a telescope given
+    // a value writes its frame.
+    let Some((before, _)) = crate::expression::field_signs(check, type_)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let (mut now, mut was) = (fields.telescope, before.telescope);
     let mut parts = Vec::with_capacity(fields.count);
     for field in 0..fields.count as u32 {
-        let part = match written.iter().rev().find(|&&(at, _)| at == field) {
-            Some(&(_, held)) => check.walked_apart(|check| check.variable(Fresh::NEW, held))?,
-            None => check.walked_apart(|check| {
-                let whole = check.variable(Fresh::NEW, local)?;
-                crate::expression::field_written(check, whole, field)
-            })?,
+        let (Some(now), Some(was)) = (&mut now, &mut was) else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
         };
+        let type_now = check.parameter(now)?;
+        let type_was = check.parameter(was)?;
+        let as_it_was = check.field_of(Value::Local(local), field)?;
+        let (part, value) = match written.iter().rev().find(|&&(at, _)| at == field) {
+            Some(&(_, held)) => (
+                check.walked_apart(|check| check.variable(Fresh::NEW, held))?,
+                Value::Local(held),
+            ),
+            None => {
+                let mark = signs.get(field as usize).and_then(|sign| sign.mark);
+                match crate::pieces::unwritten(check, mark, type_now, Some(type_was))? {
+                    crate::pieces::Unwritten::AsItWas => (
+                        check.walked_apart(|check| {
+                            let whole = check.variable(Fresh::NEW, local)?;
+                            crate::expression::field_written(check, whole, field)
+                        })?,
+                        as_it_was,
+                    ),
+                    // A hole the end of the statement decides, as one the
+                    // source writes, blamed at the whole use.
+                    crate::pieces::Unwritten::Decided => {
+                        let part = check.walked_apart(|check| {
+                            let typed = check.written_typed(type_now)?;
+                            let expected = check.as_expected(&typed)?;
+                            let role = crate::unknowns::Purpose::Hole { owed: None };
+                            let (_, hole) = crate::expression::unknown_at(
+                                check,
+                                expected,
+                                at_node(node),
+                                role,
+                            )?;
+                            Ok::<_, crate::elaboration::Stop>(hole)
+                        })?;
+                        let value = check.walked_value(&part)?;
+                        (part, value)
+                    }
+                }
+            }
+        };
+        check.give(now, value)?;
+        check.give(was, as_it_was)?;
         parts.push(Operand::Walked { node, part });
     }
     let began = check.began();

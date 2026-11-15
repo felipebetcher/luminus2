@@ -83,7 +83,7 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the error stands, for messages and `luminus dump core`; and LUS2001,
   both sides of a mismatch.
 - `records`: a write to a field of a local with no address, at any
-  depth.
+  depth, and the local used whole after it.
 - `resolve`: what a name and a path of the source stand for.
 - `roles`: the roles the compiler reads, the run's table of their
   declarations, and the one lookup, `Elaboration::role`.

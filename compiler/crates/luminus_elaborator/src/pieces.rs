@@ -335,6 +335,44 @@ pub(crate) fn mend(
     }
 }
 
+/// What a field no write gave is in a record built of its fields as
+/// they are (`language/memory.md`, Records, The mend).
+pub(crate) enum Unwritten {
+    /// The field as it was: one in the program, or an erased one whose
+    /// type is what it was.
+    AsItWas,
+    /// An erased field whose type changed, or that had none: it is
+    /// decided at the new fields, so dependent fields are replaced one
+    /// after another.
+    Decided,
+}
+
+/// What a field no write gave is, of its mark and its type at the fields
+/// as they are, `was` its type at the fields as they were. O(one
+/// comparison).
+pub(crate) fn unwritten(
+    check: &mut Ck<'_>,
+    mark: Option<luminus_terms::Class>,
+    now: Value<Unknown>,
+    was: Option<Value<Unknown>>,
+) -> Elab<Unwritten> {
+    let class = check.class_of(now)?;
+    let erased = mark == Some(luminus_terms::Class::Ghost)
+        || class.proposition
+        || (mark != Some(luminus_terms::Class::Tracked)
+            && class.in_program == luminus_kernel::Answer::No
+            && class.used_once == luminus_kernel::Answer::No);
+    if !erased {
+        return Ok(Unwritten::AsItWas);
+    }
+    if let Some(was) = was
+        && check.converts_as_it_stands(now, was)?
+    {
+        return Ok(Unwritten::AsItWas);
+    }
+    Ok(Unwritten::Decided)
+}
+
 /// The value of a record of the cell type `of` whose fields are the
 /// values given, what the second mend gives where no content is asked
 /// (`language/memory.md`, The mend). The parameters a some-type leaves
@@ -374,7 +412,8 @@ pub(crate) fn record_of(
     // The types of the fields as the shell's content has them.
     let mut old_types = Vec::new();
     if let Some(inner_before) = inner_before
-        && let Some((old, _)) = crate::expression::field_signs(check, record)?
+        && let Some((old, _)) =
+            crate::expression::constructor_field_signs(check, record, Some(inner_before))?
         && let Some(mut telescope) = old.telescope
     {
         for field in 0..old.count as u32 {
@@ -383,12 +422,16 @@ pub(crate) fn record_of(
             check.give(&mut telescope, given)?;
         }
     }
-    let Some((record_fields, signs)) = crate::expression::field_signs(check, record)? else {
+    let Some((record_fields, signs)) =
+        crate::expression::constructor_field_signs(check, record, None)?
+    else {
         return Ok(None);
     };
     let Some(mut telescope) = record_fields.telescope else {
         return Ok(None);
     };
+    // The constructor takes the parameters of its type, never an index.
+    let parameters = telescope.given() as usize;
     let mut values = Vec::with_capacity(record_fields.count);
     for field in 0..record_fields.count as u32 {
         let type_ = check.parameter(&telescope)?;
@@ -396,25 +439,10 @@ pub(crate) fn record_of(
             Some(&(_, value)) => value,
             None => {
                 let mark = signs.get(field as usize).and_then(|sign| sign.mark);
-                let class = check.class_of(type_)?;
-                let erased = mark == Some(luminus_terms::Class::Ghost)
-                    || class.proposition
-                    || (mark != Some(luminus_terms::Class::Tracked)
-                        && class.in_program == luminus_kernel::Answer::No
-                        && class.used_once == luminus_kernel::Answer::No);
-                let kept = match (inner_before, old_types.get(field as usize)) {
-                    (Some(inner_before), Some(&old))
-                        if !erased || check.converts_as_it_stands(type_, old)? =>
-                    {
-                        Some(check.field_of(inner_before, field)?)
-                    }
-                    _ => None,
-                };
-                match kept {
-                    Some(kept) => kept,
-                    // An erased field that changed is decided at the new
-                    // fields, where it is a proposition.
-                    None if erased => match crate::tokens::prove(check, node, type_)? {
+                let was = old_types.get(field as usize).copied();
+                match (unwritten(check, mark, type_, was)?, inner_before) {
+                    // Decided where it is a proposition.
+                    (Unwritten::Decided, _) => match crate::tokens::prove(check, node, type_)? {
                         crate::tokens::Proved::Yes(proof) => proof,
                         crate::tokens::Proved::No(_) | crate::tokens::Proved::Stopped(_) => {
                             return Err(check.run_mut().error(
@@ -426,7 +454,10 @@ pub(crate) fn record_of(
                             ));
                         }
                     },
-                    None => return Ok(None),
+                    (Unwritten::AsItWas, Some(inner_before)) if was.is_some() => {
+                        check.field_of(inner_before, field)?
+                    }
+                    _ => return Ok(None),
                 }
             }
         };
@@ -442,7 +473,7 @@ pub(crate) fn record_of(
             let Some(constructor) = check
                 .run()
                 .constructors(mentioned.block, mentioned.member)
-                .and_then(|constructors| constructors.first())
+                .and_then(|constructors| constructors.get(record_fields.constructor as usize))
                 .map(|constructor| constructor.member)
             else {
                 return Ok(None);
@@ -453,7 +484,7 @@ pub(crate) fn record_of(
             let target = check.run_mut().import(block, constructor);
             let mut all = Vec::new();
             if let Some(arguments) = arguments {
-                for position in 0..arguments.count() {
+                for position in 0..arguments.count().min(parameters) {
                     all.push(check.argument_at(arguments, position)?);
                 }
             }
