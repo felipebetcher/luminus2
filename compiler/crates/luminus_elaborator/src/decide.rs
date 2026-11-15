@@ -7,15 +7,17 @@
 //! but `Not(Equal(a, b))` at an integer type, the decision of its `!=`;
 //! the order of a number and `Equal` at a number are the decision the
 //! table gives there (`operators.rs`, `decision_by_head`); any other head
-//! is computed one step and read again. The decision found is applied
-//! with each binder left out, and its result, `Decision(R)`, unified with
-//! `Decision` of the head read: that fixes its keys and its operands. The
-//! value is of type `Decision(P)` with `P` as written, which converts with
-//! the one found, since each step of computing it does. A head that
-//! reaches no decision is LUS2001.
+//! is computed one step and read again. The decision found is applied to
+//! the arguments of the head read, its keys and its operands, as the
+//! expected type of each decision's role fixes, so no unknown is made and
+//! a decider that writes a proof of values reads it as well
+//! (`decision_value`; `disjunction.rs`). The value is of type
+//! `Decision(P)` with `P` as written, which converts with the one found,
+//! since each step of computing it does. A head that reaches no decision
+//! is LUS2001.
 //!
 //! Time: one step of computing for each head read, beside the walk of
-//! `P`, and one application and one unification for each decision.
+//! `P`, and one application for each decision.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{EliminationShape, Expected, HeadShape, Shape, Typed, Value};
@@ -65,8 +67,8 @@ fn decision_of(
 
 /// What the head of a proposition is, read a step at a time.
 pub(crate) enum Head {
-    /// `Not(Q)`: the proposition as read, and `Q`.
-    Not(Value<Unknown>, Value<Unknown>),
+    /// `Not(Q)`, and `Q`.
+    Not(Value<Unknown>),
     /// A head the table decides: the decision, and the proposition as read.
     Decided(Role, Value<Unknown>),
     /// None the table decides, and it computes no further.
@@ -107,7 +109,7 @@ pub(crate) fn head(check: &mut Ck<'_>, proposition: Value<Unknown>) -> Elab<Head
                 && arguments.count() == 1
                 && crate::operators::plays(check, block, member, Role::Not)
             {
-                return Ok(Head::Not(value, check.argument_at(arguments, 0)?));
+                return Ok(Head::Not(check.argument_at(arguments, 0)?));
             }
             if let Some(role) = crate::operators::decision_by_head(check, block, member, arguments)?
             {
@@ -124,37 +126,77 @@ pub(crate) fn head(check: &mut Ck<'_>, proposition: Value<Unknown>) -> Elab<Head
     }
 }
 
-/// The decision the table gives a proposition, as a value of `Decision`
-/// of its head as read, for a decider that writes a proof of values; its
-/// binders left out are unknowns made at `at`. None where its head is
-/// none the table decides, and at a `Not` but that of `Equal` at an
-/// integer type: `decide_not` is written as a call (`decision`).
+/// The decision the table gives a proposition, as a value, with its type
+/// `Decision(P)`, for a decider that writes a proof of values. The
+/// decision is applied to the arguments of the head read: an order of a
+/// number is decided at its own arguments, its keys and its operands,
+/// and `Equal(T, a, b)` at the keys of `T` and its operands, as the
+/// expected type of each decision's role fixes (`roles.rs`). None where
+/// the head is none the table decides, and at a `Not` but that of `Equal`
+/// at an integer type: `decide_not` is written as a call (`decision`).
 pub(crate) fn decision_value(
     check: &mut Ck<'_>,
-    at: At,
+    _at: At,
     proposition: Value<Unknown>,
 ) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
     let (role, read) = match head(check, proposition)? {
         Head::Decided(role, read) => (role, read),
-        Head::Not(read, inner) => match crate::operators::negated_equality(check, inner)? {
-            Some(role) => (role, read),
+        Head::Not(inner) => match crate::operators::negated_equality(check, inner)? {
+            Some(role) => (role, inner),
             None => return Ok(None),
         },
         Head::Undecided => return Ok(None),
     };
-    let Some((block, member)) = check.run_mut().role(role) else {
+    let Some(arguments) = decided_at(check, read)? else {
         return Ok(None);
     };
-    let target = check.run_mut().import(block, member);
-    let (arguments, result) = crate::operators::applied(check, target, at)?;
-    let Some(expected) = crate::contents::library_value(check, Role::Decision, &[read])? else {
+    let Some(value) = crate::contents::library_value(check, role, &arguments)? else {
         return Ok(None);
     };
-    if crate::unify::fits_or_waits(check, result, expected).is_err() {
+    let Some(type_) = crate::contents::library_value(check, Role::Decision, &[proposition])? else {
         return Ok(None);
+    };
+    Ok(Some((value, type_)))
+}
+
+/// What a decision is applied to: the arguments of the head read, and
+/// for `Equal(T, a, b)` the arguments of the former of `T` and then `a`
+/// and `b`. O(the arguments).
+fn decided_at(check: &mut Ck<'_>, read: Value<Unknown>) -> Elab<Option<Vec<Value<Unknown>>>> {
+    let (shape, _) = check.shape(read)?;
+    let (mentioned, arguments) = match shape {
+        Shape::Rigid(mentioned, Some(arguments)) => (mentioned, arguments),
+        Shape::Neutral(neutral) => match check.neutral(neutral) {
+            luminus_kernel::NeutralShape {
+                head: HeadShape::Definition(mentioned),
+                elimination: Some(EliminationShape::Apply(arguments)),
+                ..
+            } => (mentioned, arguments),
+            _ => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    let values = (0..arguments.count())
+        .map(|position| check.argument_at(arguments, position))
+        .collect::<Result<Vec<_>, _>>()?;
+    let equal = mentioned
+        .block
+        .is_some_and(|block| crate::operators::plays(check, block, mentioned.member, Role::Equal));
+    if !equal {
+        return Ok(Some(values));
     }
-    let values: Vec<Value<Unknown>> = arguments.iter().map(|(_, value, _)| *value).collect();
-    Ok(Some((check.member_at(target, &values)?, expected)))
+    let [type_, a, b] = values[..] else {
+        return Ok(None);
+    };
+    let weak = check.weak_head(type_)?;
+    let mut keys = match check.shape(weak)? {
+        (Shape::Rigid(_, Some(arguments)), _) => (0..arguments.count())
+            .map(|position| check.argument_at(arguments, position))
+            .collect::<Result<Vec<_>, _>>()?,
+        _ => Vec::new(),
+    };
+    keys.extend([a, b]);
+    Ok(Some(keys))
 }
 
 /// The decision of a proposition as a part, read by its head a step at a
@@ -173,7 +215,7 @@ pub(crate) fn decision(
         let expected = check.as_expected(&type_)?;
         return Ok(Some(check.written_back(value, expected)?));
     }
-    let Head::Not(_, inner) = head(check, proposition)? else {
+    let Head::Not(inner) = head(check, proposition)? else {
         return Ok(None);
     };
     let mut found = true;
