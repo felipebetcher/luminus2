@@ -21,6 +21,11 @@
 #    `main` with their work and this one. It tests that and tells the
 #    queue, again where the queue stacks the requests anew.
 #
+# A branch the queue refused for a conflict asks before it tests: it
+# skips step 1, and its place in the stack is held while its test runs.
+# What lands meanwhile is stacked on it, so a large change is not refused
+# again and again for the small ones that test faster.
+#
 # It holds the branch on origin until it ends: a push of the branch
 # withdraws the request. BRANCH names the branch to push, where it is not
 # the one checked out.
@@ -143,23 +148,33 @@ if ! git -C "$tree" rebase -q origin/main >/dev/null 2>&1; then
     exit 1
 fi
 mine=$(git -C "$tree" rev-parse HEAD)
-try "$mine"
-case "$said" in
-*" passed") ;;
+asked=$(git commit-tree "$mine^{tree}" -p "$mine" -m "land: $*") || exit 2
+git fetch -q origin "+refs/heads/landing:refs/remotes/origin/landing" 2>/dev/null
+case $(git show "origin/landing:$file" 2>/dev/null | sed -n 2p) in
+"refused: it does not rebase"*)
+    # 2, with no test yet: the place is held.
+    top=$asked
+    tested=""
+    echo "the queue refused $branch for a conflict: it asks first, and its place is held while it tests"
+    ;;
 *)
-    echo "refused here, nothing was asked: the test of $work on origin/main fails"
-    echo "$said" | sed 1,2d
-    echo "the logs: $logs/land-check.log $logs/land-closing.log"
-    exit 1
+    try "$mine"
+    case "$said" in
+    *" passed") ;;
+    *)
+        echo "refused here, nothing was asked: the test of $work on origin/main fails"
+        echo "$said" | sed 1,2d
+        echo "the logs: $logs/land-check.log $logs/land-closing.log"
+        exit 1
+        ;;
+    esac
+    # 2. The request, with that test.
+    top=$(echo "$said" | git commit-tree "$asked^{tree}" -p "$asked" -F -) || exit 2
+    tested=$mine
     ;;
 esac
-
-# 2. The request, with that test.
-asked=$(git commit-tree "$mine^{tree}" -p "$mine" -m "land: $*") || exit 2
-top=$(echo "$said" | git commit-tree "$asked^{tree}" -p "$asked" -F -) || exit 2
 git push -q -f origin "$top:refs/heads/$branch" || exit 2
 echo "asked: $asked asks for $mine on $branch"
-tested=$mine
 
 # 3. The places the queue gives.
 while :; do

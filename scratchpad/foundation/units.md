@@ -120,9 +120,12 @@ it reported.
 says why, a conflict in the rebase on `main` with its files, or the test
 that failed with its lines; both are yours to fix, and for a conflict
 read what the other unit did before you choose, since both changes have
-to stand. A branch refused for a conflict is placed under the others
-when it asks again, so ask again soon. When the last part has landed,
-report; the coordinator marks the unit done in the plan.
+to stand. A branch the queue refused for a conflict asks first the next
+time, with no test of its own before: its place is held while it tests,
+and what lands meanwhile is stacked on it, so a large change is not
+refused again for the small ones that test faster. So ask again soon.
+When the last part has landed, report; the coordinator marks the unit
+done in the plan.
 
 The report is read by someone who saw none of your work: what exists
 now, what you decided and why, what the plan has to change, and the
