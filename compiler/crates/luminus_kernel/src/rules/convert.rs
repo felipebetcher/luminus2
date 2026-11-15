@@ -208,6 +208,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(answer? == Conversion::Equal)
     }
 
+    /// Whether two values convert as they stand with their levels aside:
+    /// whether they are one shape, as the sides of an equation are read,
+    /// which is at every level (`Check::levels_aside`).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub fn converts_levels_aside(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+    ) -> Result<bool, Wrong> {
+        self.levels_aside(|check| check.converts_as_it_stands(left, right))
+    }
+
     /// How two atoms of a reading compare as they stand, solving
     /// nothing: equal, different, or waiting on an unknown
     /// (`reading.rs`).

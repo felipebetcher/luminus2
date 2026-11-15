@@ -1,0 +1,45 @@
+// An equation is stated only at a type both sides have. Two functions of
+// two types are no pair a cast goes along, even in a branch whose scope
+// contradicts itself and so proves any equation: `F(a)` where `G(a)` is
+// expected is the mismatch there.
+Meeting = free type { Here, There };
+
+external meeting_where: function () -> Meeting;
+
+two_types = ghost function (
+    F: function (n: Natural) -> Type,
+    G: function (n: Natural) -> free Type,
+    a: Natural,
+    x: F(a),
+    y: G(a),
+) -> G(a) {
+    match meeting_where() {
+        .Here {
+            match meeting_where() {
+                .Here { y }
+                .There { x } //~ ERROR LUS2001
+            }
+        }
+        .There { y }
+    }
+};
+
+// The same branch, with two functions of one type: the contradiction
+// proves the equation, and the value is cast along it.
+one_type = ghost function (
+    F: function (n: Natural) -> Type,
+    G: function (n: Natural) -> Type,
+    a: Natural,
+    x: F(a),
+    y: G(a),
+) -> G(a) {
+    match meeting_where() {
+        .Here {
+            match meeting_where() {
+                .Here { y }
+                .There { x }
+            }
+        }
+        .There { y }
+    }
+};

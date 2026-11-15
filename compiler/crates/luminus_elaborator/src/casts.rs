@@ -323,13 +323,41 @@ fn decided_equation(
     };
     let decided = check
         .apart(|check| {
-            let goal = equal_of_role(check, node, [of, one, other])?;
+            let Some(goal) = equation_goal(check, node, [of, one, other])? else {
+                return Ok(crate::deciders::Quietly::Open);
+            };
             crate::deciders::quietly(check, goal, Some(at_node(node)), None)
         })
         .0?;
     Ok(match decided {
         crate::deciders::Quietly::Proved(proof) => Some([proof, of]),
         _ => None,
+    })
+}
+
+/// The goal `Equal(of, one, other)`, where both sides are of the type
+/// `of`: none where the type found for a side is another. An `Equal` is
+/// stated only at a type both sides have; the kernel types a proof of
+/// one at its goal, so a side of another type makes a proof it refuses.
+/// O(two comparisons).
+pub(crate) fn equation_goal(
+    check: &mut Ck<'_>,
+    node: Node,
+    [of, one, other]: [Value<Unknown>; 3],
+) -> Elab<Option<Value<Unknown>>> {
+    if !of_type(check, one, of)? || !of_type(check, other, of)? {
+        return Ok(None);
+    }
+    Ok(Some(equal_of_role(check, node, [of, one, other])?))
+}
+
+/// Whether a value is of a type, levels aside, as an equation is read:
+/// false where the type found for it does not convert with it, true
+/// where none is found. O(one comparison).
+fn of_type(check: &mut Ck<'_>, value: Value<Unknown>, of: Value<Unknown>) -> Elab<bool> {
+    Ok(match type_of(check, value)? {
+        Some(type_) => check.converts_levels_aside(type_, of)?,
+        None => true,
     })
 }
 
@@ -483,6 +511,12 @@ fn arguments(
     let Some(type_) = function_type(check, asked_function)? else {
         return Ok(false);
     };
+    // Two functions of two types are no pair: no equation of them can be
+    // stated, and the family over one of their arguments would be typed
+    // by the other's binder.
+    if !of_type(check, function, type_)? {
+        return Ok(false);
+    }
     path.push(Step::Function);
     let proved = differing(
         check,

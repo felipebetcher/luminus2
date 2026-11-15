@@ -659,7 +659,11 @@ fn decided(
     asked: Value<Unknown>,
     apart: bool,
 ) -> Elab<Same> {
-    let goal = crate::expression::equal_of_role(check, node, [of, theirs, asked])?;
+    let Some(goal) = crate::casts::equation_goal(check, node, [of, theirs, asked])? else {
+        return Ok(Same::Doubt(
+            "the two are not of one type, and no equation of them can be stated".to_string(),
+        ));
+    };
     let why = match prove(check, node, goal)? {
         Proved::Yes(proof) => return Ok(Same::Proved(proof)),
         Proved::Stopped(budget) => return Ok(Same::Stopped(budget)),
