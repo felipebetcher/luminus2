@@ -35,8 +35,8 @@
 //!
 //! A declaration that plays a role a rule of the kernel reads
 //! (`#[role(name)]`) is stated so in its block, and a shape the rule does
-//! not read is LUS1015 at the attribute (`state_role`); one of any other
-//! role is checked against the type the role is read at
+//! not read is LUS1015 at the attribute (`state_role`); a role with an
+//! expected type is checked against the type the role is read at
 //! (`roles.rs`, `fits_expected`). Each member whose
 //! type has a proposition for its result is stated to give a proof at any
 //! arguments (`state_proofs`).
@@ -1036,8 +1036,8 @@ fn fraction_of(name: Role) -> Role {
 /// a rule of the kernel reads (`luminus_kernel`, `known.rs`), and checks
 /// the shape: a shape the rule does not read is LUS1015 at the attribute,
 /// and a role it names beside itself that the run does not have is
-/// LUS1004 there. A role no rule of the kernel reads is checked against
-/// its expected type (`roles.rs`, `fits_expected`).
+/// LUS1004 there. A role with an expected type is checked against it as
+/// well (`roles.rs`, `fits_expected`).
 fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Member>) -> Elab<()> {
     let (Some((name, node)), Some(member)) = (role, member) else {
         return Ok(());
@@ -1486,6 +1486,15 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
     if let Some(missing) = missing {
         return Err(crate::roles::not_played(check, name, missing, node));
     }
+    // A role is checked by each reader it has: the rule of the kernel
+    // that reads it, and the type the elaborator writes it at, written
+    // beside its variant (`roles.rs`). A rule of the kernel may read less
+    // than a call is written by: an instruction is read by its kind alone.
+    debug_assert!(
+        known.is_some() || name.expected().is_some(),
+        "the role `{}` has neither a rule of the kernel nor an expected type",
+        name.name()
+    );
     if known.is_some() {
         check.run_mut().writer.state_known(member, known);
         if check.stated_known(member).is_err() {
@@ -1499,8 +1508,10 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
                 .with("role", Named::Text(name.name().to_owned())),
             ));
         }
-    } else {
-        crate::roles::fits_expected(check, name, member, node)?;
+    }
+    if let Err(stop) = crate::roles::fits_expected(check, name, member, node) {
+        check.run_mut().writer.state_known(member, None);
+        return Err(stop);
     }
     check.run_mut().roles_in_work.push((name, member));
     Ok(())

@@ -23,13 +23,14 @@
 //! A module of roles sees the roles of what it reaches; every other file
 //! waits on every module of roles, so sees each role.
 //!
-//! A role that is no kernel `Known` has the type it is read at, written
-//! beside its variant as source text: its names are roles and its own
-//! binders, and `_` stands where the compiler reads nothing. A
+//! A role the elaborator writes into terms has the type it is read at,
+//! written beside its variant as source text: its names are roles and its
+//! own binders, and `_` stands where the compiler reads nothing. A
 //! declaration that plays it is checked against it where it is declared
 //! (`fits_expected`), so a declaration of the wrong shape is refused at
-//! its attribute and not at a use. A role that a rule of the kernel reads
-//! has no text: the rule checks it.
+//! its attribute and not at a use. A role whose kernel `Known` reads all
+//! of it has no text; one whose rule reads less, as an instruction is read
+//! by its kind, has both, and each is checked.
 //!
 //! Time: O(1) for a lookup. `declared` is O(the attributes of a file).
 //! The texts are parsed once in a process, and `fits_expected` costs the
