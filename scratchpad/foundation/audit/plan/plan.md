@@ -284,7 +284,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Size.** M, about 2,500 lines: seven rows over a property the walk
   makes cheap.
 
-#### 5. Marks and the lowest sort
+#### 5. Marks and the lowest sort (done)
 
 - **Subject.** What a mark changes, and where:
   - a mark that changes nothing changes no class;
