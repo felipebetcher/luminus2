@@ -1,0 +1,127 @@
+//! A fact left out (`language/tokens.md`, Facts): a binder whose type is
+//! a declared `external` former of class `ghost` (`Check::is_fact`) is a
+//! request of the search, given last as a token is, and answered by the
+//! facts of its former in scope (`unify.rs`, `facts_here`): each argument
+//! the request fixes is proved the same (`same_argument`), and those it
+//! leaves open are unified, under an attempt given up. A fact is copied,
+//! so one that answers is taken, or one of several that all convert;
+//! several that do not are LUS4020. A fact proved the same and not
+//! converting is cast in front, as a token is (`cast_to`). A `_` of a
+//! fact that no call gives last is answered the same at the end of its
+//! statement, where a fact that converts answers it and one that would
+//! need a cast does not (`fact`).
+//!
+//! Time: O(the facts of the former in scope times the arguments fixed)
+//! comparisons, each a decided goal only where conversion does not
+//! answer.
+
+use super::*;
+
+/// Whether a type is a fact the search answers: a fact of the kernel
+/// (`Check::is_fact`) whose head no decider answers, as the judgments
+/// `Objective` and `Splits` are answered (`deciders.rs`).
+pub(crate) fn is_fact(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
+    Ok(check.is_fact(type_)? && !crate::deciders::answers(check, type_, false)?)
+}
+
+/// A fact that answers a request: its value, its type, and the
+/// request's type with each argument proved the same written as asked.
+pub(super) type FactFit = (Value<Unknown>, Value<Unknown>, Value<Unknown>);
+
+/// The facts in scope that answer a request, innermost first, those that
+/// convert with another counted once.
+pub(super) fn facts_answering(check: &mut Ck<'_>, node: Node, asked: &Asked) -> Elab<Vec<FactFit>> {
+    let mut fixed = Vec::with_capacity(asked.arguments.len());
+    for &argument in &asked.arguments {
+        fixed.push(!is_open(check, argument)?);
+    }
+    let mut answering: Vec<FactFit> = Vec::new();
+    'facts: for (value, held) in crate::unify::facts_here(check, asked.head)? {
+        let mut target = held;
+        for (position, &argument) in asked.arguments.iter().enumerate() {
+            if !fixed[position] {
+                continue;
+            }
+            let theirs = argument_of(check, held, position)?;
+            match same_argument(check, node, asked.types[position], theirs, argument, false)? {
+                Same::Converts => {}
+                Same::Proved(_) => {
+                    target = check.replaced(target, &[position as u32], argument)?;
+                }
+                Same::Stopped(spent) => return Err(budget(check, node, spent)),
+                Same::Apart | Same::Doubt(_) => continue 'facts,
+            }
+        }
+        // One that says what another says is the same fact again.
+        for &(_, other, _) in &answering {
+            if check.converts_as_it_stands(other, held)? {
+                continue 'facts;
+            }
+        }
+        answering.push((value, held, target));
+    }
+    Ok(answering)
+}
+
+/// The fact that answers a request; none where none does, and LUS4020
+/// where several that say different things do.
+fn answering_fact(check: &mut Ck<'_>, node: Node, asked: &Asked) -> Elab<Option<FactFit>> {
+    let answering = facts_answering(check, node, asked)?;
+    match answering.as_slice() {
+        [] => Ok(None),
+        [one] => Ok(Some(*one)),
+        _ => Err(several_facts(check, node, &answering)),
+    }
+}
+
+/// The search for a fact given last: the fact, or the fact cast in front
+/// to the arguments asked where `moves` allows it.
+pub(super) fn fact_found(
+    check: &mut Ck<'_>,
+    node: Node,
+    asked: &Asked,
+    moves: bool,
+) -> Elab<Found> {
+    let Some((value, held, target)) = answering_fact(check, node, asked)? else {
+        return Ok(Found::Missing(None));
+    };
+    if check.converts_as_it_stands(held, target)? {
+        return Ok(Found::Fact(value));
+    }
+    if !moves {
+        return Err(no_room(check, node));
+    }
+    let fact = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
+    let local = cast_in_front(check, node, fact, target)?;
+    Ok(Found::Fact(Value::Local(local)))
+}
+
+/// Answers a `_` of a fact that no call gives last, the unknown of
+/// `own`, of the type `type_` asked at `at`, at the end of its
+/// statement: whether it is solved.
+pub(crate) fn fact(
+    check: &mut Ck<'_>,
+    own: &crate::unify::Own,
+    type_: Value<Unknown>,
+    at: crate::names::At,
+) -> Elab<bool> {
+    let crate::names::At::Node(node) = at else {
+        return Ok(false);
+    };
+    let Some(asked) = read(check, type_)? else {
+        return Ok(false);
+    };
+    let Some((value, held, target)) = answering_fact(check, node, &asked)? else {
+        return Ok(false);
+    };
+    if !check.converts_as_it_stands(held, target)? {
+        return Ok(false);
+    }
+    let trial = crate::elaboration::attempt(check);
+    if check.fits(held, type_).is_err() || check.solve_to(own.unknown(), value, None)?.is_err() {
+        crate::elaboration::give_up(check, trial);
+        return Ok(false);
+    }
+    crate::elaboration::keep(check, trial);
+    Ok(true)
+}

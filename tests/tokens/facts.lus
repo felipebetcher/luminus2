@@ -1,0 +1,36 @@
+// A fact left out (`language/tokens.md`, Facts) is found by the search:
+// the arguments the request fixes are proved the same, the address
+// first, and those it leaves open are unified. A fact is copied.
+
+(Pointer, Frozen) = std.memory;
+
+external needs_frozen: function (at: Pointer(u64), v: ghost u64 = _, f: Frozen(at, v) = _) -> u64;
+
+// In a field of a record in scope, and by name.
+Pinned = ghost type (at: Pointer(u64)) { (v: u64, frozen: Frozen(at, v)) };
+in_field = function (at: Pointer(u64), p: ghost Pinned(at)) -> u64 { needs_frozen(at = at) };
+named = function (at: Pointer(u64), v: ghost u64, f: Frozen(at, v)) -> u64 { needs_frozen(at = at) };
+
+// Copied: one fact answers twice.
+twice = function (at: Pointer(u64), v: ghost u64, f: Frozen(at, v)) -> u64 {
+    needs_frozen(at = at);
+    needs_frozen(at = at)
+};
+
+// At an address proved the same.
+proved = function (at: Pointer(u64), other: Pointer(u64), same: Equal(at, other), v: ghost u64, f: Frozen(other, v)) -> u64 {
+    needs_frozen(at = at)
+};
+
+// Two that answer and do not convert: the call names the one it means.
+two = function (at: Pointer(u64), v: ghost u64, w: ghost u64, a: Frozen(at, v), b: Frozen(at, w)) -> u64 {
+    needs_frozen(at = at) //~ ERROR LUS4020
+};
+chosen = function (at: Pointer(u64), v: ghost u64, w: ghost u64, a: Frozen(at, v), b: Frozen(at, w)) -> u64 {
+    needs_frozen(at = at, f = a)
+};
+
+// Two that convert say the same: either is taken.
+alike = function (at: Pointer(u64), v: ghost u64, a: Frozen(at, v), b: Frozen(at, v)) -> u64 {
+    needs_frozen(at = at)
+};

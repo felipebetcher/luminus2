@@ -57,9 +57,10 @@
 //! where their unknown was made. A token is searched for where its call
 //! ends, and the stage of the search answers one that waited there.
 //!
-//! **The decisions of proofs.** First the hypothesis in scope: an unknown
-//! whose type is a proposition, a fact of a declared former, or a `type`
-//! of class `ghost` stated of values (`Check::found_in_scope`), or a goal
+//! **The decisions of proofs.** First the hypothesis in scope: a fact is
+//! the search's (`tokens/facts.rs`); an unknown whose type is a
+//! proposition, or a `type` of class `ghost` stated of values
+//! (`Check::found_in_scope`), or a goal
 //! whose head has a decider (`deciders::answers`), takes the
 //! innermost variable in scope, or field at any depth of a record or of a
 //! tuple in scope, whose type converts with it. Those whose type still
@@ -464,24 +465,38 @@ fn settle_token(check: &mut Ck<'_>, index: usize) -> Elab<()> {
             return Ok::<_, crate::elaboration::Stop>(false);
         };
         // The search reads the path to where the request stood.
-        let Some((local, path)) =
+        let Some(settled) =
             check.as_at(&later, |check| crate::tokens::settled(check, node, type_))?
         else {
             return Ok(false);
         };
-        let mut value = Value::Local(local);
-        for &field in &path {
-            value = check.field_of(value, field)?;
-        }
+        let (value, path) = match settled {
+            crate::tokens::Settled::Token(local, path) => {
+                let mut value = Value::Local(local);
+                for &field in &path {
+                    value = check.field_of(value, field)?;
+                }
+                (value, Some((local, path)))
+            }
+            crate::tokens::Settled::Fact(value) => (value, None),
+        };
         let trial = crate::elaboration::attempt(check);
-        let held = check
-            .type_of_waiting(value)?
-            .unwrap_or(check.local_type(local));
+        let held = match check.type_of_waiting(value)? {
+            Some(held) => held,
+            None => match path {
+                Some((local, _)) => check.local_type(local),
+                None => return Err(luminus_kernel::Wrong::Malformed.into()),
+            },
+        };
         if check.fits(held, type_).is_err() || check.solve_to(unknown, value, None)?.is_err() {
             crate::elaboration::give_up(check, trial);
             return Ok(false);
         }
         crate::elaboration::keep(check, trial);
+        // A token is used where its binder stood; a fact is copied.
+        let Some((local, path)) = path else {
+            return Ok(true);
+        };
         let _used = check.found_at(&later, |check| {
             let subjects: Vec<luminus_kernel::Subject> =
                 path.iter().map(|_| check.subject()).collect();
@@ -593,7 +608,10 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         return Ok(());
     }
     if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. })
-        && in_own_scope(check, unknown, |check, own| hypothesis(check, own, type_))?
+        && in_own_scope(check, unknown, |check, own| {
+            hypothesis(check, own, type_, at)
+        })
+        .map_err(|stop| blame(check, stop, at))?
     {
         return drain(check);
     }
@@ -1442,12 +1460,16 @@ pub(crate) fn private_constructor(check: &mut Ck<'_>, type_: Value<Unknown>) -> 
 }
 
 /// Fills an unknown with a hypothesis in scope, where its type is one
-/// that is looked for there and holds no unknown: the innermost variable,
-/// or field of a record or of a tuple in scope, whose type converts with
+/// that is looked for there: a fact by the search (`tokens/facts.rs`);
+/// a proposition that holds no unknown by the innermost variable, or
+/// field of a record or of a tuple in scope, whose type converts with
 /// it, any proof saying the same (`language/syntax.md`, A proposition
 /// left out). The cost is that of `Hypotheses`.
-fn hypothesis(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>) -> Elab<bool> {
+fn hypothesis(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At) -> Elab<bool> {
     let unknown = own.unknown();
+    if crate::tokens::is_fact(check, type_)? {
+        return crate::tokens::fact(check, own, type_, at);
+    }
     if !matches!(check.found_in_scope(type_), Ok(true)) {
         return Ok(false);
     }
@@ -1518,8 +1540,11 @@ fn propositions_with_unknowns(check: &mut Ck<'_>, since: usize) -> Elab<()> {
             continue;
         }
         let (unknown, type_) = (entry.unknown, entry.type_.ok_or(Wrong::Malformed)?);
+        // A fact is the search's: it unified its open arguments with
+        // each fact in scope when the statement ended.
         if in_own_scope(check, unknown, |check, _| {
             matches!(check.found_in_scope(type_), Ok(true))
+                && !matches!(crate::tokens::is_fact(check, type_), Ok(true))
         }) {
             open.push((unknown, type_));
         }
@@ -1736,7 +1761,10 @@ pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
             continue;
         }
         if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. })
-            && in_own_scope(check, unknown, |check, own| hypothesis(check, own, type_))?
+            && in_own_scope(check, unknown, |check, own| {
+                hypothesis(check, own, type_, at)
+            })
+            .map_err(|stop| blame(check, stop, at))?
         {
             drain(check)?;
             continue;

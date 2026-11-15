@@ -62,9 +62,11 @@ load_twice = function (
     got: u64,
 ) {
     (inside, opened) = open(handle = handle);
-    (got = first, now = middle) = sequential_load(at = at);
+    // Two facts `In` are in scope after the first load: the second load
+    // names the one it reads (`language/tokens.md`, Facts).
+    (got = first, now = middle, saw = in_middle) = sequential_load(at = at);
     at_elimination();
-    (got = got, now = now) = sequential_load(at = at); //~ ERROR LUS4024
+    (got = got, now = now) = sequential_load(at = at, saw = in_middle); //~ ERROR LUS4024
     close(handle = handle, opened = opened, inside = inside);
     (stake = _, mask = _, now = now, cell = _, seen = _, saw = _, got = got)
 };

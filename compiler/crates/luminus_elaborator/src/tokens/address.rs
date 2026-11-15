@@ -239,15 +239,27 @@ pub(super) fn cast_to(
     for &position in positions {
         expected = check.replaced(expected, &[position as u32], asked.arguments[position])?;
     }
+    // The token is used where the cast stands, as a move uses it.
+    let token = token_walked(check, &held)?;
+    let local = cast_in_front(check, node, token, expected)?;
+    held_local(check, local)
+}
+
+/// A part walked apart, a token or a fact, cast to `expected` along the
+/// proofs that tell its type from it, bound in front of the statement in
+/// work with no name: the local bound.
+pub(super) fn cast_in_front(
+    check: &mut Ck<'_>,
+    node: Node,
+    part: luminus_kernel::Walked<Unknown>,
+    expected: Value<Unknown>,
+) -> Elab<Local<Unknown>> {
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
     };
-    // The cast is a statement in front of the one in work, and the token
-    // is used there, as a move uses it.
-    let token = token_walked(check, &held)?;
-    let made = check.in_front(statement, token, |check, token| {
+    let made = check.in_front(statement, part, |check, part| {
         let began = check.began();
-        let part = token.part();
+        let part = part.part();
         let cast = match crate::casts::cast_where_equal(check, node, part, expected)? {
             Ok(cast) => cast,
             Err(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
@@ -255,7 +267,7 @@ pub(super) fn cast_to(
         crate::front::opened(check, node, &began, cast, 1)
     })?;
     match made.as_deref() {
-        Some(&[local]) => held_local(check, local),
+        Some(&[local]) => Ok(local),
         _ => Err(no_room(check, node)),
     }
 }

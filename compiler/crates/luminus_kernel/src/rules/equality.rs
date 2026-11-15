@@ -894,6 +894,48 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
+    /// Whether a type is a fact (`language/tokens.md`, Facts): a declared
+    /// `external` former of class `ghost` applied, stated of values (a
+    /// binder of the former is no type, `language/syntax.md`, A
+    /// proposition left out), which no constructor builds and the search
+    /// finds by its arguments. A former that takes no value, as `Name`, is
+    /// data. O(the binders of the former) past its weak head and its
+    /// class.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type waits on, and the bound of the check.
+    pub fn is_fact(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+        let type_ = self.weak_head(type_)?;
+        let Value::Rigid(rigid) = type_ else {
+            return Ok(false);
+        };
+        let former = self.state.region.rigids[rigid.0];
+        if !matches!(
+            self.state
+                .declaration(&self.run, former.global(), Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        if self.class_of(type_)? != crate::rules::class::TypeClass::GHOST {
+            return Ok(false);
+        }
+        let declared = self.state.declared_type(&self.run, former.mention)?;
+        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+            return Ok(false);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        while telescope.given() < telescope.count() {
+            let binder = self.parameter(&telescope)?;
+            if !matches!(self.weak_head(binder)?, Value::Sort(..)) {
+                return Ok(true);
+            }
+            self.bind(&mut telescope)?;
+        }
+        Ok(false)
+    }
+
     /// Whether a value of a type left out of a call is looked for among
     /// the hypotheses in scope (`language/syntax.md`, What is left out, A
     /// proposition left out): the type is known to be a proposition, or it

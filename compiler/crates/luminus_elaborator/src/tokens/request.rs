@@ -58,11 +58,28 @@ pub(super) fn read(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Ask
     }))
 }
 
-/// Whether an argument of a request is open: an unknown, or a binder of
-/// its call given last, which the token found fixes.
+/// Whether an argument of a request is open, wholly or in part: it holds
+/// an unknown, or a binder of its call given last stands in it, as
+/// `.Initialized(v)` with `v` given last, which the token found fixes.
+/// O(the nodes of the argument down to what stands for a binder).
 pub(super) fn is_open(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<bool> {
+    if check.holds_unknown(value)? {
+        return Ok(true);
+    }
     let forced = check.force(value)?;
-    Ok(check.stands_for_last(forced) || check.holds_unknown(value)?)
+    if check.stands_for_last(forced) {
+        return Ok(true);
+    }
+    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(forced)? else {
+        return Ok(false);
+    };
+    for position in 0..arguments.count() {
+        let argument = check.argument_at(arguments, position)?;
+        if check.nested(|check| is_open(check, argument))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether a type is an application of the former of the library `name`.

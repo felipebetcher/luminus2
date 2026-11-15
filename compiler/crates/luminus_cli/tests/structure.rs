@@ -356,9 +356,9 @@ const DECIDERS: &[Decider] = &[
                 "the mend of an access, a move of the search written in front as any move is",
             ),
             (
-                "luminus_elaborator/src/tokens/address.rs free cast_to",
-                "a token cast to the address asked, a statement in front that uses the token as \
-                 a move does",
+                "luminus_elaborator/src/tokens/address.rs free cast_in_front",
+                "a token or a fact cast to the arguments a request fixes, a statement in front \
+                 that uses the token as a move does",
             ),
             (
                 "luminus_elaborator/src/front.rs free taken_apart",
@@ -451,6 +451,11 @@ const DECIDERS: &[Decider] = &[
                 "luminus_elaborator/src/unify.rs free settle_token",
                 "the fit of the token found for a request that waited, which solves its open \
                  arguments before the token stands for it",
+            ),
+            (
+                "luminus_elaborator/src/tokens/facts.rs free fact",
+                "the fit of the fact found for a `_` no call gives last, which solves its open \
+                 arguments before the fact stands for it",
             ),
             (
                 "luminus_elaborator/src/unify.rs free answer_all",

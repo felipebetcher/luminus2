@@ -158,3 +158,24 @@ pub(super) fn content_differs(
         .with("held", Named::Text(has)),
     )
 }
+
+/// LUS4020 where several facts answer a fact left out and do not convert
+/// with each other: each named by its value.
+pub(super) fn several_facts(
+    check: &mut Ck<'_>,
+    node: Node,
+    answering: &[(Value<Unknown>, Value<Unknown>, Value<Unknown>)],
+) -> Stop {
+    let names: Vec<String> = answering
+        .iter()
+        .map(|&(value, _, _)| format!("`{}`", crate::printer::printed(check, value)))
+        .collect();
+    check.run_mut().error(
+        Code::SeveralTokensAnswer,
+        at_node(node),
+        Message::new(
+            "several facts answer this and say different things: {names}; name the one meant",
+        )
+        .with("names", Named::Text(names.join(", "))),
+    )
+}

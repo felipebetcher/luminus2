@@ -1,7 +1,8 @@
 //! The search for tokens (`language/tokens.md`, The search for tokens).
 //!
 //! **Where it runs.** A call whose binders it leaves out are a token of
-//! one value, and the binders its type reads, gives them last
+//! one value or a fact (`facts.rs`), and the binders its type reads,
+//! gives them last
 //! (`luminus_kernel`, `Argument::Last`, `Check::given_last`): the rule
 //! walks the other arguments first, then asks the driver once where they
 //! ended, where the search runs and writes its moves in front, and then
@@ -36,7 +37,12 @@
 //! Pieces at one address are joined first, so one token at most answers
 //! for an address, and the part asked is then split off it. A former with
 //! no address is answered by the one candidate whose arguments the
-//! request fixes are the same, and several are LUS4020. A content
+//! request fixes are proved the same (`same_argument`), and several are
+//! LUS4020. Every argument a request fixes is compared so, and a token
+//! proved the same that does not convert is cast to the request. A
+//! content the address chose that is not proved the same is LUS3002. In
+//! one call the requests one candidate answers are taken first
+//! (`search_call`). A content
 //! `.Uninitialized` asked of one of class `free` is forgotten first, and
 //! of one used once is LUS4006. Where no access answers a request that
 //! leaves its part open, a `Frozen` at the address does: `thaw` gives an
@@ -112,6 +118,7 @@ use crate::roles::Role;
 use crate::unknowns::Purpose;
 
 mod address;
+mod facts;
 mod frozen;
 mod mend;
 mod moves;
@@ -119,6 +126,7 @@ mod report;
 mod request;
 
 use address::*;
+use facts::*;
 use frozen::*;
 use mend::*;
 use moves::*;
@@ -126,6 +134,7 @@ use report::*;
 use request::*;
 
 pub(crate) use address::{access_address, access_holding, held_at, token_of_field};
+pub(crate) use facts::{fact, is_fact};
 pub(crate) use frozen::{refrozen, refrozen_in_front};
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
 pub(crate) use report::no_room;
@@ -186,6 +195,8 @@ pub(crate) struct CallInWork {
 #[derive(Clone)]
 pub(super) enum Answer {
     Held(Held),
+    /// A fact, copied: no use is counted of it.
+    Fact(Value<Unknown>),
     Waits,
     Built,
 }
@@ -200,7 +211,11 @@ pub(crate) fn calling<'s, T>(
     walk: impl FnOnce(&mut Ck<'s>) -> Elab<T>,
 ) -> Elab<T> {
     let last = if left_out.contains(&true) {
-        check.given_last(telescope, left_out)?.unwrap_or_default()
+        check
+            .given_last(telescope, left_out, &mut |check, type_| {
+                matches!(is_fact(check, type_), Ok(true))
+            })?
+            .unwrap_or_default()
     } else {
         Vec::new()
     };
@@ -233,25 +248,75 @@ pub(crate) fn asked_last(check: &mut Ck<'_>, position: usize, type_: Value<Unkno
     }
 }
 
-/// The tokens of the call in work given last, searched for where its
-/// other arguments ended, before any binder given last is asked again:
-/// the moves stand there, after what those arguments bound in front, and
-/// before the binders given last are made.
+/// The tokens and facts of the call in work given last, searched for
+/// where its other arguments ended, before any binder given last is asked
+/// again: the moves stand there, after what those arguments bound in
+/// front, and before the binders given last are made.
+///
+/// A request that exactly one candidate answers is taken first, and this
+/// repeats until none is left that one answers: a token one takes whole
+/// answers no other (`language/tokens.md`, Where the search runs). The
+/// rest are then answered in the order of the callee's binders; a fact
+/// several answer whose open argument another request of the call reads
+/// waits for the end of the statement, where the token that request
+/// found has fixed it. This is the frame inference of Steel, the atoms
+/// with one candidate first and no backtracking (Fromherz et al., ICFP
+/// 2021, 4). O(the requests squared) counts of candidates.
 pub(crate) fn search_call(check: &mut Ck<'_>, node: Node) -> Elab<()> {
     let Some(call) = check.run().context.last::<CallInWork>() else {
         return Ok(());
     };
     let asked = call.asked.clone();
-    let mut found: Vec<(usize, Answer)> = Vec::with_capacity(asked.len());
-    for (position, type_) in asked {
-        let held = match find(check, node, type_, true)? {
-            Found::Token(held) => Answer::Held(held),
-            Found::Waits => Answer::Waits,
-            Found::Built => Answer::Built,
-            Found::Missing(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
-        };
-        found.push((position, held));
+    let mut answers: Vec<Option<Answer>> = vec![None; asked.len()];
+    let mut taken: Vec<Held> = Vec::new();
+    // The requests one candidate answers, one at a time.
+    while let Some(next) = {
+        let mut next = None;
+        for (index, &(_, type_)) in asked.iter().enumerate() {
+            if answers[index].is_none() && answered_by_one(check, node, type_, &taken)? {
+                next = Some(index);
+                break;
+            }
+        }
+        next
+    } {
+        let answer = answered(check, node, asked[next].1, &taken)?;
+        if let Answer::Held(held) = &answer
+            && taken_whole(check, held)?
+        {
+            taken.push(held.clone());
+        }
+        answers[next] = Some(answer);
     }
+    // The rest, in order.
+    for index in 0..asked.len() {
+        if answers[index].is_some() {
+            continue;
+        }
+        let type_ = asked[index].1;
+        let others: Vec<Value<Unknown>> = asked
+            .iter()
+            .enumerate()
+            .filter(|&(other, _)| other != index)
+            .map(|(_, &(_, type_))| type_)
+            .collect();
+        if is_fact(check, type_)? && fixed_by_another(check, type_, &others)? {
+            answers[index] = Some(Answer::Waits);
+            continue;
+        }
+        let answer = answered(check, node, type_, &taken)?;
+        if let Answer::Held(held) = &answer
+            && taken_whole(check, held)?
+        {
+            taken.push(held.clone());
+        }
+        answers[index] = Some(answer);
+    }
+    let mut found: Vec<(usize, Answer)> = asked
+        .iter()
+        .zip(answers)
+        .map(|(&(position, _), answer)| (position, answer.unwrap_or(Answer::Waits)))
+        .collect();
     // Several requests of the call one access answers take a half of
     // what is left each, in order, and the last the rest.
     for first in 0..found.len() {
@@ -280,6 +345,104 @@ pub(crate) fn search_call(check: &mut Ck<'_>, node: Node) -> Elab<()> {
     }
     if let Some(call) = check.run_mut().context.last_mut::<CallInWork>() {
         call.found = Some(found);
+    }
+    Ok(())
+}
+
+/// What the search answers a request of a call, with the moves it takes
+/// written in front, no token taken whole by an earlier request of the
+/// call among its candidates.
+fn answered(check: &mut Ck<'_>, node: Node, type_: Value<Unknown>, taken: &[Held]) -> Elab<Answer> {
+    Ok(match find_among(check, node, type_, true, taken)? {
+        Found::Token(held) => Answer::Held(held),
+        Found::Fact(value) => Answer::Fact(value),
+        Found::Waits => Answer::Waits,
+        Found::Built => Answer::Built,
+        Found::Missing(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
+    })
+}
+
+/// Whether exactly one candidate answers a request as things stand, with
+/// no move: a fact, or a token of a former with no address, that one
+/// candidate answers, those taken whole aside. A former with an address
+/// is chosen by its address, which `answered` reads in order.
+fn answered_by_one(
+    check: &mut Ck<'_>,
+    node: Node,
+    type_: Value<Unknown>,
+    taken: &[Held],
+) -> Elab<bool> {
+    let Some(asked) = read(check, type_)? else {
+        return Ok(false);
+    };
+    if is_fact(check, type_)? {
+        return Ok(matches!(
+            facts_answering(check, node, &asked)?.as_slice(),
+            [_]
+        ));
+    }
+    if asked.roles.address.is_some() {
+        return Ok(false);
+    }
+    let (mut live, _) = candidates(check, asked.head)?;
+    live.retain(|held| !taken.iter().any(|other| same_token(other, held)));
+    Ok(answering(check, node, &asked, live)?.len() == 1)
+}
+
+/// Whether a token is taken whole by a request: its former has no part.
+fn taken_whole(check: &mut Ck<'_>, held: &Held) -> Elab<bool> {
+    Ok(read(check, held.type_)?.is_some_and(|asked| asked.roles.part.is_none()))
+}
+
+/// Whether two tokens in hand are one.
+pub(super) fn same_token(one: &Held, other: &Held) -> bool {
+    one.local == other.local && one.path == other.path
+}
+
+/// Whether an argument a request leaves open, a binder of its call given
+/// last, is read by another request of the call, whose token fixes it.
+fn fixed_by_another(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+    others: &[Value<Unknown>],
+) -> Elab<bool> {
+    let Some(asked) = read(check, type_)? else {
+        return Ok(false);
+    };
+    let mut open = Vec::new();
+    for &argument in &asked.arguments {
+        given_last_in(check, argument, &mut open)?;
+    }
+    for local in open {
+        for &other in others {
+            if check.names_local(other, local)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// The binders of the call in work given last that stand in a value, as
+/// `is_open` finds them. O(the nodes of the value down to them).
+fn given_last_in(
+    check: &mut Ck<'_>,
+    value: Value<Unknown>,
+    found: &mut Vec<Local<Unknown>>,
+) -> Elab<()> {
+    let forced = check.force(value)?;
+    if check.stands_for_last(forced) {
+        if let Value::Local(local) = forced {
+            found.push(local);
+        }
+        return Ok(());
+    }
+    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(forced)? else {
+        return Ok(());
+    };
+    for position in 0..arguments.count() {
+        let argument = check.argument_at(arguments, position)?;
+        check.nested(|check| given_last_in(check, argument, found))?;
     }
     Ok(())
 }
@@ -329,6 +492,7 @@ pub(crate) fn answered_last(
     match answer {
         None => Ok(None),
         Some((_, Answer::Held(held))) => written(check, &held).map(Some),
+        Some((_, Answer::Fact(value))) => Ok(Some(check.written_typed(value)?)),
         Some((_, Answer::Built)) => {
             crate::statements::block_value(check, node, None, Some(parameter.expected)).map(Some)
         }
@@ -351,6 +515,8 @@ pub(crate) fn answered_last(
 pub(super) enum Found {
     /// The token, after the moves written in front.
     Token(Held),
+    /// The fact (`facts.rs`).
+    Fact(Value<Unknown>),
     /// What the request reads is not known yet: it waits.
     Waits,
     /// No token answers, and its type is a tuple type or has one
@@ -361,15 +527,24 @@ pub(super) enum Found {
     Missing(Option<crate::names::Place>),
 }
 
+/// What answers a request that waited, at the end of its statement.
+pub(crate) enum Settled {
+    /// A token: the local and the fields read of it.
+    Token(Local<Unknown>, Vec<u32>),
+    /// A fact, which no use counts.
+    Fact(Value<Unknown>),
+}
+
 /// Answers a request that waited, at the end of its statement, where it
-/// stands, with no move: the local found, or none where it still waits.
+/// stands, with no move: what answers it, or none where it still waits.
 pub(crate) fn settled(
     check: &mut Ck<'_>,
     node: Node,
     type_: Value<Unknown>,
-) -> Elab<Option<(Local<Unknown>, Vec<u32>)>> {
+) -> Elab<Option<Settled>> {
     match find(check, node, type_, false)? {
-        Found::Token(held) => Ok(Some((held.local, held.path))),
+        Found::Token(held) => Ok(Some(Settled::Token(held.local, held.path))),
+        Found::Fact(value) => Ok(Some(Settled::Fact(value))),
         Found::Waits | Found::Built | Found::Missing(_) => Ok(None),
     }
 }
@@ -406,7 +581,7 @@ pub(crate) fn answer(
     };
     Ok(match found {
         Found::Token(held) => Some(held),
-        Found::Waits | Found::Built | Found::Missing(_) => None,
+        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) => None,
     })
 }
 
@@ -423,12 +598,29 @@ pub(super) fn find(
     type_: Value<Unknown>,
     moves: bool,
 ) -> Elab<Found> {
+    find_among(check, node, type_, moves, &[])
+}
+
+/// The search, with the tokens `taken` aside.
+pub(super) fn find_among(
+    check: &mut Ck<'_>,
+    node: Node,
+    type_: Value<Unknown>,
+    moves: bool,
+    taken: &[Held],
+) -> Elab<Found> {
     let Some(asked) = read(check, type_)? else {
         if moves && buildable(check, type_)? {
             return Ok(Found::Built);
         }
         return Ok(Found::Waits);
     };
+    if is_fact(check, type_)? {
+        return match fact_found(check, node, &asked, moves)? {
+            Found::Missing(_) => Err(missing(check, node, None, None)),
+            found => Ok(found),
+        };
+    }
     let answer = |check: &mut Ck<'_>| match asked.roles.address {
         Some(at) => by_address(
             check,
@@ -442,7 +634,8 @@ pub(super) fn find(
             },
         ),
         None => {
-            let (live, spent) = candidates(check, asked.head)?;
+            let (mut live, spent) = candidates(check, asked.head)?;
+            live.retain(|held| !taken.iter().any(|other| same_token(other, held)));
             by_arguments(check, node, &asked, live, &spent, moves)
         }
     };

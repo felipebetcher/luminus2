@@ -1,0 +1,18 @@
+// Where the search runs (`language/tokens.md`): in one call a request that
+// one candidate answers is taken first, and this repeats until none is
+// left that one answers; the order of the binders does not choose.
+
+external Count: function (n: Natural) -> tracked Type;
+external pair: function (m: Natural = _, open: Count(m) = _, fixed: Count(3) = _) -> (open, fixed);
+
+// `fixed` takes `a`, the one `Count(3)`; then `b` is the one left for `open`.
+first_open = function (a: Count(3), b: Count(4), x: u64) -> (a: Count(3), b: Count(4), x: u64) {
+    pair();
+    (a = _, b = _, x = x)
+};
+
+// Two answer `open` once `fixed` took its own: the call names one.
+both_open = function (a: Count(3), b: Count(4), c: Count(5), x: u64) -> (a: Count(3), b: Count(4), c: Count(5), x: u64) {
+    pair(); //~ ERROR LUS4020
+    (a = _, b = _, c = _, x = x)
+};

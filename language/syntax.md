@@ -410,11 +410,16 @@ call of a former declared `-> proposition Type` that takes a value. A type
 that takes no value, as `Natural` or `List(T)`, is data and never searched.
 Left out and left open by unification, it is answered:
 
+- where its type is a fact, by the search
+  ([Facts](tokens.md#the-search-for-tokens)), which proves the same each
+  argument the call fixes and takes the one fact that answers; where two
+  that say different things answer, the call names one, since the choice
+  fixes what the call leaves open;
 - where its type is a goal form of [Decided arithmetic](proofs.md#decided-arithmetic) with no unknown, by that
   section;
 - otherwise, by a **hypothesis in scope** whose type converts with it: an
   erased variable, a field of a record or tuple in scope at any depth, or a
-  fact a statement left with no name ([Blocks](#blocks)). Any proof says the
+  proof a statement left with no name ([Blocks](#blocks)). Any proof says the
   same, so the innermost is taken, and finding it uses nothing;
 - where its type holds an unknown, at the end of its statement, after the
   tokens: the hypotheses that unify with it answer in order, the innermost
