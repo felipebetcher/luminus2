@@ -3,8 +3,9 @@
 Every error and every warning has a code that never changes, and a code is a
 warning in every case or in none. `luminus codes` lists every code, with what
 it names and every section that writes it. A diagnostic names the one section
-whose rule the program broke at its place: LUS2001 is written by ten
-sections, and an error names the one it was found by. The first digit is the phase: 0 syntax, 1
+whose rule the program broke at its place: the code of a type mismatch is
+written by ten sections, and an error names the one it was found by. The
+first digit is the phase: 0 syntax, 1
 names and modules, 2 types, 3 holes, 4 usage, 5 recursion, 6 layout, 7 the
 kernel. A code that starts with 9 says nothing about the program: LUS9002 is
 a budget passed (Limits, below), LUS9003 a fault of the compiler, and LUS9004
