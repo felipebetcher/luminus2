@@ -66,6 +66,7 @@ pub(crate) fn judged(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
         facts.push((asked, found));
     }
     let mut used: Vec<Held> = Vec::new();
+    let mut steps: Vec<luminus_kernel::ProofStep> = Vec::new();
     let mut stopped: Option<Stop> = None;
     let walked = {
         let mut answer = |check: &mut Ck<'_>, asked: FactAsked<Unknown>| match asked {
@@ -82,23 +83,21 @@ pub(crate) fn judged(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
                 }
                 Ok(false)
             }
-            // A premise of an instance that is no judgment, decided as a
-            // goal of its own where the hole stands: its proof is a fact
-            // the term holds.
-            FactAsked::Premise(premise) => {
-                match crate::deciders::quietly(check, premise, Some(goal.at()), None) {
-                    Ok(crate::deciders::Quietly::Proved(proof)) => {
-                        used.push((proof, premise));
-                        Ok(true)
-                    }
-                    Ok(_) => Ok(false),
-                    Err(Stop::Refusal(refusal)) => Err(refusal),
-                    Err(stop) => {
-                        stopped.get_or_insert(stop);
-                        Ok(false)
-                    }
+            // A premise of an instance that is no judgment is a part of the
+            // goal, decided under its hypotheses: its proof is a step the
+            // term names as a fact.
+            FactAsked::Premise(premise) => match goal.named_part(check, premise, &[], &mut steps) {
+                Ok(Ok(named)) => {
+                    used.push((named, premise));
+                    Ok(true)
                 }
-            }
+                Ok(Err(_)) => Ok(false),
+                Err(Stop::Refusal(refusal)) => Err(refusal),
+                Err(stop) => {
+                    stopped.get_or_insert(stop);
+                    Ok(false)
+                }
+            },
         };
         check.judge_type(judgment, part, &mut answer)
     };
@@ -109,13 +108,13 @@ pub(crate) fn judged(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
         Ok(None) => {
             let values: Vec<Value<Unknown>> = used.iter().map(|(value, _)| *value).collect();
             let types: Vec<Value<Unknown>> = used.iter().map(|(_, type_)| *type_).collect();
-            let locals = crate::decided::read_locals(check, goal, (&values, &types), &[])?;
-            Ok(Answer::Proved(Proof::decided(
-                type_,
-                (values, types),
-                Vec::new(),
-                locals,
-            )))
+            let named: Vec<luminus_kernel::Local<Unknown>> =
+                steps.iter().filter_map(|step| step.names).collect();
+            let locals = crate::decided::read_locals(check, goal, (&values, &types), &named)?;
+            // The proofs of the premises the term holds, each a step before it.
+            let result =
+                Proof::decided(type_, (values, types), Vec::new(), locals).placed(&mut steps);
+            Ok(Answer::Proved(Proof { steps, result }))
         }
         Ok(Some(failing)) => Ok(Answer::Fails(fails(check, judgment, (part, failing)))),
         Err(Refusal::Stuck(on)) if on != goal.hole() => Ok(Answer::Waits(on)),

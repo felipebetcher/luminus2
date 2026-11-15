@@ -51,3 +51,8 @@ small = function (k: Natural, ticket: ghost Ticket(k), below: k < 10) -> u64 {
 large = function (k: Natural, ticket: ghost Ticket(k)) -> u64 {
     read_ticket(k, ticket, f = function (n) { m: ghost Ticket(k) = ticket; n }) //~ ERROR LUS4028
 };
+// A premise is a part of the goal: decided under the goal's own binders.
+under_binders = function (n: u64) -> u64 {
+    lemma: function (k: Natural, below: k < 10) -> Objective(Ticket(k)) = _;
+    n
+};
