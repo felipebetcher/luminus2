@@ -331,6 +331,7 @@ roles! {
     // The floats of `floats.lus`: a literal, its bits, the operators, the
     // propositions and the decisions of a comparison.
     FromBits = "from_bits",
+    FloatLiteral = "float_literal": "function (precision: constant _, single: FixedInteger(.Unsigned, .Bits32), double: FixedInteger(.Unsigned, .Bits64)) -> Float(precision)",
     // A value seen through its layout (the prelude, `rep`) and the words
     // of `bytes.lus` it gives.
     Rep = "rep",

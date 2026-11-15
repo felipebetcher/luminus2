@@ -257,7 +257,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(None);
             }
             Err(crate::rules::run::Refusal::Wrong(wrong)) => return Err(wrong),
-            Ok(_) => return self.named_by_constructor(closure),
+            Ok(Numeric::Other) => return self.named_by_constructor(closure),
+            // A number of a type whose sign, width or precision is open
+            // is named by no constructor: the call stays as it is, and a
+            // comparison that asked waits on an unknown the type holds.
+            Ok(_) => {
+                if let Some(unknown) = self.unknown_held(word_type)? {
+                    self.rule_waits.get_or_insert(unknown);
+                }
+                return Ok(None);
+            }
         };
         let variable = self.bind(&mut telescope)?;
         let equation = self.parameter(&telescope)?;

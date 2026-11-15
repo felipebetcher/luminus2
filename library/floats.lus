@@ -84,6 +84,22 @@ public external from_bits: function (
     bits: FixedInteger(.Unsigned, width_of(precision)),
 ) -> (x: Float(precision), same: bits_of(x) == bits);
 
+// A float literal at a precision that is a key (values.md, Literals, Floats):
+// one literal for each value of the key, each the bits of its own rounding of
+// the decimal, so no value is rounded twice. In each copy the precision is
+// closed and the call is the float literal of one of them.
+#[role(float_literal)]
+public float_literal = function (
+    precision: constant Precision,
+    single: FixedInteger(.Unsigned, .Bits32),
+    double: FixedInteger(.Unsigned, .Bits64),
+) -> Float(precision) {
+    match precision {
+        .Single { from_bits(precision = .Single, bits = single).x }
+        .Double { from_bits(precision = .Double, bits = double).x }
+    }
+};
+
 public external equal_bits_give_equal_naturals: function (
     precision: Precision = _,
     a: Float(precision) = _,

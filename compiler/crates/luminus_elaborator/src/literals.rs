@@ -53,7 +53,7 @@ use luminus_terms::Unknown;
 
 use crate::constructors::construct_numbered;
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
-use crate::expression::{Operand, call_written, check_against, not_built, role_mention};
+use crate::expression::{Operand, call_written, check_against, role_mention};
 use crate::roles::Role;
 use crate::unify::fits;
 use crate::walk::{Step, postpone};
@@ -131,14 +131,79 @@ fn converted(
         }
     })?;
     let function = library(check, node, Role::Convert, form)?;
+    let first = check.run().unknowns.len();
     let built = call_written(
         check,
         node,
         function,
         vec![(Some("x"), Operand::Walked { node, part: number })],
     )?;
+    // The two holes the call left out are the literal's fit.
+    let run = check.run_mut();
+    for index in first..run.unknowns.len() {
+        let entry = run.unknowns.at(index);
+        if let crate::unknowns::Purpose::Binder {
+            name: Some(name), ..
+        } = &entry.role
+            && matches!(name.as_str(), "fits" | "under")
+        {
+            let unknown = entry.unknown;
+            run.logs.literal_fits.insert(unknown, expected.type_());
+        }
+    }
     let to = crate::expression::field_written(check, built, 0)?;
     crate::expression::checked(check, node, to, expected)
+}
+
+/// LUS2015: a literal whose fit failed (`language/values.md`, Literals).
+/// At a type of a closed sign and width the message names the type and
+/// its range; at another it is what the hole read, `failed`.
+pub(crate) fn does_not_fit(
+    check: &mut Ck<'_>,
+    node: Node,
+    token: Token,
+    type_: Value<Unknown>,
+    failed: Message,
+) -> Stop {
+    let literal = check.run().statement.token_text(token).to_owned();
+    let closed = match check.numeric(type_) {
+        Ok(Numeric::Fixed {
+            signed: Some(signed),
+            bits: Some(bits),
+        }) => Some((signed, bits)),
+        _ => None,
+    };
+    let Some((signed, bits)) = closed else {
+        let message = failed
+            .with("literal", Named::Text(literal))
+            .reworded(
+                "`{literal}` does not fit the type expected of it: `{goal}` fails where {values}; the hypotheses read are {hypotheses}",
+            );
+        return check
+            .run_mut()
+            .error(Code::IntegerLiteralDoesNotFit, at_node(node), message);
+    };
+    let power = |bits: u32| natural::shifted_left(&[1], u64::from(bits));
+    let below = |number: Vec<u32>| natural::difference(&number, &[1]).unwrap_or_default();
+    let (lowest, highest) = if signed {
+        let half = power(bits.saturating_sub(1));
+        (
+            format!("-{}", natural::to_decimal(&half)),
+            natural::to_decimal(&below(half)),
+        )
+    } else {
+        ("0".to_owned(), natural::to_decimal(&below(power(bits))))
+    };
+    let type_ = crate::printer::printed(check, type_);
+    check.run_mut().error(
+        Code::IntegerLiteralDoesNotFit,
+        at_node(node),
+        Message::new("`{literal}` is no value of `{type}`, whose values are {lowest} to {highest}")
+            .with("literal", Named::Text(literal))
+            .with("type", Named::Text(type_))
+            .with("lowest", Named::Text(lowest))
+            .with("highest", Named::Text(highest)),
+    )
 }
 
 /// The word a literal is converted from: `u64`, or `i64` below zero.
@@ -302,28 +367,21 @@ fn float_at(
     expected: Expected<Unknown>,
     double: Option<bool>,
 ) -> Elab<Typed<Unknown>> {
-    let Some(double) = double else {
-        return Err(not_built(
-            check,
-            node,
-            "a float at a precision that is a key",
-            "memory.md#floats",
-        ));
-    };
     let statement = check.run().statement;
     let text: String = statement
         .token_text(statement.first_token(node))
         .chars()
         .filter(|&character| character != '_')
         .collect();
-    let bits = if double {
-        text.parse::<f64>().map(f64::to_bits)
-    } else {
-        text.parse::<f32>().map(|x| u64::from(x.to_bits()))
+    let bits = |double: bool| -> Elab<Vec<u32>> {
+        let bits = if double {
+            text.parse::<f64>().map(f64::to_bits)
+        } else {
+            text.parse::<f32>().map(|x| u64::from(x.to_bits()))
+        };
+        let bits = bits.map_err(|_| Stop::from(luminus_kernel::Wrong::Malformed))?;
+        Ok(natural::from_word(bits))
     };
-    let bits = bits.map_err(|_| Stop::from(luminus_kernel::Wrong::Malformed))?;
-    let form = "a float";
-    let function = crate::literals::library(check, node, Role::FromBits, form)?;
     let weak = check.weak_head(expected.type_())?;
     let precision = match check.shape(weak)?.0 {
         luminus_kernel::Shape::Rigid(_, Some(arguments)) if arguments.count() == 1 => {
@@ -331,8 +389,28 @@ fn float_at(
         }
         _ => return Err(Stop::from(luminus_kernel::Wrong::Malformed)),
     };
-    let words = natural::from_word(bits);
     let subject = check.subject();
+    // At a precision that is a key, one literal for each of its values.
+    let Some(double) = double else {
+        let (single, double) = (bits(false)?, bits(true)?);
+        let form = "a float at a precision that is a key";
+        let function = crate::literals::library(check, node, Role::FloatLiteral, form)?;
+        let built = check.call(
+            Fresh::NEW,
+            function,
+            &subject,
+            3,
+            |check, parameter| match parameter.position {
+                0 => Ok::<_, Stop>(check.written_back(precision, parameter.expected)?),
+                1 => Ok(check.number(Fresh::NEW, parameter.expected, false, &single)?),
+                _ => Ok(check.number(Fresh::NEW, parameter.expected, false, &double)?),
+            },
+        )?;
+        return crate::expression::checked(check, node, built, expected);
+    };
+    let words = bits(double)?;
+    let form = "a float";
+    let function = crate::literals::library(check, node, Role::FromBits, form)?;
     let built = check.call(
         Fresh::NEW,
         function,

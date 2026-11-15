@@ -1556,19 +1556,11 @@ fn reported(
     // What a literal owes is that it fits its type (`literals.rs`,
     // `converted`): LUS2015 at the literal, whether or not the checker
     // computes it.
-    if owed && let At::Node(node) = at {
-        let statement = check.run().statement;
-        if let luminus_syntax::Expression::Number(token) = statement.expression(node) {
-            let literal = statement.token_text(token).to_owned();
-            let message = message
-                .with("literal", luminus_diagnostics::Value::Text(literal))
-                .reworded(
-                    "`{literal}` does not fit the type expected of it: `{goal}` fails where {values}; the hypotheses read are {hypotheses}",
-                );
-            return check
-                .run_mut()
-                .error(Code::IntegerLiteralDoesNotFit, at, message);
-        }
+    if let Some(&type_) = check.run().logs.literal_fits.get(&hole)
+        && let At::Node(node) = at
+        && let luminus_syntax::Expression::Number(token) = check.run().statement.expression(node)
+    {
+        return crate::literals::does_not_fit(check, node, token, type_, message);
     }
     if computed && owed {
         let run = check.run_mut();
