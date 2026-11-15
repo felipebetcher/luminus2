@@ -109,7 +109,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `statements`: a block and its statements, written as one sequence.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
-- `tokens`: the search for tokens.
+- `tokens`: the search for tokens, a folder: the requests of a call and
+  the order they are answered in (`mod.rs`), what a request is and which
+  candidates answer it (`request.rs`), the answer by an address
+  (`address.rs`), the mend (`mend.rs`), a `Frozen` thawed (`frozen.rs`),
+  the moves written (`moves.rs`) and the errors (`report.rs`).
 - `tuples`: a tuple type and a tuple value.
 - `unify`: what the rules call where a comparison meets an unknown, the
   end of a statement and the end of a definition.

@@ -1,0 +1,377 @@
+//! A request answered by its address: the candidates at the address, a
+//! token above it cut down to it, and a token cast to it along a proof.
+
+use super::*;
+
+/// The answer of a former with an address.
+pub(super) fn by_address(
+    check: &mut Ck<'_>,
+    node: Node,
+    asked: &Asked,
+    at: usize,
+    (moves, given): (bool, Option<luminus_kernel::Local<Unknown>>),
+) -> Elab<Found> {
+    let address = asked.arguments[at];
+    if is_open(check, address)? {
+        return Ok(Found::Waits);
+    }
+    // The tokens of the class of the address first; where none of them
+    // answers, every other token of the former, which only decided
+    // equality can prove the same.
+    let (mut live, mut spent) = at_class(check, asked.head, address)?;
+    live.retain(|held| Some(held.local) != given);
+    let mut same = Vec::new();
+    let mut below = Vec::new();
+    let mut doubt = None;
+    let mut compared = Vec::with_capacity(live.len());
+    for held in live {
+        compared.push((held.local, held.path.clone()));
+        compare(
+            check,
+            node,
+            asked,
+            (at, address),
+            held,
+            true,
+            (&mut same, &mut below),
+            &mut doubt,
+        )?;
+    }
+    // A token above the address asked is cut down to it, one step at a
+    // time; pieces below it are mended where their shell is at it.
+    if same.is_empty() && moves {
+        if let Some((held, steps)) = below.pop() {
+            same.push((cut_down(check, node, held, &steps)?, None, true));
+        } else if let content = asked_content(check, asked)?
+            && let target = crate::addresses::read(check, address)?
+            && let Some(mended) = mended_at(check, node, content, &target)?
+        {
+            same.push((mended, None, true));
+        }
+    }
+    if same.is_empty() {
+        let (live, others) = candidates(check, asked.head)?;
+        for held in live.into_iter().filter(|held| Some(held.local) != given) {
+            if compared.contains(&(held.local, held.path.clone())) {
+                continue;
+            }
+            compare(
+                check,
+                node,
+                asked,
+                (at, address),
+                held,
+                false,
+                (&mut same, &mut below),
+                &mut doubt,
+            )?;
+        }
+        spent.extend(others);
+    }
+    if same.is_empty() {
+        if let Some(why) = doubt {
+            let message = if why.is_empty() {
+                Message::new(
+                    "a token in scope is at an address neither proved the same as the one asked nor apart from it",
+                )
+            } else {
+                Message::new(
+                    "a token in scope is at an address neither proved the same as the one asked nor apart from it: {why}",
+                )
+                .with("why", Named::Text(why))
+            };
+            return Err(check.run_mut().error(
+                Code::AddressesNeitherSameNorApart,
+                at_node(node),
+                message,
+            ));
+        }
+        // A request that takes a part it leaves open reads only: a
+        // `Frozen` at the address answers it, thawed.
+        if moves
+            && let Some(part) = asked.roles.part
+            && is_open(check, asked.arguments[part])?
+            && let Some(thawed) = thawed(check, node, asked, at, address)?
+        {
+            return Ok(Found::Token(thawed));
+        }
+        let went = spent.into_iter().find_map(|(held, place)| {
+            let theirs = argument_of(check, held.type_, at).ok()?;
+            check
+                .converts_as_it_stands(theirs, address)
+                .ok()?
+                .then_some(place)
+                .flatten()
+        });
+        return Ok(Found::Missing(went));
+    }
+    // Where some address converts, or is linked to the one asked, those
+    // answer: an address proved the same otherwise, by a contradiction in
+    // scope, names no piece of it.
+    if same.iter().any(|(_, _, kept)| *kept) {
+        same.retain(|(_, _, kept)| *kept);
+    }
+    if same.len() > 1 && asked.roles.part.is_none() {
+        return Err(several(check, node, same.iter().map(|(held, _, _)| held)));
+    }
+    if !moves && (same.len() > 1 || same[0].1.is_some()) {
+        return Err(no_room(check, node));
+    }
+    // Each piece at the address asked, then joined into one.
+    let mut pieces = Vec::with_capacity(same.len());
+    for (held, proof, _) in same {
+        pieces.push(match proof {
+            None => held,
+            Some(_) => cast_to(check, node, held, at, address)?,
+        });
+    }
+    let mut pieces = pieces.into_iter();
+    let mut held = pieces.next().ok_or(luminus_kernel::Wrong::Malformed)?;
+    for other in pieces {
+        held = joined(check, node, address, held, other)?;
+    }
+    if let Some(part) = asked.roles.part {
+        held = part_taken(check, node, asked, address, held, part, moves)?;
+    }
+    if let Some(content) = asked.roles.content {
+        held = content_taken(check, node, asked, address, held, content, moves)?;
+    }
+    Ok(Found::Token(held))
+}
+
+/// A token proved at the address asked: the proof where its address does
+/// not convert, and whether it answers where some address converts.
+pub(super) type AtAddress = (Held, Option<Value<Unknown>>, bool);
+
+/// A token above the address asked, with the steps down to it.
+pub(super) type Above = (Held, Vec<crate::addresses::Step>);
+
+/// A token compared with the address asked: kept among those proved the
+/// same, with the proof where its address does not convert and whether it
+/// answers where some address converts, which one of the class of the
+/// address does (`linked`); or its doubt kept where it is neither the
+/// same nor apart.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn compare(
+    check: &mut Ck<'_>,
+    node: Node,
+    asked: &Asked,
+    (at, address): (usize, Value<Unknown>),
+    held: Held,
+    linked: bool,
+    (same, below): (&mut Vec<AtAddress>, &mut Vec<Above>),
+    doubt: &mut Option<String>,
+) -> Elab<()> {
+    use crate::addresses::Relation;
+    let theirs = argument_of(check, held.type_, at)?;
+    let asked_address = crate::addresses::read(check, address)?;
+    let held_address = crate::addresses::read(check, theirs)?;
+    match crate::addresses::relation(check, &asked_address, &held_address)? {
+        Relation::Same => {
+            same.push((held, None, true));
+            return Ok(());
+        }
+        Relation::Below(steps) => {
+            below.push((held, steps));
+            return Ok(());
+        }
+        Relation::Above | Relation::Apart => return Ok(()),
+        Relation::Other if !asked_address.steps.is_empty() || !held_address.steps.is_empty() => {
+            doubt.get_or_insert_with(String::new);
+            return Ok(());
+        }
+        Relation::Other => {}
+    }
+    match same_address(check, node, asked, theirs, address)? {
+        Same::Converts => same.push((held, None, true)),
+        Same::Proved(proof) => same.push((held, Some(proof), linked)),
+        Same::Apart => {}
+        Same::Doubt(why) => {
+            doubt.get_or_insert(why);
+        }
+        Same::Stopped(spent) => return Err(budget(check, node, spent)),
+    }
+    Ok(())
+}
+
+/// A token cut down to the address a request asks, one step at a time:
+/// at each, the piece at the cell of the field of the step.
+pub(super) fn cut_down(
+    check: &mut Ck<'_>,
+    node: Node,
+    held: Held,
+    steps: &[crate::addresses::Step],
+) -> Elab<Held> {
+    let mut held = held;
+    for &step in steps {
+        let crate::addresses::Step::Field(asked) = step;
+        let pieces = crate::pieces::cut(check, node, &held)?;
+        let Some(piece) = pieces
+            .into_iter()
+            .find_map(|(piece, piece_held)| match piece {
+                luminus_kernel::Piece::Cell { field, .. } if field == asked => Some(piece_held),
+                _ => None,
+            })
+        else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        held = piece;
+    }
+    Ok(held)
+}
+
+/// A piece cast to the address asked, along the proof that the two are
+/// the same, bound in front with no name.
+pub(super) fn cast_to(
+    check: &mut Ck<'_>,
+    node: Node,
+    held: Held,
+    at: usize,
+    address: Value<Unknown>,
+) -> Elab<Held> {
+    let expected = check.replaced(held.type_, &[at as u32], address)?;
+    let Some(statement) = crate::front::statement_began(check) else {
+        return Err(no_room(check, node));
+    };
+    // The cast is a statement in front of the one in work, and the token
+    // is used there, as a move uses it.
+    let token = token_walked(check, &held)?;
+    let made = check.in_front(statement, token, |check, token| {
+        let began = check.began();
+        let part = token.part();
+        let cast = match crate::casts::cast_where_equal(check, node, part, expected)? {
+            Ok(cast) => cast,
+            Err(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
+        };
+        crate::front::opened(check, node, &began, cast, 1)
+    })?;
+    match made.as_deref() {
+        Some(&[local]) => held_local(check, local),
+        _ => Err(no_room(check, node)),
+    }
+}
+
+/// The token a `tracked` field of the record in the cell at `address`
+/// holds, out of the content of the access there by its cut
+/// (`language/memory.md`, A record in a cell): of the access at the
+/// address, or of one above it cut down to it. None where no access in
+/// scope covers the address. O(the accesses in scope).
+pub(crate) fn token_of_field(
+    check: &mut Ck<'_>,
+    node: Node,
+    address: Value<Unknown>,
+    field: u32,
+) -> Elab<Option<Held>> {
+    use crate::addresses::Relation;
+    let Some((block, member)) = check.run_mut().role(Role::Access) else {
+        return Ok(None);
+    };
+    let access_head = (
+        crate::constructors::address(Some(block)).unwrap_or(0),
+        member.index() as u32,
+    );
+    let asked = crate::addresses::read(check, address)?;
+    let (live, _) = candidates(check, access_head)?;
+    for held in live {
+        let Some([_, theirs, _, _]) = check.access_parts(held.type_)? else {
+            continue;
+        };
+        let theirs = crate::addresses::read(check, theirs)?;
+        let held = match crate::addresses::relation(check, &asked, &theirs)? {
+            Relation::Same => held,
+            Relation::Below(steps) => cut_down(check, node, held, &steps)?,
+            Relation::Above | Relation::Apart | Relation::Other => continue,
+        };
+        for (piece, piece_held) in crate::pieces::cut(check, node, &held)? {
+            if let luminus_kernel::Piece::Token { field: taken, .. } = piece
+                && taken == field
+            {
+                return Ok(Some(piece_held));
+            }
+        }
+        return Ok(None);
+    }
+    Ok(None)
+}
+
+/// The content the innermost access in scope at an address holds, a
+/// local or a field of one, among the tokens of its root; none where
+/// none is. O(the tokens of the root).
+pub(crate) fn held_at(check: &mut Ck<'_>, address: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
+    let Value::Local(root) = crate::addresses::root(check, address)? else {
+        return Ok(None);
+    };
+    for token in crate::unify::tokens_at(check, crate::addresses::Root::Local(root))? {
+        if let Some((at, content)) = access_parts(check, token.type_)?
+            && check.converts_as_it_stands(at, address)?
+        {
+            return Ok(Some(content));
+        }
+    }
+    Ok(None)
+}
+
+/// The type of an `Access` with its content `.Initialized(value)` in
+/// place of the one it has, the content held of type `held`; none for
+/// any other type.
+pub(crate) fn access_holding(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+    held: Value<Unknown>,
+    value: Value<Unknown>,
+) -> Elab<Option<Value<Unknown>>> {
+    if access_parts(check, type_)?.is_none() {
+        return Ok(None);
+    }
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    let mut values = Vec::with_capacity(arguments.count());
+    for position in 0..arguments.count() {
+        values.push(check.argument_at(arguments, position)?);
+    }
+    let Some((block, member)) = check.run_mut().role(Role::Content) else {
+        return Ok(None);
+    };
+    let Some(initialized) = check
+        .run()
+        .constructors(Some(block), member)
+        .and_then(|constructors| constructors.get(1))
+        .map(|constructor| constructor.member)
+    else {
+        return Ok(None);
+    };
+    let target = check.run_mut().import(block, initialized);
+    values[2] = check.member_at(target, &[held, value])?;
+    memory_value(check, Role::Access, &values)
+}
+
+/// The address of an `Access`; none for any other type.
+pub(crate) fn access_address(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+) -> Elab<Option<Value<Unknown>>> {
+    Ok(access_parts(check, type_)?.map(|(at, _)| at))
+}
+
+/// The address and the content of an `Access`; none for any other type.
+pub(super) fn access_parts(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+    if !former_is(check, type_, Role::Access)? {
+        return Ok(None);
+    }
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    if arguments.count() < 3 {
+        return Ok(None);
+    }
+    Ok(Some((
+        check.argument_at(arguments, 1)?,
+        check.argument_at(arguments, 2)?,
+    )))
+}

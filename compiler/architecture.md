@@ -101,7 +101,7 @@ position over the binders that write no default.
 A token left out is given last, with the binders left out its type
 reads: the rule asks them once the other arguments are walked, and the
 elaborator searches for the token then, among the tokens no use on the
-path spent (`luminus_elaborator`, `tokens.rs`), so what a later argument
+path spent (`luminus_elaborator`, `tokens/`), so what a later argument
 bound in front gave back is in scope, and so is each move it writes. A
 token no candidate answers is built where the module may write its
 constructor. An unknown made for a binder left out

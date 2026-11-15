@@ -3,7 +3,7 @@
 //! Cutting and mending), as the search writes them.
 //!
 //! Each is a statement in front of the one in work, as any move is
-//! (`tokens.rs`, `moved`): the cut takes an access and is opened into the
+//! (`tokens/`, `moved`): the cut takes an access and is opened into the
 //! access to the cell of each field in the program, each `tracked` field
 //! of the content and the shell; the mend takes the shell and those
 //! pieces and gives the access back. What each gives is the kernel's

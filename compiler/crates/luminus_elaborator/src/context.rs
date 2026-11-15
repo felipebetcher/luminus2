@@ -36,7 +36,7 @@ pub(crate) enum Frame<'s> {
     Recursive(Recursive<'s>),
     /// The fuel of a join point whose body is in work (`measure.rs`).
     Fuel(Fuel),
-    /// A call whose arguments are walked (`tokens.rs`).
+    /// A call whose arguments are walked (`tokens/`).
     Call(CallInWork),
     /// A `type` with a label, whose constructors are written: the label
     /// names it in its body (`local.rs`).

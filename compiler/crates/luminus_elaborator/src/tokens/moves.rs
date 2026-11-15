@@ -1,0 +1,358 @@
+//! The moves the search writes: each a call of a `tracked function` of
+//! `memory.lus`, bound in front of the statement, and what a request
+//! takes of a token by part and by content.
+
+use super::*;
+
+/// Two pieces at one address joined into one by `join_part`.
+pub(super) fn joined(
+    check: &mut Ck<'_>,
+    node: Node,
+    address: Value<Unknown>,
+    left: Held,
+    right: Held,
+) -> Elab<Held> {
+    let at = value_operand(check, node, address)?;
+    let left = token_operand(check, node, &left)?;
+    let right = token_operand(check, node, &right)?;
+    let made = moved(
+        check,
+        node,
+        Role::JoinPart,
+        vec![("at", at), ("left", left), ("right", right)],
+        1,
+    )?;
+    held_local(check, made[0])
+}
+
+/// The part asked taken of a token: the token where it holds that part,
+/// and otherwise that part split off it by `split_part`, the rest staying
+/// in scope; LUS4019 where it holds less.
+pub(super) fn part_taken(
+    check: &mut Ck<'_>,
+    node: Node,
+    asked: &Asked,
+    address: Value<Unknown>,
+    held: Held,
+    position: usize,
+    moves: bool,
+) -> Elab<Held> {
+    let wanted = asked.arguments[position];
+    let has = argument_of(check, held.type_, position)?;
+    if is_open(check, wanted)? || check.converts_as_it_stands(wanted, has)? {
+        return Ok(held);
+    }
+    let Some(rest) = rest_of(check, node, wanted, has)? else {
+        return Err(part_short(check, node, asked, address, &held, position));
+    };
+    if !moves {
+        return Err(no_room(check, node));
+    }
+    let at = value_operand(check, node, address)?;
+    let p = value_operand(check, node, wanted)?;
+    let q = value_operand(check, node, rest)?;
+    let access = token_operand(check, node, &held)?;
+    let made = moved(
+        check,
+        node,
+        Role::SplitPart,
+        vec![("at", at), ("p", p), ("q", q), ("access", access)],
+        2,
+    )?;
+    held_local(check, made[0])
+}
+
+/// What is left of a part `has` once `wanted` is taken of it, where
+/// `wanted` is below it: the other side of a `part_sum` that holds
+/// `wanted`, the other half where `wanted` is `part_half(has)`, and the
+/// difference of two closed parts. None where none of these is known.
+pub(super) fn rest_of(
+    check: &mut Ck<'_>,
+    node: Node,
+    wanted: Value<Unknown>,
+    has: Value<Unknown>,
+) -> Elab<Option<Value<Unknown>>> {
+    if let Some(sum) = memory_call(check, has, Role::PartSum)?
+        && let [one, other] = sum[..]
+    {
+        if check.converts_as_it_stands(one, wanted)? {
+            return Ok(Some(other));
+        }
+        if check.converts_as_it_stands(other, wanted)? {
+            return Ok(Some(one));
+        }
+    }
+    if let Some(half) = memory_call(check, wanted, Role::PartHalf)?
+        && let [of] = half[..]
+        && check.converts_as_it_stands(of, has)?
+    {
+        return Ok(Some(wanted));
+    }
+    // Two closed parts: `a / b` less `c / d` is `(a d - c b) / (b d)`.
+    let (Some((a, b)), Some((c, d))) = (closed_part(check, has)?, closed_part(check, wanted)?)
+    else {
+        return Ok(None);
+    };
+    use luminus_structures::natural::{difference, product};
+    let Some(top) = difference(&product(&a, &d), &product(&c, &b)) else {
+        return Ok(None);
+    };
+    if top.is_empty() {
+        return Ok(None);
+    }
+    let bottom = product(&b, &d);
+    let (Some(top), Some(bottom)) = (natural(check, node, &top)?, natural(check, node, &bottom)?)
+    else {
+        return Ok(None);
+    };
+    memory_value(check, Role::PartFraction, &[top, bottom])
+}
+
+/// A member of the module of memory at its arguments, as a value.
+pub(crate) fn memory_value(
+    check: &mut Ck<'_>,
+    name: Role,
+    arguments: &[Value<Unknown>],
+) -> Elab<Option<Value<Unknown>>> {
+    let Some((block, member)) = check.run_mut().role(name) else {
+        return Ok(None);
+    };
+    let target = check.run_mut().import(block, member);
+    Ok(Some(check.member_at(target, arguments)?))
+}
+
+/// The arguments of a value that is a call of a member of the module of
+/// memory, read as written; none for any other value.
+pub(super) fn memory_call(
+    check: &mut Ck<'_>,
+    value: Value<Unknown>,
+    name: Role,
+) -> Elab<Option<Vec<Value<Unknown>>>> {
+    let Some((home, named)) = check.run_mut().role(name) else {
+        return Ok(None);
+    };
+    // A call of a member with no body is a rigid value, and of a
+    // definition a neutral one.
+    let read = check.read_through(value)?;
+    let arguments = match read {
+        Value::Neutral(neutral) => match crate::equality::called(check, neutral) {
+            Some((Some(block), member, arguments))
+                if member == named && std::sync::Arc::ptr_eq(home, block) =>
+            {
+                arguments
+            }
+            _ => return Ok(None),
+        },
+        _ => match check.shape(read)? {
+            (Shape::Rigid(of, Some(arguments)), _)
+                if of.member == named
+                    && of
+                        .block
+                        .is_some_and(|block| std::sync::Arc::ptr_eq(home, block)) =>
+            {
+                arguments
+            }
+            _ => return Ok(None),
+        },
+    };
+    let mut values = Vec::with_capacity(arguments.count());
+    for position in 0..arguments.count() {
+        values.push(check.argument_at(arguments, position)?);
+    }
+    Ok(Some(values))
+}
+
+/// The top and the bottom of a closed part, in lowest terms.
+pub(super) fn closed_part(
+    check: &mut Ck<'_>,
+    part: Value<Unknown>,
+) -> Elab<Option<(Vec<u32>, Vec<u32>)>> {
+    let (Some(top), Some(bottom)) = (
+        memory_value(check, Role::PartTop, &[part])?,
+        memory_value(check, Role::PartBottom, &[part])?,
+    ) else {
+        return Ok(None);
+    };
+    let top = check.weak_head(top)?;
+    let bottom = check.weak_head(bottom)?;
+    match (check.closed_natural(top)?, check.closed_natural(bottom)?) {
+        (Some(top), Some(bottom)) => Ok(Some((top, bottom))),
+        _ => Ok(None),
+    }
+}
+
+/// A closed `Natural` as a value.
+pub(super) fn natural(
+    check: &mut Ck<'_>,
+    node: Node,
+    words: &[u32],
+) -> Elab<Option<Value<Unknown>>> {
+    let Some(of) = crate::contents::library_value(check, Role::Natural, &[])? else {
+        return Ok(None);
+    };
+    let _ = node;
+    let typed = check.written_typed(of)?;
+    let expected = check.as_expected(&typed)?;
+    let typed = check.number(Fresh::NEW, expected, false, words)?;
+    Ok(Some(check.value(&typed)?))
+}
+
+/// The content asked of a token: the token where its content is that one,
+/// and where `.Uninitialized` is asked of a content of class `free`, the
+/// token after `forget`.
+pub(super) fn content_taken(
+    check: &mut Ck<'_>,
+    node: Node,
+    asked: &Asked,
+    address: Value<Unknown>,
+    held: Held,
+    position: usize,
+    moves: bool,
+) -> Elab<Held> {
+    let wanted = asked.arguments[position];
+    let has = argument_of(check, held.type_, position)?;
+    if is_open(check, wanted)? || check.converts_as_it_stands(wanted, has)? {
+        return Ok(held);
+    }
+    if !is_empty(check, wanted)? || is_empty(check, has)? {
+        return Ok(held);
+    }
+    let Some(of) = pointed(check, asked)? else {
+        return Ok(held);
+    };
+    // A content used once is not forgotten: it is moved out first.
+    let class = check.class_of(of)?;
+    if class.in_program != luminus_kernel::Answer::Yes
+        || class.used_once != luminus_kernel::Answer::No
+    {
+        return Err(check.run_mut().error(
+            Code::CellCannotDie,
+            at_node(node),
+            Message::new(
+                "an empty cell is asked, and the cell holds a value used once: move it out first",
+            ),
+        ));
+    }
+    if !moves {
+        return Err(no_room(check, node));
+    }
+    let at = value_operand(check, node, address)?;
+    let access = token_operand(check, node, &held)?;
+    let made = moved(
+        check,
+        node,
+        Role::Forget,
+        vec![("at", at), ("access", access)],
+        1,
+    )?;
+    held_local(check, made[0])
+}
+
+/// Whether a content is `.Uninitialized`.
+pub(super) fn is_empty(check: &mut Ck<'_>, content: Value<Unknown>) -> Elab<bool> {
+    let weak = check.weak_head(content)?;
+    let (Shape::Rigid(written, _), _) = check.shape(weak)? else {
+        return Ok(false);
+    };
+    let Some((block, member)) = check.run_mut().role(Role::Content) else {
+        return Ok(false);
+    };
+    let empty = check
+        .run()
+        .constructors(Some(block), member)
+        .and_then(|constructors| constructors.first())
+        .map(|constructor| constructor.member);
+    Ok(Some(written.member) == empty)
+}
+
+/// What the address of a request points to: `T` of its `Pointer(T)`.
+pub(super) fn pointed(check: &mut Ck<'_>, asked: &Asked) -> Elab<Option<Value<Unknown>>> {
+    let Some(of) = asked.address_type else {
+        return Ok(None);
+    };
+    let weak = check.weak_head(of)?;
+    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    Ok(Some(check.argument_at(arguments, 0)?))
+}
+
+/// A token as a part, walked where it is asked: the local and the fields
+/// read of it.
+pub(crate) fn written(check: &mut Ck<'_>, held: &Held) -> Elab<Typed<Unknown>> {
+    let subjects: Vec<luminus_kernel::Subject> =
+        held.path.iter().map(|_| check.subject()).collect();
+    let mut part = check.variable(Fresh::NEW, held.local)?;
+    for (&field, subject) in held.path.iter().zip(subjects.into_iter().rev()) {
+        part = check.projection(Fresh::NEW, part, &subject, field)?;
+    }
+    Ok(part)
+}
+
+/// A token as the operand of a move.
+pub(super) fn token_operand(check: &mut Ck<'_>, node: Node, held: &Held) -> Elab<Operand> {
+    let part = token_walked(check, held)?;
+    Ok(Operand::Walked { node, part })
+}
+
+/// A token walked apart, so that its use stands where the statement in
+/// front that takes it does, as a move takes its tokens.
+pub(crate) fn token_walked(
+    check: &mut Ck<'_>,
+    held: &Held,
+) -> Elab<luminus_kernel::Walked<Unknown>> {
+    let held = held.clone();
+    check.walked_apart(|check| written(check, &held))
+}
+
+/// A value as the operand of a move.
+pub(crate) fn value_operand(
+    check: &mut Ck<'_>,
+    node: Node,
+    value: Value<Unknown>,
+) -> Elab<Operand> {
+    let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
+    Ok(Operand::Walked { node, part })
+}
+
+/// A local a move gave, as a token in hand.
+pub(crate) fn held_local(check: &mut Ck<'_>, local: Local<Unknown>) -> Elab<Held> {
+    let type_ = check.local_type(local);
+    Ok(Held {
+        local,
+        path: Vec::new(),
+        type_,
+    })
+}
+
+/// A move: the call of a `tracked function` of the module of memory,
+/// bound in front of the statement and opened into `count` names with
+/// none written, or the one name where it gives no tuple.
+pub(super) fn moved(
+    check: &mut Ck<'_>,
+    node: Node,
+    name: Role,
+    operands: Vec<(&'static str, Operand)>,
+    count: usize,
+) -> Elab<Vec<Local<Unknown>>> {
+    let function = crate::cells::role(check, node, name)?;
+    let Some(statement) = crate::front::statement_began(check) else {
+        return Err(no_room(check, node));
+    };
+    let operands: Vec<(Option<&'static str>, Operand)> = operands
+        .into_iter()
+        .map(|(name, operand)| (Some(name), operand))
+        .collect();
+    // The move is a statement in front of the one in work: it is walked
+    // where that one began, in no position entered since.
+    let made = check.in_front(statement, operands, |check, operands| {
+        let function = function.clone_walked(check)?;
+        let began = check.began();
+        let call = crate::expression::call_written(check, node, function, operands)?;
+        crate::front::opened(check, node, &began, call, count)
+    })?;
+    match made {
+        Some(made) => Ok(made),
+        None => Err(no_room(check, node)),
+    }
+}

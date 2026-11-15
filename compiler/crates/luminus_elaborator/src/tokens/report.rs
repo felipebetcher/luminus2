@@ -1,0 +1,136 @@
+//! The errors of the search: where a token went, several that answer, a
+//! part short, a budget passed.
+
+use super::*;
+
+/// LUS4019 where a token holds less than the part asked: the token, the
+/// part it holds and the part asked, with a note where each part of a
+/// token at the same address that a use spent went
+/// (`language/tokens.md`, What a request takes).
+pub(super) fn part_short(
+    check: &mut Ck<'_>,
+    node: Node,
+    asked: &Asked,
+    address: Value<Unknown>,
+    held: &Held,
+    position: usize,
+) -> Stop {
+    let wanted = crate::printer::printed(check, asked.arguments[position]);
+    let has = match argument_of(check, held.type_, position) {
+        Ok(has) => crate::printer::printed(check, has),
+        Err(_) => "_".to_owned(),
+    };
+    // A token a move made has no name: its type names it.
+    let token = match named(check, held) {
+        unnamed if unnamed == "`_`" => {
+            format!("the token `{}`", crate::printer::printed(check, held.type_))
+        }
+        token => token,
+    };
+    let message = Message::new("part {asked} is asked, and {token} holds part {held}")
+        .with("asked", Named::Text(wanted))
+        .with("token", Named::Text(token))
+        .with("held", Named::Text(has));
+    let mut diagnostic = luminus_diagnostics::Diagnostic::new(
+        Code::AccessNotWhole,
+        check.run().place(at_node(node)),
+        message,
+    );
+    let spent =
+        at_class(check, asked.head, address).map_or_else(|_| Vec::new(), |(_, spent)| spent);
+    for (went, place) in spent {
+        let Some(place) = place else {
+            continue;
+        };
+        let part = match argument_of(check, went.type_, position) {
+            Ok(part) => crate::printer::printed(check, part),
+            Err(_) => continue,
+        };
+        diagnostic = diagnostic.with_note(
+            place,
+            Message::new("part {part} went here").with("part", Named::Text(part)),
+        );
+    }
+    check.run_mut().logs.diagnostics.push(diagnostic);
+    Stop::Reported
+}
+
+/// The error of a request no token answers: LUS4018, naming the request
+/// and the tokens of its former in scope, the candidates the search read,
+/// with where the token at that address went, where a use spent one.
+pub(super) fn missing(
+    check: &mut Ck<'_>,
+    node: Node,
+    request: Option<(String, Vec<Named>)>,
+    went: Option<crate::names::Place>,
+) -> Stop {
+    let message = match request {
+        None => Message::new("no token in scope answers this: none of its type is here"),
+        Some((request, read)) if read.is_empty() => Message::new(
+            "no token in scope answers `{request}`: none of its former is in scope",
+        )
+        .with("request", Named::Text(request))
+        .with("candidates", Named::List(read)),
+        Some((request, read)) => Message::new(
+            "no token in scope answers `{request}`; the tokens of its former in scope are {candidates}",
+        )
+        .with("request", Named::Text(request))
+        .with("candidates", Named::List(read)),
+    };
+    let mut diagnostic = luminus_diagnostics::Diagnostic::new(
+        Code::NoAccessHere,
+        check.run().place(at_node(node)),
+        message,
+    );
+    if let Some(went) = went {
+        diagnostic = diagnostic.with_note(went, Message::new("the token went here"));
+    }
+    check.run_mut().logs.diagnostics.push(diagnostic);
+    Stop::Reported
+}
+
+/// The error of several tokens that answer one request: LUS4020, naming
+/// them.
+pub(super) fn several<'h>(
+    check: &mut Ck<'_>,
+    node: Node,
+    held: impl Iterator<Item = &'h Held>,
+) -> Stop {
+    let names: Vec<String> = held.map(|held| named(check, held)).collect();
+    check.run_mut().error(
+        Code::SeveralTokensAnswer,
+        at_node(node),
+        Message::new("several tokens answer this: {names}; name the one meant")
+            .with("names", Named::Text(names.join(", "))),
+    )
+}
+
+/// A token as the program names it: its local and its fields.
+pub(super) fn named(check: &Ck<'_>, held: &Held) -> String {
+    let mut text = check.run().named_local(held.local).to_owned();
+    for field in &held.path {
+        text.push_str(&format!(".{field}"));
+    }
+    format!("`{text}`")
+}
+
+/// The error of a budget passed while a request was decided.
+pub(super) fn budget(check: &mut Ck<'_>, node: Node, budget: Budget) -> Stop {
+    check.run_mut().error(
+        Code::BudgetPassed,
+        at_node(node),
+        crate::elaboration::passed("the decision of a token searched for", budget),
+    )
+}
+
+/// The error of a request whose answer needs a move where none can be
+/// written: it waited past its call.
+pub(crate) fn no_room(check: &mut Ck<'_>, node: Node) -> Stop {
+    check.run_mut().error(
+        Code::CannotInfer,
+        at_node(node),
+        Message::new(
+            "the token asked here is found only by a move the checker cannot write here: give it by name",
+        ),
+    )
+}

@@ -307,7 +307,7 @@ pub(crate) fn opened(
 /// equation the checker was given, as the `same` of a read, so that what
 /// its unification learns, the value read being the content, holds to
 /// the end of the sequence (`language/memory.md`, A cell and its
-/// content), or a `tracked` value the search opens (`tokens.rs`). Nothing
+/// content), or a `tracked` value the search opens (`tokens/`). Nothing
 /// where no sequence with a type stands to take the statement, since only
 /// a sequence of a known type holds one. The answer says whether it was.
 pub(crate) fn taken_apart(

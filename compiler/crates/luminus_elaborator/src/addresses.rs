@@ -16,7 +16,7 @@
 //! one (`unify.rs`, `Hypotheses`, which keeps the tokens by the root of
 //! their address as written). Two addresses equal by an equation neither
 //! side of which is a local are not linked; a request reads them only
-//! where none of its class answers, by decided equality (`tokens.rs`).
+//! where none of its class answers, by decided equality (`tokens/`).
 //!
 //! Time: reading an address is O(its steps and the bindings on the way);
 //! a class is O(the links of its locals), each a lookup.

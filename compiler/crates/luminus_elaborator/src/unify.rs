@@ -42,7 +42,7 @@
 //!
 //! **The end of a statement** fills what the statement left open, in
 //! stages that each have one place here (`settle_statement`, `settle`):
-//! the value of a type that has one, the search for a token (`tokens.rs`),
+//! the value of a type that has one, the search for a token (`tokens/`),
 //! the table of instances (`operators.rs`), a hypothesis in scope, the
 //! deciders of goals (`deciders.rs`), and the default. The table and the
 //! deciders are asked again when the definition ends, where what they
@@ -374,7 +374,7 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
 ///
 /// 1. the value of its type, where the type has one;
 /// 2. the search, for a token that waited where its call ended, which
-///    only a token as it stands answers here (`tokens.rs`);
+///    only a token as it stands answers here (`tokens/`);
 /// 3. the table of instances, for a binder at a slot the table fills,
 ///    then a hypothesis in scope, then the decisions of proofs;
 /// 4. its default.
@@ -441,7 +441,7 @@ impl Since {
 }
 
 /// Fills an unknown of a token that is still open, where the search
-/// finds it (`tokens.rs`).
+/// finds it (`tokens/`).
 fn settle_token(check: &mut Ck<'_>, index: usize) -> Elab<()> {
     let entry = &check.run().unknowns.at(index);
     let Purpose::Token { later, .. } = entry.role.clone() else {
@@ -754,7 +754,7 @@ pub(crate) struct Hypotheses {
     /// is a contradiction (`language/proofs.md`, Contradiction).
     never_built: Vec<Hypothesis>,
     /// The tokens, by the head of their type: each a local or a field at
-    /// any depth of one (`tokens.rs`).
+    /// any depth of one (`tokens/`).
     by_token_head: std::collections::HashMap<(usize, u32), Vec<Token>>,
     /// The same tokens, by the root of their address as written
     /// (`addresses.rs`).
@@ -1254,7 +1254,7 @@ pub(crate) fn facts_here(
 /// The locals of the scope where the walk stands that hold a token no use
 /// on the path to here spent, each once with its place in the scope,
 /// innermost last: what a join point, a label or a loop is handed, since
-/// the search may take any of them inside it (`tokens.rs`). O(the tokens
+/// the search may take any of them inside it (`tokens/`). O(the tokens
 /// in scope).
 pub(crate) fn live_tokens(
     check: &mut Ck<'_>,

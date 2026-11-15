@@ -35,7 +35,7 @@
 //! at the address, and no value holds it. `.pointer` of a constant is `constant_address`
 //! of its value, a key (`constant_address`; `expression.rs`, `operand`).
 //! The `Frozen` of each, of `text_frozen` and `constant_frozen`, is read
-//! by the search where no access answers (`tokens.rs`, `thawed`).
+//! by the search where no access answers (`tokens/`, `thawed`).
 //!
 //! Not read yet: a number at an integer type whose sign or width is a
 //! key, which stands as a `match` on the key (Constants and keys); a
@@ -370,7 +370,7 @@ pub(crate) fn repeated(
 /// A string (`language/values.md`, Strings): its bytes as written, a key of `text_address` of `memory.lus`, the address of the
 /// bytes in read-only static data, where code runs, and of `text_of`, the
 /// `Text` itself, where nothing does. The search reads its `Frozen` by its
-/// address (`tokens.rs`).
+/// address (`tokens/`).
 pub(crate) fn string<'s>(
     check: &mut Ck<'s>,
     node: Node,
@@ -404,7 +404,7 @@ pub(crate) fn string<'s>(
 
 /// `.pointer` of a constant: `constant_address` of `memory.lus` at its
 /// value, a key, so the address is known when the program is built. The
-/// search reads its `Frozen` by its address (`tokens.rs`).
+/// search reads its `Frozen` by its address (`tokens/`).
 pub(crate) fn constant_address(
     check: &mut Ck<'_>,
     node: Node,

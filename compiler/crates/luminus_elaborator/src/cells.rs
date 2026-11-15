@@ -11,7 +11,7 @@
 //! is a read of the cell (`places.rs`, `read_cell`) where code runs, and
 //! the value the access in scope at the address holds where nothing runs;
 //! `mutable x = e;` is `write`; `x.pointer` is the address. Each access
-//! is found by the search (`tokens.rs`), which forgets a content of class
+//! is found by the search (`tokens/`), which forgets a content of class
 //! `free` where an empty cell is asked. At the end of the block, before
 //! its value is given, each cell it bound ends, the last first, by
 //! `end_cell` with its mark, which only `end_cell` takes (LUS4031); a cell
