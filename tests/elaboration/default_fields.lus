@@ -1,0 +1,4 @@
+// `= _` on a field of a constructor that no build can find warns, as on a
+// binder of a function (language/syntax.md, Application).
+Kept = type { Make(n: Natural = _) }; //~ WARNING LUS2053
+Found = type { Make(n: Natural, same: Equal(n, n) = _) };

@@ -361,8 +361,9 @@ pub(crate) fn lambda<'s>(
 }
 
 /// Warns of each binder of a function type that writes `= _` and that
-/// no call can find (LUS2053), with the fix that takes `= _` off.
-fn warn_defaults(check: &mut Ck<'_>, binders: &[Item], type_: Value<Unknown>) {
+/// no call can find (LUS2053), with the fix that takes `= _` off: of a
+/// function, and of a constructor, whose fields are its binders.
+pub(crate) fn warn_defaults(check: &mut Ck<'_>, binders: &[Item], type_: Value<Unknown>) {
     // A binder of a trait the table of instances fills is found there.
     let mut table = |check: &mut Ck<'_>, type_| crate::operators::of_the_table(check, type_);
     let Ok(positions) = check.defaults_no_call_finds(type_, &mut table) else {

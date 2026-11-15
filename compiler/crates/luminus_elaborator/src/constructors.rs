@@ -323,6 +323,17 @@ pub(crate) fn unknown_constructor(
     type_: Value<Unknown>,
 ) -> Stop {
     let type_text = crate::printer::printed(check, type_);
+    unknown_constructor_of(check, node, written, constructors, type_text)
+}
+
+/// LUS2024 with the type expected already written.
+pub(crate) fn unknown_constructor_of(
+    check: &mut Ck<'_>,
+    node: Node,
+    written: Option<&str>,
+    constructors: &[Constructor],
+    type_text: String,
+) -> Stop {
     let known: Vec<Named> = constructors
         .iter()
         .map(|constructor| match &constructor.name {

@@ -1096,6 +1096,26 @@ pub(crate) fn printed(check: &mut Ck<'_>, value: Value<Unknown>) -> String {
     )
 }
 
+/// A value written as a term of the scope an unknown was made in, which
+/// may have closed since: `_` where it does not write back there.
+pub(crate) fn printed_in(check: &mut Ck<'_>, value: Value<Unknown>, unknown: Unknown) -> String {
+    let target = luminus_kernel::QuoteTarget::ScopeOf(unknown);
+    let Ok(term) = luminus_kernel::quote(check, value, target) else {
+        return "_".to_owned();
+    };
+    let run = check.run();
+    let writer = &run.writer;
+    let spelling = Spelling::of_unknown(run, unknown);
+    print(
+        writer,
+        &spelling,
+        writer.unknown_depth(unknown),
+        &|unknown| writer.solution(unknown),
+        term,
+        Mode::Message,
+    )
+}
+
 /// The solution of an unknown written where the walk stands, where it
 /// has one. O(the solution as a term).
 pub(crate) fn printed_solution(check: &mut Ck<'_>, unknown: Unknown) -> Option<String> {

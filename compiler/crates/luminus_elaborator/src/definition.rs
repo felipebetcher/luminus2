@@ -1995,6 +1995,10 @@ fn type_labelled(
             )?
             .0
         };
+        if !items.is_empty() {
+            let value = check.value(&type_)?;
+            crate::functions::warn_defaults(check, &items, value);
+        }
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_token);
         if unbound && form.public {

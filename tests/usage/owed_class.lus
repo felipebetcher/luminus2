@@ -1,0 +1,8 @@
+// The class a declaration owes, asked once the `type`s of its block have
+// their constructors, is blamed on the declaration, not on the last member.
+Seen: Type;
+size: function (s: free Seen) -> u8; //~ ERROR LUS2018
+Wrap = type { Wrapped(n: Natural, s: Seen) };
+Seen = type { Mark(w: Wrap) };
+size = function (s: free Seen) -> u8 { 1 }; //~ ERROR LUS2018
+last = function (w: Wrap) -> Wrap { w };

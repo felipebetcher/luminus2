@@ -1883,15 +1883,54 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
                 Expression::Constructor { .. } | Expression::UnnamedConstructor { .. }
             )
         };
+        let constructed = match statement.expression(node) {
+            Expression::Operand { primary, .. } if constructs(primary) => Some(primary),
+            _ if constructs(node) => Some(node),
+            _ => None,
+        };
+        // A constructor whose type expected waited to the end: where a
+        // type is expected and is no `type` known, the fault is that of a
+        // constructor the type has not (LUS2024), as where the type is
+        // written in place; with no type expected, nothing gives it one.
+        if let Some(constructed) = constructed {
+            let expected = run.unknowns.at(index).type_;
+            // A type expected that is an unknown at its head gives none.
+            let typed = match expected {
+                Some(expected) => {
+                    let weak = check.weak_head(expected)?;
+                    (!matches!(weak, Value::Unknown(_))).then_some(expected)
+                }
+                None => None,
+            };
+            let run = check.run_mut();
+            let Some(expected) = typed else {
+                return Err(run.error(
+                    Code::ConstructorWithoutType,
+                    at,
+                    Message::new(
+                        "nothing gives this constructor its type: write the type before the dot",
+                    ),
+                ));
+            };
+            let written = match run.statement.expression(constructed) {
+                Expression::Constructor { name, .. } => Some(run.statement.token_text(name)),
+                _ => None,
+            };
+            let unknown = run.unknowns.at(index).unknown;
+            let type_text = crate::printer::printed_in(check, expected, unknown);
+            return Err(crate::constructors::unknown_constructor_of(
+                check,
+                constructed,
+                written,
+                &[],
+                type_text,
+            ));
+        }
         let (code, message) = match statement.expression(node) {
             Expression::Lambda { .. } => (
                 Code::CannotInfer,
                 "nothing gives the type of this function: write the types of its binders",
             ),
-            Expression::Operand { primary, .. } if constructs(primary) => {
-                (Code::ConstructorWithoutType, "")
-            }
-            _ if constructs(node) => (Code::ConstructorWithoutType, ""),
             _ => (
                 Code::CannotInfer,
                 "nothing gives the type this reads: write it",
