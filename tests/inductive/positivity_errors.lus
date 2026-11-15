@@ -1,5 +1,7 @@
 // Where a type may not stand in its own fields.
 
+(Trade) = std.trade;
+
 Natural = type { Zero, Successor(predecessor: Self) };
 Wrap = ghost type (T: ghost Type) { Wrap(run: ghost function (x: T) -> Natural) };
 external count: function (T: ghost Type) -> Natural;
@@ -52,6 +54,17 @@ Boxed = type {
 #[polarity(T = negative)] external Sink: function (T: Type) -> ghost Type;
 Sunk = ghost type {
     Sunk(sink: Sink(Self)), //~ ERROR LUS5004
+};
+// A `positive` binder holds none either, as the `Get` of a `Trade`: the
+// meaning of a type is a fixed point through its fields, not through such
+// an argument.
+#[polarity(T = positive)] external Later: function (T: Type) -> ghost Type;
+Delayed = ghost type {
+    Delayed(next: Later(Self)), //~ ERROR LUS5004
+};
+external Token: tracked Type;
+Exchanged = tracked type {
+    Exchanged(next: Trade(Token, Self)), //~ ERROR LUS5004
 };
 #[polarity(T = strict)] external Sized: function (T: Type, n: Natural) -> free Type;
 Measured = ghost type {

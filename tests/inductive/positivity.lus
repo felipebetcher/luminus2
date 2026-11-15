@@ -42,12 +42,10 @@ Node = ghost type { (kind: Kind, box: List(MailOf(kind))) };
 Listed = type (T: Type) { End, More(objective: Objective(T), rest: Self(T)) };
 
 // A declared former reads each binder as its `polarity` states: in a
-// `strict` one as a field, in a `positive` one as the result of a function
-// type, and in an `unused` one anything, since no value holds it.
+// `strict` one as a field, and in an `unused` one anything, since no value
+// holds it.
 #[polarity(T = strict)] external Strict: function (T: Type) -> free Type;
 Branching = type { Leaf, Node(children: Strict(Self)) };
-#[polarity(T = positive)] external Later: function (T: Type) -> ghost Type;
-Delayed = ghost type { Delayed(next: Later(Self)) };
 #[polarity(T = unused)] external Address: function (T: Type) -> free Type;
 external Sink: function (T: Type) -> ghost Type;
 Linked = type { Linked(next: Address(Self), back: Address(Sink(Self))) };

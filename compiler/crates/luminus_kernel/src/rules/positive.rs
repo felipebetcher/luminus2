@@ -21,9 +21,12 @@
 //!   the fields of that `type` use only positively is read on, and any
 //!   other argument holds no occurrence;
 //! - a declared former applied: an argument for a binder its declaration
-//!   states `strict` or `positive` is read on, one it states `unused`
-//!   holds anything, since no value holds it, and any other holds no
-//!   occurrence: a binder it does not name is mixed, as Agda reads a
+//!   states `strict` is read on, one it states `unused` holds anything,
+//!   since no value holds it, and any other holds no occurrence. A
+//!   `positive` one holds none either: the model reads the meaning of a
+//!   type by a fixed point through its fields, which a `positive`
+//!   argument, as the `Get` of a `Trade`, is not (`model/README.md`).
+//!   A binder the declaration does not name is mixed, as Agda reads a
 //!   postulate with no `POLARITY` pragma
 //!   (`TypeChecking/Positivity.hs`). Rocq and Lean read an axiom as
 //!   positive in nothing (`kernel/indtypes.ml`, `kernel/inductive.cpp`),
@@ -350,9 +353,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 for position in 0..given.count {
                     let value = argument(self, position)?;
                     let stands = match polarities.of(position) {
-                        Polarity::Strict | Polarity::Positive => self.strictly(reading, value)?,
+                        Polarity::Strict => self.strictly(reading, value)?,
                         Polarity::Unused => true,
-                        Polarity::Negative | Polarity::Mixed => {
+                        Polarity::Positive | Polarity::Negative | Polarity::Mixed => {
                             !self.occurs(reading, value, false)?
                         }
                     };
