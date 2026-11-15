@@ -1334,7 +1334,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if !opened {
             return Ok(None);
         }
-        let node = self.state.region.neutrals[at.0];
+        let node = self.state.region.neutrals[neutral.0];
         let arguments = self.state.run_of(&values);
         let mut value =
             self.state
