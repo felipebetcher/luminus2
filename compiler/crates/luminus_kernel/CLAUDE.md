@@ -183,8 +183,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   count), whether every value of a type is one
   (`OneValue`, `convert.rs`), whether a value of it can be built
   (`CanBeBuilt`, `built.rs`), and the judgments with the reach of a mask
-  (`judgment.rs`). A `type` is read constructor by constructor: the
-  fields of each joined, and the constructors joined by `either`, which
+  (`judgment.rs`). A `type` is read constructor by constructor, those
+  the property reads (`constructors_read`: what a value holds in memory
+  is read at the constructors that can be built): the fields of each
+  joined, and the constructors joined by `either`, which
   is the join itself for a property that does not tell them apart. A
   `match` that waits joins its branches by `across`, as at an instance
   that will pick one, but where its scrutinee is made of a field the walk
@@ -589,10 +591,14 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   a type and never has its type found.
 - `known.rs` is the names the rules know. A block states which of its
   members are `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient`,
-  `Objective`, `Splits`, `Capturable` and `Computes`, the instance of a
-  judgment at a former (`Instance`), whose type is the binders of the
-  former in order, each given to it as itself, then premises, each a
-  judgment at a type (`is_instance`), a declared former the backend's
+  the formers of the judgments (`Judged`: `Objective`, `Splits`,
+  `Capturable` and `NoMask` declared, `NoSize` and `Plain` defined, whose
+  definition the judgment is trusted to prove) and `Computes`, the
+  instance of a judgment at a former (`Instance`), whose type is the
+  binders of the former in order, each of the former's type and given to
+  it as itself, then premises, each a judgment at a type or a
+  proposition, a fact the proof holds (`is_instance`, `Premise`), a
+  declared former the backend's
   table lays out or the rules of a cell read (`Former`),
   `layout` (`Layout`), `rep` (`Rep`) and the words of the library it
   gives (`RepWord`), a static address (`StaticAddress`, whose call at
@@ -681,29 +687,40 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   atom otherwise and at a proposition or a quotient (`counts_nodes`). A reading lists the calls it read as a
   product, a quotient or a remainder (`Reading::calls`), for group 2 of
   the hypotheses the checker makes.
-- `judgment.rs` is a judgment read off a type, `Objective`, `Splits` and
-  `Capturable`, and the bounds of a mask a type reaches, which `depth` is
-  the largest of (`reach`): one walk, which an elaborator runs to search and the
-  rule of a decided term to check, asking whoever runs it at each part
-  whether a fact holds there (`JudgedFacts`), as a property of the walk
-  of a type (`walk.rs`). A `type` met again inside its reading holds
-  (coinduction), and so does one met at other type arguments that have
-  the property; a former of class `free` or `linear` holds as the
-  arguments the walk enters do, and one of class `ghost` or `tracked`
-  where the table holds an instance of the judgment at it
-  (`Known::Instance`, read through `Stating::Instance`) and its premises
-  hold, each walked at its type (`instance_premises`). A declared former
-  reaches the level of the binder its declaration names
-  (`Declaration::External`, `depth`; `depth_binder`). A decided term of a judgment has no
+- `judgment.rs` is a judgment read off a type, `Objective`, `Splits`,
+  `Capturable`, `NoSize`, `Plain` and `NoMask`, and the bounds of a mask
+  a type reaches, which `depth` is the largest of (`reach`): one walk,
+  which an elaborator runs to search and the rule of a decided term to
+  check, asking whoever runs it at each part whether a fact holds there,
+  and of each premise of an instance that is no judgment whether a fact
+  of it holds (`JudgedFacts`, `FactAsked`), as a property of the walk of
+  a type (`walk.rs`). `judgment_goal` reads a goal a step at a time, so a
+  definition stated a judgment is its goal before it unfolds. A `type`
+  met again inside its reading holds (coinduction), and so does one met
+  at other type arguments that have the property; at a declared former
+  the class answers, or the arguments the walk enters, or an instance
+  of the judgment the table holds at it (`Judgment::at_declared`;
+  `Known::Instance`, read through `Stating::Instance`) whose premises
+  hold, each walked at its type (`instance_premises`): so a `tracked`
+  former with no instance of `NoMask` is of its thread, and one of class
+  `free` or `linear` has no size and is not plain but by an instance. A
+  field of a `type` whose type mentions a former of its thread is
+  `OfItsThreadStored`, LUS4025 (`stored_of_its_thread`, the walk of
+  `NoMask` where a type variable holds). A declared former reaches the
+  level of the binder its declaration names (`Declaration::External`,
+  `depth`; `depth_binder`). A decided term of a judgment has no
   certificate: its hypotheses are the instances of the facts used, and
-  the kernel reads the type again with their types as the facts.
+  the kernel reads the type again with their types as the facts, each
+  of which must hold where the walk asks.
 - `certificate.rs` checks a certificate against a problem by adding and
   multiplying integers, and two facts by multiplying their forms out over
   the table of products the problem states (`luminus_terms`,
   `Products`), and `decided.rs` is the rule of a `decided`
   term: the goal and the type stated for each hypothesis are typed where
   nothing runs, each hypothesis is checked at its type, the types are
-  read, and refuted by the certificate (`NotRefuted` otherwise). As a value a
+  read, and refuted by the certificate (`NotRefuted` otherwise), which names
+  each hypothesis in a step (`Reading::named`), so a term holds only what
+  its evidence reads. As a value a
   decided hole is a proof nothing opens (`Head::Decided`, the closure of
   its term), which quote writes back from its closure. The decided term
   a writer solves a hole to is closed over the locals it reads, written

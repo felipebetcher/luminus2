@@ -1482,8 +1482,8 @@ public external move_array: function (
 // ---- Allocators ------------------------------------------------------------
 // An allocator is a record of the functions that give cells and take them
 // back (lang.md 4.7). It chooses the type of its instances and three formers
-// over an instance: `State(instance)`, what a program holds to reach it, a value
-// that each operation takes and gives back; `Owned(instance, at, part)`, the
+// over an instance: `State(instance)`, what a program holds to reach it, a token
+// or a value, which each operation takes and gives back; `Owned(instance, at, part)`, the
 // right to free the cell at `at` that it gave, at a part, which the one who
 // writes the allocator declares beside the record; and `Fits(T)`, what it
 // asks of the type of a cell. A function that allocates takes the record as
@@ -1504,7 +1504,7 @@ public external move_array: function (
 public Allocator = free type {
     public (
         Instance: ghost Type,
-        State: function (instance: Instance) -> linear Type,
+        State: function (instance: Instance) -> tracked Type,
         Owned: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> tracked Type,
         Fits: function (T: Type) -> ghost Type,
         allocate: function (T: linear Type, instance: Instance, state: State(instance), fits: Fits(T))

@@ -1,6 +1,8 @@
 //! A judgment read off a type (`language/proofs.md`, `Splits`,
-//! `Objective`, Depth): whether every part of a type has a property,
-//! `Objective`, `Splits` or `Capturable`, and the bounds of a mask it
+//! `Objective`, No size, `Valid`, Depth; `language/concurrency.md`,
+//! Masks): whether every part of a type has a property, `Objective`,
+//! `Splits`, `Capturable`, `NoSize`, `Plain` or `NoMask`, and the bounds
+//! of a mask it
 //! reaches, which `depth` is the largest of (`reach`). One text, which an
 //! elaborator runs to search and the kernel runs to check a decided hole
 //! (`decided.rs`, `reading.rs`).
@@ -44,7 +46,24 @@
 //! - a `match` that waits holds where each branch does;
 //! - a variable, an application of one, a projection and a call that does
 //!   not reduce hold only by a fact, but for `Splits` one whose sort is
-//!   `free Type` or `ghost Type`.
+//!   `free Type` or `ghost Type`, for `NoMask` one whose sort is not
+//!   `tracked Type` or `Type`, and for `NoSize` one whose sort is erased.
+//!
+//! `NoSize` and `Plain` read what a value holds in memory
+//! (`language/compilation.md`, Layout). What is not in the program has no
+//! byte, so `NoSize` holds there and `Plain` fails: a type of class
+//! `ghost`, `tracked` or `proposition`, and a field held at one. A
+//! function type that runs is a code address, which has a byte and is no
+//! number. A `type` is read at the constructors that can be built: for
+//! `NoSize`, none holds, and two of a `type` that needs a tag fail; for
+//! `Plain`, the one its indices leave (`Check::alone`), and none fails,
+//! as zerocopy's `FromBytes` and bytemuck's `AnyBitPattern` ask a type
+//! with a value. A declared former of class `free` or `linear` answers by
+//! its instance, so one with no instance has a byte and is not plain:
+//! the integer types and `Byte` are plain by theirs, a `Pointer` has
+//! none. `NoMask` holds where no `tracked` former without an instance is
+//! met, a part held at `ghost` holding none; the walk where a variable
+//! holds is what a type mentions (`mentions_of_its_thread`).
 //!
 //! **Coinduction.** A `type` met again inside its own reading at
 //! parameters that convert holds, and so does one read to its end before

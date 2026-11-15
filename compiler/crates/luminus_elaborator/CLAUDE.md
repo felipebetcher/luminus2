@@ -71,8 +71,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `front`: a part that gives a new value, bound in front of its
   statement.
 - `functions`: a function and a lambda.
-- `judgment`: the decider of `Objective`, `Splits` and `Capturable`,
-  from the facts of the scope.
+- `judgment`: the decider of the judgments read off a type, `Objective`,
+  `Splits`, `Capturable`, `NoSize`, `Plain` and `NoMask`, from the facts
+  of the scope, a premise of an instance that is no judgment decided
+  quietly.
 - `literals`: numbers, floats, lists, a value repeated, strings and the
   address of a constant.
 - `local`: a member a block binds by name, written over the locals it
@@ -195,7 +197,7 @@ A test of what the compiler says of a program is a program of
 - `tests/literals/`: numbers, lists, the functions computed on closed
   numbers and the arithmetic of conversion.
 - `tests/arithmetic/`: decided arithmetic.
-- `tests/judgments/`: `Objective`, `Splits` and `Capturable`.
+- `tests/judgments/`: the judgments read off a type.
 - `tests/operators/`: the operators at the numbers, as propositions and at
   the integer types.
 - `tests/equality/`: the rows of `Equal`, casts, quotients, equal types

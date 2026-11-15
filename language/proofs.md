@@ -603,14 +603,16 @@ public Plain = function (T: Type) -> ghost Type {
 };
 ```
 
-A hole of it is the hole of `Valid` under the two binders. It is a judgment
-read off the type by the walk of
+It is a judgment read off the type by the walk of
 [What a type is made of](theory.md#what-a-type-is-made-of): it holds where `T`
 asks no more of each byte than to be a number or free. A declared former
-answers by its declaration: the integer types and `Byte` are plain, and so is
-`Unaligned` of a plain type and an array of one; a `Pointer` is not. Tuples and
-records of plain types are plain. A type with a tag, a function type, an erased
-or tracked field and a type whose layout is not known are not (LUS3005). A type
+answers by its instance: the integer types and `Byte` are plain, each proved by
+the hole of `Valid` under the two binders, and so is `Unaligned` of a plain type
+and an array of one whose cells have a byte; a `Pointer` is not. Tuples and
+records of plain types are plain, and so is a `type` whose indices leave one
+constructor that can be built, of plain fields. A type with a tag, a type of no
+value, a function type, an erased or tracked field and a type whose layout is
+not known are not (LUS3005). A type
 variable takes it as a premise. `device.read` asks it.
 
 **The length.** The hole owes `Equal(length(bytes), size(T))` first, a goal of

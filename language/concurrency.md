@@ -39,12 +39,15 @@ instruction on memory there is LUS4029. A kind that is not written
 invariant asks nothing of what runs.
 
 **Masks.** The values of a declared former of class `tracked` are **of
-their thread** unless it has an instance of `NoMask`, as `Mask`, `Opened`
-and `Obligations` have none
+their thread** unless it has an instance of `NoMask`, as `Mask`, `Opened`,
+`Blocking`, `Effects`, `Frame` and `Obligations` have none
 ([What a type is made of](theory.md#what-a-type-is-made-of)). A type
 **mentions** such a former where the walk of a type meets one, but not inside
 a function type or an argument its former's polarity reads as one, an
-argument the walk does not enter, or a type of class `ghost`. A type that mentions one is never:
+argument the walk does not enter, a field held at `ghost`, or a type of class
+`ghost`. A type variable mentions none: a `type` over one is read through at
+its arguments where `NoMask` is asked of it, as Rust asks `Send` where a value
+crosses and not where a type is declared. A type that mentions one is never:
 
 - a field of a `type`;
 - the state given to `spawn`;

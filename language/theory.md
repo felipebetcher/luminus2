@@ -415,10 +415,13 @@ definition proves it, as the rules of `Valid` prove `Plain` of an integer
 type. A property that holds of a former where it holds of an argument is an
 instance with that premise, `function (T: Type, objective: Objective(T)) ->
 Objective(F(T))`. Its type is the binders of the former in order, each given
-to the former as itself, then its premises, each a judgment at a type: so the
+to the former as itself and of the type the former states for it, then its
+premises, each a judgment at a type or a proposition that the proof of the
+judgment holds as a fact, as `0 < size(T)`: so the
 checker applies it to the arguments of the former as they stand and asks each
 premise, with no search. An instance at chosen arguments,
-`Objective(Lease(1))`, does not fit its attribute
+`Objective(Lease(1))`, or over a binder narrower than the former's, does not
+fit its attribute
 ([Attributes](syntax.md#definitions)): what depends on an argument is a
 premise. A former with no instance does not have the property, so a
 declaration that leaves one out is refused where the property is asked, and

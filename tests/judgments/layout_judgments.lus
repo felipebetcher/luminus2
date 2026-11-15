@@ -1,0 +1,17 @@
+// proofs.md, `NoSize` and `Plain`: what the walk reads at a `type`. A type
+// with a tag has a byte and is not plain; an erased field has no byte and
+// is not plain; a type with no constructor that can be built has no byte,
+// and no list of numbers is a value of it.
+(Plain) = std.bytes;
+Flag = free type { On, Off };
+Proof = type (k: u64) { (n: u64, seen: ghost u64) };
+Erased = type { (seen: ghost u64, other: ghost u8) };
+Never = type { Never(inside: Empty) };
+flag_size = function () -> NoSize(Flag) { _ }; //~ ERROR LUS3003
+flag_plain = function () -> Plain(Flag) { _ }; //~ ERROR LUS3005
+erased_size = function () -> NoSize(Erased) { _ };
+erased_plain = function () -> Plain(Proof(1)) { _ }; //~ ERROR LUS3005
+never_size = function () -> NoSize(Never) { _ };
+never_plain = function () -> Plain(Never) { _ }; //~ ERROR LUS3005
+code = function () -> NoSize((f: function (n: u64) -> u64)) { _ }; //~ ERROR LUS3003
+nested = function () -> Plain((a: Array(u8, 2), b: (c: u16, d: i64))) { _ };

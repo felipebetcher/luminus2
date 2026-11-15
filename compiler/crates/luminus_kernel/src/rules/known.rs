@@ -1,7 +1,7 @@
 //! The names the rules know (`language/theory.md`, Conversion and
 //! equality): `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient`,
-//! `Objective`, `Splits` and `Capturable`, and `Computes`, which is a
-//! definition. A declared former the judgments read otherwise than by
+//! the formers of the judgments read off a type (`Known::Judged`), and
+//! `Computes`, which is a definition, as `NoSize` and `Plain` are. A declared former the judgments read otherwise than by
 //! its class is stated with how (`Known::Former`): its declaration is
 //! the trust boundary, and the statement is checked for shape alone.
 //!

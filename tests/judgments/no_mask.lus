@@ -1,0 +1,23 @@
+// concurrency.md, Masks: `NoMask(S)` is decided by the walk of `S`. A
+// `type` of a type variable mentions nothing where it is declared, and is
+// read through at its arguments where it is asked; a `tracked` former with no
+// instance of `NoMask` is of its thread (theory.md, What a type is made of).
+(Mask, ThreadId) = std.invariant;
+Box = type (T: Type) { (item: T) };
+boxed = function () -> NoMask(Box(u64)) { _ };
+generic = function (S: Type, h: NoMask(S)) -> NoMask(Box(S)) { _ };
+masked = function (t: ThreadId) -> NoMask(Box(Mask(t, .Top))) { _ }; //~ ERROR LUS4025
+open = function (S: Type) -> NoMask(S) { _ }; //~ ERROR LUS4025
+held_at_ghost = function (t: ThreadId) -> NoMask((n: u64, mask: ghost Mask(t, .Top))) { _ };
+external Token: tracked Type;
+token = function () -> NoMask(Token) { _ }; //~ ERROR LUS4025
+Kept = type { (token: Token) }; //~ ERROR LUS4025
+external Ticket: tracked Type;
+#[instance]
+external no_mask_of_ticket: NoMask(Ticket);
+Pass = type { (ticket: Ticket) };
+external Holder: function (T: linear Type) -> tracked Type;
+// An instance applies at every argument of its former, so a binder of it
+// is of the former's type and no narrower one.
+#[instance] //~ ERROR LUS1015
+external no_mask_of_holder: function (T: free Type) -> NoMask(Holder(T));
