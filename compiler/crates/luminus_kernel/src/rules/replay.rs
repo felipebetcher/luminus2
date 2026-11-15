@@ -38,8 +38,15 @@
 //! - `uses.rs`: the count of uses;
 //! - `region.rs`: what an atomic region admits.
 //!
-//! This is the structure of `rustc_mir_dataflow`: one engine, and the
-//! initialized places, the borrows and liveness as separate analyses.
+//! rustc's borrow checker came to the same shape: its three analyses
+//! (borrows, places maybe uninitialized, places ever initialized) run as
+//! one walk over a tuple of their states (`BorrowckDomain`), where each
+//! once ran an engine of its own. A walk per rule pays the engine again
+//! for each: the positions and how each binder is held, a class query of
+//! its type, are most of the work, and the same for every rule. No
+//! fixpoint is needed here, as rustc's engine runs one: a loop is a join
+//! point whose binders the rules state, so the log is a tree of paths,
+//! and a `match` joins its branches once, where they end.
 //!
 //! Time: O(1) for each event in the engine, beside the class of a type
 //! (`class.rs`), the fields read at a use and the analyses' own. Space:

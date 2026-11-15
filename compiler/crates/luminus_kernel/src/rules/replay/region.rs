@@ -24,9 +24,11 @@
 //!
 //! **Passing one on.** Only tracked functions take or give an `Opened`:
 //! a use of one given to a binder of a function that runs is LUS4024
-//! where it stands, and a function type that runs and holds one in a
-//! binder or its result is refused where it is written (`count.rs`,
-//! `Obligation::NoOpened`).
+//! where it stands, and the type of a declaration that runs and holds
+//! one in a binder or its result is refused (`declared_class`,
+//! `Obligation::NoOpened`). Not every function type: the function of a
+//! join point carries what is in scope, an `Opened` among it, and a
+//! lambda that takes one is refused where it is given one.
 //!
 //! **Where paths meet.** Each branch of a `match` starts from what was
 //! held where the branches began; after them, what a branch that returns

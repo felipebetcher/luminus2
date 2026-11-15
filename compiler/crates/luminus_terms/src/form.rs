@@ -638,7 +638,9 @@ pub enum Known {
 /// (`Known::Instruction`; `language/concurrency.md`, Invariants).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Instruction {
-    /// An operation on values that touches no memory and no token.
+    /// An operation on values that touches no memory and no token. A
+    /// member states it by its role: an operation of the machine with no
+    /// role is a call that runs.
     Value,
     /// One atomic instruction on memory (`atomic.lus`).
     Atomic,
