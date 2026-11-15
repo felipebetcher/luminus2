@@ -617,7 +617,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Needs.** Unit 11.
 - **Size.** L, about 3,000 lines. The telescope is the larger part.
 
-#### 13. Places
+#### 13. Places (done)
 
 - **Subject.** 1.11 as the structure of `s2 f2` and `s3 f1`:
   - a path is read once into `Place { root, steps }`, with a read, a
