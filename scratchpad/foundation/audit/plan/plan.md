@@ -496,21 +496,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Units 32, 33 and 37.
 - **Size.** L, about 3,500 lines (phases 24e).
 
-#### 39. Niches
-
-- **Subject.** Layout:
-  - one decoder of a layout node (`s3 f6`);
-  - the niche of a field read by decided arithmetic from its ghost
-    fields (`f != 0`, `f == c`, two bounds);
-  - a tuple takes niches as a record does.
-- **Compiler.** `layout.rs`, `rep.rs` and `valid.rs` read one decoder.
-- **Rows.** a7.18: `a7/m2/niche.lus`.
-- **From unit 10.** Oracle mutants owed for `InstanceGrows`, `NoLayout` and
-  `CopyFails` (`refusals.rs`).
-- **Library and model.** None.
-- **Needs.** Unit 4.
-- **Size.** S, about 1,500 lines.
-
 #### 40. Functions and lambdas
 
 - **Subject.**
@@ -1127,7 +1112,8 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | `Check::inferable_term`, `Check::motive_matters`; the count's `splices` | kernel | 15 (done) | 19, 21, 40, 41 |
 | Rules with conditions; contents as lemmas matched by head | kernel `computation.rs`, `rules_in_force.rs`; elab `contents.rs` | 31 | 32, 33, 34, 47, 48 |
 | Steps of an address: relation, cut, mend | elab `addresses.rs` (`Step`) | 33 | 34, 35, 38, 47 |
-| The decoder of a layout node | kernel `layout.rs`, `rep.rs`; elab `valid.rs` | 39 | 36, 48, 49, 56 |
+| The one decoder of a layout node: `LayoutNode<V>`, `ScalarKind<V>`, `Check::layout_node`, `scalar_kind`, `layout_value`, read by `layout.rs`, `rep.rs`, `valid.rs` and `known.rs` | kernel `rules/layout_node.rs` | 39 (done) | 36, 48, 49, 56 |
+| A fact read off a hypothesis, `Check::read_fact` with `fixed_relation`; `Walking::chosen`, the field variables `each_field` binds, so a type that waits only on fields before it can be built (rule 5) | kernel `reading.rs`, `walk.rs` | 39 (done) | 30, 36, 38, 48 |
 | The walk of copies: every definition that runs is a root; a copy is recorded where the replay meets a call whose key and `Type` arguments are known, and walked once when the block ends; a failure in a copy is reported at the call that chose its values. LUS6004 by the graph of ECMA-335 II.9.2 | kernel `rules/copies.rs` | 10 (done) | 39, 43, 56 (lowers them) |
 | Measures: lists, then an inferred measure, the turn that waits | elab `termination.rs`, `measure.rs` | 43 | 44, 45 |
 | The runner's marks, `FixRound`, `tests/meetings/waits.txt` | `luminus_cli/tests/programs.rs` | the phases before the plan | every unit |
@@ -1225,7 +1211,7 @@ units in different lanes do not rewrite the same large file at the same
 time. Where they meet, it is in a few lines. Done, and so out of the
 lanes: units with no section left.
 
-1. **Copies and cells:** 39 → 36 [33] → 38 [32, 33] → 49
+1. **Copies and cells:** 36 [33] → 38 [32, 33] → 49
 2. **The search:** 25b → 26 [20] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 28 → 30 → 50
 4. **The count:** 11b; 19 → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
@@ -1247,7 +1233,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 11b, 19, 28, 31 and 39 run; 29 and 25b start as lanes free.
+Today 11b, 19, 28, 29 and 31 run; 25b starts as a lane frees.
 
 ### Where to start the research, by unit
 
