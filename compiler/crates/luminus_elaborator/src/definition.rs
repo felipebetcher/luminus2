@@ -1564,6 +1564,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::ValueWithoutArrayIsFilled
         | Role::Replicate
         | Role::Convert
+        | Role::Absurd
         | Role::FloatLiteral
         | Role::Valid
         | Role::ToBytes

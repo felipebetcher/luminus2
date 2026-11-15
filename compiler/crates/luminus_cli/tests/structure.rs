@@ -88,6 +88,79 @@ type Decider = (
 );
 
 const DECIDERS: &[Decider] = &[
+    // A step of a rule that compares reads the bottom of a spine through
+    // the one walk (`luminus_kernel`, `spine.rs`): a step that walked its
+    // own saw a call under a `match` as none (units 30 and 43). A walk
+    // steps down a spine by `= of` or `].of`, and each other one here asks
+    // another question of the nodes, or names no spine.
+    (
+        "= of;",
+        "luminus_",
+        &[
+            (
+                "luminus_kernel/src/rules/spine.rs method spine",
+                "the one walk of a spine for the steps of a rule that compares",
+            ),
+            (
+                "luminus_kernel/src/rules/termination.rs method made_of",
+                "the variable a piece is made of, the head of its spine",
+            ),
+            (
+                "luminus_kernel/src/rules/copies.rs method waits_on_constant",
+                "whether the head of a value a copy computes is a constant",
+            ),
+            (
+                "luminus_kernel/src/rules/computation.rs method head_call",
+                "the first call on the way whose head has a rule of computation",
+            ),
+            (
+                "luminus_kernel/src/rules/reading.rs method stated_law",
+                "a binding of a fraction type, no spine",
+            ),
+            (
+                "luminus_kernel/src/rules/reading.rs method stated_fraction_function",
+                "a binding of a fraction type, no spine",
+            ),
+            (
+                "luminus_kernel/src/rules/cells.rs method frame_of_record",
+                "a binding of a record type, no spine",
+            ),
+        ],
+    ),
+    (
+        "= of,",
+        "luminus_",
+        &[
+            (
+                "luminus_kernel/src/rules/action.rs method field_held_ghost",
+                "whether a field on the way is held ghost, at each node",
+            ),
+            (
+                "luminus_kernel/src/rules/constant.rs method fields_of_address",
+                "whether every elimination on the way is the address of a field",
+            ),
+            (
+                "luminus_kernel/src/rules/constant.rs method lowest_branch",
+                "the subject of the lowest `match` on the way, for what stops a constant",
+            ),
+            (
+                "luminus_kernel/src/rules/convert.rs method is_call",
+                "whether the head is a call, for which side opens first",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free spine",
+                "the runs of arguments an unknown is applied to, for its solution",
+            ),
+        ],
+    ),
+    (
+        "].of;",
+        "luminus_",
+        &[(
+            "luminus_kernel/src/rules/convert.rs method type_of_waiting",
+            "the type each node of a waiting value is taken at",
+        )],
+    ),
     // The type a `match` or a statement that takes a value apart takes
     // what it waits on at is `Check::matched_type`, which reads an array
     // as the list of its cells: each other place asks the type of a

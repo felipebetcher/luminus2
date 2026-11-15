@@ -112,7 +112,11 @@ impl Message {
     /// The message with the value it names `name` given by `with`, from
     /// the one it had or none, in its place, or after those it has.
     #[must_use]
-    pub fn replaced(mut self, name: &'static str, with: impl FnOnce(Option<Value>) -> Value) -> Self {
+    pub fn replaced(
+        mut self,
+        name: &'static str,
+        with: impl FnOnce(Option<Value>) -> Value,
+    ) -> Self {
         match self.data.iter().position(|(key, _)| *key == name) {
             Some(at) => {
                 let old = std::mem::replace(&mut self.data[at].1, Value::Count(0));

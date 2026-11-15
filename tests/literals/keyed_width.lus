@@ -6,6 +6,7 @@ too_big = function (width: constant Width) -> FixedInteger(.Unsigned, width) { 3
 fits = function (width: constant Width, fits: 300 < power_of_two(bits(width))) -> FixedInteger(.Unsigned, width) { 300 };
 signed_small = function (sign: constant Sign) -> FixedInteger(sign, .Bits16) { 1000 };
 negative_any = function (sign: constant Sign) -> FixedInteger(sign, .Bits16) { -1 }; //~ ERROR LUS2015
+wide = function (width: constant Width) -> FixedInteger(.Unsigned, width) { 18446744073709551616 }; //~ ERROR LUS2015
 use_small: u8 = small(width = .Bits8);
 computed: natural(use_small) == 200 = .Reflexivity;
 // The number of the literal is read at the type whose width is a key.

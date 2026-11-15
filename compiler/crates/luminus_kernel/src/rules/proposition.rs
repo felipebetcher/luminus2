@@ -31,7 +31,8 @@ use crate::rules::evaluate::Arm;
 use crate::rules::mentions::{Mentions, Met, Walk};
 use crate::rules::run::Part;
 use crate::rules::run::{Refusal, Run, Wrong};
-use crate::rules::value::{Arguments, Elimination, Global, Neutral, RigidNode, Value};
+use crate::rules::spine::{Spine, Stepped};
+use crate::rules::value::{Arguments, Elimination, Global, RigidNode, Value};
 
 /// What a `match` owes where its motive is no proposition, of a value
 /// whose type makes it ask (`Check::motive_matters`).
@@ -278,21 +279,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// of the value, which is kept, and one comparison of two types.
     pub(crate) fn match_step(
         &mut self,
-        neutral: Neutral<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        if self.state.region.neutrals[neutral.0].plain {
+        spine: &Spine<R::Unknown>,
+    ) -> Result<Option<Stepped<R::Unknown>>, Wrong> {
+        if self.state.region.neutrals[spine.top().0].plain {
             return Ok(None);
         }
         // The `match` nearest the head: those around it wait on it.
-        let mut innermost = None;
-        let mut at = Some(neutral);
-        while let Some(here) = at {
+        let innermost = spine.nodes().iter().enumerate().find_map(|(at, &here)| {
             let node = self.state.region.neutrals[here.0];
-            if let Some(Elimination::Match(closure)) = node.elimination {
-                innermost = Some((here, closure, node));
+            match node.elimination {
+                Some(Elimination::Match(closure)) => Some((at, closure, node)),
+                _ => None,
             }
-            at = node.of;
-        }
+        });
         let Some((waiting, closure, node)) = innermost else {
             return Ok(None);
         };
@@ -342,7 +341,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let branch = self
             .state
             .enter_branch(&self.run, closure, Arm::Constructor(0), &fields)?;
-        self.state.region.unfold_compared(waiting, branch);
-        self.state.unfolded(&self.run, neutral)
+        Ok(Some(Stepped::kept(spine, waiting, branch)))
     }
 }

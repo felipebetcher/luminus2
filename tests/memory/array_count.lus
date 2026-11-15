@@ -9,6 +9,10 @@ table = function (n: constant Natural) -> Array(u8, n) { [7; n] };
 four: Array(u8, 4) = table(n = 4);
 same: Equal(four, [7, 7, 7, 7]) = .Reflexivity;
 computed = function (n: constant Natural) -> Array(u8, n) { constant [7; n] };
+// A count of keys computes in each copy.
+one_more = function (n: constant Natural) -> Array(u8, n + 1) { constant [7; n + 1] };
+four_again: Array(u8, 4) = one_more(n = 3);
+same_again: Equal(four_again, [7, 7, 7, 7]) = .Reflexivity;
 open_local = function (n: Natural) -> u8 {
     a: Array(u8, n) = [0; n]; //~ ERROR LUS6002
     0

@@ -53,9 +53,11 @@
 //! The `Frozen` of each, of `text_frozen` and `constant_frozen`, is read
 //! by the search where no access answers (`tokens/`, `thawed`).
 //!
-//! Not read yet: a vector. An array is read in `arrays.rs`. A number of
-//! more than 64 bits fits no word, so it is LUS2015 even where a
-//! contradiction is in scope.
+//! A number of more than 64 bits is a value of no integer type: its fit
+//! is `Empty`, and it is `absurd()` of the prelude, which a contradiction
+//! in scope decides, as any fit that fails where no value reaches.
+//!
+//! Not read yet: a vector. An array is read in `arrays.rs`.
 //!
 //! Time: O(d²/81) for a number of d decimal digits
 //! (`luminus_structures::natural`), and O(the values) for a list. A
@@ -129,25 +131,28 @@ pub(crate) fn read(check: &Ck<'_>, token: Token) -> (bool, Vec<u32>) {
 fn converted(
     check: &mut Ck<'_>,
     node: Node,
-    token: Token,
     expected: Expected<Unknown>,
     negative: bool,
     words: &[u32],
 ) -> Elab<Typed<Unknown>> {
     let form = "a number at an integer type";
+    // A number no word holds is a value of no integer type: its fit is
+    // `Empty`, and where a contradiction gives it the number is no value,
+    // as any code no value reaches (`absurd` of the prelude).
+    if !fits_a_word(negative, words) {
+        let function = library(check, node, Role::Absurd, form)?;
+        let first = check.run().unknowns.len();
+        let built = call_written(check, node, function, Vec::new())?;
+        fit_holes(check, first, &["e"], expected);
+        return crate::expression::checked(check, node, built, expected);
+    }
     // The type is read where nothing runs, and written back.
     let word = check.read_type(|check| word_type(check, node, negative, form))?;
     let word = check.written_typed(word)?;
     let at_word = check.as_expected(&word)?;
-    let number =
-        check.walked_apart(
-            |check| match check.number(Fresh::NEW, at_word, negative, words) {
-                Err(luminus_kernel::Refusal::Wrong(luminus_kernel::Wrong::DoesNotFit)) => {
-                    Err(fits_no_word(check, node, token))
-                }
-                answer => Ok(answer?),
-            },
-        )?;
+    let number = check.walked_apart(|check| {
+        Ok::<_, Stop>(check.number(Fresh::NEW, at_word, negative, words)?)
+    })?;
     let function = library(check, node, Role::Convert, form)?;
     let first = check.run().unknowns.len();
     let built = call_written(
@@ -156,19 +161,7 @@ fn converted(
         function,
         vec![(Some("x"), Operand::Walked { node, part: number })],
     )?;
-    // The two holes the call left out are the literal's fit.
-    let run = check.run_mut();
-    for index in first..run.unknowns.len() {
-        let entry = run.unknowns.at(index);
-        if let crate::unknowns::Purpose::Binder {
-            name: Some(name), ..
-        } = &entry.role
-            && matches!(name.as_str(), "fits" | "under")
-        {
-            let unknown = entry.unknown;
-            run.logs.literal_fits.insert(unknown, expected.type_());
-        }
-    }
+    fit_holes(check, first, &["fits", "under"], expected);
     let to = crate::expression::field_written(check, built, 0)?;
     crate::expression::checked(check, node, to, expected)
 }
@@ -193,6 +186,18 @@ pub(crate) fn does_not_fit(
     };
     let Some((signed, bits)) = closed else {
         let type_ = crate::printer::printed(check, type_);
+        let (negative, words) = read(check, token);
+        if !fits_a_word(negative, &words) {
+            return check.run_mut().error(
+                Code::IntegerLiteralDoesNotFit,
+                at_node(node),
+                Message::new(
+                    "`{literal}` is no value of `{type}`: no integer type holds a number of more than 64 bits",
+                )
+                .with("literal", Named::Text(literal))
+                .with("type", Named::Text(type_)),
+            );
+        }
         let message = failed
             .with("literal", Named::Text(literal))
             .with("type", Named::Text(type_))
@@ -226,6 +231,34 @@ pub(crate) fn does_not_fit(
     )
 }
 
+/// The holes a call made since `first` for the binders `names`: the fit
+/// of a literal at the type `expected` of it, which LUS2015 names
+/// (`deciders.rs`, `reported`).
+fn fit_holes(check: &mut Ck<'_>, first: usize, names: &[&str], expected: Expected<Unknown>) {
+    let run = check.run_mut();
+    for index in first..run.unknowns.len() {
+        let entry = run.unknowns.at(index);
+        if let crate::unknowns::Purpose::Binder {
+            name: Some(name), ..
+        } = &entry.role
+            && names.contains(&name.as_str())
+        {
+            let unknown = entry.unknown;
+            run.logs.literal_fits.insert(unknown, expected.type_());
+        }
+    }
+}
+
+/// Whether a number is a value of `u64`, or of `i64` below zero: of
+/// some integer type.
+fn fits_a_word(negative: bool, words: &[u32]) -> bool {
+    if negative {
+        natural::difference(words, &[1]).is_some_and(|below| natural::bits(&below) < 64)
+    } else {
+        natural::bits(words) <= 64
+    }
+}
+
 /// The word a literal is converted from: `u64`, or `i64` below zero.
 fn word_type(
     check: &mut Ck<'_>,
@@ -247,17 +280,6 @@ fn word_type(
         })
     })?;
     Ok(built)
-}
-
-/// LUS2015: a literal that no word holds, so no integer type.
-fn fits_no_word(check: &mut Ck<'_>, node: Node, token: Token) -> Stop {
-    let literal = check.run().statement.token_text(token).to_owned();
-    check.run_mut().error(
-        Code::IntegerLiteralDoesNotFit,
-        at_node(node),
-        Message::new("`{literal}` is no value of any integer type: no type has 128 bits")
-            .with("literal", Named::Text(literal)),
-    )
 }
 
 /// A number against the type expected of it, or with a type to be
@@ -319,7 +341,7 @@ pub(crate) fn number(
             bits: Some(_),
         } => match check.number(Fresh::NEW, expected, negative, &words) {
             Err(luminus_kernel::Refusal::Wrong(luminus_kernel::Wrong::DoesNotFit)) => {
-                converted(check, node, token, expected, negative, &words)
+                converted(check, node, expected, negative, &words)
             }
             answer => Ok(answer?),
         },
@@ -330,7 +352,7 @@ pub(crate) fn number(
                 Ok(check.number(Fresh::NEW, asked, false, &field)?)
             })
         }
-        Numeric::Fixed { .. } => converted(check, node, token, expected, negative, &words),
+        Numeric::Fixed { .. } => converted(check, node, expected, negative, &words),
         Numeric::Part => {
             if negative || words.is_empty() {
                 return Err(check.run_mut().error(

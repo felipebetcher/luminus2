@@ -24,7 +24,8 @@ below (**Floats**).
   in scope it checks. In each copy of the definition the literal is one
   immediate.
 - Any contradiction in scope decides the hole ([Decided holes](proofs.md#decided-holes)). So where no value reaches, a literal that
-  does not fit is no error.
+  does not fit is no error. A number of more than 64 bits fits no integer
+  type, and its fit is decided the same way.
 - No integer type is the default. In code that runs, a literal that nothing
   gives a type is LUS2002, "cannot infer".
 - A literal whose type is an unknown waits for the end of its definition, as

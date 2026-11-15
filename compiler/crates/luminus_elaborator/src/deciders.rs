@@ -937,9 +937,7 @@ pub(crate) fn proved(
             // only did not prove the goal. A branch refuted at atoms is a
             // reading again, which how a term unfolds may change, so the
             // head's is said.
-            Some(failed @ Answer::Fails(Failure::Refuted { .. }))
-                if matches!(&failed, Answer::Fails(Failure::Refuted { read, .. }) if read.is_empty()) =>
-            {
+            Some(failed @ Answer::Fails(Failure::Refuted { .. })) if matches!(&failed, Answer::Fails(Failure::Refuted { read, .. }) if read.is_empty()) => {
                 Asked {
                     answer: failed,
                     of_head: None,

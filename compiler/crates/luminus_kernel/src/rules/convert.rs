@@ -141,6 +141,7 @@ use crate::rules::arithmetic::Cancelled;
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
+use crate::rules::spine::{DefinitionCalled, Spine, Stepped};
 use crate::rules::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 
 use crate::rules::value::{
@@ -1135,77 +1136,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.nested(|check| check.declared_value(rigid))
     }
 
-    /// The steps that open a neutral by comparing, in their one order:
-    /// a cast by the heads of its two types (`cast.rs`), a `match` on a
-    /// proof by its indices (`proposition.rs`), a call of a declared
-    /// function whose result names its value (`equation.rs`), and a call
-    /// of a function the rules compute whose operand one of those opens.
-    /// `Check::weak_head` and conversion both ask here, so the two open
-    /// the same. Each reads the weak head of a type, which may come
-    /// back here.
-    pub(crate) fn compared_step(
-        &mut self,
-        neutral: Neutral<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        if let Some(stepped) = self.cast_step(neutral)? {
-            return Ok(Some(stepped));
-        }
-        if let Some(stepped) = self.held_step(neutral, false)? {
-            return Ok(Some(stepped));
-        }
-        if let Some(stepped) = self.nested(|check| check.match_step(neutral))? {
-            return Ok(Some(stepped));
-        }
-        if let Some(stepped) = self.nested(|check| check.equation_step(neutral))? {
-            return Ok(Some(stepped));
-        }
-        if let Some(stepped) = self.nested(|check| check.checked_call(neutral))? {
-            return Ok(Some(stepped));
-        }
-        self.nested(|check| check.operands_step(neutral))
-    }
-
-    /// A call of a definition stated to unfold only on closed arguments,
-    /// at the bottom of the spine of `neutral`, opened one step and
-    /// eliminated again by what waits on it: where its arguments are
-    /// closed, to its weak head, kept in the cell of the call, or, where
-    /// `anyway`, whatever its arguments, a step not kept. None where the bottom is
-    /// no such call or its arguments are not closed.
-    ///
-    /// Time: the walk of the arguments, to the first that is not closed,
-    /// then one step and one elimination for each level of the spine.
     /// The unknown not solved yet that an argument of the held call at the
     /// bottom of the spine of `neutral` holds: once it is solved the call
     /// may be closed, so what read it as open waits on it. O(the
     /// arguments).
     fn held_waits(&mut self, neutral: Neutral<R::Unknown>) -> Result<Option<R::Unknown>, Wrong> {
-        let mut at = neutral;
-        loop {
-            let node = self.state.region.neutrals[at.0];
-            let (Some(of), Some(elimination)) = (node.of, node.elimination) else {
-                return Ok(None);
-            };
-            let below = self.state.region.neutrals[of.0];
-            if let (Head::Definition(mention), None, None, Elimination::Apply(arguments)) =
-                (below.head, below.of, below.elimination, elimination)
-            {
-                if !self.state.only_when_closed(&self.run, mention.global()) {
-                    return Ok(None);
-                }
-                for position in 0..arguments.count {
-                    let argument = self
-                        .state
-                        .region
-                        .value(arguments.start + position)
-                        .ok_or(Wrong::Malformed)?;
-                    if let Some(unknown) = self.unknown_held(argument)? {
-                        return Ok(Some(unknown));
-                    }
-                }
-                return Ok(None);
-            }
-            at = of;
+        let spine = self.spine(neutral);
+        let Some(call) = self.definition_called(&spine) else {
+            return Ok(None);
+        };
+        if !self
+            .state
+            .only_when_closed(&self.run, call.mention.global())
+        {
+            return Ok(None);
         }
+        for position in 0..call.arguments.count {
+            let argument = self
+                .state
+                .region
+                .value(call.arguments.start + position)
+                .ok_or(Wrong::Malformed)?;
+            if let Some(unknown) = self.unknown_held(argument)? {
+                return Ok(Some(unknown));
+            }
+        }
+        Ok(None)
     }
 
     /// The unknown a held call on one side waits on, where the other side
@@ -1233,30 +1189,47 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(None)
     }
 
+    /// A call of a definition stated to unfold only on closed arguments,
+    /// at the bottom of the spine of `neutral`, opened one step and
+    /// eliminated again by what waits on it: where its arguments are
+    /// closed, to its weak head, kept in the cell of the call, or, where
+    /// `anyway`, whatever its arguments, a step not kept. None where the
+    /// bottom is no such call or its arguments are not closed.
+    ///
+    /// Time: the walk of the arguments, to the first that is not closed,
+    /// then one step and one elimination for each level of the spine.
     pub(crate) fn held_step(
         &mut self,
         neutral: Neutral<R::Unknown>,
         anyway: bool,
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        let mut eliminations = Vec::new();
-        let mut at = neutral;
-        let (call, of, arguments) = loop {
-            let node = self.state.region.neutrals[at.0];
-            let (Some(of), Some(elimination)) = (node.of, node.elimination) else {
-                return Ok(None);
-            };
-            let below = self.state.region.neutrals[of.0];
-            if let (Head::Definition(mention), None, None, Elimination::Apply(arguments)) =
-                (below.head, below.of, below.elimination, elimination)
-            {
-                if !self.state.only_when_closed(&self.run, mention.global()) {
-                    return Ok(None);
-                }
-                break (at, of, arguments);
-            }
-            eliminations.push(elimination);
-            at = of;
+        let spine = self.spine(neutral);
+        match self.held_call(&spine, anyway)? {
+            Some(stepped) => Ok(Some(self.stepped_value(&spine, stepped)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// The step of `held_step` over a spine (`spine.rs`): the call at
+    /// the bottom, opened one step, its weak head kept in its cell where
+    /// its arguments are closed.
+    pub(crate) fn held_call(
+        &mut self,
+        spine: &Spine<R::Unknown>,
+        anyway: bool,
+    ) -> Result<Option<Stepped<R::Unknown>>, Wrong> {
+        let Some(DefinitionCalled {
+            at,
+            head: of,
+            mention,
+            arguments,
+        }) = self.definition_called(spine)
+        else {
+            return Ok(None);
         };
+        if !self.state.only_when_closed(&self.run, mention.global()) {
+            return Ok(None);
+        }
         if !anyway {
             for position in 0..arguments.count {
                 let argument = self
@@ -1272,49 +1245,35 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(function) = self.state.unfolded(&self.run, of)? else {
             return Ok(None);
         };
-        let mut value =
+        let value =
             self.state
                 .eliminate_value(&self.run, function, Elimination::Apply(arguments))?;
-        if !anyway {
-            // Its weak head is kept, not its step: a closed call met
-            // again, as `rest` twice in `bitwise`, is then computed once.
-            value = self.weak_head(value)?;
-            self.state.region.unfold_compared(call, value);
+        if anyway {
+            return Ok(Some(Stepped::given(at + 1, value)));
         }
-        while let Some(elimination) = eliminations.pop() {
-            value = self.state.eliminate_value(&self.run, value, elimination)?;
-        }
-        Ok(Some(value))
+        // Its weak head is kept, not its step: a closed call met again,
+        // as `rest` twice in `bitwise`, is then computed once.
+        let value = self.weak_head(value)?;
+        Ok(Some(Stepped::kept(spine, at, value)))
     }
 
     /// A call of a function the rules compute whose operand a rule that
     /// compares opens, as a float that a declared function gives
-    /// (`equation.rs`): the call again at the operands opened, which the
-    /// machine then computes, and what waits on it eliminated again. The
-    /// call is the neutral itself or the bottom of its spine, under the
-    /// projections and the `match`es on it, as `equation_step` finds a
-    /// declared call. None where no operand opens to a number, a word or
-    /// a float literal. Time: the levels of the spine, and the operands.
-    fn operands_step(
+    /// (`equation.rs`): the call at the bottom of the spine again at the
+    /// operands opened, which the machine then computes. None where no
+    /// operand opens to a number, a word or a float literal. Time: the
+    /// operands.
+    pub(crate) fn operands_step(
         &mut self,
-        neutral: Neutral<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        let mut eliminations = Vec::new();
-        let mut at = neutral;
-        let call = loop {
-            if let Some(call) = self.state.computed_call(&self.run, at) {
-                break call;
-            }
-            let node = self.state.region.neutrals[at.0];
-            match (node.of, node.elimination) {
-                (Some(of), Some(elimination)) => {
-                    eliminations.push(elimination);
-                    at = of;
-                }
-                _ => return Ok(None),
-            }
+        spine: &Spine<R::Unknown>,
+    ) -> Result<Option<Stepped<R::Unknown>>, Wrong> {
+        let found =
+            spine.nodes().iter().enumerate().find_map(|(at, &node)| {
+                Some((at, node, self.state.computed_call(&self.run, node)?))
+            });
+        let Some((at, neutral, call)) = found else {
+            return Ok(None);
         };
-        let neutral = at;
         let given = crate::rules::evaluate::State::arguments_given(&call);
         let mut values = Vec::with_capacity(given as usize);
         let mut opened = false;
@@ -1336,14 +1295,44 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let node = self.state.region.neutrals[neutral.0];
         let arguments = self.state.run_of(&values);
-        let mut value =
+        let value =
             self.state
                 .region
                 .neutral(node.head, node.of, Some(Elimination::Apply(arguments)));
-        while let Some(elimination) = eliminations.pop() {
-            value = self.state.eliminate_value(&self.run, value, elimination)?;
+        Ok(Some(Stepped::given(at + 1, value)))
+    }
+
+    /// An array where code runs that repeats an item a count that was no
+    /// closed number as it stood (`evaluate.rs`, `array`): its count
+    /// computed, and the array again at it, the list where it is a closed
+    /// number. In a copy the keys are closed, so `[e; n + 1]` is a list
+    /// there. None where the count stays open. Time: the count's weak
+    /// head, and the array.
+    pub(crate) fn repeated_step(
+        &mut self,
+        spine: &Spine<R::Unknown>,
+    ) -> Result<Option<Stepped<R::Unknown>>, Wrong> {
+        let Head::Unopened(closure) = self.state.region.neutrals[spine.lowest().0].head else {
+            return Ok(None);
+        };
+        let closure = self.state.region.closures[closure.0];
+        let Some(count) = self.state.repeated_count(&self.run, closure)? else {
+            return Ok(None);
+        };
+        let Some(count) = self.closed_natural(count)? else {
+            return Ok(None);
+        };
+        match self.state.array_at(&self.run, closure, Some(count))? {
+            Value::Neutral(neutral)
+                if matches!(
+                    self.state.region.neutrals[neutral.0].head,
+                    Head::Unopened(_)
+                ) =>
+            {
+                Ok(None)
+            }
+            value => Ok(Some(Stepped::kept(spine, 0, value))),
         }
-        Ok(Some(value))
     }
 
     /// A neutral with its head opened; none where its head does not

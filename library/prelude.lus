@@ -48,6 +48,7 @@ public Not = function (P: Type) -> proposition Type {
 // An impossible branch: `absurd()`. The checker decides the `Empty` it needs
 // from the hypotheses in scope, which contradict each other (lang.md 2.6). It
 // runs, as a `match` with no branch does, and compiles to nothing.
+#[role(absurd)]
 public absurd = function (T: Type = _, e: Empty = _) -> T { match e { } };
 
 // ---- Equality --------------------------------------------------------------

@@ -45,6 +45,7 @@ use luminus_terms::Declaration;
 
 use crate::rules::check::Check;
 use crate::rules::run::{Part, Run, Wrong};
+use crate::rules::spine::{Spine, Stepped};
 use crate::rules::value::{
     Arguments, Cast, CastNode, Closure, Elimination, Head, Neutral, RigidNode, Value,
 };
@@ -96,41 +97,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(Some(opened))
     }
 
-    /// A neutral over a cast, opened by a rule of a cast; none where its
-    /// head is no cast or the cast waits. O(1) where the head is no cast.
+    /// A spine over a cast, opened by a rule of a cast (`spine.rs`): the
+    /// cast alone, or the cast called by the node above it; none where
+    /// its head is no cast or the cast waits. O(1) where the head is no
+    /// cast.
     pub(crate) fn cast_step(
         &mut self,
-        neutral: Neutral<R::Unknown>,
-    ) -> Answer<Option<Value<R::Unknown>>> {
-        let Head::Cast(cast) = self.state.region.neutrals[neutral.0].head else {
+        spine: &Spine<R::Unknown>,
+    ) -> Answer<Option<Stepped<R::Unknown>>> {
+        let Head::Cast(cast) = self.state.region.neutrals[spine.lowest().0].head else {
             return Ok(None);
         };
-        // The cast itself, and the first elimination of it.
-        let (mut base, mut first) = (neutral, None);
-        while let Some(of) = self.state.region.neutrals[base.0].of {
-            (first, base) = (Some(base), of);
+        if let Some(value) = self.nested(|check| check.cast_alone(cast))? {
+            return Ok(Some(Stepped::kept(spine, 0, value)));
         }
-        let stepped = match self.nested(|check| check.cast_alone(cast))? {
-            Some(value) => {
-                self.state.region.unfold_compared(base, value);
-                true
-            }
-            None => match first {
-                Some(called) => match self.nested(|check| check.cast_called(cast, called))? {
-                    Some(value) => {
-                        self.state.region.unfold_compared(called, value);
-                        true
-                    }
-                    None => false,
-                },
-                None => false,
-            },
+        let Some(&called) = spine.nodes().get(1) else {
+            return Ok(None);
         };
-        if stepped {
-            self.state.unfolded(&self.run, neutral)
-        } else {
-            Ok(None)
-        }
+        Ok(self
+            .nested(|check| check.cast_called(cast, called))?
+            .map(|value| Stepped::kept(spine, 1, value)))
     }
 
     /// What a cast is by its two types and its value.

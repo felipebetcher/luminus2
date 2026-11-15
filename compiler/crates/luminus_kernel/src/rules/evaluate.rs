@@ -1572,33 +1572,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     repeated: None,
                 })
             }
-            Form::Array {
-                cells,
-                items,
-                repeated,
-                type_,
-            } => {
-                // The list, seen as the array as `Form::Sized` is, so that
-                // it is written back at its type. One item repeated a count
-                // that is no closed number is a value nothing opens, its
-                // term kept, as a move is: the list once the count is.
-                match self.array(run, instance, environment, [type_, cells], items, repeated)? {
-                    Some(list) => {
-                        let type_ = self.argument(run, instance, type_, environment)?;
-                        self.region.cast(crate::rules::value::CastNode {
-                            from: type_,
-                            to: type_,
-                            value: list,
-                            proof: None,
-                            seen: Some(crate::rules::value::Seen::Array),
-                        })
-                    }
-                    None => {
-                        let closure = self.region.closure(inside(term));
-                        self.region.neutral(Head::Unopened(closure), None, None)
-                    }
-                }
-            }
+            Form::Array { .. } => self.array_at(run, closure, None)?,
             // A list of cells seen as an array is that list, where a rule
             // that compares opens it: a cast from the array type to
             // itself, which keeps how it was written.
@@ -2283,19 +2257,36 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         Ok((of, terms))
     }
 
-    /// The value of an array where code runs: the list of `.Initialized`
-    /// of each item, at the type of its cells, `List(Content(T))`
-    /// written out; one item repeated as many times as the length its
-    /// type `Array(T, n)` states, a closed number, is one node.
-    fn array<R: Run<'s, Unknown = U>>(
+    /// The value of an array where code runs (`Form::Array`, the closure
+    /// of its term): the list of `.Initialized` of each item, seen as the
+    /// array as `Form::Sized` is, so that it is written back at its type.
+    /// One item repeated is one literal of the list, taken as many times
+    /// as the count of its type says: `count` where it is given, the
+    /// number a rule that compares computed (`spine.rs`), and the count as it
+    /// stands otherwise, which the machine does not force (in a copy a key
+    /// is its value). One that is no closed number gives a value nothing
+    /// opens, the term kept, which a rule that compares takes up again
+    /// (`convert.rs`, `repeated_step`).
+    pub(crate) fn array_at<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
-        instance: Instance,
-        environment: Environment,
-        [type_, cells]: [Term; 2],
-        items: luminus_terms::Terms<'_>,
-        repeated: bool,
-    ) -> Result<Option<Value<U>>, Wrong> {
+        closure: ClosureNode,
+        count: Option<Vec<u32>>,
+    ) -> Result<Value<U>, Wrong> {
+        let ClosureNode {
+            instance,
+            term,
+            environment,
+        } = closure;
+        let Form::Array {
+            cells,
+            items,
+            repeated,
+            type_,
+        } = self.form(run, instance, term)
+        else {
+            return Err(Wrong::Malformed);
+        };
         let (of, content) = self.written_known(run, instance, cells, environment, Known::List)?;
         let [content] = content[..] else {
             return Err(Wrong::Malformed);
@@ -2310,6 +2301,26 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             .constructor_mention(run, self.region.rigids[content.0].mention, 1)
             .ok_or(Wrong::Malformed)?;
         let items: Vec<Term> = items.iter().collect();
+        let repeated = if repeated {
+            if items.len() != 1 {
+                return Err(Wrong::Malformed);
+            }
+            let count = match count {
+                Some(count) => Some(count),
+                None => {
+                    let count = self.repeated_count(run, closure)?.ok_or(Wrong::Malformed)?;
+                    let layer = self.layer(run, count);
+                    (layer.of.is_some() && layer.rest.is_none()).then_some(layer.closed)
+                }
+            };
+            let Some(count) = count else {
+                let closure = self.region.closure(closure);
+                return Ok(self.region.neutral(Head::Unopened(closure), None, None));
+            };
+            Some(count)
+        } else {
+            None
+        };
         let given = self.region.reserve(items.len());
         for (position, item) in items.iter().enumerate() {
             let value = self.argument(run, instance, *item, environment)?;
@@ -2322,46 +2333,70 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             });
             self.region.give(given.start + position as u32, cell);
         }
-        let repeated = if repeated {
-            let Form::Application { arguments, .. } = self.form(run, instance, type_) else {
-                return Err(Wrong::Malformed);
-            };
-            let Some(count) = arguments.iter().nth(1) else {
-                return Err(Wrong::Malformed);
-            };
-            if items.len() != 1 {
-                return Err(Wrong::Malformed);
-            }
-            // The count as it stands, a number or a binding of one, which
-            // the machine does not force here: in a copy a key is its
-            // value. One that is no closed number gives no list.
-            let mut count = self.argument(run, instance, count, environment)?;
-            while let Value::Local(local) = count
-                && let Some(value) = self.opened_local(local)
-            {
-                count = value;
-            }
-            let layer = self.layer(run, count);
-            if layer.of.is_none() || layer.rest.is_some() {
-                return Ok(None);
-            }
-            let magnitude = layer.closed;
-            if magnitude.is_empty() {
-                return Ok(Some(self.region.literal(LiteralNode::List {
+        let list = match repeated {
+            Some(magnitude) if magnitude.is_empty() => self.region.literal(LiteralNode::List {
+                of,
+                items: Arguments::NONE,
+                repeated: None,
+            }),
+            Some(magnitude) => {
+                let repeated = Some(self.region.magnitude(&magnitude));
+                self.region.literal(LiteralNode::List {
                     of,
-                    items: Arguments::NONE,
-                    repeated: None,
-                })));
+                    items: given,
+                    repeated,
+                })
             }
-            Some(self.region.magnitude(&magnitude))
-        } else {
-            None
+            None => self.region.literal(LiteralNode::List {
+                of,
+                items: given,
+                repeated: None,
+            }),
         };
-        Ok(Some(self.region.literal(LiteralNode::List {
-            of,
-            items: given,
-            repeated,
-        })))
+        let type_ = self.argument(run, instance, type_, environment)?;
+        Ok(self.region.cast(crate::rules::value::CastNode {
+            from: type_,
+            to: type_,
+            value: list,
+            proof: None,
+            seen: Some(crate::rules::value::Seen::Array),
+        }))
+    }
+
+    /// The count of an array that repeats one item, the second argument of
+    /// its type, as it stands: a binding is read through, and nothing is
+    /// forced. None for an array of items each written.
+    pub(crate) fn repeated_count<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        closure: ClosureNode,
+    ) -> Result<Option<Value<U>>, Wrong> {
+        let ClosureNode {
+            instance,
+            term,
+            environment,
+        } = closure;
+        let Form::Array {
+            type_,
+            repeated: true,
+            ..
+        } = self.form(run, instance, term)
+        else {
+            return Ok(None);
+        };
+        let Form::Application { arguments, .. } = self.form(run, instance, type_) else {
+            return Err(Wrong::Malformed);
+        };
+        let Some(count) = arguments.iter().nth(1) else {
+            return Err(Wrong::Malformed);
+        };
+        let mut count = self.argument(run, instance, count, environment)?;
+        while let Value::Local(local) = count
+            && let Some(value) = self.opened_local(local)
+        {
+            count = value;
+        }
+        Ok(Some(count))
     }
 
     /// The value of a term that stands as an argument.

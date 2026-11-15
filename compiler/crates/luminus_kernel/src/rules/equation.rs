@@ -47,66 +47,50 @@ use luminus_terms::{Declaration, Known, NumberOf, Operation};
 use crate::rules::check::Check;
 use crate::rules::numbers::Numeric;
 use crate::rules::run::{Part, Run, Wrong};
-use crate::rules::value::{Elimination, Head, LiteralNode, Neutral, Value};
+use crate::rules::spine::{Spine, Stepped};
+use crate::rules::value::{Elimination, Head, LiteralNode, Value};
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// A value that waits on a call of a declared function whose result
-    /// names its value, with the call computed and what waits on it
-    /// eliminated again; none where it is no such value.
+    /// A spine whose lowest node is a call of a declared function whose
+    /// result names its value (`spine.rs`): the call computed. A call at
+    /// its keys and then at the rest is one call: the runs of arguments
+    /// that follow are taken while they are applications.
     ///
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub(crate) fn equation_step(
         &mut self,
-        neutral: Neutral<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        // The call at the bottom of the spine, and what waits on it.
-        let mut eliminations = Vec::new();
-        let mut at = neutral;
-        // A declared member is called by an elimination of the member
-        // alone, or stands at its arguments under what eliminates it.
-        let (rigid, arguments) = loop {
-            let node = self.state.region.neutrals[at.0];
-            match (node.of, node.elimination, node.head) {
-                (None, Some(elimination), Head::Member(rigid)) => {
-                    match (self.state.region.rigids[rigid.0].arguments, elimination) {
-                        (Some(arguments), _) => {
-                            eliminations.push(elimination);
-                            break (rigid, arguments);
-                        }
-                        (None, Elimination::Apply(arguments)) => break (rigid, arguments),
-                        (None, _) => return Ok(None),
-                    }
-                }
-                (Some(of), Some(elimination), _) => {
-                    eliminations.push(elimination);
-                    at = of;
-                }
-                _ => return Ok(None),
-            }
+        spine: &Spine<R::Unknown>,
+    ) -> Result<Option<Stepped<R::Unknown>>, Wrong> {
+        let lowest = self.state.region.neutrals[spine.lowest().0];
+        let (Head::Member(rigid), Some(elimination)) = (lowest.head, lowest.elimination) else {
+            return Ok(None);
         };
         let member = self.state.region.rigids[rigid.0];
-        // A call at its keys and then at the rest is one call: the runs
-        // of arguments that follow are taken while they are applications.
-        let mut runs = vec![arguments];
-        let computed = loop {
+        // A member at its arguments stands under the lowest elimination;
+        // one alone is called by it.
+        let (mut runs, mut below) = match (member.arguments, elimination) {
+            (Some(arguments), _) => (vec![arguments], 0),
+            (None, Elimination::Apply(arguments)) => (vec![arguments], 1),
+            (None, _) => return Ok(None),
+        };
+        loop {
             if let Some(computed) = self.called_value(member, &runs)? {
-                break computed;
+                return Ok(Some(Stepped::given(below, computed)));
             }
-            match eliminations.last() {
+            let more = spine
+                .nodes()
+                .get(below)
+                .and_then(|node| self.state.region.neutrals[node.0].elimination);
+            match more {
                 Some(Elimination::Apply(more)) => {
-                    runs.push(*more);
-                    eliminations.pop();
+                    runs.push(more);
+                    below += 1;
                 }
                 _ => return Ok(None),
             }
-        };
-        let mut value = computed;
-        while let Some(elimination) = eliminations.pop() {
-            value = self.state.eliminate_value(&self.run, value, elimination)?;
         }
-        Ok(Some(value))
     }
 
     /// What a call of a declared function at its arguments is, where its

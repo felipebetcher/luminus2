@@ -74,6 +74,7 @@ use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::StuckAt;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
+use crate::rules::spine::{DefinitionCalled, Spine, Stepped};
 use crate::rules::value::{Elimination, Head, LiteralNode, Origin, Value};
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
@@ -244,34 +245,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// value).
     pub(crate) fn checked_call(
         &mut self,
-        neutral: crate::rules::value::Neutral<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        let mut eliminations = Vec::new();
-        let mut at = neutral;
-        let (mention, arguments) = loop {
-            let node = self.state.region.neutrals[at.0];
-            match (node.of, node.elimination) {
-                (Some(of), Some(Elimination::Apply(arguments))) => {
-                    let below = self.state.region.neutrals[of.0];
-                    match (below.head, below.of, below.elimination) {
-                        (Head::Definition(mention), None, None)
-                            if self.state.runs_in_checker(&self.run, mention) =>
-                        {
-                            break (mention, arguments);
-                        }
-                        _ => {
-                            eliminations.push(Elimination::Apply(arguments));
-                            at = of;
-                        }
-                    }
-                }
-                (Some(of), Some(elimination)) => {
-                    eliminations.push(elimination);
-                    at = of;
-                }
-                _ => return Ok(None),
-            }
+        spine: &Spine<R::Unknown>,
+    ) -> Result<Option<Stepped<R::Unknown>>, Wrong> {
+        let Some(DefinitionCalled {
+            at,
+            mention,
+            arguments,
+            ..
+        }) = self.definition_called(spine)
+        else {
+            return Ok(None);
         };
+        if !self.state.runs_in_checker(&self.run, mention) {
+            return Ok(None);
+        }
         let Some(Declaration::Definition { body, .. }) =
             self.state
                 .declaration(&self.run, mention.global(), crate::rules::run::Part::Body)
@@ -292,11 +279,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.value_form(value)
         })();
         self.state.checker = outer;
-        let mut value = ran?;
-        while let Some(elimination) = eliminations.pop() {
-            value = self.state.eliminate_value(&self.run, value, elimination)?;
-        }
-        Ok(Some(value))
+        Ok(Some(Stepped::given(at + 1, ran?)))
     }
 
     /// A value read to its weak head and each part it holds again, while
