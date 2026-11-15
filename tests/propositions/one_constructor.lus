@@ -12,6 +12,14 @@ both = function (a: Natural, b: Natural, h: a == b) -> Natural {
     0
 };
 
+// Under the binders of a goal of function type, and in a branch of a
+// proof by cases, a record of goals is decided field by field too.
+Side = type { Left, Right };
+flip = function (side: Side) -> Side { match side { .Left { .Right } .Right { .Left } } };
+Back = type (side: Side) { (back: Equal(flip(flip(side)), side), same: Equal(side, side)) };
+under_binders: function (side: Side) -> Back(side) = _;
+in_a_branch = function (side: Side) -> Back(side) { _ };
+
 // An index equation that does not follow: the error of the equation of
 // the two types.
 not_zero = function (m: Natural, h: m == 1) -> IsZero(m) { _ }; //~ ERROR LUS3002

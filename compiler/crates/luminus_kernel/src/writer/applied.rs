@@ -171,7 +171,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ) -> Result<(), Refusal<Unknown>> {
         let forced = self.force(value)?;
         match forced {
-            Value::Tuple(_) => return self.tuple_fitted(forced, binder),
+            // A tuple nests as deep as its fields do: a level of the stack
+            // for each.
+            Value::Tuple(_) => return self.nested(|check| check.tuple_fitted(forced, binder)),
             Value::FunctionType(_) | Value::TupleType(_) | Value::Over(_) => {
                 return match self.weak_head(binder)? {
                     Value::Sort(..) => Ok(()),

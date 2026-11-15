@@ -61,8 +61,10 @@
 //! A goal asked quietly, by a search that looks elsewhere where it does
 //! not hold, is written to a hole of its own and answered (`quietly`).
 //!
-//! Not read yet: a part of a goal under binders opened or in a branch is
-//! not decided by `Goal::sub`, which makes a hole; `Goal::part` is.
+//! A goal is an `Expected` (`Check::as_type`), and the values a decider
+//! builds a goal or a proof of are made by the rule of a call
+//! (`Check::applied`), so a goal no rule typed is refused where it is
+//! made, with both types, and is never asked.
 //!
 //! Time: the steps of the head, then the decider's; the contradiction
 //! and cases only where the goal is not proved. Space: the hypotheses and
@@ -580,38 +582,6 @@ impl Goal<'_> {
             found.push(fact);
         }
         Ok(found)
-    }
-
-    /// A part of the goal decided quietly under the same hypotheses: a
-    /// hole of `type_` made where the walk stands, and its value where it
-    /// is proved; else what was answered.
-    pub(crate) fn sub(
-        &self,
-        check: &mut Ck<'_>,
-        type_: Value<Unknown>,
-    ) -> Elab<Result<Value<Unknown>, Answer>> {
-        // A hole is made where the walk stands, out of the reach of the
-        // binders opened and of the fields of a branch.
-        if !self.parameters.is_empty() || self.within.is_some() {
-            return Ok(Err(Answer::NotMine));
-        }
-        let Ok((hole, typed)) = check.hole_of(type_) else {
-            return Ok(Err(Answer::NotMine));
-        };
-        let given = self.given.clone();
-        let at = self.at;
-        // A part nests in its goal: a level of the stack for each.
-        let outcome = check.nested(|check| {
-            in_own_scope(check, hole, |check, own| {
-                run(check, own, type_, at, When::Quietly, given)
-            })
-        })?;
-        Ok(match outcome {
-            Outcome::Solved => Ok(check.value(&typed)?),
-            Outcome::Failed(failure) => Err(Answer::Fails(failure)),
-            Outcome::Open(Some(on)) => Err(Answer::Waits(on)),
-            Outcome::Open(None) => Err(Answer::NotMine),
-        })
     }
 }
 
@@ -1157,8 +1127,10 @@ fn asked(check: &mut Ck<'_>, goal: &Goal<'_>, decider: Option<(Role, Decider)>) 
 
 /// A hole whose type is a `type` of one constructor, or a tuple type, is
 /// that constructor (`language/proofs.md`, Decided holes, One
-/// constructor): each field a part of the goal (`Goal::sub`), in order,
-/// so a record of goals is decided field by field. Where the constructor
+/// constructor): each field a part of the goal (`Goal::named_part`), in
+/// order, its proof a step the value is built over, so a record of goals
+/// is decided field by field, under the binders of a goal of function
+/// type and in a branch of a proof by cases too. Where the constructor
 /// fixes indices that do not convert with the goal's, the equation of the
 /// two types is a part of the goal too, which decided equality proves of
 /// the equations of the indices, and the constructor is cast along it.
@@ -1213,6 +1185,9 @@ fn one_constructor_built<'s>(
         Answer::Proved(_) | Answer::NotMine => Answer::NotMine,
         other => other,
     };
+    // Each part's proof is a step, named by a local the value is built
+    // over.
+    let mut steps = Vec::new();
     let Some((block, former, constructor, arguments)) = former else {
         // A tuple type: its fields in order.
         let Some((fields, _)) = crate::expression::field_signs(check, type_)? else {
@@ -1224,7 +1199,7 @@ fn one_constructor_built<'s>(
         let mut values = Vec::with_capacity(fields.count);
         for _ in 0..fields.count {
             let field = check.parameter(&telescope)?;
-            match goal.sub(check, field)? {
+            match goal.named_part(check, field, &[], &mut steps)? {
                 Ok(value) => values.push(value),
                 Err(answer) => return Ok(Err(not_proved(answer))),
             }
@@ -1233,7 +1208,11 @@ fn one_constructor_built<'s>(
                 *values.last().ok_or(luminus_kernel::Wrong::Malformed)?,
             )?;
         }
-        return Ok(Ok(Proof::value(check.tuple_at(type_, &values)?)));
+        let tuple = check.tuple_at(type_, &values)?;
+        return Ok(Ok(Proof {
+            steps,
+            result: ProofPart::Value(tuple),
+        }));
     };
     // The fields, each at the fields before it.
     let mut fields = Vec::new();
@@ -1244,7 +1223,7 @@ fn one_constructor_built<'s>(
         let Some(&field) = at.fields.get(fields.len()) else {
             break;
         };
-        match goal.sub(check, field)? {
+        match goal.named_part(check, field, &[], &mut steps)? {
             Ok(value) => fields.push(value),
             Err(answer) => return Ok(Err(not_proved(answer))),
         }
@@ -1270,7 +1249,10 @@ fn one_constructor_built<'s>(
     given.extend(fields);
     let (value, built) = check.applied(luminus_kernel::Callee::Member(target), &given)?;
     if check.converts_as_it_stands(built, type_)? {
-        return Ok(Ok(Proof::value(value)));
+        return Ok(Ok(Proof {
+            steps,
+            result: ProofPart::Value(value),
+        }));
     }
     // The equation of the type it builds with the goal, at their sort.
     let former_target = check.run_mut().import(block, former);
@@ -1285,12 +1267,12 @@ fn one_constructor_built<'s>(
     else {
         return Ok(Err(Answer::NotMine));
     };
-    let proof = match goal.sub(check, equation)? {
+    let proof = match goal.named_part(check, equation, &[], &mut steps)? {
         Ok(proof) => proof,
         Err(answer) => return Ok(Err(not_proved(answer))),
     };
     Ok(Ok(Proof {
-        steps: Vec::new(),
+        steps,
         result: ProofPart::Cast {
             from: Box::new(ProofPart::Value(built)),
             to: Box::new(ProofPart::Value(type_)),

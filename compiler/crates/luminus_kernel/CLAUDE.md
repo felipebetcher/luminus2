@@ -113,6 +113,21 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   is more than kept as met (`natural_as_met`): what a message says of a
   value is a function of the value, not of the cells an earlier opening
   left, so it is the same whether the machine computed in binary.
+- `writer/applied.rs` is the rule of a call run over values, the one way
+  a proposer applies a member, a function value or a function a record
+  holds to values (`Check::applied`, `Callee`), builds a tuple at its
+  tuple type (`tuple_at`) and gives a binder a value (`give_fitted`):
+  each value's type is read off it (`type_of_value`) and asked to belong
+  to its binder's type as a part a rule takes (`has_type`), and a value
+  whose type is not on its head, a function, is checked against the
+  binder as the kernel checks it. A value of another type is
+  `Wrong::Unfitted`, the run told both types. `as_type` is a value asked
+  to be a type, an `Expected`: `hole_of` and a decider's goal take one.
+  The kernel's own rules build values with `State::applied`, the raw
+  application, since their parts are typed by the rule that made them;
+  none of the raw builders is public. The type of a call is read in one
+  place (`Check::call_result`): `outer` is typed by its rule there for
+  the rule of a call and for `type_of_waiting` alike.
 - `writer/proof.rs` writes a proof a proposer found as the solution of a
   hole: steps over values and the steps before them (`ProofPart`), each a
   statement of one sequence, under the binders of a goal of function

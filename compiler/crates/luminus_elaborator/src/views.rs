@@ -183,7 +183,8 @@ pub(crate) fn through_goal(
     ) else {
         return Ok(None);
     };
-    let proof = match goal.sub(check, numbers)? {
+    let mut steps = Vec::new();
+    let proof = match goal.named_part(check, numbers, &[], &mut steps)? {
         Ok(proof) => proof,
         Err(answer) => return Ok(Some(answer)),
     };
@@ -203,6 +204,9 @@ pub(crate) fn through_goal(
         return Ok(None);
     };
     Ok(Some(crate::deciders::Answer::Proved(
-        crate::deciders::Proof::value(value),
+        crate::deciders::Proof {
+            steps,
+            result: luminus_kernel::ProofPart::Value(value),
+        },
     )))
 }

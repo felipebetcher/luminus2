@@ -5,7 +5,10 @@ rules with unknowns over the block it is writing, freezes the block, and
 the kernel answers whether the block stands. It holds no rule of the
 language and writes no term: each part it hands a rule is a `Typed` a
 rule answered, at an `Expected` a rule made, and the rule writes the
-node (`compiler/architecture.md`, Who runs the rules). Where a rule does
+node (`compiler/architecture.md`, Who runs the rules). A value it
+builds of values, a goal or a part of a proof, is made by the rule of a
+call over values (`Check::applied`, `tuple_at`, `give_fitted`), and a
+goal is an `Expected` (`Check::as_type`). Where a rule does
 not serve it, the rule changes in `luminus_kernel`. A part whose place a
 later rule decides, as the scrutinee of a `match` that the rows take, a
 field of a tuple that makes its own type, an operand that is a part of

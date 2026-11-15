@@ -445,7 +445,12 @@ writes the proof through one writer of the kernel (`proof.rs`, whose
 contradiction in scope where the goal was not proved, then splits it by
 cases on what it waits on (`cases.rs`), and reports. A proof is found as
 parts and written once, at the hole: a branch of a proof by cases, and a
-part of a goal, are goals with the hypotheses they hold, never holes. The
+part of a goal, are goals with the hypotheses they hold, never holes. A
+goal is an `Expected` (`Check::as_type`), and every value a decider
+builds a goal or a proof from is made by the rule of a call over values
+(`luminus_kernel`, `writer/applied.rs`): each value fitted to its binder,
+so a goal of the wrong type is refused where it is made, with both
+types, and no rule-less builder of values is the elaborator's. The
 deciders are each in the module of what they decide: the arithmetic
 (`decided.rs`), decided equality (`equality.rs`), the judgments
 (`judgment.rs`), `Full` and `Filled` (`contents.rs`), `Valid` and
