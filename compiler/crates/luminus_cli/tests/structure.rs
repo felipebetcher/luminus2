@@ -869,6 +869,77 @@ const DECIDERS: &[Decider] = &[
             "the one maker of a difference, from the reading that found it",
         )],
     ),
+    // A goal asked quietly reads the hypotheses where the walk stands,
+    // where none are given: a decider never asks one, since inside it a
+    // question is a part of its goal (`Goal::part`), and the deciders of
+    // contents and of judgments read the walk's scope where they asked
+    // one (units 32 and 20). The two refuse where a question is in work,
+    // and only these ask them.
+    (
+        "quietly(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/deciders.rs the module",
+                "the two declared",
+            ),
+            (
+                "luminus_elaborator/src/decided.rs free from_given",
+                "the closure of decided equality asks the arithmetic with its hypotheses \
+                 given, and reads no scope",
+            ),
+            (
+                "luminus_elaborator/src/casts.rs free decided_equation",
+                "the proof of a pair of a cast, where the walk stands",
+            ),
+            (
+                "luminus_elaborator/src/tokens/request.rs free prove",
+                "what the search for tokens asks where it stands",
+            ),
+            (
+                "luminus_elaborator/src/measure.rs free below",
+                "the measure going down at a call, where the call stands",
+            ),
+            (
+                "luminus_elaborator/src/measure.rs free step_at",
+                "what the measure does at a call, where the call stands",
+            ),
+            (
+                "luminus_elaborator/src/measure.rs free nested_fuel",
+                "that the measure of an order is objective",
+            ),
+            (
+                "luminus_elaborator/src/rows.rs free respected",
+                "the proof a match on a class of a quotient owes",
+            ),
+        ],
+    ),
+    // The budgets of a search are one for the question in work, made by
+    // the driver where it asks the outermost goal (`deciders.rs`, `run`)
+    // and spent through the goal (`budget`): three readers each answered
+    // otherwise where none was made (unit 64).
+    (
+        ".searching",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/deciders.rs free searching",
+                "the one maker of the budget of the question in work",
+            ),
+            (
+                "luminus_elaborator/src/deciders.rs free budget",
+                "the budget, through the goal asked",
+            ),
+            (
+                "luminus_elaborator/src/deciders.rs free hole_quietly",
+                "refuses where a question is in work",
+            ),
+            (
+                "luminus_elaborator/src/deciders.rs free quietly",
+                "refuses where a question is in work and no hypotheses are given",
+            ),
+        ],
+    ),
     // The stages that fill what a statement left open are run by one
     // driver (`unify.rs`, `stages`): the table of instances, a
     // hypothesis and the deciders each take a `ByStages`, which only it
@@ -1422,15 +1493,28 @@ fn functions(text: &str) -> Vec<(String, usize, usize)> {
             continue;
         }
         // The body is the first brace after the signature, unless a `;`
-        // comes first: a declaration with no body.
-        let rest = &text[start..];
-        let (Some(brace), semicolon) = (rest.find('{'), rest.find(';')) else {
+        // comes first: a declaration with no body. A `;` inside brackets
+        // is the length of an array type.
+        let mut brackets = 0_usize;
+        let ends = bytes[start..].iter().position(|&byte| match byte {
+            b'[' => {
+                brackets += 1;
+                false
+            }
+            b']' => {
+                brackets = brackets.saturating_sub(1);
+                false
+            }
+            b'{' | b';' => brackets == 0,
+            _ => false,
+        });
+        let Some(end) = ends else {
             continue;
         };
-        if semicolon.is_some_and(|semicolon| semicolon < brace) {
+        if bytes[start + end] == b';' {
             continue;
         }
-        let open = start + brace;
+        let open = start + end;
         found.push((name, open, closing(bytes, open)));
     }
     let impls = impls(text);

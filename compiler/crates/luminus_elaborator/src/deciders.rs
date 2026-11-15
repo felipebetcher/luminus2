@@ -637,6 +637,20 @@ impl Goal<'_> {
     }
 }
 
+/// The budgets of the question in work, which the driver made where it
+/// asked the outermost goal (`run`) and no one else makes: every goal is
+/// asked inside it, so whoever holds a goal spends them.
+pub(crate) fn budget<'c>(
+    check: &'c mut Ck<'_>,
+    _: &Goal<'_>,
+) -> Elab<&'c mut crate::elaboration::Searching> {
+    check
+        .run_mut()
+        .searching
+        .as_mut()
+        .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+}
+
 /// When a goal is asked.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum When {
@@ -721,11 +735,16 @@ pub(crate) enum Quietly<P = Value<Unknown>> {
 /// caller's: it leaves it to the stages, which decide it once what it
 /// read is solved, as any hole (`unify.rs`, `stages`), or gives it up.
 /// What deciding did is kept either way: the caller makes the attempt.
+/// It reads the hypotheses where the walk stands, so a decider never asks
+/// it: inside one a question is a part of its goal (`Goal::part`).
 pub(crate) fn hole_quietly(
     check: &mut Ck<'_>,
     goal: Value<Unknown>,
     at: At,
 ) -> Elab<(Quietly<()>, Unknown, luminus_kernel::Typed<Unknown>)> {
+    if check.run().searching.is_some() {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    }
     let expected = check.as_type(goal)?;
     let (hole, typed) = crate::expression::unknown_at(
         check,
@@ -759,6 +778,12 @@ pub(crate) fn quietly(
     at: Option<At>,
     given: Option<&[(Value<Unknown>, Value<Unknown>)]>,
 ) -> Elab<Quietly> {
+    // A goal with no hypotheses given reads those where the walk stands,
+    // so a decider never asks one: inside one a question is a part of its
+    // goal (`Goal::part`).
+    if given.is_none() && check.run().searching.is_some() {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    }
     // An unknown the attempt makes is gone once it is given up: what
     // waits on one waits on nothing that outlives the attempt.
     let older = check.run().unknowns.len();
@@ -809,9 +834,13 @@ pub(crate) fn contradicted(
             aside: Aside::None,
             within: None,
         };
-        Ok(match by_contradiction(check, &goal)? {
-            Some(proof) => matches!(written(check, &goal, &proof, When::Quietly)?, Written::Done),
-            None => false,
+        searching(check, |check| {
+            Ok(match by_contradiction(check, &goal)? {
+                Some(proof) => {
+                    matches!(written(check, &goal, &proof, When::Quietly)?, Written::Done)
+                }
+                None => false,
+            })
         })
     })
 }
@@ -826,8 +855,16 @@ fn run(
     when: When,
     given: Option<Given>,
 ) -> Elab<Outcome> {
-    // What a search may spend is one budget for the outermost goal and
-    // every goal asked while it is.
+    searching(check, |check| {
+        asked_and_written(check, own, whole, at, when, given)
+    })
+}
+
+/// Runs `ask` within the budgets of the question in work, made here
+/// where none is: what a search may spend is one budget for the
+/// outermost goal and every goal asked while it is. The one maker of
+/// the budget (`budget`).
+fn searching<T>(check: &mut Ck<'_>, ask: impl FnOnce(&mut Ck<'_>) -> T) -> T {
     let outer = check.run().searching;
     if outer.is_none() {
         let limits = check.limits();
@@ -836,9 +873,9 @@ fn run(
             operations: limits.operations,
         });
     }
-    let outcome = asked_and_written(check, own, whole, at, when, given);
+    let asked = ask(check);
     check.run_mut().searching = outer;
-    outcome
+    asked
 }
 
 /// `run`, within the budget of cases it set.

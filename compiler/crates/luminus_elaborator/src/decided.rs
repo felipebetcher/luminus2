@@ -148,7 +148,7 @@ fn from_hypotheses(
             None => return Ok(Answer::NotMine),
         };
     }
-    let mut answer = searched(check, &reading.problem);
+    let mut answer = searched(check, goal, &reading.problem)?;
     let mut splits = Vec::new();
     // What the closure of the equations proves of the atoms read, where
     // the problem is not refuted without it: it only adds facts, so it is
@@ -178,7 +178,7 @@ fn from_hypotheses(
             hypotheses.extend(of_closure);
             let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
             if let Some(again) = check.read_hole(&types, type_)? {
-                answer = searched(check, &again.problem);
+                answer = searched(check, goal, &again.problem)?;
                 reading = again;
             }
         }
@@ -203,7 +203,7 @@ fn from_hypotheses(
                 let Some(alone) = check.read_hole(&types, type_)? else {
                     return Err(fault(check, goal.at()));
                 };
-                let Searched::Refuted(certificate) = searched(check, &alone.problem) else {
+                let Searched::Refuted(certificate) = searched(check, goal, &alone.problem)? else {
                     return Err(fault(check, goal.at()));
                 };
                 let Ok(read) = luminus_kernel::refutes(&alone.problem, &certificate) else {
@@ -287,13 +287,16 @@ fn atoms_read(reading: &Reading<Unknown>) -> Vec<Value<Unknown>> {
 }
 
 /// A problem searched within the operations the question in work has left,
-/// which it spends (`elaboration.rs`, `Searching`); within those of the
-/// run where no question is in work.
-fn searched(check: &mut Ck<'_>, problem: &luminus_terms::arithmetic::Problem) -> Searched {
-    match &mut check.run_mut().searching {
-        Some(searching) => decide(problem, &mut searching.operations),
-        None => decide(problem, &mut check.limits().operations),
-    }
+/// which it spends (`deciders::budget`).
+fn searched(
+    check: &mut Ck<'_>,
+    goal: &Goal<'_>,
+    problem: &luminus_terms::arithmetic::Problem,
+) -> Elab<Searched> {
+    Ok(decide(
+        problem,
+        &mut crate::deciders::budget(check, goal)?.operations,
+    ))
 }
 
 /// Decides a goal of arithmetic from hypotheses, quietly: what the

@@ -115,7 +115,7 @@ pub(crate) fn steps(
             if matched.rule.of_a_goal() {
                 continue;
             }
-            if !spent(check) {
+            if !spent(check, goal)? {
                 steps.stopped = Some(Budget::Splits);
                 return Ok(steps);
             }
@@ -260,7 +260,7 @@ pub(crate) fn by_rules(
         if !matched.rule.of_a_goal() {
             continue;
         }
-        if !spent(check) {
+        if !spent(check, goal)? {
             break;
         }
         let mut steps = Vec::new();
@@ -318,15 +318,8 @@ fn asked_under(check: &mut Ck<'_>, call: Value<Unknown>) -> Elab<bool> {
     Ok(false)
 }
 
-/// One question of the goal's budget spent: whether one was left. A step
-/// asked outside any goal spends nothing.
-fn spent(check: &mut Ck<'_>) -> bool {
-    match &mut check.run_mut().searching {
-        Some(searching) if searching.splits > 0 => {
-            searching.splits -= 1;
-            true
-        }
-        Some(_) => false,
-        None => true,
-    }
+/// One question of the budget of cases of the question in work spent:
+/// whether one was left (`deciders::budget`).
+fn spent(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<bool> {
+    Ok(crate::deciders::budget(check, goal)?.split())
 }

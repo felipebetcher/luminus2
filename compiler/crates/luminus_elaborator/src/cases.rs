@@ -322,7 +322,7 @@ fn by_bounds(check: &mut Ck<'_>, goal: &Goal<'_>, read: &[Value<Unknown>]) -> El
     let mut steps = Vec::new();
     let mut more = Vec::with_capacity(facts.len());
     for fact in facts {
-        if !spent(check) {
+        if !spent(check, goal)? {
             return Ok(Some(Answer::Fails(Failure::Stopped(Budget::Splits))));
         }
         if let Answer::Proved(proof) = goal.part_bounded(check, fact, &[], true)? {
@@ -421,16 +421,10 @@ fn below(left: &[u32], right: &[u32]) -> bool {
     }
 }
 
-/// One question of the budget of cases spent: whether one was left.
-fn spent(check: &mut Ck<'_>) -> bool {
-    match &mut check.run_mut().searching {
-        Some(searching) if searching.splits > 0 => {
-            searching.splits -= 1;
-            true
-        }
-        // Spent, or no driver set a budget: no question is asked.
-        _ => false,
-    }
+/// One question of the budget of cases of the question in work spent:
+/// whether one was left (`deciders::budget`).
+fn spent(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<bool> {
+    Ok(crate::deciders::budget(check, goal)?.split())
 }
 
 /// The former at the weak head of a type.
@@ -553,7 +547,7 @@ fn split_variable(
     let environment = check.run().writer.environment_now();
     let mut branches = Vec::with_capacity(count);
     for number in 0..count as u32 {
-        if !spent(check) {
+        if !spent(check, goal)? {
             return Ok(Answer::Fails(Failure::Stopped(Budget::Splits)));
         }
         let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {
@@ -689,7 +683,7 @@ fn split_decision(
     let environment = check.run().writer.environment_now();
     let mut branches = Vec::with_capacity(2);
     for number in 0..2u32 {
-        if !spent(check) {
+        if !spent(check, goal)? {
             return Ok(Some(Answer::Fails(Failure::Stopped(Budget::Splits))));
         }
         let Some(probe) =

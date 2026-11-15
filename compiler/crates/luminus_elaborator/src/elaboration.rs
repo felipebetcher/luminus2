@@ -1575,3 +1575,12 @@ pub(crate) struct Searching {
     pub(crate) splits: u32,
     pub(crate) operations: u64,
 }
+
+impl Searching {
+    /// One question of cases spent: whether one was left.
+    pub(crate) fn split(&mut self) -> bool {
+        let left = self.splits > 0;
+        self.splits = self.splits.saturating_sub(1);
+        left
+    }
+}
