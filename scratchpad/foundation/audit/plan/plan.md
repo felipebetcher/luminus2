@@ -65,6 +65,10 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - from unit 21 (was 50's): a call's fault stands at a part of the call;
   - from units 17 and 25 (were 54's): `roles_read` read by nothing, and an
     absent instance not recorded. This unit gives 54 its record of reads.
+- **Also, from the review's cause 1** (third appearance, units 18, 32 and
+  20): hypothesis lookups take the `&Goal`, and `quietly` refuses while a
+  goal is being decided, since a decider decides its goal, not the scope
+  where the walk stands. Units 62, 63 and 20 are settling who carries it.
 - **Rows**, the review's "How to know it is done" of §1 and §3:
   - no module but the one that makes answers writes `Different`,
     `Refuted` or a "no" of the search; `luminus_cli/tests/structure.rs`
@@ -147,14 +151,11 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   `certificate.rs`, a cast, `respects` and a branch's equations. The
   steps of a certificate kept are those the last step reaches.
 - **Closes:**
-  - from unit 25 (was 11b's): `check.sh`'s one mutant of each kind does
-    not tell a needed hypothesis from an unused one;
   - what unit 20 leaves of its item from unit 25 (steps that derive a fact
     no later step uses; a cast's proof, `respects`, a branch's equations
     and a judgment's premise, each checked with no shared rule).
-- **Rows**, the review's "How to know it is done": the oracle's mutants of
-  the parts of each evidence form are all refused under `tunings=all`,
-  and `check.sh`'s sample needs no mutant of each hypothesis.
+- **Rows.** Every mutant of a part of each evidence form is refused, by its
+  try in `check.sh` and in full under `tunings=all`.
 - **Needs.** Unit 20. 11c's mutants are measured by it.
 - **Size.** S to M, about 500 lines of the kernel.
 
