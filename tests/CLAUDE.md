@@ -85,10 +85,7 @@ and `array_of_plain_is_plain`, which the compiler does not read yet,
 and `packing_keeps_bytes` and `every_address_is_aligned_for_unaligned`; its first line imports of `std.memory` only what it names.
 `tests/std/invariant.lus` holds `library/invariant.lus` but `create`,
 whose `NoMask` the compiler does not read yet, and
-`tests/std/atomic.lus` holds `library/atomic.lus` but the laws of the
-order of views and the two that pair what they read
-(`pending_pair`, `released_pair`), whose proofs need a goal split on a
-`match`. When the compiler reads the library
+`tests/std/atomic.lus` is `library/atomic.lus` whole. When the compiler reads the library
 whole, the runner's root becomes `library/` and `tests/std` goes. No file under `tests/std` is
 a test. `tests/std` is checked once a run for each set of limits a
 program is checked under, and each program takes its modules from that

@@ -1,6 +1,4 @@
-// atomic.lus, as `library/atomic.lus` writes it but for the laws of the
-// order of views and `pending_pair` and `released_pair` (`tests/CLAUDE.md`).
-//
+// atomic.lus
 // Cells that several threads read and write at once, each with one
 // instruction. prelude.lus and fixed_integers.lus are in scope.
 //
@@ -198,6 +196,83 @@ public Released = function (P: tracked Type, thread: ThreadId) -> tracked Type {
     (v: View, did: Releases(v, thread), kept: At(P, v))
 };
 
+// The order of views is an order: each location is ordered by `<=` of Natural.
+public view_less_or_equal_is_reflexive = tracked function (a: View) -> (less_or_equal: ViewLessOrEqual(a, a)) {
+    (less_or_equal = .(function (at) { _ }))
+};
+
+public natural_less_or_equal_is_transitive = tracked function (
+    a: View = _,
+    b: View = _,
+    c: View = _,
+    left: ViewLessOrEqual(a, b) = _,
+    right: ViewLessOrEqual(b, c) = _,
+) -> (less_or_equal: ViewLessOrEqual(a, c)) {
+    (less_or_equal = .(function (at) {
+        below = left.at_each(at);
+        above = right.at_each(at);
+        _
+    }))
+};
+
+// The step of `time_in` at one stamp keeps the order of the time after it,
+// and is above it.
+time_step_mono = function (first: Stamp, at: Natural, x: Natural, y: Natural, less_or_equal: x <= y)
+    -> match first.at == at {
+            .Yes { x + truncated_difference(first.time, x) }
+            .No { x }
+        } <= match first.at == at {
+            .Yes { y + truncated_difference(first.time, y) }
+            .No { y }
+        } {
+    match first.at == at {
+        .Yes { _ }
+        .No { _ }
+    }
+};
+
+stamp_step_keeps_lower_bound = function (first: Stamp, at: Natural, z: Natural, x: Natural, less_or_equal: z <= x)
+    -> z <= match first.at == at {
+        .Yes { x + truncated_difference(first.time, x) }
+        .No { x }
+    } {
+    match first.at == at {
+        .Yes { _ }
+        .No { _ }
+    }
+};
+
+// A list of stamps appended to another has seen, at each location, what
+// either has.
+append_sees_time_of_left = function (left: List(Stamp), right: List(Stamp), at: Natural)
+    -> time_in(left, at) <= time_in(append(left, right), at) {
+    match left {
+        .Nil { _ }
+        .Prepend(first, rest) {
+            time_step_mono(first, at, time_in(rest, at), time_in(append(rest, right), at), self(rest, right, at))
+        }
+    }
+};
+
+append_sees_time_of_right = function (left: List(Stamp), right: List(Stamp), at: Natural)
+    -> time_in(right, at) <= time_in(append(left, right), at) {
+    match left {
+        .Nil { _ }
+        .Prepend(first, rest) {
+            stamp_step_keeps_lower_bound(first, at, time_in(right, at), time_in(append(rest, right), at), self(rest, right, at))
+        }
+    }
+};
+
+// Each of two views is below their join.
+public left_view_is_at_most_join = tracked function (a: View, b: View = _) -> (less_or_equal: ViewLessOrEqual(a, join(a, b))) {
+    (less_or_equal = .(function (at) { append_sees_time_of_left(a.stamps, b.stamps, at) }))
+};
+
+public right_view_is_at_most_join = tracked function (a: View, b: View = _) -> (less_or_equal: ViewLessOrEqual(b, join(a, b))) {
+    (less_or_equal = .(function (at) { append_sees_time_of_right(a.stamps, b.stamps, at) }))
+};
+
 public external in_none: tracked function () -> (saw: In(none));
 public external in_mono: tracked function (a: View = _, b: View = _, less_or_equal: ViewLessOrEqual(a, b) = _, saw: In(b) = _)
     -> (saw: In(a));
@@ -307,6 +382,26 @@ public pending_objective = tracked function (
     at_objective(objective = objective, kept = stamped)
 };
 
+// Two pending are pending at the join of their views, which the thread will
+// have seen once it acquires.
+public pending_pair = tracked function (
+    P: tracked Type,
+    Q: tracked Type,
+    thread: ThreadId,
+    left: Pending(P, thread),
+    right: Pending(Q, thread),
+) -> (pending: Pending((left: P, right: Q), thread)) {
+    (v = a, will = left_will, kept = left_kept) = left;
+    (v = b, will = right_will, kept = right_kept) = right;
+    (will = both) = acquires_join(a, b, thread);
+    (less_or_equal = left_less_or_equal) = left_view_is_at_most_join(a, b = b);
+    (less_or_equal = right_less_or_equal) = right_view_is_at_most_join(a, b = b);
+    (kept = left_up) = at_mono(P = P, a = a, b = join(a, b), less_or_equal = left_less_or_equal, kept = left_kept);
+    (kept = right_up) = at_mono(P = Q, a = b, b = join(a, b), less_or_equal = right_less_or_equal, kept = right_kept);
+    (kept = paired) = at_pair(left = left_up, right = right_up);
+    (pending = (v = join(a, b), will = both, kept = paired))
+};
+
 public pending_unpair = tracked function (
     P: tracked Type = _,
     Q: tracked Type = _,
@@ -369,6 +464,26 @@ public released_objective = tracked function (
     (did = nothing) = released_none(thread);
     (kept = stamped) = at_plain(P, v = none, objective = objective, held = held);
     released_at(P, v = none, thread, kept = stamped)
+};
+
+// Two released are released at the join of their views, which the thread
+// has released.
+public released_pair = tracked function (
+    P: tracked Type,
+    Q: tracked Type,
+    thread: ThreadId,
+    left: Released(P, thread),
+    right: Released(Q, thread),
+) -> (released: Released((left: P, right: Q), thread)) {
+    (v = a, did = left_did, kept = left_kept) = left;
+    (v = b, did = right_did, kept = right_kept) = right;
+    (did = both) = releases_join(a, b, thread);
+    (less_or_equal = left_less_or_equal) = left_view_is_at_most_join(a, b = b);
+    (less_or_equal = right_less_or_equal) = right_view_is_at_most_join(a, b = b);
+    (kept = left_up) = at_mono(P = P, a = a, b = join(a, b), less_or_equal = left_less_or_equal, kept = left_kept);
+    (kept = right_up) = at_mono(P = Q, a = b, b = join(a, b), less_or_equal = right_less_or_equal, kept = right_kept);
+    (kept = paired) = at_pair(left = left_up, right = right_up);
+    (released = (v = join(a, b), did = both, kept = paired))
 };
 
 public released_unpair = tracked function (
