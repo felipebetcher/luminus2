@@ -1481,9 +1481,25 @@ fn is_literal(check: &Ck<'_>, operand: &Operand) -> Option<bool> {
 /// Whether a part is an operator of arithmetic.
 fn is_arithmetic(check: &Ck<'_>, node: Node) -> bool {
     matches!(
-        check.run().statement.expression(node),
+        check.run().statement.expression(grouped(check, node)),
         Expression::Operation { level, .. } if level != luminus_syntax::Level::Comparison
     )
+}
+
+/// What a block with no statement inside an expression groups: the
+/// block only groups (`language/values.md`, Hoisting), so an operator of
+/// arithmetic inside it counts as its leaves. A loop over the blocks.
+fn grouped(check: &Ck<'_>, mut node: Node) -> Node {
+    let statement = check.run().statement;
+    while let Expression::Block {
+        mut items,
+        has_value: true,
+    } = statement.expression(node)
+        && let (Some(value), None) = (items.next(), items.next())
+    {
+        node = value;
+    }
+    node
 }
 
 /// An operand walked, where it has a type of its own. One that takes its
@@ -1785,6 +1801,7 @@ enum Sum {
 /// as the operators nest, on the stack that grows.
 fn leaves(check: &mut Ck<'_>, node: Node) -> Elab<Sum> {
     let statement = check.run().statement;
+    let node = grouped(check, node);
     match statement.expression(node) {
         Expression::Operation { operands, level } if level != luminus_syntax::Level::Comparison => {
             let mut parts = Vec::new();

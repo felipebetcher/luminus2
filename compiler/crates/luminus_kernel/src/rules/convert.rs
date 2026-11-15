@@ -1290,15 +1290,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A call of a function the rules compute whose operand a rule that
     /// compares opens, as a float that a declared function gives
     /// (`equation.rs`): the call again at the operands opened, which the
-    /// machine then computes. None where no operand opens to a number,
-    /// a word or a float literal.
+    /// machine then computes, and what waits on it eliminated again. The
+    /// call is the neutral itself or the bottom of its spine, under the
+    /// projections and the `match`es on it, as `equation_step` finds a
+    /// declared call. None where no operand opens to a number, a word or
+    /// a float literal. Time: the levels of the spine, and the operands.
     fn operands_step(
         &mut self,
         neutral: Neutral<R::Unknown>,
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        let Some(call) = self.state.computed_call(&self.run, neutral) else {
-            return Ok(None);
+        let mut eliminations = Vec::new();
+        let mut at = neutral;
+        let call = loop {
+            if let Some(call) = self.state.computed_call(&self.run, at) {
+                break call;
+            }
+            let node = self.state.region.neutrals[at.0];
+            match (node.of, node.elimination) {
+                (Some(of), Some(elimination)) => {
+                    eliminations.push(elimination);
+                    at = of;
+                }
+                _ => return Ok(None),
+            }
         };
+        let neutral = at;
         let given = crate::rules::evaluate::State::arguments_given(&call);
         let mut values = Vec::with_capacity(given as usize);
         let mut opened = false;
@@ -1320,11 +1336,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let node = self.state.region.neutrals[neutral.0];
         let arguments = self.state.run_of(&values);
-        Ok(Some(self.state.region.neutral(
+        let mut value = self.state.region.neutral(
             node.head,
             node.of,
             Some(Elimination::Apply(arguments)),
-        )))
+        );
+        while let Some(elimination) = eliminations.pop() {
+            value = self.state.eliminate_value(&self.run, value, elimination)?;
+        }
+        Ok(Some(value))
     }
 
     /// A neutral with its head opened; none where its head does not
