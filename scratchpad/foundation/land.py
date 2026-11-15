@@ -36,7 +36,8 @@ the work of others.
 A request that does not rebase on `main` is refused with the files in
 conflict. When its branch asks again it is placed under the requests it
 conflicts with, which are stacked again above it, so that no branch is
-refused twice in a row for what landed ahead of it.
+refused twice in a row for what landed ahead of it. It waits only for a
+place that is itself held for a branch refused before.
 
 `main` is checked out in $MAIN, where other sessions commit documents on
 it. A test of a commit stands for another commit as long as the two differ
@@ -110,14 +111,16 @@ class Request:
 
 class Place:
     """A request in the stack: `commit` is its work rebased on the place
-    under it, `alone` whether a test of the work stands for it, and
-    `since` when it was given that commit."""
+    under it, `alone` whether a test of the work stands for it, `held`
+    whether its branch was refused for a conflict before, and `since` when
+    it was given that commit."""
 
     def __init__(self, request):
         self.branch = request.branch
         self.asked = request.asked
         self.commit = None
         self.alone = False
+        self.held = False
         self.since = time.time()
 
 
@@ -326,6 +329,7 @@ class Queue:
             if git(MAIN, "rev-parse", "-q", "--verify", request.asked + "^").returncode:
                 self.settle(place, "refused: the commit under the request is not there")
                 continue
+            place.held = request.branch in self.first
             files = self.put(place, self.top())
             if not files:
                 self.stack.append(place)
@@ -334,7 +338,10 @@ class Queue:
             main = self.main()
             if self.stack:
                 files = self.put(place, main)
-            if not files and request.branch in self.first:
+            # Two branches refused before that conflict with each other
+            # would take the bottom from one another at every turn: the
+            # one that holds a place keeps it.
+            if not files and place.held and not any(other.held for other in self.stack):
                 say(f"{place.branch}: it was refused for a conflict, and goes under the stack")
                 self.stack_again([place], self.stack)
             elif not files:
