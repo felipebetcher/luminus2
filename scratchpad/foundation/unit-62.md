@@ -158,31 +158,92 @@ solution.
 
 ### One driver of stages (cause 3)
 
-- One list, in order: the one value of the type, the token, the table
-  of instances, a hypothesis, the deciders, the default. Each is a
-  function of an unknown in its own scope (`Own`) and a `When`, to
-  `Staged {Solved, Failed, Blocked(Unknown), NotMine}`.
-- One driver, `stages(check, unknown, when)`. It runs the list from the
-  end of a statement, from the end of the definition and from a wake,
-  and keeps a blocked answer as the wait. `Waits::Decision(hole)` becomes
-  `Waits::Stages(unknown)`, and a wake runs the list again. What differs
-  between the three entry points is `When` and nothing else. So
-  `from_table`, `hypothesis` and `decide` each have one caller.
-- A quiet caller that gets `Blocked` leaves the hole to the stages, with
-  what to report if it fails in the end:
-  - `rows.rs`: the proof that related values give one value is a hole
-    the stages decide. It reports LUS2002 where it fails at the end.
-  - `casts.rs`: the cast is written with its proof a hole the stages
-    decide. It reports LUS2001, with both types, where that fails.
-  - `tokens/request.rs`: the request answers `Blocked`, and the token
-    is a stage that waits. The moves program needs more than a wait: its
-    answer is a split of `h` written in front of the call, and at the end
-    of a statement only a token as it stands answers. So a request that
-    is blocked reserves its moves in front (`Check::reserve`, a statement
-    whose part is an unknown) and the stage writes them once it is
-    answered; no move is written twice and none is given up.
-  - `measure.rs` and `contents.rs`: they wait the same way, with no
-    program of their own (the measure program above shows nothing).
+What `main` holds: the stages are run by hand in four places of
+`unify.rs`: `settle` (the end of a statement, and of the definition with
+`at_last`), `settle_hypotheses` (a scope that closes before its
+statement ends), and `drain_since` (a woken `Waits::Decision`, which
+asks the table and the deciders and no hypothesis). Each runs its own
+subset in its own order, and the end of a statement runs them unknown by
+unknown, so the default of one unknown is given before the decider of
+the next one is asked.
+
+- **The list.** `Stage::{Token, OneValue, Table, Hypothesis, Deciders,
+  Default}`, in that order, one array. Each is a function of the open
+  unknown (`Open`: the unknown, its type, place, role and refinement,
+  read once from its entry) and the `Ending`, to
+  `Staged::{Solved, Waits(Unknown), NotMine}`. A failure is an error,
+  reported by the stage where its `When` says so.
+- **The endings.** `Ending::{Scope, Statement, Woken, Definition}`: a
+  scope that closes before its statement ends, the end of a statement,
+  a wake, the end of the definition. One function says which stages each
+  runs and with which `When` the deciders are asked; nothing else
+  differs. `Scope` runs the table, a hypothesis and the deciders, since
+  a default given before the statement ends fixes what the statement
+  would. `Definition` runs no default, since the statement gave it.
+- **The order is stage by stage, not unknown by unknown.** Over the
+  unknowns of a statement, every unknown takes a stage before any takes
+  the next, so every default comes after every other stage of the
+  statement. This is Rust's fallback, which runs only once no obligation
+  can be selected; with the waits it is what makes an answer not follow
+  the order of the unknowns: a decider that reads an unknown a later
+  default fixes is blocked, waits, and is woken by the default.
+  `propositions_with_unknowns`, which answers several holes together, is
+  the joint form of `Hypothesis` and stays after the list.
+- **The wait is kept by the driver.** A stage that answers `Waits(on)`
+  is kept as `Waits::Stages(unknown)` on `on`, and a wake runs the list
+  again with `Ending::Woken`. `Waits::Decision` goes; the deciders keep
+  only the hypotheses of the scope (`kept_decisions`).
+- `from_table`, `hypothesis` and `decide` are called from the stages
+  alone: a line of `DECIDERS` each (row 4).
+
+**The second net (row 3).** A field of `Tuning` (`luminus_kernel`,
+`run.rs`), `woken: Woken::{InTurn, LastReversed}`: with `LastReversed`
+nothing woken is taken up until the definition ends, and then in the
+reverse order of the wakes. `tunings` runs every program so, as any
+tuning, and the diagnostics must be the same.
+
+**The quiet callers.**
+
+- `rows.rs` already leaves a blocked proof to the stages (step 1). What
+  is left is the literal in the copies of the branch, traced in the
+  step.
+- `casts.rs`, `decided_equation`: where the quiet goal is blocked, the
+  cast is written with its proof a hole the stages decide. The entry of
+  that hole says what its failure is reported as: LUS2001 with both
+  types, the error the cast stood for (`Purpose::Hole`, a field read by
+  `deciders::reported`).
+- `tokens/request.rs`, `measure.rs`: see "Moved out" below.
+- `contents.rs` asks only parts of its goal since step 1; nothing.
+
+**Inside a decider.** `quietly` and `hole_quietly` refuse where a goal
+is in work (`run.searching` is some), and the two asked from inside a
+decider today, `decided::from_given` (the closure of `equality.rs`) and
+`judgment.rs`'s premise if any is left, become parts of the goal
+(`Goal::part`). A line of `DECIDERS` lists who may call `quietly(`.
+The budget of a search (`Searching`) is made only by the driver's
+`run`: `decided.rs`, `searched`, takes the question in work's and never
+a fresh one of the limits.
+
+**`operators.rs`, `comparison`**: an operand whose type waits makes the
+comparison wait on it, and picks no `Natural`.
+
+### Moved out of step 2
+
+- **The moves program** (`tokens/`). A blocked request has no right
+  answer within its statement: the moves it would write go in front of
+  its call, and every later request at its address reads the tokens
+  those moves leave. Waiting there needs the request's moves reserved
+  in front (`Check::reserve`) and every later request at the same
+  address waiting on it, a sequencing of the search the search does not
+  have. That is the search's design (unit 26 rewrites every move over a
+  trait), and too large to carry here. In step 2 a blocked request is
+  no "no": it stops, with LUS2002 at the unknown it read ("cannot infer
+  `n`; write `n = ...`"), so the program says what to write instead of
+  a part it does not lack.
+- **The measure** (`measure.rs`): a column blocked at a call is not
+  "not decided there". With no program that shows it, step 2 gives the
+  measure's search a third answer, and a measure that found no column
+  because one was blocked says LUS2002 at the unknown, as the moves do.
 
 ### One store of kept answers
 
