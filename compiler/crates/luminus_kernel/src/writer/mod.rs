@@ -9,4 +9,5 @@ pub(crate) mod proof;
 pub(crate) mod quote;
 pub(crate) mod ranks;
 pub(crate) mod rule_stands;
+pub(crate) mod search;
 pub(crate) mod writes;

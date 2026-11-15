@@ -36,8 +36,9 @@ The crate is three modules, and what each reaches is held by its type.
 `rules/` is the rules every run runs; `oracle/` is `Kernel::admit` and the
 facts its run keeps; `writer/` is what only a run that writes a block with
 unknowns reaches: the `Writer`, the rules that need a `Writes` run, quote,
-and what a proposer searches for, the ranks of levels (`ranks.rs`) and
-whether a lemma states a rule (`rule_stands.rs`). The run of
+and what a proposer searches for, the ranks of levels (`ranks.rs`),
+whether a lemma states a rule (`rule_stands.rs`), and what a search asks
+of the count's log and of a `match` before it is written (`search.rs`). The run of
 `Kernel::admit` is no `Writes`, and its `Writing` is `Reads`, so it cannot
 reach the writer, and no file of `rules/` or `oracle/` names it
 (`luminus_cli/tests/structure.rs`).
@@ -222,8 +223,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`Check::later`) and walks it inside `Check::resume`: its events are
   replayed where the part stands. Whether the path to what is walked now
   used a local, or a field of it, is answered from an index of its uses
-  in the log and the `match`es open (`Check::spent`), for a driver that
-  searches what is left: as the path stood where a part walked later was
+  in the log and the `match`es open (`Check::spent`, `writer/search.rs`),
+  for a driver that searches what is left: as the path stood where a part walked later was
   marked, inside `Check::as_at`, for a search answered after its
   statement went on. A record a statement opened into names holds its
   fields there (`opened_into_names`), and a use that read a field of it

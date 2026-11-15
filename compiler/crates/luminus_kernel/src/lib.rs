@@ -27,7 +27,7 @@ pub use rules::join::JoinBinding;
 pub use rules::judgment::{Bound as Reached, JudgedFacts, Judgment};
 pub use rules::level::{Found, Level};
 pub use rules::matching::{
-    BranchPart, Exclusion, Hypothesis, Motive, Offer, Probe, Respects, RespectsPart, Stated, Taking,
+    BranchPart, Exclusion, Hypothesis, Motive, Offer, Respects, RespectsPart, Stated, Taking,
 };
 pub use rules::numbers::Numeric;
 pub use rules::numbers::integer_spelling;
@@ -59,4 +59,5 @@ pub use writer::quote::{
 };
 pub use writer::ranks::LeastRanks;
 pub use writer::rule_stands::{Rank, RuleRefused, rule_stands};
+pub use writer::search::Probe;
 pub use writer::writes::{ConstructorAt, Late, Reserved, Writes};

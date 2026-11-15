@@ -352,7 +352,7 @@ pub(crate) enum Position {
 #[must_use]
 pub struct Later<U, P> {
     /// The event that stands for the part; none where it is erased.
-    splice: Option<u32>,
+    pub(crate) splice: Option<u32>,
     erased: u32,
     /// The serial of the position it stood in, so that a part kept with
     /// it is taken where it was walked.
@@ -362,7 +362,7 @@ pub struct Later<U, P> {
     /// The `match`es whose branches were being walked where it stood, by
     /// its place among `Count::paths`: the path to it, which a search
     /// answered later reads (`Check::as_at`).
-    path: u32,
+    pub(crate) path: u32,
 }
 
 impl<U, P> Later<U, P> {
@@ -811,23 +811,24 @@ pub(crate) struct Count<U, P> {
     /// Each use logged, by its local: the event of the use and the event
     /// it stands at, which differ for a part walked later (`resume`), for
     /// whoever asks whether a path used a value (`Check::spent`).
-    uses: std::collections::HashMap<Local<U>, Vec<(u32, u32)>, luminus_structures::WordBuildHasher>,
+    pub(crate) uses:
+        std::collections::HashMap<Local<U>, Vec<(u32, u32)>, luminus_structures::WordBuildHasher>,
     /// The `Splice` of each part walked apart or later, by the first event
     /// of its walk: a use there stands where the part does, inside the
     /// subjects around the splice (`spent`).
-    splices: std::collections::HashMap<u32, u32, luminus_structures::WordBuildHasher>,
+    pub(crate) splices: std::collections::HashMap<u32, u32, luminus_structures::WordBuildHasher>,
     /// Where a part walked later stands while it is walked: the uses
     /// logged then stand there.
     standing_at: Option<u32>,
     /// The `match`es whose branches are being walked, outermost first:
     /// the event that began each, and that of each of its branches.
-    open_branches: Vec<(u32, Vec<u32>)>,
+    pub(crate) open_branches: Vec<(u32, Vec<u32>)>,
     /// The `match`es open where each part walked later stood, as
     /// `open_branches` was there (`Later::path`).
-    paths: Vec<Vec<(u32, Vec<u32>)>>,
+    pub(crate) paths: Vec<Vec<(u32, Vec<u32>)>>,
     /// Where a search answered later stands: the event before which its
     /// path ends, and the `match`es open there (`Check::as_at`).
-    reading_at: Option<(u32, u32)>,
+    pub(crate) reading_at: Option<(u32, u32)>,
     /// The copies the replays of the block demanded, each with the
     /// member in work and the place of its call, walked when the block
     /// ends (`copies.rs`).
@@ -1389,50 +1390,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             place: self.count.place,
             path: self.count.paths.len() as u32 - 1,
         }
-    }
-
-    /// Reads the path where `later` stood while `read` runs: `spent` and
-    /// `opened_into_names` answer of the uses before it, on the path to
-    /// it, as a search answered later than where it stood asks. O(1).
-    pub fn as_at<T>(
-        &mut self,
-        later: &Later<R::Unknown, R::Place>,
-        read: impl FnOnce(&mut Self) -> T,
-    ) -> T {
-        let Some(splice) = later.splice else {
-            return read(self);
-        };
-        let outer = self.count.reading_at.replace((splice, later.path));
-        let answer = read(self);
-        self.count.reading_at = outer;
-        answer
-    }
-
-    /// The `match`es open on the path being read, and the event before
-    /// which it ends.
-    fn path_read(&self) -> (Option<u32>, &[(u32, Vec<u32>)]) {
-        match self.count.reading_at {
-            Some((splice, path)) => (
-                Some(splice),
-                self.count
-                    .paths
-                    .get(path as usize)
-                    .map_or(&[][..], Vec::as_slice),
-            ),
-            None => (None, &self.count.open_branches),
-        }
-    }
-
-    /// A token whoever searches found for a binder a call left out,
-    /// where `later` marked the binder: `walk` walks the part found
-    /// there, a local or a field of one, which is used there as a part
-    /// written there would be. O(1) beside the walk.
-    pub fn found_at<T>(
-        &mut self,
-        later: &Later<R::Unknown, R::Place>,
-        walk: impl FnOnce(&mut Self) -> T + Send,
-    ) -> T {
-        self.resume(later, (), |check, ()| walk(check)).0
     }
 
     /// Walks a part where `later` marked it: the events of the walk are
@@ -2088,120 +2045,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.count.open_branches.pop();
         }
         self.log(Event::EndBranches);
-    }
-
-    /// Whether a statement on the path to what is walked now opened
-    /// `local` into names, one for each field: its fields are those
-    /// names, and a search reads them and not the local. O(the uses of
-    /// the local).
-    #[must_use]
-    pub fn opened_into_names(&self, local: Local<R::Unknown>) -> bool {
-        let Some(uses) = self.count.uses.get(&local) else {
-            return false;
-        };
-        let (until, open) = self.path_read();
-        'uses: for &(event, stands) in uses.iter().rev() {
-            if until.is_some_and(|until| event >= until) {
-                continue;
-            }
-            for (_, branches) in open {
-                if let Some(&current) = branches.last()
-                    && branches.first().is_some_and(|&first| first <= stands)
-                    && stands < current
-                {
-                    continue 'uses;
-                }
-            }
-            if let Some(before) = (event as usize).checked_sub(1)
-                && let Some(Event::EnterSubject {
-                    kind: SubjectKind::Opened { .. },
-                    ..
-                }) = self.count.events.get(before)
-            {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Where the path to what is walked now used `local`, or a part of
-    /// it that holds the field path `path`: a use of the local, or of a
-    /// field read of it on the way to the path, that stands on the path
-    /// and not in an earlier branch of a `match` whose branches are still
-    /// being walked. A use whose position the replay finds erased is
-    /// taken as one too: what asks is a search, which the replay checks.
-    /// O(the uses of the local, each the fields read of it).
-    #[must_use]
-    pub fn spent(&self, local: Local<R::Unknown>, path: &[u32]) -> Option<R::Place> {
-        self.spent_reading(local, path, true)
-    }
-
-    /// As `spent`, of a use that read a field of the local on the way:
-    /// the field at `path` of a record a statement opened is the name it
-    /// gave the field, and a use of the record whole is the opening's.
-    #[must_use]
-    pub fn spent_through_field(&self, local: Local<R::Unknown>, path: &[u32]) -> Option<R::Place> {
-        self.spent_reading(local, path, false)
-    }
-
-    fn spent_reading(
-        &self,
-        local: Local<R::Unknown>,
-        path: &[u32],
-        whole: bool,
-    ) -> Option<R::Place> {
-        let uses = self.count.uses.get(&local)?;
-        let (until, open) = self.path_read();
-        'uses: for &(event, stands) in uses.iter().rev() {
-            if until.is_some_and(|until| event >= until) {
-                continue;
-            }
-            for (_, branches) in open {
-                if let Some(&current) = branches.last()
-                    && branches.first().is_some_and(|&first| first <= stands)
-                    && stands < current
-                {
-                    continue 'uses;
-                }
-            }
-            let Some(&Event::Use { place, .. }) = self.count.events.get(event as usize) else {
-                continue;
-            };
-            // The fields read of it, the first read first: the subjects
-            // around the use, innermost first. A use that begins the walk
-            // of a part walked apart stands where its splice does.
-            let mut read = Vec::new();
-            let mut at = event as usize;
-            while let Some(before) = at.checked_sub(1) {
-                match self.count.events[before] {
-                    Event::EnterSubject {
-                        kind: SubjectKind::Project { field, .. },
-                        ..
-                    } => read.push(field),
-                    // A record a pattern opens is not used: its names are.
-                    Event::EnterSubject {
-                        kind: SubjectKind::Opened { .. },
-                        ..
-                    } => continue 'uses,
-                    Event::Spliced { .. } => match self.count.splices.get(&(at as u32)) {
-                        Some(&splice) => {
-                            at = splice as usize;
-                            continue;
-                        }
-                        None => break,
-                    },
-                    _ => break,
-                }
-                at = before;
-            }
-            if (whole || !read.is_empty())
-                && read.iter().zip(path).all(|(one, other)| one == other)
-                && read.len() <= path.len()
-            {
-                return Some(place);
-            }
-        }
-        None
     }
 
     /// Asks what a rule owes of a class: now where the class is known, at
