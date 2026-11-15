@@ -65,10 +65,9 @@ use crate::deciders::{Answer, Failure, Goal, Proof};
 use crate::unify::Own;
 use luminus_decide::{Answer as Searched, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_kernel::{Reading, Source, StandsFor, Value};
+use luminus_kernel::{Reading, StandsFor, Value};
 use luminus_structures::{Integer, Rational};
 use luminus_terms::Unknown;
-use luminus_terms::arithmetic::{Certificate, FactRef, Step};
 
 use crate::elaboration::{Ck, Elab, Stop};
 use crate::names::At;
@@ -187,19 +186,31 @@ fn from_hypotheses(
     let hypotheses = hypotheses.as_slice();
     match answer {
         Searched::Refuted(certificate) => {
-            let used = used(&reading, &certificate);
-            let values: Vec<Value<Unknown>> =
-                used.iter().map(|&place| hypotheses[place].0).collect();
-            let types: Vec<Value<Unknown>> =
-                used.iter().map(|&place| hypotheses[place].1).collect();
-            // The hypotheses used, read alone, are what the term holds.
-            let words = match check.read_hole(&types, type_)? {
-                Some(alone) => match searched(check, &alone.problem) {
-                    Searched::Refuted(certificate) => certificate.to_words(),
-                    _ => return Err(fault(check, goal.at())),
-                },
-                None => return Err(fault(check, goal.at())),
+            // The hypotheses the certificate names, read alone and
+            // searched again, until the certificate names each of them:
+            // the term holds those and no other (`Reading::named`). Each
+            // round only drops, so it ends.
+            let mut used: Vec<(Value<Unknown>, Value<Unknown>)> = reading
+                .named(&certificate)
+                .into_iter()
+                .map(|place| hypotheses[place])
+                .collect();
+            let words = loop {
+                let types: Vec<Value<Unknown>> = used.iter().map(|&(_, type_)| type_).collect();
+                let Some(alone) = check.read_hole(&types, type_)? else {
+                    return Err(fault(check, goal.at()));
+                };
+                let Searched::Refuted(certificate) = searched(check, &alone.problem) else {
+                    return Err(fault(check, goal.at()));
+                };
+                let named = alone.named(&certificate);
+                if named.len() == used.len() {
+                    break certificate.to_words();
+                }
+                used = named.into_iter().map(|place| used[place]).collect();
             };
+            let (values, types): (Vec<Value<Unknown>>, Vec<Value<Unknown>>) =
+                used.into_iter().unzip();
             let named: Vec<luminus_kernel::Local<Unknown>> =
                 conditions.iter().filter_map(|step| step.names).collect();
             let locals = read_locals(check, goal, (&values, &types), &named)?;
@@ -481,47 +492,6 @@ pub(crate) fn read_locals(
         order.push(scope[binders[at]]);
     }
     Ok(order)
-}
-
-/// The places of the hypotheses whose statements a certificate names,
-/// in order.
-fn used(reading: &Reading<Unknown>, certificate: &Certificate) -> Vec<usize> {
-    let mut used = Vec::new();
-    let mut note = |source: Option<&Source>| {
-        if let Some(Source::Hypothesis(place)) = source {
-            used.push(*place);
-        }
-    };
-    let fact = |fact: &FactRef, note: &mut dyn FnMut(Option<&Source>)| {
-        if let FactRef::Problem(index) = fact {
-            note(reading.facts.get(*index as usize));
-        }
-    };
-    for step in &certificate.steps {
-        match step {
-            Step::Add { parts } => {
-                for (part, _) in parts {
-                    fact(part, &mut note);
-                }
-            }
-            Step::Divide { fact: part, .. } | Step::End { fact: part } => fact(part, &mut note),
-            Step::Use { guarded, guards } => {
-                note(reading.guarded.get(*guarded as usize));
-                for guard in guards {
-                    fact(guard, &mut note);
-                }
-            }
-            Step::Differ { difference } => note(reading.differences.get(*difference as usize)),
-            Step::Multiply { left, right } => {
-                fact(left, &mut note);
-                fact(right, &mut note);
-            }
-            Step::Split { .. } | Step::Product { .. } => {}
-        }
-    }
-    used.sort_unstable();
-    used.dedup();
-    used
 }
 
 /// Whether values give a product of unknowns another value than the

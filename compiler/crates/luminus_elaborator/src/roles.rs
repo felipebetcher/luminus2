@@ -115,6 +115,9 @@ roles! {
     Objective = "Objective",
     Splits = "Splits",
     Capturable = "Capturable",
+    NoSize = "NoSize",
+    Plain = "Plain",
+    NoMask = "NoMask",
     Depth = "depth",
     Nodes = "nodes",
     Computes = "Computes",
@@ -350,7 +353,7 @@ roles! {
     Number = "number": "function (n: FixedInteger(.Unsigned, .Bits8)) -> Byte",
     Piece = "piece": "ghost function (T: Type = _, of: Pointer(T), k: Natural) -> Byte",
     AddressAs = "address_as": "ghost function (U: Type = _, T: Type, of: Pointer(U)) -> Pointer(T)",
-    ReadCellsMakeValidArray = "read_cells_make_valid_array": "ghost function (T: free Type = _, n: Natural = _, bytes: List(Content(Byte)) = _, cells: List(Content(T)), long: length(cells) == n, keeps: whole(layout(Array(T, n))) == .Yes, bytes_long: length(bytes) == size_of(layout(Array(T, n))), filled: FilledCells(cells), bounded: _, read: _) -> Valid(Array(T, n), bytes)",
+    ReadCellsMakeValidArray = "read_cells_make_valid_array": "ghost function (T: linear Type = _, n: Natural = _, bytes: List(Content(Byte)) = _, cells: List(Content(T)), long: length(cells) == n, keeps: whole(layout(Array(T, n))) == .Yes, bytes_long: length(bytes) == size_of(layout(Array(T, n))), filled: FilledCells(cells), bounded: _, read: _) -> Valid(Array(T, n), bytes)",
     FromNumbers = "from_numbers": "ghost function (sign: Sign, width: Width = _, values: List(FixedInteger(.Unsigned, .Bits8))) -> FixedInteger(sign, width)",
     Numbers = "numbers": "function (values: List(FixedInteger(.Unsigned, .Bits8))) -> List(Byte)",
     Whole = "whole": "function (layout: _) -> _",
@@ -889,6 +892,24 @@ impl<'s> Elaboration<'s> {
             self.program
                 .home(Arc::as_ptr(block) as usize)
                 .and_then(|module| module.names.role_of(block, member))
+        })
+    }
+}
+
+impl Role {
+    /// The role of the former of a judgment read off a type; none for
+    /// `Depth`, which is no goal.
+    #[must_use]
+    pub fn of_judgment(judgment: luminus_terms::Judgment) -> Option<Self> {
+        use luminus_terms::Judgment;
+        Some(match judgment {
+            Judgment::Objective => Self::Objective,
+            Judgment::Splits => Self::Splits,
+            Judgment::Capturable => Self::Capturable,
+            Judgment::NoSize => Self::NoSize,
+            Judgment::Plain => Self::Plain,
+            Judgment::NoMask => Self::NoMask,
+            Judgment::Depth => return None,
         })
     }
 }

@@ -110,7 +110,7 @@
 //! by cases at most four cases. Space: the problem and the atoms.
 
 use luminus_structures::{Integer, Rational};
-use luminus_terms::arithmetic::{Form, Guarded, Problem};
+use luminus_terms::arithmetic::{Certificate, FactRef, Form, Guarded, Problem, Step};
 use luminus_terms::{FractionLaw, Known, LawKind, Operation, Stating};
 
 use crate::rules::check::Check;
@@ -166,6 +166,52 @@ pub struct Reading<U> {
     pub calls: Vec<Value<U>>,
     /// Whether the goal reads the `depth` of a type.
     pub depth: bool,
+}
+
+impl<U> Reading<U> {
+    /// The places of the hypotheses whose statements a step of a
+    /// certificate names, in order: what the certificate reads of them.
+    /// A hypothesis read into the problem that no step names is not read
+    /// by the proof (`decided.rs`). O(the steps and the facts they name).
+    #[must_use]
+    pub fn named(&self, certificate: &Certificate) -> Vec<usize> {
+        let mut named = Vec::new();
+        let mut note = |source: Option<&Source>| {
+            if let Some(Source::Hypothesis(place)) = source {
+                named.push(*place);
+            }
+        };
+        let fact = |fact: &FactRef, note: &mut dyn FnMut(Option<&Source>)| {
+            if let FactRef::Problem(index) = fact {
+                note(self.facts.get(*index as usize));
+            }
+        };
+        for step in &certificate.steps {
+            match step {
+                Step::Add { parts } => {
+                    for (part, _) in parts {
+                        fact(part, &mut note);
+                    }
+                }
+                Step::Divide { fact: part, .. } | Step::End { fact: part } => fact(part, &mut note),
+                Step::Use { guarded, guards } => {
+                    note(self.guarded.get(*guarded as usize));
+                    for guard in guards {
+                        fact(guard, &mut note);
+                    }
+                }
+                Step::Differ { difference } => note(self.differences.get(*difference as usize)),
+                Step::Multiply { left, right } => {
+                    fact(left, &mut note);
+                    fact(right, &mut note);
+                }
+                Step::Split { .. } | Step::Product { .. } => {}
+            }
+        }
+        named.sort_unstable();
+        named.dedup();
+        named
+    }
 }
 
 /// How a hypothesis relates two values of one type.

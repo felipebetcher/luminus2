@@ -531,6 +531,7 @@ public external Capturable: function (P: Type) -> ghost Type;
 // (lang.md 4.8). It is what the state given to a thread, the
 // content of an invariant and the kept part of a trade have to be. A hole fills
 // it by looking at S, as it fills Splits.
+#[role(NoMask)]
 public external NoMask: function (S: Type) -> ghost Type;
 
 // ---- Quotients -------------------------------------------------------------
@@ -2612,6 +2613,7 @@ public align_of = function (layout: Layout) -> Natural {
 // NoSize(T) says that a T occupies nothing when the program runs: its layout
 // has no byte (lang.md 3.3). A hole of it is proved by computation where the
 // size computes, as `.Reflexivity`, or by a fact in scope.
+#[role(NoSize)]
 public NoSize = function (T: Type) -> ghost Type { size_of(layout(T)) == 0 };
 
 // ---- Contents and arrays ---------------------------------------------------
@@ -2640,6 +2642,13 @@ public NoSize = function (T: Type) -> ghost Type { size_of(layout(T)) == 0 };
 // It holds its T as a field does, so T is `strict`.
 #[role(Array), polarity(T = contained)]
 public external Array: function (T: linear Type, n: Natural) -> linear Type;
+
+// An array has a byte where its cells have one: its size is n times theirs.
+#[instance]
+public no_size_of_array = function (T: linear Type, n: Natural, none: NoSize(T)) -> NoSize(Array(T, n)) {
+    same: size_of(layout(Array(T, n))) == 0 = _;
+    same
+};
 
 #[role(Content)]
 public Content = ghost type (T: Type) {

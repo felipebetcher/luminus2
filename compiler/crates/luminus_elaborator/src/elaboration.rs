@@ -1163,12 +1163,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
         if let (luminus_terms::Stating::Instance(judgment), Some((block, former))) =
             (stating, named)
         {
-            let role = match judgment {
-                luminus_terms::Judgment::Objective => crate::roles::Role::Objective,
-                luminus_terms::Judgment::Splits => crate::roles::Role::Splits,
-                luminus_terms::Judgment::Capturable => crate::roles::Role::Capturable,
-                luminus_terms::Judgment::Depth => return None,
-            };
+            let role = crate::roles::Role::of_judgment(judgment)?;
             let (trait_block, trait_member) = self.role(role)?;
             let slot = (
                 (Arc::as_ptr(trait_block) as usize, trait_member),
@@ -1177,6 +1172,12 @@ impl<'s> Run<'s> for Elaboration<'s> {
             return match self.instance(slot) {
                 crate::operators::InTable::Declared(Some(block), member) => {
                     Some(self.stated_read(block, member))
+                }
+                // An instance whose declaration failed may be the one:
+                // what asks rests on it, as at the table's stage.
+                crate::operators::InTable::RestsOn(name, failure) => {
+                    crate::resolve::untyped(self, name, failure);
+                    None
                 }
                 _ => None,
             };
@@ -1480,6 +1481,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             ),
             Wrong::SequenceUnexpected => (Code::CannotInfer, "declare the type of the block"),
             Wrong::Positivity => (Code::NotStrictlyPositive, ""),
+            Wrong::OfItsThreadStored => (Code::OfItsThreadStored, ""),
             Wrong::DoesNotFit => (Code::IntegerLiteralDoesNotFit, ""),
             Wrong::NoNumber => (
                 Code::TypeMismatch,

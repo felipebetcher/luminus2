@@ -2212,10 +2212,44 @@ public external freeze_bytes: function (
 // of bits that the program does not control owes, as a register of the
 // hardware is (lang.md 3.5, 4.2). A hole fills it, by the rules of Valid, and
 // a generic function takes it as a premise and passes it on.
+#[role(Plain)]
 public Plain = function (T: Type) -> ghost Type {
     function (values: List(u8), long: length(numbers(values)) == size(T))
         -> Valid(T, contents(numbers(values)))
 };
+
+// The integer types and Byte are plain: each is a number of its bytes, so
+// every list of them is a value (lang.md 3.5). Each is proved by the rules
+// of Valid under the two binders of Plain, at each closed sign and width,
+// one width to a definition so that each is checked within its own budget.
+plain_of_bits8 = function (sign: Sign) -> Plain(FixedInteger(sign, .Bits8)) {
+    match sign { .Unsigned { function (values, long) { _ } } .Signed { function (values, long) { _ } } }
+};
+
+plain_of_bits16 = function (sign: Sign) -> Plain(FixedInteger(sign, .Bits16)) {
+    match sign { .Unsigned { function (values, long) { _ } } .Signed { function (values, long) { _ } } }
+};
+
+plain_of_bits32 = function (sign: Sign) -> Plain(FixedInteger(sign, .Bits32)) {
+    match sign { .Unsigned { function (values, long) { _ } } .Signed { function (values, long) { _ } } }
+};
+
+plain_of_bits64 = function (sign: Sign) -> Plain(FixedInteger(sign, .Bits64)) {
+    match sign { .Unsigned { function (values, long) { _ } } .Signed { function (values, long) { _ } } }
+};
+
+#[instance]
+public plain_of_fixed_integer = function (sign: Sign, width: Width) -> Plain(FixedInteger(sign, width)) {
+    match width {
+        .Bits8 { plain_of_bits8(sign) }
+        .Bits16 { plain_of_bits16(sign) }
+        .Bits32 { plain_of_bits32(sign) }
+        .Bits64 { plain_of_bits64(sign) }
+    }
+};
+
+#[instance]
+public plain_of_byte: Plain(Byte) = function (values, long) { _ };
 
 // ---- An array of plain cells -----------------------------------------------
 // Plain at an array is proved once, by recursion over its count, and not
@@ -2604,6 +2638,8 @@ public value_reads_alike_from_same_bytes = function (
             p3 = both_yes_gives_each_yes(p2.right);
             inside = same_bytes_hold_for_shorter_count(size, _, bytes, other, at, there, at_most_yes_gives_at_most(_, _, p2.left), same);
             word = contents(digits(niche_number(choice(constructors, value), held, low), width));
+            // The lambda below holds `value` at a layout it does not know.
+            objective = rep_objective(constructors);
             niche_value_reads_alike_from_same_bytes(is_held(constructors, value, held), bytes, other, at, there, niche, width, _, word, apart_in(constructors, value, 0, size), Held = Reads(constructors, value, bytes, at), Moved = Reads(constructors, value, other, there), at_most_yes_gives_at_most(_, _, p3.left), p3.right, function (fits, shared, got) {
                     self(constructors, value, bytes, other, at, there, 0, size, fits, shared, got)
                 }, inside, read)
@@ -2629,7 +2665,7 @@ public rep_cells_keeps_length = function (T: Type = _, cells: List(Content(T)))
 // window of size(T) numbers is read by `each`, and the read is moved to its
 // place among all the numbers (lang.md 3.5).
 public numbers_read_as_cells = function (
-    T: free Type = _,
+    T: linear Type = _,
     each: Plain(T),
     values: List(u8),
     k: Natural = _,
@@ -2724,7 +2760,7 @@ public array_of_whole_is_whole = function (
 // one by one from them.
 #[role(read_cells_make_valid_array)]
 public read_cells_make_valid_array = function (
-    T: free Type = _,
+    T: linear Type = _,
     n: Natural = _,
     bytes: List(Content(Byte)) = _,
     cells: List(Content(T)),
@@ -2746,7 +2782,8 @@ public read_cells_make_valid_array = function (
 // type too (lang.md 3.5): each window of size(T) numbers is read by `each`,
 // and the array is the list of what they read. It is how a hole of Plain at
 // an array is filled, with no cell written out.
-public array_of_plain_is_plain = function (T: free Type, n: Natural, sized: 0 < size(T), each: Plain(T))
+#[instance]
+public array_of_plain_is_plain = function (T: linear Type, n: Natural, each: Plain(T), sized: 0 < size(T))
     -> Plain(Array(T, n)) {
     function (values, long) {
         counted = transitivity(symmetry(length_of_numbers_is_length(values)), long);
@@ -2771,6 +2808,13 @@ public external Unaligned: function (T: free Type) -> free Type;
 // each law is one computation.
 public unaligned_size_is_size = function (T: free Type) -> size(Unaligned(T)) == size(T) { .Reflexivity };
 public unaligned_alignment_is_one = function (T: free Type) -> align(Unaligned(T)) == 1 { .Reflexivity };
+
+// Unaligned(T) has a byte where T has one.
+#[instance]
+public no_size_of_unaligned = function (T: free Type, none: NoSize(T)) -> NoSize(Unaligned(T)) {
+    same: size_of(layout(Unaligned(T))) == 0 = _;
+    same
+};
 
 // A value as the same value at alignment 1, and back. Each runs, and is
 // nothing at runtime: the bits it is given.

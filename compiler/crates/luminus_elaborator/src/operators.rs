@@ -818,15 +818,23 @@ pub(crate) fn slot_of(
     check: &mut Ck<'_>,
     type_: Value<Unknown>,
 ) -> Result<Option<Slot>, luminus_kernel::Refusal<Unknown>> {
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(trait_, Some(arguments)), _) = check.shape(weak)? else {
-        return Ok(None);
+    // A judgment by its former, before a definition of one, as `NoSize`,
+    // unfolds to what it states.
+    let (trait_, argument) = if let Some((judgment, argument)) = check.judgment_goal(type_)?
+        && let Some(role) = crate::roles::Role::of_judgment(judgment)
+        && let Some((block, member)) = check.run_mut().role(role)
+    {
+        ((std::sync::Arc::as_ptr(block) as usize, member), argument)
+    } else {
+        let weak = check.weak_head(type_)?;
+        let (Shape::Rigid(trait_, Some(arguments)), _) = check.shape(weak)? else {
+            return Ok(None);
+        };
+        if arguments.count() == 0 || !is_former(check, &trait_) {
+            return Ok(None);
+        }
+        (key_of(&trait_), check.argument_at(arguments, 0)?)
     };
-    if arguments.count() == 0 || !is_former(check, &trait_) {
-        return Ok(None);
-    }
-    let trait_ = key_of(&trait_);
-    let argument = check.argument_at(arguments, 0)?;
     if let Some(unknown) = check.waits_on(argument)? {
         return Err(luminus_kernel::Refusal::Stuck(unknown));
     }
@@ -995,7 +1003,16 @@ pub(crate) fn from_table(
             .premises
             .insert(*premise, (unknown, slot, *type_of));
     }
-    if crate::unify::fits_or_waits(check, instance_type, type_).is_err() {
+    // A judgment is compared by the type it is of, before a definition of
+    // one unfolds.
+    let (offered_type, asked_type) = match (
+        check.judgment_goal(instance_type)?,
+        check.judgment_goal(type_)?,
+    ) {
+        (Some((_, offered)), Some((_, asked))) => (offered, asked),
+        _ => (instance_type, type_),
+    };
+    if crate::unify::fits_or_waits(check, offered_type, asked_type).is_err() {
         crate::elaboration::give_up(check, trial);
         let written = crate::printer::printed(check, type_);
         return Err(check.run_mut().error(
@@ -1034,8 +1051,15 @@ pub(crate) fn applied(
 ) -> Elab<Applied> {
     let (member, mut type_) = check.member_applied(target, &[])?;
     let mut arguments = Vec::new();
-    while let Value::FunctionType(_) = check.weak_head(type_)? {
+    let mut applied = member;
+    // Each function type is one call, up to the judgment or the trait it
+    // gives: a judgment defined as a function type, as `Plain`, is the
+    // instance's result and no binder of it.
+    while check.judgment_goal(type_)?.is_none()
+        && let Value::FunctionType(_) = check.weak_head(type_)?
+    {
         let mut telescope = check.telescope(type_)?;
+        let mut values = Vec::new();
         for _ in 0..telescope.count() {
             let name = check.binder_shape(&telescope)?.name;
             let expected = check.parameter_expected(&telescope)?;
@@ -1048,14 +1072,13 @@ pub(crate) fn applied(
             let value = check.value(&typed)?;
             check.give(&mut telescope, value)?;
             arguments.push((unknown, value, expected.type_()));
+            values.push(value);
         }
         type_ = check.result(&telescope)?;
+        if !values.is_empty() {
+            applied = check.value_applied(applied, &values)?;
+        }
     }
-    let values: Vec<Value<Unknown>> = arguments.iter().map(|(_, value, _)| *value).collect();
-    let applied = match values.is_empty() {
-        true => member,
-        false => check.value_applied(member, &values)?,
-    };
     Ok((arguments, type_, applied))
 }
 

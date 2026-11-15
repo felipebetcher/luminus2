@@ -1145,6 +1145,17 @@ struct Hypothesis {
 /// what its rows give and so converts with `Unit`, with `Empty`, with a
 /// tuple or with a function type.
 pub(crate) fn head_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<(usize, u32)>> {
+    // A judgment, by its former, before a definition of one unfolds to
+    // what it states.
+    if let Some((judgment, _)) = check.judgment_goal(type_)?
+        && let Some(role) = crate::roles::Role::of_judgment(judgment)
+        && let Some((block, member)) = check.run_mut().role(role)
+    {
+        return Ok(Some((
+            crate::constructors::address(Some(block)).unwrap_or(0),
+            member.index() as u32,
+        )));
+    }
     if matches!(
         check.known_head(type_)?,
         Some(Known::Equal { .. } | Known::Unit | Known::Empty)
@@ -1330,6 +1341,20 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     .entry(head)
                     .or_default()
                     .push(found);
+                // A function type to a proposition that is a judgment, as
+                // `NoSize` is, is a fact of that judgment too.
+                if head.is_none()
+                    && let Some(result) = result_head(check, type_)?
+                {
+                    check
+                        .run_mut()
+                        .logs
+                        .hypotheses
+                        .by_result_head
+                        .entry(result)
+                        .or_default()
+                        .push(found);
+                }
                 // A record stated of values is a hypothesis, and so is
                 // each of its fields.
                 if !matches!(check.class_of(type_), Ok(class) if !class.proposition) {

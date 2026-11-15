@@ -5,13 +5,16 @@
 //! (`reading.rs`, `certificate.rs`). The type is stated, as a branch
 //! states the types of its hypotheses: a substitution may make a
 //! hypothesis a function or a tuple, which has no type of its own.
-//! A hypothesis read as nothing is refused: the term names what its
-//! certificate may read, and nothing else stands in its list. A goal of a
-//! judgment read off a type, `Objective`, `Splits` or `Capturable`, has
+//! A proof reads every hypothesis it names: one that no step of the
+//! certificate names is refused (`Reading::named`), as is one read into
+//! the problem only, so a term names what its evidence reads and nothing
+//! else stands in its list. A goal of a judgment read off a type
+//! (`Objective`, `Splits`, `Capturable`, `NoSize`, `Plain`, `NoMask`) has
 //! no certificate: the type is read again with the types of the
 //! hypotheses as the facts (`judgment.rs`), each an instance `J(X)` that
-//! holds at a part converting with `X`. The term is a proof of its goal;
-//! its parts stand where nothing runs.
+//! holds at a part converting with `X` or the fact of a premise, and each
+//! must hold where the walk asks. The term is a proof of its goal; its
+//! parts stand where nothing runs.
 //!
 //! The evidence is a certificate, a reading of a type, or a term typed
 //! against the goal, as the proof of an equality is
@@ -32,7 +35,7 @@ use luminus_terms::Term;
 use luminus_terms::arithmetic::Certificate;
 
 use crate::rules::check::Check;
-use crate::rules::judgment::Judgment;
+use crate::rules::judgment::{FactAsked, Judgment};
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed};
 use crate::rules::value::Value;
@@ -101,21 +104,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .read_hole(&types, goal_value)
             .map_err(Refusal::from)?
             .ok_or(Refusal::from(Wrong::NotRefuted))?;
-        // A hypothesis names a fact the certificate may read: one the
-        // reading reads nothing of has no place in the term.
-        let read = |place: usize| {
-            let source = crate::rules::reading::Source::Hypothesis(place);
-            reading.facts.contains(&source)
-                || reading.differences.contains(&source)
-                || reading.guarded.contains(&source)
-        };
-        if !(0..hypotheses.len()).all(read) {
+        // A hypothesis the term names is one a step of the certificate
+        // reads: one read into the problem and named by no step is no
+        // part of the proof.
+        let Some(read) = Certificate::from_words(certificate) else {
             return Err(Refusal::from(Wrong::NotRefuted).into());
-        }
-        let refuted = Certificate::from_words(certificate).is_some_and(|read| {
-            crate::rules::certificate::refutes(&reading.problem, &read).is_ok()
-        });
-        if !refuted {
+        };
+        let named = reading.named(&read);
+        if named.len() != hypotheses.len()
+            || crate::rules::certificate::refutes(&reading.problem, &read).is_err()
+        {
             return Err(Refusal::from(Wrong::NotRefuted).into());
         }
         let (goal_term, terms, type_terms) = self.decided_parts(&goal, &hypotheses, &written_types);
@@ -138,25 +136,38 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Whether `part` has the property `judgment` with the types of the
-    /// hypotheses as the facts: a fact `J(X)` holds at a part that
-    /// converts with `X`.
+    /// hypotheses as the facts, and each is read: a fact `J(X)` holds at a
+    /// part that converts with `X` and that the walk asks, and a fact of a
+    /// premise that is no judgment where the premise converts with its
+    /// type. Every fact that holds where the walk asks is read, so a
+    /// hypothesis nothing reads is one the term need not name.
     fn judged(
         &mut self,
         judgment: Judgment,
         part: Value<R::Unknown>,
         types: &[Value<R::Unknown>],
     ) -> Result<bool, Refusal<R::Unknown>> {
-        let mut facts = |check: &mut Self, asked: Value<R::Unknown>| {
-            for &type_ in types {
-                let Some((fact, of)) = check.judgment_goal(type_)? else {
-                    continue;
+        let mut read = vec![false; types.len()];
+        let mut facts = |check: &mut Self, asked: FactAsked<R::Unknown>| {
+            let mut holds = false;
+            for (place, &type_) in types.iter().enumerate() {
+                let answers = match asked {
+                    FactAsked::Part(judgment, part) => match check.judgment_goal(type_)? {
+                        Some((fact, of)) => {
+                            judgment.answered_by(fact) && check.converts_as_it_stands(of, part)?
+                        }
+                        None => false,
+                    },
+                    FactAsked::Premise(premise) => check.converts_as_it_stands(type_, premise)?,
                 };
-                if judgment.answered_by(fact) && check.converts_as_it_stands(of, asked)? {
-                    return Ok(true);
+                if answers {
+                    read[place] = true;
+                    holds = true;
                 }
             }
-            Ok(false)
+            Ok(holds)
         };
-        Ok(self.judge_type(judgment, part, &mut facts)?.is_none())
+        let holds = self.judge_type(judgment, part, &mut facts)?.is_none();
+        Ok(holds && read.iter().all(|&read| read))
     }
 }

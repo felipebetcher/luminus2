@@ -76,11 +76,15 @@
 //! once, each part asked of the facts by one comparison for each fact.
 //! Space: the `type`s and `match`es being read and read to their end.
 
-use luminus_terms::{Class, Declaration, Kind, Known, Polarity};
+use luminus_terms::{AtDeclared, Class, Declaration, Kind, Known, Member, Polarity, Target};
+
+use crate::rules::built::Built;
+use crate::rules::class::Answer;
 
 use crate::rules::check::Check;
+use crate::rules::known::Premise;
 use crate::rules::run::{Refusal, Run, Wrong};
-use crate::rules::value::{Arguments, RigidNode, Value};
+use crate::rules::value::{Arguments, Elimination, Head, RigidNode, Value};
 use crate::rules::walk::{Kept, Part, Property, Shape};
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
@@ -90,9 +94,22 @@ pub use luminus_terms::Judgment;
 /// A goal of a judgment: the judgment, and the type it is asked of.
 pub type Asked<U> = (Judgment, Value<U>);
 
-/// The facts of whoever runs the walk: whether one holds of a part.
+/// The facts of whoever runs the walk: whether one holds of a part or of
+/// a premise.
 pub type JudgedFacts<'f, 's, R> =
-    dyn FnMut(&mut Check<'s, R>, Value<<R as Run<'s>>::Unknown>) -> Rule<'s, bool, R> + 'f;
+    dyn FnMut(&mut Check<'s, R>, FactAsked<<R as Run<'s>>::Unknown>) -> Rule<'s, bool, R> + 'f;
+
+/// What the walk asks of the facts of whoever runs it.
+#[derive(Clone, Copy, Debug)]
+pub enum FactAsked<U> {
+    /// Whether a fact `J(X)` holds at a part: of the judgment, or one that
+    /// answers for it (`Judgment::answered_by`), at a type `X` that
+    /// converts with the part.
+    Part(Judgment, Value<U>),
+    /// Whether a fact of a proposition holds: a premise of an instance
+    /// that is no judgment, as `0 < size(T)`.
+    Premise(Value<U>),
+}
 
 /// A bound of a mask a type reaches.
 #[derive(Clone, Copy, Debug)]
@@ -112,11 +129,17 @@ struct Judging<'a, 'f, 's, R: Run<'s>> {
     judgment: Judgment,
     facts: &'a mut JudgedFacts<'f, 's, R>,
     bounds: Vec<Bound<R::Unknown>>,
+    /// Whether a value that waits holds: what a type mentions, read
+    /// where it is declared, its variables given at each use.
+    open: bool,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// The judgment of a goal: `J(X)` with `J` a known name of a
-    /// judgment, and `X`. None for any other type.
+    /// judgment, and `X`. None for any other type. The goal is read a
+    /// step at a time, so a call of a definition stated a judgment
+    /// (`NoSize`, `Plain`) is its goal before it unfolds to what it
+    /// states. O(the steps to its head).
     ///
     /// # Errors
     ///
@@ -125,14 +148,42 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         goal: Value<R::Unknown>,
     ) -> Result<Option<Asked<R::Unknown>>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(goal)? else {
+        let mut value = self.force(goal)?;
+        while let Value::Neutral(neutral) = value {
+            let node = self.state.region.neutrals[neutral.0];
+            if let (Head::Definition(mention), Some(of), Some(Elimination::Apply(arguments))) =
+                (node.head, node.of, node.elimination)
+                && self.state.region.neutrals[of.0].elimination.is_none()
+            {
+                if let Some(judgment) = self.known_name(mention.global()).and_then(Judgment::of) {
+                    return self.judgment_of(judgment, Some(arguments));
+                }
+            }
+            value = match self.unfold(neutral)? {
+                Some(opened) => self.force(opened)?,
+                None => self.weak_head(value)?,
+            };
+            if matches!(value, Value::Neutral(again) if again == neutral) {
+                break;
+            }
+        }
+        let Value::Rigid(rigid) = value else {
             return Ok(None);
         };
         let node = self.state.region.rigids[rigid.0];
         let Some(judgment) = self.known_name(node.global()).and_then(Judgment::of) else {
             return Ok(None);
         };
-        let Some(arguments) = node.arguments.filter(|arguments| arguments.count == 1) else {
+        self.judgment_of(judgment, node.arguments)
+    }
+
+    /// A judgment at its one argument; none at any other count.
+    fn judgment_of(
+        &mut self,
+        judgment: Judgment,
+        arguments: Option<Arguments>,
+    ) -> Result<Option<Asked<R::Unknown>>, Wrong> {
+        let Some(arguments) = arguments.filter(|arguments| arguments.count == 1) else {
             return Ok(None);
         };
         let part = self
@@ -160,6 +211,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             judgment,
             facts,
             bounds: Vec::new(),
+            open: false,
         };
         let made = self.walking.made.len();
         let found = self.walk(&mut judging, type_);
@@ -179,11 +231,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         type_: Value<R::Unknown>,
     ) -> Rule<'s, Option<Vec<Bound<R::Unknown>>>, R> {
-        let mut none = |_: &mut Self, _: Value<R::Unknown>| Ok(false);
+        let mut none = |_: &mut Self, _: FactAsked<R::Unknown>| Ok(false);
         let mut judging = Judging {
             judgment: Judgment::Depth,
             facts: &mut none,
             bounds: Vec::new(),
+            open: false,
         };
         let made = self.walking.made.len();
         let found = self.walk(&mut judging, type_);
@@ -202,6 +255,70 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         Ok(Some(judging.bounds))
+    }
+
+    /// The first part of a type that mentions a former of its thread
+    /// (`language/concurrency.md`, Masks): the walk of `NoMask` where a
+    /// type variable holds, since what it stands for is asked where the
+    /// type is used, and with no fact. None where it mentions none.
+    ///
+    /// # Errors
+    ///
+    /// The unknown a part waits on, and the bound of the check.
+    pub fn mentions_of_its_thread(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        let mut none = |_: &mut Self, _: FactAsked<R::Unknown>| Ok(false);
+        let mut judging = Judging {
+            judgment: Judgment::NoMask,
+            facts: &mut none,
+            bounds: Vec::new(),
+            open: true,
+        };
+        let made = self.walking.made.len();
+        let found = self.walk(&mut judging, type_);
+        self.walking.made.truncate(made);
+        found
+    }
+
+    /// The first field of a constructor of the `type`s of a block whose
+    /// type mentions a former of its thread, which no field may
+    /// (LUS4025): the constructor and the number of the field among its
+    /// binders. A field held at `ghost` holds no token. Each field is read
+    /// once, at the parameters of its `type` as variables. O(the parts of
+    /// the fields).
+    ///
+    /// # Errors
+    ///
+    /// The unknown a field waits on, and the bound of the check.
+    pub fn stored_of_its_thread(
+        &mut self,
+        formers: &[Member],
+    ) -> Rule<'s, Option<(Member, u32)>, R> {
+        let root = self.state.root;
+        for &former in formers {
+            let mention = self
+                .state
+                .mention_of(&self.run, root, Target::Own(former), None)?;
+            let (node, parameters) = self.at_variables(mention)?;
+            for of in self.state.constructor_mentions(&self.run, mention) {
+                let (Some(mut telescope), _) = self.fields_of(node, of)? else {
+                    continue;
+                };
+                let mut field = parameters.len() as u32;
+                while telescope.given() < telescope.count() {
+                    let mark = self.next_binder(&telescope)?.mark;
+                    let type_ = self.parameter(&telescope)?;
+                    if mark != Some(Class::Ghost) && self.mentions_of_its_thread(type_)?.is_some() {
+                        return Ok(Some((of.global().member, field)));
+                    }
+                    self.bind(&mut telescope)?;
+                    field += 1;
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// Whether a type that waits is of sort `proposition`.
@@ -255,10 +372,22 @@ impl<'s, R: Run<'s>> Property<'s, R> for Judging<'_, '_, 's, R> {
             return Err(Refusal::Stuck(unknown));
         }
         // A fact that holds at a part decides it before the rules look.
-        if judgment != Judgment::Depth && (self.facts)(check, type_)? {
+        if judgment != Judgment::Depth && (self.facts)(check, FactAsked::Part(judgment, type_))? {
             return Ok(Some(None));
         }
         let holds = Ok(Some(None));
+        let fails = Ok(Some(Some(type_)));
+        // What has no byte: `NoSize` holds there, and no byte is a value
+        // of it, so `Plain` fails.
+        if matches!(judgment, Judgment::NoSize | Judgment::Plain)
+            && check.class_of(type_)?.in_program == Answer::No
+        {
+            return if judgment == Judgment::NoSize {
+                holds
+            } else {
+                fails
+            };
+        }
         match shape {
             // A function type that runs holds no token; an erased or a
             // tracked one reaches what its binders and its result reach.
@@ -270,22 +399,25 @@ impl<'s, R: Run<'s>> Property<'s, R> for Judging<'_, '_, 's, R> {
                     Ok(None)
                 }
             }
-            Shape::Sort | Shape::Function(_) | Shape::Row => holds,
-            Shape::Tuple(_) => Ok(None),
-            // Of sort `proposition` as its declaration states: its class
-            // by its fields is no question here.
-            Shape::Former(node) => {
-                if judgment != Judgment::Splits
-                    && check.stated_class(node)? == Some(Class::Proposition)
-                {
+            // A function value in the program is a code address, one word,
+            // and so is no list of numbers; no type is either.
+            Shape::Sort | Shape::Function(_) | Shape::Row
+                if matches!(judgment, Judgment::NoSize | Judgment::Plain) =>
+            {
+                if judgment == Judgment::NoSize && !matches!(shape, Shape::Function(_)) {
                     holds
                 } else {
-                    Ok(None)
+                    fails
                 }
             }
+            Shape::Sort | Shape::Function(_) | Shape::Row => holds,
+            Shape::Tuple(_) => Ok(None),
+            Shape::Former(node) => self.former(check, type_, node),
             Shape::Declared(node, _) => self.declared(check, type_, node),
             Shape::Branches(_) => {
-                if judgment != Judgment::Splits && check.waiting_proposition(type_)? {
+                if !matches!(judgment, Judgment::Splits | Judgment::Plain)
+                    && check.waiting_proposition(type_)?
+                {
                     holds
                 } else {
                     Ok(None)
@@ -304,10 +436,62 @@ impl<'s, R: Run<'s>> Property<'s, R> for Judging<'_, '_, 's, R> {
                 // binder and the result of an erased function type, but
                 // none of an argument no value holds.
                 Judgment::Depth => part.polarity != Polarity::Unused,
-                Judgment::Objective | Judgment::Splits | Judgment::Capturable => {
-                    part.polarity == Polarity::Contained
-                }
+                Judgment::Objective
+                | Judgment::Splits
+                | Judgment::Capturable
+                | Judgment::NoSize
+                | Judgment::Plain
+                | Judgment::NoMask => part.polarity == Polarity::Contained,
             }
+    }
+
+    // A field held at `ghost` or `tracked` has no byte, and so is no
+    // number; one held at `ghost` holds no token, so nothing of a thread.
+    fn part(
+        &mut self,
+        check: &mut Check<'s, R>,
+        part: &Part<R::Unknown>,
+    ) -> Rule<'s, Judged<R::Unknown>, R> {
+        let erased = matches!(part.mark, Some(Class::Ghost | Class::Tracked));
+        match self.judgment {
+            Judgment::NoSize if erased => Ok(None),
+            Judgment::Plain if erased => Ok(Some(part.type_)),
+            Judgment::NoMask if part.mark == Some(Class::Ghost) => Ok(None),
+            _ => check.walk(self, part.type_),
+        }
+    }
+
+    // What is in memory is what can be built: `NoSize` reads each
+    // constructor that can be, and `Plain` the one its indices leave,
+    // which its `former` leaf asked for.
+    fn constructors_read(
+        &mut self,
+        check: &mut Check<'s, R>,
+        node: RigidNode,
+    ) -> Rule<'s, Option<Vec<bool>>, R> {
+        match self.judgment {
+            Judgment::NoSize => Ok(Some(
+                check
+                    .constructors_built(node)?
+                    .into_iter()
+                    .map(|built| built != Built::Never)
+                    .collect(),
+            )),
+            Judgment::Plain => {
+                let type_ = check.state.region.rigid(node);
+                let alone = check.alone(type_)?;
+                let count = check
+                    .state
+                    .constructor_mentions(&check.run, node.mention)
+                    .len();
+                Ok(Some(
+                    (0..count)
+                        .map(|number| alone == Some(number as u32))
+                        .collect(),
+                ))
+            }
+            _ => Ok(None),
+        }
     }
 
     fn join(&self, whole: Judged<R::Unknown>, part: Judged<R::Unknown>) -> Judged<R::Unknown> {
@@ -348,6 +532,9 @@ impl<'s, R: Run<'s>> Judging<'_, '_, 's, R> {
         check: &mut Check<'s, R>,
         type_: Value<R::Unknown>,
     ) -> Rule<'s, Option<Judged<R::Unknown>>, R> {
+        if self.open {
+            return Ok(Some(None));
+        }
         let sort = check.type_of_waiting(type_)?;
         let class = match sort {
             Some(sort) => match check.weak_head(sort)? {
@@ -361,6 +548,17 @@ impl<'s, R: Run<'s>> Judging<'_, '_, 's, R> {
             Judgment::Splits => {
                 matches!(class, Some(Class::Free | Class::Ghost | Class::Proposition))
             }
+            Judgment::NoSize => {
+                matches!(
+                    class,
+                    Some(Class::Ghost | Class::Tracked | Class::Proposition)
+                )
+            }
+            Judgment::Plain => false,
+            Judgment::NoMask => matches!(
+                class,
+                Some(Class::Free | Class::Linear | Class::Ghost | Class::Proposition)
+            ),
             Judgment::Depth => {
                 if class != Some(Class::Proposition) {
                     self.bounds.push(Bound::Part(type_));
@@ -384,29 +582,67 @@ impl<'s, R: Run<'s>> Judging<'_, '_, 's, R> {
             return self.reach_of_declared(check, node);
         }
         let class = check.stated_class(node)?;
-        // A former of class `free` or `linear` gives data, which holds no
-        // token and no fact of a thread: it holds as the arguments the
-        // walk enters do (`language/theory.md`, What a type is made of).
-        if matches!(class, Some(Class::Free | Class::Linear)) {
-            return Ok(None);
-        }
-        let Some(asked) = judgment.of_declared(class) else {
-            return Ok(Some(None));
+        let asked = match judgment.at_declared(class) {
+            AtDeclared::Holds => return Ok(Some(None)),
+            AtDeclared::Fails => return Ok(Some(Some(type_))),
+            AtDeclared::Arguments => return Ok(None),
+            AtDeclared::Instance(asked) => asked,
         };
         let Some(premises) = check.instance_premises(asked, node)? else {
             return Ok(Some(Some(type_)));
         };
-        for (premise, part) in premises {
-            let failed = if premise == judgment {
-                check.walk(self, part)?
-            } else {
-                check.judge_type(premise, part, self.facts)?
+        for premise in premises {
+            let failed = match premise {
+                Premise::Judged(premise, part) if premise == judgment => check.walk(self, part)?,
+                Premise::Judged(premise, part) => check.judge_type(premise, part, self.facts)?,
+                Premise::Fact(fact) => {
+                    (!(self.facts)(check, FactAsked::Premise(fact))?).then_some(type_)
+                }
             };
             if failed.is_some() {
                 return Ok(Some(failed));
             }
         }
         Ok(Some(None))
+    }
+
+    /// A `type` at its arguments. Of sort `proposition` as its declaration
+    /// states, it holds, its class by its fields no question here, but
+    /// for `Splits`. For `NoSize`, one with no constructor that can be
+    /// built has no byte, and one with two that needs a tag has one
+    /// (`language/compilation.md`, Layout); for `Plain`, the indices must
+    /// leave one constructor that can be built, so a tag fails, and so
+    /// does a type of no value, which no list of numbers is.
+    fn former(
+        &mut self,
+        check: &mut Check<'s, R>,
+        type_: Value<R::Unknown>,
+        node: RigidNode,
+    ) -> Rule<'s, Option<Judged<R::Unknown>>, R> {
+        let (holds, fails) = (Ok(Some(None)), Ok(Some(Some(type_))));
+        match self.judgment {
+            Judgment::NoSize => {
+                let built = check.constructors_built(node)?;
+                let can = built.iter().filter(|&&built| built != Built::Never).count();
+                if can == 0 {
+                    holds
+                } else if can > 1 && check.needs_tag(node.global())? {
+                    fails
+                } else {
+                    Ok(None)
+                }
+            }
+            Judgment::Plain => {
+                if check.alone(type_)?.is_none() {
+                    fails
+                } else {
+                    Ok(None)
+                }
+            }
+            Judgment::Splits => Ok(None),
+            _ if check.stated_class(node)? == Some(Class::Proposition) => holds,
+            _ => Ok(None),
+        }
     }
 
     /// What a declared former reaches: the level of the binder its

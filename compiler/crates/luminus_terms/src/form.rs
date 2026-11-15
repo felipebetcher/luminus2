@@ -467,21 +467,18 @@ pub enum Known {
     /// `Quotient(T, Related, objective)`, whose one constructor holds a
     /// `T`. Two of its values are equal where `equivalent` says.
     Quotient { equivalent: Target },
-    /// `Objective(P)`, a declared former of one type: a hole of it is
-    /// decided by reading `P` (`luminus_kernel`, `judgment.rs`).
-    Objective,
-    /// `Splits(T)`, a declared former of one type, decided as
-    /// `Objective` is.
-    Splits,
+    /// The former of a judgment read off a type (`luminus_kernel`,
+    /// `judgment.rs`): `Objective`, `Splits`, `Capturable` and `NoMask`
+    /// declared formers of one type, `NoSize` and `Plain` definitions of
+    /// one type that the judgment proves. A hole of it is decided by
+    /// reading its type.
+    Judged(Judgment),
     /// The instance of a judgment at a former, the slot of the table of
     /// instances it is declared at (`language/tokens.md`, The table of
     /// instances): its type, past the binders of a function type, is the
     /// judgment at a type whose head is `former`. Proved by a definition
     /// or assumed by an `external`.
     Instance { judgment: Judgment, former: Target },
-    /// `Capturable(P)`, a declared former of one type, decided as
-    /// `Objective` is but for a declared type of class `tracked`.
-    Capturable,
     /// `depth(P)`, a declared function of one type to the `Natural`: the
     /// largest bound of a mask the type reaches (`language/proofs.md`,
     /// Depth), which decided arithmetic reads by reading `P`.
@@ -769,9 +766,7 @@ impl Known {
             Self::Unit
             | Self::Empty
             | Self::Equivalent
-            | Self::Objective
-            | Self::Splits
-            | Self::Capturable
+            | Self::Judged(_)
             | Self::Former { .. }
             | Self::Layout
             | Self::Allocates
@@ -820,6 +815,12 @@ pub enum Judgment {
     Splits,
     /// `Capturable(P)`: a `P` is objective held at `ghost`.
     Capturable,
+    /// `NoSize(T)`: the layout of `T` has no byte.
+    NoSize,
+    /// `Plain(T)`: every list of `size(T)` numbers is a value of `T`.
+    Plain,
+    /// `NoMask(S)`: `S` mentions no former of its thread.
+    NoMask,
     /// The bounds of a mask a type reaches (`language/proofs.md`, Depth),
     /// which `depth` is the largest of: asked by `reach`, never a goal.
     Depth,
@@ -830,9 +831,8 @@ impl Judgment {
     #[must_use]
     pub fn of(known: Known) -> Option<Self> {
         match known {
-            Known::Objective => Some(Self::Objective),
-            Known::Splits => Some(Self::Splits),
-            Known::Capturable => Some(Self::Capturable),
+            Known::Judged(Self::Depth) => None,
+            Known::Judged(judgment) => Some(judgment),
             _ => None,
         }
     }
@@ -844,25 +844,50 @@ impl Judgment {
         self == fact || (self == Self::Capturable && fact == Self::Objective)
     }
 
-    /// What decides the judgment at a declared former of class `ghost`,
-    /// `tracked` or `proposition` (`language/theory.md`, What a type is
-    /// made of): none where the class does, holding, and otherwise the
-    /// judgment whose instance at the former does. A proposition holds no
-    /// token and no fact of a thread; a `ghost` former holds no token, so
-    /// it splits; a `tracked` one held at `ghost`, what a lambda captures,
-    /// is no resource. Every other answer is the former's instance, and
-    /// `Capturable` reads that of `Objective`.
+    /// What decides the judgment at a declared former of a class
+    /// (`language/theory.md`, What a type is made of). A former of class
+    /// `free` or `linear` gives data, which holds no token and no fact of
+    /// a thread: `Objective`, `Splits`, `Capturable` and `NoMask` read its
+    /// arguments, and its layout is its instance's to state. A proposition
+    /// holds no token and no fact of a thread, and has no byte; a `ghost`
+    /// former holds no token, so it splits and is of no thread; a
+    /// `tracked` one held at `ghost`, what a lambda captures, is no
+    /// resource. Neither of those has a byte, and no byte is a value of
+    /// them, so none is plain. Every other answer is the former's
+    /// instance, and `Capturable` reads that of `Objective`. A class not
+    /// stated is asked of the instance.
     #[must_use]
-    pub fn of_declared(self, class: Option<Class>) -> Option<Self> {
+    pub fn at_declared(self, class: Option<Class>) -> AtDeclared {
         match (self, class) {
+            (Self::Depth, _) => AtDeclared::Holds,
+            (Self::Plain, Some(Class::Proposition | Class::Ghost | Class::Tracked)) => {
+                AtDeclared::Fails
+            }
             (_, Some(Class::Proposition))
-            | (Self::Splits, Some(Class::Ghost))
-            | (Self::Capturable, Some(Class::Tracked))
-            | (Self::Depth, _) => None,
-            (Self::Capturable, _) => Some(Self::Objective),
-            (judgment, _) => Some(judgment),
+            | (Self::Splits | Self::NoMask | Self::NoSize, Some(Class::Ghost))
+            | (Self::Capturable | Self::NoSize, Some(Class::Tracked)) => AtDeclared::Holds,
+            (
+                Self::Objective | Self::Splits | Self::Capturable | Self::NoMask,
+                Some(Class::Free | Class::Linear),
+            ) => AtDeclared::Arguments,
+            (Self::Capturable, _) => AtDeclared::Instance(Self::Objective),
+            (judgment, _) => AtDeclared::Instance(judgment),
         }
     }
+}
+
+/// What decides a judgment at a declared former (`Judgment::at_declared`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AtDeclared {
+    /// The class answers: it holds.
+    Holds,
+    /// The class answers: it fails.
+    Fails,
+    /// It holds as the arguments the walk enters do.
+    Arguments,
+    /// It holds where the former has an instance of this judgment and its
+    /// premises hold.
+    Instance(Judgment),
 }
 
 /// What a block states it read of a member that plays a role, beside

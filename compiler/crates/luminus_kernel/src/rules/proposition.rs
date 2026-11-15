@@ -183,7 +183,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let node = self.state.region.rigids[rigid.0];
             let (global, arguments) = (node.global(), node.arguments);
             let (true, Some(given)) = (
-                self.is_known(global, |known| known == Known::Objective),
+                self.is_known(global, |known| {
+                    known == Known::Judged(crate::rules::judgment::Judgment::Objective)
+                }),
                 arguments,
             ) else {
                 continue;

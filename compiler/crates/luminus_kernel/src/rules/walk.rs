@@ -257,6 +257,22 @@ pub(crate) trait Property<'s, R: Run<'s>> {
     /// Whether the walk reads a part.
     fn enters(&self, part: &Part<R::Unknown>) -> bool;
 
+    /// Which constructors of a `type` at its arguments the walk reads,
+    /// by number: by default every one. A property of what a value holds
+    /// in memory reads only those that can be built, as the layout does.
+    ///
+    /// # Errors
+    ///
+    /// What the rules it reads refuse.
+    fn constructors_read(
+        &mut self,
+        check: &mut Check<'s, R>,
+        node: RigidNode,
+    ) -> Rule<'s, Option<Vec<bool>>, R> {
+        let _ = (check, node);
+        Ok(None)
+    }
+
     /// The answer a part the walk enters adds to its whole: by default
     /// that of its type.
     ///
@@ -670,7 +686,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The answer the parts of a shape give. A `type` is read
-    /// constructor by constructor, a constructor of no field among them:
+    /// constructor by constructor, those the property reads
+    /// (`constructors_read`), a constructor of no field among them:
     /// the fields of each joined from `start`, and the constructors
     /// joined by `either`. A `type` of no constructor gives `start`.
     fn walk_parts<P: Property<'s, R>>(
@@ -686,8 +703,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(whole);
         };
         let constructors = self.state.constructor_mentions(&self.run, node.mention);
+        let read = property.constructors_read(self, node)?;
         let mut sum: Option<P::Answer> = None;
         for (number, constructor) in constructors.into_iter().enumerate() {
+            if read
+                .as_ref()
+                .is_some_and(|read| !read.get(number).copied().unwrap_or(true))
+            {
+                continue;
+            }
             let mut product = property.start(shape);
             if let (Some(telescope), _) = self.fields_of(node, constructor)? {
                 let of = Some((node.global(), number as u32));

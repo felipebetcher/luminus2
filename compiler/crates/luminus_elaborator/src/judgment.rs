@@ -23,7 +23,17 @@
 //! judgment's head in scope. Space: the instances used.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Judgment, Refusal, Value};
+use luminus_kernel::{FactAsked, Judgment, Refusal, Value};
+
+/// The judgments a goal or a premise asks, every one but `Depth`.
+const JUDGED: [Judgment; 6] = [
+    Judgment::Objective,
+    Judgment::Splits,
+    Judgment::Capturable,
+    Judgment::NoSize,
+    Judgment::Plain,
+    Judgment::NoMask,
+];
 use luminus_terms::Unknown;
 
 use crate::deciders::{Answer, Failure, Goal, Proof};
@@ -43,29 +53,58 @@ pub(crate) fn judged(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     let Some((judgment, part)) = check.judgment_goal(type_)? else {
         return Ok(Answer::NotMine);
     };
-    let mut facts: Vec<Fact> = Vec::new();
-    let answering: &[Judgment] = match judgment {
-        Judgment::Capturable => &[Judgment::Capturable, Judgment::Objective],
-        _ => std::slice::from_ref(&judgment),
-    };
-    for &answering in answering {
-        if let Some(head) = judgment_head(check, answering, part)? {
-            facts.extend(goal.facts_of_head(check, head)?);
+    // The facts of each judgment the walk may ask, its own and that of
+    // a premise of an instance, kept by the head of their type.
+    let mut facts: Vec<(Judgment, Vec<Fact>)> = Vec::new();
+    for asked in JUDGED {
+        let mut found = Vec::new();
+        for &answering in JUDGED.iter().filter(|&&fact| asked.answered_by(fact)) {
+            if let Some(head) = judgment_head(check, answering, part)? {
+                found.extend(goal.facts_of_head(check, head)?);
+            }
         }
+        facts.push((asked, found));
     }
     let mut used: Vec<Held> = Vec::new();
+    let mut stopped: Option<Stop> = None;
     let walked = {
-        let mut answer = |check: &mut Ck<'_>, asked_part: Value<Unknown>| {
-            for &fact in &facts {
-                if let Some(instance) = instance(check, judgment, fact, asked_part)? {
-                    used.push(instance);
-                    return Ok(true);
+        let mut answer = |check: &mut Ck<'_>, asked: FactAsked<Unknown>| match asked {
+            FactAsked::Part(asked, asked_part) => {
+                let facts = facts
+                    .iter()
+                    .find(|(of, _)| *of == asked)
+                    .map_or(&[][..], |(_, facts)| facts.as_slice());
+                for &fact in facts {
+                    if let Some(instance) = instance(check, asked, fact, asked_part)? {
+                        used.push(instance);
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            // A premise of an instance that is no judgment, decided as a
+            // goal of its own where the hole stands: its proof is a fact
+            // the term holds.
+            FactAsked::Premise(premise) => {
+                match crate::deciders::quietly(check, premise, Some(goal.at()), None) {
+                    Ok(crate::deciders::Quietly::Proved(proof)) => {
+                        used.push((proof, premise));
+                        Ok(true)
+                    }
+                    Ok(_) => Ok(false),
+                    Err(Stop::Refusal(refusal)) => Err(refusal),
+                    Err(stop) => {
+                        stopped.get_or_insert(stop);
+                        Ok(false)
+                    }
                 }
             }
-            Ok(false)
         };
         check.judge_type(judgment, part, &mut answer)
     };
+    if let Some(stop) = stopped {
+        return Err(stop);
+    }
     match walked {
         Ok(None) => {
             let values: Vec<Value<Unknown>> = used.iter().map(|(value, _)| *value).collect();
@@ -92,12 +131,9 @@ fn judgment_head(
     judgment: Judgment,
     part: Value<Unknown>,
 ) -> Elab<Option<(usize, u32)>> {
-    let name = match judgment {
-        Judgment::Objective => crate::roles::Role::Objective,
-        Judgment::Splits => crate::roles::Role::Splits,
-        Judgment::Capturable => crate::roles::Role::Capturable,
-        // No goal: what decided arithmetic reads of `depth`.
-        Judgment::Depth => return Ok(None),
+    // `Depth` is no goal: what decided arithmetic reads of `depth`.
+    let Some(name) = crate::roles::Role::of_judgment(judgment) else {
+        return Ok(None);
     };
     let run = check.run_mut();
     let Some((block, member)) = run.role(name) else {
@@ -200,6 +236,18 @@ fn fails(
         Judgment::Splits => (
             Code::AccessNotWhole,
             "`{part}`, in the content `{type}`, is a token that has no part, as a `Prophecy`, or one nothing in scope says splits",
+        ),
+        Judgment::NoSize => (
+            Code::NoSizeFails,
+            "`{part}`, a part of `{type}`, has a byte, or nothing in scope says it has none",
+        ),
+        Judgment::Plain => (
+            Code::ValidFails,
+            "`{part}`, a part of `{type}`, asks more of its bytes than to be numbers, as an address, a tag or an erased field does, or nothing in scope says it is plain",
+        ),
+        Judgment::NoMask => (
+            Code::OfItsThreadStored,
+            "`{part}`, a part of `{type}`, is of its thread, as a `Mask` or an `Opened` is, or nothing in scope says it is not",
         ),
     };
     let type_ = crate::printer::printed(check, judged);

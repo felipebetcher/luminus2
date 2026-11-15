@@ -60,6 +60,13 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
         ),
         Wrong::SequenceUnexpected => (19, Mutant),
         Wrong::Positivity => (20, Mutant),
+        Wrong::OfItsThreadStored => (
+            86,
+            Owed(
+                "the type of a field of a `type` replaced by a former of its thread, a `Mask`: \
+                 no operator writes the type of a field",
+            ),
+        ),
         Wrong::FieldCount => (21, Mutant),
         Wrong::TupleUnexpected => (22, Mutant),
         Wrong::NotARecord => (23, Mutant),
@@ -351,6 +358,7 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::Fault(F::NoLayout));
     reasons.push(Wrong::CopyFails);
     reasons.push(Wrong::Fault(F::CaptureOfFactNotObjective));
+    reasons.push(Wrong::OfItsThreadStored);
     reasons
 }
 

@@ -1121,7 +1121,9 @@ fn state_instance(
             .error(Code::AttributeDoesNotFit, at_node(node), Message::new(text))
     };
     let mut type_ = check.declared_type_of(luminus_terms::Target::Own(member))?;
-    while let luminus_kernel::Value::FunctionType(_) = check.weak_head(type_)? {
+    while check.judgment_goal(type_)?.is_none()
+        && let luminus_kernel::Value::FunctionType(_) = check.weak_head(type_)?
+    {
         let mut telescope = check.telescope(type_)?;
         for _ in 0..telescope.count() {
             check.bind(&mut telescope)?;
@@ -1239,10 +1241,13 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         Role::Unit => Some(Known::Unit),
         Role::Empty => Some(Known::Empty),
         Role::Equivalent => Some(Known::Equivalent),
-        Role::Objective => Some(Known::Objective),
-        Role::Splits => Some(Known::Splits),
+        Role::Objective => Some(Known::Judged(luminus_terms::Judgment::Objective)),
+        Role::Splits => Some(Known::Judged(luminus_terms::Judgment::Splits)),
+        Role::Capturable => Some(Known::Judged(luminus_terms::Judgment::Capturable)),
+        Role::NoSize => Some(Known::Judged(luminus_terms::Judgment::NoSize)),
+        Role::Plain => Some(Known::Judged(luminus_terms::Judgment::Plain)),
+        Role::NoMask => Some(Known::Judged(luminus_terms::Judgment::NoMask)),
         Role::View => Some(Known::View),
-        Role::Capturable => Some(Known::Capturable),
         Role::Depth => companion(Role::Natural).map(|natural| Known::Depth { natural }),
         Role::Nodes => companion(Role::Natural).map(|natural| Known::Nodes { natural }),
         Role::Thread
@@ -2339,8 +2344,52 @@ fn positivity(check: &mut Ck<'_>) -> bool {
         }
     };
     let Some((constructor, field)) = broken else {
+        return of_its_thread(check, &formers);
+    };
+    let message = match field {
+        Some(_) => "the type being defined stands here where it is not strictly positive",
+        None => "the type being defined stands in an index",
+    };
+    let place = field_place(check, constructor, field);
+    check.run_mut().logs.diagnostics.push(Diagnostic::new(
+        Code::NotStrictlyPositive,
+        place,
+        Message::new(message),
+    ));
+    false
+}
+
+/// Asks of each field of the types of the block that its type mention
+/// no former of its thread (`language/concurrency.md`, Masks): LUS4025
+/// where one does.
+fn of_its_thread(check: &mut Ck<'_>, formers: &[Member]) -> bool {
+    let stored = match check.stored_of_its_thread(formers) {
+        Ok(stored) => stored,
+        // What a field waits on was said where it was written.
+        Err(luminus_kernel::Refusal::Stuck(_)) => None,
+        Err(luminus_kernel::Refusal::Wrong(wrong)) => {
+            let at = check.run().statement.root();
+            blame(check, wrong.into(), at_node(at));
+            return false;
+        }
+    };
+    let Some((constructor, field)) = stored else {
         return true;
     };
+    let place = field_place(check, constructor, Some(field));
+    check.run_mut().logs.diagnostics.push(Diagnostic::new(
+        Code::OfItsThreadStored,
+        place,
+        Message::new(
+            "a field holds a value of its thread, as a `Mask` or an `Opened`, which stays where its thread holds it: pass it as a binder instead",
+        ),
+    ));
+    false
+}
+
+/// Where a field of a constructor is written, or its result where no
+/// field is named.
+fn field_place(check: &mut Ck<'_>, constructor: Member, field: Option<u32>) -> Place {
     let run = check.run_mut();
     let (statement, at) = match run.fields.get(&constructor) {
         Some(written) => {
@@ -2361,16 +2410,7 @@ fn positivity(check: &mut Ck<'_>) -> bool {
             (place.statement, place.at)
         }
     };
-    let message = match field {
-        Some(_) => "the type being defined stands here where it is not strictly positive",
-        None => "the type being defined stands in an index",
-    };
-    run.logs.diagnostics.push(Diagnostic::new(
-        Code::NotStrictlyPositive,
-        Place { statement, at },
-        Message::new(message),
-    ));
-    false
+    Place { statement, at }
 }
 
 /// The former at the parameters in scope from `depth`: what a constructor

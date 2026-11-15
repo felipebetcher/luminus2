@@ -1256,6 +1256,15 @@ impl Kernel {
                     reason: Wrong::Positivity,
                 });
             }
+            let stored = check
+                .stored_of_its_thread(&formers)
+                .map_err(refused(*last))?;
+            if let Some((constructor, _)) = stored {
+                return Err(Refused {
+                    member: Some(constructor),
+                    reason: Wrong::OfItsThreadStored,
+                });
+            }
         }
         // The class a `type` states is read off all its constructors,
         // and so is the shape of a name the rules know.

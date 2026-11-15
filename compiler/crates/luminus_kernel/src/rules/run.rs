@@ -486,6 +486,9 @@ pub enum Wrong {
     /// A type of the block stands where it may not in a field of a
     /// constructor: not strictly positive, or in an index.
     Positivity,
+    /// A field of a `type` whose type mentions a former of its thread
+    /// (`language/concurrency.md`, Masks).
+    OfItsThreadStored,
     /// A branch binds more or fewer names than the constructor has fields.
     FieldCount,
     /// A tuple stands where no tuple type is expected.

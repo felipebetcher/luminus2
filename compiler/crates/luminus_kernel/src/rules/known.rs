@@ -40,9 +40,17 @@ type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 /// (`Check::stated_mention`).
 type StatedMention<U> = (Global, Value<U>);
 
-/// The premises of an instance at a former's arguments: each judgment it
-/// asks, and the type it asks it of.
-pub(crate) type Premises<U> = Vec<(Judgment, Value<U>)>;
+/// The premises of an instance at a former's arguments, in order.
+pub(crate) type Premises<U> = Vec<Premise<U>>;
+
+/// A premise of an instance of a judgment at its arguments: a judgment at
+/// a type, which the walk asks there, or any other proposition, a fact
+/// whoever runs the walk holds (`judgment.rs`, `FactAsked`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Premise<U> {
+    Judged(Judgment, Value<U>),
+    Fact(Value<U>),
+}
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// The known name a member is stated to be. O(1).
@@ -91,7 +99,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// (`Known::Instance`): its type is
     /// `function (x1: A1, ..., xn: An, p1: J1(X1), ...) -> J(F(x1, ..., xn))`,
     /// the binders of the former in order, each given to it as itself,
-    /// then premises, each a judgment at a type. So the walk applies it to
+    /// then premises, each a judgment at a type or a proposition, a fact
+    /// whoever runs the walk holds. So the walk applies it to
     /// the arguments of the former as they stand, with no unification and
     /// no search (`judgment.rs`, `instance_premises`). An instance at
     /// chosen arguments would beside the reading by the former be
@@ -112,12 +121,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let mut type_ = self.state.type_by_rule(&self.run, global)?;
         let mut parameters = Vec::with_capacity(arity as usize);
-        if let Value::FunctionType(_) = self.weak_head(type_)? {
+        // A judgment defined as a function type, as `Plain`, is the
+        // result, and none of its binders is the instance's.
+        if self.judgment_goal(type_)?.is_none()
+            && let Value::FunctionType(_) = self.weak_head(type_)?
+        {
             let mut telescope = self.telescope(type_)?;
             while telescope.given() < telescope.count() {
                 if telescope.given() >= arity {
                     let premise = self.parameter(&telescope)?;
-                    if self.judgment_goal(premise)?.is_none() {
+                    if self.judgment_goal(premise)?.is_none()
+                        && !self.class_of(premise)?.proposition
+                    {
                         return Ok(false);
                     }
                 }
@@ -328,7 +343,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .arguments
             .unwrap_or(crate::rules::value::Arguments::NONE);
         let mut premises = Vec::new();
-        if let Value::FunctionType(_) = self.weak_head(type_)? {
+        if self.judgment_goal(type_)?.is_none()
+            && let Value::FunctionType(_) = self.weak_head(type_)?
+        {
             let mut telescope = self.telescope(type_)?;
             for position in 0..arguments.count() {
                 let argument = self.argument_at(arguments, position)?;
@@ -336,8 +353,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             while telescope.given() < telescope.count() {
                 let premise = self.parameter(&telescope)?;
-                let asked = self.judgment_goal(premise)?.ok_or(Wrong::Malformed)?;
-                premises.push(asked);
+                premises.push(match self.judgment_goal(premise)? {
+                    Some((judgment, part)) => Premise::Judged(judgment, part),
+                    None => Premise::Fact(premise),
+                });
                 self.bind(&mut telescope)?;
             }
         } else if arguments.count() > 0 {
@@ -502,9 +521,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.is_known(equivalent, |known| known == Known::Equivalent)
                     && self.is_quotient(global, equivalent)?
             }
-            Known::Objective | Known::Splits | Known::Capturable => {
-                self.reads_a_property(global)?
-            }
+            Known::Judged(judgment) => self.reads_a_property(global, judgment)?,
             Known::Former { table, memory } => {
                 self.is_table_former(global, table)? && self.is_memory_former(global, memory)?
             }
@@ -1897,13 +1914,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
-    /// Whether a member is a declared former of one type to a sort, as
-    /// a former that reads a property of a type is. O(1).
-    fn reads_a_property(&mut self, global: Global) -> Rule<'s, bool, R> {
-        if !matches!(
+    /// Whether a member is the former of a judgment read off a type: of
+    /// one type to a sort, declared, or for `NoSize` and `Plain` defined.
+    /// What the definition states is what the judgment is trusted to
+    /// prove (`model/README.md`). O(1).
+    fn reads_a_property(&mut self, global: Global, judgment: Judgment) -> Rule<'s, bool, R> {
+        // `NoSize` and `Plain` are definitions the judgment proves, read by
+        // their bodies where nothing asks the judgment; the others are
+        // names that only the judgment proves.
+        let defined = matches!(judgment, Judgment::NoSize | Judgment::Plain);
+        let external = matches!(
             self.state.declaration(&self.run, global, Part::Kind),
             Some(Declaration::External { .. })
-        ) {
+        );
+        if judgment == Judgment::Depth || external == defined {
             return Ok(false);
         }
         let type_ = self.state.type_by_rule(&self.run, global)?;

@@ -24,7 +24,7 @@ use luminus_terms::Kind;
 
 use crate::rules::check::Check;
 use crate::rules::count::{Capture, FaultKind};
-use crate::rules::judgment::Judgment;
+use crate::rules::judgment::{FactAsked, Judgment};
 use crate::rules::run::{Refusal, Run};
 use crate::rules::value::{Environment, Value};
 
@@ -49,8 +49,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // read as their constructors there.
             self.refine_to(capture.refinement);
             let mut facts = None;
-            let mut answer = |check: &mut Self, part: Value<R::Unknown>| {
-                check.fact_in_scope(capture.environment, &mut facts, part)
+            // A capture is judged by the facts `Capturable` and `Objective`
+            // of its environment; a premise of an instance that is no
+            // judgment has none there.
+            let mut answer = |check: &mut Self, asked: FactAsked<R::Unknown>| match asked {
+                FactAsked::Part(_, part) => {
+                    check.fact_in_scope(capture.environment, &mut facts, part)
+                }
+                FactAsked::Premise(_) => Ok(false),
             };
             if self.kind_value(capture.kind)? == Kind::Erased
                 && let Some(result) = capture.result
