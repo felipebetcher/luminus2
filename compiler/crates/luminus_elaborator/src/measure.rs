@@ -875,6 +875,7 @@ fn decide(check: &mut Ck<'_>, part: &Fuel, place: Place, what: &str) -> Elab<Val
     };
     let mut best: Option<(usize, String, String)> = None;
     let mut stopped = None;
+    let mut waited = None;
     for column in &columns {
         let trial = crate::elaboration::attempt(check);
         let decided = measures(check, part, column)
@@ -894,6 +895,10 @@ fn decide(check: &mut Ck<'_>, part: &Fuel, place: Place, what: &str) -> Elab<Val
                 crate::elaboration::give_up(check, trial);
                 stopped = stopped.or(Some((column_text(part, column), budget)));
             }
+            Ok(Down::Waits(on)) => {
+                crate::elaboration::give_up(check, trial);
+                waited = waited.or(Some(on));
+            }
             Err(stop) => return Err(crate::elaboration::stopped(check, trial, stop)),
         }
     }
@@ -911,6 +916,12 @@ fn decide(check: &mut Ck<'_>, part: &Fuel, place: Place, what: &str) -> Elab<Val
             place.at,
             crate::elaboration::passed(&what, budget),
         ));
+    }
+    // A column that read an unknown not solved yet is not ruled out
+    // either: the measure is searched where its part ends and cannot
+    // wait, so it stops with what it waited on (LUS2002).
+    if let Some(on) = waited {
+        return Err(luminus_kernel::Refusal::Stuck(on).into());
     }
     let tried: Vec<String> = part
         .members
@@ -1008,6 +1019,19 @@ enum Down {
     },
     /// The search for whether it goes down at a call spent this budget.
     Stopped(Budget),
+    /// Whether it goes down at a call reads that unknown, not solved
+    /// yet: not decided there, and not refuted either.
+    Waits(Unknown),
+}
+
+/// What a column does at a call where it does not go down.
+enum NotBelow {
+    /// It fails, under the values shown.
+    Fails(String),
+    /// The search spent this budget.
+    Stopped(Budget),
+    /// It reads that unknown, not solved yet.
+    Waits(Unknown),
 }
 
 /// Each definition's measure is the one given, its fuel's type what
@@ -1039,8 +1063,9 @@ fn goes_down(
             })?;
             match below {
                 Ok(()) => decided += 1,
-                Err(Err(fails)) => return Ok(Down::Until { decided, fails }),
-                Err(Ok(budget)) => return Ok(Down::Stopped(budget)),
+                Err(NotBelow::Fails(fails)) => return Ok(Down::Until { decided, fails }),
+                Err(NotBelow::Stopped(budget)) => return Ok(Down::Stopped(budget)),
+                Err(NotBelow::Waits(on)) => return Ok(Down::Waits(on)),
             }
         }
     }
@@ -1050,11 +1075,7 @@ fn goes_down(
 /// At a call, where it stood: `m' < m` decided, and the call's fuel
 /// `fuel.below(m', smaller)`; the values the goal fails under otherwise,
 /// and none where the search spent its budget.
-fn below(
-    check: &mut Ck<'_>,
-    binder: Local<Unknown>,
-    call: &Call,
-) -> Elab<Result<(), Result<Budget, String>>> {
+fn below(check: &mut Ck<'_>, binder: Local<Unknown>, call: &Call) -> Elab<Result<(), NotBelow>> {
     let Some(asked) = check.run().unknowns.entry(call.fuel).type_ else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -1075,11 +1096,14 @@ fn below(
     match answer {
         Quietly::Proved(()) => {}
         Quietly::Failed(Failure::Refuted(refutation)) => {
-            return Ok(Err(Err(refutation.values().to_owned())));
+            return Ok(Err(NotBelow::Fails(refutation.values().to_owned())));
         }
-        Quietly::Blocked(on) => return Err(blocked(check, hole, on)),
-        Quietly::NoAnswer => return Ok(Err(Err(String::new()))),
-        Quietly::Failed(Failure::Stopped(budget)) => return Ok(Err(Ok(budget))),
+        Quietly::Blocked(on) => {
+            check.run_mut().unknowns.entry_mut(hole).dead = true;
+            return Ok(Err(NotBelow::Waits(on)));
+        }
+        Quietly::NoAnswer => return Ok(Err(NotBelow::Fails(String::new()))),
+        Quietly::Failed(Failure::Stopped(budget)) => return Ok(Err(NotBelow::Stopped(budget))),
     }
     let smaller = check.value(&typed)?;
     let passed = check
@@ -1291,19 +1315,13 @@ fn step_at(
     let goal = below_goal(check, binder, smaller_measure)?;
     Ok(match crate::deciders::hole_quietly(check, goal, call.at)? {
         (Quietly::Proved(()), _, _) => Step::Down,
-        (Quietly::Blocked(on), hole, _) => return Err(blocked(check, hole, on)),
+        // Not decided where what it read is open: another order may.
+        (Quietly::Blocked(_), hole, _) => {
+            check.run_mut().unknowns.entry_mut(hole).dead = true;
+            Step::Other
+        }
         (Quietly::Failed(_) | Quietly::NoAnswer, _, _) => Step::Other,
     })
-}
-
-/// A goal of the measure whose deciders read an unknown not solved yet:
-/// no column is "not decided" there, so the search stops and says what
-/// it waited on (LUS2002), and the hole is given up. The measure is
-/// searched where the part it measures ends, and nothing that is solved
-/// later is read again.
-fn blocked(check: &mut Ck<'_>, hole: Unknown, on: Unknown) -> crate::elaboration::Stop {
-    check.run_mut().unknowns.entry_mut(hole).dead = true;
-    crate::elaboration::Stop::Refusal(luminus_kernel::Refusal::Stuck(on))
 }
 
 /// The goal of `fuel.below` at a smaller measure: `less(m', m)`.
@@ -1367,7 +1385,7 @@ fn ordered(
     };
     Ok(match goes_down(check, part, maker_type, &measures)? {
         Down::Every => Some(maker),
-        Down::Until { .. } | Down::Stopped(_) => None,
+        Down::Until { .. } | Down::Stopped(_) | Down::Waits(_) => None,
     })
 }
 
@@ -1410,8 +1428,10 @@ fn nested_fuel(
         let (answer, hole, typed) = crate::deciders::hole_quietly(check, goal, place.at)?;
         match answer {
             Quietly::Proved(()) => {}
-            Quietly::Blocked(on) => return Err(blocked(check, hole, on)),
-            Quietly::Failed(_) | Quietly::NoAnswer => return Ok(None),
+            Quietly::Blocked(_) | Quietly::Failed(_) | Quietly::NoAnswer => {
+                check.run_mut().unknowns.entry_mut(hole).dead = true;
+                return Ok(None);
+            }
         }
         let objective = check.value(&typed)?;
         let (pairs, pairs_type) = library_applied(

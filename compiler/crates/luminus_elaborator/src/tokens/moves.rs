@@ -66,6 +66,10 @@ pub(super) fn part_taken(
             Ok(match prove(check, node, goal)? {
                 Proved::Yes(proof) => Some(proof),
                 Proved::Stopped(spent) => return Err(budget(check, node, spent)),
+                // The part held may be more than the part asked once what
+                // it read is solved: no part is short, and the search,
+                // which cannot wait, stops with what it waited on.
+                Proved::Waits(on) => return Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))),
                 Proved::No(_) => None,
             })
         })

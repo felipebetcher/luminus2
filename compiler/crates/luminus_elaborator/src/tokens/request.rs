@@ -670,6 +670,7 @@ fn decided(
         Proved::Yes(proof) => return Ok(Same::Proved(proof)),
         Proved::Stopped(budget) => return Ok(Same::Stopped(budget)),
         Proved::No(why) => why,
+        Proved::Waits(_) => String::new(),
     };
     if !apart {
         return Ok(Same::Doubt(why));
@@ -680,7 +681,7 @@ fn decided(
     Ok(match prove(check, node, not)? {
         Proved::Yes(_) => Same::Apart,
         Proved::Stopped(budget) => Same::Stopped(budget),
-        Proved::No(_) => Same::Doubt(why),
+        Proved::No(_) | Proved::Waits(_) => Same::Doubt(why),
     })
 }
 
@@ -689,6 +690,11 @@ pub(crate) enum Proved {
     Yes(Value<Unknown>),
     No(String),
     Stopped(Budget),
+    /// What it read waits on that unknown, not solved yet. The search
+    /// writes its moves where it stands and cannot wait: it goes on as
+    /// where nothing is proved, and stops with what it waited on
+    /// (LUS2002) where that would end in an error.
+    Waits(Unknown),
 }
 
 /// Decides a goal quietly, from the hypotheses where the search stands:
@@ -702,10 +708,7 @@ pub(crate) fn prove(check: &mut Ck<'_>, node: Node, goal: Value<Unknown>) -> Ela
             Quietly::Failed(Failure::Refuted(refutation)) => {
                 Proved::No(refutation.values().to_owned())
             }
-            // What it read waits on an unknown not solved yet: the search
-            // writes its moves now and cannot wait, so it stops and says
-            // what it waited on (LUS2002), and takes no "no" of it.
-            Quietly::Blocked(on) => return Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))),
+            Quietly::Blocked(on) => Proved::Waits(on),
             Quietly::NoAnswer => Proved::No(String::new()),
         },
     )

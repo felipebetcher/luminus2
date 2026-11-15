@@ -225,10 +225,15 @@ of the walk, larger than this step: step 3 or a unit of its own.
   the proof decided at the end of the statement reads the variable that
   stood for `T` while the call was walked. On `main` the control with
   the arguments swapped fails too (LUS2002). It moves to step 3.
-- `tokens/request.rs` and `measure.rs` stop with LUS2002 at what the
-  deciders read (`Refusal::Stuck`), and take no "no" of it. The moves
-  program now says LUS2002 at the call, not LUS4019. The message names
-  the first unknown the reading met, a `_` of `keep`, not `n`.
+- `tokens/` and `measure.rs` read a blocked answer as not decided, and
+  stop with LUS2002 at what it read (`Refusal::Stuck`) only where they
+  would end in an error: the part asked found short (`moves.rs`,
+  `part_taken`, `Proved::Waits`), a mend whose fact does not hold
+  (`pieces.rs`), no column going down (`measure.rs`, `NotBelow::Waits`).
+  Stopping at once broke rewrites of `tokens/fixed_part.lus` and
+  `termination/order.lus`, where the next question answered. The moves
+  program says LUS2002 at the call, not LUS4019. The message names the
+  first unknown the reading met, a `_` of `keep`, not `n`.
 
 **Inside a decider, as built.** `quietly` and `hole_quietly` refuse
 (`Wrong::Malformed`) where a question is in work, but a goal whose

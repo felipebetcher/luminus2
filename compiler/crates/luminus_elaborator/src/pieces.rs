@@ -502,6 +502,9 @@ fn record_of_cell(
                     // Decided where it is a proposition.
                     (Unwritten::Decided, _) => match crate::tokens::prove(check, node, type_)? {
                         crate::tokens::Proved::Yes(proof) => proof,
+                        crate::tokens::Proved::Waits(on) => {
+                            return Err(luminus_kernel::Refusal::Stuck(on).into());
+                        }
                         crate::tokens::Proved::No(_) | crate::tokens::Proved::Stopped(_) => {
                             return Err(check.run_mut().error(
                                 luminus_diagnostics::Code::ArithmeticHoleFails,
