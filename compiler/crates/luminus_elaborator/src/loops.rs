@@ -2,7 +2,9 @@
 //! (`language/syntax.md`, Blocks; `language/values.md`, `loop`).
 //!
 //! **A write** `mutable x = e;` binds a new local of the name `x`, of the
-//! type of the local it hides, for the rest of its block. A part of a
+//! type of the local it hides read over the current values of the names
+//! the loops and parts in work write (`telescoped`), for the rest of its
+//! block. A part of a
 //! statement that writes a local bound outside it, a block or a `match`,
 //! gives the tuple of the values its writes leave and of its own value,
 //! and the statement in front opens it: the names written are bound again
@@ -2188,7 +2190,8 @@ pub(crate) fn writing_part<'s>(
 }
 
 /// `mutable name = value;` (`language/syntax.md`, Blocks): a new local
-/// of the name, of the type of the local it hides.
+/// of the name, of the type of the local it hides, read over the current
+/// values of the names written around it (`telescoped`).
 pub(crate) fn write<'s>(
     check: &mut Ck<'s>,
     item: Node,
@@ -2234,9 +2237,49 @@ pub(crate) fn write<'s>(
     // A write to a constant is a constant (`language/values.md`,
     // Constants that change).
     let type_ = check.local_type(local);
+    let type_ = telescoped(check, type_)?;
     let constant = check.is_constant(local);
     crate::expression::bind_written(check, name, (type_, constant), value)?;
     Ok(())
+}
+
+/// The type of the local a write hides, read over the current values of
+/// the names the parts in work around write (`language/values.md`,
+/// `loop`, Written variables): where it names the local such a name was
+/// bound to, it names the local the name stands for now. So the written
+/// variables of a loop, and the names a part writes, are a telescope at
+/// every write, as the binders of the loop and the fields of the part's
+/// result are (`Rebinding`). O(the locals the type names).
+fn telescoped(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Value<Unknown>> {
+    let mut naming = Vec::new();
+    for local in check.locals_named(type_)? {
+        let run = check.run();
+        let Some((name, level)) = run.bound_as(local) else {
+            continue;
+        };
+        let written = run
+            .context
+            .iter::<InWork>()
+            .any(|(_, in_work)| in_work.written.contains(&name))
+            || run
+                .context
+                .iter::<Ends>()
+                .any(|(_, ends)| ends.written.contains(&name));
+        if !written {
+            continue;
+        }
+        if let Some((Value::Local(now), depth)) = local_of(check, name)
+            && now != local
+            && depth > level
+        {
+            naming.push((local, depth as u32));
+        }
+    }
+    if naming.is_empty() {
+        return Ok(type_);
+    }
+    let typed = check.written_typed_naming(type_, &naming)?;
+    Ok(check.value(&typed)?)
 }
 
 /// A function written in a body that calls itself, in work: the join

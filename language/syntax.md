@@ -1120,7 +1120,9 @@ e;` (below).
 local with an address, it writes a cell and asks its whole access
 ([A local with an address](memory.md#a-local-with-an-address)). On any other local it rebinds the name for the
 rest of the block, to a value of the type of the local it hides (LUS2001
-otherwise). A top-level definition is never written (LUS2040); a cell of
+otherwise). Inside a `loop` or a part that writes, that type reads the
+current value of each other name the loop or the part writes, so the names
+written form a telescope ([`loop`](values.md#loop), Written variables). A top-level definition is never written (LUS2040); a cell of
 static memory is written through its address. A write in a `match` branch
 reaches the enclosing block ([`match`](#match)); one in a `loop` to a local
 bound outside it makes the local a written variable of the loop

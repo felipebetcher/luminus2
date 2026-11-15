@@ -597,6 +597,19 @@ impl<'s> Elaboration<'s> {
             .unwrap_or("_")
     }
 
+    /// The name a local was bound by and its place in the scope, where
+    /// its binder is in scope. O(1).
+    pub(crate) fn bound_as(&self, local: Local<Unknown>) -> Option<(&'s str, usize)> {
+        let record = &self.binders[*self.locals.get(&local)? as usize];
+        let level = record.level as usize;
+        let in_scope = self
+            .scope
+            .get(level)
+            .is_some_and(|entry| entry.local == Value::Local(local));
+        let name = record.name?;
+        in_scope.then_some((name, level))
+    }
+
     pub(crate) fn origin_of(&self, local: Local<Unknown>) -> Local<Unknown> {
         self.locals
             .get(&local)
