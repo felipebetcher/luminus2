@@ -13,3 +13,22 @@ walk_list = ghost function (items: List(Natural)) -> Natural {
         }
     }
 };
+
+// After the loop the fuel is read over the list it left: the list is
+// handed out with it.
+read_after = function (items: List(Natural)) -> Natural {
+    rest = items;
+    fuel = every_natural_is_accessible(n = length(items = rest));
+    x: Natural = loop walk {
+        match rest {
+            .Nil { 0 }
+            .Prepend(head, tail) {
+                mutable rest = tail;
+                mutable fuel = fuel.below(y = length(items = tail));
+                walk()
+            }
+        }
+    };
+    left: Accessible(Less, length(items = rest)) = fuel;
+    x
+};

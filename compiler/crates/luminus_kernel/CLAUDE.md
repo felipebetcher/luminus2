@@ -353,7 +353,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   a type it writes back, are read there by the kernel's driver
   (`Check::written_back`, `written_typed`) where they mention a member
   of the block, and so is the solution of an unknown (`solve_to`), so
-  their mentions are logged as the kernel logs them;
+  their mentions are logged as the kernel logs them; a function in what
+  is read back is no body in work, and the body a member or a join point
+  awaits is held while it is read (`read_back`);
   the rule of a call adds what each argument is of the parameters of the
   definition in work, read off its value where the call stands, or,
   for an argument still an unknown, when the mentions are taken;

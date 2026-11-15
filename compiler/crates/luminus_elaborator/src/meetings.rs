@@ -1012,6 +1012,10 @@ fn result_type(check: &mut Ck<'_>, meeting: usize) -> Elab<Typed<Unknown>> {
     }
     let first = fields.len();
     let depth = check.run().scope.len();
+    // The fields are named by their levels in the writer, which stands a
+    // binder deeper than the scope where a loop's join point is bound and
+    // not entered yet (`loops.rs`, `join_in`).
+    let level = check.run().writer.depth() as usize;
     let rebinding = crate::loops::Rebinding::of(check, &written, true, &handed)?;
     // The opened parts are binders of the tuple type, entered in the scope
     // after the written names, the value and what is handed.
@@ -1050,7 +1054,7 @@ fn result_type(check: &mut Ck<'_>, meeting: usize) -> Elab<Typed<Unknown>> {
                 }
                 None => fields[position],
             };
-            let type_ = rebinding.written(check, type_, depth, position)?;
+            let type_ = rebinding.written(check, type_, level, position)?;
             let name = name.map(|name| check.run_mut().writer.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,

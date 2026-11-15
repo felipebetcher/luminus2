@@ -20,8 +20,8 @@ early = ghost function (n: Natural) -> Natural {
     witness: Is(i) = .Shown;
     loop walk {
         match i {
-            .Zero { 0 }
-            .Successor(p) { //~ ERROR LUS2001
+            .Zero { 0 } //~ ERROR LUS2001
+            .Successor(p) {
                 mutable witness = Is.Shown;
                 mutable i = p;
                 walk()
@@ -41,5 +41,24 @@ in_a_match = function (n: Natural, c: Decision(n == 0)) -> Natural {
         .No { }
     };
     keep: Is(i) = witness;
+    i
+};
+
+// After a loop that runs, both are read, the witness at the `i` the
+// loop left.
+after = function (n: Natural) -> Natural {
+    i = n;
+    witness: Is(i) = .Shown;
+    loop walk {
+        match i {
+            .Zero { }
+            .Successor(p) {
+                mutable i = p;
+                mutable witness = Is.Shown;
+                walk()
+            }
+        }
+    };
+    kept: Is(i) = witness;
     i
 };

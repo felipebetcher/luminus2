@@ -1371,7 +1371,11 @@ fn operand<'s>(
     if let Expression::Name(head) = statement.expression(primary)
         && crate::loops::loop_named(check, statement.token_text(head)).is_some()
     {
-        return Err(crate::loops::misplaced_name(check, node, &postfixes));
+        let name = statement.token_text(head);
+        return match crate::loops::comes_back(check, node, name, &postfixes)? {
+            Some(called) => Ok(called),
+            None => Err(crate::loops::misplaced_name(check, node, &postfixes)),
+        };
     }
     // A name that is a root or a module is the head of a path: the
     // fields after it are steps of the path, down to a member.

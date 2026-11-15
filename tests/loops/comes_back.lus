@@ -1,0 +1,70 @@
+// Where nothing runs, name() may stand where any call may: it comes back with the value of the loop.
+count = ghost function (n: Natural) -> Natural {
+    i = n;
+    loop walk {
+        match i {
+            .Zero { 0 }
+            .Successor(p) {
+                mutable i = p;
+                rest = walk();
+                rest + 1
+            }
+        }
+    }
+};
+same: Equal(count(3), 3) = .Reflexivity;
+// after it the written variables hold what that run left
+left = ghost function (n: Natural) -> Natural {
+    i = n;
+    loop walk {
+        match i {
+            .Zero { 0 }
+            .Successor(p) {
+                mutable i = p;
+                r = walk();
+                i
+            }
+        }
+    }
+};
+left_is: Equal(left(3), 0) = .Reflexivity;
+
+// It ends by the measure, as any call does.
+spins = ghost function (n: Natural) -> Natural {
+    i = n;
+    loop walk { //~ ERROR LUS5005
+        r = walk();
+        r
+    }
+};
+
+// `break` stands only at an end, where nothing runs too.
+breaks = ghost function (n: Natural) -> Natural {
+    i = n;
+    loop walk {
+        match i {
+            .Zero { 0 }
+            .Successor(p) {
+                mutable i = p;
+                r = walk.break(1); //~ ERROR LUS5002
+                r
+            }
+        }
+    }
+};
+
+// Where code runs, a call that is no jump comes back nowhere.
+Count = free type { None, More(less: Self) };
+runs = function (n: Count) -> Count {
+    m = n;
+    loop walk {
+        match m {
+            .None { m }
+            .More(less) {
+                mutable m = less;
+                rest = walk(); //~ ERROR LUS5002
+                rest
+            }
+        }
+    }
+};

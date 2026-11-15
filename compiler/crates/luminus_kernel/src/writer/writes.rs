@@ -195,9 +195,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             }
         };
         let home = self.run.home(unknown);
-        self.enter_erased();
-        let read = self.infer(term, home);
-        self.leave();
+        let read = self.read_back(term, home);
         match read {
             Ok(_) => {
                 R::keep(self, trial);
@@ -331,9 +329,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
     ) -> Result<(), Wrong> {
-        self.enter_erased();
-        let read = self.infer(term, environment);
-        self.leave();
+        let read = self.read_back(term, environment);
         match read {
             Ok(_) | Err(Refusal::Stuck(_)) => Ok(()),
             Err(Refusal::Wrong(wrong)) => Err(wrong),
@@ -698,10 +694,24 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
         let term = self.stated_value(value, Value::sort(None), naming)?;
         let environment = self.run.writing().environment_now();
-        // A type stands where nothing is counted.
+        self.read_back(term, environment)
+    }
+
+    /// Reads a term written back by the kernel's driver, where nothing is
+    /// counted. A function in it is no body in work: the function a join
+    /// point or a member awaits as its body is held back while it is read
+    /// (`termination.rs`, `hold_body`), so its binders are no parameters
+    /// the calls of that body are read against. O(the term).
+    fn read_back(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
+        let held = self.hold_body();
         self.enter_erased();
         let typed = self.infer(term, environment);
         self.leave();
+        self.body_awaited_again(held);
         typed
     }
 

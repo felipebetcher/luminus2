@@ -49,6 +49,13 @@
 //! solves. A loop none of whose binders takes a value used once carries no
 //! token and is decided before its body.
 //!
+//! **A call that comes back.** Where nothing runs, a call of a loop that
+//! is no jump is the call of its join point at the current values,
+//! opened in front of its statement as the loop's result is
+//! (`comes_back`): the written variables are bound to what that run left,
+//! and its value is the call's. So a loop there hands out every written
+//! variable, and its fuel goes down at the call as at a jump.
+//!
 //! **An end** of a part is a block whose value is the part's: a block is
 //! one where the type expected of it is the tuple type of a part in work,
 //! so the branches of a `match`, the other branches of a binding with
@@ -75,8 +82,8 @@
 //! takes the value of a part that jumps out of itself some other way than
 //! by a name, as a pattern does, joins `label` where it walks it.
 //!
-//! Not read yet: a write through a field or an index other than those
-//! above; a loop whose carried token changes its type other than by a
+//! Not read yet: a call that comes back in a tracked function; a write
+//! through a field or an index other than those above; a loop whose carried token changes its type other than by a
 //! write to a cell, whose rounds open what differs (`language/values.md`,
 //! The carried type); a token given back in the entry of a label, which
 //! does not reach the label's body; a token in a field of a local a loop
@@ -226,10 +233,34 @@ fn read_after<'s>(check: &mut Ck<'s>, node: Node, names: &[&'s str]) -> Vec<&'s 
                     && follows(in_work.name)
             })
     };
+    let mut read: Vec<bool> = names
+        .iter()
+        .map(|name| follows(name) || handed_on(name))
+        .collect();
+    // A name read after whose type names another of them hands that one
+    // out too: after the part its type reads the value the other had at
+    // the same end (`language/values.md`, `loop`, After the loop).
+    let mut work: Vec<usize> = (0..names.len()).filter(|&at| read[at]).collect();
+    while let Some(at) = work.pop() {
+        let Ok(type_) = type_of(check, names[at]) else {
+            continue;
+        };
+        let Ok(named) = check.locals_named(type_) else {
+            continue;
+        };
+        for (other, name) in names.iter().enumerate() {
+            if !read[other]
+                && matches!(local_of(check, name), Some((Value::Local(local), _)) if named.contains(&local))
+            {
+                read[other] = true;
+                work.push(other);
+            }
+        }
+    }
     names
         .iter()
-        .copied()
-        .filter(|name| follows(name) || handed_on(name))
+        .zip(read)
+        .filter_map(|(name, read)| read.then_some(*name))
         .collect()
 }
 
@@ -713,15 +744,7 @@ pub(crate) fn jump<'s>(check: &Ck<'s>, node: Node) -> Option<Jump<'s>> {
     let Expression::Name(name) = statement.expression(primary) else {
         return None;
     };
-    let of = loop_named(check, statement.token_text(name))?;
-    if check
-        .run()
-        .context
-        .innermost::<FunctionBody>()
-        .is_some_and(|(body, _)| body > of)
-    {
-        return None;
-    }
+    let of = reached(check, statement.token_text(name))?;
     let postfixes: Vec<Postfix<'s>> = postfixes
         .map(|postfix| statement.postfix(postfix))
         .collect();
@@ -738,6 +761,54 @@ pub(crate) fn jump<'s>(check: &Ck<'s>, node: Node) -> Option<Jump<'s>> {
         }),
         _ => None,
     }
+}
+
+/// The loop in work a name names whose body holds the walk outside every
+/// function written in it, which a call of the loop would leave
+/// (`FunctionBody`).
+fn reached(check: &Ck<'_>, name: &str) -> Option<usize> {
+    let of = loop_named(check, name)?;
+    let crossed = check
+        .run()
+        .context
+        .innermost::<FunctionBody>()
+        .is_some_and(|(body, _)| body > of);
+    (!crossed).then_some(of)
+}
+
+/// A call of a loop that is no jump, `name(...)` where nothing runs
+/// (`language/values.md`, `loop`, Where nothing runs): it comes back. It
+/// is the call of the loop's join point at the current values, opened in
+/// front of its statement as the result of the loop is: the written
+/// variables hold what that run left, and its value is the call's. None
+/// where code runs, or the call is of no loop the walk is in.
+pub(crate) fn comes_back<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    name: &str,
+    postfixes: &[Postfix<'s>],
+) -> Elab<Option<Typed<Unknown>>> {
+    let ([Postfix::Call(entries)], Standing::Erased) = (postfixes, check.standing()) else {
+        return Ok(None);
+    };
+    let Some(of) = reached(check, name) else {
+        return Ok(None);
+    };
+    let subject = check.subject();
+    let (written, meeting) = {
+        let context = &check.run().context;
+        let ends = context.get::<Ends>(context.get::<InWork>(of).ends);
+        (ends.written.clone(), ends.meeting)
+    };
+    let call = call_loop(check, node, of, Some(*entries))?;
+    if !meeting.is_none_or(|meeting| crate::meetings::gives_tuple(check, meeting)) {
+        return Ok(Some(call));
+    }
+    let after = match meeting {
+        Some(meeting) => crate::meetings::opened_fields(check, meeting),
+        None => Vec::new(),
+    };
+    opened(check, node, &subject, call, &written, &after).map(Some)
 }
 
 /// The loop in work a name names, where no local bound since hides it.
@@ -889,11 +960,14 @@ pub(crate) fn loop_<'s>(
     let written = written_locals(check, node)?;
     let carried = carried(check, body, &written)?;
     let carried = with_cells(check, node, carried)?;
-    // What the loop hands out is what is read after it.
-    let handed = (
-        read_after(check, node, &written),
-        handed_out(check, node, &carried)?,
-    );
+    // What the loop hands out is what is read after it. Where nothing
+    // runs a call of it may come back, after which every written
+    // variable is read (`comes_back`).
+    let handed_written = match check.standing() {
+        Standing::Erased => written.clone(),
+        _ => read_after(check, node, &written),
+    };
+    let handed = (handed_written, handed_out(check, node, &carried)?);
     // At an end of another part a loop that jumps to a loop around it
     // gives that part's result, as its jumps do; any other is a value
     // there, with a result of its own (`paths.rs`, `hands_on`).
