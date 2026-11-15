@@ -1,8 +1,8 @@
 //! `Valid(T, bytes)`: that a list of contents of `Byte` is a value of
 //! `T` (`language/proofs.md`, `Valid`).
 //!
-//! A hole of it is decided at the end of its statement, a stage of
-//! `unify.rs`, and is the one constructor of `Valid` at a value and a
+//! A hole of it is decided by its decider (`deciders.rs`), and is the one
+//! constructor of `Valid` at a value and a
 //! proof of each field, a term the kernel checks as any term: no rule of
 //! `Valid` is in the kernel. The value is read off the bytes, and each
 //! proof is found by `proved`, so the fields are read off the type of the
@@ -59,7 +59,10 @@
 use luminus_kernel::{LiteralShape, Shape, Value};
 use luminus_terms::{Declaration, Read, Target, Unknown};
 
+use luminus_diagnostics::{Code, Message, Value as Named};
+
 use crate::contents;
+use crate::deciders::{Answer, Failure, Goal, Proof};
 use crate::elaboration::{Ck, Elab};
 use crate::names::At;
 use crate::roles::Role;
@@ -85,33 +88,33 @@ mod scalar {
     pub(super) const ADDRESS: u32 = 2;
 }
 
-/// What a hole of `Valid` comes to.
-pub(crate) enum Decided {
-    /// The type is no `Valid`, or waits.
-    Other,
-    /// Solved.
-    Valid,
-    /// It fails, for this reason.
-    Fails(&'static str),
+/// The decider of `Valid(T, bytes)` (`deciders.rs`).
+pub(crate) fn valid(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+    let (own, at) = (goal.own(), goal.at());
+    let Some((constructor, held, bytes)) = asked(check, goal.type_())? else {
+        return Ok(Answer::NotMine);
+    };
+    for part in [held, bytes] {
+        if let Some(on) = check.waits_on(part)? {
+            return Ok(Answer::Waits(on));
+        }
+    }
+    Ok(
+        match valid_proof(check, own, at, constructor, (held, bytes))? {
+            Ok(proof) => Answer::Proved(Proof::value(proof)),
+            Err(reason) => fails("Valid", reason),
+        },
+    )
 }
 
-/// Decides an unknown whose type is `Valid(T, bytes)`.
-pub(crate) fn valid(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At) -> Elab<Decided> {
-    let Some((constructor, held, bytes)) = asked(check, type_)? else {
-        return Ok(Decided::Other);
-    };
-    if check.waits_on(held)?.is_some() || check.waits_on(bytes)?.is_some() {
-        return Ok(Decided::Other);
-    }
-    let proof = valid_proof(check, own, at, constructor, (held, bytes))?;
-    let proof = match proof {
-        Ok(proof) => proof,
-        Err(reason) => return Ok(Decided::Fails(reason)),
-    };
-    Ok(match check.solve_to(own.unknown(), proof, None)? {
-        Ok(()) => Decided::Valid,
-        Err(_) => Decided::Fails("the proof written is refused"),
-    })
+/// LUS3005: a hole of `Valid` or `Kept` fails, for this reason.
+fn fails(asked: &str, reason: &str) -> Answer {
+    Answer::Fails(Failure::refuted(
+        Code::ValidFails,
+        Message::new("`{asked}` fails: {reason}")
+            .with("asked", Named::Text(asked.to_owned()))
+            .with("reason", Named::Text(reason.to_owned())),
+    ))
 }
 
 /// A proof of `Valid(T, bytes)`, or why there is none.
@@ -133,16 +136,17 @@ fn valid_proof(
 /// `.Exact` at the value the bytes are read as, `Valid` of them giving
 /// the value and that it is filled, and `bytes_of_valid_value` that its
 /// bytes are those. LUS3005 where none holds.
-pub(crate) fn kept(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At) -> Elab<Decided> {
+pub(crate) fn kept(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+    let (own, type_, at) = (goal.own(), goal.type_(), goal.at());
     let (Some((block, kept)), Some((valid_block, valid))) = (
         check.run_mut().role(Role::Kept),
         check.run_mut().role(Role::Valid),
     ) else {
-        return Ok(Decided::Other);
+        return Ok(Answer::NotMine);
     };
     let weak = check.weak_head(type_)?;
     let (Shape::Rigid(asked, Some(arguments)), _) = check.shape(weak)? else {
-        return Ok(Decided::Other);
+        return Ok(Answer::NotMine);
     };
     if asked.member != kept
         || !asked
@@ -150,7 +154,7 @@ pub(crate) fn kept(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At)
             .is_some_and(|asked| std::sync::Arc::ptr_eq(asked, block))
         || arguments.count() != 3
     {
-        return Ok(Decided::Other);
+        return Ok(Answer::NotMine);
     }
     let (held, bytes, part) = (
         check.argument_at(arguments, 0)?,
@@ -158,8 +162,8 @@ pub(crate) fn kept(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At)
         check.argument_at(arguments, 2)?,
     );
     for value in [held, bytes, part] {
-        if check.waits_on(value)?.is_some() {
-            return Ok(Decided::Other);
+        if let Some(on) = check.waits_on(value)? {
+            return Ok(Answer::Waits(on));
         }
     }
     let Some(constructors) = check
@@ -172,15 +176,15 @@ pub(crate) fn kept(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At)
                 .collect::<Vec<_>>()
         })
     else {
-        return Ok(Decided::Other);
+        return Ok(Answer::NotMine);
     };
     let [alone, exact] = constructors[..] else {
-        return Ok(Decided::Other);
+        return Ok(Answer::NotMine);
     };
     // `.Alone`, where the part converts to 1 and the type is whole.
     let alone = check.run_mut().import(block, alone);
     if let Some(proof) = alone_proved(check, own, at, alone, &[held, bytes, part])? {
-        return solved(check, own, proof);
+        return Ok(Answer::Proved(Proof::value(proof)));
     }
     // `.Exact`, at the value `Valid` of the bytes reads.
     let Some(valid_constructor) = check
@@ -189,15 +193,15 @@ pub(crate) fn kept(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At)
         .and_then(|constructors| constructors.first())
         .map(|constructor| constructor.member)
     else {
-        return Ok(Decided::Other);
+        return Ok(Answer::NotMine);
     };
     let valid_constructor = check.run_mut().import(valid_block, valid_constructor);
     let valid = match valid_proof(check, own, at, valid_constructor, (held, bytes))? {
         Ok(valid) => valid,
-        Err(reason) => return Ok(Decided::Fails(reason)),
+        Err(reason) => return Ok(fails("Kept", reason)),
     };
     let Some(same_lemma) = bytes_member(check, Role::BytesOfValidValue) else {
-        return Ok(Decided::Fails(NO_LIBRARY));
+        return Ok(fails("Kept", NO_LIBRARY));
     };
     let value = check.field_of(valid, 0)?;
     let whole = check.field_of(valid, 1)?;
@@ -212,13 +216,13 @@ pub(crate) fn kept(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At)
     }
     let pads = check.parameter(&telescope)?;
     let Some(pads) = proved(check, own, &[], pads, at)? else {
-        return Ok(Decided::Fails(KEPT_PADS));
+        return Ok(fails("Kept", KEPT_PADS));
     };
     let same = check.value_applied(lemma, &[held, bytes, valid, pads])?;
     let exact = check.run_mut().import(block, exact);
     let (member, _) = check.member_applied(exact, &[])?;
     let proof = check.value_applied(member, &[held, bytes, part, value, whole, filled, same])?;
-    solved(check, own, proof)
+    Ok(Answer::Proved(Proof::value(proof)))
 }
 
 const KEPT_PADS: &str = "below part 1 the bytes are to be those of the value exactly, and a byte the layout leaves free is not shown empty";
@@ -257,14 +261,6 @@ fn alone_proved(
     let mut given = first.to_vec();
     given.extend([whole, alone]);
     Ok(Some(check.value_applied(member, &given)?))
-}
-
-/// The hole solved by a proof.
-fn solved(check: &mut Ck<'_>, own: &Own, proof: Value<Unknown>) -> Elab<Decided> {
-    Ok(match check.solve_to(own.unknown(), proof, None)? {
-        Ok(()) => Decided::Valid,
-        Err(_) => Decided::Fails("the proof written is refused"),
-    })
 }
 
 /// The constructor of `Valid`, `T` and the bytes a hole asks.

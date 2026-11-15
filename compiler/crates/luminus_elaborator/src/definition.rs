@@ -1367,6 +1367,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::PrependKeepsCellsFilled
         | Role::AppendKeepsCellsFilled
         | Role::ReplicateOfFilledIsFilled
+        | Role::ContentsOfSolidTypeAreFilled
         | Role::TakeKeepsCellsFilled
         | Role::DropKeepsCellsFilled
         | Role::UpdateWithFilledKeepsCellsFilled

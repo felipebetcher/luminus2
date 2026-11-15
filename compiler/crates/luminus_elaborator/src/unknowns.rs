@@ -149,8 +149,8 @@ pub(crate) enum Waits<'s> {
     /// The kind of a function type, asked again once a class it reads
     /// is known.
     Kind(KindQuestion<Unknown>),
-    /// A hole of decided arithmetic, decided again once a hypothesis of
-    /// its scope can be read (`decided.rs`, `Asked::Waiting`).
+    /// A decided hole, decided again once what its goal or a hypothesis
+    /// of its scope waits on is solved (`deciders.rs`).
     Decision(Unknown),
     /// Nothing: it was answered, or taken up.
     Done,

@@ -1,6 +1,7 @@
 //! Decided equality (`language/proofs.md`, Decided equality): a goal
-//! `Equal(a, b)` at any type, `Empty`, or a function type to one of those
-//! as `Not(Equal(a, b))`, decided by the congruence closure of the `Equal`
+//! `Equal(a, b)` at any type or `Empty`, under the binders of a function
+//! type the driver opened as `Not(Equal(a, b))` (`deciders.rs`), decided
+//! by the congruence closure of the `Equal`
 //! hypotheses in scope (`luminus_decide`, `closure.rs`), and its
 //! explanation written as the proof.
 //!
@@ -45,9 +46,9 @@
 //! the rows of `Equal` at constructors, so a checker of steps would
 //! state them a second time. Each step is named once and mentioned
 //! after, so a step two paths reach is written once.
-//! A goal of the arithmetic that is none of these is decided here only
-//! where the equations alone contradict each other (`contradicted`): the
-//! `match` with no branch at that goal.
+//! A goal `Empty` is a contradiction of the hypotheses, which the driver
+//! asks of any goal not proved (`deciders.rs`): two constructors that
+//! meet, a value its own part, or a difference whose sides meet.
 //!
 //! **A refutation that waits on a `match`.** A refutation not found that
 //! waits on a `match` on a variable of a `type` with no index is searched
@@ -78,19 +79,17 @@ use luminus_decide::closure::{
 };
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
-    Budget, EliminationShape, Escape, HeadShape, Local, Numeric, ProofCase, ProofPart as Part,
-    ProofStep, Refusal, Shape, Value,
+    Budget, EliminationShape, HeadShape, Local, Numeric, ProofCase, ProofPart as Part, ProofStep,
+    Shape, Value,
 };
 use luminus_terms::{Member, Read as _, Target as Import, Unknown};
 
-use crate::decided::{Asked, Decided};
+use crate::deciders::{self, Answer, Failure, Proof};
 use crate::elaboration::{Ck, Elab};
-use crate::names::At;
 use crate::roles::Role;
 
-/// The form of a goal: an equation, `Empty`, or any other goal, which
-/// only a contradiction of the equations decides: two constructors that
-/// meet, or a value its own part (`language/proofs.md`, Constructors).
+/// The form of a goal: an equation, or `Empty`, which a contradiction of
+/// the hypotheses decides.
 #[derive(Clone, Copy)]
 enum Goal {
     Equal {
@@ -99,13 +98,10 @@ enum Goal {
         right: Value<Unknown>,
     },
     Empty,
-    Absurd(Value<Unknown>),
 }
 
-/// A goal opened: the binders of a goal of function type, each a new
-/// variable with its type, and what it is to prove.
+/// What a search is to prove.
 struct Opened {
-    parameters: Vec<(Local<Unknown>, Value<Unknown>)>,
     goal: Goal,
 }
 
@@ -183,73 +179,49 @@ struct Reader {
     differences: Vec<Given>,
     /// The proof and the type of each exclusion given, by its place.
     exclusions: Vec<Given>,
-    /// Whether only the equations are given: a difference or an
-    /// exclusion decides no goal of `Goal::Absurd`.
-    equations_only: bool,
 }
 
-/// Decides a goal the arithmetic does not, where it is a goal of decided
-/// equality, from the hypotheses: `Filled` where the closure proves it;
-/// otherwise as `asked` says, an error being LUS3002 where `report`.
-/// None where the goal is none of decided equality.
-pub(crate) fn decided(
-    check: &mut Ck<'_>,
-    own: &crate::unify::Own,
-    goal: Value<Unknown>,
-    at: At,
-    asked: Asked,
-    kept: Option<&[(Value<Unknown>, Value<Unknown>)]>,
-    report: bool,
-) -> Elab<Option<Decided>> {
-    if check.run().closing || check.holds_unknown(goal)? {
-        return Ok(None);
+/// The decider of `Equal` (`deciders.rs`): the arithmetic where it reads
+/// the goal, then the closure of the equations in scope.
+pub(crate) fn equal(check: &mut Ck<'_>, goal: &deciders::Goal<'_>) -> Elab<Answer> {
+    let arithmetic = crate::decided::arithmetic(check, goal)?;
+    if matches!(arithmetic, Answer::Proved(_) | Answer::Waits(_)) || check.run().closing {
+        return Ok(arithmetic);
     }
-    let Some(opened) = opened(check, goal)? else {
+    Ok(deciders::first_failure(arithmetic, closure(check, goal)?))
+}
+
+/// The type `Empty`, where the run has its role.
+pub(crate) fn empty_type(check: &mut Ck<'_>) -> Elab<Option<Value<Unknown>>> {
+    let Some((block, member)) = check.run_mut().role(Role::Empty) else {
         return Ok(None);
     };
-    decided_as(check, own, &opened, (at, asked), kept, report)
+    let import = check.run_mut().import(block, member);
+    Ok(Some(check.member_applied(import, &[])?.0))
 }
 
-/// Decides a goal of arithmetic, or any goal that is none of decided
-/// equality, where the equations in scope contradict each other: two
-/// constructors that meet or a value its own part decide every goal
-/// (`language/proofs.md`, Constructors). A difference whose sides meet
-/// decides no such goal: the program brings its `Empty` in. `Filled`
-/// where it is decided, none otherwise.
-pub(crate) fn contradicted(
-    check: &mut Ck<'_>,
-    own: &crate::unify::Own,
-    goal: Value<Unknown>,
-    (at, asked): (At, Asked),
-    kept: Option<&[(Value<Unknown>, Value<Unknown>)]>,
-) -> Elab<Option<Decided>> {
-    if check.run().closing || check.holds_unknown(goal)? {
-        return Ok(None);
+/// A goal `Equal(a, b)` or `Empty` decided by the closure of the
+/// equations, the differences and the exclusions of the hypotheses
+/// (LUS3002 where it is not proved); not mine for any other goal.
+pub(crate) fn closure(check: &mut Ck<'_>, goal: &deciders::Goal<'_>) -> Elab<Answer> {
+    let type_ = goal.type_();
+    if let Some(on) = check.unknown_held(type_)? {
+        return Ok(match on == goal.hole() {
+            true => Answer::NotMine,
+            false => Answer::Waits(on),
+        });
     }
-    let opened = Opened {
-        parameters: Vec::new(),
-        goal: Goal::Absurd(goal),
+    let opened = match check.equal_sides(type_)? {
+        Some([of, left, right]) => Opened {
+            goal: Goal::Equal { of, left, right },
+        },
+        None if is_member(check, type_, Role::Empty)? => Opened { goal: Goal::Empty },
+        None => return Ok(Answer::NotMine),
     };
-    decided_as(check, own, &opened, (at, asked), kept, false)
-}
-
-/// Decides a goal opened, as `decided` says.
-fn decided_as(
-    check: &mut Ck<'_>,
-    own: &crate::unify::Own,
-    opened: &Opened,
-    (at, asked): (At, Asked),
-    kept: Option<&[(Value<Unknown>, Value<Unknown>)]>,
-    report: bool,
-) -> Elab<Option<Decided>> {
-    let unknown = own.unknown();
     let Some(lemmas) = lemmas(check)? else {
-        return Ok(None);
+        return Ok(Answer::NotMine);
     };
-    let mut hypotheses = match kept {
-        Some(kept) => kept.to_vec(),
-        None => crate::unify::hypotheses_in_scope(check, own)?,
-    };
+    let mut hypotheses = goal.hypotheses(check)?;
     // The steps of the contents the goal and the equations read, as
     // equations of their own.
     let mut sides = Vec::new();
@@ -261,69 +233,34 @@ fn decided_as(
             sides.extend([left, right]);
         }
     }
+    let at = goal.at();
     let steps = check.nested(|check| crate::contents::content_steps(check, &sides, at))?;
     hypotheses.extend(steps);
-    let hypotheses = hypotheses.as_slice();
-    match proved(check, &lemmas, unknown, opened, hypotheses)? {
-        Outcome::Proved => Ok(Some(Decided::Filled)),
-        Outcome::Occurs => {
-            // A hypothesis whose proof holds the hole would make the term
-            // hold itself: set aside, and decided again.
-            let mut kept = Vec::with_capacity(hypotheses.len());
-            for &(proof, type_) in hypotheses {
-                if !check.unknowns_held(proof)?.contains(&unknown) {
-                    kept.push((proof, type_));
-                }
+    let mut splits = check.limits().splits;
+    Ok(
+        match search(check, &lemmas, &opened, &hypotheses, &mut splits)? {
+            Searched::Found(steps, result) => Answer::Proved(Proof { steps, result }),
+            Searched::Stopped(budget) => Answer::Fails(Failure::Stopped(budget)),
+            Searched::Unproved(place) => {
+                let message = match opened.goal {
+                    Goal::Equal { left, right, .. } => {
+                        let left = crate::printer::printed(check, left);
+                        let right = crate::printer::printed(check, right);
+                        Message::new(
+                            "`{left}` and `{right}` are not proved equal by the equations in scope: they differ {place}",
+                        )
+                        .with("left", luminus_diagnostics::Value::Text(left))
+                        .with("right", luminus_diagnostics::Value::Text(right))
+                        .with("place", luminus_diagnostics::Value::Text(place))
+                    }
+                    Goal::Empty => {
+                        Message::new("the hypotheses in scope do not contradict each other")
+                    }
+                };
+                Answer::Fails(Failure::refuted(Code::EqualityHoleFails, message))
             }
-            match proved(check, &lemmas, unknown, opened, &kept)? {
-                Outcome::Proved => Ok(Some(Decided::Filled)),
-                _ => Ok(Some(Decided::NotAGoal)),
-            }
-        }
-        // Where another stage answers after this one, it is told the
-        // budget stopped this one, so that its failure is no answer.
-        Outcome::Stopped(budget) if asked == Asked::Quietly || !report => {
-            Ok(Some(Decided::Stopped(budget)))
-        }
-        Outcome::Stopped(budget) if report => Err(check.run_mut().error(
-            Code::BudgetPassed,
-            at,
-            crate::elaboration::passed("the closure of the equations for this goal", budget),
-        )),
-        Outcome::Unproved(_) if asked == Asked::Quietly => Ok(Some(Decided::Fails(String::new()))),
-        Outcome::Unproved(_)
-            if report
-                && asked == Asked::Waiting
-                && crate::decided::waits(check, own, hypotheses, at)? =>
-        {
-            Ok(Some(Decided::NotAGoal))
-        }
-        Outcome::Unproved(place) if report => {
-            let message = match opened.goal {
-                Goal::Equal { left, right, .. } => {
-                    let left = crate::printer::printed(check, left);
-                    let right = crate::printer::printed(check, right);
-                    Message::new(
-                        "`{left}` and `{right}` are not proved equal by the equations in scope: they differ {place}",
-                    )
-                    .with("left", luminus_diagnostics::Value::Text(left))
-                    .with("right", luminus_diagnostics::Value::Text(right))
-                    .with("place", luminus_diagnostics::Value::Text(place))
-                }
-                Goal::Empty | Goal::Absurd(_) => {
-                    Message::new("the hypotheses in scope do not contradict each other")
-                }
-            };
-            Err(crate::decided::fails(
-                check,
-                own,
-                Code::EqualityHoleFails,
-                at,
-                message,
-            ))
-        }
-        Outcome::Stopped(_) | Outcome::Unproved(_) => Ok(None),
-    }
+        },
+    )
 }
 
 /// The hypotheses the checker makes of the atoms of a reading by the
@@ -403,11 +340,13 @@ pub(crate) fn of_atoms(
         match first {
             Some(first) if first != node => stated.push((first, node)),
             Some(_) => {}
+            // Each closed value of its class: two that differ are a
+            // contradiction the arithmetic reads.
             None => {
-                if let Some(closed) = closed_in_class(check, &reader, node)?
-                    && closed != node
-                {
-                    stated.push((node, closed));
+                for closed in closed_of_class(check, &reader, node)? {
+                    if closed != node {
+                        stated.push((node, closed));
+                    }
                 }
             }
         }
@@ -465,7 +404,6 @@ fn new_reader(check: &mut Ck<'_>) -> Reader {
         equations: Vec::new(),
         differences: Vec::new(),
         exclusions: Vec::new(),
-        equations_only: false,
     }
 }
 
@@ -479,6 +417,29 @@ fn closed_in_class(check: &mut Ck<'_>, reader: &Reader, node: Node) -> Elab<Opti
         }
     }
     Ok(None)
+}
+
+/// The nodes of the class of a node that are closed values, one of each
+/// value. O(the class and what its constructors hold).
+fn closed_of_class(check: &mut Ck<'_>, reader: &Reader, node: Node) -> Elab<Vec<Node>> {
+    let mut found: Vec<Node> = Vec::new();
+    for &member in reader.closure.class_of(node) {
+        if !closed(check, reader, member)? {
+            continue;
+        }
+        let value = reader.nodes[member.0 as usize].value;
+        let mut seen = false;
+        for &other in &found {
+            if check.converts_as_it_stands(reader.nodes[other.0 as usize].value, value)? {
+                seen = true;
+                break;
+            }
+        }
+        if !seen {
+            found.push(member);
+        }
+    }
+    Ok(found)
 }
 
 /// Whether a node is a closed value: a number written in binary, or a
@@ -628,17 +589,6 @@ fn on_closed(
     solved_hole(check, type_, &writing, place)
 }
 
-/// What the closure did with a goal.
-enum Outcome {
-    Proved,
-    /// The proof would hold the hole itself.
-    Occurs,
-    /// This budget was spent: nothing is known.
-    Stopped(Budget),
-    /// Not proved: where the two sides differ, as a message says it.
-    Unproved(String),
-}
-
 /// The lemmas of the library a proof is written with; none where the
 /// library has them not.
 fn lemmas(check: &mut Ck<'_>) -> Elab<Option<Lemmas>> {
@@ -674,36 +624,6 @@ fn lemmas(check: &mut Ck<'_>) -> Elab<Option<Lemmas>> {
     }))
 }
 
-/// A goal as decided equality reads it: under the binders of a function
-/// type, an `Equal` or `Empty`. None for any other.
-fn opened(check: &mut Ck<'_>, goal: Value<Unknown>) -> Elab<Option<Opened>> {
-    let mut parameters = Vec::new();
-    let mut at = goal;
-    if let Value::FunctionType(_) = check.weak_head(at)? {
-        let mut telescope = check.telescope(at)?;
-        for _ in 0..telescope.count() {
-            let type_ = check.parameter(&telescope)?;
-            let local = check.proof_binder(type_);
-            check.give(&mut telescope, Value::Local(local))?;
-            parameters.push((local, type_));
-        }
-        at = check.result(&telescope)?;
-    }
-    if let Some([of, left, right]) = check.equal_sides(at)? {
-        return Ok(Some(Opened {
-            parameters,
-            goal: Goal::Equal { of, left, right },
-        }));
-    }
-    if is_member(check, at, Role::Empty)? {
-        return Ok(Some(Opened {
-            parameters,
-            goal: Goal::Empty,
-        }));
-    }
-    Ok(None)
-}
-
 /// Whether a value is a member of the library, unapplied.
 fn is_member(check: &mut Ck<'_>, value: Value<Unknown>, name: Role) -> Elab<bool> {
     let Some((block, member)) = check.run_mut().role(name) else {
@@ -717,49 +637,6 @@ fn is_member(check: &mut Ck<'_>, value: Value<Unknown>, name: Role) -> Elab<bool
         && mentioned
             .block
             .is_some_and(|of| std::sync::Arc::ptr_eq(of, block)))
-}
-
-/// The closure of the hypotheses and the goal, and the proof it finds,
-/// which solves the hole.
-fn proved(
-    check: &mut Ck<'_>,
-    lemmas: &Lemmas,
-    unknown: Unknown,
-    opened: &Opened,
-    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
-) -> Elab<Outcome> {
-    let mut splits = check.limits().splits;
-    let (steps, result) = match search(check, lemmas, opened, hypotheses, &mut splits)? {
-        Searched::Found(steps, result) => (steps, result),
-        Searched::Stopped(budget) => return Ok(Outcome::Stopped(budget)),
-        Searched::Unproved(place) => {
-            // A value in scope that can never be built is a contradiction
-            // of its own, which the closure does not read.
-            let motive = match opened.goal {
-                Goal::Empty => Some(lemmas.empty),
-                Goal::Absurd(goal) => Some(goal),
-                Goal::Equal { .. } => None,
-            };
-            match motive
-                .map(|motive| refuted_by_scope(check, motive))
-                .transpose()?
-            {
-                Some(Some(refutation)) => (Vec::new(), refutation),
-                _ => return Ok(Outcome::Unproved(place)),
-            }
-        }
-    };
-    match check.solve_proof(unknown, &opened.parameters, &steps, &result) {
-        Ok(Ok(())) => Ok(Outcome::Proved),
-        Ok(Err(Escape::Occurs)) => Ok(Outcome::Occurs),
-        Ok(Err(_)) => Ok(Outcome::Unproved(String::new())),
-        Err(Refusal::Stuck(_)) => Ok(Outcome::Unproved(String::new())),
-        Err(Refusal::Wrong(wrong)) => {
-            // The rules refuse a proof the closure wrote: a fault of the
-            // compiler, said where the hole stands.
-            Err(crate::elaboration::Stop::Refusal(Refusal::Wrong(wrong)))
-        }
-    }
 }
 
 /// What a search found.
@@ -782,20 +659,15 @@ fn search(
     splits: &mut u32,
 ) -> Elab<Searched> {
     let mut reader = new_reader(check);
-    reader.equations_only = matches!(opened.goal, Goal::Absurd(_));
     let goal = match opened.goal {
         Goal::Equal { of, left, right } => {
             let left = intern(check, &mut reader, left, of)?;
             let right = intern(check, &mut reader, right, of)?;
             Some((left, right))
         }
-        Goal::Empty | Goal::Absurd(_) => None,
+        Goal::Empty => None,
     };
-    let parameters = opened
-        .parameters
-        .iter()
-        .map(|&(local, type_)| (Value::Local(local), type_));
-    for (proof, type_) in hypotheses.iter().copied().chain(parameters) {
+    for &(proof, type_) in hypotheses {
         given(check, &mut reader, proof, type_)?;
     }
     // The closure, and the numbers asked of the arithmetic, until none is
@@ -856,10 +728,6 @@ fn search(
                         motive: Box::new(Part::Value(motive)),
                     }
                 }
-                Goal::Absurd(motive) => Part::NoBranch {
-                    scrutinee: Box::new(empty),
-                    motive: Box::new(Part::Value(motive)),
-                },
             }
         }
         (None, Some((left, right))) if left == right => {
@@ -872,10 +740,6 @@ fn search(
         }
         (None, Some((left, right))) => {
             return Ok(Searched::Unproved(differ_at(&reader, left, right)));
-        }
-        // A goal no contradiction decided is no refutation to split.
-        (None, None) if matches!(opened.goal, Goal::Absurd(_)) => {
-            return Ok(Searched::Unproved(String::new()));
         }
         (None, None) => {
             return Ok(
@@ -909,15 +773,9 @@ fn by_cases(
             };
             split_variable(check, lemmas, opened, hypotheses, split, splits).map(Some)
         }
-        Some(WaitedOn::Value(scrutinee, type_, count)) => generalized(
-            check,
-            lemmas,
-            opened,
-            hypotheses,
-            (scrutinee, type_, count),
-            splits,
-        )
-        .map(Some),
+        Some(WaitedOn::Value(scrutinee, type_, count)) => {
+            generalized(check, lemmas, hypotheses, (scrutinee, type_, count), splits).map(Some)
+        }
     }
 }
 
@@ -1002,7 +860,6 @@ fn split_variable(
 fn generalized(
     check: &mut Ck<'_>,
     lemmas: &Lemmas,
-    opened: &Opened,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
     (scrutinee, type_, count): (Value<Unknown>, Value<Unknown>, usize),
     splits: &mut u32,
@@ -1025,11 +882,7 @@ fn generalized(
     ];
     let mut arguments = vec![Part::Value(scrutinee), Part::Value(reflexivity)];
     let mut inside = Vec::with_capacity(hypotheses.len() + 1);
-    let parameters = opened
-        .parameters
-        .iter()
-        .map(|&(local, type_)| (Value::Local(local), type_));
-    for (proof, type_) in hypotheses.iter().copied().chain(parameters) {
+    for &(proof, type_) in hypotheses {
         match check.over_variable(type_, scrutinee, variable) {
             Ok(Some(over)) => {
                 let binder = check.proof_binder(over);
@@ -1048,10 +901,7 @@ fn generalized(
         return Ok(Searched::Unproved(String::new()));
     }
     inside.push((Value::Local(equation), equation_type));
-    let within = Opened {
-        parameters: Vec::new(),
-        goal: Goal::Empty,
-    };
+    let within = Opened { goal: Goal::Empty };
     let split = Split {
         variable,
         type_,
@@ -1164,9 +1014,7 @@ fn given(
             continue;
         }
         if let Some(equation) = check.negated(type_)? {
-            if let Some([of, left, right]) = check.equal_sides(equation)?
-                && !reader.equations_only
-            {
+            if let Some([of, left, right]) = check.equal_sides(equation)? {
                 let left = intern(check, reader, left, of)?;
                 let right = intern(check, reader, right, of)?;
                 reader.closure.difference(left, right);
@@ -1181,9 +1029,7 @@ fn given(
                 let form = reader.closure.head_form(head).constructor.as_ref()?;
                 Some((form.of, form.number))
             });
-            if let Some((of, number)) = excluded
-                && !reader.equations_only
-            {
+            if let Some((of, number)) = excluded {
                 reader.closure.excluded(scrutinee, of, number);
                 reader.exclusions.push(Given { proof, type_ });
             }
@@ -1991,36 +1837,14 @@ fn numbers_equal(
         reader.nodes[right.0 as usize].value,
     );
     let goal = check.member_applied(lemmas.equal, &[of, one, other])?.0;
-    let trial = crate::elaboration::attempt(check);
-    let made = (|| {
-        let (hole, typed) = check.hole_of(goal)?;
-        let at = check.run().unknowns.entry(hole).place.at;
-        let closing = std::mem::replace(&mut check.run_mut().closing, true);
-        let decided = crate::unify::in_own_scope(check, hole, |check, own| {
-            crate::decided::decided_from_hypotheses(check, own, goal, at, hypotheses)
-        });
-        check.run_mut().closing = closing;
-        Ok::<_, crate::elaboration::Stop>((decided?, hole, typed))
-    })();
-    match made {
-        Ok((Decided::Filled, _, typed)) => {
-            crate::elaboration::keep(check, trial);
-            let proof = check.value(&typed)?;
-            Ok(Some(Given { proof, type_: goal }))
-        }
-        Ok(_) => {
-            crate::elaboration::give_up(check, trial);
-            Ok(None)
-        }
-        Err(crate::elaboration::Stop::Refusal(_)) => {
-            crate::elaboration::give_up(check, trial);
-            Ok(None)
-        }
-        Err(stop) => {
-            crate::elaboration::give_up(check, trial);
-            Err(stop)
-        }
-    }
+    // The arithmetic alone: the closure in work asks it.
+    let closing = std::mem::replace(&mut check.run_mut().closing, true);
+    let decided = crate::decided::from_given(check, goal, hypotheses);
+    check.run_mut().closing = closing;
+    Ok(match decided? {
+        deciders::Quietly::Proved(proof) => Some(Given { proof, type_: goal }),
+        _ => None,
+    })
 }
 
 /// The steps written so far, and the place each step of the closure's
@@ -2535,7 +2359,14 @@ pub(crate) fn refuted_by_scope(check: &mut Ck<'_>, motive: Value<Unknown>) -> El
     let Some((value, type_)) = crate::unify::never_built_here(check)? else {
         return Ok(None);
     };
-    refutation(check, value, Part::Value(value), type_, motive)
+    refutation(
+        check,
+        value,
+        Part::Value(value),
+        type_,
+        motive,
+        &mut Vec::new(),
+    )
 }
 
 /// The refutation of a value of a type no constructor of which can be
@@ -2546,6 +2377,41 @@ fn refutation(
     part: Part,
     type_: Value<Unknown>,
     motive: Value<Unknown>,
+    path: &mut Vec<(usize, Member)>,
+) -> Elab<Option<Part>> {
+    // A type met again on the way down holds itself, as `Chain = type {
+    // (next: Self) }`: never built, and refuted by no `match` of finite
+    // depth.
+    let weak = check.weak_head(type_)?;
+    let mut met = false;
+    if let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? {
+        let former = (
+            mentioned
+                .block
+                .map_or(0, |block| std::sync::Arc::as_ptr(block) as usize),
+            mentioned.member,
+        );
+        if path.contains(&former) {
+            return Ok(None);
+        }
+        path.push(former);
+        met = true;
+    }
+    let refuted = refutation_at(check, value, part, type_, motive, path);
+    if met {
+        path.pop();
+    }
+    refuted
+}
+
+/// `refutation` one level down, under the formers met on the way.
+fn refutation_at(
+    check: &mut Ck<'_>,
+    value: Value<Unknown>,
+    part: Part,
+    type_: Value<Unknown>,
+    motive: Value<Unknown>,
+    path: &mut Vec<(usize, Member)>,
 ) -> Elab<Option<Part>> {
     check.nested(|check| {
         let never = |check: &mut Ck<'_>, type_| {
@@ -2565,7 +2431,7 @@ fn refutation(
                 check.give(&mut telescope, field_value)?;
                 if never(check, field_type)? {
                     let field_part = Part::Field(Box::new(part), field);
-                    return refutation(check, field_value, field_part, field_type, motive);
+                    return refutation(check, field_value, field_part, field_type, motive, path);
                 }
             }
             return Ok(None);
@@ -2620,6 +2486,7 @@ fn refutation(
                     Part::Value(Value::Local(local)),
                     field_type,
                     motive,
+                    path,
                 ),
                 _ => Ok(None),
             };

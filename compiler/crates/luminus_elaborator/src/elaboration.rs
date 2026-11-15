@@ -1243,6 +1243,17 @@ pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt) {
     check.rollback(attempt.kernel);
 }
 
+/// Ends an attempt that a stop ended: one that reported its error is
+/// kept, so the report stays with the definition that fails; one a rule
+/// refused, which no place was blamed for yet, is given up. The stop.
+pub(crate) fn stopped<'s>(check: &mut Ck<'s>, attempt: Attempt, stop: Stop) -> Stop {
+    match stop {
+        Stop::Reported => keep(check, attempt),
+        Stop::Refusal(_) => give_up(check, attempt),
+    }
+    stop
+}
+
 /// The place of a node, and of a token.
 pub(crate) fn node(node: Node) -> At {
     At::Node(node)

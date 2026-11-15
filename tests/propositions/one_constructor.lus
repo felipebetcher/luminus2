@@ -1,0 +1,19 @@
+// A hole whose type is a `type` of one constructor is that constructor
+// (proofs.md, Decided holes, One constructor): the equations of its
+// indices decided, and each field a hole.
+IsZero = type (n: Natural) { Yes: Self(.Zero) };
+indexed = function (m: Natural, h: m == 0) -> IsZero(m) { _ };
+
+// A record of goals is decided field by field.
+Between = type (low: Natural, high: Natural) { (below: low <= high, above: low < high + 1) };
+fields = function (a: Natural, b: Natural, h: a < b) -> Between(a, b) { _ };
+both = function (a: Natural, b: Natural, h: a == b) -> Natural {
+    tuple: (low: a <= b, high: b <= a) = _;
+    0
+};
+
+// An index equation that does not follow: the error of the equation of
+// the two types.
+not_zero = function (m: Natural, h: m == 1) -> IsZero(m) { _ }; //~ ERROR LUS3002
+// A field that does not follow: the field's error.
+not_below = function (a: Natural, b: Natural) -> Between(a, b) { _ }; //~ ERROR LUS3001

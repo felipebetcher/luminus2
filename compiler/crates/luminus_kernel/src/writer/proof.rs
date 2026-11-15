@@ -10,7 +10,7 @@
 //!
 //! Time: O(the parts written), each value by its quote. Space: the term.
 
-use luminus_terms::{Binder, Bound, Default, Kind, Term, Unknown, Variable};
+use luminus_terms::{Binder, Bound, Class, Default, Kind, Term, Unknown, Variable};
 
 use crate::rules::check::Check;
 use crate::rules::run::{Refusal, Wrong};
@@ -53,6 +53,16 @@ pub enum ProofPart {
         scrutinee: Box<ProofPart>,
         motive: Box<ProofPart>,
     },
+    /// A decided hole, closed over the locals it reads.
+    Decided(Box<DecidedPart>),
+    /// A `cast` of a value from one type to another along a proof that
+    /// they are equal.
+    Cast {
+        from: Box<ProofPart>,
+        to: Box<ProofPart>,
+        proof: Box<ProofPart>,
+        value: Box<ProofPart>,
+    },
     /// A proof by cases: the `match` on a variable, at the type `motive`,
     /// which reads no value of it, with a branch for each constructor, in
     /// which the variable is that constructor at the fields.
@@ -61,6 +71,17 @@ pub enum ProofPart {
         motive: Box<ProofPart>,
         branches: Vec<ProofCase>,
     },
+}
+
+/// A decided hole (`rules/decided.rs`): its goal and its hypotheses, the
+/// words of its certificate, and the locals the term is closed over, each
+/// after those its type reads (`Check::closed_decided`).
+#[derive(Clone, Debug)]
+pub struct DecidedPart {
+    pub goal: Value<Unknown>,
+    pub hypotheses: Vec<Value<Unknown>>,
+    pub certificate: Vec<u32>,
+    pub closed_over: Vec<Local<Unknown>>,
 }
 
 /// A branch of a proof by cases: the number of its constructor, a new
@@ -154,8 +175,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.proof_binder(Value::sort(None))
     }
 
-    /// Solves a hole by a proof: under the binders of `parameters`, where
-    /// its type is a function type and they are its binders, the
+    /// Solves a hole by a proof: under the binders of `parameters`, each
+    /// with its mark, where its type is a function type and they are its
+    /// binders, the
     /// sequence of the steps whose value is `result`. The term is checked
     /// against the type of the hole where the hole stands, as the kernel's
     /// driver checks it, and solves the hole where it has that type; what
@@ -168,7 +190,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     pub fn solve_proof(
         &mut self,
         unknown: Unknown,
-        parameters: &[(Local<Unknown>, Value<Unknown>)],
+        parameters: &[(Local<Unknown>, Value<Unknown>, Option<Class>)],
         steps: &[ProofStep],
         result: &ProofPart,
     ) -> Result<Result<(), Escape>, Refusal<Unknown>> {
@@ -186,11 +208,15 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             }
         };
         let home = self.run.home(unknown);
+        // A function in the proof is no body in work, as in any term
+        // written back (`read_back`).
+        let held = self.hold_body();
         self.enter_erased();
         // Checked against the type of the hole: a proof of what conversion
         // makes of it, as a congruence to a call that computes to a value.
         let read = self.check(term, home, goal);
         self.leave();
+        self.body_awaited_again(held);
         match read {
             Ok(_) => {
                 R::keep(self, trial);
@@ -210,7 +236,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         &mut self,
         unknown: Unknown,
         goal: Value<Unknown>,
-        parameters: &[(Local<Unknown>, Value<Unknown>)],
+        parameters: &[(Local<Unknown>, Value<Unknown>, Option<Class>)],
         steps: &[ProofStep],
         result: &ProofPart,
     ) -> Result<Term, Escape> {
@@ -219,12 +245,18 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let written = (|| -> Result<Term, Escape> {
             let mut naming: Vec<(Local<Unknown>, u32)> = Vec::new();
             let mut binders = Vec::with_capacity(parameters.len());
-            for (local, type_) in parameters {
-                let type_ = self.part(unknown, &ProofPart::Value(*type_), &naming, &[])?;
+            for &(local, type_, mark) in parameters {
+                let type_ = self.part(unknown, &ProofPart::Value(type_), &naming, &[])?;
                 let variable = self.run.writing().builder.bind();
                 let level = self.run.writing().builder.depth() - 1;
-                naming.push((*local, level));
-                binders.push((variable, binder(type_)));
+                naming.push((local, level));
+                binders.push((
+                    variable,
+                    Binder {
+                        mark,
+                        ..binder(type_)
+                    },
+                ));
             }
             let body = self.proof_body(unknown, steps, result, &naming)?;
             if parameters.is_empty() {
@@ -388,6 +420,19 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                     .writing()
                     .builder
                     .match_(scrutinee, motive, &written, None))
+            }
+            ProofPart::Decided(decided) => self.closed_decided(unknown, decided, naming),
+            ProofPart::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => {
+                let from = self.part(unknown, from, naming, steps)?;
+                let to = self.part(unknown, to, naming, steps)?;
+                let proof = self.part(unknown, proof, naming, steps)?;
+                let value = self.part(unknown, value, naming, steps)?;
+                Ok(self.run.writing().builder.cast(from, to, proof, value))
             }
             ProofPart::NoBranch { scrutinee, motive } => {
                 let scrutinee = self.part(unknown, scrutinee, naming, steps)?;

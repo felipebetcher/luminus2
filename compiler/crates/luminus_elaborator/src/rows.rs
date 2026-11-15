@@ -2263,16 +2263,7 @@ fn respected(
     // A hole the checker decides, under the two values and the proof
     // that they are related (`language/proofs.md`, Decided equality).
     let (hole, typed) = check.hole_of(goal)?;
-    let decided = crate::unify::in_own_scope(check, hole, |check, own| {
-        crate::decided::decided(
-            check,
-            own,
-            goal,
-            at_node(node),
-            crate::decided::Asked::Quietly,
-        )
-    })?;
-    if matches!(decided, crate::decided::Decided::Filled) {
+    if crate::deciders::hole_quietly(check, hole, goal, at_node(node))?.is_ok() {
         return Ok(typed);
     }
     check.run_mut().unknowns.entry_mut(hole).dead = true;

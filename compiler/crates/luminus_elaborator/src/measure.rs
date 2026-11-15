@@ -66,7 +66,7 @@ use luminus_kernel::{
 };
 use luminus_terms::{Member, Unknown};
 
-use crate::decided::{Asked, Decided};
+use crate::deciders::Failure;
 use crate::elaboration::{Ck, Elab};
 use crate::names::{At, Place};
 use crate::roles::Role;
@@ -731,10 +731,7 @@ pub(crate) fn ends(
                 crate::elaboration::give_up(check, trial);
                 stopped = stopped.or(Some((candidate.text.clone(), budget)));
             }
-            Err(stop) => {
-                crate::elaboration::give_up(check, trial);
-                return Err(stop);
-            }
+            Err(stop) => return Err(crate::elaboration::stopped(check, trial, stop)),
         }
     }
     // Else an order of the measures, the first counting most.
@@ -849,14 +846,11 @@ fn below(
     check.give(&mut binders, smaller_measure)?;
     let goal = check.parameter(&binders)?;
     let (hole, typed) = check.hole_of(goal)?;
-    let decided = crate::unify::in_own_scope(check, hole, |check, own| {
-        crate::decided::decided(check, own, goal, call.at, Asked::Quietly)
-    })?;
-    match decided {
-        Decided::Filled => {}
-        Decided::Fails(values) => return Ok(Err(Err(values))),
-        Decided::NotAGoal => return Ok(Err(Err(String::new()))),
-        Decided::Stopped(budget) => return Ok(Err(Ok(budget))),
+    match crate::deciders::hole_quietly(check, hole, goal, call.at)? {
+        Ok(()) => {}
+        Err(Some(Failure::Refuted { values, .. })) => return Ok(Err(Err(values))),
+        Err(None) => return Ok(Err(Err(String::new()))),
+        Err(Some(Failure::Stopped(budget))) => return Ok(Err(Ok(budget))),
     }
     let smaller = check.value(&typed)?;
     let passed = check.value_applied(below, &[smaller_measure, smaller])?;
@@ -965,10 +959,7 @@ fn order(
             crate::elaboration::give_up(check, trial);
             Ok(None)
         }
-        Err(stop) => {
-            crate::elaboration::give_up(check, trial);
-            Err(stop)
-        }
+        Err(stop) => Err(crate::elaboration::stopped(check, trial, stop)),
     }
 }
 
@@ -1021,13 +1012,12 @@ fn step_at(
     }
     let goal = below_goal(check, binder, smaller_measure)?;
     let (hole, _) = check.hole_of(goal)?;
-    let decided = crate::unify::in_own_scope(check, hole, |check, own| {
-        crate::decided::decided(check, own, goal, call.at, Asked::Quietly)
-    })?;
-    Ok(match decided {
-        Decided::Filled => Step::Down,
-        _ => Step::Other,
-    })
+    Ok(
+        match crate::deciders::hole_quietly(check, hole, goal, call.at)? {
+            Ok(()) => Step::Down,
+            Err(_) => Step::Other,
+        },
+    )
 }
 
 /// The goal of `fuel.below` at a smaller measure: `less(m', m)`.
@@ -1111,11 +1101,7 @@ fn nested_fuel(
         };
         let goal = library_value(check, Role::Objective, &[rest_type])?;
         let (hole, typed) = check.hole_of(goal)?;
-        let decided = crate::unify::in_own_scope(check, hole, |check, own| {
-            crate::decided::decided(check, own, goal, place.at, Asked::Quietly)
-        });
-        let decided = decided?;
-        if !matches!(decided, Decided::Filled) {
+        if crate::deciders::hole_quietly(check, hole, goal, place.at)?.is_err() {
             return Ok(None);
         }
         let objective = check.value(&typed)?;

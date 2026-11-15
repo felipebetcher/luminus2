@@ -237,6 +237,7 @@ roles! {
     PrependKeepsCellsFilled = "prepend_keeps_cells_filled",
     AppendKeepsCellsFilled = "append_keeps_cells_filled",
     ReplicateOfFilledIsFilled = "replicate_of_filled_is_filled",
+    ContentsOfSolidTypeAreFilled = "contents_of_solid_type_are_filled",
     TakeKeepsCellsFilled = "take_keeps_cells_filled",
     DropKeepsCellsFilled = "drop_keeps_cells_filled",
     UpdateWithFilledKeepsCellsFilled = "update_with_filled_keeps_cells_filled",

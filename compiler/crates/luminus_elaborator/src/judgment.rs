@@ -1,7 +1,6 @@
-//! The stage that decides a judgment read off a type, `Objective`,
-//! `Splits` or `Capturable` (`language/proofs.md`), one more answer where
-//! an unknown of a `_` or of a binder left out is filled (`unify.rs`,
-//! `settle`).
+//! The decider of a judgment read off a type, `Objective`, `Splits` or
+//! `Capturable` (`language/proofs.md`), by the role of the goal's head
+//! (`deciders.rs`).
 //!
 //! The kernel's walk reads the type (`luminus_kernel`, `judgment.rs`) and
 //! asks this stage, at each part, whether a fact of the scope holds
@@ -11,8 +10,8 @@
 //! converts with the part and fixes every binder. The term of the hole is
 //! the `decided` term of the instances used, each the fact at the values
 //! found, and no certificate: the kernel reads the type again with their
-//! types as the facts. A hole whose type holds an unknown not solved yet
-//! waits on it, as a hole of arithmetic does (`decided.rs`).
+//! types as the facts. A goal whose type holds an unknown not solved yet
+//! waits on it.
 //!
 //! The facts of the scope are kept by the head of their type (`unify.rs`,
 //! `Hypotheses`), so a part is asked the facts of one judgment alone. The
@@ -24,12 +23,11 @@
 //! judgment's head in scope. Space: the instances used.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Escape, Judgment, Refusal, Value};
+use luminus_kernel::{Judgment, Refusal, Value};
 use luminus_terms::Unknown;
 
-use crate::decided::{Asked, Decided};
+use crate::deciders::{Answer, Failure, Goal, Proof};
 use crate::elaboration::{Ck, Elab, Stop, blame};
-use crate::names::At;
 use crate::unify::Own;
 
 use crate::unify::Fact;
@@ -37,20 +35,14 @@ use crate::unify::Fact;
 /// A fact that holds: its value and its type.
 type Held = (Value<Unknown>, Value<Unknown>);
 
-/// Decides a goal of a judgment read off a type from the facts of the
-/// scope where the walk stands. None where the goal is no such
-/// judgment.
-pub(crate) fn decided(
-    check: &mut Ck<'_>,
-    own: &Own,
-    goal: Value<Unknown>,
-    at: At,
-    asked: Asked,
-) -> Elab<Option<Decided>> {
-    let Some((judgment, part)) = check.judgment_goal(goal)? else {
-        return Ok(None);
+/// The decider of a judgment read off a type (`deciders.rs`), from the
+/// facts of the goal: the `decided` term of the instances used, with no
+/// certificate.
+pub(crate) fn judged(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+    let type_ = goal.type_();
+    let Some((judgment, part)) = check.judgment_goal(type_)? else {
+        return Ok(Answer::NotMine);
     };
-    let unknown = own.unknown();
     let mut facts: Vec<Fact> = Vec::new();
     let answering: &[Judgment] = match judgment {
         Judgment::Capturable => &[Judgment::Capturable, Judgment::Objective],
@@ -58,7 +50,7 @@ pub(crate) fn decided(
     };
     for &answering in answering {
         if let Some(head) = judgment_head(check, answering, part)? {
-            facts.extend(crate::unify::facts_of_head(check, own, head)?);
+            facts.extend(goal.facts_of_head(check, head)?);
         }
     }
     let mut used: Vec<Held> = Vec::new();
@@ -78,28 +70,18 @@ pub(crate) fn decided(
         Ok(None) => {
             let values: Vec<Value<Unknown>> = used.iter().map(|(value, _)| *value).collect();
             let types: Vec<Value<Unknown>> = used.iter().map(|(_, type_)| *type_).collect();
-            let locals = crate::decided::read_locals(check, own, goal, &values, &types)?;
-            match check.solve_decided(unknown, &values, &[], &locals) {
-                Ok(Ok(())) => Ok(Some(Decided::Filled)),
-                Ok(Err(Escape::Waits(on))) if asked == Asked::Waiting && on != unknown => {
-                    crate::decided::wait_in_scope(check, own, at, on)?;
-                    Ok(Some(Decided::NotAGoal))
-                }
-                Ok(Err(_)) | Err(Refusal::Stuck(_)) => Ok(Some(Decided::NotAGoal)),
-                Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
-            }
+            let locals = crate::decided::read_locals(check, goal, &values, &types)?;
+            Ok(Answer::Proved(Proof::decided(
+                type_,
+                values,
+                Vec::new(),
+                locals,
+            )))
         }
-        Ok(Some(failing)) => match asked {
-            Asked::Quietly => Ok(Some(Decided::Fails(String::new()))),
-            Asked::Waiting | Asked::Last => Err(fails(check, judgment, (part, failing), at)),
-        },
-        Err(Refusal::Stuck(on)) => {
-            if asked == Asked::Waiting && on != unknown {
-                crate::decided::wait_in_scope(check, own, at, on)?;
-            }
-            Ok(Some(Decided::NotAGoal))
-        }
-        Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
+        Ok(Some(failing)) => Ok(Answer::Fails(fails(check, judgment, (part, failing)))),
+        Err(Refusal::Stuck(on)) if on != goal.hole() => Ok(Answer::Waits(on)),
+        Err(Refusal::Stuck(_)) => Ok(Answer::NotMine),
+        Err(refusal) => Err(blame(check, Stop::Refusal(refusal), goal.at())),
     }
 }
 
@@ -201,8 +183,7 @@ fn fails(
     check: &mut Ck<'_>,
     judgment: Judgment,
     (judged, failing): (Value<Unknown>, Value<Unknown>),
-    at: At,
-) -> Stop {
+) -> Failure {
     let (code, message) = match judgment {
         Judgment::Objective => (
             Code::ObjectiveFails,
@@ -223,9 +204,8 @@ fn fails(
     };
     let type_ = crate::printer::printed(check, judged);
     let part = crate::printer::printed(check, failing);
-    check.run_mut().error(
+    Failure::refuted(
         code,
-        at,
         Message::new(message)
             .with("type", luminus_diagnostics::Value::Text(type_))
             .with("part", luminus_diagnostics::Value::Text(part)),

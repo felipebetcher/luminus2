@@ -2982,6 +2982,7 @@ public append_keeps_cells_filled = function (
 
 // The cells of an array full of `items`, each of a type whose every value is
 // filled.
+#[role(contents_of_solid_type_are_filled)]
 public contents_of_solid_type_are_filled = function (T: Type = _, items: List(T), every: Solid(T))
     -> FilledCells(contents(items)) {
     match items {

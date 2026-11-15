@@ -1,8 +1,8 @@
 //! `Full(content)`: what a read asks of the cell it reads
 //! (`language/proofs.md`, `Full`; `language/memory.md`, `Access`).
 //!
-//! A hole of `Full(content)` is decided at the end of its statement, a
-//! stage of `unify.rs`, from the hypotheses of its scope. Where the
+//! A hole of `Full(content)` is decided by its decider (`deciders.rs`),
+//! from the hypotheses of its scope. Where the
 //! content, read at its weak head, is `.Initialized(v)`, the hole is the
 //! one constructor of `Full` at `v` and a proof that `v` is filled; where
 //! it is the cell `content_at(cells, i)`,
@@ -16,8 +16,9 @@
 //! value `Filled(v)` has where the layout of its type computes and holds
 //! no array. Cells are filled by a fact `FilledCells(cells)`, or read as
 //! written by the lemmas of the prelude: a list written out of
-//! `.Initialized` of filled values, and `append`, `replicate`, `take`,
-//! `drop` and `update` of filled cells, and the cells of an array in hand
+//! `.Initialized` of filled values, `append`, `replicate`, `take`,
+//! `drop` and `update` of filled cells, and `contents` of items of a type
+//! `Solid` holds of, and the cells of an array in hand
 //! by `held`: `Filled` at an array computes to `FilledCells` of its cells
 //! (`luminus_kernel`, `rep.rs`).
 //!
@@ -39,54 +40,45 @@
 use luminus_kernel::{Reading, Shape, StandsFor, Value};
 use luminus_terms::Unknown;
 
+use luminus_diagnostics::{Code, Message};
+
+use crate::deciders::{Answer, Failure, Goal, Proof};
 use crate::elaboration::{Ck, Elab};
 use crate::names::At;
 use crate::roles::Role;
 use crate::unify::Own;
 
-/// What a hole of `Full` comes to.
-pub(crate) enum Decided {
-    /// The type is no `Full`.
-    Other,
-    /// Solved.
-    Full,
-    /// The content is not full, or not shown full.
-    NotFull,
-}
-
-/// Decides an unknown whose type is `Full(content)`, from the hypotheses
-/// of its scope: a content `.Initialized(v)` with `v` filled, or the cell
-/// `content_at(cells, i)` of filled cells with `i` below their length
-/// (`content_of_filled_cells_is_full`).
-pub(crate) fn full(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At) -> Elab<Decided> {
-    let unknown = own.unknown();
+/// The decider of `Full(content)` (`deciders.rs`), from the hypotheses
+/// of the goal's scope: a content `.Initialized(v)` with `v` filled, or
+/// the cell `content_at(cells, i)` of filled cells with `i` below their
+/// length (`content_of_filled_cells_is_full`).
+pub(crate) fn full(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+    let (own, at) = (goal.own(), goal.at());
     let Some((full_block, full)) = check.run_mut().role(Role::Full) else {
-        return Ok(Decided::Other);
+        return Ok(Answer::NotMine);
     };
-    let weak = check.weak_head(type_)?;
+    let weak = check.weak_head(goal.type_())?;
     let (Shape::Rigid(asked, Some(arguments)), _) = check.shape(weak)? else {
-        return Ok(Decided::Other);
+        return Ok(Answer::NotMine);
     };
     if asked.member != full
         || !asked
             .block
             .is_some_and(|block| std::sync::Arc::ptr_eq(block, full_block))
+        || arguments.count() != 2
     {
-        return Ok(Decided::Other);
-    }
-    if arguments.count() != 2 {
-        return Ok(Decided::Other);
+        return Ok(Answer::NotMine);
     }
     let held = check.argument_at(arguments, 0)?;
     let content = check.argument_at(arguments, 1)?;
     // A content that waits is decided when what fixes it is found.
-    if check.waits_on(content)?.is_some() {
-        return Ok(Decided::Other);
+    if let Some(on) = check.waits_on(content)? {
+        return Ok(Answer::Waits(on));
     }
     let proof = match initialized_value(check, content)? {
         Some(value) => {
             let Some(filled) = filled(check, own, held, value, at)? else {
-                return Ok(Decided::NotFull);
+                return Ok(not_full());
             };
             let Some(constructor) = check
                 .run()
@@ -94,20 +86,46 @@ pub(crate) fn full(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At)
                 .and_then(|constructors| constructors.first())
                 .map(|constructor| constructor.member)
             else {
-                return Ok(Decided::Other);
+                return Ok(Answer::NotMine);
             };
             let constructor = check.run_mut().import(full_block, constructor);
             check.member_at(constructor, &[held, value, filled])?
         }
         None => match cell_full(check, own, held, content, at)? {
             Some(proof) => proof,
-            None => return Ok(Decided::NotFull),
+            None => return Ok(not_full()),
         },
     };
-    Ok(match check.solve_to(unknown, proof, None)? {
-        Ok(()) => Decided::Full,
-        Err(_) => Decided::NotFull,
+    Ok(Answer::Proved(Proof::value(proof)))
+}
+
+/// The decider of `Filled(value)` (`deciders.rs`), by `filled`.
+pub(crate) fn filled_goal(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+    let Some(read) = library_call(check, goal.type_(), &[Role::Filled])? else {
+        return Ok(Answer::NotMine);
+    };
+    let [held, value] = read.arguments[..] else {
+        return Ok(Answer::NotMine);
+    };
+    for part in [held, value] {
+        if let Some(on) = check.waits_on(part)? {
+            return Ok(Answer::Waits(on));
+        }
+    }
+    Ok(match filled(check, goal.own(), held, value, goal.at())? {
+        Some(proof) => Answer::Proved(Proof::value(proof)),
+        None => not_full(),
     })
+}
+
+/// LUS4005: a content not shown full.
+fn not_full() -> Answer {
+    Answer::Fails(Failure::refuted(
+        Code::ReadOfCellNotFull,
+        Message::new(
+            "the cell is read and its content is not full: write it first, or give `Filled` of its value",
+        ),
+    ))
 }
 
 /// The value of a content written `.Initialized(v)`; none for any other.
@@ -198,9 +216,16 @@ pub(crate) fn filled(
     {
         return Ok(Some(check.instance(every, &[value])?));
     }
-    let _ = at;
     if let Ok(Some(found)) = check.one_value(goal) {
         return Ok(Some(found));
+    }
+    // An array: its cells read as written, which `Filled` at the array
+    // computes to (`luminus_kernel`, `rep.rs`).
+    // An array inside a value nests a level: of the stack, for each.
+    if let Some(element) = array_element(check, held)?
+        && let Some(proof) = check.nested(|check| cells_filled(check, own, element, value, at))?
+    {
+        return Ok(Some(proof));
     }
     // A value the program has in hand: a name held in the program.
     if let Value::Local(local) = check.force(value)?
@@ -209,6 +234,26 @@ pub(crate) fn filled(
         return Ok(lemma(check, Role::Held, &[held, value])?.map(|(proof, _)| proof));
     }
     Ok(None)
+}
+
+/// The type of the cells of an `Array(T, n)`; none for any other type.
+fn array_element(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
+    let Some((block, array)) = check.run_mut().role(Role::Array) else {
+        return Ok(None);
+    };
+    let weak = check.weak_head(type_)?;
+    Ok(match check.shape(weak)? {
+        (Shape::Rigid(mentioned, Some(arguments)), _)
+            if mentioned.member == array
+                && mentioned
+                    .block
+                    .is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
+                && arguments.count() == 2 =>
+        {
+            Some(check.argument_at(arguments, 0)?)
+        }
+        _ => None,
+    })
 }
 
 /// A proof of `FilledCells(cells)` of a `held`: a fact in scope, or the
@@ -249,6 +294,7 @@ pub(crate) fn cells_filled(
         Role::Take,
         Role::Drop,
         Role::Update,
+        Role::Contents,
     ];
     if let Some(call) = library_call(check, cells, &heads)? {
         let given = call.arguments.clone();
@@ -301,6 +347,22 @@ pub(crate) fn cells_filled(
                 (
                     Role::UpdateWithFilledKeepsCellsFilled,
                     vec![held, *list, *index, value, all, here],
+                )
+            }
+            // The contents of items of a type every value of which is
+            // filled: `Solid` of the type, decided.
+            (Role::Contents, [_, items]) => {
+                let Some(solid) = library_value(check, Role::Solid, &[held])? else {
+                    return Ok(None);
+                };
+                let crate::deciders::Quietly::Proved(every) =
+                    crate::deciders::quietly(check, solid, Some(at), None)?
+                else {
+                    return Ok(None);
+                };
+                (
+                    Role::ContentsOfSolidTypeAreFilled,
+                    vec![held, *items, every],
                 )
             }
             _ => return Ok(None),
@@ -383,31 +445,12 @@ pub(crate) fn proved(
     goal: Value<Unknown>,
     at: At,
 ) -> Elab<Option<Value<Unknown>>> {
-    let trial = crate::elaboration::attempt(check);
-    let made = (|| {
-        let typed = check.written_typed(goal)?;
-        let expected = check.as_expected(&typed)?;
-        let (unknown, hole) =
-            crate::expression::unknown_at(check, expected, at, crate::unknowns::Purpose::Made)?;
-        let decided = crate::unify::in_own_scope(check, unknown, |check, own| {
-            crate::decided::decided(check, own, goal, at, crate::decided::Asked::Quietly)
-        })?;
-        Ok::<_, crate::elaboration::Stop>((decided, hole))
-    })();
-    match made {
-        Ok((crate::decided::Decided::Filled, hole)) => {
-            crate::elaboration::keep(check, trial);
-            Ok(Some(check.value(&hole)?))
-        }
-        Ok(_) | Err(crate::elaboration::Stop::Refusal(_)) => {
-            crate::elaboration::give_up(check, trial);
-            Ok(None)
-        }
-        Err(stop) => {
-            crate::elaboration::give_up(check, trial);
-            Err(stop)
-        }
-    }
+    Ok(
+        match crate::deciders::quietly(check, goal, Some(at), None)? {
+            crate::deciders::Quietly::Proved(proof) => Some(proof),
+            _ => None,
+        },
+    )
 }
 
 /// A member of the library applied, as a value; none where the run has

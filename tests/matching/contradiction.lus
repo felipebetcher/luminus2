@@ -1,0 +1,15 @@
+// Where the hypotheses in scope contradict, a body left empty is a value of
+// every type (syntax.md, `match`, A branch that contradicts; Blocks).
+Two = type { A, B };
+by_arithmetic = function (n: Natural, h: n < 0) -> Two { };
+by_refutation = function (n: Natural, h: n < n) -> Two { };
+by_closure = function (x: Option(Natural), n: Equal(x, .None), s: Equal(x, .Some(value = 1))) -> Two { };
+by_empty = function (e: Empty) -> Two { };
+in_branch = function (n: Natural, h: n < 2) -> Two {
+    match n {
+        .Zero { .A }
+        .Successor(m) { match m { .Zero { .B } .Successor(k) { } } }
+    }
+};
+// Hypotheses that do not contradict: a block with no value is no value.
+no_contradiction = function (n: Natural, h: n < 2) -> Two { }; //~ ERROR LUS2012

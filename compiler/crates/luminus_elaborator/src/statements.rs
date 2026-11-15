@@ -481,8 +481,8 @@ pub(crate) fn block_value(
                     let typed = unit(check, node)?;
                     checked(check, node, typed, expected)
                 }
-                // Where a value in scope can never be built, the path has
-                // ended, and the body is its refutation.
+                // Where the hypotheses in scope contradict, the body is
+                // the refutation.
                 _ => match refuted_body(check, node, expected, check.run().unreached > 0)? {
                     Some(typed) => Ok(typed),
                     None => Err(no_value(check, node)),
@@ -503,13 +503,13 @@ pub(crate) fn alone(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<u3
     }
 }
 
-/// A body with no value where a value in scope can never be built: the
-/// refutation of that value (`equality.rs`, `refuted_by_scope`), written
-/// as the solution of a hole of the type expected. In a branch for a
-/// constructor unification leaves out, whose hypotheses contradict, it is
-/// the `match` with no branch on a hole of `Empty`, which the
-/// contradiction decides, as it decides the binder of `absurd()`
-/// (`language/syntax.md`, `match`, A branch that contradicts): `dead`
+/// A body with no value where the hypotheses in scope contradict
+/// (`language/syntax.md`, A branch that contradicts): a hole of the type
+/// expected that the contradiction decides where it stands
+/// (`deciders.rs`). In a branch for a constructor unification leaves out,
+/// whose hypotheses contradict, it is otherwise the `match` with no
+/// branch on a hole of `Empty`, which the contradiction decides at the
+/// end of the statement, as it decides the binder of `absurd()`: `dead`
 /// says the body is in such a branch. None elsewhere.
 pub(crate) fn refuted_body(
     check: &mut Ck<'_>,
@@ -517,23 +517,27 @@ pub(crate) fn refuted_body(
     expected: Expected<Unknown>,
     dead: bool,
 ) -> Elab<Option<Typed<Unknown>>> {
-    let refutation = match crate::equality::refuted_by_scope(check, expected.type_())? {
-        Some(refutation) => refutation,
-        None if dead => {
-            let Some(empty) = role_mention(check, Role::Empty)? else {
-                return Ok(None);
-            };
-            let empty = check.as_expected(&empty)?;
-            let (_, proof) = unknown_at(check, empty, at_node(node), Purpose::Hole { owed: None })?;
-            luminus_kernel::ProofPart::NoBranch {
-                scrutinee: Box::new(luminus_kernel::ProofPart::Value(check.value(&proof)?)),
-                motive: Box::new(luminus_kernel::ProofPart::Value(expected.type_())),
-            }
-        }
-        None => return Ok(None),
-    };
+    let trial = crate::elaboration::attempt(check);
     let role = Purpose::Hole { owed: None };
     let (unknown, typed) = unknown_at(check, expected, at_node(node), role)?;
+    if crate::deciders::contradicted(check, unknown, expected.type_(), at_node(node))? {
+        crate::elaboration::keep(check, trial);
+        return Ok(Some(typed));
+    }
+    crate::elaboration::give_up(check, trial);
+    if !dead {
+        return Ok(None);
+    }
+    let Some(empty) = role_mention(check, Role::Empty)? else {
+        return Ok(None);
+    };
+    let empty = check.as_expected(&empty)?;
+    let (_, proof) = unknown_at(check, empty, at_node(node), Purpose::Hole { owed: None })?;
+    let refutation = luminus_kernel::ProofPart::NoBranch {
+        scrutinee: Box::new(luminus_kernel::ProofPart::Value(check.value(&proof)?)),
+        motive: Box::new(luminus_kernel::ProofPart::Value(expected.type_())),
+    };
+    let (unknown, typed) = unknown_at(check, expected, at_node(node), Purpose::Hole { owed: None })?;
     match check.solve_proof(unknown, &[], &[], &refutation)? {
         Ok(()) => Ok(Some(typed)),
         Err(_) => Err(luminus_kernel::Wrong::Malformed.into()),

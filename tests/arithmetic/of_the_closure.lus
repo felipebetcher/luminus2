@@ -49,11 +49,8 @@ meet = function (m: Map, x: Option(Natural), none: Equal(x, .None), some: Equal(
 
 own_part = function (m: Map, t: Tree, h: Equal(grow(t), .Node(.Node(grow(t), .Leaf), .Leaf))) -> size(m) <= 3 { _ };
 
-// A difference whose sides meet does not: the program brings its `Empty`
-// in.
-apart = function (m: Map, t: Tree, h: Not(Equal(t, t))) -> size(m) <= 3 {
-    _ //~ ERROR LUS3001
-};
+// So does a difference whose sides meet.
+apart = function (m: Map, t: Tree, h: Not(Equal(t, t))) -> size(m) <= 3 { _ };
 
 brought = function (m: Map, t: Tree, h: Not(Equal(t, t))) -> size(m) <= 3 {
     none: Empty = _;

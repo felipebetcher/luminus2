@@ -43,10 +43,10 @@
 //! **The end of a statement** fills what the statement left open, in
 //! stages that each have one place here (`settle_statement`, `settle`):
 //! the value of a type that has one, the search for a token (`tokens.rs`),
-//! the table of instances (`operators.rs`), the decisions of proofs with
-//! the hypotheses of the scope the unknown was made in, and the default.
-//! The table is asked again when the definition ends, where the number it
-//! reads was open. A later phase gives its answer at its stage, and adds
+//! the table of instances (`operators.rs`), a hypothesis in scope, the
+//! deciders of goals (`deciders.rs`), and the default. The table and the
+//! deciders are asked again when the definition ends, where what they
+//! read was open. A later phase gives its answer at its stage, and adds
 //! no other pass.
 //!
 //! **Where a stage stands.** Each unknown holds where it was made
@@ -59,7 +59,8 @@
 //!
 //! **The decisions of proofs.** First the hypothesis in scope: an unknown
 //! whose type is a proposition, a fact of a declared former, or a `type`
-//! of class `ghost` stated of values (`Check::found_in_scope`), takes the
+//! of class `ghost` stated of values (`Check::found_in_scope`), or a goal
+//! whose head has a decider (`deciders::answers`), takes the
 //! innermost variable in scope, or field at any depth of a record or of a
 //! tuple in scope, whose type converts with it. Those whose type still
 //! holds an unknown when the other stages of the statement are done are
@@ -68,11 +69,8 @@
 //! (`propositions_with_unknowns`). The hypotheses of the
 //! scope are kept by the head of their type and entered when one is first
 //! asked for, so a question costs the hypotheses of one former
-//! (`Hypotheses`). Then the judgments, decided arithmetic and decided
-//! equality, which `decided.rs` asks in turn (`judgment.rs`,
-//! `equality.rs`), then `Full`, `Valid` and `Kept` (`contents.rs`,
-//! `valid.rs`). A goal whose type still
-//! waits on an unknown is decided at the end of the definition. A type
+//! (`Hypotheses`). Then the decider of the goal's head, through one
+//! driver (`deciders.rs`). A type
 //! written under binders that close before their statement ends, and the
 //! value of a block, are answered while their scope stands. The signature
 //! of a function written with its body, compared first with the type
@@ -84,6 +82,7 @@ use luminus_kernel::{Conversion, Environment, Held, Refusal, Shape, Value, Wrong
 use luminus_syntax::Expression;
 use luminus_terms::{Known, Unknown};
 
+use crate::deciders::{When, decide};
 use crate::elaboration::{Ck, Elab, Stop, attempt, blame, give_up, keep, stand_under};
 use crate::names::{At, Place};
 use crate::unknowns::{Purpose, Waiting, Waits};
@@ -353,10 +352,9 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
                     && let Some(type_) = entry.type_
                 {
                     let (at, refined) = (entry.place.at, entry.refined);
-                    let asked = crate::decided::Asked::Waiting;
                     check.nested(|check| {
                         in_own_scope(check, hole, |check, own| {
-                            decided_here(check, own, type_, at, refined, asked)
+                            decide(check, own, type_, at, refined, When::Statement)
                         })
                     })?;
                 }
@@ -567,10 +565,9 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     // The decisions of proofs read the hypotheses of the scope the
     // unknown was made in.
     if at_last {
-        let asked = crate::decided::Asked::Last;
         if decides(&role)
             && in_own_scope(check, unknown, |check, own| {
-                decided_here(check, own, type_, at, refined, asked)
+                decide(check, own, type_, at, refined, When::Last)
             })?
         {
             return drain(check);
@@ -582,73 +579,12 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     {
         return drain(check);
     }
-    let asked = crate::decided::Asked::Waiting;
     if decides(&role)
         && in_own_scope(check, unknown, |check, own| {
-            decided_here(check, own, type_, at, refined, asked)
+            decide(check, own, type_, at, refined, When::Statement)
         })?
     {
         return drain(check);
-    }
-    // `Full(content)`, which a read asks.
-    if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. }) {
-        let decided = in_own_scope(check, unknown, |check, own| {
-            let from = stand_under(check, refined);
-            let decided = crate::contents::full(check, own, type_, at);
-            stand_under(check, from);
-            decided
-        });
-        match decided.map_err(|stop| blame(check, stop, at))? {
-            crate::contents::Decided::Full => return drain(check),
-            crate::contents::Decided::NotFull => {
-                return Err(check.run_mut().error(
-                    Code::ReadOfCellNotFull,
-                    at,
-                    Message::new(
-                        "the cell is read and its content is not full: write it first, or give `Filled` of its value",
-                    ),
-                ));
-            }
-            crate::contents::Decided::Other => {}
-        }
-        // `Valid(T, bytes)`.
-        let decided = in_own_scope(check, unknown, |check, own| {
-            let from = stand_under(check, refined);
-            let decided = crate::valid::valid(check, own, type_, at);
-            stand_under(check, from);
-            decided
-        });
-        match decided.map_err(|stop| blame(check, stop, at))? {
-            crate::valid::Decided::Valid => return drain(check),
-            crate::valid::Decided::Fails(reason) => {
-                return Err(check.run_mut().error(
-                    Code::ValidFails,
-                    at,
-                    Message::new("`Valid` fails: {reason}")
-                        .with("reason", Named::Text(reason.to_owned())),
-                ));
-            }
-            crate::valid::Decided::Other => {}
-        }
-        // `Kept(T, bytes, part)`, which `as_value` asks.
-        let decided = in_own_scope(check, unknown, |check, own| {
-            let from = stand_under(check, refined);
-            let decided = crate::valid::kept(check, own, type_, at);
-            stand_under(check, from);
-            decided
-        });
-        match decided.map_err(|stop| blame(check, stop, at))? {
-            crate::valid::Decided::Valid => return drain(check),
-            crate::valid::Decided::Fails(reason) => {
-                return Err(check.run_mut().error(
-                    Code::ValidFails,
-                    at,
-                    Message::new("`Kept` fails: {reason}")
-                        .with("reason", Named::Text(reason.to_owned())),
-                ));
-            }
-            crate::valid::Decided::Other => {}
-        }
     }
     let (owed, code) = match role {
         Purpose::Token { name, .. } => {
@@ -747,23 +683,6 @@ fn decides(role: &Purpose) -> bool {
         role,
         Purpose::Hole { .. } | Purpose::Binder { default: None, .. }
     )
-}
-
-/// Fills an unknown with the decision of its type, under the refinement
-/// it was made under, where its type is a goal the checker decides
-/// (`decided.rs`).
-fn decided_here(
-    check: &mut Ck<'_>,
-    own: &Own,
-    type_: Value<Unknown>,
-    at: At,
-    refined: Option<luminus_kernel::Refinement<Unknown>>,
-    asked: crate::decided::Asked,
-) -> Elab<bool> {
-    let from = stand_under(check, refined);
-    let answer = crate::decided::decided(check, own, type_, at, asked);
-    stand_under(check, from);
-    Ok(matches!(answer?, crate::decided::Decided::Filled))
 }
 
 /// The hypotheses of the scope, kept by the head of their type so that a
@@ -1025,7 +944,9 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     .or_default()
                     .push(linked);
             }
-            if matches!(check.found_in_scope(type_), Ok(true)) {
+            if matches!(check.found_in_scope(type_), Ok(true))
+                || crate::deciders::answers(check, type_, false)?
+            {
                 let head = head_of(check, type_)?;
                 let found = Hypothesis {
                     position: position as u32,
@@ -1059,6 +980,24 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     .hypotheses
                     .by_result_head
                     .entry(head)
+                    .or_default()
+                    .push(found);
+                continue;
+            } else if crate::deciders::answers(check, type_, true)? {
+                // A function type to a goal form whose head is no former,
+                // as `Solid(T)` to `Filled(value)`: kept with no head.
+                let found = Hypothesis {
+                    position: position as u32,
+                    entered,
+                    value,
+                    type_,
+                };
+                check
+                    .run_mut()
+                    .logs
+                    .hypotheses
+                    .by_head
+                    .entry(None)
                     .or_default()
                     .push(found);
                 continue;
@@ -1730,10 +1669,9 @@ pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
             drain(check)?;
             continue;
         }
-        let asked = crate::decided::Asked::Waiting;
         if decides(&role)
             && in_own_scope(check, unknown, |check, own| {
-                decided_here(check, own, type_, at, refined, asked)
+                decide(check, own, type_, at, refined, When::Statement)
             })?
         {
             drain(check)?;

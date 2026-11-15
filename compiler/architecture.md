@@ -417,9 +417,20 @@ as any call.
 
 ## Decided holes
 
-A `_` whose type is a goal of arithmetic is decided at the end of its
-statement, as one more answer of the stage that fills a proof
-(`luminus_elaborator`, `decided.rs`). Three crates share the work, each
+A `_` whose type is a goal is decided at the end of its statement by
+one driver (`luminus_elaborator`, `deciders.rs`): a decider is chosen by
+the role of the goal's head, read a step at a time, and answers with a
+proof, a failure, not its goal, or the unknown it waits on. The driver
+stands where the hole was made, opens a function type into hypotheses,
+writes the proof through one writer of the kernel (`proof.rs`, whose
+`ProofPart` holds a `decided` term too), keeps a wait, asks a
+contradiction in scope where the goal was not proved, and reports. The
+deciders are each in the module of what they decide: the arithmetic
+(`decided.rs`), decided equality (`equality.rs`), the judgments
+(`judgment.rs`), `Full` and `Filled` (`contents.rs`), `Valid` and
+`Kept` (`valid.rs`).
+
+A goal of arithmetic is decided so (`decided.rs`). Three crates share the work, each
 once. The kernel reads the goal and the types of the hypotheses into a
 problem (`luminus_kernel`, `reading.rs`): unknowns, facts, differences and
 guarded facts (`luminus_terms`, `arithmetic.rs`). `luminus_decide`

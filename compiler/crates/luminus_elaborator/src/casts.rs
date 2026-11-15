@@ -21,13 +21,10 @@ use luminus_syntax::{Node, Pattern};
 use luminus_terms::{Kind, Member, Unknown};
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
-use crate::expression::{
-    check_against, checked, equal_of_role, escaped, sort, unknown_at, with_its_type,
-};
+use crate::expression::{check_against, checked, equal_of_role, escaped, sort, with_its_type};
 use crate::front::Front;
 use crate::statements::Writing;
 use crate::unify::fits;
-use crate::unknowns::Purpose;
 
 /// A `match` on a proof of `Equal(a, b)` whose type expected is no
 /// proposition, whose one branch refines a variable `b` to `a`, and where
@@ -305,37 +302,12 @@ fn decided_equation(
         return Ok(None);
     };
     let goal = equal_of_role(check, node, [of, one, other])?;
-    let trial = crate::elaboration::attempt(check);
-    let made = (|| {
-        let typed = check.written_typed(goal)?;
-        let expected = check.as_expected(&typed)?;
-        let (unknown, hole) = unknown_at(check, expected, at_node(node), Purpose::Made)?;
-        let decided = crate::unify::in_own_scope(check, unknown, |check, own| {
-            crate::decided::decided(
-                check,
-                own,
-                goal,
-                at_node(node),
-                crate::decided::Asked::Quietly,
-            )
-        })?;
-        Ok::<_, Stop>((decided, hole))
-    })();
-    match made {
-        Ok((crate::decided::Decided::Filled, hole)) => {
-            crate::elaboration::keep(check, trial);
-            let proof = check.value(&hole)?;
-            Ok(Some([proof, goal, of]))
-        }
-        Ok(_) | Err(Stop::Refusal(_)) => {
-            crate::elaboration::give_up(check, trial);
-            Ok(None)
-        }
-        Err(stop) => {
-            crate::elaboration::give_up(check, trial);
-            Err(stop)
-        }
-    }
+    Ok(
+        match crate::deciders::quietly(check, goal, Some(at_node(node)), None)? {
+            crate::deciders::Quietly::Proved(proof) => Some([proof, goal, of]),
+            _ => None,
+        },
+    )
 }
 
 /// A former applied: the address of its block with its member, which tell

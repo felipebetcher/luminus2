@@ -109,7 +109,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   statement of one sequence, under the binders of a goal of function
   type, read where the hole stands before it is solved, and a proof by
   cases, the `match` on a variable whose branches are each such steps
-  (`ProofPart::Cases`). `over_variable` reads a type with a value in it
+  (`ProofPart::Cases`). A `decided` term is a part too
+  (`ProofPart::Decided`, written closed by `closed_decided`), and a
+  `cast` (`ProofPart::Cast`): it is the one writer of the proof of a
+  hole. `over_variable` reads a type with a value in it
   taken over by a variable, for a proof by cases on a value that is no
   variable. Decided equality writes its explanation so (`luminus_elaborator`, `equality.rs`); the
   kernel types it as any term and trusts nothing of it. `head_type` is

@@ -574,10 +574,7 @@ fn request(
             crate::elaboration::give_up(check, trial);
             Ok(None)
         }
-        Err(stop) => {
-            crate::elaboration::give_up(check, trial);
-            Err(stop)
-        }
+        Err(stop) => Err(crate::elaboration::stopped(check, trial, stop)),
     }
 }
 

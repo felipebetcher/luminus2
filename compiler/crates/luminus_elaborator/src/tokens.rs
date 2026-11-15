@@ -1258,45 +1258,15 @@ pub(crate) enum Proved {
 /// Decides a goal quietly, from the hypotheses where the search stands:
 /// its proof, or what was found against it.
 pub(crate) fn prove(check: &mut Ck<'_>, node: Node, goal: Value<Unknown>) -> Elab<Proved> {
-    let trial = crate::elaboration::attempt(check);
-    let made = (|| {
-        let typed = check.written_typed(goal)?;
-        let expected = check.as_expected(&typed)?;
-        let (unknown, hole) =
-            crate::expression::unknown_at(check, expected, at_node(node), Purpose::Made)?;
-        let decided = crate::unify::in_own_scope(check, unknown, |check, own| {
-            crate::decided::decided(
-                check,
-                own,
-                goal,
-                at_node(node),
-                crate::decided::Asked::Quietly,
-            )
-        })?;
-        Ok::<_, Stop>((decided, hole))
-    })();
-    match made {
-        Ok((crate::decided::Decided::Filled, hole)) => {
-            crate::elaboration::keep(check, trial);
-            Ok(Proved::Yes(check.value(&hole)?))
-        }
-        Ok((crate::decided::Decided::Fails(why), _)) => {
-            crate::elaboration::give_up(check, trial);
-            Ok(Proved::No(why))
-        }
-        Ok((crate::decided::Decided::Stopped(budget), _)) => {
-            crate::elaboration::give_up(check, trial);
-            Ok(Proved::Stopped(budget))
-        }
-        Ok((crate::decided::Decided::NotAGoal, _)) | Err(Stop::Refusal(_)) => {
-            crate::elaboration::give_up(check, trial);
-            Ok(Proved::No(String::new()))
-        }
-        Err(stop) => {
-            crate::elaboration::give_up(check, trial);
-            Err(stop)
-        }
-    }
+    use crate::deciders::{Failure, Quietly};
+    Ok(
+        match crate::deciders::quietly(check, goal, Some(at_node(node)), None)? {
+            Quietly::Proved(proof) => Proved::Yes(proof),
+            Quietly::Failed(Failure::Stopped(budget)) => Proved::Stopped(budget),
+            Quietly::Failed(Failure::Refuted { values, .. }) => Proved::No(values),
+            Quietly::Open => Proved::No(String::new()),
+        },
+    )
 }
 
 /// A piece cast to the address asked, along the proof that the two are

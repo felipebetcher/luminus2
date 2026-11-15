@@ -293,9 +293,9 @@ logs! {
     /// was bound for, which a message names it by (`front.rs`,
     /// `bound_local`).
     as_written: Keyed<Local<Unknown>, String>,
-    /// Each hole of decided arithmetic that waits on a hypothesis of its
-    /// scope, with what it is decided again from (`decided.rs`, `Kept`).
-    kept_decisions: Keyed<Unknown, crate::decided::Kept>,
+    /// Each decided hole that waits, with the hypotheses of its scope it
+    /// is decided again from (`deciders.rs`, `Kept`).
+    kept_decisions: Keyed<Unknown, crate::deciders::Kept>,
     /// What the part of each statement reserved in front gave once it
     /// was walked, for whatever leaned on the statement
     /// (`front::decided`).

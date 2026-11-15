@@ -34,15 +34,18 @@ it is for, the rule it runs, its cost and what it does not read yet.
   indexed, as a cell in the frame.
 - `constructors`: a constructor applied to its fields, with or without
   its type before the dot, and a record from its fields.
-- `contents`: the hole `Full(content)` that a read asks, and the steps of
-  the lengths of contents.
+- `contents`: the deciders of `Full(content)`, which a read asks, and of
+  `Filled`, and the steps of the lengths of contents.
 - `context`: the parts in work around the walk (blocks, ends, loops,
   functions that call themselves, fuels, calls, fronts) as one stack of
   frames, each kind found in O(1).
 - `crossing`: an `external` at the C boundary, what does not cross
   (LUS6010, LUS6013), and its symbol kept for the table of the run.
-- `decided`: the stage that decides a goal of arithmetic at the end of a
-  statement.
+- `decided`: the decider of a goal of arithmetic, and of `Lexicographic`.
+- `deciders`: the interface every decider answers through, the table of
+  deciders by the role of a goal's head, and the one driver: the
+  refinement, a function type opened, the proof written, the wait, the
+  contradiction and the failure.
 - `definition`: `elaborate`, the statements of a block into a frozen
   block that the kernel admits.
 - `elaboration`: who runs the rules: the builder, the scope as a tree,
@@ -54,8 +57,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `front`: a part that gives a new value, bound in front of its
   statement.
 - `functions`: a function and a lambda.
-- `judgment`: the stage that decides `Objective`, `Splits` and
-  `Capturable` from the facts of the scope.
+- `judgment`: the decider of `Objective`, `Splits` and `Capturable`,
+  from the facts of the scope.
 - `literals`: numbers, floats, lists, a value repeated, strings and the
   address of a constant.
 - `local`: a member a block binds by name, written over the locals it
@@ -105,8 +108,7 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the trail an attempt is given up by.
 - `usage`: what the classes and the count of uses refuse of a statement,
   as diagnostics.
-- `valid`: the holes `Valid(T, bytes)` and `Kept` that the end of a
-  statement decides.
+- `valid`: the deciders of `Valid(T, bytes)` and `Kept`.
 - `walk`: a step of the walk that reads a type not known yet, kept on the
   unknown it waits on.
 
@@ -114,10 +116,13 @@ it is for, the rule it runs, its cost and what it does not read yet.
 
 **Unknowns and the end of a statement.** `unknowns.rs` holds the unknowns
 and what waits on them, `unify.rs` solves them and fills what a statement
-left open, one stage after another, and each stage lives in the module
-of what it decides (`tokens`, `operators`, `decided`, `equality`,
-`judgment`, `contents`, `valid`). A stage decides an unknown only in the
-scope it was made in. An attempt that is given up takes back the
+left open, one stage after another: the value of a type of one value,
+the search (`tokens`), the table of instances (`operators`), a
+hypothesis, and the deciders of goals, which `deciders.rs` asks through
+one driver, each decider in the module of what it decides (`decided`,
+`equality`, `judgment`, `contents`, `valid`). A stage decides an unknown
+only in the scope it was made in. An attempt takes no step woken and no
+unknown left open below its mark (`unknowns.rs`, `Floor`). An attempt that is given up takes back the
 kernel's checkpoint, the unknowns and the logs together
 (`elaboration.rs`).
 
