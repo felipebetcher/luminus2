@@ -55,5 +55,5 @@ doubled = function (capacity: u64, needed: u64, above: natural(capacity) < natur
 // pass the highest word.
 overflows = function (lower: u64, upper: u64) -> u64 {
     .Yes = lower < upper else { .No { lower } };
-    lower + upper //~ ERROR LUS3001
+    lower + upper //~ ERROR LUS3001 asked="`fits`, which the operator owes"
 };

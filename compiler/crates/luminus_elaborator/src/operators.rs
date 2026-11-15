@@ -310,8 +310,8 @@ impl Operation {
 /// each with its operator, by the address of its block: the function of
 /// each operation over any instance of its trait, and its row at the
 /// `Natural`, the `Integer`, a part and a rational where the file
-/// reaches them (`printer.rs`). The operators of the machine give a tuple
-/// and are not among them. O(the rows), each a lookup.
+/// reaches them, and the comparisons of the machine (`printer.rs`). The
+/// arithmetic of the machine gives a tuple and is not among them. O(the rows), each a lookup.
 pub(crate) fn operator_members(
     run: &mut crate::elaboration::Elaboration<'_>,
 ) -> Vec<((usize, luminus_terms::Member), &'static str)> {
@@ -327,7 +327,16 @@ pub(crate) fn operator_members(
             Domain::Rational(None),
         ]
         .map(|domain| row(operation, domain));
-        for name in std::iter::once(Some(function)).chain(rows).flatten() {
+        // A comparison of the machine is a proposition; its arithmetic
+        // gives a tuple, of which the operator is a field.
+        let machine = operation
+            .relation()
+            .and_then(|_| row(operation, Domain::Machine));
+        for name in std::iter::once(Some(function))
+            .chain(rows)
+            .chain(std::iter::once(machine))
+            .flatten()
+        {
             if let Some((block, member)) = run.library_member(name, None) {
                 found.push(((std::sync::Arc::as_ptr(block) as usize, member), symbol));
             }

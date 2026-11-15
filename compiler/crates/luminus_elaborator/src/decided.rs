@@ -486,28 +486,25 @@ fn decided_from(
         }
         Answer::Holds(values) if stopped.is_none() => {
             let undecided = products_broken(&reading, &values);
-            let shown = shown(check, &reading, &values);
-            let (code, message) = if reading.depth && !undecided {
+            let (code, template) = if reading.depth && !undecided {
                 (
                     Code::DepthNotBelowLevel,
-                    "the type reaches a mask whose bound is not below the level, or one nothing in scope bounds{shown}",
+                    "the type reaches a mask whose bound is not below the level, or one nothing in scope bounds: `{goal}`, asked for by {asked}, fails where {values}; the hypotheses read are {hypotheses}",
                 )
             } else if undecided {
                 (
                     Code::ArithmeticHoleNotDecided,
-                    "a product of numbers that are not closed is in play: the goal read with each product as a number of its own fails{shown}, even with the facts of products, but only where a product is not the product of its factors",
+                    "a product of numbers that are not closed is in play: `{goal}`, asked for by {asked}, read with each product as a number of its own fails where {values}, even with the facts of products, but only where {product}; the hypotheses read are {hypotheses}",
                 )
             } else {
                 (
                     Code::ArithmeticHoleFails,
-                    "the goal does not follow from the hypotheses in scope: they hold and it does not{shown}",
+                    "`{goal}`, asked for by {asked}, does not follow from the hypotheses in scope: they hold and it does not where {values}; the hypotheses read are {hypotheses}",
                 )
             };
-            Err(check.run_mut().error(
-                code,
-                at,
-                Message::new(message).with("shown", Named::Text(shown)),
-            ))
+            let message =
+                counterexample(check, own, (goal, template), &reading, &values, hypotheses);
+            Err(check.run_mut().error(code, at, message))
         }
         Answer::Holds(_) | Answer::Stopped => Err(check.run_mut().error(
             Code::BudgetPassed,
@@ -897,31 +894,149 @@ fn products_broken(reading: &Reading<Unknown>, values: &[Rational]) -> bool {
         })
 }
 
-/// The values of the atoms that are names in scope, as the message shows
+/// The values of the atoms, as a message that says it in a clause shows
 /// them: `, where a = 3 and b = 0`, or nothing.
-fn shown(check: &Ck<'_>, reading: &Reading<Unknown>, values: &[Rational]) -> String {
-    let mut parts = Vec::new();
-    for (unknown, stands) in reading.unknowns.iter().enumerate() {
-        let (atom, value) = match stands {
-            StandsFor::Natural(atom) => (*atom, values[unknown].clone()),
-            StandsFor::Above(atom) => (*atom, values[unknown].minus(&values[unknown + 1])),
-            _ => continue,
-        };
-        let name = check
-            .run()
-            .scope
-            .iter()
-            .rev()
-            .find(|entry| entry.local == atom)
-            .and_then(|entry| entry.name);
-        if let Some(name) = name {
-            parts.push(format!("`{name}` = {value}"));
-        }
-    }
+fn shown(check: &mut Ck<'_>, reading: &Reading<Unknown>, values: &[Rational]) -> String {
+    let parts: Vec<String> = atoms(check, reading, values)
+        .into_iter()
+        .map(|(atom, value)| format!("`{atom}` = {value}"))
+        .collect();
     match parts.as_slice() {
         [] => String::new(),
         [one] => format!(", where {one}"),
         [rest @ .., last] => format!(", where {} and {last}", rest.join(", ")),
+    }
+}
+
+/// Each atom a reading stands for, written as a term where the walk
+/// stands, with its value in a solution: a number, `m/n` at the rational
+/// sort. A product is not an atom. O(the atoms, and each as a term).
+fn atoms(
+    check: &mut Ck<'_>,
+    reading: &Reading<Unknown>,
+    values: &[Rational],
+) -> Vec<(String, String)> {
+    let mut atoms = Vec::new();
+    for (unknown, stands) in reading.unknowns.iter().enumerate() {
+        let (atom, value) = match stands {
+            StandsFor::Natural(atom) | StandsFor::Fraction(atom) => {
+                (*atom, values[unknown].clone())
+            }
+            StandsFor::Above(atom) => (*atom, values[unknown].minus(&values[unknown + 1])),
+            StandsFor::Below(_) | StandsFor::Made | StandsFor::Product(_) => continue,
+        };
+        atoms.push((crate::printer::printed(check, atom), value.to_string()));
+    }
+    atoms
+}
+
+/// What a failed goal of arithmetic names (`language/proofs.md`,
+/// Outcomes; `language/errors.md`): the goal, what asked for it, a value
+/// of every atom, the hypotheses the problem read, and the first product
+/// the values break, in the template given.
+fn counterexample(
+    check: &mut Ck<'_>,
+    own: &Own,
+    (goal, template): (Value<Unknown>, &'static str),
+    reading: &Reading<Unknown>,
+    values: &[Rational],
+    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+) -> Message {
+    let goal = crate::printer::printed(check, goal);
+    let asked = asked_by(check, own.unknown());
+    let atoms = atoms(check, reading, values);
+    let values_named = match atoms.is_empty() {
+        true => Named::Text("any values".to_owned()),
+        false => Named::Record(
+            atoms
+                .iter()
+                .map(|(atom, value)| (atom.clone(), Named::Text(value.clone())))
+                .collect(),
+        ),
+    };
+    let mut read = Vec::new();
+    for source in reading
+        .facts
+        .iter()
+        .chain(&reading.differences)
+        .chain(&reading.guarded)
+    {
+        if let luminus_kernel::Source::Hypothesis(place) = source
+            && !read.contains(place)
+        {
+            read.push(*place);
+        }
+    }
+    let read: Vec<Named> = read
+        .into_iter()
+        .map(|place| {
+            Named::Text(format!(
+                "`{}`",
+                crate::printer::printed(check, hypotheses[place].1)
+            ))
+        })
+        .collect();
+    let hypotheses_named = match read.is_empty() {
+        true => Named::Text("none".to_owned()),
+        false => Named::List(read),
+    };
+    // The first product the values break, with the value they give it.
+    let product = reading
+        .unknowns
+        .iter()
+        .enumerate()
+        .find_map(|(unknown, stands)| {
+            let StandsFor::Product(factors) = stands else {
+                return None;
+            };
+            let mut product = Rational::whole(Integer::ONE);
+            for factor in factors {
+                product = product.times(&values[*factor as usize]);
+            }
+            (product != values[unknown]).then(|| {
+                let factors: Vec<String> = factors
+                    .iter()
+                    .map(|factor| values[*factor as usize].to_string())
+                    .collect();
+                format!("{} is not {}", factors.join(" * "), values[unknown])
+            })
+        })
+        .unwrap_or_default();
+    Message::new(template)
+        .with("goal", Named::Text(goal))
+        .with("asked", Named::Text(asked))
+        .with("values", values_named)
+        .with("hypotheses", hypotheses_named)
+        .with("product", Named::Text(product))
+}
+
+/// What asked for a hole, in words (`language/errors.md`): the `_` the
+/// program wrote, a binder a call leaves out, or what an operator owes.
+fn asked_by(check: &Ck<'_>, unknown: Unknown) -> String {
+    let run = check.run();
+    let Some(entry) = run.unknowns.get(unknown) else {
+        return "the checker".to_owned();
+    };
+    let operator = match entry.place.at {
+        crate::names::At::Node(node) => matches!(
+            run.statement.expression(node),
+            luminus_syntax::Expression::Operation { .. }
+        ),
+        crate::names::At::Token(_) => false,
+    };
+    match &entry.role {
+        crate::unknowns::Role::Hole { .. } => "the `_` written here".to_owned(),
+        crate::unknowns::Role::Binder {
+            name: Some(name), ..
+        } if operator => {
+            format!("`{name}`, which the operator owes")
+        }
+        crate::unknowns::Role::Binder {
+            name: Some(name), ..
+        } => {
+            format!("`{name}`, a binder the call leaves out")
+        }
+        _ => "the checker".to_owned(),
     }
 }
 

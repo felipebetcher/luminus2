@@ -116,8 +116,10 @@ enum Around {
     Alone,
     /// An argument, a field or an item: a constructor is bare.
     Given,
-    /// An operand of an operator: another operator is grouped.
-    Operand,
+    /// An operand of an operator of a level, on its right or not: an
+    /// operator that binds less, or as much on the right or among
+    /// comparisons, is grouped (`language/syntax.md`, Grammar).
+    Operand { level: u8, right: bool },
 }
 
 /// The term written as text. `outside` is how many binders of the scope
@@ -394,7 +396,13 @@ impl<R: Read> Printer<'_, R> {
                 }));
             }
             Form::Offset { by, rest, .. } => {
-                then.push(Work::Term(rest, Around::Operand));
+                then.push(Work::Term(
+                    rest,
+                    Around::Operand {
+                        level: 1,
+                        right: false,
+                    },
+                ));
                 then.push(Work::Owned(format!(
                     " + {}",
                     luminus_structures::natural::to_decimal(by)
@@ -574,13 +582,26 @@ impl<R: Read> Printer<'_, R> {
         if self.mode == Mode::Message
             && let (Some(operator), [left, right]) = (mentioned.operator, written.as_slice())
         {
-            let grouped = around == Around::Operand;
+            let level = level_of(operator);
+            let grouped = match around {
+                Around::Operand {
+                    level: outer,
+                    right,
+                } => level < outer || level == outer && (right || level == 0),
+                Around::Alone | Around::Given => false,
+            };
             if grouped {
                 then.push(Work::Text("{ "));
             }
-            then.push(Work::Term(*left, Around::Operand));
+            then.push(Work::Term(
+                *left,
+                Around::Operand {
+                    level,
+                    right: false,
+                },
+            ));
             then.push(Work::Owned(format!(" {operator} ")));
-            then.push(Work::Term(*right, Around::Operand));
+            then.push(Work::Term(*right, Around::Operand { level, right: true }));
             if grouped {
                 then.push(Work::Text(" }"));
             }
@@ -683,6 +704,16 @@ impl<R: Read> Printer<'_, R> {
                 1
             }
         }
+    }
+}
+
+/// How tightly an operator binds: `*` `/` `%`, then `+` `-`, then the
+/// comparisons.
+fn level_of(operator: &str) -> u8 {
+    match operator {
+        "*" | "/" | "%" => 2,
+        "+" | "-" => 1,
+        _ => 0,
     }
 }
 
