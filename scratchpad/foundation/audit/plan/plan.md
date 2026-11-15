@@ -62,6 +62,48 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 ### Stage 2: the checker whole
 
+#### 62. What an answer read
+
+- **Subject.** Cause 1 of `audit/s4/review.md`, with the one driver of
+  stages of cause 3, which needs its answer type. The design is in the
+  review, §1 and §3, "The better structure": an answer carries what it
+  read (`Reads`); a table of the elaborator that keeps answers across
+  statements is a `Kept`; a "no" is made by one function and is blocked
+  where it read an open unknown; a value made in an attempt given up does
+  not leave it; a message is a function of the value; and the end of a
+  statement, of the definition and a wake run one list of stages.
+- **Closes**, each with its program where the item gives one:
+  - from unit 11 (was 41's): `Dependents` uses the prefix test of the
+    index of hypotheses;
+  - from unit 24 (was 48's): a variable given to a stuck primitive
+    scrutinee (`rep(value)`) counts as waited on;
+  - from unit 24 (was 30b's): a field of a case whose type reads an
+    earlier proof field is refused (OutOfScope). Checked against this
+    unit: a part made under a case's binders written where they are not;
+  - from unit 16b (was 33's): heads compared by their key only, so
+    `F(x).Owned` and `F(y).Owned` share one;
+  - from unit 21 (was 50's): a call's fault stands at a part of the call;
+  - from units 17 and 25 (were 54's): `roles_read` read by nothing, and an
+    absent instance not recorded. This unit gives 54 its record of reads.
+- **Rows**, the review's "How to know it is done" of §1 and §3:
+  - no module but the one that makes answers writes `Different`,
+    `Refuted` or a "no" of the search; `luminus_cli/tests/structure.rs`
+    lists the one maker;
+  - a table of the elaborator that keeps answers across statements is a
+    `Kept`; the structure test refuses a `HashMap` field of `Elaboration`
+    or `OfStatement` that holds a `Value` and is not one;
+  - two nets of the runner give the plain run's diagnostics over every
+    program: one with every `Kept` and every cell of the region off, one
+    that takes up every wait only at the end of the definition, the woken
+    ones in reverse;
+  - `from_table`, `hypothesis` and `decide` are called from the driver of
+    stages alone.
+- **Needs.** Nothing. It goes ahead of 26, 33, 40 and 41, which each add
+  an index, a stage or a search; 30, 32 and 43, running, rebase over it.
+- **Size.** L+, about 3,000 lines touched (the review), fewer standing
+  after.
+
+
 #### 20. Declared judgments, part two: `NoSize`, `Plain`, of its thread
 
 - **Subject.**
