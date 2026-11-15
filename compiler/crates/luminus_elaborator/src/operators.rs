@@ -564,7 +564,7 @@ pub(crate) fn from_table(
         }
         instance_type = check.result(&telescope)?;
     }
-    if check.fits(instance_type, type_).is_err() {
+    if crate::unify::fits_or_waits(check, instance_type, type_).is_err() {
         crate::elaboration::give_up(check, trial);
         let written = crate::printer::printed(check, type_);
         return Err(check.run_mut().error(

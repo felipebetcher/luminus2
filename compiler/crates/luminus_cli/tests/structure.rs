@@ -458,6 +458,11 @@ const DECIDERS: &[Decider] = &[
                  type holds an unknown, the next tried where a later one is left with none",
             ),
             (
+                "luminus_elaborator/src/operators.rs free from_table",
+                "a fit tried and given up: whether a premise asks the goal of an instance \
+                 above it on the chain of the table",
+            ),
+            (
                 "luminus_elaborator/src/judgment.rs free bound_at",
                 "a fit tried and given up: whether a fact of function type bounds the depth \
                  of a part, its binders the unknowns the fit solves",
