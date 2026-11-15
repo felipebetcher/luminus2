@@ -1052,7 +1052,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | `Head`: a declared former, or a value that does not reduce (a variable, a chain of fields and calls such as `A.Owned`), in `Asked`, `unify::Token` and `addresses::Root::Head`; `candidates` and `at_class` take `asked.key()`; `role_head(check, Role)`; the open arguments of a request matched as one pattern (`request.rs`, `matching`); the kernel's `given_last` and `fill` (a key binder is not given last) | elab `tokens/`, `unify.rs`, `addresses.rs`; kernel | 16b (done) | 26, 33, 34, 35, 47 |
 | An operator, `decide(P)` and the printer read the field of the instance they find; an instance counts from its statement on, or from its declaration where declared ahead; `Order` holds the ghost decisions (`decide_less`, `decide_less_or_equal`, `decide_equal`), `DecidableOrder` and `DecidableEquality` the ones that run | elab `operators.rs`, `printer.rs`; `library/orders.lus` | 25 (done) | 26, 29, 49 |
 | A judgment's leaf at a ghost or tracked declared former is an instance: `Check::instance_premises(judgment, node)` in `known.rs`, called from `judgment.rs` `declared`; `Judgment::of_declared` says which judgment decides there; `Known::Instance` checked strictly (the former's binders in order, then the premises); `Known::Former { table, memory }`; `Declaration::External` has `depth: Option<u8>`; `Splits` reads instances of `Splits` until 26 swaps in `Fractional` | kernel `known.rs`, `judgment.rs` | 19 | 20, 26 |
-| A view is an instance of the trait `View(T, N)` (role `View`), with five lemmas over any view; the fixed integers' view is `view_of_fixed_integer`; `Judgment::View`, `Known::NumberOf`; `views.rs` (`view_of`, `range_of`, `through_goal`, `lemma`); `Check::relation` → `Related { relation, of, left, right }` for any type; `Stated::only_when_closed`, `State::closed_as_they_stand`, `Check::held_step`; `luminus_decide` solves the equalities in force over the whole numbers first (`Bounded::fixed`) | elab `views.rs`; kernel `reading.rs`; `luminus_decide` | 29 | 28, 30, 43 |
+| A view: `Known::View` is the trait and `Known::ViewOf` its instance (five lemmas over any view; `view_of_fixed_integer`); `row_of_view` for `Equal` at a declared former with a view; `Known::NumberOf` is the number of a literal (`unit-29-number-of.py`); `views.rs` (`view_of`, `range_of`, `through_goal`, `lemma`); `Check::relation` → `Related` for any type; `#[unfolds_only_when_closed]`: the machine opens such a call only on arguments closed as they stand, and `constructor_written` opens a held call where a constructor is asked; a call the elaborator writes resolves its entry names against the role's expected text (`fits_expected` compares no binder names); the search first checks whether the equalities in force have a whole-number solution (`Bounded::fixed`) | elab `views.rs`; kernel `reading.rs`, `known.rs`; `luminus_decide` | 29 | 28, 30, 43 |
 | A condition a decider neither proved nor refuted (`deciders::Split::Condition(goal)`); `Failure::Refuted` with one list of splits; `split_decision(check, goal, when, base, proposition)`; a status per head for the order by which rules end | elab `deciders.rs`, `cases.rs`; kernel `computation.rs` | 31 (done) | 32, 33, 34, 47 |
 | A checkpoint of the whole check (`Check::checkpoint`, `rollback`, `Checkpoint<'s, U, P>`, `Attempt<'s>`), the marks of `Count`, `Recursion`, `State` and `Region` destructured with no rest; `Run::walks`, `Read::tag`, `Kernel::admit_trying`, `TermBuilder::freeze_keeping` | kernel; `luminus_terms` | 11b | 41 (rounds no longer needed), every unit that tries and gives up |
 | A default is the equation of its binder with the default, stated at the end of the statement as a comparison that waits on what it reads; a `decided` term states the type of each hypothesis (`Form::Decided`, `TermBuilder::decided`, `Check::decided`, `DecidedPart`, `Proof::decided` with `types`), checked by the kernel; `Decides::Field` and `Callee::Field` where a field of an instance calls no member of its own | elab `unify.rs`; kernel; `luminus_terms` | 25b (done) | 26, 28, 30 |
@@ -1172,7 +1172,7 @@ lanes: units with no section left.
 2. **The search:** 26 [20] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 28 → 30 → 50
 4. **The count:** 11b → 11c; 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
-5. **Numbers and roles:** 29 → 43 → 44 [20, 40] → 46 [45]
+5. **Numbers and roles:** 43 → 44 [20, 40] → 46 [45]
 6. **Rules:** 32
 
 Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
@@ -1190,7 +1190,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 11b, 20, 28, 29 and 32 run.
+Today 11b, 20, 28, 32 and 43 run; 29 is finishing.
 
 ### Where to start the research, by unit
 
