@@ -26,34 +26,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 ### Stage 1: defects, and the structures their fixes need
 
-#### 9b. What the checker computes on a path it cannot decide
-
-- **Subject.** The defects unit 9 met outside its rows. One rule judges a
-  constant's writes by their values and another judges checker calls by
-  their path, and the two disagree. This unit makes them one rule, the
-  path's (`path_decided`), and closes the rest of `values.md`, Keys:
-  1. A constant written in an undecided branch and never read is
-     accepted, where `values.md` says LUS2034. The kernel sees a write
-     only through the name bound again after the `match`:
-     `branch = function (x: Flag) -> Flag { n: constant Flag = .Yes;
-     match x { .Yes { mutable n = .No; } .No { } }; .Yes };`
-  2. The same write, read later, gives LUS2034 twice.
-  3. Under `match where()`, with `where` an `external`, a write gives
-     LUS2029 where a checker call gives LUS2034.
-  4. A `Type` binder on a function bound in a body that is not lifted,
-     and on a lambda that runs, is not refused (LUS2018).
-     `chooses_at_compile_time` reads only what is written.
-  5. An or-pattern that covers every constructor counts as undecided
-     (LUS2034), once the text says whether it is (section 2).
-  6. LUS2034 for a call points at its last argument, not at the call.
-     LUS2029 from `decided::fails` carries no `call` field.
-  7. The meetings net knows a checker call by the name of its definition
-     only, so a call through a function value of such a type is missed.
-- **Rows.** The program of each item above, from unit 9's report.
-- **Library and model.** None.
-- **Needs.** Unit 9.
-- **Size.** M, about 2,500 lines.
-
 #### 10b. A mention instantiates the levels its member reaches
 
 - **Subject.** A mention instantiates every level of its block, not only
@@ -682,6 +654,12 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a lambda given as an entry waits for an unknown that a token of its
     statement fixes (`syntax.md`, `7dfe977`; arc 749, examples/flag 68):
     `library/programs/lambda_binder_from_token.lus`.
+- **From unit 9b.** A local function whose binder type holds a block, a
+  `match`, a loop, a lambda or a `type` is not read ahead, so one with a
+  binder chosen at compile time is LUS2018 where it should be lifted. A
+  signature is read twice, once for the lifted path and once for the
+  closure (`functions.rs`, `local.rs`); read once, it serves both.
+  `KeyOutOfPlace` already covers binders chosen at compile time.
 - **Library and model.** `make` of `trade.lus` and `create` of
   `invariant.lus` take the shape of 1.15. `spawn` takes it in unit 44.
 - **Needs.** Units 16 and 19.
@@ -996,6 +974,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   and `tests/modules/roles/` may play `Equal` under another name.
 - **From unit 21.** A call's fault stands at a part of the call, not at the
   call.
+- **From unit 9b.** `Wrong::CopyFails` writes LUS2029 with no data.
 - **Library and model.** `std.target`, written per target.
 - **Needs.** Nothing structural.
 - **Size.** S to M, about 2,000 lines with the net.
@@ -1363,7 +1342,7 @@ units in different lanes do not rewrite the same large file at the same
 time. Where they meet, it is in a few lines. Done, and so out of the
 lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 
-1. **Copies and cells:** 9b → 10b → 39 → 36 [33] → 38 [32, 33] → 49 [25]
+1. **Copies and cells:** 10b → 39 → 36 [33] → 38 [32, 33] → 49 [25]
 2. **The search:** 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 27 → 28 [23] → 30 → 31 → 32 → 50
 4. **The count:** 11b → 19 [25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
@@ -1384,7 +1363,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 9b, 16, 25, 27 and 51a run.
+Today 10b, 16, 25, 27 and 51a run.
 
 ### Where to start the research, by unit
 
