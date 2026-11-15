@@ -44,45 +44,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** 51a's step 2.
 - **Size.** L, unknown until its plan.
 
-#### 16b. Requests by any head, and open arguments
-
-- **Subject.** What a request is, whatever its head, and how its open
-  arguments are found:
-  - a request is searched by what its type reduces to: a former, a type
-    variable (`inner: P`), or a projection of a key record that does not
-    reduce (`A.Owned(…)`, `A.State(instance)`). Today it is LUS9003, "does
-    not search for the token yet";
-  - open arguments that depend on each other, or that sit inside another
-    argument (`.Prepend(item, rest)`), are found by unification. a5.4 is
-    the same for facts;
-  - where exactly one candidate answers, it is taken, and nothing is
-    mended to make another.
-- **Why a unit of its own.** It is the most common cause in `arc`,
-  `chain`, `mutex`, `array_list` and `logical`. With unit 16's eight rows
-  it is more than one session.
-- **Compiler.** `tokens/` `read` takes the head after reduction, not
-  only `Shape::Rigid`. The unification of a request's open arguments
-  reads them as one pattern.
-- **Rows** (from #965, `scratchpad/foundation/audit/library/findings.md`):
-  - a head that is no former: `library/programs/token_head_not_former.lus`,
-    `library/programs/token_of_a_key_former.lus`,
-    `library/programs/token_typed_by_binder.lus`;
-  - open arguments: `library/programs/token_open_type.lus`,
-    `library/programs/open_request.lus`, `library/programs/open_request_update.lus`,
-    `library/programs/token_open_inside_argument.lus`;
-  - one candidate answers: `library/programs/one_answers_no_mend.lus` (memory
-    1495).
-- **Library and model.** None. `Allocator` and the library's locks
-  depend on it.
-- **Needs.** Unit 16.
-- **Text.** `tokens.md`, The search (`7dfe977`; decisions 2.3). The
-  head is what the type reduces to: a declared former, a `type`'s
-  former, a type variable, or a projection that does not reduce. A
-  `match` that waits has no head, and the program names the token. An
-  argument open in part is unified with the candidate, argument by
-  argument, in order.
-- **Size.** M, about 2,500 lines.
-
 ### Stage 2: the checker whole
 
 #### 19. Declared judgments, part one: `Objective`, depth, capture
@@ -236,6 +197,12 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From unit 10b.** `Stating::Instance` gets a site by the one rule of
   stated reads. The first of 19, 20 and 26 to call `Check::instance_at`
   adds its program to `tests/levels/stated_reads.lus`.
+- **From unit 16b.**
+  - Split and join always use `Access`'s moves, so an `Allocation` or a
+    head like `A.Owned` with a part joined that way is LUS2001. They go
+    through the former's `Fractional` instance, as this unit builds.
+  - Inside an argument open in part, a fixed piece is compared by
+    conversion only, not by decided equality.
 - **Library and model.**
   - The three traits and the cut by field in `memory.lus`.
   - Instances for `Access`, `Allocation`, `Stake`, `Device`, `Seen`
@@ -469,6 +436,10 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     range, as rules, read by a program over two cells.
   - Also phases 24d: an equation of two addresses with no local links
     their roots.
+- **From unit 16b.** Opening and meetings (`reaches`, `opened_content`,
+  `kept_most`) compare heads by their key only, so `F(x).Owned` and
+  `F(y).Owned` share one. No program reaches it yet; the relation of two
+  roots, which this unit builds, is where they are told apart.
 - **Library and model.** The range laws in `memory.lus`, as rules.
 - **Needs.** Units 26 and 31.
 - **Size.** M, about 2,500 lines (`s3 f2`: `addresses.rs` doubles from
@@ -951,6 +922,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a5.38: `luminus check` on every file of `library/` and `examples/`.
   - `rounding.lus` and `examples/error.lus` end within a minute (from
     unit 23, which made a shared term read once but could not confirm it).
+- **From unit 16b.** Whether the library lines the audit cited in `arc`,
+  `chain`, `mutex`, `array_list` and `logical` now pass; only the row
+  programs that reduce them were run.
 - **Needs.** Every unit of stage 2.
 - **Size.** Unknown: it is what is left when everything else passes.
 
@@ -1187,6 +1161,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | Where a part meets its expected type, one place (`expression::checked`); any value read as a function applied to its arguments (`Check::application`), with a path of `Step`s (`Unfold`, `Function`, `Argument`) for `at_path` and `replaced`; a decided equation decided once, apart, and written back where the cast reads it | elab `expression.rs`, `casts.rs`; kernel | 27 | every form; 28, 30, 38 |
 | One budget for a goal and every goal asked under it (`Searching`), spent by the questions of cases and every arithmetic search; `luminus_decide::decide(problem, &mut budget)`, measured in word operations (`Limits::operations`, `Integer::words`, `Rational::words`); a failure that reads an unsolved unknown waits and is not split | elab `elaboration.rs`; `luminus_decide`; kernel `run.rs` | 24 (done) | 28, 30, 31, 32, 43 |
 | What a run reports: an error of a file reached only through a root is reported where a definition of the paths that failed rests on it (a mention, a role a form reads, a lemma whose rule is on a head it mentions), once, at its place, with a note (`errors.md`, What a run reports) | `luminus_cli/src/check.rs` (`reached_failures`) | 51a (done) | 25 (a hole rests on the failed instances it searched), 51 |
+| `Head`: a declared former, or a value that does not reduce (a variable, a chain of fields and calls such as `A.Owned`), in `Asked`, `unify::Token` and `addresses::Root::Head`; `candidates` and `at_class` take `asked.key()`; `role_head(check, Role)`; the open arguments of a request matched as one pattern (`request.rs`, `matching`); the kernel's `given_last` and `fill` (a key binder is not given last) | elab `tokens/`, `unify.rs`, `addresses.rs`; kernel | 16b (done) | 26, 33, 34, 35, 47 |
 | The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted. `Elaboration::instance(slot) -> InTable::{Declared(block or none, member), RestsOn(name, Failure), Absent}`, with `operators::slot_of(type)` and `operators::applied(target, at)`; every place that decides a hole asks the table first. Kernel: the instance's member states `Known::Instance { judgment, former }`, checked at admission; `Check::instance_at(judgment, former_block, former_member) -> Option<Value>`; the mention keyed by `Stating::Instance(judgment)`. `Judgment` is in `luminus_terms`: a unit that adds a judgment adds its variant there. `unit-25-instance-roles.py` rewrites `#[role(x_of_y), instance]` as `#[instance]` | elab `names.rs`, `operators.rs`; kernel `run.rs`, `known.rs`; `luminus_terms` | 25 | 19, 20, 26 (instances of judgments), 34, 47, 49 |
 | Moves of a token as calls through traits | elab `tokens/moves.rs`, `tokens/mod.rs` (`halved`, `joined`, `part_taken`), `tokens/mend.rs` (`emptied`), `tokens/frozen.rs` (`thawed`) | 26 | 34, 35, 47 |
 | The one meeting of a part with its type expected, which casts where the two are one function at arguments proved equal: `expression::checked` (`fit_or_cast` is gone); a value read as a function at its arguments, `Check::application`, and a path through applications, `Step` (`Unfold`, `Function`, `Argument`) for `Check::at_path` and `Check::replaced` | elab `expression.rs`, `casts.rs`; kernel `shape.rs` | 27 (done) | every unit that adds a form (`checked`), 16 (`cast_where_equal`, `replaced`) |
@@ -1295,7 +1270,7 @@ time. Where they meet, it is in a few lines. Done, and so out of the
 lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 
 1. **Copies and cells:** 39 → 36 [33] → 38 [32, 33] → 49 [25]
-2. **The search:** 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
+2. **The search:** 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 28 → 30 → 31 → 32 → 50
 4. **The count:** 11b → 19 [25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 25 → 29 → 43 → 44 [20, 40] → 46 [45]
@@ -1315,7 +1290,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 11b, 16b, 25, 27, 28 and 39 run.
+Today 11b, 25, 27, 28 and 39 run.
 
 ### Where to start the research, by unit
 
