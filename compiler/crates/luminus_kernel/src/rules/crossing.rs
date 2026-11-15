@@ -26,8 +26,9 @@
 //!
 //! **What does not cross** (`refusals`): an array by value, as a binder
 //! or the result (LUS6010), and after `...` what C promotes there, an
-//! integer narrower than 32 bits, a `Byte`, a `float` or a variant
-//! (LUS6013).
+//! integer narrower than 32 bits, a `Byte` or a `float` (LUS6013). A
+//! tuple or a variant is a C struct, which C does not promote: it
+//! crosses after `...` as the target passes a struct there.
 //!
 //! Time: O(the nodes of the layout of each binder and of the result).
 //! Space: the C type, one node for each node of the layout that has bytes.
@@ -69,15 +70,20 @@ pub enum CType {
 
 impl CType {
     /// Whether C promotes a value of it given after `...`: an integer
-    /// narrower than an `int`, a `float`, or a variant
+    /// narrower than an `int`, a `Byte` or a `float`; a struct, the C of
+    /// a record, a tuple or a variant, is passed as it is
     /// (`language/compilation.md`, Declared functions).
     #[must_use]
     pub fn promoted(&self) -> bool {
         match self {
             Self::Number { bytes, .. } => *bytes < 4,
-            Self::Byte | Self::Variant { .. } => true,
+            Self::Byte => true,
             Self::Float { bytes } => *bytes == 4,
-            Self::Address | Self::Array(..) | Self::Unaligned(_) | Self::Record(_) => false,
+            Self::Address
+            | Self::Array(..)
+            | Self::Unaligned(_)
+            | Self::Record(_)
+            | Self::Variant { .. } => false,
         }
     }
 }

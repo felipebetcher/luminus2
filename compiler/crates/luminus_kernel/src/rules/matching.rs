@@ -1367,9 +1367,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The constructor of a `type` that a value of a type is of, where it
-    /// is told by the type alone: the one it has, or the one of several
-    /// that fits by the unification of its indices and can be built
-    /// (rule 5 of Rules, `built.rs`). None for any other type. Nothing
+    /// is told by the type alone: the one it has where it can be built,
+    /// or the one of several that fits by the unification of its indices
+    /// and can be built (rule 5 of Rules, `built.rs`). None for any other type. Nothing
     /// stays defined. O(the constructors), each one unification and the
     /// walk of its fields.
     ///
@@ -1389,8 +1389,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         }
         let constructors = self.state.constructor_mentions(&self.run, former.mention);
-        if constructors.len() == 1 {
-            return Ok(Some(0));
+        if let [constructor] = constructors[..] {
+            let built = self.constructor_built(former, 0, constructor)?;
+            return Ok((built != crate::rules::built::Built::Never).then_some(0));
         }
         let mut alone = None;
         for (number, constructor) in constructors.into_iter().enumerate() {

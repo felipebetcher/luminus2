@@ -13,5 +13,7 @@ external printf_byte: function (format: Pointer(Text), ..., value: u8) -> i32 = 
 external printf_short: function (format: Pointer(Text), ..., value: i16) -> i32 = "printf"; //~ ERROR LUS6013
 external printf_float: function (format: Pointer(Text), ..., value: f32) -> i32 = "printf"; //~ ERROR LUS6013
 external printf_raw: function (format: Pointer(Text), ..., value: Byte) -> i32 = "printf"; //~ ERROR LUS6013
+// A tuple or a variant is a C struct, which C does not promote.
 Choice = free type { First, Second };
-external printf_choice: function (format: Pointer(Text), ..., value: Choice) -> i32 = "printf"; //~ ERROR LUS6013
+external printf_choice: function (format: Pointer(Text), ..., value: Choice) -> i32 = "printf";
+external printf_pair: function (format: Pointer(Text), ..., value: (low: u8, high: u16)) -> i32 = "printf";
