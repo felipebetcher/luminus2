@@ -1645,11 +1645,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let binder = self.parameter(&real).map_err(refusal)?;
                 let Some(&(_, asked, erased)) = last.peek().filter(|(at, _, _)| *at == position)
                 else {
-                    // A binder given in its turn has the type it was given at.
+                    // A binder given in its turn has the type it was given
+                    // at; a comparison that meets an unknown is kept to be
+                    // asked again, as `part_at` keeps one.
                     if let Some(part) = &parts[position]
                         && part.type_() != binder
                     {
-                        self.has_type(part.type_(), binder, |_| Ok::<_, E>(stood))?;
+                        let found = part.type_();
+                        match self.has_type(found, binder, |_| Ok::<_, Refusal<R::Unknown>>(stood))
+                        {
+                            Err(Refusal::Stuck(on)) => {
+                                R::comparison_stuck(self, found, binder, on).map_err(E::from)?;
+                            }
+                            other => other.map_err(E::from)?,
+                        }
                     }
                     self.give(&mut real, stood).map_err(refusal)?;
                     continue;
@@ -1820,8 +1829,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// or whose type the driver searches for (`searched`, the facts of an
     /// elaborator) left out, each binder left out
     /// that the type of one given last reads, and each binder left out
-    /// whose type reads one given last, but none that a binder given in
-    /// its turn reads. None where no such binder is left out, which costs
+    /// whose type reads one given last, but none the call computes
+    /// (`computed_binder`) and none that a binder given in its turn
+    /// reads. None where no such binder is left out, which costs
     /// a walk of the types;
     /// otherwise O(the binders squared), each a walk of a type.
     ///
@@ -1838,10 +1848,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut locals = Vec::new();
         let mut types = Vec::new();
         let mut last = Vec::new();
+        // Where the call may be compiled, as `argument_begins` reads it: a
+        // kind not known yet may be one that runs.
+        let compiled =
+            !matches!(walk.kind(), Some(Kind::Erased | Kind::Tracked)) && self.compiled_here();
+        let mut computed = Vec::new();
         while walk.given < walk.count {
             let position = locals.len();
             let binder = self.next_binder(&walk)?;
             let type_ = self.parameter(&walk)?;
+            computed.push(compiled && self.computed_binder(&walk, &binder, type_)?);
             let token = left_out.get(position) == Some(&true)
                 && !binder.constant
                 && (matches!(self.class_of(type_), Ok(class)
@@ -1889,6 +1905,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 last[position] = true;
             }
         }
+        // None that the call computes: `fill` gives a computed binder no
+        // variable to stand for it, so it is given in its turn, and the
+        // binder given last that reads it fixes it.
+        for (position, &computed) in computed.iter().enumerate() {
+            if computed {
+                last[position] = false;
+            }
+        }
         // None that a binder given in its turn reads.
         for position in 0..types.len() {
             if !last[position] {
@@ -1917,17 +1941,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // compile time, is given a value the checker computes
         // (`constant.rs`).
         let compiled = !erased && to == Given::Binder && self.compiled_here();
-        // Each argument in the program of a function the checker runs is
-        // a value it computes (`language/values.md`, Functions the
-        // checker runs).
-        let checked = telescope.kind() == Some(Kind::Checked)
-            && !matches!(mark, Some(Class::Ghost | Class::Tracked));
         let mut computed = None;
         if erased {
             self.enter_erased();
-        } else if compiled
-            && (binder.constant || checked || self.chosen_at_compile_time(expected)?)
-        {
+        } else if compiled && self.computed_binder(telescope, &binder, expected)? {
             computed = Some(self.enter_constant(expected, Computes::Always));
         } else {
             self.enter_held(expected, mark, to)?;
@@ -1943,6 +1960,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             before: false,
         };
         Ok((parameter, self.raised(), computed))
+    }
+
+    /// Whether the argument of a binder is a value the checker computes
+    /// where its call is compiled: a key, written `constant` or chosen at
+    /// compile time, and each argument in the program of a function the
+    /// checker runs (`language/values.md`, Functions the checker runs).
+    fn computed_binder(
+        &mut self,
+        telescope: &Telescope,
+        binder: &Binder,
+        expected: Value<R::Unknown>,
+    ) -> Result<bool, Wrong> {
+        let checked = telescope.kind() == Some(Kind::Checked)
+            && !matches!(binder.mark, Some(Class::Ghost | Class::Tracked));
+        Ok(binder.constant || checked || self.chosen_at_compile_time(expected)?)
     }
 
     /// The end of an argument. What a call that is no term gives has a

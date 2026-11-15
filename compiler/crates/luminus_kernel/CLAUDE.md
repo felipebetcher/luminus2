@@ -134,10 +134,14 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `fill`). `Check::given_last` says which a driver gives last: the tokens
   of one value left out and those whose type the driver searches for (a
   fact of the elaborator), the binders left out their types read and
-  those left out whose types read them, but none a binder given in its
-  turn reads. So what a later argument bound
+  those left out whose types read them, but none the call computes (a
+  key of a call that is compiled, `computed_binder`), which has no
+  variable to stand for it, and none a binder given in its turn reads.
+  So what a later argument bound
   in front of the statement stands before them, as the kernel's walk of
-  the finished term has it.
+  the finished term has it. A binder given in its turn whose type is
+  asked again under what is given last keeps a comparison that meets an
+  unknown, as `part_at` does.
 - A function type holds its kind, and the rules read it as stated: the
   kind belongs to the function type where it is written, whatever its
   result becomes at an instance (a field `identity: function (at:

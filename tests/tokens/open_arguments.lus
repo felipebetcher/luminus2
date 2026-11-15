@@ -1,0 +1,54 @@
+// tokens.md, The search: the arguments a request leaves open, wholly or in
+// part, are found by unification with the one candidate that answers.
+(Algebra, Own, Name, update) = std.logical;
+
+// The type `T` is open.
+external Box: function (T: tracked Type) -> tracked Type;
+external Tok: tracked Type;
+external take: tracked function (T: tracked Type = _, c: Box(T) = _) -> (c: Box(T));
+open_type = tracked function (c: Box(Tok)) -> (c: Box(Tok)) {
+    take()
+};
+
+// `T` and `value` are open, and the type of `value` is `T`.
+external Cell: function (T: ghost Type, value: T) -> tracked Type;
+external take_cell: tracked function (T: ghost Type = _, value: T = _, c: Cell(T, value) = _) -> (c: Cell(T, value));
+open_dependent = tracked function (a: Natural, c: Cell(Natural, a)) -> (c: Cell(Natural, a)) {
+    take_cell();
+    (c = _)
+};
+
+// `own` is left out: its request leaves `M`, `algebra`, `name` and `a`
+// open, and `framed`, given in its turn, reads `algebra` and `a`.
+found_by_token = tracked function (M: ghost Type, algebra: Algebra(M), name: Name, a: M, token: Own(algebra, name, a))
+    -> (own: Own(algebra, name, a)) {
+    (own = moved) = update(b = a, framed = function (frame, valid) { valid });
+    (own = moved)
+};
+
+// A binder left out stands inside an argument of the request, not as the
+// argument.
+Holds = tracked type (items: List(u64)) {
+    Nil: Self(.Nil),
+};
+external take_holds: function (item: ghost u64 = _, rest: List(u64) = _, h: Holds(.Prepend(item, rest)) = _)
+    -> (h: Holds(.Prepend(item, rest)));
+in_constructor = function (item: ghost u64, rest: List(u64), whole: Holds(.Prepend(item, rest)))
+    -> (h: Holds(.Prepend(item, rest))) {
+    take_holds()
+};
+external At: function (T: tracked Type, v: Natural) -> tracked Type;
+Counted = tracked type (n: Natural) { Made };
+external take_at: function (n: Natural = _, h: At(Counted(n), 0) = _) -> (h: At(Counted(n), 0));
+in_type = function (h: At(Counted(1), 0)) -> (h: At(Counted(1), 0)) {
+    take_at()
+};
+
+// `P` is a key of a function that runs: given in its turn, and fixed by
+// the token found.
+Guarded = tracked type (P: tracked Type, n: Natural) { Made };
+external take_guarded: function (P: tracked Type = _, n: Natural = _, h: At(Guarded(P, n), 0) = _)
+    -> (h: At(Guarded(P, n), 0));
+type_in_type = function (P: tracked Type, h: At(Guarded(P, 1), 0)) -> (h: At(Guarded(P, 1), 0)) {
+    take_guarded()
+};
