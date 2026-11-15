@@ -185,6 +185,258 @@ public Maybe = free type (P: ghost Type) {
 // that runs gives a Dec or a Maybe.
 public Bool = ghost type { public Yes, public No };
 
+// ---- Orders and operations ------------------------------------------------
+// One trait for each operation (lang.md 4.7). An instance is passed as a key
+// where code calls through it and as an erased binder where only types name
+// it. A binder of a trait left out takes the instance of the table of
+// instances, and an operator is the field of that instance (tokens.md,
+// Traits and instances), so the traits stand before the numbers whose
+// instances give the operators.
+
+// Which of three claims holds, with its proof. `free` before `type` says that
+// the tag runs, as it does for Decision.
+public Comparison = free type (Smaller: ghost Type, Same: ghost Type, Larger: ghost Type) {
+    public Less(proof: Smaller = _),
+    public Equal(proof: Same),
+    public Greater(proof: Larger = _),
+};
+
+// One of two claims. It is a claim itself: which of the two holds is no
+// data, and a `match` on a proof of it gives a proof (lang.md 1.3, rule 4).
+public Or = proposition type (A: proposition Type, B: proposition Type) {
+    public Left(proof: A),
+    public Right(proof: B),
+};
+
+// A total order. Its laws are in goal form, so 3.1 decides them where `Less`
+// is arithmetic, and `trichotomy` computes, so a proof splits on two values
+// with no classical axiom. `LessOrEqual` is `Not(Less(b, a))` unless the
+// instance gives its own, as a number gives the claim its `<=` is.
+#[role(Order)]
+public Order = ghost type (T: Type) {
+    public (
+        Less: function (a: T, b: T) -> proposition Type,
+        LessOrEqual: function (a: T, b: T) -> proposition Type = function (a, b) { Not(Less(b, a)) },
+        irreflexive: function (a: T, less: Less(a, a)) -> Empty,
+        transitive: function (a: T, b: T, c: T, ab: Less(a, b), bc: Less(b, c)) -> Less(a, c),
+        trichotomy: ghost function (a: T, b: T) -> Comparison(Less(a, b), a == b, Less(b, a)),
+        to_less_or_equal: function (a: T, b: T, no_less: Not(Less(b, a))) -> LessOrEqual(a, b),
+        from_less_or_equal: function (a: T, b: T, at_most: LessOrEqual(a, b)) -> Not(Less(b, a)),
+        decide_less: ghost function (a: T, b: T) -> Decision(Less(a, b)) = ghost function (a: T, b: T) -> Decision(Less(a, b)) {
+            match trichotomy(a, b) {
+                .Less(proof = below) { .Yes(proof = below) }
+                .Equal(proof = same) {
+                    .No(refutation = function (below) {
+                        irreflexive(b, cast(Family = function (x) { Less(x, b) }, value = below, equal = same))
+                    })
+                }
+                .Greater(proof = above) {
+                    .No(refutation = function (below) { irreflexive(a, transitive(a, b, a, below, above)) })
+                }
+            }
+        },
+        decide_less_or_equal: ghost function (a: T, b: T) -> Decision(LessOrEqual(a, b)) = ghost function (a: T, b: T) -> Decision(LessOrEqual(a, b)) {
+            match trichotomy(b, a) {
+                .Less(proof = below) {
+                    .No(refutation = function (at_most) { from_less_or_equal(a, b, at_most)(below) })
+                }
+                .Equal(proof = same) {
+                    .Yes(proof = to_less_or_equal(a, b, function (below) {
+                        irreflexive(a, cast(Family = function (x) { Less(x, a) }, value = below, equal = same))
+                    }))
+                }
+                .Greater(proof = above) {
+                    .Yes(proof = to_less_or_equal(a, b, function (below) { irreflexive(a, transitive(a, b, a, above, below)) }))
+                }
+            }
+        },
+        decide_equal: ghost function (a: T, b: T) -> Decision(a == b) = ghost function (a: T, b: T) -> Decision(a == b) {
+            match trichotomy(a, b) {
+                .Less(proof = below) {
+                    .No(refutation = function (same) {
+                        irreflexive(b, cast(Family = function (x) { Less(x, b) }, value = below, equal = same))
+                    })
+                }
+                .Equal(proof = same) { .Yes(proof = same) }
+                .Greater(proof = above) {
+                    .No(refutation = function (same) {
+                        irreflexive(b, cast(Family = function (x) { Less(b, x) }, value = above, equal = same))
+                    })
+                }
+            }
+        },
+    ),
+};
+
+// An order that is not total, as sets by inclusion. `LessOrEqual` is
+// `Less` or `Equal` unless the instance gives its own, and the two laws that
+// tie it to them are in goal form. `orders.partial` gives the partial order of
+// an `Order`. A partial order that runs is decided by a function by name: no
+// generic algorithm takes one.
+public PartialOrder = ghost type (T: Type) {
+    public (
+        Less: function (a: T, b: T) -> proposition Type,
+        LessOrEqual: function (a: T, b: T) -> proposition Type = function (a, b) { Or(Less(a, b), a == b) },
+        irreflexive: function (a: T, less: Less(a, a)) -> Empty,
+        transitive: function (a: T, b: T, c: T, ab: Less(a, b), bc: Less(b, c)) -> Less(a, c),
+        to_less_or_equal: function (a: T, b: T, either: Or(Less(a, b), a == b)) -> LessOrEqual(a, b),
+        from_less_or_equal: function (a: T, b: T, at_most: LessOrEqual(a, b)) -> Or(Less(a, b), a == b),
+    ),
+};
+
+// A total order on copyable data, and the comparison that runs.
+#[role(DecidableOrder)]
+public DecidableOrder = free type (T: free Type) {
+    public (
+        order: Order(T),
+        decide: function (a: T, b: T) -> Comparison(order.Less(a, b), a == b, order.Less(b, a)),
+        less: function (a: T, b: T) -> Decision(order.Less(a, b)),
+        less_or_equal: function (a: T, b: T) -> Decision(order.LessOrEqual(a, b)),
+        minimum: function (a: T, b: T) -> T,
+        maximum: function (a: T, b: T) -> T,
+    ),
+};
+
+// The equality of copyable data, decided in code.
+#[role(DecidableEquality)]
+public DecidableEquality = free type (T: free Type) {
+    public (
+        decide: function (a: T, b: T) -> Decision(a == b),
+        differ: function (a: T, b: T) -> Decision(Not(a == b)),
+    ),
+};
+
+// The decisions of an order that runs read off its comparison and the laws
+// of its order: what a `DecidableOrder` gives where no instruction decides
+// `<`, `<=`, the least or the greatest, and what a `DecidableEquality` gives
+// where none decides `!=`. Written once, for every builder of an order.
+public decided_less = function (
+    T: free Type = _,
+    order: Order(T),
+    decide: constant function (a: T, b: T) -> Comparison(order.Less(a, b), a == b, order.Less(b, a)),
+    a: T,
+    b: T,
+) -> Decision(order.Less(a, b)) {
+    match decide(a, b) {
+        .Less(proof = below) { .Yes(proof = below) }
+        .Equal(proof = same) {
+            .No(refutation = function (below) {
+                order.irreflexive(b, cast(Family = function (x) { order.Less(x, b) }, value = below, equal = same))
+            })
+        }
+        .Greater(proof = above) {
+            .No(refutation = function (below) { order.irreflexive(a, order.transitive(a, b, a, below, above)) })
+        }
+    }
+};
+
+public decided_less_or_equal = function (
+    T: free Type = _,
+    order: Order(T),
+    decide: constant function (a: T, b: T) -> Comparison(order.Less(a, b), a == b, order.Less(b, a)),
+    a: T,
+    b: T,
+) -> Decision(order.LessOrEqual(a, b)) {
+    match decide(a = b, b = a) {
+        .Less(proof = below) {
+            .No(refutation = function (at_most) { order.from_less_or_equal(a, b, at_most)(below) })
+        }
+        .Equal(proof = same) {
+            .Yes(proof = order.to_less_or_equal(a, b, function (below) {
+                order.irreflexive(a, cast(Family = function (x) { order.Less(x, a) }, value = below, equal = same))
+            }))
+        }
+        .Greater(proof = above) {
+            .Yes(proof = order.to_less_or_equal(a, b, function (below) {
+                order.irreflexive(a, order.transitive(a, b, a, above, below))
+            }))
+        }
+    }
+};
+
+public decided_minimum = function (
+    T: free Type = _,
+    order: Order(T),
+    decide: constant function (a: T, b: T) -> Comparison(order.Less(a, b), a == b, order.Less(b, a)),
+    a: T,
+    b: T,
+) -> T {
+    match decide(a, b) {
+        .Less { a }
+        .Equal { a }
+        .Greater { b }
+    }
+};
+
+public decided_maximum = function (
+    T: free Type = _,
+    order: Order(T),
+    decide: constant function (a: T, b: T) -> Comparison(order.Less(a, b), a == b, order.Less(b, a)),
+    a: T,
+    b: T,
+) -> T {
+    match decide(a, b) {
+        .Less { b }
+        .Equal { b }
+        .Greater { a }
+    }
+};
+
+public decided_differ = function (
+    T: free Type = _,
+    decide: constant function (a: T, b: T) -> Decision(a == b),
+    a: T,
+    b: T,
+) -> Decision(Not(a == b)) {
+    match decide(a, b) {
+        .Yes(proof = same) { .No(refutation = function (apart) { apart(same) }) }
+        .No(refutation = apart) { .Yes(proof = apart) }
+    }
+};
+
+// The operations of arithmetic. Each owes what its `Owes` says, nothing by
+// default; the class of the operation is that of `T` at the instance.
+#[role(Addition)]
+public Addition = type (T: Type) {
+    public (
+        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
+        sum: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
+    ),
+};
+
+#[role(Subtraction)]
+public Subtraction = type (T: Type) {
+    public (
+        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
+        difference: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
+    ),
+};
+
+#[role(Multiplication)]
+public Multiplication = type (T: Type) {
+    public (
+        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
+        product: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
+    ),
+};
+
+#[role(Division)]
+public Division = type (T: Type) {
+    public (
+        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
+        quotient: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
+    ),
+};
+
+#[role(Remainder)]
+public Remainder = type (T: Type) {
+    public (
+        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
+        remainder: function (a: T, b: T, owes: Owes(a, b)) -> T,
+    ),
+};
+
+
 // ---- Judgments on a type --------------------------------------------------
 // Splits(T) says that every token a T holds has a part, so that a T may be
 // held by two at once: an access to a cell of T is split by part only under it
@@ -545,6 +797,117 @@ natural_remainder = function (a: Natural, b: Natural, nonzero: b != 0) -> Natura
     natural_total_remainder(a, b)
 };
 
+// A decision about a and b is one about their successors.
+equal_successor = ghost function (a: Natural = _, b: Natural = _, known: Decision(a == b)) -> Decision(Natural.Successor(a) == Natural.Successor(b)) {
+    match known {
+        .Yes(proof = same) { .Yes }
+        .No(refutation = differ) { .No(refutation = function (same) { absurd() }) }
+    }
+};
+
+// Whether two numbers are equal. Recursion is on a; each `absurd()` and each
+// proof left out is decided from the equations of the branches (lang.md 3.1).
+// The steps of the contents split on an equality of two indices with it
+// (lang.md 3.1).
+#[role(decide_natural_equal)]
+decide_natural_equal = ghost function (a: Natural = _, b: Natural = _) -> Decision(a == b) {
+    match a {
+        .Zero {
+            match b {
+                .Zero { .Yes(proof = .Reflexivity) }
+                .Successor(b1) { .No(refutation = function (same) { absurd() }) }
+            }
+        }
+        .Successor(a1) {
+            match b {
+                .Zero { .No(refutation = function (same) { absurd() }) }
+                .Successor(b1) { equal_successor(self()) }
+            }
+        }
+    }
+};
+
+// Whether one number is at most another, and below it. Recursion is on both:
+// a step of one successor is conversion, as it is of `NaturalLessOrEqual`.
+#[role(decide_natural_less_or_equal)]
+decide_natural_less_or_equal = ghost function (a: Natural, b: Natural) -> Decision(NaturalLessOrEqual(a, b)) {
+    match a {
+        .Zero { .Yes }
+        .Successor(a1) {
+            match b {
+                .Zero { .No(refutation = function (at_most) { match at_most { } }) }
+                .Successor(b1) { self(a1, b1) }
+            }
+        }
+    }
+};
+
+#[role(decide_natural_less)]
+decide_natural_less = ghost function (a: Natural, b: Natural) -> Decision(NaturalLess(a, b)) {
+    decide_natural_less_or_equal(.Successor(a), b)
+};
+
+// Which of two numbers is below the other, by recursion on both.
+decide_order_of_natural = ghost function (a: Natural, b: Natural) -> Comparison(NaturalLess(a, b), a == b, NaturalLess(b, a)) {
+    match a {
+        .Zero {
+            match b {
+                .Zero { .Equal(proof = .Reflexivity) }
+                .Successor(b1) { .Less }
+            }
+        }
+        .Successor(a1) {
+            match b {
+                .Zero { .Greater }
+                .Successor(b1) {
+                    match self(a1, b1) {
+                        .Less { .Less }
+                        .Equal(proof = same) { .Equal(proof = congruence(function (x) { Natural.Successor(x) }, same)) }
+                        .Greater { .Greater }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// The instances of the `Natural` in the table of instances (tokens.md, The
+// table of instances): from here on, an operator at a `Natural` is the field
+// of its instance, and before it the program calls the member by name.
+#[instance]
+public order_of_natural: Order(Natural) = .(
+    NaturalLess,
+    LessOrEqual = NaturalLessOrEqual,
+    _,
+    _,
+    decide_order_of_natural,
+    _,
+    _,
+    decide_less = decide_natural_less,
+    decide_less_or_equal = decide_natural_less_or_equal,
+    decide_equal = decide_natural_equal,
+);
+#[instance]
+public addition_of_natural: Addition(Natural) = .(sum = function (a, b) { natural_sum(a, b) });
+#[instance]
+public subtraction_of_natural: Subtraction(Natural) = .(
+    Owes = function (a, b) { NaturalLessOrEqual(b, a) },
+    difference = function (a, b, owes = fits) { natural_difference(a, b, fits) },
+);
+#[instance]
+public multiplication_of_natural: Multiplication(Natural) = .(product = function (a, b) { natural_product(a, b) });
+#[instance]
+public division_of_natural: Division(Natural) = .(
+    Owes = function (a, b) { b != 0 },
+    quotient = function (a, b, owes = nonzero) { natural_quotient(a, b, nonzero) },
+);
+#[instance]
+public remainder_of_natural: Remainder(Natural) = .(
+    Owes = function (a, b) { b != 0 },
+    remainder = function (a, b, nonzero) { natural_remainder(a, b, nonzero) },
+);
+
+
 // The ones of `w` bits are at most `w`.
 public ones_are_at_most_width = function (w: Natural, n: Natural) -> ones(w, n) <= w {
     match n {
@@ -656,55 +1019,6 @@ public trailing_zeros_are_below_width = function (
     }
 };
 
-// A decision about a and b is one about their successors.
-equal_successor = ghost function (a: Natural = _, b: Natural = _, known: Decision(a == b)) -> Decision(Natural.Successor(a) == Natural.Successor(b)) {
-    match known {
-        .Yes(proof = same) { .Yes }
-        .No(refutation = differ) { .No(refutation = function (same) { absurd() }) }
-    }
-};
-
-// Whether two numbers are equal. Recursion is on a; each `absurd()` and each
-// proof left out is decided from the equations of the branches (lang.md 3.1).
-// The steps of the contents split on an equality of two indices with it
-// (lang.md 3.1).
-#[role(decide_natural_equal)]
-decide_natural_equal = ghost function (a: Natural = _, b: Natural = _) -> Decision(a == b) {
-    match a {
-        .Zero {
-            match b {
-                .Zero { .Yes(proof = .Reflexivity) }
-                .Successor(b1) { .No(refutation = function (same) { absurd() }) }
-            }
-        }
-        .Successor(a1) {
-            match b {
-                .Zero { .No(refutation = function (same) { absurd() }) }
-                .Successor(b1) { equal_successor(self()) }
-            }
-        }
-    }
-};
-
-// Whether one number is at most another, and below it. Recursion is on both:
-// a step of one successor is conversion, as it is of `NaturalLessOrEqual`.
-#[role(decide_natural_less_or_equal)]
-decide_natural_less_or_equal = ghost function (a: Natural, b: Natural) -> Decision(NaturalLessOrEqual(a, b)) {
-    match a {
-        .Zero { .Yes }
-        .Successor(a1) {
-            match b {
-                .Zero { .No(refutation = function (at_most) { match at_most { } }) }
-                .Successor(b1) { self(a1, b1) }
-            }
-        }
-    }
-};
-
-#[role(decide_natural_less)]
-decide_natural_less = ghost function (a: Natural, b: Natural) -> Decision(NaturalLess(a, b)) {
-    decide_natural_less_or_equal(.Successor(a), b)
-};
 
 // ---- Products and quotients -----------------------------------------------
 // The laws of `natural_product`, `natural_total_quotient` and `natural_total_remainder` that a hole does not decide: a product
@@ -1149,6 +1463,66 @@ integer_remainder = function (x: Integer, y: Integer, nonzero: y != 0) -> Intege
     integer_total_remainder(x, y)
 };
 
+// Whether one integer is at most another, and below it.
+#[role(decide_integer_less_or_equal)]
+decide_integer_less_or_equal = ghost function (a: Integer, b: Integer) -> Decision(IntegerLessOrEqual(a, b)) {
+    match integer_difference(b, a) {
+        .NonNegative(k) { .Yes }
+        .Negative(k) { .No(refutation = function (less_or_equal) { absurd() }) }
+    }
+};
+
+#[role(decide_integer_less)]
+decide_integer_less = ghost function (a: Integer, b: Integer) -> Decision(IntegerLess(a, b)) {
+    decide_integer_less_or_equal(integer_sum(a, .NonNegative(1)), b)
+};
+
+// Which of two integers is below the other.
+decide_order_of_integer = ghost function (x: Integer, y: Integer) -> Comparison(IntegerLess(x, y), x == y, IntegerLess(y, x)) {
+    match decide_integer_less_or_equal(x, y) {
+        .Yes(proof = at_most) {
+            match decide_integer_less_or_equal(y, x) {
+                .Yes(proof = back) { .Equal }
+                .No(refutation = above) { .Less }
+            }
+        }
+        .No(refutation = above) { .Greater }
+    }
+};
+
+// The instances of the `Integer`: from here on, an operator at an `Integer`
+// is the field of its instance.
+#[instance]
+public order_of_integer: Order(Integer) = .(
+    IntegerLess,
+    LessOrEqual = IntegerLessOrEqual,
+    _,
+    _,
+    decide_order_of_integer,
+    _,
+    _,
+    decide_less = decide_integer_less,
+    decide_less_or_equal = decide_integer_less_or_equal,
+    decide_equal = decide_integer_equal,
+);
+#[instance]
+public addition_of_integer: Addition(Integer) = .(sum = function (a, b) { integer_sum(a, b) });
+#[instance]
+public subtraction_of_integer: Subtraction(Integer) = .(difference = function (a, b) { integer_difference(a, b) });
+#[instance]
+public multiplication_of_integer: Multiplication(Integer) = .(product = function (a, b) { integer_product(a, b) });
+#[instance]
+public division_of_integer: Division(Integer) = .(
+    Owes = function (a, b) { b != 0 },
+    quotient = function (a, b, owes = nonzero) { integer_quotient(a, b, nonzero) },
+);
+#[instance]
+public remainder_of_integer: Remainder(Integer) = .(
+    Owes = function (a, b) { b != 0 },
+    remainder = function (a, b, nonzero) { integer_remainder(a, b, nonzero) },
+);
+
+
 // The law of `magnitude`: at or above zero, an integer is .NonNeg of how far it
 // is from zero. A hole reads `magnitude(x)` as an atom, so a program that
 // reasons about it, as the count of a shift of a signed integer, has this in
@@ -1464,168 +1838,6 @@ public integer_positive_factor_cancels_from_less = function (x: Integer, y: Inte
     }
 };
 
-// Whether one integer is at most another, and below it.
-#[role(decide_integer_less_or_equal)]
-decide_integer_less_or_equal = ghost function (a: Integer, b: Integer) -> Decision(IntegerLessOrEqual(a, b)) {
-    match integer_difference(b, a) {
-        .NonNegative(k) { .Yes }
-        .Negative(k) { .No(refutation = function (less_or_equal) { absurd() }) }
-    }
-};
-
-#[role(decide_integer_less)]
-decide_integer_less = ghost function (a: Integer, b: Integer) -> Decision(IntegerLess(a, b)) {
-    decide_integer_less_or_equal(integer_sum(a, .NonNegative(1)), b)
-};
-
-// ---- Orders and operations ------------------------------------------------
-// One trait for each operation (lang.md 4.7). An instance is passed as a key
-// where code calls through it and as an erased binder where only types name
-// it. At a number of the language the checker fills it from a fixed table,
-// as it takes the extern of an operator (lang.md 2.12), and writing that
-// instance is an error.
-
-// Which of three claims holds, with its proof. `free` before `type` says that
-// the tag runs, as it does for Decision.
-public Comparison = free type (Smaller: ghost Type, Same: ghost Type, Larger: ghost Type) {
-    public Less(proof: Smaller = _),
-    public Equal(proof: Same),
-    public Greater(proof: Larger = _),
-};
-
-// One of two claims. It is a claim itself: which of the two holds is no
-// data, and a `match` on a proof of it gives a proof (lang.md 1.3, rule 4).
-public Or = proposition type (A: proposition Type, B: proposition Type) {
-    public Left(proof: A),
-    public Right(proof: B),
-};
-
-// A total order. Its laws are in goal form, so 3.1 decides them where `Less`
-// is arithmetic, and `trichotomy` computes, so a proof splits on two values
-// with no classical axiom. `LessOrEqual` is `Not(Less(b, a))` unless the
-// instance gives its own, as a number gives the claim its `<=` is.
-#[role(Order)]
-public Order = ghost type (T: Type) {
-    public (
-        Less: function (a: T, b: T) -> proposition Type,
-        LessOrEqual: function (a: T, b: T) -> proposition Type = function (a, b) { Not(Less(b, a)) },
-        irreflexive: function (a: T, less: Less(a, a)) -> Empty,
-        transitive: function (a: T, b: T, c: T, ab: Less(a, b), bc: Less(b, c)) -> Less(a, c),
-        trichotomy: ghost function (a: T, b: T) -> Comparison(Less(a, b), a == b, Less(b, a)),
-        to_less_or_equal: function (a: T, b: T, no_less: Not(Less(b, a))) -> LessOrEqual(a, b),
-        from_less_or_equal: function (a: T, b: T, at_most: LessOrEqual(a, b)) -> Not(Less(b, a)),
-    ),
-};
-
-// An order that is not total, as sets by inclusion. `LessOrEqual` is
-// `Less` or `Equal` unless the instance gives its own, and the two laws that
-// tie it to them are in goal form. `orders.partial` gives the partial order of
-// an `Order`. A partial order that runs is decided by a function by name: no
-// generic algorithm takes one.
-public PartialOrder = ghost type (T: Type) {
-    public (
-        Less: function (a: T, b: T) -> proposition Type,
-        LessOrEqual: function (a: T, b: T) -> proposition Type = function (a, b) { Or(Less(a, b), a == b) },
-        irreflexive: function (a: T, less: Less(a, a)) -> Empty,
-        transitive: function (a: T, b: T, c: T, ab: Less(a, b), bc: Less(b, c)) -> Less(a, c),
-        to_less_or_equal: function (a: T, b: T, either: Or(Less(a, b), a == b)) -> LessOrEqual(a, b),
-        from_less_or_equal: function (a: T, b: T, at_most: LessOrEqual(a, b)) -> Or(Less(a, b), a == b),
-    ),
-};
-
-// A total order on copyable data, and the comparison that runs.
-#[role(DecidableOrder)]
-public DecidableOrder = free type (T: free Type) {
-    public (
-        order: Order(T),
-        decide: function (a: T, b: T) -> Comparison(order.Less(a, b), a == b, order.Less(b, a)),
-    ),
-};
-
-// The equality of copyable data, decided in code.
-#[role(DecidableEquality)]
-public DecidableEquality = free type (T: free Type) {
-    public (decide: function (a: T, b: T) -> Decision(a == b)),
-};
-
-// The operations of arithmetic. Each owes what its `Owes` says, nothing by
-// default; the class of the operation is that of `T` at the instance.
-#[role(Addition)]
-public Addition = type (T: Type) {
-    public (
-        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
-        sum: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
-    ),
-};
-
-#[role(Subtraction)]
-public Subtraction = type (T: Type) {
-    public (
-        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
-        difference: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
-    ),
-};
-
-#[role(Multiplication)]
-public Multiplication = type (T: Type) {
-    public (
-        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
-        product: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
-    ),
-};
-
-#[role(Division)]
-public Division = type (T: Type) {
-    public (
-        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
-        quotient: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
-    ),
-};
-
-#[role(Remainder)]
-public Remainder = type (T: Type) {
-    public (
-        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
-        remainder: function (a: T, b: T, owes: Owes(a, b)) -> T,
-    ),
-};
-
-// Which of two numbers is below the other, by recursion on both.
-decide_order_of_natural = ghost function (a: Natural, b: Natural) -> Comparison(a < b, a == b, b < a) {
-    match a {
-        .Zero {
-            match b {
-                .Zero { .Equal(proof = .Reflexivity) }
-                .Successor(b1) { .Less }
-            }
-        }
-        .Successor(a1) {
-            match b {
-                .Zero { .Greater }
-                .Successor(b1) {
-                    match self(a1, b1) {
-                        .Less { .Less }
-                        .Equal(proof = same) { .Equal(proof = congruence(function (x) { Natural.Successor(x) }, same)) }
-                        .Greater { .Greater }
-                    }
-                }
-            }
-        }
-    }
-};
-
-// Which of two integers is below the other.
-decide_order_of_integer = ghost function (x: Integer, y: Integer) -> Comparison(IntegerLess(x, y), x == y, IntegerLess(y, x)) {
-    match decide_integer_less_or_equal(x, y) {
-        .Yes(proof = at_most) {
-            match decide_integer_less_or_equal(y, x) {
-                .Yes(proof = back) { .Equal }
-                .No(refutation = above) { .Less }
-            }
-        }
-        .No(refutation = above) { .Greater }
-    }
-};
 
 // The decision of `Not(P)` from one of `P`: its two cases swapped. `decide`
 // takes it where no instruction decides the negation (lang.md 2.12).
@@ -1647,50 +1859,6 @@ public decided_is_double_negation = function (P: proposition Type = _, decision:
         .No(refutation = refuted) { match twice(refuted) { } }
     }
 };
-
-// The instances of the numbers of the prelude, in the table of instances
-// (tokens.md, The table of instances).
-#[instance]
-public order_of_natural: Order(Natural) = .(NaturalLess, LessOrEqual = NaturalLessOrEqual, _, _, decide_order_of_natural, _, _);
-#[instance]
-public order_of_integer: Order(Integer) = .(IntegerLess, LessOrEqual = IntegerLessOrEqual, _, _, decide_order_of_integer, _, _);
-
-#[instance]
-public addition_of_natural: Addition(Natural) = .(sum = function (a, b) { natural_sum(a, b) });
-#[instance]
-public subtraction_of_natural: Subtraction(Natural) = .(
-    Owes = function (a, b) { NaturalLessOrEqual(b, a) },
-    difference = function (a, b, owes = fits) { natural_difference(a, b, fits) },
-);
-#[instance]
-public multiplication_of_natural: Multiplication(Natural) = .(product = function (a, b) { natural_product(a, b) });
-#[instance]
-public division_of_natural: Division(Natural) = .(
-    Owes = function (a, b) { b != 0 },
-    quotient = function (a, b, owes = nonzero) { natural_quotient(a, b, nonzero) },
-);
-#[instance]
-public remainder_of_natural: Remainder(Natural) = .(
-    Owes = function (a, b) { b != 0 },
-    remainder = function (a, b, nonzero) { natural_remainder(a, b, nonzero) },
-);
-
-#[instance]
-public addition_of_integer: Addition(Integer) = .(sum = function (a, b) { integer_sum(a, b) });
-#[instance]
-public subtraction_of_integer: Subtraction(Integer) = .(difference = function (a, b) { integer_difference(a, b) });
-#[instance]
-public multiplication_of_integer: Multiplication(Integer) = .(product = function (a, b) { integer_product(a, b) });
-#[instance]
-public division_of_integer: Division(Integer) = .(
-    Owes = function (a, b) { b != 0 },
-    quotient = function (a, b, owes = nonzero) { integer_quotient(a, b, nonzero) },
-);
-#[instance]
-public remainder_of_integer: Remainder(Integer) = .(
-    Owes = function (a, b) { b != 0 },
-    remainder = function (a, b, nonzero) { integer_remainder(a, b, nonzero) },
-);
 
 // One function for each operation, which reads an instance of its trait.
 // Where the table fills the instance, the name is the operator written out,

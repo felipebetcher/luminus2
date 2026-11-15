@@ -296,9 +296,9 @@ public list = function (T: Type = _, item: Order(T)) -> Order(List(T)) {
     .(
         function (a, b) { ListLess(item, a, b) },
         LessOrEqual = function (a, b) { Not(ListLess(item, b, a)) },
-        function (a, less) { list_less_is_irreflexive(item, less) },
-        function (a, b, c, ab, bc) { list_less_is_transitive(item, ab, bc) },
-        function (a, b) { list_trichotomy(item) },
+        function (a, less) { list_less_is_irreflexive(item, a = a, less = less) },
+        function (a, b, c, ab, bc) { list_less_is_transitive(item, a = a, b = b, c = c, ab = ab, bc = bc) },
+        function (a, b) { list_trichotomy(item, a = a, b = b) },
         function (a, b, no_less) { no_less },
         function (a, b, at_most) { at_most },
     )

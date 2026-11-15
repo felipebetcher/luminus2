@@ -830,6 +830,31 @@ decide_order_of_part = ghost function (a: Part = _, b: Part = _) -> Comparison(P
     }
 };
 
+// ---- Instances --------------------------------------------------------------
+// The order and the arithmetic of parts, which the table gives (lang.md 4.7).
+// The laws of the order are holes: a hole reads a claim on parts as one on
+// rationals (lang.md 3.1).
+
+#[instance]
+public order_of_part: Order(Part) = .(
+    PartLess,
+    LessOrEqual = PartLessOrEqual,
+    function (a, less) { part_less_is_irreflexive(a, less) },
+    function (a, b, c, ab, bc) { part_less_is_transitive(a, b, c, ab, bc) },
+    decide_order_of_part,
+    function (a, b, no_less) { part_not_below_gives_at_most(a, b, no_less) },
+    function (a, b, at_most) { part_at_most_gives_not_below(a, b, at_most) },
+    decide_less = decide_part_less,
+    decide_less_or_equal = decide_part_less_or_equal,
+    decide_equal = decide_part_equal,
+);
+#[instance]
+public addition_of_part: Addition(Part) = .(sum = function (p, q) { part_sum(p, q) });
+#[instance]
+public multiplication_of_part: Multiplication(Part) = .(product = function (p, q) { part_product(p, q) });
+#[instance]
+public division_of_part: Division(Part) = .(quotient = function (p, q) { part_quotient(p, q) });
+
 // ---- The access to a cell --------------------------------------------------
 // Access(at, content, part) is a token: it is used once, and it has no bytes.
 // `content` is what the cell holds, .Uninitialized or a value, and for an array the
@@ -2086,27 +2111,3 @@ public external placed: tracked function (
     inside: address(at) + size(T) < power_of_two(64),
 );
 
-// ---- Instances --------------------------------------------------------------
-// The order and the arithmetic of parts, which the table gives (lang.md 4.7).
-// The laws of the order are holes: a hole reads a claim on parts as one on
-// rationals (lang.md 3.1).
-
-#[instance]
-public order_of_part: Order(Part) = .(
-    PartLess,
-    LessOrEqual = PartLessOrEqual,
-    function (a, less) { part_less_is_irreflexive(a, less) },
-    function (a, b, c, ab, bc) { part_less_is_transitive(a, b, c, ab, bc) },
-    decide_order_of_part,
-    function (a, b, no_less) { part_not_below_gives_at_most(a, b, no_less) },
-    function (a, b, at_most) { part_at_most_gives_not_below(a, b, at_most) },
-    decide_less = decide_part_less,
-    decide_less_or_equal = decide_part_less_or_equal,
-    decide_equal = decide_part_equal,
-);
-#[instance]
-public addition_of_part: Addition(Part) = .(sum = function (p, q) { part_sum(p, q) });
-#[instance]
-public multiplication_of_part: Multiplication(Part) = .(product = function (p, q) { part_product(p, q) });
-#[instance]
-public division_of_part: Division(Part) = .(quotient = function (p, q) { part_quotient(p, q) });

@@ -29,6 +29,18 @@ public reversed = function (T: free Type = _, decidable_order: constant Decidabl
     .(
         order = orders.reversed(decidable_order.order),
         decide = function (a, b) { reversed_decide(decidable_order, a, b) },
+        less = function (a, b) {
+            decided_less(order = orders.reversed(decidable_order.order), decide = function (a, b) { reversed_decide(decidable_order, a, b) }, a, b)
+        },
+        less_or_equal = function (a, b) {
+            decided_less_or_equal(order = orders.reversed(decidable_order.order), decide = function (a, b) { reversed_decide(decidable_order, a, b) }, a, b)
+        },
+        minimum = function (a, b) {
+            decided_minimum(order = orders.reversed(decidable_order.order), decide = function (a, b) { reversed_decide(decidable_order, a, b) }, a, b)
+        },
+        maximum = function (a, b) {
+            decided_maximum(order = orders.reversed(decidable_order.order), decide = function (a, b) { reversed_decide(decidable_order, a, b) }, a, b)
+        },
     )
 };
 
@@ -64,6 +76,18 @@ public by_key = function (
     .(
         order = orders.by_key(key, key_order.order, injective),
         decide = function (a, b) { by_key_decide(key, key_order, injective, a, b) },
+        less = function (a, b) {
+            decided_less(order = orders.by_key(key, key_order.order, injective), decide = function (a, b) { by_key_decide(key, key_order, injective, a, b) }, a, b)
+        },
+        less_or_equal = function (a, b) {
+            decided_less_or_equal(order = orders.by_key(key, key_order.order, injective), decide = function (a, b) { by_key_decide(key, key_order, injective, a, b) }, a, b)
+        },
+        minimum = function (a, b) {
+            decided_minimum(order = orders.by_key(key, key_order.order, injective), decide = function (a, b) { by_key_decide(key, key_order, injective, a, b) }, a, b)
+        },
+        maximum = function (a, b) {
+            decided_maximum(order = orders.by_key(key, key_order.order, injective), decide = function (a, b) { by_key_decide(key, key_order, injective, a, b) }, a, b)
+        },
     )
 };
 
@@ -104,6 +128,18 @@ public pair = function (
         decide = function (a, b) {
             pair_decide(first, second, a, b)
         },
+        less = function (a, b) {
+            decided_less(order = orders.pair(first.order, second.order), decide = function (a, b) { pair_decide(first, second, a, b) }, a, b)
+        },
+        less_or_equal = function (a, b) {
+            decided_less_or_equal(order = orders.pair(first.order, second.order), decide = function (a, b) { pair_decide(first, second, a, b) }, a, b)
+        },
+        minimum = function (a, b) {
+            decided_minimum(order = orders.pair(first.order, second.order), decide = function (a, b) { pair_decide(first, second, a, b) }, a, b)
+        },
+        maximum = function (a, b) {
+            decided_maximum(order = orders.pair(first.order, second.order), decide = function (a, b) { pair_decide(first, second, a, b) }, a, b)
+        },
     )
 };
 
@@ -127,6 +163,18 @@ public from = function (
             function (a, b, at_most) { at_most },
         ),
         decide,
+        less = function (a, b) {
+            decided_less(order = .(Less, irreflexive, transitive, function (a, b) { decide(a, b) }, function (a, b, no_less) { no_less }, function (a, b, at_most) { at_most }), decide, a, b)
+        },
+        less_or_equal = function (a, b) {
+            decided_less_or_equal(order = .(Less, irreflexive, transitive, function (a, b) { decide(a, b) }, function (a, b, no_less) { no_less }, function (a, b, at_most) { at_most }), decide, a, b)
+        },
+        minimum = function (a, b) {
+            decided_minimum(order = .(Less, irreflexive, transitive, function (a, b) { decide(a, b) }, function (a, b, no_less) { no_less }, function (a, b, at_most) { at_most }), decide, a, b)
+        },
+        maximum = function (a, b) {
+            decided_maximum(order = .(Less, irreflexive, transitive, function (a, b) { decide(a, b) }, function (a, b, no_less) { no_less }, function (a, b, at_most) { at_most }), decide, a, b)
+        },
     )
 };
 
@@ -151,7 +199,10 @@ equality_decide = function (T: free Type = _, decidable_order: constant Decidabl
 // The equality an order decides, for a function that asks only whether two
 // values are one.
 public equality = function (T: free Type, decidable_order: constant DecidableOrder(T)) -> DecidableEquality(T) {
-    .(decide = function (a, b) { equality_decide(decidable_order, a, b) })
+    .(
+        decide = function (a, b) { equality_decide(decidable_order, a, b) },
+        differ = function (a, b) { decided_differ(decide = function (a, b) { equality_decide(decidable_order, a, b) }, a, b) },
+    )
 };
 
 // The comparison of two values held in memory, as a container keyed by data
