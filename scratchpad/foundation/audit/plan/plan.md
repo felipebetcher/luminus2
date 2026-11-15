@@ -176,10 +176,6 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   message that refuses such a value where bytes are asked names its class
   and why.
 - **From units 12 and 4.**
-  - Where a call of a loop does not fit the telescope, its LUS2001 is
-    blamed on an end of the `match` (the `.Zero` branch), not on the call.
-    The mark in `tests/loops/telescope.lus` follows where it is reported
-    today, and turns with this unit.
   - LUS5002 for a misplaced `break` where nothing runs still says "in code
     that runs".
   - One fault kind, `MatchWithNothingToLookAt`, now covers both cases of
@@ -677,7 +673,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   apart. The loop half of `a4/m2/reading_is_knowing.lus`, and
   `binders.lus` `looped`, now give LUS5005 where they gave LUS3001. Both
   stand in `tests/meetings/waits.txt` for this unit. If the LUS5005 is a measure the
-  loop cannot find, not a read, the plan of this unit moves it to unit 42.
+  loop cannot find, not a read, the plan of this unit moves it to unit 43.
 - **Library and model.** None.
 - **Needs.** Unit 13.
 - **Size.** M, about 2,500 lines.
@@ -1503,6 +1499,15 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
     fixed the instance (`read_back` in `writer/writes.rs` holds the
     awaited body). The awaited body becomes a value the rule is given,
     not a position, so a function written back cannot claim it.
+- **From unit 12, by way of unit 22.** Where a call of a loop does not fit
+  its telescope, its LUS2001 is blamed on the `.Zero` end of the `match`,
+  not on the call: `tests/loops/telescope.lus`, `count` against `early`.
+  The error comes from the check at the loop's exit. The types at the
+  loop's head are decided by the meeting of its entry and its calls, so a
+  bad call is accepted by whatever the meeting chose. Blaming the call
+  needs the head decided from the entry and each call before they are
+  checked, which is this unit's walk with the parts as unknowns. The
+  mark turns with it.
 - **Library and model.** None.
 - **Needs.** Units 15, 16 and 28 (for `fill`).
 - **Size.** L+, about 4,000 lines (`s3 f5`: "large, but it replaces the
@@ -1949,7 +1954,11 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | `Run::bound_as`; `holds_bound` (a `Result`, not for a binding in front) | kernel `run.rs`, `typing.rs` | 12 (done) | 15, 41 |
 | The table of shapes of a `type` nothing binds; `Elaborated::types` | elab `local.rs`, `elaboration.rs` (`shapes`), `names.rs` | 6 (done) | 6b, 55 (a verdict kept by shape) |
 | The C prototype and what does not cross | kernel `crossing.rs` (`Prototype::refusals`), elab `crossing.rs` (symbols) | 7 (done) | 10 (at each copy), 49 (LUS6015), 54 (symbols in the block), 59, 60 |
-| The walk of a type: decomposition, driver, memo, polarity | kernel `walk.rs` | 3 | 4 (can be built), 5 (holds a type), 19 and 20 (declared leaves), 39 (layout), 44 (`Obligations` of its thread) |
+| The walk of a type: decomposition, driver, memo, polarity | kernel `walk.rs` | 3 (done) | 4 (can be built), 5 (holds a type), 19 and 20 (declared leaves), 39 (layout), 44 (`Obligations` of its thread) |
+| The lowest level as a sort: `Form::Sort(Option<Class>, Option<Site>)`, no site being the lowest | `luminus_terms/src/form.rs` | 5 (done) | 21 (the content of an invariant), 44 |
+| What a mark changes: `Check::marks_one`, `Check::mark_inside` | kernel | 5 (done) | 19, 20, 40 |
+| `Obligation::Unchanged` and `Given::TrackedBinder` (a tracked function holds its binders as the fields of a value held `tracked`) | kernel `count.rs` | 5 (done) | 21, 40, 41 |
+| The oracle's `Mark` mutant: a mark written only where it changes how the value is held | kernel oracle tests | 5 (done) | every unit that changes a class |
 | `needs_tag`, with its own memo | kernel `matching.rs` | 3 | 4, 38 |
 | What can be built, a property of the walk (never, waits, yes; `Property::either`): `Check::built`, `Check::constructors_built`, `Check::constructor_built`, `Check::alone` | kernel `built.rs`, `matching.rs` (`alone`) | 4 (done) | 10, 16, 37, 39 |
 | A value taken apart in front of its statement, any constructor | elab `front.rs` (`taken_apart`) | 4 (done) | 16, 26, 34 |
@@ -1957,6 +1966,8 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | Bringing an older program in line with the rule of entries | `scratchpad/foundation/fix_entries.py` (`tests/CLAUDE.md`) | 8 (done) | every unit that moves an audit program into `tests/` |
 | A site read whole: `Read::of_site` gives `OfSite { path, mentioned }` | `luminus_terms`, kernel `level.rs` | 6b (done) | every reader of a site, the oracle's copy |
 | The stack's limit bounds the stacks in use, reset with the budgets at each definition (`Check::within`) | `luminus_structures/src/stack.rs` | 6b (done) | 52 |
+| The fields of a value by its constructor, read one way | kernel `typing.rs` | 37 | 14, 36 (`cells.rs`, `places.rs`), 38 |
+| A use of a refined local sent along its fields to the branch's field local | kernel `count.rs` (`used`) | 37 | 19, 21, 40 |
 | `Place { root, steps }`: a field, an index or `.dereference`, each step decided by its kind and the type it reaches; three consumers (read, write, `.pointer`) | elab `places.rs` | 13 (done) | 14, 26 (forgetting at an index), 36, 37, 38, 46 (a static root), 47 (bytes) |
 | Which binders get a cell: decided once for every kind (statement locals, pattern and branch fields, function and lambda parameters), from the scoped walk of `blocks.rs` and the binder's type | elab `blocks.rs`, `places.rs` | 13 (done) | 14, 36, 37, 38, 46 |
 | The walk over an expression, split by subject | elab `expression.rs` (operands), `statements.rs`, `functions.rs`, `signatures.rs`, `tuples.rs`, `constructors.rs`, `casts.rs` | 13 (done) | every unit that adds a form |
@@ -2018,15 +2029,15 @@ that rename, so it lands alone and early.
 | 9 constants | `not_built` (2) | 30 (`literals.rs`) |
 | 10 copies | constants (9), the C prototype (7), `Check::alone` (4) | 39 (`layout.rs`) |
 | 12 loops | `Context`, `Logs` (11), places (13) | 13, 15, 41 (`loops.rs`); 21 (`count.rs`) |
-| 14 rest of paths | places (13) | 36, 38, 46 (`places.rs`) |
+| 14 rest of paths | places (13) | 36, 38, 46 (`places.rs`); 37 (the fields of a value by its constructor, in `cells.rs`, `places.rs`) |
 | 15 meetings | `Context` (11) | 12, 41 (`loops.rs`); 42 (`meetings.rs`) |
 | 16 the search | `Unknowns` (11), entries (8) | 8, 18 (`unify.rs`); 16b, 26, 33 (`tokens.rs`) |
 | 16b any head | the search (16) | 26, 33, 34 (`tokens.rs`) |
 | 17b roles' types | roles (17) | 31, 47, 48 (the lemmas that become rules or instances) |
 | 18 deciders | roles (17), entries (8) | 8, 16, 28, 30 (`unify.rs`); 27, 28 (`equality.rs`) |
-| 19 judgments I | the walk (3), roles, deciders (18), the engine (21) | 20 (`walk.rs`, `definition.rs`); 40 (`count.rs`) |
+| 19 judgments I | the walk (3), roles, deciders (18), the engine (21), what a mark changes (5) | 20 (`walk.rs`, `definition.rs`); 37, 40 (`count.rs`) |
 | 20 judgments II | as 19 | 19, 44 |
-| 21 atomic regions | roles (17) | 12, 19, 40 (`count.rs`) |
+| 21 atomic regions | roles (17), the lowest sort (5) | 12, 19, 37, 40 (`count.rs`) |
 | 23 numbers | roles (17) | 3, 33 (`form.rs`); 17 (`state_known`); `typing.rs` |
 | 24 cases | deciders (18) | 30, 31 |
 | 25 instances | the attribute table (1), roles, numbers (23) | 26, 49 (`operators.rs`) |
@@ -2040,11 +2051,11 @@ that rename, so it lands alone and early.
 | 33 steps of an address | moves (26), rules (31) | 26, 34 (`tokens.rs`, `addresses.rs`); 23 (`form.rs`) |
 | 34 arrays | steps (33), instances (25) | 35, 47 (`tokens.rs`) |
 | 35 facts | arrays (34) | 34, 47 |
-| 36 some-types | places (13), steps (33), the layout decoder (39) | 14, 38 (`places.rs`) |
+| 36 some-types | places (13), steps (33), the layout decoder (39) | 14, 38 (`places.rs`); 37 (the fields of a value by its constructor) |
 | 37 records by branch | places (13), rule 5 (4): `Check::built` | 4, 38 (`rows.rs`) |
-| 38 a variant in a cell | places, steps, `needs_tag`, `Full` (32) | 36, 37 (`rows.rs`, `places.rs`) |
+| 38 a variant in a cell | places, steps, `needs_tag`, `Full` (32), the fields of a value by its constructor and the cut of an index record (37) | 36, 37 (`rows.rs`, `places.rs`) |
 | 39 niches | the walk (3), copies (10), `Check::constructors_built` (4) | 4, 10, 36, 49 (`layout.rs`) |
-| 40 functions and lambdas | entries (8), the search (16b), judgments (19), the engine (21) | `functions.rs`; 19, 21 (`count.rs`) |
+| 40 functions and lambdas | entries (8), the search (16b), judgments (19), the engine (21), `Given::TrackedBinder` (5) | `functions.rs`; 19, 21, 37 (`count.rs`) |
 | 41 loops carry types | meetings (15), the search, `Logs` (11) | 12, 15 (`loops.rs`); 42 |
 | 42 logs and the trace | meetings (15), the attribute table | 41 |
 | 43 measures | views (29), `Limits` (2) | 44, 45 (`termination.rs`) |
