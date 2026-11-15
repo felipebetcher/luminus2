@@ -283,12 +283,9 @@ The coordinator allows steps here. Each step lands whole and passing.
    `Reads`; `rule_waits` gone; `Conversion::Different(No)` and its
    maker; `Refutation` and the driver's reading; `waiting_on` gone;
    `Quietly::Blocked`, with each caller doing today's thing explicitly
-   until step 2. It is wide and mostly mechanical, so it goes first and
-   alone. A pattern `Conversion::Different` becomes
-   `Conversion::Different(_)`, by
-   `scratchpad/foundation/unit-62-different.sh`, which a branch still
-   open runs on its tip before it rebases. A site that builds one calls
-   the maker. Rows 1 and part of 4.
+   until step 2. A pattern is `Conversion::Different(_)`, and a site
+   that builds one calls the maker. Rows 1 and part of 4. It is on
+   `main`.
 2. **The driver of stages, and the quiet callers wait.** Rows 4 and 5,
    and the second net of row 3.
 3. **`Kept`, the attempt, the message.** Rows 2, the first net of 3,
