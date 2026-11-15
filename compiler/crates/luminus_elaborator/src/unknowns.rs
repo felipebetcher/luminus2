@@ -40,7 +40,7 @@
 //! made can be reached again. Nothing is put on the trail outside an
 //! attempt.
 
-use luminus_kernel::{KindQuestion, Refinement, Value, Writer};
+use luminus_kernel::{KindQuestion, Refinement, Value, Woken, Writer};
 use luminus_terms::{Class, Kind, Unknown};
 
 use crate::elaboration::Standing;
@@ -389,11 +389,18 @@ impl<'s> Unknowns<'s> {
 
     /// The last step woken, above `mark` and above the floor of the
     /// innermost attempt.
-    pub(crate) fn next_ready(&mut self, mark: usize) -> Option<u32> {
-        if self.ready.len() <= self.floor.ready.max(mark) {
+    /// The next step woken since `mark` to take up, in the order the run
+    /// says (`Woken`): the last woken first, or, as a test of that order,
+    /// the first, which costs the steps woken after it.
+    pub(crate) fn next_ready(&mut self, mark: usize, woken: Woken) -> Option<u32> {
+        let from = self.floor.ready.max(mark);
+        if self.ready.len() <= from {
             return None;
         }
-        self.ready.pop()
+        match woken {
+            Woken::LastFirst => self.ready.pop(),
+            Woken::FirstFirst => Some(self.ready.remove(from)),
+        }
     }
 
     pub(crate) fn clear_ready(&mut self) {

@@ -115,8 +115,9 @@ The compiler builds no program yet, so no test of the third kind exists.
 
 Each program is checked again under each tuning of `Limits` at its
 extremes (`luminus_cli/tests/runner`, `tunings`): a collection at every
-turn, none at all, no shortcut taken (`Shortcuts`), and the smallest
-stacks on a thread of that size. No answer depends on how a check runs,
+turn, none at all, no shortcut taken (`Shortcuts`), the smallest
+stacks on a thread of that size, and what a solution wakes taken up the
+first woken first (`Woken`). No answer depends on how a check runs,
 so the report must be the same; where a run has a smaller bound, a
 budget passed may stand for an answer. A memo or a shortcut added to the
 kernel gets its switch in `Shortcuts`, and a knob added to `Tuning` does

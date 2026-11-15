@@ -336,6 +336,7 @@ fn plain() -> Limits {
                 ..Shortcuts::NONE
             },
             stacks: Stacks::SMALLEST,
+            ..Tuning::default()
         },
         ..Limits::default()
     }

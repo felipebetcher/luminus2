@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use luminus_cli::{Base, Report, Sources, check_syntax};
 use luminus_diagnostics::{Code, Diagnostic, Location, Severity, Sources as _, write_text};
-use luminus_kernel::{Collection, Limits, Shortcuts, Stacks, Tuning};
+use luminus_kernel::{Collection, Limits, Shortcuts, Stacks, Tuning, Woken};
 use luminus_structures::Map;
 
 /// The folder of the programs.
@@ -551,6 +551,7 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
                 stuck: _,
             },
         stacks: Stacks { room: _, first: _ },
+        woken: _,
     } = Tuning::default();
     let tuned = |tuning| Limits {
         tuning,
@@ -570,6 +571,7 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
             ..Shortcuts::NONE
         },
         stacks: Stacks::SMALLEST,
+        woken: Woken::LastFirst,
     };
     let mut tunings = Vec::new();
     // A collection at every turn of the machine, and at every turn it
@@ -580,6 +582,16 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
     }
     tunings.extend([
         (tuned(often(1)), "where collections run often"),
+        // What a solution woke is taken up the first woken first: an
+        // answer that follows the order in which unknowns are solved
+        // differs here.
+        (
+            tuned(Tuning {
+                woken: Woken::FirstFirst,
+                ..Tuning::default()
+            }),
+            "where what a solution wakes is taken up the first woken first",
+        ),
         // No shortcut, no collection, and the walks on the smallest
         // stacks, crossing to another often.
         (

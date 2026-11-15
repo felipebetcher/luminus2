@@ -567,7 +567,8 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
 /// it up, a loop further out, so a step taken up nests under the one
 /// that woke it and never under one that only stood beside it.
 pub(crate) fn drain_since(check: &mut Ck<'_>, mark: usize) -> Elab<()> {
-    while let Some(kept) = check.run_mut().unknowns.next_ready(mark) {
+    let woken = check.limits().tuning.woken;
+    while let Some(kept) = check.run_mut().unknowns.next_ready(mark, woken) {
         let waiting = &check.run().unknowns.step(kept);
         match waiting.what {
             Waits::Done => {}
