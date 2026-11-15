@@ -86,6 +86,9 @@ pub(crate) enum Root {
     Local(Local<Unknown>),
     /// A value in no place.
     Value(Typed<Unknown>),
+    /// A constant, whose value is in read-only static data: its value,
+    /// and the name it is written by.
+    Constant { value: Typed<Unknown>, name: Node },
 }
 
 /// A path read off the source: its root and its steps, each with the
@@ -107,15 +110,32 @@ pub(crate) enum Use {
 enum At {
     Value(Typed<Unknown>),
     Cell(Typed<Unknown>),
-    Element(Typed<Unknown>, Node),
+    Element(Typed<Unknown>, Node, Data),
+    /// A value inside a constant: the value, the name of the constant,
+    /// and the fields from the constant to it, by which its address is
+    /// made where it is asked.
+    Constant {
+        value: Typed<Unknown>,
+        name: Node,
+        fields: Vec<Token>,
+    },
+}
+
+/// Where the array an element is of lies.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Data {
+    /// In a cell the program writes.
+    Written,
+    /// In read-only static data: an element's address is a value form.
+    ReadOnly,
 }
 
 /// The value a place holds, where a value is expected.
 pub(crate) fn read(check: &mut Ck<'_>, node: Node, place: Place) -> Elab<Typed<Unknown>> {
     match reach(check, node, place, Use::Read)? {
-        At::Value(value) => Ok(value),
+        At::Value(value) | At::Constant { value, .. } => Ok(value),
         At::Cell(at) => read_cell(check, node, at),
-        At::Element(at, index) => element_read(check, node, at, index),
+        At::Element(at, index, _) => element_read(check, node, at, index),
     }
 }
 
@@ -123,7 +143,8 @@ pub(crate) fn read(check: &mut Ck<'_>, node: Node, place: Place) -> Elab<Typed<U
 pub(crate) fn address(check: &mut Ck<'_>, node: Node, place: Place) -> Elab<Typed<Unknown>> {
     match reach(check, node, place, Use::Address)? {
         At::Cell(at) => Ok(at),
-        At::Element(at, index) => element_address(check, node, at, index),
+        At::Element(at, index, data) => element_address(check, node, at, index, data),
+        At::Constant { name, fields, .. } => constant_cell(check, node, name, &fields),
         At::Value(_) => Err(no_place(check, node)),
     }
 }
@@ -139,8 +160,8 @@ pub(crate) fn write(check: &mut Ck<'_>, item: Node, place: Place, value: Node) -
     }
     match reach(check, item, place, Use::Write)? {
         At::Cell(at) => write_cell(check, item, at, value),
-        At::Element(at, index) => element_written(check, item, at, index, value),
-        At::Value(_) => Err(luminus_kernel::Wrong::Malformed.into()),
+        At::Element(at, index, _) => element_written(check, item, at, index, value),
+        At::Value(_) | At::Constant { .. } => Err(luminus_kernel::Wrong::Malformed.into()),
     }
 }
 
@@ -173,6 +194,11 @@ fn reach(check: &mut Ck<'_>, node: Node, place: Place, used: Use) -> Elab<At> {
     let mut steps = place.steps.into_iter().peekable();
     let mut at = match place.root {
         Root::Value(value) => At::Value(value),
+        Root::Constant { value, name } => At::Constant {
+            value,
+            name,
+            fields: Vec::new(),
+        },
         Root::Local(local) => match crate::cells::cell_of(check, local) {
             // Where nothing runs the local is what its access holds.
             Some(cell) if erased && used != Use::Address => {
@@ -219,7 +245,41 @@ fn taken(
 ) -> Elab<At> {
     loop {
         at = match at {
-            At::Element(array, index) => element(check, node, array, index, used)?,
+            At::Element(array, index, data) => element(check, node, array, index, data, used)?,
+            At::Constant {
+                value,
+                name,
+                mut fields,
+            } => {
+                let value = crate::front::named(check, node, &subject.began(), value)?;
+                if check.pointed(value.type_())?.is_some() {
+                    // A constant that holds an address is the address.
+                    at = At::Value(value);
+                    continue;
+                }
+                return match step {
+                    Step::Field(field) => {
+                        let value = crate::expression::project(check, value, subject, field)?;
+                        fields.push(field);
+                        Ok(At::Constant {
+                            value,
+                            name,
+                            fields,
+                        })
+                    }
+                    Step::Index(index) => {
+                        if crate::arrays::array_type(check, value.type_())?.is_none() {
+                            return Err(no_array(check, node));
+                        }
+                        if erased && used != Use::Address {
+                            return Err(index_erased(check, node));
+                        }
+                        let array = constant_cell(check, node, name, &fields)?;
+                        Ok(At::Element(array, index, Data::ReadOnly))
+                    }
+                    Step::Dereference => Err(no_pointer(check, node)),
+                };
+            }
             At::Value(value) => {
                 // A value bound in front, as a call that is no term at the
                 // head of a path, is read by its name: a field of it is a
@@ -255,7 +315,7 @@ fn taken(
                             return Err(index_erased(check, node));
                         }
                         let cell = crate::cells::bind_for_statement(check, node, value)?;
-                        Ok(At::Element(cell, index))
+                        Ok(At::Element(cell, index, Data::Written))
                     }
                     Step::Dereference => Err(no_pointer(check, node)),
                 };
@@ -290,7 +350,7 @@ fn taken(
                         if erased && used != Use::Address {
                             return Err(index_erased(check, node));
                         }
-                        Ok(At::Element(address, index))
+                        Ok(At::Element(address, index, Data::Written))
                     }
                     Step::Dereference => Err(no_pointer(check, node)),
                 };
@@ -306,6 +366,7 @@ fn element(
     node: Node,
     array: Typed<Unknown>,
     index: Node,
+    data: Data,
     used: Use,
 ) -> Elab<At> {
     let erased = matches!(check.standing(), Standing::Erased);
@@ -315,7 +376,23 @@ fn element(
             return Ok(At::Value(element_read(check, node, array, index)?));
         }
     }
-    Ok(At::Cell(element_address(check, node, array, index)?))
+    Ok(At::Cell(element_address(check, node, array, index, data)?))
+}
+
+/// The address of a value inside a constant: `constant_address` of the
+/// constant, then the address of each field down to it, a value form
+/// with its `Frozen` (`language/values.md`, The address of a constant).
+fn constant_cell(
+    check: &mut Ck<'_>,
+    node: Node,
+    name: Node,
+    fields: &[Token],
+) -> Elab<Typed<Unknown>> {
+    let mut address = crate::literals::constant_address(check, node, name)?;
+    for &field in fields {
+        address = crate::cells::field_address(check, node, address, field)?;
+    }
+    Ok(address)
 }
 
 /// The type an element of the array at an address holds.
@@ -399,25 +476,33 @@ pub(crate) fn known_read(
 }
 
 /// The address of an element: `index`, bound in front, where code runs;
-/// `at_cell(at, natural(i))` where nothing does.
+/// `at_cell(at, natural(i))` where nothing does, and in read-only static
+/// data, where it is a value form.
 fn element_address(
     check: &mut Ck<'_>,
     node: Node,
     array: Typed<Unknown>,
     index: Node,
+    data: Data,
 ) -> Elab<Typed<Unknown>> {
-    if matches!(check.standing(), Standing::Erased) {
+    if matches!(check.standing(), Standing::Erased) || data == Data::ReadOnly {
         pointer(check, node, &array)?;
         let at_cell = crate::cells::role(check, node, Role::AtCell)?;
         let natural = crate::cells::role(check, node, Role::NaturalOf)?;
         let at_cell = at_cell.clone_walked(check)?;
+        let type_ = index_type(check, node, &array)?;
+        let index = check.walked_apart(|check| {
+            let type_ = check.written_typed(type_)?;
+            let expected = check.as_expected(&type_)?;
+            crate::expression::check_against(check, index, expected)
+        })?;
         let number = check.walked_apart(|check| {
             let natural = natural.clone_walked(check)?;
             crate::expression::call_written(
                 check,
                 node,
                 natural,
-                vec![(Some("x"), Operand::Node(index))],
+                vec![(Some("x"), Operand::Walked { node, part: index })],
             )
         })?;
         let array = operand(check, node, &array)?;
@@ -434,6 +519,28 @@ fn element_address(
     let began = check.began();
     let call = element_call(check, node, Role::IndexOf, array, index)?;
     in_front(check, node, &began, call, 2)
+}
+
+/// The type an index is walked at: that of the binder `i` of `index` at
+/// the array, read off its declaration.
+fn index_type(
+    check: &mut Ck<'_>,
+    node: Node,
+    array: &Typed<Unknown>,
+) -> Elab<Value<Unknown>> {
+    let index = crate::cells::role(check, node, Role::IndexOf)?.clone_walked(check)?;
+    let Some(held) = check.pointed(array.type_())? else {
+        return Err(no_array(check, node));
+    };
+    let Some(of) = crate::arrays::array_type(check, held)? else {
+        return Err(no_array(check, node));
+    };
+    let at = check.value(array)?;
+    let mut telescope = check.telescope(index.type_())?;
+    for given in [of.held, of.length, at] {
+        check.give(&mut telescope, given)?;
+    }
+    Ok(check.parameter(&telescope)?)
 }
 
 /// `write_at` of an element, its access found by the search, as a

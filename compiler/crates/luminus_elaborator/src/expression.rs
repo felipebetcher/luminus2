@@ -1413,34 +1413,39 @@ pub(crate) fn operand<'s>(
         }
         _ => None,
     };
-    // `.pointer` of a constant is the address of its value in read-only
-    // static data (`language/values.md`, The address of a constant).
-    if let Expression::Name(name) = statement.expression(primary)
-        && matches!(postfixes.peek(), Some(Postfix::Pointer))
-        && reached.is_none()
-        && operation.is_none()
-    {
-        let written = statement.token_text(name);
-        let constant = match crate::loops::local_of(check, written) {
-            Some((Value::Local(local), _)) => check.is_constant(local),
-            Some(_) => false,
-            None => crate::resolve::member_named(check.run_mut(), written).is_some(),
-        };
-        if constant {
-            postfixes.next();
-            subjects.pop();
-            let typed = crate::literals::constant_address(check, node, primary)?;
-            if postfixes.peek().is_some() {
-                return Err(not_built(
-                    check,
-                    node,
-                    "a step after the address of a constant",
-                    "values.md#constants-and-keys",
-                ));
+    // A constant that a step or `.pointer` follows is the root of a place
+    // in read-only static data (`language/values.md`, The address of a
+    // constant).
+    let constant = match statement.expression(primary) {
+        Expression::Name(name)
+            if reached.is_none()
+                && operation.is_none()
+                && matches!(
+                    postfixes.peek(),
+                    Some(
+                        Postfix::Field(_)
+                            | Postfix::Index(_)
+                            | Postfix::Dereference
+                            | Postfix::Pointer
+                    )
+                ) =>
+        {
+            let written = statement.token_text(name);
+            match crate::loops::local_of(check, written) {
+                Some((Value::Local(local), _)) if check.is_constant(local) => {
+                    Some(check.variable(Fresh::NEW, local)?)
+                }
+                Some(_) => None,
+                None => match crate::resolve::member_named(check.run_mut(), written) {
+                    Some((block, member)) if local.is_none() => {
+                        Some(crate::resolve::member(check, block, member)?)
+                    }
+                    _ => None,
+                },
             }
-            return Ok(typed);
         }
-    }
+        _ => None,
+    };
     // A local of the scope that a step or `.pointer` follows is the root
     // of a place (`places.rs`).
     let head = match statement.expression(primary) {
@@ -1466,6 +1471,10 @@ pub(crate) fn operand<'s>(
         _ => None,
     };
     let root = match (head, operation, reached, local) {
+        _ if let Some(value) = constant => Root::Constant {
+            value,
+            name: primary,
+        },
         (Some(head), _, _, _) => Root::Local(head),
         (None, Some(typed), _, _) => {
             postfixes.next();
@@ -1499,8 +1508,12 @@ pub(crate) fn operand<'s>(
         if let Some(step) = PlaceStep::of(postfix) {
             // A field of what stands for a type names a constructor of it.
             let mut subject = subject;
+            let constant = match root {
+                Root::Constant { name, .. } => Some(name),
+                _ => None,
+            };
             if let (PlaceStep::Field(name), true) = (step, steps.is_empty())
-                && let Root::Value(typed) = root
+                && let Root::Value(typed) | Root::Constant { value: typed, .. } = root
             {
                 let (typed, in_front) =
                     crate::front::named_in_front(check, node, &subject.began(), typed)?;
@@ -1528,7 +1541,10 @@ pub(crate) fn operand<'s>(
                     )?);
                     continue;
                 }
-                root = Root::Value(typed);
+                root = match constant {
+                    Some(name) => Root::Constant { value: typed, name },
+                    None => Root::Value(typed),
+                };
             }
             steps.push((step, subject));
             continue;
