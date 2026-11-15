@@ -8,6 +8,7 @@ external Count: function (n: Natural) -> tracked Type;
 external step: function (n: Natural = _, count: Count(n) = _) -> (count: Count(n + 1));
 external made: function () -> (count: Count(7));
 external done: function (n: Natural = _, count: Count(n) = _);
+external peek: function (n: Natural = _, count: Count(n) = _) -> (value: u64, count: Count(n));
 Choice = free type { Left, Right };
 
 // Both branches give back the token at one type: it leaves the `match`
@@ -112,4 +113,11 @@ by_proof = function (same: Equal(Choice.Left, Choice.Left), count: Count(0)) -> 
         .Reflexivity { step(); }
     };
     _
+};
+
+// A path on an action takes that field, and the other `tracked` fields of
+// its result come into scope with no name (`language/syntax.md`, Blocks).
+head_of_path = function (count: Count(0)) -> (value: u64, count: Count(0)) {
+    value = peek().value;
+    (value = value, count = _)
 };

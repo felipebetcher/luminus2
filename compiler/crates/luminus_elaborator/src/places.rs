@@ -211,7 +211,7 @@ fn taken(
     node: Node,
     mut at: At,
     step: Step,
-    subject: Subject,
+    mut subject: Subject,
     used: Use,
     erased: bool,
 ) -> Elab<At> {
@@ -219,7 +219,15 @@ fn taken(
         at = match at {
             At::Element(array, index) => element(check, node, array, index, used)?,
             At::Value(value) => {
-                let value = crate::front::named(check, node, &subject.began(), value)?;
+                // A value bound in front, as a call that is no term at the
+                // head of a path, is read by its name: a field of it is a
+                // use of that field alone, and its other fields stay in
+                // scope (`language/syntax.md`, Blocks).
+                let (value, in_front) =
+                    crate::front::named_in_front(check, node, &subject.began(), value)?;
+                if in_front {
+                    subject = check.subject();
+                }
                 if check.pointed(value.type_())?.is_some() {
                     // A step at an address goes through it.
                     if erased && used != Use::Address {

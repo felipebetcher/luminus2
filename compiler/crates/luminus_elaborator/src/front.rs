@@ -135,10 +135,21 @@ pub(crate) fn named(
     began: &Began,
     typed: Typed<Unknown>,
 ) -> Elab<Typed<Unknown>> {
+    named_in_front(check, node, began, typed).map(|(typed, _)| typed)
+}
+
+/// As `named`, and whether the part was bound in front: its name is then
+/// a part of its own, which a rule takes in a subject of its own.
+pub(crate) fn named_in_front(
+    check: &mut Ck<'_>,
+    node: Node,
+    began: &Began,
+    typed: Typed<Unknown>,
+) -> Elab<(Typed<Unknown>, bool)> {
     let mark = began.raised();
     let verdict = check.verdict_since(mark);
     if verdict == Verdict::Term || matches!(check.standing(), Standing::Erased) {
-        return Ok(typed);
+        return Ok((typed, false));
     }
     let members = check.undecided_since(mark).to_vec();
     let top_level = !check.run().context.any::<Front>();
@@ -152,7 +163,7 @@ pub(crate) fn named(
                 .leans
                 .extend(members.into_iter().map(|member| (member, place)));
             check.bound_since(mark);
-            return Ok(typed);
+            return Ok((typed, false));
         }
         return Err(if top_level {
             check.run_mut().error(
@@ -186,7 +197,7 @@ pub(crate) fn named(
     stand_at(check, at_node(node));
     // The name stands as the part did: apart, where a rule takes it.
     let name = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
-    Ok(name.part())
+    Ok((name.part(), true))
 }
 
 /// Binds a part in front of the statement in work whatever its verdict,

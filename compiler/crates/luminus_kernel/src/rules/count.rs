@@ -807,6 +807,10 @@ pub(crate) struct Count<U, P> {
     /// it stands at, which differ for a part walked later (`resume`), for
     /// whoever asks whether a path used a value (`Check::spent`).
     uses: std::collections::HashMap<Local<U>, Vec<(u32, u32)>, luminus_structures::WordBuildHasher>,
+    /// The `Splice` of each part walked apart or later, by the first event
+    /// of its walk: a use there stands where the part does, inside the
+    /// subjects around the splice (`spent`).
+    splices: std::collections::HashMap<u32, u32, luminus_structures::WordBuildHasher>,
     /// Where a part walked later stands while it is walked: the uses
     /// logged then stand there.
     standing_at: Option<u32>,
@@ -857,6 +861,7 @@ impl<U, P: Default> Count<U, P> {
             owed_kinds: Vec::new(),
             owed: Vec::new(),
             uses: std::collections::HashMap::default(),
+            splices: std::collections::HashMap::default(),
             standing_at: None,
             open_branches: Vec::new(),
             paths: Vec::new(),
@@ -874,6 +879,8 @@ impl<U, P: Default> Count<U, P> {
         for uses in self.uses.values_mut() {
             uses.retain(|&(event, _)| event < written);
         }
+        self.splices
+            .retain(|&start, &mut splice| start < written && splice < written);
         self.open_branches.retain(|(began, _)| *began < written);
         for (_, branches) in &mut self.open_branches {
             branches.retain(|&branch| branch < written);
@@ -1864,6 +1871,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 start: head as u32 + 1,
                 end: end as u32,
             };
+            self.count.splices.insert(head as u32 + 1, splice);
         }
         self.count.erased = erased;
         self.count.flows = flows;
@@ -1896,10 +1904,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Says that a part walked apart stands here.
     pub fn stands(&mut self, apart: Apart) {
         if self.count.erased == 0 && apart.start != apart.end {
+            let splice = self.count.events.len() as u32;
             self.count.events.push(Event::Splice {
                 start: apart.start,
                 end: apart.end,
             });
+            self.count.splices.insert(apart.start, splice);
         }
     }
 
@@ -2516,7 +2526,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 continue;
             };
             // The fields read of it, the first read first: the subjects
-            // around the use, innermost first.
+            // around the use, innermost first. A use that begins the walk
+            // of a part walked apart stands where its splice does.
             let mut read = Vec::new();
             let mut at = event as usize;
             while let Some(before) = at.checked_sub(1) {
@@ -2530,6 +2541,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         kind: SubjectKind::Opened { .. },
                         ..
                     } => continue 'uses,
+                    Event::Spliced { .. } => match self.count.splices.get(&(at as u32)) {
+                        Some(&splice) => {
+                            at = splice as usize;
+                            continue;
+                        }
+                        None => break,
+                    },
                     _ => break,
                 }
                 at = before;
@@ -2888,6 +2906,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.count.declaring = false;
         self.count.events.clear();
         self.count.uses.clear();
+        self.count.splices.clear();
         self.count.open_branches.clear();
         self.count.standing_at = None;
         self.count.faults.clear();
@@ -2945,6 +2964,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut events = std::mem::take(&mut self.count.events);
         self.count.flows.clear();
         self.count.uses.clear();
+        self.count.splices.clear();
         self.count.open_branches.clear();
         self.count.erased = 0;
         self.count.new_values = 0;

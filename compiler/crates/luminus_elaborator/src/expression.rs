@@ -1498,10 +1498,17 @@ pub(crate) fn operand<'s>(
         let subject = subjects.pop().expect("one subject for each postfix");
         if let Some(step) = PlaceStep::of(postfix) {
             // A field of what stands for a type names a constructor of it.
+            let mut subject = subject;
             if let (PlaceStep::Field(name), true) = (step, steps.is_empty())
                 && let Root::Value(typed) = root
             {
-                let typed = named(check, node, &subject.began(), typed)?;
+                let (typed, in_front) =
+                    crate::front::named_in_front(check, node, &subject.began(), typed)?;
+                // A part bound in front is read by its name, in a subject
+                // of its own (`places.rs`, `taken`).
+                if in_front {
+                    subject = check.subject();
+                }
                 if stands_for_a_type(check, &typed)? {
                     let entries = postfixes.next_if(|next| matches!(next, Postfix::Call(_)));
                     if entries.is_some() {
