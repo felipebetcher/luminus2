@@ -116,9 +116,8 @@ elaborator's answers above it (`Failure::Refuted`, `Quietly`,
   `tests/elaboration/waiting.lus`, `at_last`: `Sized(add(?n, 2))` against
   `Sized(add(k, 2))` waits, since the `match` of `add` looks at the
   unknown, and `?n` is solved only when the definition ends. Until then
-  a hypothesis that reads `?n` reads as nothing; after, cases on `k` make
-  `half_of(k)` and `step(k)` the number both branches give, and the
-  hypothesis gives the rest.
+  a hypothesis that reads `?n` reads as nothing; after, it is read
+  as written at `k`.
 
   `tokens/moves.rs:69`, **run**: LUS4019 at `keep`, the part asked
   found short of the part held before `big` can be read; with
@@ -144,19 +143,18 @@ elaborator's answers above it (`Failure::Refuted`, `Quietly`,
   ```
 
   `measure.rs`, not run as it stands. Correct: accepted, `count` goes
-  down by `s`, which `big` shows is at least one. Expected today:
-  LUS5005 at the loop: the measure is decided when the body is walked,
-  before `?n` is solved. The first version tested `0 < count` and was
-  refused at `count - s` (LUS3001, `s <= count` does not follow), which
-  shows nothing of the measure; the test is now `s <= count`.
+  down by `s`, which `big` shows is at least one once `?n` is `k`.
+  Expected today: LUS5005 at the loop: the measure is decided when the
+  body is walked, before `?n` is solved, and `n + 1 <= s` with `n` an
+  unknown reads as nothing. The fact is read with no split, since the
+  measure's goal splits no variable.
 
   ```lus
   Sized = type (size: Natural) { Make };
   add = function (a: Natural, b: Natural) -> Natural {
       match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
   };
-  step = function (n: Natural) -> Natural { match n { .Zero { 1 } .Successor(m) { 1 } } };
-  external at_least: function (n: Natural, sized: Sized(add(n, 2)), s: Natural) -> step(n) <= s;
+  external at_least: function (n: Natural, sized: Sized(add(n, 2)), s: Natural) -> n + 1 <= s;
 
   late = function (k: Natural, sized: Sized(add(k, 2)), s: Natural) -> Natural {
       big = at_least(n = _, sized = sized, s = s);
