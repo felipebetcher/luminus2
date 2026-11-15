@@ -318,6 +318,10 @@ const DECIDERS: &[Decider] = &[
                 "the list a `Sized` sees as an array, which stands where the `Sized` does",
             ),
             (
+                "luminus_elaborator/src/arrays.rs free contents_of",
+                "the list `contents` is applied to, which stands as its argument where the call does",
+            ),
+            (
                 "luminus_elaborator/src/some.rs free formed",
                 "the former of a some-type, applied by its last field where nothing is counted",
             ),
@@ -427,6 +431,10 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_elaborator/src/unify.rs free compare",
                 "a comparison that waited, asked again",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free comparison_stuck",
+                "a comparison that met an unknown, asked again once an inversion solved it",
             ),
             (
                 "luminus_elaborator/src/expression.rs free unapplied",

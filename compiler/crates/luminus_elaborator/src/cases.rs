@@ -151,30 +151,8 @@ pub(crate) fn split(
                 };
                 return split_variable(check, goal, when, goal.type_(), base, split).map(Some);
             }
-            deciders::Split::Equality { of, left, right } => {
-                let mut seen = false;
-                for &(one, other) in &decided {
-                    if check.converts_as_it_stands(one, left)?
-                        && check.converts_as_it_stands(other, right)?
-                    {
-                        seen = true;
-                        break;
-                    }
-                }
-                if seen {
-                    continue;
-                }
-                let base = Within {
-                    hypotheses: hypotheses.clone(),
-                    made: made.clone(),
-                    taken: taken.clone(),
-                    bounded,
-                    decided: decided.clone(),
-                };
-                if let Some(answer) = split_decision(check, goal, when, base, [of, left, right])? {
-                    return Ok(Some(answer));
-                }
-            }
+            // Split last, where nothing else is (`decided_split`).
+            deciders::Split::Equality { .. } => {}
         }
     }
     // What the decider read, where it says; else the goal and the
@@ -256,6 +234,35 @@ pub(crate) fn split(
         if let Some(answer) =
             generalized(check, goal, when, base, (scrutinee, type_, count, former))?
         {
+            return Ok(Some(answer));
+        }
+    }
+    // Two numbers the procedures did not decide, last: theory combination
+    // for the integers, which are not convex.
+    for &named in named {
+        let deciders::Split::Equality { of, left, right } = named else {
+            continue;
+        };
+        let mut seen = false;
+        for &(one, other) in &decided {
+            if check.converts_as_it_stands(one, left)?
+                && check.converts_as_it_stands(other, right)?
+            {
+                seen = true;
+                break;
+            }
+        }
+        if seen {
+            continue;
+        }
+        let base = Within {
+            hypotheses: hypotheses.clone(),
+            made: made.clone(),
+            taken: taken.clone(),
+            bounded,
+            decided: decided.clone(),
+        };
+        if let Some(answer) = split_decision(check, goal, when, base, [of, left, right])? {
             return Ok(Some(answer));
         }
     }
@@ -602,8 +609,7 @@ fn split_decision(
     base: Within,
     [of, left, right]: [Value<Unknown>; 3],
 ) -> Elab<Option<Answer>> {
-    let Some(equation) = crate::contents::library_value(check, Role::Equal, &[of, left, right])?
-    else {
+    let Some(equation) = crate::casts::equation_goal(check, goal.at(), [of, left, right])? else {
         return Ok(None);
     };
     let Some((decision, decision_type)) =

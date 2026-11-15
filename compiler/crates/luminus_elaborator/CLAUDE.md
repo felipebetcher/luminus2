@@ -30,7 +30,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   pattern read against the binders of the callee.
 - `cases`: proof by cases, the stage of the driver where no decider
   proved a goal that waits on a `match`: what it waits on split, each
-  case asked of the driver again.
+  case asked of the driver again; the splits a decider names
+  (`deciders::Split`), and whether a call is inverted (`inverse`).
 - `casts`: casts and equal types: a value cast along the proofs in
   scope, and a `match` on a proof written as a `cast` along an `ap`.
 - `cells`: a binder with an address, and a value in no place that is
@@ -59,7 +60,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   goals, as `Or` and `Lexicographic`.
 - `elaboration`: who runs the rules: the builder, the scope as a tree,
   and the walk from one scope to another.
-- `equality`: decided equality, and its explanation written as a proof.
+- `equality`: decided equality, and its explanation written as a proof;
+  the equalities it and the arithmetic share until nothing is new.
 - `expression`: the walk over an expression, each form asking the
   kernel's rule for it; the forms of a module of their own are walked
   there.
@@ -115,8 +117,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   (`address.rs`), the mend (`mend.rs`), a `Frozen` thawed (`frozen.rs`),
   the moves written (`moves.rs`) and the errors (`report.rs`).
 - `tuples`: a tuple type and a tuple value.
-- `unify`: what the rules call where a comparison meets an unknown, the
-  end of a statement and the end of a definition.
+- `unify`: what the rules call where a comparison meets an unknown (an
+  unknown alone, applied to variables, or inverted), the end of a
+  statement and the end of a definition.
 - `unknowns`: the unknowns of the block in work, what waits on each, and
   the trail an attempt is given up by.
 - `usage`: what the classes and the count of uses refuse of a statement,

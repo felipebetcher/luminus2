@@ -186,15 +186,17 @@ Weighed against this (details from the research below):
 | The inversion of a stuck call | kernel | `unify.rs`, `equality.rs`; later 29 (views), 30 |
 | The pattern of an unknown applied to variables | `unify.rs` | 16b's open arguments |
 
-## Order of landing
+## Where it stands
 
-1. Shared equalities: a6.16 and the two library programs.
-2. A call meets a constructor (`to_contents`), and the closure's nodes
-   in `read`.
-3. Inversion: the closure with cases, then unification (a6.17, a1.30).
-4. `contents(items)` (a4.38).
-5. The pattern fragment (a1.29).
-6. The memo, the cast node, and the index of equations.
+- Landed: the loop of shared equalities (a6.16 and both programs of
+  #965).
+- Built on the branch, all rows' programs passing: a call meets a
+  constructor, the splits cases take first (inversions) and last (pairs
+  of numbers neither equal nor apart), inversion in unification (a1.30),
+  `contents(items)` (a4.38), an unknown applied to variables (a1.29), the
+  closure's values in `read`, and the memo across an expansion.
+- Left: the cast that does not compute as a node, and the index of
+  equations by their sides (unit 27's two items).
 
 ## Library and model
 

@@ -2195,7 +2195,7 @@ fn has_sides(check: &Ck<'_>, pattern: Node) -> bool {
 /// The `Equal` in scope at the type and the two sides of an equation.
 fn equal_of(check: &mut Ck<'_>, node: Node, equation: &Equation<Unknown>) -> Elab<Value<Unknown>> {
     let sides = [equation.left_type, equation.left, equation.right];
-    crate::expression::equal_of_role(check, node, sides)
+    crate::expression::equal_of_role(check, at_node(node), sides)
 }
 
 /// The proof a `match` on a class of a quotient owes, that its branch
@@ -2338,7 +2338,7 @@ fn excluded(
                             indexed_sides(check, &exclusion, family, indices, bound, value)?
                         }
                     };
-                    crate::expression::equal_of_role(check, node, sides)?
+                    crate::expression::equal_of_role(check, at_node(node), sides)?
                 }
             };
             // Nothing runs in it: a field of a type used once is no use
@@ -2620,7 +2620,7 @@ fn difference(check: &mut Ck<'_>, node: Node, sides: [Value<Unknown>; 3]) -> Ela
         Some(luminus_terms::Kind::Erased),
         None,
         |check, _, _| {
-            let equal = crate::expression::equal_of_role(check, node, sides)?;
+            let equal = crate::expression::equal_of_role(check, at_node(node), sides)?;
             Ok::<_, Stop>(BinderPart {
                 name: None,
                 mark: None,

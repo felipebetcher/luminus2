@@ -2096,7 +2096,7 @@ pub(crate) fn field_written(
 /// not play it with `Unit` and `Empty`.
 pub(crate) fn equal_of_role(
     check: &mut Ck<'_>,
-    node: Node,
+    at: At,
     sides: [Value<Unknown>; 3],
 ) -> Elab<Value<Unknown>> {
     let equal = match role_mention(check, Role::Equal)? {
@@ -2109,7 +2109,7 @@ pub(crate) fn equal_of_role(
     equal.ok_or_else(|| {
         check.run_mut().error(
             Code::UnknownName,
-            at_node(node),
+            at,
             Message::new(
                 "the checker states an `Equal` here, which reads the roles `Equal`, `Unit` and `Empty`, and this run does not play them all",
             ),

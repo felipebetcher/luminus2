@@ -376,7 +376,7 @@ pub(crate) fn of_atoms(
     ) {
         return Ok(Of::default());
     }
-    let splits = splits_named(check, &reader, &exchange)?;
+    let splits = splits_named(check, &reader, &lemmas, hypotheses, &exchange, &nodes)?;
     let mut made = exchange.shared;
     // Last, a product, a quotient or a remainder with an operand the
     // closure proves equal to a closed number: the call with that number
@@ -654,7 +654,11 @@ fn reduced(
             ) {
                 continue;
             }
-            // A closed value computes the call the furthest.
+            // A closed argument is what its class can give; a closed value
+            // computes the call the furthest.
+            if closed(check, reader, argument)? {
+                continue;
+            }
             let value = match closed_in_class(check, reader, argument)? {
                 Some(closed) => Some(closed),
                 None => reader.closure.constructor_in(argument),
@@ -800,7 +804,14 @@ fn search(
             Part::Step(place)
         }
         (None, Some((left, right))) => {
-            let splits = splits_named(check, &reader, &exchange)?;
+            let splits = splits_named(
+                check,
+                &reader,
+                lemmas,
+                hypotheses,
+                &exchange,
+                &[left, right],
+            )?;
             let read = calls_read(&reader);
             return Ok(Searched::Unproved(
                 differ_at(&reader, left, right),
@@ -809,7 +820,16 @@ fn search(
             ));
         }
         (None, None) => {
-            let splits = splits_named(check, &reader, &exchange)?;
+            // A contradiction is asked of the differences and exclusions.
+            let mut roots = Vec::new();
+            for place in 0..reader.differences.len() as u32 {
+                let (left, right) = reader.closure.difference_given(place);
+                roots.extend([left, right]);
+            }
+            for place in 0..reader.exclusions.len() as u32 {
+                roots.push(reader.closure.exclusion_given(place));
+            }
+            let splits = splits_named(check, &reader, lemmas, hypotheses, &exchange, &roots)?;
             let read = calls_read(&reader);
             return Ok(Searched::Unproved(String::new(), read, splits));
         }
@@ -985,13 +1005,43 @@ fn calls_read(reader: &Reader) -> Vec<Value<Unknown>> {
         .collect()
 }
 
+/// The nodes under the roots: each node of the class of one, and each
+/// argument of such a node, down. Only a pair of numbers among them can
+/// make two calls one that bear on what the roots ask. O(the nodes).
+fn below_roots(reader: &Reader, roots: &[Node]) -> Vec<bool> {
+    let mut below = vec![false; reader.nodes.len()];
+    let mut work: Vec<Node> = roots.to_vec();
+    while let Some(node) = work.pop() {
+        if below[node.0 as usize] {
+            continue;
+        }
+        for &member in reader.closure.class_of(node) {
+            if below[member.0 as usize] {
+                continue;
+            }
+            below[member.0 as usize] = true;
+            if let Some((_, arguments)) = reader.closure.applied(member) {
+                work.extend(arguments.iter().copied());
+            }
+        }
+    }
+    below
+}
+
 /// The splits the closure names for cases where it does not prove its
 /// goal (`deciders::Split`): first the variable each inverted call waits
 /// on, where the call is in a class with a constructor; then each pair
-/// of numbers the arithmetic did not prove equal and the closure did not
-/// make one. O(the calls in a class with a constructor, each inverted
+/// of numbers the arithmetic proves neither equal nor apart and the
+/// closure did not make one, under the roots (`below_roots`). O(the calls in a class with a constructor, each inverted
 /// once by `cases::inverse`, and the pairs).
-fn splits_named(check: &mut Ck<'_>, reader: &Reader, exchange: &Exchange) -> Elab<Vec<Split>> {
+fn splits_named(
+    check: &mut Ck<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    exchange: &Exchange,
+    roots: &[Node],
+) -> Elab<Vec<Split>> {
     let mut splits = Vec::new();
     let mut inverted: Vec<Local<Unknown>> = Vec::new();
     for at in 0..reader.nodes.len() {
@@ -1012,8 +1062,16 @@ fn splits_named(check: &mut Ck<'_>, reader: &Reader, exchange: &Exchange) -> Ela
             splits.push(Split::Inverted(variable));
         }
     }
+    let below = below_roots(reader, roots);
     for &(left, right) in &exchange.undecided {
-        if reader.closure.equal(left, right) {
+        if reader.closure.equal(left, right) || !(below[left.0 as usize] || below[right.0 as usize])
+        {
+            continue;
+        }
+        // Two numbers the arithmetic proves apart need no split.
+        let known: Vec<(Value<Unknown>, Value<Unknown>)> =
+            hypotheses.iter().chain(&exchange.shared).copied().collect();
+        if numbers_apart(check, reader, lemmas, &known, left, right)? {
             continue;
         }
         let (of, left, right) = (
@@ -2042,6 +2100,31 @@ fn numbers_equal(
         deciders::Quietly::Proved(proof) => Some(Given { proof, type_: goal }),
         _ => None,
     })
+}
+
+/// Whether the arithmetic decides, quietly, from the hypotheses, that two
+/// numbers differ.
+fn numbers_apart(
+    check: &mut Ck<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    left: Node,
+    right: Node,
+) -> Elab<bool> {
+    let (of, one, other) = (
+        reader.nodes[left.0 as usize].type_,
+        reader.nodes[left.0 as usize].value,
+        reader.nodes[right.0 as usize].value,
+    );
+    let equation = check.member_applied(lemmas.equal, &[of, one, other])?.0;
+    let Some(goal) = crate::contents::library_value(check, Role::Not, &[equation])? else {
+        return Ok(false);
+    };
+    let closing = std::mem::replace(&mut check.run_mut().closing, true);
+    let decided = crate::decided::from_given(check, goal, hypotheses);
+    check.run_mut().closing = closing;
+    Ok(matches!(decided?, deciders::Quietly::Proved(_)))
 }
 
 /// The steps written so far, and the place each step of the closure's

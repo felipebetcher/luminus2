@@ -104,7 +104,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   type of the sequence the statement states (`take_over_variable`).
   A call with a variable out of the scope under it is opened, once,
   and the openings one inside another stop at `Limits::unfoldings`
-  with `Bound`.
+  with `Bound`. The solution of an unknown applied to distinct variables out of its
+  scope is the function of them (`solve_to_spine`, `quote_over_spine`),
+  each variable written as the binder at its place.
 - `writer/proof.rs` writes a proof a proposer found as the solution of a
   hole: steps over values and the steps before them (`ProofPart`), each a
   statement of one sequence, under the binders of a goal of function
@@ -633,7 +635,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   elaborator runs to search and the kernel runs to check, so both read
   one problem with its unknowns numbered alike. A value met again is
   read once, and a term written twice in one environment is one value
-  (`Region::suspended`), so a shared term costs its one reading. A proposition is read by
+  (`Region::suspended`), so a shared term costs its one reading.
+  `Check::is_number_operation` says whether a value is a call of an
+  operation it reads by its role, which decided equality takes as one
+  number and does not open. A proposition is read by
   its head as it stands and opened one step where that is none of the
   goal forms; a number into a polynomial over atoms, which are told apart
   by conversion as they stand. A value that meets an unknown of whoever

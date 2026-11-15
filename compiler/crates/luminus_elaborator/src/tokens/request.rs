@@ -659,7 +659,9 @@ fn decided(
     asked: Value<Unknown>,
     apart: bool,
 ) -> Elab<Same> {
-    let Some(goal) = crate::casts::equation_goal(check, node, [of, theirs, asked])? else {
+    let Some(goal) =
+        crate::casts::equation_goal(check, crate::elaboration::node(node), [of, theirs, asked])?
+    else {
         return Ok(Same::Doubt(
             "the two are not of one type, and no equation of them can be stated".to_string(),
         ));

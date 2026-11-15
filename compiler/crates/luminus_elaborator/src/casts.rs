@@ -323,7 +323,7 @@ fn decided_equation(
     };
     let decided = check
         .apart(|check| {
-            let Some(goal) = equation_goal(check, node, [of, one, other])? else {
+            let Some(goal) = equation_goal(check, at_node(node), [of, one, other])? else {
                 return Ok(crate::deciders::Quietly::Open);
             };
             crate::deciders::quietly(check, goal, Some(at_node(node)), None)
@@ -342,13 +342,13 @@ fn decided_equation(
 /// O(two comparisons).
 pub(crate) fn equation_goal(
     check: &mut Ck<'_>,
-    node: Node,
+    at: crate::names::At,
     [of, one, other]: [Value<Unknown>; 3],
 ) -> Elab<Option<Value<Unknown>>> {
     if !of_type(check, one, of)? || !of_type(check, other, of)? {
         return Ok(None);
     }
-    Ok(Some(equal_of_role(check, node, [of, one, other])?))
+    Ok(Some(equal_of_role(check, at, [of, one, other])?))
 }
 
 /// Whether a value is of a type, levels aside, as an equation is read:
