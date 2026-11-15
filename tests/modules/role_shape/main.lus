@@ -1,5 +1,7 @@
 // A declaration under `std` that plays a role at a type other than the
 // one the role is read at is refused at its attribute (library.md,
-// Roles); here, in the `std` of this test.
+// Roles); here, in the `std` of this test. This file rests on each, so
+// each error is said (errors.md, What a run reports).
 
+(symmetry, transitivity, congruence, Option, addition_of_natural, length) = std.prelude;
 one: Natural = .Successor(.Zero);
