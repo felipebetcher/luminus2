@@ -103,15 +103,12 @@ What is taken:
    (`library.md` Roles: the codes and which declaration plays a role;
    `syntax.md`, The graph), `architecture.md` and the elaborator's
    `CLAUDE.md`.
-4. Part (b) of the plan's cut: the expected type of each role that is no
-   kernel `Known`.
-   - It is written once beside its variant, as source text whose names
-     are roles.
-   - It is elaborated where the role is declared, and the declaration's
-     type must fit it. Otherwise LUS1015 at the attribute.
-   - The row: the `s2 f1` lemma of a wrong shape, refused at its line.
-   - If the session ends before it, step 4 is unit 17b, and that one row
-     moves with it.
+4. Part (b) of the plan's cut is unit 17b: the expected type of each role
+   that is no kernel `Known`, written once beside its variant, and the
+   row of a lemma role of a wrong shape refused at its line.
+
+Steps 1 and 2 land with the rename script `unit-17-rename.py` beside this
+file.
 
 ## Rows and their programs
 
@@ -126,7 +123,9 @@ What is taken:
   - a `match` with hypotheses, and a written fuel;
   - a function with no `->`, and `.pointer`;
   - a local named as a role, which captures nothing.
-- a2.28 `tests/modules/modules_no_roles/`.
+- a2.28 `tests/modules/no_roles/`, its forms where nothing runs: a list
+  literal and an operator with nothing expected where code runs are LUS2002
+  whatever the run holds.
 - a2.9 and a2.22: in `tests/modules/roles/`, a file that binds `Equal`,
   `Empty` and `Accessible` to other things. The branch's hypotheses and
   the fuel still read the roles.
