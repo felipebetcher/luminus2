@@ -309,74 +309,56 @@ fn chain(
 /// there, each mention of a step moved by as many, and its value.
 fn placed(proof: Proof, steps: &mut Vec<ProofStep>) -> ProofPart {
     let offset = steps.len();
-    for step in proof.steps {
-        steps.push(ProofStep {
-            type_: moved(step.type_, offset),
-            value: moved(step.value, offset),
-        });
+    for mut step in proof.steps {
+        moved(&mut step.type_, offset);
+        moved(&mut step.value, offset);
+        steps.push(step);
     }
-    moved(proof.result, offset)
+    let mut result = proof.result;
+    moved(&mut result, offset);
+    result
 }
 
-/// A part whose mentions of steps are moved by `offset`. The steps of a
-/// branch of a proof by cases are its own, and stay. O(the part).
-fn moved(part: ProofPart, offset: usize) -> ProofPart {
+/// Moves each mention of a step in a part by `offset`, in place. The
+/// steps of a branch of a proof by cases are its own, and stay. O(the
+/// part), with a stack of its own.
+fn moved(part: &mut ProofPart, offset: usize) {
     if offset == 0 {
-        return part;
+        return;
     }
-    let all = |parts: Vec<ProofPart>| -> Vec<ProofPart> {
-        parts.into_iter().map(|part| moved(part, offset)).collect()
-    };
-    let binders = |binders: Vec<(Local<Unknown>, ProofPart)>| {
-        binders
-            .into_iter()
-            .map(|(local, type_)| (local, moved(type_, offset)))
-            .collect()
-    };
-    let boxed = |part: Box<ProofPart>| Box::new(moved(*part, offset));
-    match part {
-        ProofPart::Step(place) => ProofPart::Step(place + offset),
-        ProofPart::Value(_) | ProofPart::Decided(_) => part,
-        ProofPart::Apply(callee, arguments) => ProofPart::Apply(boxed(callee), all(arguments)),
-        ProofPart::Field(of, number) => ProofPart::Field(boxed(of), number),
-        ProofPart::Function { binders: of, body } => ProofPart::Function {
-            binders: binders(of),
-            body: boxed(body),
-        },
-        ProofPart::FunctionType {
-            binders: of,
-            result,
-        } => ProofPart::FunctionType {
-            binders: binders(of),
-            result: boxed(result),
-        },
-        ProofPart::Tuple(fields) => ProofPart::Tuple(all(fields)),
-        ProofPart::TupleType { binders: of } => ProofPart::TupleType {
-            binders: binders(of),
-        },
-        ProofPart::NoBranch { scrutinee, motive } => ProofPart::NoBranch {
-            scrutinee: boxed(scrutinee),
-            motive: boxed(motive),
-        },
-        ProofPart::Cast {
-            from,
-            to,
-            proof,
-            value,
-        } => ProofPart::Cast {
-            from: boxed(from),
-            to: boxed(to),
-            proof: boxed(proof),
-            value: boxed(value),
-        },
-        ProofPart::Cases {
-            scrutinee,
-            motive,
-            branches,
-        } => ProofPart::Cases {
-            scrutinee,
-            motive: boxed(motive),
-            branches,
-        },
+    let mut work = vec![part];
+    while let Some(part) = work.pop() {
+        match part {
+            ProofPart::Step(place) => *place += offset,
+            ProofPart::Value(_) | ProofPart::Decided(_) => {}
+            ProofPart::Apply(callee, arguments) => {
+                work.push(callee);
+                work.extend(arguments.iter_mut());
+            }
+            ProofPart::Field(of, _) => work.push(of),
+            ProofPart::Function { binders, body } => {
+                work.extend(binders.iter_mut().map(|(_, type_)| type_));
+                work.push(body);
+            }
+            ProofPart::FunctionType { binders, result } => {
+                work.extend(binders.iter_mut().map(|(_, type_)| type_));
+                work.push(result);
+            }
+            ProofPart::Tuple(fields) => work.extend(fields.iter_mut()),
+            ProofPart::TupleType { binders } => {
+                work.extend(binders.iter_mut().map(|(_, type_)| type_));
+            }
+            ProofPart::NoBranch { scrutinee, motive } => {
+                work.push(scrutinee);
+                work.push(motive);
+            }
+            ProofPart::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => work.extend([&mut **from, &mut **to, &mut **proof, &mut **value]),
+            ProofPart::Cases { motive, .. } => work.push(motive),
+        }
     }
 }

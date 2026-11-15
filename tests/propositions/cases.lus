@@ -8,3 +8,12 @@ equality = function (c: Color) -> Equal(next(next(next(c))), c) { _ };
 arithmetic = function (c: Color) -> code(c) < 3 { _ };
 // A case that does not hold is still refused.
 not_in_every_case = function (c: Color) -> code(c) < 2 { _ }; //~ ERROR LUS3001
+// A type with an index splits by the unification of `match`: only
+// `.IsOne` fits `Is(1)`, so there is one case.
+Is = type (n: Natural) {
+    IsZero: Self(.Zero),
+    IsOne: Self(.Successor(.Zero)),
+    IsTwo: Self(.Successor(.Successor(.Zero))),
+};
+value_of = function (n: Natural = _, is: Is(n)) -> Natural { match is { .IsZero { 0 } .IsOne { 1 } .IsTwo { 2 } } };
+indexed = function (is: Is(.Successor(.Zero))) -> value_of(is) == 1 { _ };
