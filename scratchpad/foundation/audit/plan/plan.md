@@ -46,48 +46,18 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** 51a's step 2.
 - **Size.** L, unknown until its plan.
 
+#### 11c. Operators the oracle lacks
+
+- **Subject.** Mutants owed for LUS4024 (a step where an invariant is
+  open), LUS4029, the excuse of an ended path and LUS4028. Each needs an
+  operator kind the oracle lacks: moving a statement, swapping an
+  address, changing a declared result type, writing a mention of another
+  local. Unit 19 added `Untracked`, which reaches `OpenedPassed`.
+- **Rows.** One mutant of each, refused by the kernel.
+- **Needs.** 11b, which changes how a mutant is checked.
+- **Size.** M.
+
 ### Stage 2: the checker whole
-
-#### 19. Declared judgments, part one: `Objective`, depth, capture
-
-- **Subject.** The leaves of 1.2 for the judgments of tokens. The leaf of
-  a declared former of class `free` or `linear`, data through its
-  `contained` arguments, is unit 3's.
-  - a property of a former is an instance of its judgment at the former
-    (`Objective`), found by the lookup by head and former of unit 25;
-    `depth(binder)` replaces `reaches` (unit 1b);
-  - `judged_former` goes (`s2 f1.5`);
-  - LUS3006 for a bound inside the type;
-  - LUS4028: what no lambda captures, judged by `Objective` and
-    `Capturable`.
-- **Compiler.**
-  - Leaves of the walk read the declarations.
-  - `definition.rs:778` goes.
-  - `count.rs` emits `CaptureOfFactNotObjective`.
-- **Rows.**
-  - a1.18: `a1/p2/attribute_property.lus`.
-  - a1.19: `a1/p2/attribute_reaches.lus`.
-  - a7.8: `a7/m2/property.lus`.
-  - a6.37: `a6/p2/objective.lus`.
-  - a6.32, a6.33: `a6/p2/depth.lus`.
-  - a2.6, a defect, and a2.7: `a2/p2/fn_capture_fact.lus`.
-- **From units 4 and 21.** No mutant of the oracle produces the excuse of an
-  ended path, nor the faults LUS4024 (twice) and LUS4029. They are
-  operators over the count's analyses, which this unit extends.
-- **From #965, by way of unit 18.** `library/programs/objective_under_refinement.lus`:
-  against `library/`, its LUS2008 with an empty message comes from the
-  call rule of `at_objective`, not from a decider.
-- **From unit 10b.** `Stating::Instance` gets a site by the one rule of
-  stated reads. The first of 19, 20 and 26 to call `Check::instance_at`
-  adds its program to `tests/levels/stated_reads.lus`.
-- **Library and model.**
-  - An instance of `Objective` at `Stake`, `At`, `Invariant`,
-    `Permanent`, `Own`, `Allocation`, `Cell`, `SequentialCell`, `Wrote`
-    and `Prophecy`.
-  - `depth(...)` on `Mask` and `Trade`.
-- **Needs.** Units 3, 17, 18, and 25 for the lookup of an instance by
-  head and former, built once there rather than here and again there.
-- **Size.** M, about 2,500 lines.
 
 #### 20. Declared judgments, part two: `NoSize`, `Plain`, of its thread
 
@@ -1208,7 +1178,7 @@ lanes: units with no section left.
 1. **Copies and cells:** 36 [33] → 38 [32, 33] → 49
 2. **The search:** 25b → 26 [20] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 28 → 30 → 50
-4. **The count:** 11b; 19 → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
+4. **The count:** 11b → 11c; 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 29 → 43 → 44 [20, 40] → 46 [45]
 6. **Rules:** 32
 
@@ -1227,7 +1197,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 11b, 19, 25b, 28 and 29 run; 32 starts as a lane frees.
+Today 11b, 20, 25b, 28 and 29 run; 32 starts as a lane frees.
 
 ### Where to start the research, by unit
 
@@ -1425,7 +1395,7 @@ but none of these builds the compiler.
 
 ## 4. The total, and where the estimate is weakest
 
-A landing takes about 15 to 20 minutes in the queue. About 46 units
+A unit lands once, when its rows pass, in about 15 to 20 minutes. About 46 units
 were left at the last count, about 130 hours of sessions: stage 1, 5 units,
 about 14 hours; stage 2, 32 units, about 88; the cache, 3 units, about 9;
 the code, 6 units, about 18. A third of each is builds and tests. Five
