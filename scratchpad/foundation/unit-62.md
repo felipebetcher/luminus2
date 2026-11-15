@@ -273,6 +273,44 @@ not in the log until it is walked: a later request would take `h` again.
 So every later request at that address would have to wait on the first.
 The search has no such sequencing. This is unit 26's (`audit/plan/plan.md`).
 
+### Step 3, in parts
+
+Step 3 lands in five parts, each whole and passing, in this order:
+
+1. **What an answer read, kept.** The region notes which refinement
+   each read rests on (`refined_reads`), and a reading tells the deepest
+   in force (`Check::read_under`, `ReadUnder`). The index of hypotheses
+   stamps each binder with it, in place of the refinement in force when
+   it was entered (on the branch: `a_long_body_and_a_wide_match` 19 s to
+   1.4 s). Then `Kept<K, V>` for the other memos across statements
+   (`held`), the structure row (2), and the first net (row 3, every
+   `Kept` and every memo of the region off).
+2. **The walk waits where a rule meets an unknown** (from #494: this
+   unit's, no other). Done when every program passes with wakes held to
+   the end of each statement, and the drain in `checked` is judged
+   again.
+3. **An attempt given up lets nothing young leave** (`Leaves`).
+4. **A message is a function of the value** (`quote_settled`, and the
+   net of shortcuts on the data of each diagnostic).
+5. **What was handed on**: the rows program with `T` given last,
+   `is_closed` (unit 63), an absent instance recorded (units 20, 54),
+   the lookups of hypotheses through the `&Goal`, and the items of row 6,
+   each first shown by a program.
+
+**The walk: keep the step before its rule, not where it stopped.** A
+rule is a Rust function on the thread's stack. By the time it meets an
+unknown it cannot read, it has written terms in front, counted uses,
+bound names and solved unknowns: the 21 programs fail inside a block's
+sequence, after statements of the branch were walked. Keeping the step
+where it stopped needs the rule to be a continuation that can be stored.
+None of the rules is one, and the replay of the count stands each event
+where the walk stood. Lean re-elaborates a postponed term from its
+syntax, which here would walk and count a part twice (`walk.rs`). So the
+step waits before its rule begins: each step that can meet an unknown
+asks first for the head it reads (`waits_on`), as `match_on` asks the
+type of its scrutinee. What the 21 programs need read first is traced in
+part 2.
+
 ### One store of kept answers
 
 - `Kept<K, V>` (elaborator, `kept.rs`) is a table whose entries carry a
