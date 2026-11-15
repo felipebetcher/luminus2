@@ -34,8 +34,10 @@
 //! keeps the request from being answered (LUS9002); otherwise the pieces
 //! proved the same answer, each cast to the address asked, and where none
 //! is, one neither the same nor apart is LUS4008, and none at all LUS4018.
-//! Pieces at one address are joined first, so one token at most answers
-//! for an address, and the part asked is then split off it. A former with
+//! Where the request fixes its part and exactly one piece at the address
+//! holds it, that piece answers alone; otherwise the pieces are joined
+//! first, so one token at most answers for an address, and the part
+//! asked is then split off it. A former with
 //! no address is answered by the one candidate whose arguments the
 //! request fixes are proved the same (`same_argument`), and several are
 //! LUS4020. Every argument a request fixes is compared so, and a token

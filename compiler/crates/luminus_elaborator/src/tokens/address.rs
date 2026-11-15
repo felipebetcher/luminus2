@@ -124,6 +124,35 @@ pub(super) fn by_address(
     if same.len() > 1 && asked.roles.part.is_none() {
         return Err(several(check, node, same.iter().map(|(held, _, _)| held)));
     }
+    // Where the request fixes its part and exactly one piece holds it,
+    // that piece answers, and nothing is joined (`language/tokens.md`,
+    // The search: exactly one candidate answers, or pieces that together
+    // cover what is asked).
+    if same.len() > 1
+        && let Some(part) = asked.roles.part
+        && !is_open(check, asked.arguments[part])?
+    {
+        let mut holding = Vec::new();
+        for (index, (held, _, _)) in same.iter().enumerate() {
+            let theirs = argument_of(check, held.type_, part)?;
+            match same_argument(
+                check,
+                node,
+                asked.types[part],
+                theirs,
+                asked.arguments[part],
+                false,
+            )? {
+                Same::Converts | Same::Proved(_) => holding.push(index),
+                Same::Stopped(spent) => return Err(budget(check, node, spent)),
+                Same::Apart | Same::Doubt(_) => {}
+            }
+        }
+        if let [one] = holding[..] {
+            let piece = same.swap_remove(one);
+            same = vec![piece];
+        }
+    }
     if !moves && (same.len() > 1 || same[0].1.is_some()) {
         return Err(no_room(check, node));
     }
