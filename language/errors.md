@@ -2,7 +2,9 @@
 
 Every error and every warning has a code that never changes, and a code is a
 warning in every case or in none. `luminus codes` lists every code, with what
-it names and the sections of its rule. The first digit is the phase: 0 syntax, 1
+it names and every section that writes it. A diagnostic names the one section
+whose rule the program broke at its place: LUS2001 is written by ten
+sections, and an error names the one it was found by. The first digit is the phase: 0 syntax, 1
 names and modules, 2 types, 3 holes, 4 usage, 5 recursion, 6 layout, 7 the
 kernel. A code that starts with 9 says nothing about the program: LUS9002 is
 a budget passed (Limits, below), LUS9003 a fault of the compiler, and LUS9004
@@ -71,13 +73,13 @@ names.
 
 The text form writes `error[LUS2001]` and `warning[LUS2053]`, what the code
 names and the message, then the place, the line of the source with the place
-marked under it, the sections of the rule, and each edit of the fix with the
+marked under it, the section of the rule, and each edit of the fix with the
 text it takes away. `luminus check --format json` writes one object on each
 line for each error and warning, with `code`, `severity` (`"error"` or
 `"warning"`), `error`, `rules`, `file`, `start`, `end`, `message`, `data`,
 `notes` and `edits`, and an object `{"not_checked": NAME, "because": NAME}`
 for what was not checked. `error` is what the code names, and `rules` the
-sections of its rule, each as `syntax.md#grammar`. `start` and `end` have
+section of the rule it broke, as `syntax.md#grammar`, in a list of one. `start` and `end` have
 `line` and `column`, from 1, and `offset`, from 0, all in bytes. `data` holds
 everything the message names, by name, a number that may pass `2^53` as a
 string. A note has `file`, `start`, `end` and `message`.

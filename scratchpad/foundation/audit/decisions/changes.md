@@ -245,6 +245,12 @@ library itself.
 | 103 | A key given at a call of a tracked function (`values.md`, Keys) | Computed as `constant` computes at "a call of a counted callee", tracked functions included: a key argument there that is stuck is LUS2029. | Computed only at a call of a function that runs or a constructor; a tracked function emits no code, so a call of it is not compiled and its key argument is an erased argument as any. `tests/constants/key_at_erased_call.lus`. | new (unit 9) | no | unit 9 (`dfb4be1a`) |
 | 104 | `checked_convert` on literals (`values.md`, What the checker evaluates) | Gives `.Some` or `.None`. | Gives `.Ok` or `.Error` with the refutation, as every checked form does. `tests/constants/checked_convert_literal.lus`. | new (unit 9) | no | unit 9 (`11fd52da`) |
 
+## The section a diagnostic names
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 105 | Which sections a diagnostic names (`errors.md`) | "The sections of its rule": a diagnostic prints every section that writes its code, ten for LUS2001, and `rules` in JSON lists them all. | A diagnostic names the one section whose rule the program broke at its place, and `rules` is a list of one; `luminus codes` still lists every section that writes the code. | old (unit 22 prints them all) | no | this list, for the open point of unit 22: a pointer to ten sections points nowhere, and the full list has its one place in the table of codes |
+
 ## Unit 2: limits and what is not built
 
 | # | Rule | Before | Now | Compiler | Argued | Decision |
@@ -275,6 +281,6 @@ run, which `errors.md`, Limits, already makes a setting of the run.
   narrower words than the text. The rule that an element of filled
   contents is filled, lost in the rewrite, is back in `proofs.md`,
   `Filled`, as a rule the library states.
-- Of the 103 rows, the compiler follows the old text in 33, the new in 43,
+- Of the 104 rows, the compiler follows the old text in 34, the new in 43,
   neither in 20, part of the new in 1, 4 could not be run, and 1 is not
   built; row 91 is of the library and the model.
