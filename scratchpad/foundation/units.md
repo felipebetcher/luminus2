@@ -98,8 +98,13 @@ committed:
 
     sh scratchpad/foundation/ask.sh unit N, <what lands>
 
-Run it in the background and go on working: it leaves your tree and your
-branch as they are, and its end wakes you with what happened. It pushes
+Run it in the background, with the longest limit a background command
+takes (two hours: a request behind others can wait past one), and go on
+with what needs no build: it leaves your tree and your branch as they
+are, and its end wakes you with what happened. While it tests, the
+machine's cores are its own. A build or a test of yours beside it makes
+both several times slower, and a place whose result does not come in 45
+minutes is refused. It pushes
 the branch that is checked out; where the branch you were given to push
 has another name, give it (`BRANCH=unit/N-suffix sh ...`). It holds that
 branch on origin until it ends, so commit as you go and push nothing
