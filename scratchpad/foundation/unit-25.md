@@ -65,15 +65,42 @@ resolution never backtracks. An instance that is a function, `function
 (T: Type, objective: Objective(T)) -> Objective(F(T))`, is applied with
 each binder left out: the result type fixes the binders it mentions by
 unification, and each premise is a new hole that the end of the
-statement fills again. Termination is decided at the declaration, not
-by a budget: each premise at a former, `T'(Y)`, satisfies Paterson's
-conditions against the head `T(X)` (GHC's instance termination rules;
-Sulzmann, Duck, Peyton Jones and Stuckey, *Understanding functional
-dependencies via constraint handling rules*, JFP 2007): `Y` has fewer
-constructors and variables than `X`, and no variable occurs in `Y` more
-often than in `X`. So every chain of lookups strictly shrinks a finite
-type. A premise that fails it is LUS1015 at the attribute. Text added
-to `tokens.md`, The table of instances.
+statement fills again, one link further down the chain of its goal.
+
+How the chain ends. One candidate per slot makes resolution
+deterministic: the chain from a hole is one path of goals, and a goal
+met again on it loops for certain. So a goal that repeats one of its
+ancestors is refused as a cycle (LUS2001, naming the cycle), and a chain
+that grows stops at the bound of the stack, which only refuses
+(`errors.md`, Limits; `budget(n)` raises it). This is what the kernel's
+walk of a judgment already does with the premises of a former (the
+bound of the stack, `judgment.rs`), so the elaborator's lookup and the
+kernel's walk follow the same chains with the same end.
+
+Weighed:
+- **Paterson's conditions** (GHC's rule without `UndecidableInstances`):
+  each premise strictly smaller than the head. They refuse chains that
+  end: `DecidableOrder(FixedInteger(s, w))` with a premise
+  `Order(FixedInteger(s, w))` (same size, another trait, whose instance
+  has no premise), `Shown(Tree(T))` with a premise `Shown(List(T))`, and
+  a premise through a type function. Those are ordinary programs, and
+  the first is the library's own shape, so the cut would refuse what the
+  theory allows, which comes first (`README.md`).
+- **A measure, as for a function that calls itself.** The chain is a
+  recursion on types, but a measure on a type has no rule in the
+  language, and it would refuse the same equal-size premises unless it
+  were a size-change graph over every module's slots. The cost of that
+  graph is paid by every declaration, for the rare chain that does not
+  end.
+- **Lean's tabled resolution** (Selsam et al. 2020) keeps a table of
+  goals so that a cycle among *several* candidates terminates. With one
+  candidate per slot there is nothing to table: a repeated goal is a
+  certain loop, so it is refused, and a growing chain is stopped at the
+  bound, as Lean stops at `synthInstance.maxHeartbeats` and Rust at
+  `recursion_limit`.
+
+So every program whose chain ends within the bound is accepted, and no
+answer depends on the bound: at it the compiler says it stopped.
 
 **Where the hole is filled.** The stage stays where `from_table` is in
 `unify.rs`: after unification, before a hypothesis and a default. A head
@@ -141,7 +168,7 @@ per instance in the module that declares it.
 ## Steps, each landing alone
 
 1. The table: `Reading::Instance`, the key, the orphan check, LUS1007,
-   Paterson, `Names::instances`, the lookup, the stage generalized to
+   the chain of goals, `Names::instances`, the lookup, the stage generalized to
    every slot, a failed slot. The prelude's and the library's instances
    written `#[instance]`. Rows a1.15, a5.21, a5.22, a5.23. Lands first,
    so 19, 20 and 26 build on it.
