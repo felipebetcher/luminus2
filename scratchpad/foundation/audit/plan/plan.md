@@ -2076,7 +2076,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | The table of instances, an operator as an instance's field | elab `operators.rs` | 25 | 26, 34, 47, 49 |
 | Moves of a token as calls through traits | elab `tokens.rs` (`halved`, `joined`, `emptied`, `thawed`) | 26 | 34, 35, 47 |
 | The search: candidates, fixed arguments, requests | elab `tokens.rs` (`read`) | 16, then 16b | 26, 33, 34, 35, 40, 41, 47 |
-| Meetings: anti-unification at the ends of a block and a `match` | elab `meetings.rs`, `paths.rs` | 15 | 41 (a loop's head), 42 (logs) |
+| Meetings: anti-unification at the ends of a block and a `match`, the read back over a variable; the destination of a block by its node (`loops::hand_on`, `ends_at`); a level of the writer (`loops::WriterLevel`) | elab `meetings.rs`, `paths.rs`, `loops.rs` | 15 | 41 (a loop's head), 42 (logs) |
 | Rules with conditions; contents as lemmas matched by head | kernel `computation.rs`, `rules_in_force.rs`; elab `contents.rs` | 31 | 32, 33, 34, 47, 48 |
 | Steps of an address: relation, cut, mend | elab `addresses.rs` (`Step`) | 33 | 34, 35, 38, 47 |
 | The decoder of a layout node | kernel `layout.rs`, `rep.rs`; elab `valid.rs` | 39 | 36, 48, 49, 56 |

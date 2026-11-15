@@ -235,15 +235,20 @@ The branch for the others does not take the value apart: the one use a
 `match` makes of a scrutinee used once is that branch's to make, and
 where rule 5 asks how many constructors fit, those it stands for are
 each asked when the count is replayed.
-Where the paths of a `match` meet, or the exits of a loop, the tokens
-that cross are known once every end is walked: the first end that falls
-through fixes them, every other answers each by the search, and the parts
-of their types that differ open, erased fields of the result. So the
-result is an unknown each end waits on as a step of the walk, solved
-when the part is walked, and each end then gives its value or its tuple
-where it stood (`luminus_elaborator`, `meetings.rs`): no branch is
-walked twice. A rule that reads the result before its ends are walked
-decides the meeting first, with nothing crossing.
+Where paths meet, at the end of a block, of the branches of a `match` or
+at the exits of a loop, the tokens that cross are known once every end
+is walked: the first end that falls through fixes them, every other
+answers each by the search, and the parts of their types that differ
+open, erased fields of the result, or, over a variable, the `match` of
+the variable over what each end leaves. So the result is an unknown each
+end waits on as a step of the walk, solved when the part is walked, and
+each end then gives its value or its tuple where it stood
+(`luminus_elaborator`, `meetings.rs`): no branch is walked twice. Which
+part a block ends is read from the walk by the block's node, never from
+the type it is checked against (`loops.rs`, `hand_on`). A rule that
+reads the result before its ends are walked, a `cast` or a join point
+that takes no value used once, decides the meeting first, with nothing
+crossing.
 
 A binding by a pattern is a statement of its sequence that takes the
 value apart, the other constructors going to branches of their own, so a
