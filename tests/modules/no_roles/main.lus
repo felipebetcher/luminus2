@@ -1,0 +1,10 @@
+//~ ROOT app=app
+// A run with no root `std` has no declaration of any role: a form that
+// reads one is LUS1004, naming the form (library.md, Roles; syntax.md,
+// Modules and visibility).
+external Word: free Type;
+counted = ghost function (w: Word) -> Word { x = 3; w }; //~ ERROR LUS1004
+summed = ghost function (w: Word) -> Word { x = 1 + 2; w }; //~ ERROR LUS1004
+compared = ghost function (w: Word) -> Type { 1 == 2 }; //~ ERROR LUS1004
+pointed = function (w: Word) -> Word { x = w; p = x.pointer; w }; //~ ERROR LUS1004
+nothing = function (w: Word) { }; //~ ERROR LUS1004

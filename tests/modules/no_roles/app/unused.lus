@@ -1,0 +1,2 @@
+// A module no path reaches, which is not loaded.
+public unused = function () { };
