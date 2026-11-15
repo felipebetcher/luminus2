@@ -237,13 +237,7 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
                      moves a statement",
                 ),
             ),
-            FaultKind::OpenedPassed => (
-                80,
-                Owed(
-                    "the kind of a function type that holds an `Opened` changed from tracked \
-                     to one that runs: `Kind` changes the kind of a function, not of its type",
-                ),
-            ),
+            FaultKind::OpenedPassed => (80, Mutant),
             FaultKind::InstructionNotAdmitted => (
                 81,
                 Owed(

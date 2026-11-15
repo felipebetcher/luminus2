@@ -93,7 +93,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the binders of the former in order, each given to it as itself,
     /// then premises, each a judgment at a type. So the walk applies it to
     /// the arguments of the former as they stand, with no unification and
-    /// no search (`judgment.rs`, `instance_premises`). O(the binders).
+    /// no search (`judgment.rs`, `instance_premises`). An instance at
+    /// chosen arguments would beside the reading by the former be
+    /// incoherent, as Rust found of an `impl Send` at chosen arguments
+    /// (`suspicious_auto_trait_impls`, rust-lang/rust#93367): what depends
+    /// on an argument is a premise, which the model's lemma states and the
+    /// walk asks. O(the binders).
     fn is_instance(
         &mut self,
         global: Global,

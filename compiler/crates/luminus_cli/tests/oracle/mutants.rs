@@ -311,6 +311,11 @@ pub enum Operator {
     /// an action where code runs, is erased, in its type and in its body
     /// alike. A call in its own body runs nothing once it is erased.
     Erased,
+    /// A tracked function, a definition one of whose binders or whose
+    /// result is an `Opened`, is one that runs, in its type and in its
+    /// body alike: a function type that runs holds no `Opened`
+    /// (`language/concurrency.md`, Invariants; `OpenedPassed`).
+    Untracked,
     /// A definition stated to be an action is stated to be none, or the
     /// other way: the block states the least set of actions, each shown
     /// by a reason, so the first has a reason and the second none.
@@ -431,7 +436,44 @@ pub fn mutants(block: &Block, others: &Others) -> Vec<Mutant> {
             },
         });
     }
+    for member in block.members() {
+        if let Some(Declaration::Definition { type_, .. }) = block.declaration(member)
+            && passes_opened(block, type_)
+        {
+            found.push(Mutant {
+                operator: Operator::Untracked,
+                kind: None,
+                change: Change::KindMember {
+                    member,
+                    kind: Kind::Runs,
+                },
+            });
+        }
+    }
     found
+}
+
+/// Whether a type is a tracked function type one of whose binders or
+/// whose result is an `Opened` (`Known::Opened`), read as written.
+fn passes_opened(block: &Block, type_: Term) -> bool {
+    let Form::FunctionType {
+        kind: Kinded::Is(Kind::Tracked),
+        binders,
+        result,
+    } = block.form(type_)
+    else {
+        return false;
+    };
+    let opened = |type_: Term| {
+        let head = match block.form(type_) {
+            Form::Application { function, .. } => function,
+            _ => type_,
+        };
+        matches!(block.form(head), Form::Mention(target, _)
+            if resolve(block, target)
+                .is_some_and(|(other, member)| other.known(member) == Some(Known::Opened)))
+    };
+    (0..binders.len()).any(|binder| opened(binders.get(binder).type_)) || opened(result)
 }
 
 /// The changes to whole members the walk finds licences for.
