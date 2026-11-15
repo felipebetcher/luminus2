@@ -17,7 +17,7 @@
 
 use crate::front::Front;
 use crate::local::TypeLabel;
-use crate::loops::{Ends, InWork, Recursive};
+use crate::loops::{Ends, FunctionBody, InWork, Recursive};
 use crate::measure::Fuel;
 use crate::tokens::CallInWork;
 
@@ -41,9 +41,12 @@ pub(crate) enum Frame<'s> {
     /// A `type` with a label, whose constructors are written: the label
     /// names it in its body (`local.rs`).
     Type(TypeLabel<'s>),
+    /// The body of a function or a lambda written in a body: no jump
+    /// crosses it (`loops.rs`).
+    Body(FunctionBody),
 }
 
-const KINDS: usize = 8;
+const KINDS: usize = 9;
 
 /// A kind of frame.
 pub(crate) trait Framed<'s>: Sized + 's {
@@ -104,6 +107,7 @@ framed! {
     5 Fuel(Fuel),
     6 Call(CallInWork),
     7 Type(TypeLabel<'s>),
+    8 Body(FunctionBody),
 }
 
 struct Entry<'s> {

@@ -2603,7 +2603,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut value: Typed<R::Unknown>,
         name: Option<Name>,
     ) -> Rule<'s, Value<R::Unknown>, R> {
-        let holding = self.holds_bound(&mut value);
+        let holding = self.holds_bound(&mut value)?;
         let type_ = match binding.declared {
             Some(declared) => declared,
             None => value.type_(),

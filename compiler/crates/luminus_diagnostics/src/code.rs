@@ -148,7 +148,7 @@ codes! {
     ErasedWriteToOuterLocal = 4030, Error, "a write in an erased position to a local bound outside it", ["syntax.md#blocks"];
     FrameMarkOutOfPlace = 4031, Error, "the mark of a cell in the frame is taken where its cell does not end", ["memory.md"];
     RecursionNotStructural = 5001, Error, "recursion is not structural", ["syntax.md#termination"];
-    LoopCallNotInTailPosition = 5002, Error, "a call of a loop in code that runs is not in tail position, or the name of a loop is used as a value", ["values.md#loop", "syntax.md#functions"];
+    LoopCallNotInTailPosition = 5002, Error, "a call of a loop in code that runs is not in tail position", ["values.md#loop", "syntax.md#functions"];
     MayNotEndInErasedPosition = 5003, Error, "something that may not end is in an erased position", ["syntax.md#termination"];
     NotStrictlyPositive = 5004, Error, "a type mentions itself where it is not strictly positive", ["syntax.md#inductive-types"];
     CannotProveItEnds = 5005, Error, "cannot prove that it ends", ["values.md#loop"];

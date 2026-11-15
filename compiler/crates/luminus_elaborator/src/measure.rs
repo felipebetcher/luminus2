@@ -37,8 +37,10 @@
 //! **The candidates** are read in the scope of the join point's type, in
 //! the order of `values.md`: for each test `a < b` that a `match` or a
 //! binding with `else` takes apart, with a side that does not call it,
-//! whose operands are names of the head, `truncated_difference(b, a)`, of
-//! their numbers at an unsigned type; then for each written variable or
+//! `truncated_difference(b, a)`, of their numbers at an unsigned type,
+//! where both operands walk where the fuel's type stands (a literal, a
+//! binder of the head, a value over them; one that reads a local of the
+//! body gives no candidate); then for each written variable or
 //! binder of an unsigned type, `natural(x)`; of the `Natural`, `x`; of a
 //! `List`, `length(x)`; of another inductive type, `nodes(x)`, which the
 //! reading reads on a value written with a constructor (`luminus_kernel`,
@@ -362,30 +364,41 @@ fn less(
 
 /// What `b` is above `a` at the head, for a test `a < b`: the truncated
 /// difference of the two, of their numbers at an unsigned type. None
-/// where an operand is no name of the head or the two are of no number
-/// it reads.
+/// where an operand does not walk where the fuel's type stands or the
+/// two are of no number it reads.
 fn gap(
     check: &mut Ck<'_>,
     below: luminus_syntax::Node,
     above: luminus_syntax::Node,
 ) -> Elab<Option<Candidate>> {
     let statement = check.run().statement;
-    let operand = |check: &mut Ck<'_>, node| -> Option<(Value<Unknown>, &str)> {
+    let text = |node: luminus_syntax::Node| {
+        let tokens: Vec<&str> = statement
+            .tokens(node)
+            .map(|token| statement.token_text(token))
+            .collect();
+        tokens.join(" ")
+    };
+    let (a_text, b_text) = (text(below), text(above));
+    // The type of the test is that of an operand that is a local of the
+    // head, else of the first that walks.
+    let named = |check: &mut Ck<'_>, node| -> Option<Value<Unknown>> {
         let luminus_syntax::Expression::Name(token) = statement.expression(node) else {
             return None;
         };
-        let text = statement.token_text(token);
-        let (value, _) = crate::loops::local_of(check, text)?;
-        Some((value, text))
+        match crate::loops::local_of(check, statement.token_text(token))? {
+            (Value::Local(local), _) => Some(check.local_type(local)),
+            _ => None,
+        }
     };
-    let (Some((a, a_text)), Some((b, b_text))) = (operand(check, below), operand(check, above))
-    else {
+    let type_ = named(check, below).or_else(|| named(check, above));
+    let Some((a, type_)) = operand(check, below, type_)? else {
         return Ok(None);
     };
-    let Value::Local(local) = a else {
+    let Some((b, _)) = operand(check, above, Some(type_))? else {
         return Ok(None);
     };
-    let type_ = check.weak_head(check.local_type(local))?;
+    let type_ = check.weak_head(type_)?;
     Ok(match check.numeric(type_) {
         Ok(luminus_kernel::Numeric::Natural) => Some(Candidate {
             text: format!("truncated_difference({b_text}, {a_text})"),
@@ -407,6 +420,41 @@ fn gap(
         }
         _ => None,
     })
+}
+
+/// The value of an operand of a test where the fuel's type stands, at
+/// `type_` where it is known, and its type: none where it reads what the
+/// head does not hold, a local of the body, which the attempt it is
+/// walked under gives up.
+fn operand(
+    check: &mut Ck<'_>,
+    node: luminus_syntax::Node,
+    type_: Option<Value<Unknown>>,
+) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+    let trial = crate::elaboration::attempt(check);
+    let walked = check.walked_apart(|check| match type_ {
+        Some(type_) => {
+            let written = check.written_typed(type_)?;
+            let expected = check.as_expected(&written)?;
+            crate::expression::check_against(check, node, expected)
+        }
+        None => crate::expression::infer(check, node),
+    });
+    let read = walked.and_then(|walked| {
+        let typed = walked.part();
+        let value = check.value(&typed)?;
+        Ok((value, typed.type_()))
+    });
+    match read {
+        Ok(read) => {
+            crate::elaboration::keep(check, trial);
+            Ok(Some(read))
+        }
+        Err(_) => {
+            crate::elaboration::give_up(check, trial);
+            Ok(None)
+        }
+    }
 }
 
 /// The measure a binder gives, where its type gives one: `natural(x)`

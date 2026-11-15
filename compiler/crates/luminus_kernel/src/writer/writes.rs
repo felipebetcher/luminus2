@@ -782,7 +782,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         name: Option<&str>,
         constant: bool,
     ) -> Result<Value<Unknown>, Refusal<Unknown>> {
-        let holding = self.holds_bound(&mut part);
+        // The name stands where the part did, once, in its statement:
+        // what the part holds, whole, is the name's.
+        let holding = part.holding_taken();
         self.take(&part)?;
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None), &[])?;

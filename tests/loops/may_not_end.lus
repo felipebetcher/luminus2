@@ -19,6 +19,13 @@ waits_too = function (start: Count) -> Count {
     wait(start)
 };
 
+// A mention is enough: one bound to a local, never called, counts.
+binds = function (start: Count) -> Count {
+    f = wait;
+    start
+};
+erased_binds = ghost function (start: Count) -> Count { binds(start) }; //~ ERROR LUS5003
+
 // Where nothing runs, it is refused.
 erased = ghost function (start: Count) -> Count {
     wait(start) //~ ERROR LUS5003
@@ -146,3 +153,10 @@ apply = function (step: function (start: Count) -> Count, start: Count) -> (valu
 ends = function (start: Count) -> Count { start };
 applied = function (start: Count) -> Count { apply(step = ends, start).value };
 never_applied = function (start: Count) -> Count { apply(step = wait, start).value }; //~ ERROR LUS5003
+
+// A record that holds it in a field is passed on to the local, and
+// ends.
+holds_in_record = ghost function (start: Count) -> Count {
+    ops = make(start);
+    ops.size
+};

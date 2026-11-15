@@ -19,6 +19,7 @@
 //! Time: O(the binders since the depth left) beside the walks of the
 //! value and of the ends of the cells.
 
+use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Expected, Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node};
 use luminus_terms::Unknown;
@@ -98,7 +99,7 @@ pub(crate) fn leave<'s>(
                             run.context.get::<crate::loops::InWork>(jump.of).ends(),
                         )
                         .value();
-                    name(check, value, Some(asked))?
+                    broken(check, value, asked)?
                 }
                 false => None,
             };
@@ -169,6 +170,39 @@ fn hands_on(check: &Ck<'_>, value: Node) -> bool {
 
 /// The value of a path as a statement with no name, of the type asked
 /// where one is: the name. None where the path gives no value.
+/// The value of `name.break(value)` named, at the type of the loop's
+/// value: where that is the `Unit` of a loop that gives none, a value
+/// that is no `Unit` is LUS2027, as a block's is (`expression.rs`,
+/// `takes_its_type`).
+fn broken(
+    check: &mut Ck<'_>,
+    value: Option<Node>,
+    asked: Value<Unknown>,
+) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+    let Some(node) = value else {
+        return Ok(None);
+    };
+    if crate::expression::takes_its_type(check, node)
+        || !matches!(check.is_the_unit(asked), Ok(true))
+    {
+        return name(check, value, Some(asked));
+    }
+    let named = name(check, value, None)?;
+    if let Some(local) = named
+        && !matches!(
+            check.is_the_unit(check.local_type(local)),
+            Ok(true) | Err(_)
+        )
+    {
+        return Err(check.run_mut().error(
+            Code::BlockHasValue,
+            crate::elaboration::node(node),
+            Message::new("this loop gives no value: leave it with `name.break()`"),
+        ));
+    }
+    Ok(named)
+}
+
 fn name(
     check: &mut Ck<'_>,
     value: Option<Node>,

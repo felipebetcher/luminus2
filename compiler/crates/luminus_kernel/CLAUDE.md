@@ -320,8 +320,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   result, holds what may not end (`Termination::holds`), a grammar of
   field paths read by `State::below`. A mention of a definition that
   holds some gives a part that carries it (`Typed::holding`); a call,
-  a field, a constructor, a tuple, the branches of a `match`, the end
-  of a sequence and a binding pass it on, and whoever takes the part
+  a field, a constructor, a tuple, the branches of a `match` and the end
+  of a sequence pass it on, a binding passes on what is under a field
+  and takes what the value is whole as a mention, and whoever takes the part
   says where it stood: the value of the definition logs the places, an
   argument of a former stands, and anywhere else it is a mention, which
   an `unbounded` join point is too: the definition may not end there,

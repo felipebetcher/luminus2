@@ -1220,6 +1220,9 @@ pub(crate) fn own(check: &mut Ck<'_>, member: Member) -> Elab<Typed<Unknown>> {
 /// `public` name of the prelude (`resolve.rs`).
 fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknown>> {
     let written = check.run().statement.token_text(name);
+    if crate::loops::loop_named(check, written).is_some() {
+        return Err(crate::loops::misplaced_name(check, node, &[]));
+    }
     if let Some(join) = crate::loops::label_join(check, written) {
         return Ok(check.variable(Fresh::NEW, join)?);
     }
@@ -1362,14 +1365,14 @@ fn operand<'s>(
             Message::new(""),
         ));
     }
+    let mut postfixes: Vec<Postfix<'s>> = postfixes.map(|node| statement.postfix(node)).collect();
     // The name of a loop in work stands only as a jump, at an end of
     // the loop (`paths.rs`, `leave`).
     if let Expression::Name(head) = statement.expression(primary)
         && crate::loops::loop_named(check, statement.token_text(head)).is_some()
     {
-        return Err(crate::loops::not_a_jump(check, node));
+        return Err(crate::loops::misplaced_name(check, node, &postfixes));
     }
-    let mut postfixes: Vec<Postfix<'s>> = postfixes.map(|node| statement.postfix(node)).collect();
     // A name that is a root or a module is the head of a path: the
     // fields after it are steps of the path, down to a member.
     let mut reached = None;
@@ -3330,6 +3333,22 @@ fn writing<'s>(check: &mut Ck<'s>) -> Elab<Writing<'s>> {
     front::take(check).ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
 
+/// Whether a value takes the type expected of it, where a `Unit` is
+/// expected and it is asked whether it has one: a constructor and a hole
+/// do, and a block and a `match` hand the type on to what they end in,
+/// which is asked there. Any other is walked first and LUS2027 where it
+/// is no `Unit`.
+pub(crate) fn takes_its_type(check: &Ck<'_>, value: Node) -> bool {
+    matches!(
+        check.run().statement.expression(value),
+        Expression::Constructor { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::Hole
+            | Expression::Block { .. }
+            | Expression::Match { .. }
+    )
+}
+
 /// The term and the type of what a block ends in (`language/syntax.md`,
 /// Blocks). A block with no value is, where a type is expected, the
 /// value of that type with every entry left out: the tuple, or the one
@@ -3345,18 +3364,9 @@ pub(crate) fn block_value(
 ) -> Elab<Typed<Unknown>> {
     match (value, expected) {
         (Some(value), Some(expected)) => {
-            let statement = check.run().statement;
-            let takes_its_type = matches!(
-                statement.expression(value),
-                Expression::Constructor { .. }
-                    | Expression::UnnamedConstructor { .. }
-                    | Expression::Hole
-                    // A block and a `match` hand the type on to what
-                    // they end in, which is asked there.
-                    | Expression::Block { .. }
-                    | Expression::Match { .. }
-            );
-            if !takes_its_type && matches!(check.is_the_unit(expected.type_()), Ok(true)) {
+            if !takes_its_type(check, value)
+                && matches!(check.is_the_unit(expected.type_()), Ok(true))
+            {
                 let typed = infer(check, value)?;
                 if !matches!(check.is_the_unit(typed.type_()), Ok(true) | Err(_)) {
                     return Err(check.run_mut().error(
@@ -3528,6 +3538,18 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                 value,
             )?;
             addressed(check, item, name, binding)
+        }
+        // A loop as a statement gives no value: its exits give none, and
+        // a `break` with one is LUS2027 (`paths.rs`).
+        StatementForm::Expression(value)
+            if matches!(
+                check.run().statement.expression(value),
+                Expression::Loop { .. }
+            ) =>
+        {
+            let unit = unit_typed(check, value)?;
+            let unit = check.value(&unit)?;
+            bind(check, None, Some(Declared::Of(unit, false)), value).map(|_| ())
         }
         StatementForm::Expression(value) => bind(check, None, None, value).map(|_| ()),
         StatementForm::Binding {
@@ -4068,16 +4090,18 @@ fn function_with<'s>(
                 .iter()
                 .map(|entry| entry.local)
                 .collect();
-            front::body(check, result, |check| match recursive {
-                true => crate::loops::local_recursion(
-                    check,
-                    node,
-                    label.map(|label| statement.token_text(label)),
-                    (type_, &names, &locals),
-                    body,
-                    result,
-                ),
-                false => crate::loops::body(check, body, result),
+            crate::loops::function_body(check, |check| {
+                front::body(check, result, |check| match recursive {
+                    true => crate::loops::local_recursion(
+                        check,
+                        node,
+                        label.map(|label| statement.token_text(label)),
+                        (type_, &names, &locals),
+                        body,
+                        result,
+                    ),
+                    false => crate::loops::body(check, body, result),
+                })
             })
         },
     );
@@ -4199,31 +4223,33 @@ fn lambda<'s>(
                         .map(|pattern| (pattern, check.run().scope[depth + position].local))
                 })
                 .collect();
-            front::body(check, result, |check| {
-                // Each pattern is a binding of its binder, in order, in
-                // front of the body.
-                for (pattern, local) in opened {
-                    let subject = check.subject();
-                    let Value::Local(binder) = local else {
-                        return Err(luminus_kernel::Wrong::Malformed.into());
-                    };
-                    let typed = check.variable(Fresh::NEW, binder)?;
-                    let mut writing = writing(check)?;
-                    writing.new_statement();
-                    let bound = crate::rows::bind_rows(
-                        check,
-                        &mut writing,
-                        pattern,
-                        pattern,
-                        pattern,
-                        &[],
-                        (typed, local),
-                        subject,
-                    );
-                    front::put(check, writing);
-                    bound?;
-                }
-                crate::loops::body(check, body, result)
+            crate::loops::function_body(check, |check| {
+                front::body(check, result, |check| {
+                    // Each pattern is a binding of its binder, in order, in
+                    // front of the body.
+                    for (pattern, local) in opened {
+                        let subject = check.subject();
+                        let Value::Local(binder) = local else {
+                            return Err(luminus_kernel::Wrong::Malformed.into());
+                        };
+                        let typed = check.variable(Fresh::NEW, binder)?;
+                        let mut writing = writing(check)?;
+                        writing.new_statement();
+                        let bound = crate::rows::bind_rows(
+                            check,
+                            &mut writing,
+                            pattern,
+                            pattern,
+                            pattern,
+                            &[],
+                            (typed, local),
+                            subject,
+                        );
+                        front::put(check, writing);
+                        bound?;
+                    }
+                    crate::loops::body(check, body, result)
+                })
             })
         },
     );

@@ -697,7 +697,9 @@ pub(crate) fn is_jump(check: &Ck<'_>, node: Node) -> bool {
     jump(check, node).is_some()
 }
 
-/// The jump an expression is, where it is one.
+/// The jump an expression is, where it is one: a call of a loop in work
+/// whose body holds the expression outside every function written in
+/// it, which a call of the loop would leave (`FunctionBody`).
 pub(crate) fn jump<'s>(check: &Ck<'s>, node: Node) -> Option<Jump<'s>> {
     let statement = check.run().statement;
     let Expression::Operand { primary, postfixes } = statement.expression(node) else {
@@ -707,6 +709,14 @@ pub(crate) fn jump<'s>(check: &Ck<'s>, node: Node) -> Option<Jump<'s>> {
         return None;
     };
     let of = loop_named(check, statement.token_text(name))?;
+    if check
+        .run()
+        .context
+        .innermost::<FunctionBody>()
+        .is_some_and(|(body, _)| body > of)
+    {
+        return None;
+    }
     let postfixes: Vec<Postfix<'s>> = postfixes
         .map(|postfix| statement.postfix(postfix))
         .collect();
@@ -738,8 +748,29 @@ pub(crate) fn loop_named(check: &Ck<'_>, name: &str) -> Option<usize> {
     }
 }
 
-/// The error of the name of a loop where it is no jump: in code that
-/// runs a call of it comes back nowhere (LUS5002).
+/// The error of the name of a loop in an expression that is no jump at
+/// an end: a call of it, or its `break`, comes back nowhere in code that
+/// runs (LUS5002); the name is no value, and `break` is its only field
+/// (LUS2011).
+pub(crate) fn misplaced_name<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    postfixes: &[Postfix<'s>],
+) -> Stop {
+    match postfixes {
+        [Postfix::Call(_), ..] | [Postfix::Break, Postfix::Call(_), ..] => not_a_jump(check, node),
+        _ => check.run_mut().error(
+            Code::NoSuchField,
+            at_node(node),
+            Message::new(
+                "the name of a loop is no value: it is called, `name()`, or left, `name.break(value)`",
+            ),
+        ),
+    }
+}
+
+/// The error of a call of a loop where it is no jump: in code that
+/// runs it comes back nowhere (LUS5002).
 pub(crate) fn not_a_jump(check: &mut Ck<'_>, node: Node) -> Stop {
     check.run_mut().error(
         Code::LoopCallNotInTailPosition,
@@ -2032,6 +2063,21 @@ fn label_signature<'s>(
     );
     check.run_mut().leave(depth);
     Ok(typed?.0)
+}
+
+/// The body of a function or a lambda written in a body, in work: a call
+/// of a loop around it would be a jump out of the function, so it is
+/// none, and the name of the loop there is LUS5002 where code runs
+/// (`misplaced_name`).
+pub(crate) struct FunctionBody;
+
+/// Walks the body of a function or a lambda written in a body, which no
+/// jump crosses.
+pub(crate) fn function_body<'s, T>(check: &mut Ck<'s>, walk: impl FnOnce(&mut Ck<'s>) -> T) -> T {
+    check.run_mut().context.push(FunctionBody);
+    let walked = walk(check);
+    check.run_mut().context.pop::<FunctionBody>();
+    walked
 }
 
 /// The body of a function against its result: nothing of the function

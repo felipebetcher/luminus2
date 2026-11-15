@@ -14,7 +14,10 @@
 //! **What a body logs.** A mention of a definition that holds something
 //! gives a part that carries it (`Holding`); a call of it gives its
 //! result, and a projection of a field narrows the path, or drops it
-//! where no path stated passes the field. Whoever takes the part says
+//! where no path stated passes the field. A binding gives its name what
+//! the value holds under its fields, and what the value is whole, a
+//! function that may not end, is a mention where the binding stands
+//! (`holds_bound`). Whoever takes the part says
 //! where it stands: a field of what the definition in work holds logs
 //! the path there through the definition mentioned; an argument of a
 //! former stands; anywhere else the part is a mention of all it holds,
@@ -61,7 +64,8 @@ pub enum Below {
 /// what a definition holds below a path of its own, of its value, or,
 /// where `applied`, of the result of the function it is. A constructor
 /// and a tuple put what their fields hold under each field, a field of
-/// the value takes what is under it, and a binding gives it to its name.
+/// the value takes what is under it, and a binding gives what is under a
+/// field to its name and is a mention of what the value is whole.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Holding {
     places: Vec<Place>,
@@ -586,11 +590,38 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// A part bound to a name: what it holds is the name's, and stands
-    /// where the name is taken, as the value of a binding is read where
-    /// its name is ("followed through the values that hold it").
-    pub(crate) fn holds_bound(&mut self, part: &mut Typed<R::Unknown>) -> Option<Box<Holding>> {
-        part.holding_taken()
+    /// A part bound to a name. What it holds in its fields is the
+    /// name's, and stands where the name is taken, as the value of a
+    /// binding is read where its name is ("followed through the values
+    /// that hold it"). What it is whole, a function that may not end or
+    /// a value that does not end, is a mention where the binding stands:
+    /// a mention is enough, and a local holds no field it is under.
+    pub(crate) fn holds_bound(
+        &mut self,
+        part: &mut Typed<R::Unknown>,
+    ) -> Result<Option<Box<Holding>>, Wrong> {
+        let Some(holding) = part.holding_taken() else {
+            return Ok(None);
+        };
+        let (mut whole, mut under) = (Vec::new(), Vec::new());
+        for place in holding.places {
+            let is_whole = place.at.is_empty()
+                && (!place.applied
+                    || (!self.places_unknown(place.global)
+                        && self.state.below(
+                            &self.run,
+                            (place.global, &place.path),
+                            &Candidates::default(),
+                        ) == Below::Whole));
+            match is_whole {
+                true => whole.push(place),
+                false => under.push(place),
+            }
+        }
+        if !whole.is_empty() {
+            self.holding_taken(Holding { places: whole }, None)?;
+        }
+        Ok((!under.is_empty()).then(|| Box::new(Holding { places: under })))
     }
 
     /// Gives a binding what its value held.

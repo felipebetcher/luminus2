@@ -1,0 +1,34 @@
+// What the name of a loop is: no value, `break` its only field, and a
+// jump only in the body of the loop, outside every function written in
+// it.
+
+Count = free type { None, More(less: Self) };
+
+field = function (n: Count) -> Count {
+    m = n;
+    loop again { again.other() } //~ ERROR LUS2011
+};
+
+as_value = function (n: Count) -> Count {
+    m = n;
+    loop again {
+        g = again; //~ ERROR LUS2011
+        m
+    }
+};
+
+// A call inside a lambda would come back nowhere.
+in_lambda = function (n: Count) -> Count {
+    m = n;
+    loop again {
+        f = function () -> Count { again() }; //~ ERROR LUS5002
+        m
+    }
+};
+
+// A loop that is a statement gives no value.
+wrong_break = function (n: Count) -> Count {
+    m = n;
+    loop again { again.break(m) }; //~ ERROR LUS2027
+    m
+};

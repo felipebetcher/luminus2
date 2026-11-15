@@ -1329,7 +1329,7 @@ log2 = function (n: Natural, fuel: Accessible(Less, n) = every_natural_is_access
 
 **May not end.** A definition **may not end** when it has an `unbounded` loop
 or mentions a definition that may not end; a mention is enough, a call is not
-needed. The checker works it out. Such a definition runs and code that runs
+needed, and a binding of it to a local is one. The checker works it out. Such a definition runs and code that runs
 calls it freely, but it is opaque to the checker: never unfolded, never erased,
 never in a type, never a proof, and a `constant` that reaches it is stuck
 ([Constants and keys](values.md#constants-and-keys)). A mention of it, or an
