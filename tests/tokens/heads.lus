@@ -1,0 +1,71 @@
+// tokens.md, The search: the head of a request is what its type reduces
+// to: a declared former, a type variable, or a projection of a key record
+// that does not reduce. Each request below is answered.
+(Pointer, Part, Access) = std.memory;
+(Name) = std.logical;
+(Invariant, Kind) = std.invariant;
+
+// A type variable: `inner: P`.
+external give: function (P: tracked Type = _, inner: P = _) -> u64;
+by_variable = function (P: tracked Type, held: P) -> u64 {
+    give(P = P)
+};
+
+// A field of a key record, `A.Owned(1)`, as a sibling field reads it.
+R = type { (Owned: function (n: Natural) -> tracked Type, take: function (n: Natural, o: Owned(n) = _) -> u64) };
+by_field = function (A: constant R, o: A.Owned(1)) -> u64 {
+    A.take(n = 1)
+};
+
+// A type variable the call fixes to a tuple type: built from its fields.
+external Tok: function (n: Natural) -> tracked Type;
+external publish: tracked function (P: tracked Type, published: P = _) -> ();
+built = tracked function (x: Tok(0), y: Tok(1)) {
+    publish(P = (a: Tok(0), b: Tok(1)));
+};
+
+// A field of a key record with an address and a part, chosen by its
+// address as an `Allocation` is.
+Allocator = free type {
+    public (
+        Instance: ghost Type,
+        Owned: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> tracked Type,
+    ),
+};
+take = function (
+    A: constant Allocator,
+    instance: A.Instance,
+    T: Type,
+    at: Pointer(T),
+    allocation: A.Owned(instance, at, 1) = _,
+) -> (allocation: A.Owned(instance, at, 1)) {
+    (allocation)
+};
+by_key = function (
+    A: constant Allocator,
+    instance: A.Instance,
+    T: Type,
+    at: Pointer(T),
+    allocation: A.Owned(instance, at, 1),
+) -> (allocation: A.Owned(instance, at, 1)) {
+    take(A, instance, T, at)
+};
+
+// A type variable a later argument fixes: `P` is `Pair(at)` by `handle`,
+// a tuple type that the access in scope builds.
+Pair = function (at: Pointer(u64)) -> tracked Type { (value: ghost u64, access: Access(at, value)) };
+open = tracked function (name: Name = _, P: tracked Type = _, kind: Kind = _, level: Natural = _, handle: Invariant(name, P, kind, level), inside: P = _)
+    -> (inside = _) {
+    (inside = inside)
+};
+by_later_argument = function (at: Pointer(u64), name: Name, fact: Invariant(name, Pair(at), .Atomic, 1), value: ghost u64, access: Access(at, value))
+    -> (inside: Pair(at) = _) {
+    open(handle = fact);
+};
+
+// Two fields of one key record are two heads: the token of one does not
+// answer a request of the other.
+Two = type { (One: tracked Type, Other: tracked Type, use_other: function (o: Other = _) -> u64) };
+other_head = function (A: constant Two, one: A.One) -> u64 {
+    A.use_other() //~ ERROR LUS4018
+};

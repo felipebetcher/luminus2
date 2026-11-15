@@ -23,7 +23,7 @@ pub(super) fn by_address(
     // The tokens of the class of the address first; where none of them
     // answers, every other token of the former, which only decided
     // equality can prove the same.
-    let (mut live, mut spent) = at_class(check, asked.head, address)?;
+    let (mut live, mut spent) = at_class(check, asked.key(), address)?;
     live.retain(|held| Some(held.local) != given);
     let mut same = Vec::new();
     let mut below = Vec::new();
@@ -60,7 +60,7 @@ pub(super) fn by_address(
         same.push((mended, None, true));
     }
     if same.is_empty() {
-        let (live, others) = candidates(check, asked.head)?;
+        let (live, others) = candidates(check, asked.key())?;
         for held in live.into_iter().filter(|held| Some(held.local) != given) {
             if compared.contains(&(held.local, held.path.clone())) {
                 continue;
@@ -180,16 +180,7 @@ pub(super) fn by_address(
 
 /// Whether a request is for an `Access`, which a mend gives.
 fn asks_access(check: &mut Ck<'_>, asked: &Asked) -> bool {
-    check
-        .run_mut()
-        .role(Role::Access)
-        .is_some_and(|(block, member)| {
-            asked.head
-                == (
-                    crate::constructors::address(Some(block)).unwrap_or(0),
-                    member.index() as u32,
-                )
-        })
+    role_head(check, Role::Access).is_some_and(|access| asked.head == access)
 }
 
 /// A token proved at the address asked: the proof where its address does
@@ -349,15 +340,11 @@ pub(crate) fn token_of_field(
     field: u32,
 ) -> Elab<Option<Held>> {
     use crate::addresses::Relation;
-    let Some((block, member)) = check.run_mut().role(Role::Access) else {
+    let Some(access) = role_head(check, Role::Access) else {
         return Ok(None);
     };
-    let access_head = (
-        crate::constructors::address(Some(block)).unwrap_or(0),
-        member.index() as u32,
-    );
     let asked = crate::addresses::read(check, address)?;
-    let (live, _) = candidates(check, access_head)?;
+    let (live, _) = candidates(check, (&access, None))?;
     for held in live {
         let Some([_, theirs, _, _]) = check.access_parts(held.type_)? else {
             continue;

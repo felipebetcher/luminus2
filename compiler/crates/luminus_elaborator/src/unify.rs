@@ -773,7 +773,7 @@ pub(crate) struct Hypotheses {
     never_built: Vec<Hypothesis>,
     /// The tokens, by the head of their type: each a local or a field at
     /// any depth of one (`tokens/`).
-    by_token_head: std::collections::HashMap<(usize, u32), Vec<Token>>,
+    by_token_head: std::collections::HashMap<crate::tokens::Head, Vec<Token>>,
     /// The same tokens, by the root of their address as written
     /// (`addresses.rs`).
     by_root: std::collections::HashMap<crate::addresses::Root, Vec<Token>>,
@@ -861,7 +861,7 @@ struct Linked {
 pub(crate) struct Token {
     position: u32,
     entered: u32,
-    pub(crate) head: (usize, u32),
+    pub(crate) head: crate::tokens::Head,
     pub(crate) local: luminus_kernel::Local<Unknown>,
     pub(crate) path: Vec<u32>,
     pub(crate) type_: Value<Unknown>,
@@ -984,8 +984,10 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     check.known_head(type_),
                     Ok(Some(luminus_terms::Known::Frame))
                 )
-                && let Some(head) = head_of(check, type_)?
+                && let Some(head) = crate::tokens::token_head(check, type_)?
             {
+                let address = crate::tokens::address_of(check, type_)?;
+                let root = crate::addresses::key(check, &head, address)?;
                 let found = Token {
                     position: position as u32,
                     entered,
@@ -994,8 +996,6 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     path: path.clone(),
                     type_,
                 };
-                let address = crate::tokens::address_of(check, type_)?;
-                let root = crate::addresses::key(check, head, address)?;
                 let hypotheses = &mut check.run_mut().logs.hypotheses;
                 hypotheses
                     .by_root
@@ -1004,7 +1004,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     .push(found.clone());
                 hypotheses
                     .by_token_head
-                    .entry(head)
+                    .entry(found.head.clone())
                     .or_default()
                     .push(found);
             }
@@ -1204,7 +1204,7 @@ pub(crate) fn tokens_at(check: &mut Ck<'_>, root: crate::addresses::Root) -> Ela
 
 /// The tokens in scope where the walk stands whose type has the head
 /// `head`, innermost first. O(the tokens of that head).
-pub(crate) fn tokens_here(check: &mut Ck<'_>, head: (usize, u32)) -> Elab<Vec<Token>> {
+pub(crate) fn tokens_here(check: &mut Ck<'_>, head: &crate::tokens::Head) -> Elab<Vec<Token>> {
     enter_scope(check)?;
     let run = check.run_mut();
     let indexed = &run.logs.hypotheses.indexed;
@@ -1212,7 +1212,7 @@ pub(crate) fn tokens_here(check: &mut Ck<'_>, head: (usize, u32)) -> Elab<Vec<To
         .logs
         .hypotheses
         .by_token_head
-        .get(&head)
+        .get(head)
         .map(|tokens| {
             tokens
                 .iter()

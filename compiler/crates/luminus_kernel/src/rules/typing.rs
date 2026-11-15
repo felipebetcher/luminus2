@@ -1825,7 +1825,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Which binders of a telescope, from where it is, a driver gives
-    /// last, given which it leaves out: each binder of class `tracked`
+    /// last, given which it leaves out: each binder of class `tracked`,
+    /// or of a type that may be of that class once the call fixes it,
     /// or whose type the driver searches for (`searched`, the facts of an
     /// elaborator) left out, each binder left out
     /// that the type of one given last reads, and each binder left out
@@ -1858,11 +1859,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let binder = self.next_binder(&walk)?;
             let type_ = self.parameter(&walk)?;
             computed.push(compiled && self.computed_binder(&walk, &binder, type_)?);
+            // A token, or a binder whose type may be one where the call
+            // fixes it, as a variable of `tracked Type`: its driver reads
+            // what it is once the other arguments are walked.
             let token = left_out.get(position) == Some(&true)
                 && !binder.constant
                 && (matches!(self.class_of(type_), Ok(class)
-                    if class.in_program == crate::rules::class::Answer::No
-                        && class.used_once == crate::rules::class::Answer::Yes)
+                    if class.in_program != crate::rules::class::Answer::Yes
+                        && class.used_once != crate::rules::class::Answer::No)
                     || searched(self, type_));
             last.push(token);
             types.push(type_);

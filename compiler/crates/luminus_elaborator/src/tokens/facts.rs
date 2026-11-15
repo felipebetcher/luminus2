@@ -36,7 +36,11 @@ pub(super) fn facts_answering(check: &mut Ck<'_>, node: Node, asked: &Asked) -> 
         fixed.push(!is_open(check, argument)?);
     }
     let mut answering: Vec<FactFit> = Vec::new();
-    'facts: for (value, held) in crate::unify::facts_here(check, asked.head)? {
+    // A fact is a declared former (`Check::is_fact`).
+    let Head::Former(block, member) = asked.head else {
+        return Ok(Vec::new());
+    };
+    'facts: for (value, held) in crate::unify::facts_here(check, (block, member))? {
         let mut target = held;
         for (position, &argument) in asked.arguments.iter().enumerate() {
             if !fixed[position] {

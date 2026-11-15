@@ -14,14 +14,22 @@
 //! unknown for the end of its statement (`unify.rs`, `settle_token`),
 //! where only a token as it stands answers it.
 //!
-//! **A request** is the type of the binder: a former and its arguments.
-//! The search reads three of them by their type in the former's
-//! declaration, with no list of names: the first of type `Pointer(_)` is
+//! **A request** is the type of the binder: a head and its arguments
+//! (`Head`, `request.rs`, `headed`). The head is what the type reduces to:
+//! a declared former, or a value that does not reduce, a type variable
+//! `P` or a spine such as `A.Owned` of a key record `A`, the arguments
+//! being those of its last call. The search reads three of them by their
+//! type in the type of the head, a former's declaration or the type of
+//! the spine, with no list of names: the first of type `Pointer(_)` is
 //! the address, one of type `Part` the part, one of type `Content(_)` the
-//! content. So `Access`, `Allocation`, `Frozen` and `Seen` are chosen by
-//! their address, and `Stake` by all its arguments.
+//! content. So `Access`, `Allocation`, `Frozen`, `Seen` and `A.Owned` are
+//! chosen by their address, and `Stake` by all its arguments. A binder
+//! whose type is not known where the call is read, as `inside: P` with
+//! `P` fixed by a later argument, is given last too, and searched for
+//! where the other arguments ended if its type is then a token's
+//! (`requests`).
 //!
-//! **Candidates** are the tokens of the scope whose type has that former,
+//! **Candidates** are the tokens of the scope whose type has that head,
 //! each a local or a field at any depth of one held `tracked`
 //! (`Check::held_local`, so a field of a value held `tracked` of a
 //! `ghost type` is one; `unify.rs`, `Hypotheses`), that no use on the
@@ -144,7 +152,69 @@ pub(crate) use facts::{fact, is_fact};
 pub(crate) use frozen::{refrozen, refrozen_in_front};
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
 pub(crate) use report::no_room;
-pub(crate) use request::{Proved, address_of, prove};
+pub(crate) use request::{Proved, address_of, prove, token_head};
+
+/// What a request is answered by, and the tokens of the scope are kept
+/// by: the head their type reduces to (`language/tokens.md`, The search).
+/// A declared former, or the former of a `type`, is its member. Any other
+/// head is a value that does not reduce, a variable `P` or a spine of
+/// projections and calls such as `A.Owned`, kept by the local or the
+/// member with no body it starts from and the fields projected on the
+/// way. Two spines of one key are one head where their values convert,
+/// which the search asks of each candidate (`request.rs`, `same_head`):
+/// a call inside a spine, `F(x).Owned`, is no part of its key.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) enum Head {
+    Former(usize, u32),
+    Spine { root: Rooted, fields: Vec<u32> },
+}
+
+/// What a spine that does not reduce starts from.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Rooted {
+    Local(Local<Unknown>),
+    Member(usize, u32),
+}
+
+/// The key of a member of a block: the address of the block and the
+/// member's index.
+fn member_key(
+    block: Option<&std::sync::Arc<luminus_terms::Block>>,
+    member: luminus_terms::Member,
+) -> (usize, u32) {
+    (
+        crate::constructors::address(block).unwrap_or(0),
+        member.index() as u32,
+    )
+}
+
+impl Head {
+    /// The head of a declared former, a member of a block.
+    pub(crate) fn former(
+        block: Option<&std::sync::Arc<luminus_terms::Block>>,
+        member: luminus_terms::Member,
+    ) -> Self {
+        let (block, member) = member_key(block, member);
+        Self::Former(block, member)
+    }
+}
+
+impl Rooted {
+    /// A spine that starts from a member of a block.
+    pub(crate) fn member(
+        block: Option<&std::sync::Arc<luminus_terms::Block>>,
+        member: luminus_terms::Member,
+    ) -> Self {
+        let (block, member) = member_key(block, member);
+        Self::Member(block, member)
+    }
+}
+
+/// The head of the former that plays a role of the library.
+pub(crate) fn role_head(check: &mut Ck<'_>, role: Role) -> Option<Head> {
+    let (block, member) = check.run_mut().role(role)?;
+    Some(Head::former(Some(block), member))
+}
 
 /// The arguments of a token type the search reads by their type.
 #[derive(Clone, Copy, Default)]
@@ -167,12 +237,23 @@ pub(super) struct Asking {
 
 /// A token type read by its former.
 pub(super) struct Asked {
-    pub(super) head: (usize, u32),
+    pub(super) head: Head,
+    /// The value of a head that is no former, which a candidate's
+    /// converts with (`same_head`).
+    pub(super) function: Option<Value<Unknown>>,
     pub(super) arguments: Vec<Value<Unknown>>,
     pub(super) roles: Roles,
     /// The type of each argument, as the former's binder reads it under
     /// the arguments before it: the type a comparison of it is decided at.
     pub(super) types: Vec<Value<Unknown>>,
+}
+
+impl Asked {
+    /// What its candidates are read by: its head, and the value of a head
+    /// that is no former.
+    pub(super) fn key(&self) -> (&Head, Option<Value<Unknown>>) {
+        (&self.head, self.function)
+    }
 }
 
 /// A token in hand: the local and the fields read of it to reach it, and
@@ -188,12 +269,12 @@ pub(crate) struct Held {
 pub(super) type Spent = (Held, Option<crate::names::Place>);
 
 /// A call whose arguments are walked: which of its binders are given
-/// last, the tokens asked among them with their types where they were
-/// first asked, and what the search found for them, once it ran, before
-/// any binder given last is asked again.
+/// last, the tokens asked among them with their types and marks where
+/// they were first asked, and what the search found for them, once it
+/// ran, before any binder given last is asked again.
 pub(crate) struct CallInWork {
     pub(super) last: Vec<bool>,
-    pub(super) asked: Vec<(usize, Value<Unknown>)>,
+    pub(super) asked: Vec<(usize, Value<Unknown>, Option<luminus_terms::Class>)>,
     pub(super) found: Option<Vec<(usize, Answer)>>,
 }
 
@@ -248,12 +329,41 @@ pub(crate) fn goes_last(check: &Ck<'_>, position: usize) -> bool {
         .unwrap_or(false)
 }
 
-/// Notes a token the call in work gives last, with its type where it is
-/// first asked.
-pub(crate) fn asked_last(check: &mut Ck<'_>, position: usize, type_: Value<Unknown>) {
+/// Notes a token the call in work gives last, with its type and mark
+/// where it is first asked: one held `tracked`, a fact, or one whose type
+/// is not known there, as `inside: P` with `P` fixed by a later argument,
+/// which the search reads once the other arguments are walked.
+pub(crate) fn asked_last(
+    check: &mut Ck<'_>,
+    position: usize,
+    type_: Value<Unknown>,
+    mark: Option<luminus_terms::Class>,
+) {
     if let Some(call) = check.run_mut().context.last_mut::<CallInWork>() {
-        call.asked.push((position, type_));
+        call.asked.push((position, type_, mark));
     }
+}
+
+/// The requests of the call in work, where the search runs: those noted
+/// whose type is held `tracked` or is a fact, or is still not known, in
+/// which case the request waits. One whose type turned out to hold no
+/// token is left to its driver.
+fn requests(check: &mut Ck<'_>) -> Elab<Vec<(usize, Value<Unknown>)>> {
+    let Some(call) = check.run().context.last::<CallInWork>() else {
+        return Ok(Vec::new());
+    };
+    let noted = call.asked.clone();
+    let mut asked = Vec::with_capacity(noted.len());
+    for (position, type_, mark) in noted {
+        let token = matches!(
+            check.held(mark, type_, luminus_kernel::Held::Linear),
+            Ok(luminus_kernel::Held::Tracked) | Err(luminus_kernel::Refusal::Stuck(_))
+        );
+        if token || is_fact(check, type_)? {
+            asked.push((position, type_));
+        }
+    }
+    Ok(asked)
 }
 
 /// The tokens and facts of the call in work given last, searched for
@@ -271,10 +381,10 @@ pub(crate) fn asked_last(check: &mut Ck<'_>, position: usize, type_: Value<Unkno
 /// with one candidate first and no backtracking (Fromherz et al., ICFP
 /// 2021, 4). O(the requests squared) counts of candidates.
 pub(crate) fn search_call(check: &mut Ck<'_>, node: Node) -> Elab<()> {
-    let Some(call) = check.run().context.last::<CallInWork>() else {
+    if check.run().context.last::<CallInWork>().is_none() {
         return Ok(());
-    };
-    let asked = call.asked.clone();
+    }
+    let asked = requests(check)?;
     let mut answers: Vec<Option<Answer>> = vec![None; asked.len()];
     let mut taken: Vec<Held> = Vec::new();
     // The requests one candidate answers, one at a time.
@@ -464,7 +574,7 @@ fn source_of(
         return Ok(None);
     }
     let asked_address = crate::addresses::read(check, address)?;
-    let (live, _) = at_class(check, asked.head, address)?;
+    let (live, _) = at_class(check, asked.key(), address)?;
     let mut above = None;
     for held in live {
         let theirs = argument_of(check, held.type_, at)?;
@@ -514,7 +624,7 @@ fn answered_by_one(
     if asked.roles.address.is_some() {
         return Ok(false);
     }
-    let (mut live, _) = candidates(check, asked.head)?;
+    let (mut live, _) = candidates(check, asked.key())?;
     live.retain(|held| !taken.iter().any(|other| same_token(other, held)));
     Ok(answering(check, node, &asked, live)?.len() == 1)
 }
@@ -719,7 +829,7 @@ pub(crate) fn answer(
             },
         )?,
         None => {
-            let (mut live, spent) = candidates(check, asked.head)?;
+            let (mut live, spent) = candidates(check, asked.key())?;
             live.retain(|held| Some(held.local) != given);
             by_arguments(check, node, &asked, live, &spent, true)?
         }
@@ -728,11 +838,6 @@ pub(crate) fn answer(
         Found::Token(held) => Some(held),
         Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted => None,
     })
-}
-
-/// The former at the head of a token type, as the search reads it.
-pub(crate) fn former_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<(usize, u32)>> {
-    Ok(read(check, type_)?.map(|asked| asked.head))
 }
 
 /// The search: the token that answers a request, with the moves it takes
@@ -779,7 +884,7 @@ pub(super) fn find_among(
             },
         ),
         None => {
-            let (mut live, spent) = candidates(check, asked.head)?;
+            let (mut live, spent) = candidates(check, asked.key())?;
             live.retain(|held| !taken.iter().any(|other| same_token(other, held)));
             by_arguments(check, node, &asked, live, &spent, moves)
         }
@@ -787,12 +892,12 @@ pub(super) fn find_among(
     let mut found = answer(check)?;
     // A token in the content of an access in scope is reached by cutting
     // the access (`language/tokens.md`, Opening), one cut at a time.
-    while moves && matches!(found, Found::Missing(_)) && opened_content(check, node, asked.head)? {
+    while moves && matches!(found, Found::Missing(_)) && opened_content(check, node, &asked.head)? {
         found = answer(check)?;
     }
     // So is a token in a field of a `tracked` value whose type leaves one
     // constructor, by taking the value apart.
-    while moves && matches!(found, Found::Missing(_)) && opened_alone(check, node, asked.head)? {
+    while moves && matches!(found, Found::Missing(_)) && opened_alone(check, node, &asked.head)? {
         found = answer(check)?;
     }
     match found {
@@ -800,7 +905,7 @@ pub(super) fn find_among(
         Found::Missing(_) if moves && buildable(check, type_)? => Ok(Found::Built),
         Found::Missing(_) if contradicts(check, node)? => Ok(Found::Refuted),
         Found::Missing(went) => {
-            let (live, _) = candidates(check, asked.head)?;
+            let (live, _) = candidates(check, asked.key())?;
             let request = crate::printer::printed(check, type_);
             let read: Vec<Named> = live
                 .iter()
@@ -841,15 +946,11 @@ fn contradicts(check: &mut Ck<'_>, node: Node) -> Elab<bool> {
 
 /// Cuts an access in scope whose content holds, in a field, a token of
 /// the former `head`: whether one was cut.
-pub(super) fn opened_content(check: &mut Ck<'_>, node: Node, head: (usize, u32)) -> Elab<bool> {
-    let Some((block, member)) = check.run_mut().role(Role::Access) else {
+pub(super) fn opened_content(check: &mut Ck<'_>, node: Node, head: &Head) -> Elab<bool> {
+    let Some(access) = role_head(check, Role::Access) else {
         return Ok(false);
     };
-    let access_head = (
-        crate::constructors::address(Some(block)).unwrap_or(0),
-        member.index() as u32,
-    );
-    let (live, _) = candidates(check, access_head)?;
+    let (live, _) = candidates(check, (&access, None))?;
     for held in live {
         let Some([of, _, content, part]) = check.access_parts(held.type_)? else {
             continue;
@@ -864,7 +965,7 @@ pub(super) fn opened_content(check: &mut Ck<'_>, node: Node, head: (usize, u32))
         let mut holds = false;
         for piece in pieces {
             if let luminus_kernel::Piece::Token { type_, .. } = piece
-                && crate::unify::head_of(check, type_)? == Some(head)
+                && token_head(check, type_)?.as_ref() == Some(head)
             {
                 holds = true;
             }
@@ -883,7 +984,7 @@ pub(super) fn opened_content(check: &mut Ck<'_>, node: Node, head: (usize, u32))
 /// (`language/tokens.md`, Opening): whether one was. A value of one
 /// constructor needs none, since its fields are read through it. O(the
 /// tokens live in scope, and the fields of the constructor of each).
-pub(super) fn opened_alone(check: &mut Ck<'_>, node: Node, head: (usize, u32)) -> Elab<bool> {
+pub(super) fn opened_alone(check: &mut Ck<'_>, node: Node, head: &Head) -> Elab<bool> {
     for (_, local) in crate::unify::live_tokens(check)?.into_iter().rev() {
         let weak = check.weak_head(check.local_type(local))?;
         if crate::expression::field_signs(check, weak)?.is_some()
@@ -920,13 +1021,13 @@ pub(super) fn opened_alone(check: &mut Ck<'_>, node: Node, head: (usize, u32)) -
 fn reaches(
     check: &mut Ck<'_>,
     type_: Value<Unknown>,
-    head: (usize, u32),
-    seen: &mut Vec<(usize, u32)>,
+    head: &Head,
+    seen: &mut Vec<Head>,
 ) -> Elab<bool> {
-    let Some(former) = crate::unify::head_of(check, type_)? else {
+    let Some(former) = token_head(check, type_)? else {
         return Ok(false);
     };
-    if former == head {
+    if &former == head {
         return Ok(true);
     }
     if seen.contains(&former) {

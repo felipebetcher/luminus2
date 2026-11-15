@@ -1,7 +1,12 @@
-//! What a request is and which candidates answer it: the former of its
+//! What a request is and which candidates answer it: the head of its
 //! type and the arguments the search reads by their type, the tokens of
 //! the scope by head and by the root of their address, and the comparison
 //! of two arguments, by conversion and then by decided equality.
+//!
+//! The head is keyed as Lean 4 keys its discrimination trees, by the
+//! symbol at the head with a local (`.fvar`) and a projection (`.proj`)
+//! as keys too, and the candidates of a key are then compared by
+//! conversion where Lean asks `isDefEq` (`same_head`).
 //!
 //! The comparison is VeriFast's and Silicon's: VeriFast compares the
 //! arguments of a heap chunk by physical equality, then an SMT query
@@ -16,14 +21,130 @@
 
 use super::*;
 
-/// The former of a token type and its arguments, with the role of each
-/// the search reads; none where the type is not known yet to be one.
-pub(super) fn read(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Asked>> {
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(_, arguments), forced) = check.shape(weak)? else {
+/// A token type read at its weak head: its head, the value of the head
+/// where it is no former, and the arguments of its last call.
+pub(crate) struct Headed {
+    pub(crate) head: Head,
+    pub(crate) function: Option<Value<Unknown>>,
+    arguments: Option<luminus_kernel::Arguments>,
+    forced: Value<Unknown>,
+}
+
+/// Reads the head of a token type (`Head`): a former called, a variable,
+/// or a spine of projections and calls that does not reduce, its last
+/// call taken off as the arguments. None for a type with no head: an
+/// unknown, which the request waits on; a `match` or a statement that
+/// waits, which the program names the token of; and a type that may
+/// convert with one of another head (`unify.rs`, `head_of`). O(the
+/// spine).
+pub(crate) fn headed(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Headed>> {
+    use luminus_kernel::{EliminationShape, HeadShape};
+    if matches!(
+        check.known_head(type_)?,
+        Some(
+            luminus_terms::Known::Equal { .. }
+                | luminus_terms::Known::Unit
+                | luminus_terms::Known::Empty
+        )
+    ) {
         return Ok(None);
+    }
+    let weak = check.weak_head(type_)?;
+    let (shape, forced) = check.shape(weak)?;
+    let neutral = match shape {
+        Shape::Rigid(of, arguments) => {
+            return Ok(Some(Headed {
+                head: Head::former(of.block, of.member),
+                function: None,
+                arguments,
+                forced,
+            }));
+        }
+        Shape::Local(local) => {
+            return Ok(Some(Headed {
+                head: Head::Spine {
+                    root: Rooted::Local(local),
+                    fields: Vec::new(),
+                },
+                function: Some(forced),
+                arguments: None,
+                forced,
+            }));
+        }
+        Shape::Neutral(neutral) => neutral,
+        _ => return Ok(None),
     };
-    let Some(head) = crate::unify::head_of(check, forced)? else {
+    let shape = check.neutral(neutral);
+    // A call of a definition that does not unfold is the former of a type.
+    if let (HeadShape::Definition(of), Some(EliminationShape::Apply(arguments)), None) =
+        (shape.head, shape.elimination, shape.of)
+    {
+        return Ok(Some(Headed {
+            head: Head::former(of.block, of.member),
+            function: None,
+            arguments: Some(arguments),
+            forced,
+        }));
+    }
+    let root = match shape.head {
+        HeadShape::Local(local) => Rooted::Local(local),
+        HeadShape::Definition(of) => Rooted::member(of.block, of.member),
+        HeadShape::Member(member) => match check.shape(member)? {
+            (Shape::Rigid(of, _), _) => Rooted::member(of.block, of.member),
+            _ => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    // The value under the last call, and the spine below it.
+    let (function, arguments, mut below) = match shape.elimination {
+        Some(EliminationShape::Apply(arguments)) => {
+            let function = match (shape.of, shape.head) {
+                (Some(of), _) => Value::Neutral(of),
+                (None, HeadShape::Local(local)) => Value::Local(local),
+                (None, HeadShape::Member(member)) => member,
+                _ => return Ok(None),
+            };
+            (function, Some(arguments), shape.of)
+        }
+        _ => (forced, None, Some(neutral)),
+    };
+    let mut fields = Vec::new();
+    while let Some(at) = below {
+        let step = check.neutral(at);
+        match step.elimination {
+            Some(EliminationShape::Project(field)) => fields.push(field),
+            Some(EliminationShape::Apply(_)) | None => {}
+            Some(_) => return Ok(None),
+        }
+        below = step.of;
+    }
+    fields.reverse();
+    Ok(Some(Headed {
+        head: Head::Spine { root, fields },
+        function: Some(function),
+        arguments,
+        forced,
+    }))
+}
+
+/// The head of a token type, as the search reads it.
+pub(crate) fn token_head(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Head>> {
+    Ok(headed(check, type_)?.map(|headed| headed.head))
+}
+
+/// A token type read by its head and its arguments, with the role of each
+/// the search reads; none where the type is not known yet to have a head.
+/// The roles are read off the type of the head: a former's declared type,
+/// or the type of the value of a spine, `A.Owned`, whose binders say the
+/// same as a former's.
+pub(super) fn read(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Asked>> {
+    let Some(Headed {
+        head,
+        function,
+        arguments,
+        forced,
+    }) = headed(check, type_)?
+    else {
         return Ok(None);
     };
     let mut values = Vec::new();
@@ -37,12 +158,17 @@ pub(super) fn read(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Ask
     if values.is_empty() {
         return Ok(Some(Asked {
             head,
+            function,
             arguments: values,
             roles,
             types,
         }));
     }
-    let Some(declared) = check.head_type(forced)? else {
+    let declared = match function {
+        None => check.head_type(forced)?,
+        Some(function) => check.type_of_waiting(function)?,
+    };
+    let Some(declared) = declared else {
         return Ok(None);
     };
     let mut telescope = check.telescope(declared)?;
@@ -63,6 +189,7 @@ pub(super) fn read(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Ask
     }
     Ok(Some(Asked {
         head,
+        function,
         arguments: values,
         roles,
         types,
@@ -116,19 +243,24 @@ pub(crate) fn address_of(
     Ok(asked.roles.address.map(|at| asked.arguments[at]))
 }
 
-/// The tokens of a former in scope, innermost first: those no use on the
-/// path to here spent, and those spent with where.
-pub(super) fn candidates(check: &mut Ck<'_>, head: (usize, u32)) -> Elab<(Vec<Held>, Vec<Spent>)> {
+/// The tokens of a head in scope, innermost first: those no use on the
+/// path to here spent, and those spent with where. `function`, the value
+/// of a head that is no former, is what each candidate's converts with.
+pub(super) fn candidates(
+    check: &mut Ck<'_>,
+    (head, function): (&Head, Option<Value<Unknown>>),
+) -> Elab<(Vec<Held>, Vec<Spent>)> {
     let tokens = crate::unify::tokens_here(check, head)?;
+    let tokens = same_head(check, function, tokens)?;
     sorted(check, tokens)
 }
 
-/// The tokens of a former in scope at the roots of the class of an
+/// The tokens of a head in scope at the roots of the class of an
 /// address (`addresses.rs`), innermost first by root: those no use on the
 /// path to here spent, and those spent with where.
 pub(super) fn at_class(
     check: &mut Ck<'_>,
-    head: (usize, u32),
+    (head, function): (&Head, Option<Value<Unknown>>),
     address: Value<Unknown>,
 ) -> Elab<(Vec<Held>, Vec<Spent>)> {
     let roots = match crate::addresses::key(check, head, Some(address))? {
@@ -143,10 +275,34 @@ pub(super) fn at_class(
         tokens.extend(
             crate::unify::tokens_at(check, root)?
                 .into_iter()
-                .filter(|token| token.head == head),
+                .filter(|token| &token.head == head),
         );
     }
+    let tokens = same_head(check, function, tokens)?;
     sorted(check, tokens)
+}
+
+/// The tokens of one key whose head is the one asked: for a head that is
+/// no former, those whose value converts with `function` (`Head`). One
+/// conversion of two spines for each.
+fn same_head(
+    check: &mut Ck<'_>,
+    function: Option<Value<Unknown>>,
+    tokens: Vec<crate::unify::Token>,
+) -> Elab<Vec<crate::unify::Token>> {
+    let Some(function) = function else {
+        return Ok(tokens);
+    };
+    let mut kept = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        let Some(theirs) = headed(check, token.type_)?.and_then(|headed| headed.function) else {
+            continue;
+        };
+        if check.converts_as_it_stands(theirs, function)? {
+            kept.push(token);
+        }
+    }
+    Ok(kept)
 }
 
 /// Tokens of the scope sorted into those no use on the path to here
@@ -279,8 +435,11 @@ pub(super) fn argument_of(
     type_: Value<Unknown>,
     position: usize,
 ) -> Elab<Value<Unknown>> {
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+    let Some(Headed {
+        arguments: Some(arguments),
+        ..
+    }) = headed(check, type_)?
+    else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     Ok(check.argument_at(arguments, position)?)

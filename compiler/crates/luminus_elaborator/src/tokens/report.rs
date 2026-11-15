@@ -37,7 +37,7 @@ pub(super) fn part_short(
         message,
     );
     let spent =
-        at_class(check, asked.head, address).map_or_else(|_| Vec::new(), |(_, spent)| spent);
+        at_class(check, asked.key(), address).map_or_else(|_| Vec::new(), |(_, spent)| spent);
     for (went, place) in spent {
         let Some(place) = place else {
             continue;
@@ -61,7 +61,7 @@ pub(super) fn part_short(
 pub(super) fn missing(
     check: &mut Ck<'_>,
     node: Node,
-    request: Option<(String, Vec<Named>, (usize, u32))>,
+    request: Option<(String, Vec<Named>, Head)>,
     went: Option<crate::names::Place>,
 ) -> Stop {
     let message = match request {
@@ -192,7 +192,7 @@ pub(super) fn several_facts(
 /// as in an erased function, where a reader may take it for a token
 /// (`language/tokens.md`, Candidates): its name. O(the scope), on the
 /// way to an error.
-fn ghost_held(check: &mut Ck<'_>, head: (usize, u32)) -> Option<String> {
+fn ghost_held(check: &mut Ck<'_>, head: Head) -> Option<String> {
     for position in (0..check.run().scope.len()).rev() {
         let Value::Local(local) = check.run().scope[position].local else {
             continue;
@@ -201,7 +201,7 @@ fn ghost_held(check: &mut Ck<'_>, head: (usize, u32)) -> Option<String> {
             continue;
         }
         let type_ = check.local_type(local);
-        if crate::unify::head_of(check, type_).ok()? == Some(head) {
+        if token_head(check, type_).ok()?.as_ref() == Some(&head) {
             return Some(format!("`{}`", check.run().named_local(local)));
         }
     }

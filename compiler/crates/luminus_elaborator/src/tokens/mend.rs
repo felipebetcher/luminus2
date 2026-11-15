@@ -3,15 +3,6 @@
 
 use super::*;
 
-/// The head of the `Shell` of the module of memory.
-pub(super) fn shell_head(check: &mut Ck<'_>) -> Option<(usize, u32)> {
-    let (block, member) = check.run_mut().role(Role::Shell)?;
-    Some((
-        crate::constructors::address(Some(block)).unwrap_or(0),
-        member.index() as u32,
-    ))
-}
-
 /// The access at an address mended from the pieces of its cut, where its
 /// shell is in scope: each piece is found at its own address, itself
 /// mended where its own shell is there, and the content is the one asked,
@@ -24,10 +15,10 @@ pub(super) fn mended_at(
     asked: Option<Value<Unknown>>,
     target: &crate::addresses::Address,
 ) -> Elab<Option<Held>> {
-    let Some(head) = shell_head(check) else {
+    let Some(head) = role_head(check, Role::Shell) else {
         return Ok(None);
     };
-    let (live, _) = at_class(check, head, target.root)?;
+    let (live, _) = at_class(check, (&head, None), target.root)?;
     let mut shell = None;
     for held in live {
         let Some([_, at, ..]) = check.shell_parts(held.type_)? else {
@@ -199,14 +190,10 @@ pub(super) fn piece_at(
     node: Node,
     target: &crate::addresses::Address,
 ) -> Elab<Option<Held>> {
-    let Some((block, member)) = check.run_mut().role(Role::Access) else {
+    let Some(head) = role_head(check, Role::Access) else {
         return Ok(None);
     };
-    let head = (
-        crate::constructors::address(Some(block)).unwrap_or(0),
-        member.index() as u32,
-    );
-    let (live, _) = at_class(check, head, target.root)?;
+    let (live, _) = at_class(check, (&head, None), target.root)?;
     for held in live {
         let Some([_, at, ..]) = check.access_parts(held.type_)? else {
             continue;
@@ -248,10 +235,10 @@ pub(super) fn named_tokens(check: &mut Ck<'_>, taken: Value<Unknown>) -> Elab<Ve
 
 /// A token in scope of a type all of whose values are one.
 pub(super) fn token_of_type(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Held>> {
-    let Some(head) = crate::unify::head_of(check, type_)? else {
+    let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };
-    let (live, _) = candidates(check, head)?;
+    let (live, _) = candidates(check, asked.key())?;
     for held in live {
         if check.converts_as_it_stands(held.type_, type_)? {
             return Ok(Some(held));

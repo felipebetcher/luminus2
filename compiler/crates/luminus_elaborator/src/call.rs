@@ -395,8 +395,10 @@ fn left_out(
         }
         if !parameter.last {
             let type_ = parameter.expected.type_();
-            if matches!(held, Ok(Held::Tracked)) || crate::tokens::is_fact(check, type_)? {
-                crate::tokens::asked_last(check, parameter.position, type_);
+            if matches!(held, Ok(Held::Tracked) | Err(Refusal::Stuck(_)))
+                || crate::tokens::is_fact(check, type_)?
+            {
+                crate::tokens::asked_last(check, parameter.position, type_, parameter.mark);
             }
             return Ok(Argument::Last);
         }

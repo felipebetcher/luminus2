@@ -29,11 +29,11 @@ use crate::elaboration::{Ck, Elab};
 
 /// The key the tokens of the scope are kept under: the local an address
 /// starts from, or, for a token whose address starts from no local or
-/// that has none, its former.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// that has none, its head.
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Root {
     Local(Local<Unknown>),
-    Former((usize, u32)),
+    Head(crate::tokens::Head),
 }
 
 /// A step below an address: the cell of a field of the record there.
@@ -109,19 +109,19 @@ pub(crate) fn root(check: &mut Ck<'_>, address: Value<Unknown>) -> Elab<Value<Un
     Ok(read(check, address)?.root)
 }
 
-/// The key of a token of the former `head` whose address is `address`, or
+/// The key of a token of the head `head` whose address is `address`, or
 /// that has none.
 pub(crate) fn key(
     check: &mut Ck<'_>,
-    head: (usize, u32),
+    head: &crate::tokens::Head,
     address: Option<Value<Unknown>>,
 ) -> Elab<Root> {
     let Some(address) = address else {
-        return Ok(Root::Former(head));
+        return Ok(Root::Head(head.clone()));
     };
     Ok(match root(check, address)? {
         Value::Local(local) => Root::Local(local),
-        _ => Root::Former(head),
+        _ => Root::Head(head.clone()),
     })
 }
 

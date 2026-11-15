@@ -624,7 +624,7 @@ fn kept_most(
     (type_, opened): (Value<Unknown>, &[Vec<u32>]),
     (answered, given): (&[Held], Option<luminus_kernel::Local<Unknown>>),
 ) -> Elab<Held> {
-    let Some(former) = crate::tokens::former_of(check, type_)? else {
+    let Some(former) = crate::tokens::token_head(check, type_)? else {
         return Err(missing(check, node));
     };
     let mut candidates: Vec<(Held, Vec<Vec<u32>>)> = Vec::new();
@@ -633,7 +633,7 @@ fn kept_most(
             || answered
                 .iter()
                 .any(|answer| answer.local == held.local && answer.path == held.path)
-            || crate::tokens::former_of(check, held.type_)? != Some(former)
+            || crate::tokens::token_head(check, held.type_)?.as_ref() != Some(&former)
         {
             continue;
         }
