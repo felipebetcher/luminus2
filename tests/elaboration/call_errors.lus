@@ -36,3 +36,8 @@ token_given: Type = function (token: Token, other: Token = token) -> Token; //~ 
 // A default has the type of its binder.
 wrong_default: Type = function (n: Natural = Sized.Make) -> Natural; //~ ERROR LUS2001
 
+
+// A `_` where a value of the program is asked names the value
+// unification gives it.
+held_same = function (a: u64, p: Equal(a, a)) -> u64 { a };
+unified = function (y: u64, eq: Equal(y, y)) -> u64 { held_same(a = _, p = eq) }; //~ ERROR LUS2021 value="y"

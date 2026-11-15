@@ -507,6 +507,19 @@ fn settle_token(check: &mut Ck<'_>, index: usize) -> Elab<()> {
 /// then.
 fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     let entry = &check.run().unknowns.at(index);
+    if let (
+        false,
+        Role::Hole {
+            owed: Some((mark, type_)),
+        },
+    ) = (entry.dead, &entry.role)
+    {
+        let (unknown, at, mark, type_) = (entry.unknown, entry.place.at, *mark, *type_);
+        if let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear) {
+            return Err(hole_runs(check, unknown, at));
+        }
+    }
+    let entry = &check.run().unknowns.at(index);
     if entry.dead
         || matches!(entry.role, Role::Kind)
         || check.run().writer.solution(entry.unknown).is_some()
@@ -1885,6 +1898,20 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     }
     let message = open_message(&run.unknowns.at(index).role);
     Err(run.error(Code::CannotInfer, at, message))
+}
+
+/// LUS2021: a `_` where a value of the program is asked, with the value
+/// unification gave it, "write `head` here" (`language/syntax.md`,
+/// Holes).
+fn hole_runs(check: &mut Ck<'_>, unknown: Unknown, at: At) -> Stop {
+    let message = match crate::printer::printed_solution(check, unknown) {
+        Some(value) => Message::new("a value of the program is asked here: write `{value}` here")
+            .with("value", Named::Text(value)),
+        None => Message::new("a value of the program is asked here: write it"),
+    };
+    check
+        .run_mut()
+        .error(Code::HoleInRuntimePosition, at, message)
 }
 
 /// What LUS2002 says of an unknown nothing fixed, by what it stands for

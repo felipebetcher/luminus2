@@ -487,14 +487,9 @@ pub(crate) fn hole(
             name: None,
             later: check.later(),
         },
-        Ok(Held::Free | Held::Linear) => {
-            return Err(check.run_mut().error(
-                Code::HoleInRuntimePosition,
-                at_node(node),
-                Message::new("a value of the program is asked here: write it"),
-            ));
-        }
-        Err(Refusal::Stuck(_)) => Role::Hole { owed: owed(check) },
+        // A value of the program: the hole is LUS2021 at the end of its
+        // statement, with the value unification gave it (`unify.rs`).
+        Ok(Held::Free | Held::Linear) | Err(Refusal::Stuck(_)) => Role::Hole { owed: owed(check) },
         Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
     };
     let expected = match expected {

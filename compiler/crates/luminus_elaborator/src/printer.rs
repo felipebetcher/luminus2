@@ -854,13 +854,28 @@ impl<'a> Reader<'a> {
 impl<'r, 's> Spelling<'r, 's> {
     /// The names where the walk stands now. O(the binders recorded).
     fn new(run: &'r crate::elaboration::Elaboration<'s>) -> Self {
-        let mut levels = vec![None; run.writer.depth() as usize];
-        for record in &run.binders {
-            if record.closed.is_none()
-                && let Some(slot) = levels.get_mut(record.level as usize)
-            {
-                *slot = record.name.map(str::to_owned);
+        Self::seen(run, |record, _| record.closed.is_none())
+    }
+
+    /// The names of the scope an unknown was made in, which may have
+    /// closed since.
+    fn of_unknown(run: &'r crate::elaboration::Elaboration<'s>, unknown: Unknown) -> Self {
+        Self::seen(run, |_, index| run.sees(unknown, index))
+    }
+
+    /// The names of the binders `seen` keeps, by level.
+    fn seen(
+        run: &'r crate::elaboration::Elaboration<'s>,
+        seen: impl Fn(&crate::elaboration::BinderRecord<'s>, u32) -> bool,
+    ) -> Self {
+        let mut levels = Vec::new();
+        let records = run.binders.iter().enumerate();
+        for (_, record) in records.filter(|(index, record)| seen(record, *index as u32)) {
+            let level = record.level as usize;
+            if levels.len() <= level {
+                levels.resize(level + 1, None);
             }
+            levels[level] = record.name.map(str::to_owned);
         }
         Self {
             run,
@@ -1075,6 +1090,23 @@ pub(crate) fn printed(check: &mut Ck<'_>, value: Value<Unknown>) -> String {
         term,
         Mode::Message,
     )
+}
+
+/// The solution of an unknown written where the walk stands, where it
+/// has one. O(the solution as a term).
+pub(crate) fn printed_solution(check: &mut Ck<'_>, unknown: Unknown) -> Option<String> {
+    let run = check.run();
+    let writer = &run.writer;
+    let term = writer.solution(unknown)?;
+    let spelling = Spelling::of_unknown(run, unknown);
+    Some(print(
+        writer,
+        &spelling,
+        writer.unknown_depth(unknown),
+        &|unknown| writer.solution(unknown),
+        term,
+        Mode::Message,
+    ))
 }
 
 /// LUS2001 where a part of the type `found` stands where `expected` is
