@@ -41,15 +41,10 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   machine of evaluation, whose stack is already off the thread.
 - **Rows.** The oracle over every block of the base, in about the time of
   a landing before 51a.
-- **From unit 25.** `check.sh`'s one mutant of each kind does not tell a
-  needed hypothesis from an unused one; only `tunings=all` found it.
 - **Needs.** 51a's step 2.
 - **Size.** L, unknown until its plan.
 
 #### 11c. Operators the oracle lacks
-
-- **Waits** for the review by cause (`audit/s4/review.md`), which folds
-  it into the plan again.
 
 - **Subject.** Mutants owed for LUS4024 (a step where an invariant is
   open), LUS4029, the excuse of an ended path and LUS4028. Each needs an
@@ -104,6 +99,28 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   after.
 
 
+#### 63. Goals by the rule of a call
+
+- **Subject.** Cause 2 of `audit/s4/review.md`, §2: a goal and a proof are
+  built by the rule of a call over values (`Check::applied(target,
+  values) -> Result<Typed, Mismatched>`), each argument fitted to its
+  binder, so a goal of the wrong type is refused where it is made, with
+  both sides. `member_at` becomes private to the kernel's writer; `Goal`
+  holds a `Typed`; `Goal::sub` goes for `Goal::part`.
+- **Closes:**
+  - from unit 24 (was 32's): `Goal::sub` makes a hole, so `one_constructor`
+    refuses under binders or in a branch;
+  - from #965 (was 32's): `library/programs/filled_slice_kernel.lus`, a
+    `Filled` hole the checker accepts and the kernel refuses (LUS7001), by
+    its symptom; its cause is not traced.
+- **Rows**, the review's "How to know it is done": `member_at` is not
+  public, and the structure test lists its callers, the writer alone. The
+  programs of units 19, 25b and 27 in §2 and `filled_slice_kernel.lus`
+  fail where the goal is made, with its two sides, or pass.
+- **Needs.** Nothing. Ahead of 26 and 32's deciders; after 62 as lanes
+  free.
+- **Size.** M, about 800 lines.
+
 #### 20. Declared judgments, part two: `NoSize`, `Plain`, of its thread
 
 - **Subject.**
@@ -136,6 +153,25 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - `Obligations` gets none in unit 44.
 - **Needs.** Unit 19.
 - **Size.** M, about 2,500 lines.
+
+#### 64. Every part of evidence read
+
+- **Subject.** Cause 5 of `audit/s4/review.md`, §5: a rule that checks
+  evidence returns the parts its answer read, and admission refuses a term
+  that holds a part outside them, one rule for `decided.rs`,
+  `certificate.rs`, a cast, `respects` and a branch's equations. The
+  steps of a certificate kept are those the last step reaches.
+- **Closes:**
+  - from unit 25 (was 11b's): `check.sh`'s one mutant of each kind does
+    not tell a needed hypothesis from an unused one;
+  - what unit 20 leaves of its item from unit 25 (steps that derive a fact
+    no later step uses; a cast's proof, `respects`, a branch's equations
+    and a judgment's premise, each checked with no shared rule).
+- **Rows**, the review's "How to know it is done": the oracle's mutants of
+  the parts of each evidence form are all refused under `tunings=all`,
+  and `check.sh`'s sample needs no mutant of each hypothesis.
+- **Needs.** Unit 20. 11c's mutants are measured by it.
+- **Size.** S to M, about 500 lines of the kernel.
 
 #### 26. Moves through traits
 
@@ -180,6 +216,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     through the former's `Fractional` instance, as this unit builds.
   - Inside an argument open in part, a fixed piece is compared by
     conversion only, not by decided equality.
+- **Removes a table** (cause 4 of `audit/s4/review.md`): budget for library
+  lemmas that never stood, which the table let the compiler use unchecked.
 - **Library and model.**
   - The three traits and the cut by field in `memory.lus`.
   - Instances for `Access`, `Allocation`, `Stake`, `Device`, `Seen`
@@ -231,22 +269,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Unit 23.
 - **Size.** M, about 2,500 lines.
 
-#### 28b. Matching and casts modulo the closure
-
-- **Waits** for the review by cause (`audit/s4/review.md`), which folds
-  it into the plan again.
-
-- **Subject.** What the congruence closure of decided equality does not
-  yet see:
-  - **From unit 27.** Two calls that differ at an argument whose cast does
-    not compute (a variable of an indexed type) are not proved equal: the
-    closure gets no node for it. No program yet.
-  - **From unit 31.** A list equal to a call only by a hypothesis is not
-    matched: matching modulo the closure's classes (E-matching), which the
-    class of an address read from the closure also asks.
-- **Needs.** Nothing.
-- **Size.** M.
-
 #### 30. Literals at keys and where nothing runs
 
 - **Subject.** 1.7 with 1.9:
@@ -278,29 +300,13 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From unit 10.** a4.37 line 4 of `a4/m2/arrays.lus`: `[0; n]` with `n`
   a key needs the value form of a repeated array whose count is no closed
   number. It gives LUS9004 until then.
+- **No program yet** (measures of what a step counts; taken when a program
+  shows them): the default budget of 64 splits is tight, about 30 atoms of
+  three cases; a runaway proof by cases ends on the `unfoldings` budget;
+  the measure of operations does not count `gcd`.
 - **Library and model.** None.
 - **Needs.** Units 23 and 24.
 - **Size.** M, about 2,500 lines.
-
-#### 30b. The cost and the fields of a proof by cases
-
-- **Waits** for the review by cause (`audit/s4/review.md`), which folds
-  it into the plan again.
-
-- **Subject.** What a proof by cases costs, and which fields a case may
-  read.
-- **From unit 24.**
-  - A field of a case whose type reads an earlier proof field is refused
-    (OutOfScope).
-  - The default budget of 64 splits is tight: about 30 atoms of three
-    cases pass it. Measure it here, where keys split most.
-- **From unit 24's fix.**
-  - A runaway proof by cases ends on the `unfoldings` budget, so a split
-    reaches a quote that opens calls one inside another.
-  - The measure of operations does not count `gcd`, so the time of an
-    operation still varies with the size of its numbers.
-- **Needs.** Nothing; it meets 30 in `cases.rs`.
-- **Size.** M.
 
 #### 32. `Full` and `Filled`
 
@@ -317,10 +323,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a4.39: `a4/m2/in_hand.lus`.
   - Also the fault `a6/p2/defect_full_term.lus`.
 - **From the library (#965).** `library/programs/full_without_array.lus`, `library/programs/full_by_the_type.lus`
-  (a6.11, a6.12; chain 139, arc 723, linked_list). And a second fault: a
-  `Filled` hole of a slice of a local array, which the checker accepts and
-  the kernel refuses (LUS7001; examples/lanes 113):
-  `library/programs/filled_slice_kernel.lus`.
+  (a6.11, a6.12; chain 139, arc 723, linked_list).
 - **From unit 13.** `a4/m2/paths.lus:10`, as the audit wrote it, needs a
   fact `FilledCells(cells)` found. `found_in_scope` in the kernel's
   `equality.rs` takes only propositions and ghost externals, so
@@ -328,9 +331,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From unit 18.** `held` of an array parameter of a function that runs is
   not found, because the parameter is read through its cell (header of
   `contents.rs`).
-- **From unit 24.** `Goal::sub` still makes a hole, so `one_constructor`
-  refuses under binders or in a branch. It builds parts through
-  `Goal::part`.
 - **From unit 31.**
   - `Filled` and `Full` are built over `conditional.rs`; the
     `cells_filled` table goes with them.
@@ -340,6 +340,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - A lemma stated as `Computes` infers its implicit binders less well than
     one stated as `Equal`, since unification does not open `Computes`.
     Three calls in `bytes.lus` write `T = Content(Byte)`.
+- **Removes a table** (cause 4 of `audit/s4/review.md`): budget for library
+  lemmas that never stood, which the table let the compiler use unchecked.
 - **Library and model.** The `Full` and `Filled` lemmas as rules.
 - **Needs.** Unit 31.
 - **Size.** M, about 2,500 lines.
@@ -362,10 +364,11 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     range, as rules, read by a program over two cells.
   - Also phases 24d: an equation of two addresses with no local links
     their roots.
-- **From unit 16b.** Opening and meetings (`reaches`, `opened_content`,
-  `kept_most`) compare heads by their key only, so `F(x).Owned` and
-  `F(y).Owned` share one. No program reaches it yet; the relation of two
-  roots, which this unit builds, is where they are told apart.
+- **No program yet** (what the closure sees; taken when a program shows
+  them): two calls that differ at an argument whose cast does not compute
+  (a variable of an indexed type) are not proved equal; a list equal to a
+  call only by a hypothesis is not matched (matching modulo the closure's
+  classes).
 - **Library and model.** The range laws in `memory.lus`, as rules.
 - **Needs.** Units 26 and 31.
 - **Size.** M, about 2,500 lines (`s3 f2`: `addresses.rs` doubles from
@@ -508,9 +511,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 #### 41b. Join points as the kernel holds them
 
-- **Waits** for the review by cause (`audit/s4/review.md`), which folds
-  it into the plan again.
-
 - **Subject.** Two places where the kernel's structure lets a defect be
   written:
   - **From unit 12.**
@@ -545,11 +545,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a3.18: `a3/p2/token_invariant.lus`.
   - a2.13: `a2/p2/meet_loop_exit.lus`.
   - a3.29: `a3/p2/fill.lus`.
-- **From unit 11.** `Dependents` in `loops.rs` uses the same
-  prefix-of-scope test the hypotheses index used. It was left out of
-  `Logs` because it holds no values. It goes with the split of
-  `loops.rs`: it is read from the `Context` of frames, or kept in `Logs`
-  if an attempt can change it.
 - **From unit 12.**
   - Possible defect, untested: inside a loop, a plain binding `i = q`
     that shadows a written variable is passed at a call as the current
@@ -768,9 +763,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From the library (#965).** `rep(pack(x))` is `rep(x)` at every `T`,
   since `layout(Unaligned(T))` is `.Unaligned(layout(T))` (`memory.md`,
   `7dfe977`; bytes 2760): `library/programs/rep_of_pack.lus`.
-- **From unit 24, to weigh.** A variable given to a stuck primitive
-  scrutinee (`rep(value)`) counts as waited on. The kernel's rules could
-  say what they are stuck on.
+- **Removes a table** (cause 4 of `audit/s4/review.md`): budget for library
+  lemmas that never stood, which the table let the compiler use unchecked.
 - **Library and model.** None.
 - **Needs.** Units 20, 32 and 47.
 - **Size.** M, about 2,500 lines.
@@ -829,8 +823,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   name, since the test tool reads a role only by spelling. Once the tool
   asks the run which declaration plays a role, the rewrite reads the role,
   and `tests/modules/roles/` may play `Equal` under another name.
-- **From unit 21.** A call's fault stands at a part of the call, not at the
-  call.
 - **From unit 9b.** `Wrong::CopyFails` writes LUS2029 with no data.
 - **Library and model.** `std.target`, written per target.
 - **Needs.** Nothing structural.
@@ -899,11 +891,6 @@ each unit researches before it builds.
   and no option raises it. Its code and wording wait on the text, which
   names only budgets (section 2). The format's limits are this unit's,
   since it writes blocks as their words.
-- **From unit 17.** `Elaborated::roles_read` is recorded and read by
-  nothing. The record of what a block depended on reads it beside
-  `names_read`.
-- **From unit 25.** An absent instance is not recorded as something an
-  answer depended on.
 - **Rows.** A warm run of an unchanged program reads records and
   elaborates nothing. A change of one line redoes its block and its
   readers.
@@ -1203,10 +1190,8 @@ that rename, so it lands alone and early.
 
 ### What may run side by side
 
-Units 11c, 28b, 30b and 41b wait for the review by cause
-(`audit/s4/review.md`). A follow-up goes into the entry of the unit
-already working in that code, until the plan is cut again from the
-review.
+Units 62, 63 and 64 come from the review by cause (`audit/s4/review.md`).
+Nothing of 26, 33, 40 or 41 starts before 62 lands.
 
 The user wants four to five units at a time, and the language whole
 before the cache and the code generation. So five lanes run at once. Each
@@ -1217,12 +1202,12 @@ time. Where they meet, it is in a few lines. Done, and so out of the
 lanes: units with no section left.
 
 1. **Copies and cells:** 36 [33] → 38 [32, 33] → 49
-2. **The search:** 26 [20] → 33 [31] → 34 → 35 → 47 → 48 [32]
-3. **Decisions:** 30 → 30b → 50
-4. **The count:** 11b → 11c; 20 → 40 [16b] → 41 [41b] → 42 → 45 [44]
+2. **The search:** 26 [20, 62, 63] → 33 → 34 → 35 → 47 → 48 [32]
+3. **Decisions:** 30 → 50
+4. **The count:** 11b → 11c; 20 → 64 → 40 [62] → 41b → 41 → 42 → 45 [44]
 5. **Numbers and roles:** 43 → 44 [20, 40] → 46 [45]
 6. **Rules:** 32
-7. **The closure and join points:** 28b → 41b (each can start now)
+7. **Causes:** 62 → 63
 
 Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
 code (56 to 61) start only once the user approves them, and not before.
@@ -1239,7 +1224,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 11b and 29 (closing), 20, 30, 32 and 43 run; 28b and 41b can start.
+Today 11b, 20, 30, 32 and 43 run; 62 starts first, then 63.
 
 ### Where to start the research, by unit
 
