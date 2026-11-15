@@ -239,8 +239,10 @@ public Full = ghost type (T: Type = _, content: Content(T)) {
 It is a goal form, and a read asks it ([`Access`](memory.md#access)). A hole of
 it is the one constructor of `Full` ([Decided holes](#decided-holes)): the
 content is decided equal to `.Initialized(v)`, and `Filled(v)` is a hole. A
-rule of the library may give `Full` of a content, as of a cell below the
-length of cells that are filled. Where a condition splits, each side holds such
+rule of the library gives `Full` of another content
+([Conversion and equality](theory.md#conversion-and-equality), Rules of a
+goal), as of a cell below the length of cells that are filled
+(`content_of_filled_cells_is_full`). Where a condition splits, each side holds such
 a value, by the `match` of the split. A content that is the `match` of a
 scrutinee is full under a `match` on it again. Any other content is not, and
 the read is LUS4005.
@@ -258,14 +260,18 @@ at the value (LUS4005):
   cell `.Uninitialized` fails;
 - a tuple or a `type` whose layout computes is read field by field, and
   `pack(x)` at `Unaligned(U)` at `U`;
-- a rule the library states gives `Filled` of a value under a condition,
-  the condition a hole decided where the rule is read, as a rule of
+- a rule the library states gives `Filled` of a value, or `FilledCells` of
+  cells, under a condition
+  ([Conversion and equality](theory.md#conversion-and-equality), Rules of a
+  goal), the condition a hole decided where the rule is read, as a rule of
   [Contents](#contents) is: so an element `nth(items, i, _)` of a list whose
   cells `contents(items)` are all filled is filled
-  (`element_of_filled_contents_is_filled`);
-- a fact `Filled(v)`, or `function (value: T) -> Filled(value)`, answers for
-  what is not written, and a value in hand is filled by `held(value)`, which
-  only the checker writes and the kernel takes of a value in hand alone;
+  (`element_of_filled_contents_is_filled`), and `append`, `replicate`,
+  `take`, `drop` and `update` of filled cells are filled;
+- a fact `Filled(v)` or `FilledCells(cells)`, or `function (value: T) ->
+  Filled(value)`, answers for what is not written, and a value in hand is
+  filled by `held(value)`, which only the checker writes and the kernel takes
+  of a value in hand alone ([Forgetting](memory.md#forgetting));
 - a type whose layout is not known may hold an array, and needs such a fact.
 
 ```

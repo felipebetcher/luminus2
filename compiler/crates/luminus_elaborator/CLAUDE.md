@@ -38,11 +38,16 @@ it is for, the rule it runs, its cost and what it does not read yet.
   indexed, as a cell in the frame.
 - `conditional`: the rules of computation with a condition, read by the
   two decided procedures: matched by the kernel's tree, each condition a
-  part of the goal, each instance a hypothesis.
+  part of the goal, each instance a hypothesis; and the rules of a goal
+  (`Gives`), each proving a goal of its head under its conditions
+  (`by_rules`), which the driver asks where the decider of the head does
+  not prove it.
 - `constructors`: a constructor applied to its fields, with or without
   its type before the dot, and a record from its fields.
-- `contents`: the deciders of `Full(content)`, which a read asks, and of
-  `Filled`, and the length of a list that is an array.
+- `contents`: the deciders of `Full(content)`, which a read asks, of
+  `Filled` and of `FilledCells`, by the type then the value, each
+  question a part of the goal; and the length of a list that is an
+  array.
 - `context`: the parts in work around the walk (blocks, ends, loops,
   functions that call themselves, fuels, calls, fronts) as one stack of
   frames, each kind found in O(1).
@@ -56,7 +61,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `deciders`: the interface every decider answers through, the table of
   deciders by the role of a goal's head, and the one driver: the
   refinement, a function type opened, the proof found as parts and
-  written once, the wait, the contradiction, cases and the failure.
+  written once (`Goal::part`, `Goal::named_part`, a part of function type
+  under its binders), the rules of the goal's head, the wait, the
+  contradiction, cases and the failure.
 - `definition`: `elaborate`, the statements of a block into a frozen
   block that the kernel admits.
 - `disjunction`: the decider of a goal whose constructors hold only

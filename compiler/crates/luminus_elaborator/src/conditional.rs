@@ -41,6 +41,16 @@
 //! condition is a step before it that names it. The kernel types
 //! it as any call: it reads no conditional rule and calls no decider.
 //!
+//! **Rules of a goal.** A lemma to `Gives(G)` is a rule of the goal `G`
+//! (`language/theory.md`, Rules of a goal), in the same tree of its head.
+//! The driver of goals asks it of a goal its head's decider did not prove
+//! (`by_rules`): the goal is matched by the tree, the lemma's telescope
+//! walked as above (`applied`), and the goal compared with what the lemma
+//! states at those values; the proof is the lemma applied, after the
+//! steps that prove its conditions. A goal asked again while the
+//! conditions of a rule on it are asked is not read again. The steps of
+//! the two procedures skip such a rule: it reads no value.
+//!
 //! **The bound.** Each instance spends one question of the goal's budget
 //! (`elaboration.rs`, `Searching`). A set of rules whose instances do not
 //! end reaches it, and the goal is LUS9002: nothing is accepted because

@@ -121,8 +121,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`ProofPart::Cases`), each written under the refinement it was searched
   under, asked of the probe again. A `decided` term is a part too
   (`ProofPart::Decided`, written closed by `closed_decided`), and a
-  `cast` (`ProofPart::Cast`): it is the one writer of the proof of a
-  hole. `over_variable` reads a type with a value in it
+  `cast` (`ProofPart::Cast`), and a sequence of steps of its own, the
+  body of a function a proof writes whose steps read its binders
+  (`ProofPart::Sequence`): it is the one writer of the proof of a
+  hole. A binder a part writes carries its mark (`PartBinder`). `over_variable` reads a type with a value in it
   taken over by a variable, for a proof by cases on a value that is no
   variable. Decided equality writes its explanation so (`luminus_elaborator`, `equality.rs`); the
   kernel types it as any term and trusts nothing of it. `head_type` is
@@ -809,7 +811,13 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   well as by the reading (`equation.rs`, `proved_closed`).
 - An array is the list of its cells (`language/memory.md`, Arrays): a
   value of `Array(T, n)` is a list of `Content(T)`, and the array fits
-  that list (`convert.rs`, `array_as_cells`, with `Known::Content`). The
+  that list (`convert.rs`, `array_as_cells`, with `Known::Content`).
+  The role `Array` states the `List` and the `Content` its cells are
+  (`Known::Former`, `cells`), so the one reader of the type a `match`
+  or a statement that takes a value apart takes it at
+  (`Check::matched_type`) reads an `Array(T, n)` as `List(Content(T))`:
+  conversion of two `match`es, the walk, positivity, copies, rule 4 and
+  `shape.rs` ask it. The
   other way is `Form::Sized`, a list seen as an array with the proof of
   its length, of the type `array_length` states of it (`cells.rs`,
   `sized`; `Known::ArrayLength`), whose value is the list's: a cast of
@@ -830,8 +838,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   taken only where `end_cell` takes its mark or where a statement opens
   it (`Made::frame`, `Check::take_place`, LUS4031), so the mark never
   leaves the frame and the count ends each cell once. `held`
-  (`Known::Held`) stands only on a name held in the program
-  (`Check::in_hand`).
+  (`Known::Held`) stands only on a value the program has in hand
+  (`Check::in_hand_value`, `language/memory.md`, Forgetting): a name
+  held in the program, a field in the program of one, a tuple or a
+  constructor of such values, numbers, lists and functions.
 - `cells.rs` is a record in a cell (`language/memory.md`, A record in a
   cell): the frame of a cell type, a record or a some-type whose value is
   one, the parameters it leaves out first; what a field mentions; and
@@ -916,7 +926,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   several constructors, where it is one, the side of its constructor.
 - `rules_in_force.rs` is the rules of computation in force somewhere: `Rule`,
   read off the type of a lemma, a list in its left side read as its
-  constructors and a binder the left side does not name a condition, and
+  constructors and a binder the left side does not name a condition; a
+  lemma to `Gives(G)` is a rule of the goal `G` (`Known::Gives`,
+  `Rule::of_a_goal`), with no right side, in the tree of the rules with a
+  condition, which the driver of goals reads and no conversion does; and
   `Rules`, a persistent map from a head to a discrimination tree of the
   left sides on it, with a tree of its own for the rules with a condition,
   which no conversion reads, and the statuses each rule of the file ends

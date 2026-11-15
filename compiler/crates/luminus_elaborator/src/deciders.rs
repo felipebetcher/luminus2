@@ -16,7 +16,12 @@
 //! for. A goal whose head has no decider is the arithmetic's where the
 //! kernel's reading reads it (`decided.rs`), and otherwise one of one
 //! constructor (`one_constructor`). This is the dispatch of Lean's
-//! automation by the head constant under reducible unfolding.
+//! automation by the head constant under reducible unfolding. Where the
+//! head's decider does not prove the goal, the rules the library states
+//! of the head (`Gives`, `conditional.rs`, `by_rules`) are asked, each
+//! condition a part; a condition neither proved nor refuted is a split
+//! for cases. Lean's `aesop` and Isabelle's introduction rules are such
+//! rules, indexed by the head of the goal.
 //!
 //! **The driver** stands where the hole was made and under the
 //! refinement it was made under (`unify.rs`, `in_own_scope`), then:
@@ -45,7 +50,11 @@
 //! driver writes it at the hole. A branch of a proof by cases and a part
 //! of a goal (`Goal::part`) are goals that hold their hypotheses
 //! (`Within`), asked of `proved` again: their locals are not in the scope
-//! of the hole, so nothing there is a hole of its own.
+//! of the hole, so nothing there is a hole of its own. A part of function
+//! type is decided under its binders, each a hypothesis, and its proof is
+//! the function of them over a sequence of its own steps. A decider that
+//! builds a value asks a part through `Goal::named_part`: its proof is a
+//! step named by a local, which the value holds.
 //!
 //! A goal asked quietly, by a search that looks elsewhere where it does
 //! not hold, is written to a hole of its own and answered (`quietly`).
