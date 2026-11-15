@@ -1,8 +1,8 @@
 // A value of a type used once is used exactly once on every path.
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
-external Resource: linear Type;
+Resource = linear type { Of(bits: u64) };
 
 Natural = type { Zero, Successor(predecessor: Self) };
 Option = type (T: Type) { None, Some(value: T) };

@@ -724,7 +724,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         } else {
             Stating::NaturalOf
         };
-        let Some((read, reads)) = self.stated_mention(stating, fixed, node.global().member)? else {
+        let Some((read, reads)) =
+            self.stated_mention(stating, Some((fixed, node.global().member)))?
+        else {
             return Ok(None);
         };
         let to = match self.known_name(read) {

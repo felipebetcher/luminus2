@@ -818,9 +818,10 @@ impl Known {
 
 /// What a block states it read of a member that plays a role, beside
 /// its terms (`Block::rules`), as the rules that read it ask for it: the
-/// kind of the role, which with the member it names (`Known::stating`)
-/// is the one key the kernel looks a mention up by. A rule of
-/// computation names its own lemma.
+/// kind of the role, which with the member it names where it names one
+/// (`Known::stating`) is the one key the kernel looks a mention up by. A
+/// rule of computation names its own lemma; `layout` names none, since a
+/// run has one.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Stating {
     /// The lemma of a rule of computation, which names itself.
@@ -841,6 +842,9 @@ pub enum Stating {
     Law(LawKind),
     /// `pack` (`packs`) or `unpack` of the `Unaligned` former it names.
     Packing { packs: bool },
+    /// `layout`, which names no member: what lays a type out, asked of
+    /// each binder that runs and at each copy (`copies.rs`).
+    Layout,
 }
 
 /// What kind of law of a fraction type a law is: `KeepsRatio` says
@@ -871,21 +875,22 @@ impl Known {
     /// member the name names, where a rule asks for it by that member;
     /// none for a name no rule asks for so.
     #[must_use]
-    pub fn stating(self) -> Option<(Stating, Target)> {
+    pub fn stating(self) -> Option<(Stating, Option<Target>)> {
         Some(match self {
             Self::View {
                 view: View::NaturalOf { fixed },
                 ..
-            } => (Stating::NaturalOf, fixed),
+            } => (Stating::NaturalOf, Some(fixed)),
             Self::View {
                 view: View::IntegerOf { fixed },
                 ..
-            } => (Stating::IntegerOf, fixed),
-            Self::FromBits { bits_of } => (Stating::FromBits, bits_of),
-            Self::RepWord { word, rep } => (Stating::RepWord(word), rep),
-            Self::Fraction { of, .. } => (Stating::Fraction, of),
-            Self::FractionLaw { law, of } => (Stating::Law(law.kind()), of),
-            Self::Packing { packs, unaligned } => (Stating::Packing { packs }, unaligned),
+            } => (Stating::IntegerOf, Some(fixed)),
+            Self::FromBits { bits_of } => (Stating::FromBits, Some(bits_of)),
+            Self::RepWord { word, rep } => (Stating::RepWord(word), Some(rep)),
+            Self::Fraction { of, .. } => (Stating::Fraction, Some(of)),
+            Self::FractionLaw { law, of } => (Stating::Law(law.kind()), Some(of)),
+            Self::Packing { packs, unaligned } => (Stating::Packing { packs }, Some(unaligned)),
+            Self::Layout => (Stating::Layout, None),
             _ => return None,
         })
     }

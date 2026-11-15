@@ -1,8 +1,8 @@
 // A function with no `->` gives a `Unit` and runs: its body has no value,
 // and a call of it is a statement or the value of a `Unit`.
 
-external Resource: linear Type;
-external Word: free Type;
+Resource = linear type { Of(bits: u64) };
+Word = free type { Low(bits: u64), High(bits: u64) };
 Natural = type { Zero, Successor(predecessor: Self) };
 external drop: function (resource: Resource) -> Natural;
 external give_back: function (resource: Resource);

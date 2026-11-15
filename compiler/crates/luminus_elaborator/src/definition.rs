@@ -202,6 +202,8 @@ pub fn elaborate<'s>(
     crate::termination::block_ends(&mut check);
     whole &= check.run().logs.diagnostics.len() == errors;
     whole &= positivity(&mut check);
+    // The copies the block demands owe what each is given.
+    whole &= crate::copies::settle(&mut check);
     let errors = check.run().logs.diagnostics.len();
     crate::actions::settle(&mut check);
     whole &= check.run().logs.diagnostics.len() == errors;

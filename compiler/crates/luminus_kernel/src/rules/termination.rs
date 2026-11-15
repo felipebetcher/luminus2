@@ -116,7 +116,10 @@ enum Argument<U> {
 /// parameters it is read against are in `Recursion::parameters`, the
 /// arguments, and where the call is compiled each argument of an
 /// instance binder of the callee, by its position.
-type MentionCall<U> = (usize, usize, Box<[Argument<U>]>, Box<[(u32, Value<U>)]>);
+type MentionCall<U> = (usize, usize, Box<[Argument<U>]>, Instances<U>);
+
+/// The argument of each instance binder of a callee, by its position.
+pub(crate) type Instances<U> = Box<[(u32, Value<U>)]>;
 
 /// What a body in work is the body of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -500,7 +503,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         mention: usize,
         arguments: Arguments,
-        instances: Box<[(u32, Value<R::Unknown>)]>,
+        instances: Instances<R::Unknown>,
     ) -> Result<(), Wrong> {
         let (_, parameters) = self.member_in_work().ok_or(Wrong::Malformed)?;
         let mut read = self.arguments_of(arguments, parameters)?;
@@ -660,8 +663,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Each instance binder among `parameters` that the argument of an
     /// instance binder names, read when the mentions are taken: the
-    /// argument is that binder itself, a binding opening to its value,
-    /// or grows from it (`language/values.md`, Keys). O(each argument).
+    /// argument is that binder itself, a binding opening to its value, or
+    /// a piece of it, which do not grow; or it grows from it
+    /// (`language/values.md`, Keys). O(each argument).
     fn handed(
         &mut self,
         instances: &[(u32, Value<R::Unknown>)],
@@ -669,6 +673,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Box<[Handed]>, Wrong> {
         let mut handed = Vec::new();
         for &(to, value) in instances {
+            // A piece of a binder is smaller than it: a cycle that hands
+            // pieces on makes as many copies as the value has levels.
+            if let Passed::Piece(from) = self.passed(value, parameters)?
+                && self.is_constant(parameters[from as usize])
+            {
+                handed.push(Handed {
+                    from,
+                    to,
+                    grows: false,
+                });
+                continue;
+            }
             let mut itself = self.state.force(&self.run, value)?;
             while let Value::Local(local) = itself
                 && let Some(bound) = self.state.opened_local(local)

@@ -542,7 +542,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let Some((read_global, read)) =
-            self.stated_mention(Stating::RepWord(word), of, global.member)?
+            self.stated_mention(Stating::RepWord(word), Some((of, global.member)))?
         else {
             return Ok(None);
         };

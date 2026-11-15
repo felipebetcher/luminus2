@@ -223,15 +223,15 @@ pub trait Run<'s>: Sized {
     /// of computation about to read a call, whose two sides are read
     /// under that mention; what reads the number of an integer of a
     /// fixed type (`equality.rs`); `from_bits` (`floats.rs`); a word of
-    /// `rep` (`rep.rs`); a fraction type and its laws (`reading.rs`).
-    /// The rule checks what it is given (`Check::stated`). None where the
+    /// `rep` (`rep.rs`); a fraction type and its laws (`reading.rs`);
+    /// `layout`, which names no member (`named` none, `copies.rs`). The
+    /// rule checks what it is given (`Check::stated`). None where the
     /// block states no such mention, and the rule that asked then reads
     /// less.
     fn stated(
         &mut self,
         _stating: Stating,
-        _block: &'s Arc<Block>,
-        _member: Member,
+        _named: Option<(&'s Arc<Block>, Member)>,
     ) -> Option<Term> {
         None
     }
@@ -446,6 +446,11 @@ pub enum Wrong {
     /// binder before it that runs. Or a binder that is not one where the
     /// function type has one, or one where it has none.
     KeyOutOfPlace,
+    /// A copy a definition of the block demands owes what it does not
+    /// give at its values (`copies.rs`): a constant stuck, a binder with
+    /// no layout, a binder erased that a declared function takes, or what
+    /// does not cross to C.
+    CopyFails,
     /// An instance binder of a cycle of the block is given an argument
     /// that grows from a binder it reaches again (`copies.rs`,
     /// `Cycles`): the cycle would make copies without end.

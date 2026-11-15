@@ -63,7 +63,7 @@ matched: Natural = match (a = two, b = Natural.Zero) { _ { two } };
 
 // A tuple with no type to take marks `ghost` a field whose value is a
 // local held so: the field only mentions it.
-external Seen: free Type;
+Seen = free type { Of(bits: u64) };
 mentions = function (seen: Seen, extra: ghost Seen) -> Seen {
     both = (kept = seen, noted = extra);
     both.kept

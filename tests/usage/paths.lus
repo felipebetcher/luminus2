@@ -1,7 +1,7 @@
 // A record is counted field by field, a `match` with no branch never
 // returns, and a call that gives a value used once gives a new value.
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
 external give: function (token: Token) -> Token;
 external join: function (first: Token, second: Token) -> Token;

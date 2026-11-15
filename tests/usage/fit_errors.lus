@@ -1,6 +1,6 @@
 // Two constructors fit, and nothing in the program tells which.
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 Natural = type { Zero, Successor(predecessor: Self) };
 Vector = ghost type (T: ghost Type, length: Natural) {
     Nil: Self(T, .Zero),

@@ -1,7 +1,7 @@
 // Rule 5 of Rules: a type with one constructor that can be built has
 // that one value, erased or not, so a match that runs on an erased value of
 // it takes that branch.
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 Count = type { Zero, More(less: Self) };
 Res = type { Ok(n: Count), Err(e: Empty) };
 of_res = function (r: ghost Res, w: Word) -> Word {

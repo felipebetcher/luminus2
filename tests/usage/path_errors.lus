@@ -1,6 +1,6 @@
 // What the count refuses of a record, of a branch and of a lambda.
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
 external join: function (first: Token, second: Token) -> Token;
 

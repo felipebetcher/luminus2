@@ -1,9 +1,9 @@
 // What rule 6 refuses: a call that is no term where nothing runs, and a
 // new value taken for the call that gave it.
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
-external Resource: linear Type;
+Resource = linear type { Of(bits: u64) };
 
 Natural = free type { Zero, Successor(predecessor: Self) };
 Same = ghost type (left: Word, right: Word) { Refl };

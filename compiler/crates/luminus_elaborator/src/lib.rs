@@ -12,6 +12,7 @@ mod cells;
 mod constructors;
 mod contents;
 mod context;
+mod copies;
 mod crossing;
 mod decided;
 mod deciders;

@@ -1400,6 +1400,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(result) => result,
             None => self.result(&telescope).map_err(refusal)?,
         };
+        // A call compiled here of a function with instance binders may
+        // demand a copy, which the replay reads once its arguments are
+        // known.
+        if kind == Kind::Runs
+            && self.compiled_here()
+            && self
+                .chooses_at_compile_time(telescope.closure)
+                .map_err(E::from)?
+        {
+            let arguments = self.given(&telescope);
+            self.copy_called(function, arguments);
+        }
         if let Some(mention) = in_cycle {
             let arguments = self.given(&telescope);
             let instances = match kind == Kind::Runs && self.compiled_here() {
@@ -1430,7 +1442,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         function_type: Value<R::Unknown>,
         arguments: crate::rules::value::Arguments,
-    ) -> Result<Box<[(u32, Value<R::Unknown>)]>, Wrong> {
+    ) -> Result<crate::rules::termination::Instances<R::Unknown>, Wrong> {
         let mut telescope = match self.telescope(function_type) {
             Ok(telescope) => telescope,
             Err(Refusal::Wrong(wrong)) => return Err(wrong),

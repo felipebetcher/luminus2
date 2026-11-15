@@ -1,8 +1,8 @@
 // A definition is an action by its type, or by what its body mentions
 // where it runs, over a whole cycle at once.
 
-external Word: free Type;
-external Resource: linear Type;
+Word = free type { Of(bits: u64) };
+Resource = linear type { Of(bits: u64) };
 
 Natural = free type { Zero, Successor(predecessor: Self) };
 Same = ghost type (left: Word, right: Word) { Refl };

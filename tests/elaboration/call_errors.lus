@@ -1,6 +1,6 @@
 // What the rule of a call refuses.
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
 
 Natural = type { Zero, Successor(predecessor: Self) };

@@ -1,6 +1,6 @@
 // `tracked` on a type known to be `free` means `ghost`.
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
 
 held = function (word: tracked Word, token: Token) -> Token { token }; //~ WARNING LUS2057

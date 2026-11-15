@@ -773,11 +773,13 @@ function that runs are chosen where a definition is compiled:
 
 A definition has one body per value of its keys reached from `main`. Inside a
 cycle of forward declarations, an argument of an instance binder at a call of
-the cycle is the caller's very binder, or mentions none, or grows from those
-it mentions. An instance binder is a key, a `Type` binder or a binder of a
-family of types. One that grows from another may not reach it again through
-the cycle (LUS6004). `f(n = n + 1)` and `f(T = Pair(T))` are refused.
-`f(A = B, B = A)` and `f(n = 3)` are not. A function a block binds that calls
+the cycle is the caller's very binder, or a piece of it that a pattern takes
+out, or mentions none, or grows from those it mentions. An instance binder is a
+key, a `Type` binder or a binder of a family of types. One that grows from
+another may not reach it again through the cycle (LUS6004). `f(n = n + 1)`
+and `f(T = Pair(T))` are refused. `f(A = B, B = A)`, `f(n = 3)` and, in the
+branch `.More(less)` of a `match` on `n`, `f(n = less)` are not: a piece is
+smaller, and makes as many copies as the value has levels. A function a block binds that calls
 itself is a cycle of one. A variable the body binds counts by what it is bound
 to. A function the checker runs has no key, so its calls choose nothing.
 

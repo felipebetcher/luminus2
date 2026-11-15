@@ -124,10 +124,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn stated_mention(
         &mut self,
         stating: Stating,
-        block: &'s Arc<Block>,
-        member: Member,
+        named: Option<(&'s Arc<Block>, Member)>,
     ) -> Result<Option<StatedMention<R::Unknown>>, Wrong> {
-        let Some(mention) = self.run.stated(stating, block, member) else {
+        let Some(mention) = self.run.stated(stating, named) else {
             return Ok(None);
         };
         let value = self.evaluate(mention, Environment::EMPTY)?;
@@ -150,18 +149,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             },
             _ => return Err(Wrong::NoRule),
         };
-        let named = match stating {
-            Stating::Rule => found,
+        let names = match stating {
+            Stating::Rule => Some(found),
             _ => match self.known_name(found).and_then(Known::stating) {
-                Some((stated, target)) if stated == stating => self.companion(found, target)?,
+                Some((stated, Some(target))) if stated == stating => {
+                    Some(self.companion(found, target)?)
+                }
+                Some((stated, None)) if stated == stating => None,
                 _ => return Err(Wrong::NoRule),
             },
         };
-        let same = self
-            .state
-            .block_of(named)
-            .is_some_and(|of| Arc::ptr_eq(of, block))
-            && named.member == member;
+        let same = match (names, named) {
+            (Some(names), Some((block, member))) => {
+                self.state
+                    .block_of(names)
+                    .is_some_and(|of| Arc::ptr_eq(of, block))
+                    && names.member == member
+            }
+            (None, None) => true,
+            _ => false,
+        };
         if !same {
             return Err(Wrong::NoRule);
         }

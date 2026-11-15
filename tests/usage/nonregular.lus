@@ -1,8 +1,8 @@
 // A `type` that mentions itself at other arguments: the mention adds
 // nothing where the arguments that differ are types of one class.
 
-external Resource: linear Type;
-external Word: free Type;
+Resource = linear type { Of(bits: u64) };
+Word = free type { Of(bits: u64) };
 Natural = type { Zero, Successor(predecessor: Self) };
 
 Nest = type (T: Type) {

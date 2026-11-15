@@ -1,6 +1,6 @@
 // The erased fragment: what is erased is typed and never counted.
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
 
 Natural = type { Zero, Successor(predecessor: Self) };

@@ -1,9 +1,9 @@
 // The class of a type, and where a mark is written.
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
-external Resource: linear Type;
-external Pointer: function (T: Type) -> free Type;
+Resource = linear type { Of(bits: u64) };
+Pointer = free type (T: Type) { Of(bits: u64) };
 
 Natural = type { Zero, Successor(predecessor: Self) };
 List = type (T: Type) { Empty, Push(head: T, rest: Self(T)) };
@@ -76,6 +76,6 @@ Mail = function (kind: Kind) -> Type {
         .Large { Pair(Word, Word) }
     }
 };
-l = function (kind: Kind, mail: Mail(kind)) -> (first: Mail(kind), second: Mail(kind)) {
+l = function (kind: constant Kind, mail: Mail(kind)) -> (first: Mail(kind), second: Mail(kind)) {
     (first = mail, second = mail)
 };

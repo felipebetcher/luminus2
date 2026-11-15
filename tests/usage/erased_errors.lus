@@ -1,6 +1,6 @@
 // What the erased fragment refuses.
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
 external same: function (word: Word) -> Word;
 external give: function (token: Token) -> Token;
@@ -16,7 +16,7 @@ a = function (word: ghost Word, token: Token) -> (word: Word, token: Token) {
 
 // A token where a value must exist in the program.
 resource = function (T: linear Type, value: T) -> T { value };
-external Resource: linear Type;
+Resource = linear type { Of(bits: u64) };
 external hold: function (resource: Resource, word: Word) -> Resource;
 
 // An erased function where it would run.

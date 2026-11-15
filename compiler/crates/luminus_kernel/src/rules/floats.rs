@@ -136,7 +136,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(of) = self.state.block_of(global) else {
             return Ok(None);
         };
-        let from_bits = self.stated_mention(Stating::FromBits, of, global.member)?;
+        let from_bits = self.stated_mention(Stating::FromBits, Some((of, global.member)))?;
         Ok(from_bits.map(|(from_bits, _)| from_bits))
     }
 

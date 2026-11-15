@@ -2,8 +2,8 @@
 // callee, implicit binders and their defaults, the binders left out, and
 // `_` (`language/syntax.md`, Application).
 
-external Word: free Type;
-external Resource: linear Type;
+Word = free type { Of(bits: u64) };
+Resource = linear type { Of(bits: u64) };
 
 Natural = type { Zero, Successor(predecessor: Self) };
 Option = type (T: Type) { None, Some(value: T) };

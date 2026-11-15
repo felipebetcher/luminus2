@@ -2,7 +2,7 @@
 // or-pattern in a binding, and a pattern as a binder of a lambda.
 
 Color = free type { Red, Green, Blue };
-external Resource: linear Type;
+Resource = linear type { Of(bits: u64) };
 Pair = free type (A: free Type, B: free Type) { (first: A, second: B) };
 Either = free type { Left(value: Color), Right(value: Color) };
 Held = type {

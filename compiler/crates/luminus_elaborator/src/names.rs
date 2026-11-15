@@ -334,7 +334,7 @@ pub struct Names {
     /// member it names (`Known::stating`), by that kind and the address
     /// of the block and the member named: how the run answers
     /// `Run::stated` (`elaboration.rs`).
-    pub(crate) stated: HashMap<(Stating, usize, Member), Role>,
+    pub(crate) stated: HashMap<(Stating, Option<(usize, Member)>), Role>,
     /// The place of each block added among them, by its address: a
     /// definition is above those of the blocks before its own in the
     /// order of the rules.
@@ -481,12 +481,14 @@ impl Names {
                 self.played
                     .insert((Arc::as_ptr(block) as usize, *member), *role);
                 if let Some((stating, named)) = block.known(*member).and_then(Known::stating) {
-                    let (of, named) = match named {
-                        Target::Own(named) => (block, named),
-                        Target::Imported(import) => block.imported(import),
-                    };
-                    self.stated
-                        .insert((stating, Arc::as_ptr(of) as usize, named), *role);
+                    let named = named.map(|named| {
+                        let (of, named) = match named {
+                            Target::Own(named) => (block, named),
+                            Target::Imported(import) => block.imported(import),
+                        };
+                        (Arc::as_ptr(of) as usize, named)
+                    });
+                    self.stated.insert((stating, named), *role);
                 }
             }
         }

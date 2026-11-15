@@ -1,5 +1,5 @@
 public external Token: tracked Type;
-public external Word: free Type;
+public Word = free type { Of(bits: u64) };
 
 public Vault = type { (word: Word, token: Token) };
 public Tray = type { public (word: Word, token: Token) };

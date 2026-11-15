@@ -2,7 +2,7 @@
 // value given to it: a call there runs and counts its own arguments. So
 // does the body of a function that runs and gives a `ghost` result.
 
-external Resource: linear Type;
+Resource = linear type { Of(bits: u64) };
 Natural = type { Zero, Successor(predecessor: Self) };
 external drop: function (resource: Resource) -> Natural;
 external eat: function (resource: Resource) -> Resource;

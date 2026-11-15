@@ -36,7 +36,9 @@
 //!   decides;
 //! - `runs.rs`: what runs, and where nothing does;
 //! - `uses.rs`: the count of uses;
-//! - `region.rs`: what an atomic region admits.
+//! - `region.rs`: what an atomic region admits;
+//! - `compiled.rs`: what is compiled: a layout for each binder that
+//!   runs, and the copies the calls demand.
 //!
 //! rustc's borrow checker came to the same shape: its three analyses
 //! (borrows, places maybe uninitialized, places ever initialized) run as
@@ -54,6 +56,7 @@
 //! analyses' own.
 
 mod closed;
+mod compiled;
 mod region;
 mod runs;
 mod uses;
@@ -70,6 +73,7 @@ use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::value::{Holding, Local, Origin, Refinement, Value};
 
 use closed::Closed;
+use compiled::Compiled;
 use region::Region;
 use runs::Runs;
 use uses::Uses;
@@ -393,6 +397,7 @@ struct Replay<U, P> {
     runs: Runs<P>,
     uses: Uses<P>,
     region: Region<U, P>,
+    compiled: Compiled,
 }
 
 /// Calls a hook of each analysis that refuses nothing, in their order.
@@ -404,8 +409,9 @@ macro_rules! each {
             runs,
             uses,
             region,
+            compiled,
         } = &mut *$replay;
-        let analyses: [&mut dyn Analysis<'s, R>; 4] = [closed, runs, uses, region];
+        let analyses: [&mut dyn Analysis<'s, R>; 5] = [closed, runs, uses, region, compiled];
         for analysis in analyses {
             analysis.$hook(paths $(, $argument)*);
         }
@@ -422,8 +428,9 @@ macro_rules! each_checked {
             runs,
             uses,
             region,
+            compiled,
         } = &mut *$replay;
-        let analyses: [&mut dyn Analysis<'s, R>; 4] = [closed, runs, uses, region];
+        let analyses: [&mut dyn Analysis<'s, R>; 5] = [closed, runs, uses, region, compiled];
         let mut outcome = Ok(());
         for analysis in analyses {
             outcome = analysis.$hook($check, paths $(, $argument)*);
@@ -452,6 +459,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             runs: Runs::new(),
             uses: Uses::new(),
             region: Region::new(),
+            compiled: Compiled::new(),
         };
         let mut outcome = Ok(());
         let refined = self.state.region.refined();
@@ -791,7 +799,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             | Event::EndMember
             | Event::Leans { .. }
             | Event::MayNotEnd { .. }
-            | Event::ErasedMention { .. } => {
+            | Event::ErasedMention { .. }
+            | Event::Copy { .. } => {
                 each_checked!(replay, self, event(events, index))?;
             }
             // Read by the loop of the replay.

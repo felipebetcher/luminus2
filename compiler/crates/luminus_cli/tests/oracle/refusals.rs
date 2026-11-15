@@ -113,6 +113,13 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
         Wrong::NewValueInsideExpression => (35, Mutant),
         Wrong::Level => (36, Mutant),
         Wrong::KeyOutOfPlace => (61, Mutant),
+        Wrong::CopyFails => (
+            84,
+            Owed(
+                "the key of a call of a keyed definition written again as a value its copy \
+                 is stuck at: no operator writes a value of a binder's own type",
+            ),
+        ),
         Wrong::InstanceGrows => (
             82,
             Owed(
@@ -194,6 +201,13 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
                 Owed(
                     "a key written on a binder of a function type that is the type of a \
                      binder in the program: no operator writes `constant` on a binder",
+                ),
+            ),
+            FaultKind::NoLayout => (
+                83,
+                Owed(
+                    "the type of a parameter that runs written again as `Text`: no operator \
+                     writes a declared type in place of a type",
                 ),
             ),
             FaultKind::NotInHand => (
@@ -341,6 +355,8 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::Fault(F::OpenedPassed));
     reasons.push(Wrong::Fault(F::InstructionNotAdmitted));
     reasons.push(Wrong::InstanceGrows);
+    reasons.push(Wrong::Fault(F::NoLayout));
+    reasons.push(Wrong::CopyFails);
     reasons
 }
 

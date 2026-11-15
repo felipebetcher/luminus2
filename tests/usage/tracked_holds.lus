@@ -2,9 +2,9 @@
 // the fields of its result and the names of its body as the fields of a
 // value held `tracked`: a `free` one at `ghost`, a `linear` one `tracked`.
 // So is a binder of the tracked function it calls, from any caller.
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
-external Pair: linear Type;
+Pair = linear type { Of(bits: u64) };
 external Count: function (n: u64) -> tracked Type;
 external split: tracked function (n: u64, c: Count(n) = _) -> (left: Count(n), right: Count(n));
 external keep: tracked function (last: Pair) -> (kept: Pair);

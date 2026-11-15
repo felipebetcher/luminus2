@@ -46,7 +46,7 @@ of_another = function (n: Natural, m: Natural, facts: Facts(m)) -> Natural {
 // it holds of the value the part reads.
 Way = free type { Here, There };
 external pick: function () -> Way;
-external Token: linear Type;
+Token = linear type { Of(bits: u64) };
 external spend: function (token: Token, other: ghost Token, same: Equal(token, other) = _) -> Unit;
 
 rows = function (token: Token, other: ghost Token, same: Equal(token, other)) -> Unit {

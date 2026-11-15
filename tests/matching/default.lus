@@ -2,7 +2,7 @@
 // apart, so the one use a `match` makes of a scrutinee used once is the
 // branch's to make, through the name it gives the scrutinee.
 
-external Resource: linear Type;
+Resource = linear type { Of(bits: u64) };
 Option = type (T: Type) { None, Some(value: T) };
 Color = free type { Red, Green, Blue };
 Natural = type { Zero, Successor(predecessor: Self) };

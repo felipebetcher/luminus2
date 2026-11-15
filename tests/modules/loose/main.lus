@@ -2,6 +2,6 @@
 // said of a file the run names and not of one it reaches by a root.
 
 (held) = lib.warned;
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
 own = function (word: tracked Word, token: Token) -> Token { token }; //~ WARNING LUS2057

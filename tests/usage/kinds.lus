@@ -3,8 +3,8 @@
 // are written in, and one whose result is left to be found is found
 // with the result.
 
-external Resource: linear Type;
-external Word: free Type;
+Resource = linear type { Of(bits: u64) };
+Word = free type { Of(bits: u64) };
 
 // The later constructor makes the type used once, so the function of
 // the earlier one runs.

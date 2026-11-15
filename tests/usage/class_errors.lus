@@ -1,8 +1,8 @@
 // What the classes and the marks refuse.
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
-external Resource: linear Type;
+Resource = linear type { Of(bits: u64) };
 external Bare: Type; //~ ERROR LUS2017
 external Former: function (T: Type) -> Type; //~ ERROR LUS2017
 

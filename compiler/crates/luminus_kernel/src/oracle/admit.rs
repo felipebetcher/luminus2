@@ -558,7 +558,7 @@ pub(crate) struct Admission<'s> {
 /// lemma of a rule naming itself.
 pub(crate) struct Stated {
     rules: Rules,
-    mentions: HashMap<(Stating, Symbol), Term>,
+    mentions: HashMap<(Stating, Option<Symbol>), Term>,
 }
 
 impl Stated {
@@ -582,17 +582,18 @@ impl Stated {
             };
             let (lemma, member) = block.imported(import);
             if let Some((stating, named)) = lemma.known(member).and_then(Known::stating) {
-                let (of, named) = crate::rules::rules_in_force::named(lemma, named);
-                stated
-                    .mentions
-                    .insert((stating, Symbol::of(of, named)), mention);
+                let named = named.map(|named| {
+                    let (of, named) = crate::rules::rules_in_force::named(lemma, named);
+                    Symbol::of(of, named)
+                });
+                stated.mentions.insert((stating, named), mention);
                 continue;
             }
             let rule = Rule::read(lemma, member).ok_or(Wrong::NoRule)?;
             stated.rules = stated.rules.with(Arc::new(rule));
             stated
                 .mentions
-                .insert((Stating::Rule, Symbol::of(lemma, member)), mention);
+                .insert((Stating::Rule, Some(Symbol::of(lemma, member))), mention);
         }
         Ok(stated)
     }
@@ -678,12 +679,14 @@ impl<'s> Run<'s> for Admission<'s> {
         std::ptr::from_ref(self.block) as usize
     }
 
-    fn stated(&mut self, stating: Stating, block: &'s Arc<Block>, member: Member) -> Option<Term> {
+    fn stated(
+        &mut self,
+        stating: Stating,
+        named: Option<(&'s Arc<Block>, Member)>,
+    ) -> Option<Term> {
         let stated = self.stated?;
-        stated
-            .mentions
-            .get(&(stating, Symbol::of(block, member)))
-            .copied()
+        let named = named.map(|(block, member)| Symbol::of(block, member));
+        stated.mentions.get(&(stating, named)).copied()
     }
 
     fn fact(
@@ -1184,6 +1187,17 @@ impl Kernel {
             return Err(Refused {
                 member: Some(member),
                 reason: Wrong::InstanceGrows,
+            });
+        }
+        // Each copy the block demands gives what it owes.
+        let walked = check.copies_demanded().map_err(|reason| Refused {
+            member: None,
+            reason,
+        })?;
+        if let Some((_, member, _)) = walked.stopped.first() {
+            return Err(Refused {
+                member: *member,
+                reason: Wrong::CopyFails,
             });
         }
         Ok(())

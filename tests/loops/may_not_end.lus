@@ -84,7 +84,7 @@ Nest = function (count: Count) -> Type {
         .More(less) { Layer(self(less)) }
     }
 };
-nested = function (count: Count) -> Nest(count) {
+nested = function (count: constant Count) -> Nest(count) {
     match count {
         .None { .None }
         .More(less) { Layer(Nest(less)).(below = self(count = less), forge = wait, size = less) }

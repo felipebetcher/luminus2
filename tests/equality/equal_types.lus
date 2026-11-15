@@ -30,12 +30,12 @@ back = ghost function (n: Natural, m: Natural, same: Equal(m, n), v: Vector(Natu
 };
 
 // A declared former.
-arrays = function (n: Natural, m: Natural, same: Equal(n, m), a: Array(Natural, n)) -> Array(Natural, m) {
+arrays = ghost function (n: Natural, m: Natural, same: Equal(n, m), a: Array(Natural, n)) -> Array(Natural, m) {
     a
 };
 
 // Two arguments, left to right, each along its proof.
-grids = function (
+grids = ghost function (
     a: Natural,
     b: Natural,
     c: Natural,

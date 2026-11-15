@@ -377,7 +377,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// does not state the rule.
     pub(crate) fn rule_lemma(&mut self, rule: &'s Arc<Rule>) -> Result<Option<Mention>, Wrong> {
         let (lemma, member) = rule.lemma();
-        let Some((_, lemma)) = self.stated_mention(Stating::Rule, lemma, member)? else {
+        let Some((_, lemma)) = self.stated_mention(Stating::Rule, Some((lemma, member)))? else {
             return Ok(None);
         };
         let Value::Neutral(neutral) = lemma else {

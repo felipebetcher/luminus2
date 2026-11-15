@@ -89,7 +89,7 @@ always = ghost function (objective: Objective(Natural), class: Quotient(Alike)) 
 // A relation that is an equation, which decided equality reads.
 Same = function (a: Natural, b: Natural) -> proposition Type { a == b };
 
-external Map: free Type;
+Map = free type { Of(bits: u64) };
 
 external read_map: function (n: Natural) -> Map;
 

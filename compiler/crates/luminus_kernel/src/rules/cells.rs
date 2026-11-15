@@ -403,7 +403,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(of) = self.state.block_of(global) else {
             return Ok(None);
         };
-        let Some((_, read)) = self.stated_mention(Stating::Packing { packs }, of, global.member)?
+        let Some((_, read)) =
+            self.stated_mention(Stating::Packing { packs }, Some((of, global.member)))?
         else {
             return Ok(None);
         };

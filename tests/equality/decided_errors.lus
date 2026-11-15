@@ -6,7 +6,7 @@ Option = type (T: Type) {
     Some(value: T),
 };
 
-external Map: free Type;
+Map = free type { Of(bits: u64) };
 
 external at: function (m: Map, k: Natural) -> Option(Natural);
 

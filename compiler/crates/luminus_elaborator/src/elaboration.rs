@@ -1098,16 +1098,15 @@ impl<'s> Run<'s> for Elaboration<'s> {
     fn stated(
         &mut self,
         stating: luminus_terms::Stating,
-        block: &'s Arc<Block>,
-        member: Member,
+        named: Option<(&'s Arc<Block>, Member)>,
     ) -> Option<Term> {
         // The lemma of a rule names itself; the block mentions it, at a
         // site of its own where the lemma's block has levels, and states
         // the mention: the kernel reads the rules stated and no other.
-        if stating == luminus_terms::Stating::Rule {
+        if let (luminus_terms::Stating::Rule, Some((block, member))) = (stating, named) {
             return Some(self.stated_read(block, member));
         }
-        let role = self.stating_role(stating, block, member)?;
+        let role = self.stating_role(stating, named)?;
         let (block, member) = self.role(role)?;
         Some(self.stated_read(block, member))
     }
@@ -1351,6 +1350,10 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             Wrong::KeyOutOfPlace => (
                 Code::MarkDoesNotFit,
                 "a key stands among the binders of a definition at the top level or of a declared function, and its type names no binder before it that runs",
+            ),
+            Wrong::CopyFails => (
+                Code::ConstantIsStuck,
+                "a copy this definition demands does not give what it owes at its values",
             ),
             Wrong::InstanceGrows => (
                 Code::InstanceGrows,

@@ -624,6 +624,17 @@ mentioned by name is one neutral, so it is computed once in each check
 that reads it; across checks, the record of a computed constant is
 keyed by the structure of its closed term (phases 31 and 32).
 
+The copies a program makes are found from every definition that runs
+(`luminus_kernel`, `copies.rs`): the replay of each definition keeps
+each call compiled at value forms of its callee's instance binders, and
+when the block ends each such copy is walked with every copy it demands,
+each once, at its values, for what it owes: a constant that computes, a
+layout for each binder that runs, what crosses to C, and no binder
+erased that runs. What stops one is said at the call that chose the
+values. No walk meets a cycle that grows: an instance argument that
+grows around a cycle of calls is refused first (LUS6004), by the graph
+of ECMA-335 II.9.2 over instance binders.
+
 A declared function computes where its result names its value: an
 integer of a fixed type and an equation of its number at a closed
 number (`equation.rs`). It is read by the shape of its type alone, and

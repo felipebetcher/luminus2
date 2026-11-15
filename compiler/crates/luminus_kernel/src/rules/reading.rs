@@ -1448,7 +1448,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(block) = self.state.block_of(former) else {
             return Ok(None);
         };
-        let Some((fraction, _)) = self.stated_mention(Stating::Fraction, block, former.member)?
+        let Some((fraction, _)) =
+            self.stated_mention(Stating::Fraction, Some((block, former.member)))?
         else {
             return Ok(None);
         };
@@ -1461,7 +1462,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(None);
             };
             Ok(
-                match check.stated_mention(Stating::Law(kind), block, fraction.member)? {
+                match check.stated_mention(Stating::Law(kind), Some((block, fraction.member)))? {
                     Some((law, _)) => match check.known_name(law) {
                         Some(Known::FractionLaw { law, .. }) => Some(law),
                         _ => None,

@@ -2,8 +2,8 @@
 // later entry or the type expected of the call gives it: nobody writes
 // what the checker can find, whatever the order of the entries.
 
-external Word: free Type;
-external Resource: linear Type;
+Word = free type { Of(bits: u64) };
+Resource = linear type { Of(bits: u64) };
 
 Natural = type { Zero, Successor(predecessor: Self) };
 Option = type (T: Type) { None, Some(value: T) };

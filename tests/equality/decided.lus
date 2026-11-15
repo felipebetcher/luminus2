@@ -16,7 +16,7 @@ Bound = ghost type {
     (at: Natural),
 };
 
-external Map: free Type;
+external Map: ghost Type;
 
 external at: function (m: Map, k: Natural) -> Option(Natural);
 

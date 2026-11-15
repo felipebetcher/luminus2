@@ -1,7 +1,7 @@
 // Rule 5 counts the constructors that fit: a `match` that runs looks at
 // a value out of the program where its indices leave one constructor.
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 Natural = type { Zero, Successor(predecessor: Self) };
 Vector = ghost type (T: ghost Type, length: Natural) {
     Nil: Self(T, .Zero),

@@ -57,6 +57,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::ChosenInProgram => Code::MarkDoesNotFit,
         FaultKind::StepWhereOpened | FaultKind::OpenedPassed => Code::StepInvariantDoesNotAdmit,
         FaultKind::InstructionNotAdmitted => Code::InstructionInvariantDoesNotAdmit,
+        FaultKind::NoLayout => Code::NoLayout,
     }
 }
 
@@ -152,6 +153,9 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::InstructionNotAdmitted => {
             "a sequential invariant is open here, and this instruction is not a sequential one at one of its cells"
+        }
+        FaultKind::NoLayout => {
+            "`{name}` is in the program, and its type has no layout here: hold it behind a `Pointer`, or give it a type whose size is known"
         }
         FaultKind::UndecidedPath => {
             "this stands on a path the checker does not decide, a branch on a value of the program or the body of a loop: write the constant, or call the function the checker runs, before the `match` or the loop"

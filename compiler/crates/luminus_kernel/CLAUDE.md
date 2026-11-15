@@ -787,6 +787,25 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   checks it is among the binders of a function type that runs. The
   elaborator runs it to report, and the backend will to write the
   prototype.
+- `copies.rs` is the copies a program makes (`language/values.md`,
+  Keys; `language/compilation.md`, Instances): a copy is a definition
+  that runs and the value forms of its instance binders. The replay
+  keeps each call compiled at value forms of its callee's instance
+  binders (`replay/compiled.rs`, `Check::demanded`); when the block ends,
+  each is walked with the copies it demands, each once
+  (`Check::copies_demanded`, `Check::copied`): a walk of the member's
+  body through its reading, at the values, asking what a copy owes (a
+  constant computes, a binder that runs has a layout, a declared
+  function crosses and is given no binder its declaration holds in the
+  program that the copy erases, a `match` of several arms looks at no
+  binder the copy erases). `replay/compiled.rs` also asks the layout of
+  each binder that runs (`has_layout`, LUS6002), stuck only at constants
+  of the definition being no error, and a `type` that holds itself by
+  value let through until unit 43. `Cycles` is the graph of instance
+  binders of a block whose growing cycles are LUS6004, its edges read
+  by `termination.rs` from each compiled call inside a cycle
+  (`CycleMention::handed`). `layout` is the member the block states it
+  read (`Stating::Layout`).
 - `rep.rs` is `rep(T, value)` (`Known::Rep`): a value seen through the
   layout of its type, read where a rule that compares opens the call, as
   `layout` is. An integer, an address and the cells of an array are a

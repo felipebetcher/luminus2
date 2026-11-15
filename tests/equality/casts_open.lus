@@ -37,8 +37,8 @@ as_it_stands = ghost function (n: Natural, same: Equal(Natural.Zero, n))
 
 // A cast between two function types that waits, compared with a value
 // that waits by calling both.
-external A: free Type;
-external B: free Type;
+A = free type { Of(bits: u64) };
+B = free type { Of(bits: u64) };
 
 functions = ghost function (
     same: Equal(T = Type, A, B),

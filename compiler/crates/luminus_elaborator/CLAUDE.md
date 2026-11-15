@@ -39,6 +39,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `context`: the parts in work around the walk (blocks, ends, loops,
   functions that call themselves, fuels, calls, fronts) as one stack of
   frames, each kind found in O(1).
+- `copies`: the copies a block demands, walked when it ends, and what
+  stops one said at the call that chose its values.
 - `crossing`: an `external` at the C boundary, what does not cross
   (LUS6010, LUS6013), and its symbol kept for the table of the run.
 - `decided`: the decider of a goal of arithmetic, and of `Lexicographic`.

@@ -101,6 +101,21 @@ pub struct Copied<U> {
     pub crossed: Vec<Crossed>,
 }
 
+/// A copy a call demanded: the copy, the member whose body holds the
+/// call, and the place of the call.
+pub type Demanded<U, P> = (Copy<U>, Option<luminus_terms::Member>, P);
+
+/// What stopped a copy demanded: what, the member whose body demanded
+/// it, and the place of the call.
+pub type Stopped<U, P> = (CopyFails<U>, Option<luminus_terms::Member>, P);
+
+/// What the copies a block demanded gave: each that stopped, and each
+/// declared function they call, as it crosses.
+pub struct CopiesWalked<U, P> {
+    pub stopped: Vec<Stopped<U, P>>,
+    pub crossed: Vec<Crossed>,
+}
+
 /// The copies a check walked, each once, with what stopped it.
 #[derive(Debug)]
 pub struct Copies<U> {
@@ -210,6 +225,45 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(any.then_some(Copy { mention, values }))
     }
 
+    /// The copies the replays of the block demanded since they were last
+    /// taken, each with the member whose body demanded it and the place
+    /// of its call.
+    pub fn take_demanded(&mut self) -> Vec<Demanded<R::Unknown, R::Place>> {
+        std::mem::take(&mut self.count.demanded)
+    }
+
+    /// Walks each copy the block demanded, and the copies they demand,
+    /// each once: what stops the first that stops, with the member that
+    /// demanded it and the place of its call; and each declared function
+    /// they call, as it crosses. Asked when the block ends, once no cycle
+    /// of it grows (LUS6004).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn copies_demanded(&mut self) -> Result<CopiesWalked<R::Unknown, R::Place>, Wrong> {
+        let demanded = self.take_demanded();
+        if demanded.is_empty() {
+            return Ok(CopiesWalked {
+                stopped: Vec::new(),
+                crossed: Vec::new(),
+            });
+        }
+        let layout = self.layout_member()?;
+        let layout = layout.map(|node| self.state.region.rigid(node));
+        let mut copies = Copies::default();
+        let mut stopped = Vec::new();
+        let mut crossed = Vec::new();
+        for (copy, member, place) in demanded {
+            let copied = self.copied(layout, copy, &mut copies)?;
+            crossed.extend(copied.crossed);
+            if let Some((fails, _)) = copied.stopped {
+                stopped.push((fails, member, place));
+            }
+        }
+        Ok(CopiesWalked { stopped, crossed })
+    }
+
     /// Walks a copy and every copy it demands, each once in a check; a
     /// copy walked before answers as it did. `layout` is the member
     /// `layout`, none where the run has none, and no layout is asked.
@@ -303,7 +357,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The definition a function value names, with no argument given.
     fn definition_named(&mut self, function: Value<R::Unknown>) -> Result<Option<Mention>, Wrong> {
-        Ok(match self.weak_head(function)? {
+        // As written: its head opened would be the function it is.
+        Ok(match self.state.force(&self.run, function)? {
             Value::Neutral(neutral) => {
                 let node = self.state.region.neutrals[neutral.0];
                 match (node.head, node.elimination) {
@@ -331,6 +386,100 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         )
         .then_some(body))
+    }
+
+    /// The member `layout` the block states it read (`Stating::Layout`),
+    /// as the call of no type; none where it states none.
+    ///
+    /// # Errors
+    ///
+    /// `NoRule` where what is stated is no `layout`, and the bound of the
+    /// check.
+    pub(crate) fn layout_member(&mut self) -> Result<Option<RigidNode>, Wrong> {
+        let Some((_, value)) = self.stated_mention(luminus_terms::Stating::Layout, None)? else {
+            return Ok(None);
+        };
+        Ok(match self.weak_head(value)? {
+            Value::Rigid(rigid) => Some(RigidNode {
+                mention: self.state.region.rigids[rigid.0].mention,
+                arguments: None,
+            }),
+            _ => None,
+        })
+    }
+
+    /// Whether a type that a binder in the program holds has a layout:
+    /// laid out, or stuck only at constants of the definition in work,
+    /// which each copy gives values (`language/compilation.md`, Layout).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(crate) fn has_layout(
+        &mut self,
+        layout: RigidNode,
+        type_: Value<R::Unknown>,
+    ) -> Result<bool, Wrong> {
+        let Some(words) = self.layout_words(layout)? else {
+            return Ok(true);
+        };
+        // What the layout waits on is asked of no comparison after it.
+        let waits = self.rule_waits.take();
+        let outer = self
+            .layout_stuck
+            .replace(crate::rules::layout::Stuck::default());
+        let laid = self.laid(words, type_, &mut Vec::new());
+        let stuck = std::mem::replace(&mut self.layout_stuck, outer).unwrap_or_default();
+        self.rule_waits = waits;
+        if laid?.is_some() {
+            return Ok(true);
+        }
+        // A `type` that holds itself by value has no layout
+        // (`language/compilation.md`, Layout), and is let through until
+        // unit 43 (row a7.22, `by_value` at `Chain(u8)`): before measures
+        // over words, a structural measure over such a type is the one
+        // way a program ends a recursion that runs, and the programs that
+        // do so are rewritten then. A warning meanwhile would mark each of
+        // them for a rewrite that unit 43 makes anyway.
+        if stuck.holds_itself {
+            return Ok(true);
+        }
+        // Stuck only where what it read waits on a constant.
+        if stuck.at.is_empty() {
+            return Ok(false);
+        }
+        for value in stuck.at {
+            if !self.waits_on_constant(value)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether a value that is not known waits on a constant of the
+    /// definition in work, which each copy gives a value: it is one, or
+    /// its head is one (a call through a key, a `match` on one), or it is
+    /// a call that does not unfold, or a former, and names one. O(the
+    /// value).
+    fn waits_on_constant(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+        Ok(match self.weak_head(value)? {
+            Value::Local(local) => self.is_constant(local),
+            Value::Neutral(neutral) => {
+                let mut at = neutral;
+                while let Some(of) = self.state.region.neutrals[at.0].of {
+                    at = of;
+                }
+                match self.state.region.neutrals[at.0].head {
+                    Head::Local(local) => self.is_constant(local),
+                    Head::Definition(_) | Head::Member(_) => self.names_a_constant(value)?,
+                    _ => false,
+                }
+            }
+            // A former at arguments that are not known, as a fixed
+            // integer of a sign that is a key.
+            Value::Rigid(_) => self.names_a_constant(value)?,
+            _ => false,
+        })
     }
 
     /// Whether a value names a constant of the definition in work, which
@@ -423,12 +572,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(call) = layout else {
             return Ok(None);
         };
-        let Some(words) = self.layout_words(call)? else {
-            return Ok(None);
-        };
-        Ok(match self.laid(words, type_, &mut Vec::new())? {
-            Some(_) => None,
-            None => Some(CopyFails::NoLayout(type_)),
+        Ok(match self.has_layout(call, type_)? {
+            true => None,
+            false => Some(CopyFails::NoLayout(type_)),
         })
     }
 

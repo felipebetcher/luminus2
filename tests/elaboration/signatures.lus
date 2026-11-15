@@ -3,7 +3,7 @@
 // lists the binders of its type (`language/syntax.md`, Application,
 // Functions).
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
 
 Natural = type { Zero, Successor(predecessor: Self) };

@@ -886,10 +886,12 @@ impl<'s> Elaboration<'s> {
     pub(crate) fn stating_role(
         &self,
         stating: Stating,
-        block: &Arc<Block>,
-        member: Member,
+        named: Option<(&Arc<Block>, Member)>,
     ) -> Option<Role> {
-        let key = (stating, Arc::as_ptr(block) as usize, member);
+        let key = (
+            stating,
+            named.map(|(block, member)| (Arc::as_ptr(block) as usize, member)),
+        );
         if let Some(role) = self.names.stated.get(&key) {
             return Some(*role);
         }

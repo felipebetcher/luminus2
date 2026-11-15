@@ -188,6 +188,10 @@ pub enum FaultKind {
     /// While the `Opened` of a `.Sequential(cells)` invariant is held, an
     /// instruction on memory is not a sequential one at one of `cells`.
     InstructionNotAdmitted,
+    /// A binder that runs, held `linear` or `free`, has a type with no
+    /// layout, stuck at more than the constants of the definition
+    /// (`language/compilation.md`, Layout).
+    NoLayout,
 }
 
 impl FaultKind {
@@ -624,6 +628,15 @@ pub(crate) enum Event<U, P> {
     ErasedMention {
         place: P,
     },
+    /// A call compiled where it stands, of a function with instance
+    /// binders: the function and its arguments, which the replay reads
+    /// as a copy demanded (`copies.rs`).
+    Copy {
+        function: Value<U>,
+        arguments: crate::rules::value::Arguments,
+        member: Option<Member>,
+        place: P,
+    },
     Call {
         erased: bool,
         /// Whether the checker runs the callee: the call stands on a path
@@ -817,6 +830,10 @@ pub(crate) struct Count<U, P> {
     /// Where a search answered later stands: the event before which its
     /// path ends, and the `match`es open there (`Check::as_at`).
     reading_at: Option<(u32, u32)>,
+    /// The copies the replays of the block demanded, each with the
+    /// member in work and the place of its call, walked when the block
+    /// ends (`copies.rs`).
+    pub(crate) demanded: Vec<crate::rules::copies::Demanded<U, P>>,
 }
 
 /// A function type that states no kind, read while a `type` of the block
@@ -861,6 +878,7 @@ impl<U, P: Default> Count<U, P> {
             open_branches: Vec::new(),
             paths: Vec::new(),
             reading_at: None,
+            demanded: Vec::new(),
         }
     }
 
@@ -1786,6 +1804,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         self.log(Event::Use { local, place });
         self.state.region.locals[local.0].type_
+    }
+
+    /// A call compiled here, of a function with instance binders: the
+    /// replay asks whether it demands a copy (`copies.rs`).
+    pub(crate) fn copy_called(
+        &mut self,
+        function: Value<R::Unknown>,
+        arguments: crate::rules::value::Arguments,
+    ) {
+        let place = self.count.place;
+        let member = self.member_in_work().map(|(member, _)| member);
+        self.log(Event::Copy {
+            function,
+            arguments,
+            member,
+            place,
+        });
     }
 
     pub(crate) fn erased_mention(&mut self) {

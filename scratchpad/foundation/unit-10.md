@@ -165,11 +165,21 @@ changes with the rule.
 - From unit 7: the prototype at each copy, a stuck binder there, a
   tuple or variant after `...`. From unit 4: `Check::alone`.
 
-## Order
+## Where it stands
 
-1. `stuck_at` and the lifted local; `Check::alone`; the variadic struct.
-2. `rules/copies.rs`, the walk, with its tests.
-3. Once unit 21's engine lands: the analysis of the replay (binds,
-   calls, edges), LUS6004, the demands walked at the end of the block,
-   on both sides.
-4. Once unit 23's hook lands: `[e; n]` with a key.
+- Landed: `stuck_at` only at constants, the lifted local, `Check::alone`,
+  the variadic struct.
+- Built: the walk (`rules/copies.rs`), LUS6004 (`Cycles`, read off
+  `termination.rs`'s calls in a cycle; a piece of a key does not grow,
+  `language/values.md` says so), the analysis `replay/compiled.rs`
+  (LUS6002 at each bind, the demands), the copies walked at the end of
+  the block on both sides, `Stating::Layout` with no member named. Rows
+  a3.48, a3.50, a3.51, a7.24, a7.22 (but line 6) pass.
+- A `type` that holds itself by value is let through (`has_layout`): row
+  a7.22 line 6 moves to unit 43, with the programs that run such a type
+  (decided with #494).
+- Programs that held a declared `free` or `linear` type where code runs
+  now hold a record of a `u64`.
+- Left: `[e; n]` with a key (a4.37), the prototype of a copy into the
+  table of symbols (LUS6006), and a call that needs a size, which needs
+  the table of instructions (unit 21, `Known::Instruction`).

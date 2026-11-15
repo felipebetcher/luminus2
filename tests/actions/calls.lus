@@ -1,9 +1,9 @@
 // A call that is no term gives a new value, which a statement names: one
 // inside an expression is bound in front of its statement.
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
-external Resource: linear Type;
+Resource = linear type { Of(bits: u64) };
 
 Natural = type { Zero, Successor(predecessor: Self) };
 Same = ghost type (left: Word, right: Word) { Refl };

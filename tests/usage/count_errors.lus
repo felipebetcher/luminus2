@@ -1,8 +1,8 @@
 // What the count of uses refuses.
 
-external Word: free Type;
+Word = free type { Of(bits: u64) };
 external Token: tracked Type;
-external Resource: linear Type;
+Resource = linear type { Of(bits: u64) };
 Choice = free type { Left, Right };
 external give: function (token: Token) -> Token;
 external join: function (first: Token, second: Token) -> Token;

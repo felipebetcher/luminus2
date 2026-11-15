@@ -189,10 +189,14 @@ impl<'s> Run<'s> for Proposal<'s> {
         true
     }
 
-    fn stated(&mut self, stating: Stating, lemma: &'s Arc<Block>, member: Member) -> Option<Term> {
-        if stating != Stating::Rule {
+    fn stated(
+        &mut self,
+        stating: Stating,
+        named: Option<(&'s Arc<Block>, Member)>,
+    ) -> Option<Term> {
+        let (Stating::Rule, Some((lemma, member))) = (stating, named) else {
             return None;
-        }
+        };
         let key = Symbol::of(lemma, member);
         if let Some(mention) = self.mentions.get(&key) {
             return Some(*mention);

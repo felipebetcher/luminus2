@@ -108,6 +108,23 @@ pub(crate) struct Words {
     pub(crate) crossing: bool,
 }
 
+/// What a layout stopped at, kept while `has_layout` asks (`copies.rs`):
+/// each value it read that is not known, and whether a `type` held itself
+/// in a field not behind an address.
+pub(crate) struct Stuck<U> {
+    pub(crate) at: Vec<Value<U>>,
+    pub(crate) holds_itself: bool,
+}
+
+impl<U> Default for Stuck<U> {
+    fn default() -> Self {
+        Self {
+            at: Vec::new(),
+            holds_itself: false,
+        }
+    }
+}
+
 /// A layout found: its value, and what a record around it reads of it.
 #[derive(Clone)]
 pub(crate) struct Laid<U> {
@@ -407,18 +424,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return self.laid_empty(words, true).map(Some);
         }
         match self.in_program(type_)? {
-            None | Some(Answer::Maybe) => return Ok(None),
+            None | Some(Answer::Maybe) => return Ok(self.stuck_on(type_)),
             Some(Answer::No) => return self.laid_empty(words, true).map(Some),
             Some(Answer::Yes) => {}
         }
         match type_ {
             Value::FunctionType(closure) => {
                 let telescope = self.telescope_of(closure)?;
-                match telescope.kind() {
-                    Some(Kind::Runs) => self
+                // A kind not stated is read off the function type.
+                match self.telescope_kind(&telescope) {
+                    Ok(Kind::Runs) => self
                         .laid_scalar(words, scalar::CODE, None, WORD, None, CType::Address)
                         .map(Some),
-                    _ => Ok(None),
+                    Ok(_) => Ok(None),
+                    Err(Refusal::Stuck(unknown)) => {
+                        self.rule_waits.get_or_insert(unknown);
+                        Ok(None)
+                    }
+                    Err(Refusal::Wrong(wrong)) => Err(wrong),
                 }
             }
             Value::TupleType(closure) => {
@@ -426,8 +449,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.laid_record(words, telescope, None, in_work)
             }
             Value::Rigid(rigid) => self.laid_former(words, type_, rigid, in_work),
-            _ => Ok(None),
+            _ => Ok(self.stuck_on(type_)),
         }
+    }
+
+    /// A layout stopped at a value that is not known: kept for whoever
+    /// asks what it waits on (`copies.rs`, `has_layout`).
+    fn stuck_on(&mut self, value: Value<R::Unknown>) -> Option<Laid<R::Unknown>> {
+        if let Some(stuck) = &mut self.layout_stuck {
+            stuck.at.push(value);
+        }
+        None
     }
 
     /// The layout of a former applied to its arguments.
@@ -468,7 +500,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         Ok(None)
                     }
                     Err(Refusal::Wrong(wrong)) => Err(wrong),
-                    Ok(_) => Ok(None),
+                    Ok(_) => Ok(self.stuck_on(type_)),
                 };
             }
             Some(Known::Former { table, .. }) => {
@@ -499,7 +531,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     (Table::Array, 2) => {
                         let count = argument(self, 1)?;
                         let Some((false, magnitude)) = self.closed_integer(count)? else {
-                            return Ok(None);
+                            return Ok(self.stuck_on(count));
                         };
                         let Some(count_word) = natural::to_word(&magnitude) else {
                             return Ok(None);
@@ -542,7 +574,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         let bytes = match self.state.constructor_of(&self.run, precision)? {
                             Some((_, 0)) => 4,
                             Some((_, 1)) => 8,
-                            _ => return Ok(None),
+                            _ => return Ok(self.stuck_on(precision)),
                         };
                         let c = CType::Float { bytes: bytes as u8 };
                         self.laid_scalar(words, scalar::NUMBER, Some(false), bytes, None, c)
@@ -590,15 +622,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Err(Refusal::Wrong(wrong)) => return Err(wrong),
         };
         let count = |which: Built| built.iter().filter(|&&each| each == which).count();
-        match (count(Built::Yes), count(Built::Waits)) {
+        // Whether some layout holds wherever the type is used asks no
+        // decision of what waits: a constructor whose building waits on a
+        // variable may be built there, and is laid out (`copies.rs`,
+        // `has_layout`).
+        let (yes, waits) = match self.layout_stuck {
+            Some(_) => (count(Built::Yes) + count(Built::Waits), 0),
+            None => (count(Built::Yes), count(Built::Waits)),
+        };
+        match (yes, waits) {
             (0, 0) => return self.laid_empty(words, false).map(Some),
             (1, 0) => {
-                let alone = built.iter().position(|&each| each == Built::Yes);
+                let alone = built.iter().position(|&each| each != Built::Never);
                 let alone = alone.ok_or(Wrong::Malformed)?;
                 return self.laid_constructor_record(words, node, declared, alone, in_work);
             }
             (2.., _) => {}
-            _ => return Ok(None),
+            _ => {
+                if self.layout_stuck.is_some() {
+                    let type_ = self.state.region.rigid(node);
+                    self.stuck_on(type_);
+                }
+                return Ok(None);
+            }
         }
         let mut records = Vec::with_capacity(constructors.len());
         for number in 0..constructors.len() {
@@ -961,6 +1007,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 None => type_,
             };
             if declared.is_some() && self.holds_in_work(class_type, in_work)? {
+                if let Some(stuck) = &mut self.layout_stuck {
+                    stuck.holds_itself = true;
+                }
                 return Ok(None);
             }
             let held_erased = matches!(binder.mark, Some(Class::Ghost | Class::Tracked));

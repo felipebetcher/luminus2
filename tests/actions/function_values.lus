@@ -1,8 +1,8 @@
 // A call through a function value: a term where the value is known, and
 // a new value where it is not, with the two exceptions.
 
-external Word: free Type;
-external Resource: linear Type;
+Word = free type { Of(bits: u64) };
+Resource = linear type { Of(bits: u64) };
 
 Same = ghost type (left: Word, right: Word) { Refl };
 

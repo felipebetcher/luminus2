@@ -40,6 +40,9 @@ pub struct Check<'s, R: Run<'s>> {
     /// The variables that stand for arguments given last while the
     /// other arguments of their call are walked (`typing.rs`, `fill`).
     pub(crate) given_last: Vec<crate::rules::value::Local<R::Unknown>>,
+    /// While a layout is asked by `has_layout`, what it stopped at
+    /// (`layout.rs`, `stuck_on`).
+    pub(crate) layout_stuck: Option<crate::rules::layout::Stuck<R::Unknown>>,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -52,6 +55,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             frame_taken: false,
             frame_binder: None,
             given_last: Vec::new(),
+            layout_stuck: None,
             class_least: false,
             walking: crate::rules::walk::Walking::new(),
             level_refused: false,

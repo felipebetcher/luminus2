@@ -89,7 +89,7 @@ only way to make one, and the block a finished one is frozen into.
   and each member of a role a rule asks for by the member the role
   names (`Known::stating`, `Stating`): what reads the number of an
   integer of a fixed type, `from_bits`, the words of `rep`, a fraction
-  type and its laws. Each is a mention, copied by `freeze` as any term,
+  type and its laws; and `layout`, which names no member. Each is a mention, copied by `freeze` as any term,
   so the member is an import and has a site where its block has
   levels.
 - `arithmetic.rs` is the problem a decided hole is read into (unknowns
