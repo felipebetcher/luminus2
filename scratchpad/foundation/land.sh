@@ -26,8 +26,9 @@ MAIN=${MAIN:-$HOME/dev/luminus2}
 LAND=${LAND:-$HOME/dev/luminus2-wt/land}
 STATE=${STATE:-$HOME/dev/luminus2-wt/queue}
 PATH="$HOME/.cargo/bin:$PATH"
-# The paths a test or `check.sh` reads.
-READ='^(compiler|tests|library|model)/|^rust-toolchain'
+# The paths a test or `check.sh` reads. Of `model/`, only the rows and the
+# script that reads them: a proof that moves reruns nothing.
+READ='^(compiler|tests|library)/|^model/(README\.md|rows\.sh)$|^rust-toolchain'
 
 mkdir -p "$STATE"
 touch "$STATE/done"
