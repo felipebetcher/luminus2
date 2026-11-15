@@ -279,7 +279,10 @@ pub enum Operator {
     MarkTracked,
     /// A binder of a definition of a type stated `free`, with no mark,
     /// given where a value is counted to a binder of no mark of a type
-    /// stated `free`, is held `linear`: a value used once copied.
+    /// stated `free`, is held `linear`: a value used once copied. Not a
+    /// key, written `constant`: its argument is a closed value computed
+    /// in each copy, where nothing is counted, so a mark on it changes
+    /// nothing (`language/values.md`, Keys).
     MarkLinear,
     /// A binder of a definition that runs, held `ghost`, of a type stated
     /// used once, loses its mark: no counted place uses it, so it is used
@@ -1219,7 +1222,11 @@ fn marks(
             {
                 found.push((member, binder, Operator::MarkTracked, Some(Class::Tracked)));
             }
-            if written.mark.is_none() && class == Some(Class::Free) && gives(Class::Free) {
+            if written.mark.is_none()
+                && !written.constant
+                && class == Some(Class::Free)
+                && gives(Class::Free)
+            {
                 found.push((member, binder, Operator::MarkLinear, Some(Class::Linear)));
             }
             if written.mark == Some(Class::Ghost) && once {
