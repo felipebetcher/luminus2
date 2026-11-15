@@ -28,3 +28,16 @@ decided = function (x: Flag) -> Flag {
     };
     choose(flag = n, a = x, b = x)
 };
+
+// A constant bound in a branch and written there never meets another
+// path: the branch decides it.
+inside = function (x: Flag) -> Flag {
+    match x {
+        .Yes {
+            n: constant Flag = .Yes;
+            mutable n = .No;
+            choose(flag = n, a = x, b = x)
+        }
+        .No { x }
+    }
+};

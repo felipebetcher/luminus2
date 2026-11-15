@@ -9,22 +9,24 @@
 //! constant standing, of a local bound before it that is not closed is
 //! `NotClosed`, as Davies and Pfenning type the term of a box with the
 //! ordinary context emptied; `UndecidedPath` where its value stops at a
-//! branch on a variable of the program.
+//! branch on a subject the checker does not compute. A constant is
+//! closed whatever its value, which is judged once, where it is bound: a
+//! constant standing that reads one whose value was refused is not
+//! asked what it computes to.
 //!
 //! **What it computes.** At the end of the outermost constant standing,
 //! where nothing was refused inside it, its value is read to a normal
 //! form (`constant_whole`).
 //!
-//! **A decided path.** A call of a function the checker runs stands on a
-//! path the checker decides (`path_decided`): no loop that runs is
-//! around it, and each `match` around it, inside the innermost function,
-//! has one constructor that fits, or a subject closed where its branches
-//! began that the checker computes.
+//! **A path the checker cannot decide** is not asked here: a write of a
+//! constant on one leaves the constant after it stuck at the branch, and
+//! the standing of that constant says so (`constant.rs`, `stuck_at`,
+//! `StuckAt::Path`). A call of a function the checker runs stands on any
+//! path: nothing it does outlives it.
 //!
 //! Time: O(1) for each event, beside a value read at the end of a
-//! constant standing and the `match`es around a call of a function the
-//! checker runs. Space: a count for each event, and a bit for each part
-//! left and each binder.
+//! constant standing. Space: a count for each event, and a bit for each
+//! part left and each binder.
 
 use std::collections::HashMap;
 
@@ -33,23 +35,11 @@ use luminus_structures::WordBuildHasher;
 use super::{Analysis, At, Entered, Paths, Rule, Using, closed_by_origin};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
-use crate::rules::count::{Event, Fault, FaultKind, Framed, StuckAt, SubjectKind};
+use crate::rules::count::{Event, Fault, FaultKind, StuckAt, SubjectKind};
 use crate::rules::run::{Run, Wrong};
 use crate::rules::value::Value;
 
-/// The path in work, inside the innermost function that is no join point
-/// (`language/values.md`, Constants that change): the checker does not
-/// decide it in the body of a loop that runs, nor in a branch of a
-/// `match` it cannot decide, among those from `matches` on. In a function
-/// the checker runs it decides every path.
-#[derive(Clone, Copy, Default)]
-struct Path {
-    looping: bool,
-    matches: usize,
-    in_checker: bool,
-}
-
-pub(super) struct Closed<U> {
+pub(super) struct Closed {
     /// How many open parts were met.
     opens: u32,
     /// How many open parts were met before each event replayed: a part
@@ -58,24 +48,38 @@ pub(super) struct Closed<U> {
     /// Whether the part entered at an event was closed, once it is left,
     /// for the statements that bind its value or its fields.
     closed_parts: HashMap<u32, bool, WordBuildHasher>,
-    /// Whether each binder is closed.
-    binders: Vec<bool>,
+    /// Whether each binder is closed, and whether it is a constant whose
+    /// value was refused.
+    binders: Vec<Binder>,
     /// How many calls that are no term were met.
     new_values: u32,
-    /// How many faults and how many calls that are no term were met
-    /// before the outermost constant standing in work: a part refused
-    /// already is not asked what it computes to, since one error says it.
-    start: Option<(usize, u32)>,
-    path: Path,
-    /// For each function around, the path and the start around it.
-    functions: Vec<(Path, Option<(usize, u32)>)>,
-    /// For each `match` whose branches run, the subject it takes apart,
-    /// by its event, its value, and whether it was closed where the
-    /// branches began, before a branch refined it.
-    subjects: Vec<Option<(u32, Value<U>, bool)>>,
+    /// How many uses of a constant whose value was refused were met.
+    refused_uses: u32,
+    /// Whether the last outermost constant standing left was refused,
+    /// for the constant that binds its value.
+    last_refused: bool,
+    start: Option<Start>,
+    /// For each function around, the start around it.
+    functions: Vec<Option<Start>>,
 }
 
-impl<U: Copy> Closed<U> {
+#[derive(Clone, Copy)]
+struct Binder {
+    closed: bool,
+    refused: bool,
+}
+
+/// What was met before the outermost constant standing in work. A part
+/// that met a fault, a call that is no term, or a constant whose value
+/// was refused is not asked what it computes to, since one error says it.
+#[derive(Clone, Copy)]
+struct Start {
+    faults: usize,
+    new_values: u32,
+    refused_uses: u32,
+}
+
+impl Closed {
     pub(super) fn new(events: usize) -> Self {
         Self {
             opens: 0,
@@ -83,10 +87,10 @@ impl<U: Copy> Closed<U> {
             closed_parts: HashMap::default(),
             binders: Vec::new(),
             new_values: 0,
+            refused_uses: 0,
+            last_refused: false,
             start: None,
-            path: Path::default(),
             functions: Vec::new(),
-            subjects: Vec::new(),
         }
     }
 
@@ -108,7 +112,7 @@ impl<U: Copy> Closed<U> {
     }
 }
 
-impl<'s, R: Run<'s>> Analysis<'s, R> for Closed<R::Unknown> {
+impl<'s, R: Run<'s>> Analysis<'s, R> for Closed {
     fn entered(
         &mut self,
         check: &mut Check<'s, R>,
@@ -119,7 +123,11 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed<R::Unknown> {
             .constant
             .is_some_and(|computing| computing.event == index as u32)
         {
-            self.start = Some((check.count.faults.len(), self.new_values));
+            self.start = Some(Start {
+                faults: check.count.faults.len(),
+                new_values: self.new_values,
+                refused_uses: self.refused_uses,
+            });
         }
         Ok(())
     }
@@ -138,10 +146,15 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed<R::Unknown> {
                 .constant
                 .is_some_and(|computing| computing.event == entered.event)
         {
-            let (faults, new_values) = self.start.take().ok_or(Wrong::Malformed)?;
-            if check.count.faults.len() == faults && self.new_values == new_values {
+            let start = self.start.take().ok_or(Wrong::Malformed)?;
+            if check.count.faults.len() == start.faults
+                && self.new_values == start.new_values
+                && self.refused_uses == start.refused_uses
+            {
                 check.constant_whole(events, entered.event)?;
             }
+            self.last_refused = check.count.faults.len() > start.faults
+                || self.refused_uses > start.refused_uses;
         }
         Ok(())
     }
@@ -178,7 +191,10 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed<R::Unknown> {
                 }
                 None => part_closed(value.or(inside)),
             };
-        self.binders.push(closed);
+        // A constant is judged once, where its value is computed.
+        let refused = std::mem::take(&mut self.last_refused)
+            && matches!(origin, crate::rules::value::Origin::Constant);
+        self.binders.push(Binder { closed, refused });
         Ok(())
     }
 
@@ -189,16 +205,20 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed<R::Unknown> {
         _events: &mut [Event<R::Unknown, R::Place>],
         using: &Using<R::Unknown, R::Place>,
     ) -> Rule<'s, (), R> {
-        let closed = self.binders[using.binder as usize];
+        let Binder { closed, refused } = self.binders[using.binder as usize];
         if !closed {
             self.opens += 1;
+        }
+        if refused {
+            self.refused_uses += 1;
         }
         // What the checker computes mentions no variable of the program
         // bound outside it.
         if paths.before_constant(using.binder) && !closed {
             check.count.place = using.place;
-            // A local whose value stops at a branch on a variable of the
-            // program was written on a path the checker does not decide.
+            // A local whose value stops at a branch on a subject the
+            // checker does not compute was written on a path it does not
+            // decide.
             let value = Value::Local(using.local);
             let kind = match check.stuck_at(value, None)? {
                 Some(StuckAt::Path(_)) => FaultKind::UndecidedPath,
@@ -211,22 +231,14 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed<R::Unknown> {
 
     fn called(
         &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown, R::Place>,
+        _check: &mut Check<'s, R>,
+        _paths: &Paths<R::Unknown, R::Place>,
         events: &mut [Event<R::Unknown, R::Place>],
         index: usize,
     ) -> Rule<'s, (), R> {
-        let Event::Call {
-            checked, no_term, ..
-        } = events[index]
-        else {
+        let Event::Call { no_term, .. } = events[index] else {
             return Err(Wrong::Malformed.into());
         };
-        // A call the checker runs stands on a path it decides
-        // (`language/values.md`, Functions the checker runs).
-        if checked && !paths.tracked() && paths.runs() && !self.path_decided(check, events)? {
-            check.fault(FaultKind::UndecidedPath, None, None);
-        }
         if no_term {
             self.opens += 1;
             self.new_values += 1;
@@ -235,28 +247,9 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed<R::Unknown> {
     }
 
     fn function_begins(&mut self, paths: &Paths<R::Unknown, R::Place>) {
-        let Some(frame) = paths.functions.last() else {
-            return;
-        };
-        let around = self.path;
-        self.functions.push((around, self.start.take()));
-        let in_checker = frame.in_checker;
-        self.path = match frame.framed {
-            Framed::Function => Path {
-                looping: false,
-                matches: paths.matches.len(),
-                in_checker,
-            },
-            Framed::Loop => Path {
-                looping: true,
-                in_checker,
-                ..around
-            },
-            Framed::Label => Path {
-                in_checker,
-                ..around
-            },
-        };
+        if paths.functions.last().is_some() {
+            self.functions.push(self.start.take());
+        }
     }
 
     fn function_ends(
@@ -265,73 +258,8 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed<R::Unknown> {
         _paths: &Paths<R::Unknown, R::Place>,
         _place: R::Place,
     ) -> Rule<'s, (), R> {
-        let (path, start) = self.functions.pop().ok_or(Wrong::Malformed)?;
-        self.path = path;
-        self.start = start;
+        self.start = self.functions.pop().ok_or(Wrong::Malformed)?;
         Ok(())
-    }
-
-    fn branches_begin(
-        &mut self,
-        _paths: &Paths<R::Unknown, R::Place>,
-        events: &[Event<R::Unknown, R::Place>],
-        index: usize,
-    ) {
-        let subject = match events[index] {
-            Event::Branches { subject } => subject,
-            _ => None,
-        };
-        let subject = subject.map(|(event, value)| (event, value, self.closed(event)));
-        self.subjects.push(subject);
-    }
-
-    fn branches_end(
-        &mut self,
-        _paths: &Paths<R::Unknown, R::Place>,
-        _ended: &super::Match<R::Unknown>,
-    ) {
-        self.subjects.pop();
-    }
-}
-
-impl<U: Copy> Closed<U> {
-    /// Whether the checker decides the path the replay stands on: no loop
-    /// that runs is around it, and of each `match` around it, inside the
-    /// innermost function, at most one constructor fits or the subject
-    /// is closed and the checker computes it to a value form, or one
-    /// stuck only at a constant, which each copy decides. Asked where
-    /// something stands that only a decided path may hold, so that no
-    /// other `match` pays for it. O(the `match`es around, and the steps
-    /// of each subject).
-    fn path_decided<'s, R: Run<'s, Unknown = U>>(
-        &self,
-        check: &mut Check<'s, R>,
-        events: &[Event<U, R::Place>],
-    ) -> Rule<'s, bool, R> {
-        let path = self.path;
-        if path.in_checker {
-            return Ok(true);
-        }
-        if path.looping {
-            return Ok(false);
-        }
-        for subject in self.subjects.iter().skip(path.matches) {
-            let Some((event, value, closed)) = *subject else {
-                continue;
-            };
-            let constructors = match events[event as usize] {
-                Event::EnterSubject {
-                    kind: SubjectKind::Taken { constructors, .. },
-                    ..
-                } => constructors,
-                _ => 1,
-            };
-            // A closed subject names no variable a branch refines.
-            if constructors > 1 && (!closed || check.stuck_at(value, None)?.is_some()) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
 }
 
@@ -364,7 +292,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some(stuck) = self.stuck_at(value, Some(type_))? {
             let (local, kind) = match stuck {
                 StuckAt::Local(local) => (Some(local), FaultKind::Stuck),
-                StuckAt::Path(local) => (Some(local), FaultKind::UndecidedPath),
+                StuckAt::Path(_) => (None, FaultKind::UndecidedPath),
                 StuckAt::Allocated => (None, FaultKind::CheckerMemoryEscapes),
                 StuckAt::Call(_) | StuckAt::Unknown => (None, FaultKind::Stuck),
             };

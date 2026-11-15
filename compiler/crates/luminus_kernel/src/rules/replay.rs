@@ -393,7 +393,7 @@ trait Analysis<'s, R: Run<'s>> {
 /// The engine and its analyses.
 struct Replay<U, P> {
     paths: Paths<U, P>,
-    closed: Closed<U>,
+    closed: Closed,
     runs: Runs<P>,
     uses: Uses<P>,
     region: Region<U, P>,
@@ -731,7 +731,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     each_checked!(replay, self, left(events, entered))?;
                 }
             }
-            Event::Branches { .. } => {
+            Event::Branches => {
                 let paths = &mut replay.paths;
                 paths.match_number += 1;
                 paths.matches.push(Match {

@@ -402,7 +402,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
         let mut written = Vec::new();
         let mut otherwise = None;
-        self.branches_begin(taken, scrutinee);
+        self.branches_begin();
         // What the branches hold that may not end is the value's.
         let held_before = self.recursion.branch_held.len();
         let mut fitting = 0;
@@ -1967,7 +1967,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 environment: Some(environment),
             },
         );
-        self.branches_begin(taken, value);
+        self.branches_begin();
         let mut fitting = 1;
         let numbers: Vec<u32> = if default {
             own.to_vec()

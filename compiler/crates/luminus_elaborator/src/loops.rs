@@ -188,7 +188,8 @@ impl InWork<'_> {
 /// and nothing of the other branches of a `match`, nor of the block an
 /// exit of a binding with `else` leaves. A name read on no way out of a
 /// part is not handed out of it, so a value used once that its value
-/// takes is not taken twice. O(the forms around the part, and the log
+/// takes is not taken twice. A constant is handed out whether read or
+/// not, since where the paths meet the checker computes it. O(the forms around the part, and the log
 /// of the places of each name), beside the places and the parents of
 /// the statement, read once.
 fn read_after<'s>(check: &mut Ck<'s>, node: Node, names: &[&'s str]) -> Vec<&'s str> {
@@ -238,9 +239,20 @@ fn read_after<'s>(check: &mut Ck<'s>, node: Node, names: &[&'s str]) -> Vec<&'s 
                     && follows(in_work.name)
             })
     };
-    let mut read: Vec<bool> = names
+    // A constant written is handed out whether read or not: where the
+    // paths meet the checker computes it, which a branch it cannot decide
+    // stops (`language/values.md`, Constants that change).
+    let constant = |check: &Ck<'s>, name: &str| {
+        matches!(local_of(check, name), Some((Value::Local(local), _)) if check.is_constant(local))
+    };
+    let read: Vec<bool> = names
         .iter()
         .map(|name| follows(name) || handed_on(name))
+        .collect();
+    let mut read: Vec<bool> = names
+        .iter()
+        .zip(read)
+        .map(|(name, read)| read || constant(check, name))
         .collect();
     // A name read after whose type names another of them hands that one
     // out too: after the part its type reads the value the other had at

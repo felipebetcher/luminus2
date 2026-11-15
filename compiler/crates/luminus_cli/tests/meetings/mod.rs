@@ -585,11 +585,6 @@ impl Stage {
             .iter()
             .any(|(root, directory)| root == LIBRARY && real(directory) == shared);
         let mut found = Vec::new();
-        let checked: Vec<&str> = self
-            .files
-            .iter()
-            .flat_map(|file| rewrites::run_in_checker(&file.tree))
-            .collect();
         for (index, file) in self.files.iter().enumerate() {
             // A name of a file may be read by another file of the
             // program.
@@ -604,7 +599,7 @@ impl Stage {
             };
             if file.tree.errors().is_empty() {
                 found.extend(
-                    sites(rewrite, &file.tree, prelude, &named_elsewhere, &checked)
+                    sites(rewrite, &file.tree, prelude, &named_elsewhere)
                         .into_iter()
                         .map(|site| (index, site)),
                 );

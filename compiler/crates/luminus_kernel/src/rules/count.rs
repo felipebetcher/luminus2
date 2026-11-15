@@ -231,9 +231,10 @@ pub enum StuckAt<U> {
     Call(Value<U>),
     /// An unknown that is not solved.
     Unknown,
-    /// A branch on a value of the program: the value of the constant
-    /// was written on a path the checker does not decide (LUS2034).
-    Path(Local<U>),
+    /// A branch on a subject the checker does not compute, which it
+    /// holds: the constant was written on a path the checker does not
+    /// decide (LUS2034).
+    Path(Value<U>),
     /// An address or a token of the checker's memory (LUS2035).
     Allocated,
 }
@@ -673,11 +674,8 @@ pub(crate) enum Event<U, P> {
     EndFunction {
         place: P,
     },
-    /// The branches of a `match` on the subject of that event, of that
-    /// value, where one was taken apart.
-    Branches {
-        subject: Option<(u32, Value<U>)>,
-    },
+    /// The branches of a `match`.
+    Branches,
     Branch,
     /// The branch in work is of a constructor that does not fit: it is
     /// walked where code runs, and never returns, since no value reaches
@@ -2000,15 +1998,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &self.count.leans[start as usize..end as usize]
     }
 
-    /// The branches of a `match` begin, on the subject taken apart at
-    /// that event, where one was, of that value.
-    pub(crate) fn branches_begin(&mut self, subject: Option<u32>, value: Value<R::Unknown>) {
+    /// The branches of a `match` begin.
+    pub(crate) fn branches_begin(&mut self) {
         if self.count.erased == 0 {
             let event = self.count.events.len() as u32;
             self.count.open_branches.push((event, Vec::new()));
         }
-        let subject = subject.map(|subject| (subject, value));
-        self.log(Event::Branches { subject });
+        self.log(Event::Branches);
     }
 
     pub(crate) fn branch_begins(&mut self) {

@@ -261,10 +261,6 @@ struct Place {
     plain: bool,
     /// Whether it is the body of a function, which must stay a block.
     body: bool,
-    /// Whether the value calls a function the checker runs, which
-    /// stands only on a path the checker decides (`language/values.md`,
-    /// Functions the checker runs).
-    checked: bool,
     /// The type as written, where it can be written again as a type: not
     /// one under a mark, and not a result that gives a parameter back.
     stated: Option<Range<u32>>,
@@ -299,7 +295,6 @@ fn written_again(statement: Statement<'_>, stated: luminus_syntax::Node) -> bool
 fn places(
     tree: &SyntaxTree,
     named_elsewhere: &dyn Fn(&str) -> bool,
-    run_in_checker: &[&str],
 ) -> Vec<Place> {
     let mut places = Vec::new();
     let statements: Vec<_> = tree.statements().collect();
@@ -357,9 +352,6 @@ fn places(
                 outer: body && top_value == Some(node),
                 held: in_program.contains(&source(tree, &statement.node_bytes(stated))),
                 body,
-                checked: run_in_checker
-                    .iter()
-                    .any(|name| mentions(statement, &statement.node_bytes(value), name)),
                 stated: written_again(statement, stated).then(|| statement.node_bytes(stated)),
                 value: statement.node_bytes(value),
                 kind: statement.kind(value),
@@ -407,44 +399,6 @@ fn is_function(statement: Statement<'_>, value: luminus_syntax::Node) -> bool {
     )
 }
 
-/// The names a file binds to a function the checker runs, one whose
-/// result is written `constant U`, at the top level or in a block. A
-/// program gives `sites` those of all its files, since a rewrite may
-/// have moved a definition to another module.
-pub fn run_in_checker(tree: &SyntaxTree) -> Vec<&str> {
-    let mut names = Vec::new();
-    for statement in tree.statements() {
-        for node in (0..statement.node_count()).map(luminus_syntax::Node::from_index) {
-            let (name, value) = match statement.kind(node) {
-                NodeKind::Definition | NodeKind::Binding => match statement.statement(node) {
-                    StatementForm::Definition { name, value, .. } => (name, value),
-                    StatementForm::Binding { pattern, value, .. } => {
-                        let mut tokens = statement.tokens(pattern);
-                        match (tokens.next(), tokens.next()) {
-                            (Some(name), None) => (name, value),
-                            _ => continue,
-                        }
-                    }
-                    _ => continue,
-                },
-                _ => continue,
-            };
-            if let Expression::Function {
-                result: Some(result),
-                ..
-            } = statement.expression(value)
-                && matches!(
-                    statement.expression(result),
-                    Expression::Marked { constant: true, .. }
-                )
-            {
-                names.push(statement.token_text(name));
-            }
-        }
-    }
-    names
-}
-
 /// The names a file declares of a class in the program: a `type` or an
 /// `external` type marked `free`, `linear` or `tracked`.
 fn in_program(tree: &SyntaxTree) -> Vec<&str> {
@@ -471,10 +425,8 @@ impl Place {
     /// same: it is in a function, since nothing runs at the top level,
     /// and of a definition no other statement names, since a definition
     /// that waits no longer computes where a type calls it.
-    /// A call of a function the checker runs does not: under a branch on
-    /// a value the checker does not compute, or in a loop, it is LUS2034.
     fn waits(&self) -> Option<()> {
-        (self.outer && self.leaf && !self.checked).then_some(())
+        (self.outer && self.leaf).then_some(())
     }
 
     /// Whether the value may be an entry of a tuple and the program
@@ -559,9 +511,8 @@ pub fn sites(
     tree: &SyntaxTree,
     prelude: bool,
     named_elsewhere: &dyn Fn(&str) -> bool,
-    run_in_checker: &[&str],
 ) -> Vec<Site> {
-    let places = places(tree, named_elsewhere, run_in_checker);
+    let places = places(tree, named_elsewhere);
     let each = |site: &dyn Fn(&Place) -> Option<Site>| places.iter().filter_map(site).collect();
     match rewrite {
         Rewrite::UnderMatch => {

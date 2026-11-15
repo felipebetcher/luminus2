@@ -67,6 +67,22 @@ type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 /// A value to read, and its type where it is known.
 type Walked<U> = (Value<U>, Option<Value<U>>);
 
+/// What a `match` takes apart: a neutral, or the head of a spine alone.
+#[derive(Clone, Copy)]
+enum Subject<U> {
+    Node(crate::rules::value::Neutral<U>),
+    Head(Head<U>),
+}
+
+/// What stops a subject, read off its head.
+enum Stops<U> {
+    /// Nothing: it is a value form, or each copy computes it.
+    Not,
+    /// It is the address of a field inside the rigid, which is read on.
+    Reads(crate::rules::value::Rigid),
+    At(StuckAt<U>),
+}
+
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// What stops a part the checker computes from coming to a value
     /// form, of a type where it is known; none where it does, or where it
@@ -179,46 +195,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 // A float literal is a value form (`floats.rs`).
                 Value::Neutral(_) if self.float_literal(value)?.is_some() => {}
                 Value::Neutral(neutral) => {
-                    let node = self.state.region.neutrals[neutral.0];
-                    match (node.head, node.elimination) {
-                        // The name of a function.
-                        (Head::Definition { .. } | Head::Join(..), None) => {}
-                        // A call of a join point that does not open: it
-                        // is `unbounded`, or its list stops it at a
-                        // variable, which the arguments name.
-                        (Head::Join(..), Some(_)) => return Ok(Some(StuckAt::Unknown)),
-                        // A proof, which nothing reads.
-                        (Head::Ap(_) | Head::Decided(_), _) => {}
-                        // The address of a field inside an address that is
-                        // a value form: a symbol and a constant offset.
-                        (Head::Member(rigid), Some(_)) if self.fields_of_address(neutral) => {
-                            work.push((Value::Rigid(rigid), None));
+                    // A `match` on its spine whose subject the checker
+                    // does not compute is a branch it cannot decide,
+                    // whatever stops the subject (`language/values.md`,
+                    // Constants that change).
+                    let (subject, branches) = self.lowest_branch(neutral);
+                    match self.neutral_stops(subject)? {
+                        Stops::Not => {}
+                        Stops::Reads(rigid) => work.push((Value::Rigid(rigid), None)),
+                        Stops::At(StuckAt::Local(_) | StuckAt::Call(_)) if branches => {
+                            return Ok(Some(StuckAt::Path(self.subject_value(subject))));
                         }
-                        // A move of tokens, which no constant holds.
-                        (Head::Move(_), _) => return Ok(Some(StuckAt::Unknown)),
-                        (Head::Local(local), _) => {
-                            if !self.is_constant(local) {
-                                // A branch on a variable of the program,
-                                // anywhere on the spine of what waits.
-                                return Ok(Some(match self.takes_apart_on_the_way(neutral) {
-                                    true => StuckAt::Path(local),
-                                    false => StuckAt::Local(local),
-                                }));
-                            }
-                        }
-                        // A call that does not unfold here, but names
-                        // constants of the definition and nothing else
-                        // that varies, is computed in each copy, which
-                        // gives them values (`copies.rs`).
-                        (Head::Definition(_) | Head::Member(_), _) => {
-                            if !self.stuck_only_at_constants(value)? {
-                                return Ok(Some(StuckAt::Call(value)));
-                            }
-                        }
-                        (Head::Cast(_), _) => {
-                            return Ok(Some(StuckAt::Unknown));
-                        }
-                        (Head::Unknown(_), _) => return Ok(Some(StuckAt::Unknown)),
+                        Stops::At(stuck) => return Ok(Some(stuck)),
                     }
                 }
                 Value::Unknown(_) => return Ok(Some(StuckAt::Unknown)),
@@ -403,6 +391,91 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             && matches!(self.weak_head(type_)?, Value::FunctionType(_)))
     }
 
+    /// What stops a subject the checker computes, read off its head: a
+    /// variable that is no constant, a call that does not unfold and
+    /// names more than constants, or nothing, where each copy computes
+    /// it (`copies.rs`). O(the value, for a call).
+    fn neutral_stops(&mut self, subject: Subject<R::Unknown>) -> Rule<'s, Stops<R::Unknown>, R> {
+        let (head, elimination) = match subject {
+            Subject::Node(neutral) => {
+                let node = self.state.region.neutrals[neutral.0];
+                (node.head, node.elimination)
+            }
+            Subject::Head(head) => (head, None),
+        };
+        Ok(match (head, elimination) {
+            // The name of a function.
+            (Head::Definition { .. } | Head::Join(..), None) => Stops::Not,
+            // A call of a join point that does not open: it is
+            // `unbounded`, or its list stops it at a variable, which the
+            // arguments name.
+            (Head::Join(..), Some(_)) => Stops::At(StuckAt::Unknown),
+            // A proof, which nothing reads.
+            (Head::Ap(_) | Head::Decided(_), _) => Stops::Not,
+            // The address of a field inside an address that is a value
+            // form: a symbol and a constant offset.
+            (Head::Member(rigid), Some(_))
+                if matches!(subject, Subject::Node(neutral) if self.fields_of_address(neutral)) =>
+            {
+                Stops::Reads(rigid)
+            }
+            // A move of tokens, which no constant holds.
+            (Head::Move(_), _) => Stops::At(StuckAt::Unknown),
+            (Head::Local(local), _) if self.is_constant(local) => Stops::Not,
+            (Head::Local(local), _) => Stops::At(StuckAt::Local(local)),
+            // A call that does not unfold here, but names constants of
+            // the definition and nothing else that varies, is computed
+            // in each copy, which gives them values (`copies.rs`).
+            (Head::Definition(_) | Head::Member(_), _) => {
+                let value = self.subject_value(subject);
+                match self.stuck_only_at_constants(value)? {
+                    true => Stops::Not,
+                    false => Stops::At(StuckAt::Call(value)),
+                }
+            }
+            (Head::Cast(_) | Head::Unknown(_), _) => Stops::At(StuckAt::Unknown),
+        })
+    }
+
+    /// A subject as a value: its neutral, or its head alone.
+    fn subject_value(&mut self, subject: Subject<R::Unknown>) -> Value<R::Unknown> {
+        match subject {
+            Subject::Node(neutral) => Value::Neutral(neutral),
+            Subject::Head(Head::Local(local)) => Value::Local(local),
+            Subject::Head(Head::Member(rigid)) => Value::Rigid(rigid),
+            Subject::Head(head) => self.state.region.neutral(head, None, None),
+        }
+    }
+
+    /// The subject of the lowest `match`, or statement that takes a
+    /// value apart, on the spine of a neutral, and whether there is one;
+    /// the neutral itself where there is none. The lowest node of a spine
+    /// holds its head and the first elimination, so a `match` there is on
+    /// the head alone. O(the spine).
+    fn lowest_branch(
+        &self,
+        neutral: crate::rules::value::Neutral<R::Unknown>,
+    ) -> (Subject<R::Unknown>, bool) {
+        let mut lowest = (Subject::Node(neutral), false);
+        let mut at = neutral;
+        loop {
+            let node = self.state.region.neutrals[at.0];
+            if matches!(
+                node.elimination,
+                Some(Elimination::Match(_) | Elimination::Take(..))
+            ) {
+                lowest = match node.of {
+                    Some(of) => (Subject::Node(of), true),
+                    None => (Subject::Head(node.head), true),
+                };
+            }
+            match node.of {
+                Some(of) => at = of,
+                None => return lowest,
+            }
+        }
+    }
+
     /// Whether a call that does not unfold waits only on constants of the
     /// definition in work: it names at least one, and every local it
     /// names is one (`is_constant`). Each copy gives them values and
@@ -410,24 +483,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn stuck_only_at_constants(&mut self, value: Value<R::Unknown>) -> Rule<'s, bool, R> {
         let named = self.locals_named(value)?;
         Ok(!named.is_empty() && named.into_iter().all(|local| self.is_constant(local)))
-    }
-
-    /// Whether a value that waits takes its head apart on its way: a
-    /// `match` or a statement that takes a value apart is on its spine.
-    /// O(the spine).
-    fn takes_apart_on_the_way(&self, neutral: crate::rules::value::Neutral<R::Unknown>) -> bool {
-        let mut at = Some(neutral);
-        while let Some(neutral) = at {
-            let node = self.state.region.neutrals[neutral.0];
-            if matches!(
-                node.elimination,
-                Some(Elimination::Match(_) | Elimination::Take(..))
-            ) {
-                return true;
-            }
-            at = node.of;
-        }
-        false
     }
 
     /// Whether a local is a constant of the definition in work, which each

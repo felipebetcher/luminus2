@@ -1,6 +1,16 @@
-// A write to a constant on a path the checker does not decide.
+// A write to a constant on a path the checker does not decide: where the
+// paths meet, the constant stops at the branch (LUS2034), said once, at
+// the part that wrote it.
 
 Flag = free type { Yes, No };
+Three = free type { A, B, C };
+
+choose = function (flag: constant Flag, a: Flag, b: Flag) -> Flag {
+    match flag {
+        .Yes { a }
+        .No { b }
+    }
+};
 
 // A branch on a value of the program.
 branch = function (x: Flag) -> Flag {
@@ -8,6 +18,63 @@ branch = function (x: Flag) -> Flag {
     match x { //~ ERROR LUS2034
         .Yes { mutable n = .No; }
         .No { }
+    };
+    n
+};
+
+// Never read after: the paths still meet.
+unread = function (x: Flag) -> Flag {
+    n: constant Flag = .Yes;
+    match x { //~ ERROR LUS2034
+        .Yes { mutable n = .No; }
+        .No { }
+    };
+    x
+};
+
+// Read after where the checker computes it: the one error is the write's.
+read_as_key = function (x: Flag) -> Flag {
+    n: constant Flag = .Yes;
+    match x { //~ ERROR LUS2034
+        .Yes { mutable n = .No; }
+        .No { }
+    };
+    choose(flag = n, a = x, b = x)
+};
+
+// A branch on a call the checker cannot compute.
+external where: function () -> Flag;
+outside = function (x: Flag) -> Flag {
+    n: constant Flag = .Yes;
+    match where() { //~ ERROR LUS2034
+        .Yes { mutable n = .No; }
+        .No { }
+    };
+    choose(flag = n, a = x, b = x)
+};
+
+// An or-pattern is an arm for each constructor it names, even where it
+// names every one, and both arms giving one value meet as any arms do.
+every = function (x: Flag) -> Flag {
+    n: constant Flag = .Yes;
+    match x { //~ ERROR LUS2034
+        .Yes | .No { mutable n = .No; }
+    };
+    n
+};
+same = function (x: Flag) -> Flag {
+    n: constant Flag = .Yes;
+    match x { //~ ERROR LUS2034
+        .Yes { mutable n = .No; }
+        .No { mutable n = .No; }
+    };
+    n
+};
+some = function (x: Three) -> Flag {
+    n: constant Flag = .Yes;
+    match x { //~ ERROR LUS2034
+        .A | .B { mutable n = .No; }
+        .C { }
     };
     n
 };
