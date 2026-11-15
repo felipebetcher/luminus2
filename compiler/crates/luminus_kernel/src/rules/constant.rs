@@ -17,6 +17,20 @@
 //! is given (`language/values.md`, Keys). That is asked here, at the
 //! replay, where the unknowns the part waited on are solved.
 //!
+//! **A path the checker cannot decide** is a `match` on the spine of a
+//! value whose subject stops, at a variable or at a call that does not
+//! reduce (`StuckAt::Path`). A constant written on one is judged where
+//! the paths meet, as any constant is computed: the core keeps no write,
+//! a write in a branch being a constant bound there, so the meeting is
+//! where the core shows it. Zig draws the same line at the store ("store
+//! to comptime variable depends on runtime condition", `Sema.zig`,
+//! `runtime_index`), relative to where the variable was declared, as a
+//! constant bound inside a branch is here. Zig, C++ (`consteval`), Rust
+//! (`const` blocks) and D (CTFE) all evaluate a compile-time call in a
+//! runtime branch, and so does this: nothing such a call does outlives
+//! it. A `match` whose arms agree stops all the same, since it would be
+//! their value only by eta for sums, which conversion lacks.
+//!
 //! **The kernel computes again.** The kernel is shown the part as it is
 //! written and computes it as the elaborator did, so the two count the
 //! same steps. This is what Lean's kernel does with `decide`, replaying
