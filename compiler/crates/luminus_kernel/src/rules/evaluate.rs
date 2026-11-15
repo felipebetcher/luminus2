@@ -535,7 +535,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     ) -> Option<Value<U>> {
         let node = &mut self.region.locals[local.0];
         if node.refined {
-            self.region.read_refined();
+            self.region.read_refined(Some(local));
         }
         self.region.locals[local.0].value
     }
@@ -2812,7 +2812,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             // in force.
             let rests = node.compared || self.region.rests(node.head);
             if rests {
-                self.region.read_refined();
+                self.region.read_refined(None);
             }
             return Ok(Control::Return(unfolded));
         }
@@ -3008,7 +3008,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             && let Some(kept) = self.region.through.get(neutral)
         {
             // An answer may have read what a refinement gave.
-            self.region.read_refined();
+            self.region.read_refined(None);
             return Control::Return(kept);
         }
         // A spine found to wait is told so again while no variable was

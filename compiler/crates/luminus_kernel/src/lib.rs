@@ -54,8 +54,8 @@ pub use rules::typing::{
 };
 pub use rules::unify::Equation;
 pub use rules::value::{
-    Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadingStart, Refinement,
-    Region, Rigid, Suspended, Tuple, Value,
+    Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadUnder, ReadingStart,
+    Refinement, Region, Rigid, Suspended, Tuple, Value,
 };
 pub use writer::applied::Callee;
 pub use writer::builder::{Fresh, Writer};

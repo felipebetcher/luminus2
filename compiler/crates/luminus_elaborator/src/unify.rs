@@ -1168,9 +1168,11 @@ fn decides(role: &Purpose) -> bool {
 /// (`language/syntax.md`, A proposition left out). They are entered when
 /// one is first asked for, each binder of the scope once: `indexed` is
 /// the binders entered, outermost first, which is a prefix of the scope
-/// as long as each stands where it stood and the refinement it was entered
-/// under is in force; a binder whose type was stuck is entered again under
-/// another refinement, which may make it compute. Each binder is entered under a
+/// as long as each stands where it stood and the deepest refinement its
+/// reading read is in force (`Check::read_under`), so a binder bound
+/// before a `match` that read none is entered once for every branch; a
+/// binder whose type was stuck is entered again under another
+/// refinement, which may make it compute. Each binder is entered under a
 /// number of its own, and what it gives is kept with its place and that
 /// number: a binder that left the scope, or an entry an attempt given up
 /// dropped (`Log`), leaves its hypotheses behind, told by a number that
@@ -1189,6 +1191,11 @@ pub(crate) struct Hypotheses {
     /// was stuck, in order: one entered under another refinement than the
     /// one in force is entered again, with each binder after it.
     stuck: Vec<u32>,
+    /// The places in `indexed` of the binders whose reading read what a
+    /// refinement gave, in order: one read under a refinement no longer
+    /// in force is entered again, with each binder after it. A binder
+    /// that read none holds in every branch.
+    read_refined: Vec<u32>,
     /// How many binders were ever entered: each entry is numbered, so
     /// what was entered under a number that no longer stands at its
     /// place is never read again, though its binder is entered anew.
@@ -1228,7 +1235,11 @@ pub(crate) struct Hypotheses {
 struct Indexed {
     binder: u32,
     entered: u32,
+    /// The refinement in force where it was entered.
     refined: Option<luminus_kernel::Refinement<Unknown>>,
+    /// The deepest refinement its reading read: what it gave holds
+    /// wherever that one is in force (`Check::read_under`).
+    read: luminus_kernel::ReadUnder<Unknown>,
     /// Whether its type was stuck where it was entered: a deeper
     /// refinement may make it compute to a hypothesis.
     stuck: bool,
@@ -1257,9 +1268,18 @@ impl Hypotheses {
             binder,
             entered: self.entered,
             refined,
+            read: luminus_kernel::ReadUnder::Nothing,
             stuck: false,
         });
         self.entered
+    }
+
+    /// The binder at `place` read under `read`.
+    fn read(&mut self, place: usize, read: luminus_kernel::ReadUnder<Unknown>) {
+        self.indexed[place].read = read;
+        if read != luminus_kernel::ReadUnder::Nothing {
+            self.read_refined.push(place as u32);
+        }
     }
 }
 
@@ -1363,13 +1383,31 @@ fn enter_hypotheses(check: &mut Ck<'_>, _: &Own) -> Elab<()> {
 fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
     let run = check.run_mut();
     let mut kept = run.indexed_standing(&run.logs.hypotheses.indexed, |indexed| indexed.binder);
-    // A binder entered under a refinement no longer in force was read
-    // under what a branch learned that does not hold here: entered again.
-    // One entered later was entered under the same refinement or a deeper
-    // one, so those that still hold are a prefix.
-    while kept > 0 && !check.in_force(check.run().logs.hypotheses.indexed[kept - 1].refined) {
-        kept -= 1;
+    // A binder whose reading read what a refinement no longer in force
+    // gave read what a branch learned that does not hold here: entered
+    // again, with each binder after it. One that read none holds in
+    // every branch, as a cell of the kernel's region does.
+    let hypotheses = &mut check.run_mut().logs.hypotheses;
+    let indexed = &hypotheses.indexed;
+    hypotheses
+        .read_refined
+        .retain(|&place| (place as usize) < kept.min(indexed.len()));
+    let read_refined = hypotheses.read_refined.clone();
+    for place in read_refined {
+        let holds = match check.run().logs.hypotheses.indexed[place as usize].read {
+            luminus_kernel::ReadUnder::Nothing => true,
+            luminus_kernel::ReadUnder::Refinement(refinement) => check.in_force(Some(refinement)),
+            luminus_kernel::ReadUnder::Ended => false,
+        };
+        if !holds {
+            kept = kept.min(place as usize);
+            break;
+        }
     }
+    let hypotheses = &mut check.run_mut().logs.hypotheses;
+    hypotheses
+        .read_refined
+        .retain(|&place| (place as usize) < kept);
     // A binder whose type was stuck where it was entered may be a
     // hypothesis under the refinement in force now.
     let refined = check.refinement();
@@ -1391,9 +1429,11 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
         let entry = &check.run().scope[position];
         let (value, binder) = (entry.local, entry.binder);
         let entered = check.run_mut().logs.hypotheses.enter(binder, refined);
+        let place = check.run().logs.hypotheses.indexed.len() - 1;
         let Value::Local(local) = value else {
             continue;
         };
+        let start = check.reading_starts();
         let mut order = 0;
         let mut next = || {
             order += 1;
@@ -1610,6 +1650,8 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                 ));
             }
         }
+        let read = check.read_under(start);
+        check.run_mut().logs.hypotheses.read(place, read);
     }
     Ok(())
 }

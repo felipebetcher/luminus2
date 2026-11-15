@@ -418,6 +418,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// The deepest refinement in force a reading that began at `start`
+    /// read: what it found holds wherever that one is in force.
+    pub fn read_under(
+        &self,
+        start: crate::rules::value::ReadingStart,
+    ) -> crate::rules::value::ReadUnder<R::Unknown> {
+        self.state.region.read_under(start)
+    }
+
     /// The first unknown a reading that began at `start` met unsolved,
     /// other than `other_than`, that is still not solved: what its
     /// answer waits on. O(1) where it met none.
@@ -439,8 +448,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.reading_starts()
     }
 
-    /// Forgets the unknowns met so far: no reading is open, as at the
-    /// head of a statement or a stage of whoever drives the rules.
+    /// Forgets the unknowns met and the refinements read so far: no
+    /// reading is open, as at the head of a statement or a stage of
+    /// whoever drives the rules.
     pub fn forget_met(&mut self) {
         self.state.region.forget_met();
     }

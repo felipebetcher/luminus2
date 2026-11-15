@@ -846,6 +846,20 @@ pub(crate) struct Since(u32);
 pub struct ReadingStart {
     dependent: u32,
     met: u32,
+    refined: u32,
+}
+
+/// Which refinement in force a reading read, the deepest: what it found
+/// holds wherever that refinement is in force (`Check::read_under`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ReadUnder<U> {
+    /// It read nothing a refinement gave: it holds under every one.
+    Nothing,
+    /// It read what this refinement gave, and none deeper.
+    Refinement(Refinement<U>),
+    /// It read what a refinement no longer in force gave: it holds
+    /// nowhere from here on.
+    Ended,
 }
 
 /// The storage of the values of one check. It is handed from one check to
@@ -987,6 +1001,11 @@ pub struct Region<U> {
     /// empties it where no reading is open (`forget_met`). The kernel's
     /// own run has no unknown and never writes it.
     met: Vec<U>,
+    /// The refinement each read that rests on one read, in the order
+    /// read, one read again in a row noted once; none for one made in
+    /// an attempt given up. A reading reads it from where it began
+    /// (`read_under`), and it is emptied where `met` is.
+    refined_reads: Vec<Option<Refinement<U>>>,
     /// Every refinement made, each under the one it was made under.
     refinements: Table<RefinementNode<U>>,
     /// Those in force, outermost first.
@@ -996,6 +1015,7 @@ pub struct Region<U> {
 /// The state of a region to come back to (`Check::checkpoint`).
 pub(crate) struct RegionMark<U> {
     lengths: [usize; 26],
+    refined_reads: usize,
     trail: usize,
     ran: usize,
     settled: u64,
@@ -1060,6 +1080,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             collecting: None,
             dependent: 0,
             met: Vec::new(),
+            refined_reads: Vec::new(),
             refinements: Table::new(),
             in_force: Vec::new(),
         }
@@ -1090,6 +1111,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.written.clear();
         self.dependent = 0;
         self.met.clear();
+        self.refined_reads.clear();
         self.refinements.truncate(0);
         self.in_force.clear();
     }
@@ -1214,11 +1236,13 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             collecting: _,
             dependent,
             met: _,
+            refined_reads,
             refinements,
             in_force: _,
         } = self;
         RegionMark {
             lengths,
+            refined_reads: refined_reads.len(),
             trail: trail.len(),
             ran: ran_before.len(),
             settled: *settled,
@@ -1275,6 +1299,14 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.release(&mark.lengths);
         self.settled = mark.settled;
         self.dependent = mark.dependent;
+        // What was read stays read, as `met` does; a refinement the
+        // attempt made is gone, and its number is made again.
+        let from = mark.refined_reads.min(self.refined_reads.len());
+        for read in &mut self.refined_reads[from..] {
+            if read.is_some_and(|refinement| refinement.0.index() >= mark.refinements) {
+                *read = None;
+            }
+        }
         self.refinements.truncate(mark.refinements);
         self.provisional = mark.provisional;
         self.written.truncate(mark.written);
@@ -1314,6 +1346,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         ReadingStart {
             dependent: self.dependent,
             met: self.met.len() as u32,
+            refined: self.refined_reads.len() as u32,
         }
     }
 
@@ -1321,6 +1354,33 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// refinement. O(1).
     pub(crate) fn read_refined_since(&self, start: ReadingStart) -> bool {
         self.dependent != start.dependent
+    }
+
+    /// The deepest refinement in force a reading that began at `start`
+    /// read, or one the reading may have read. O(the refinements it read,
+    /// each noted once in a row, times those in force).
+    pub(crate) fn read_under(&self, start: ReadingStart) -> ReadUnder<U> {
+        if self.dependent == start.dependent {
+            return ReadUnder::Nothing;
+        }
+        // A read of the refinement noted last is not noted again, so the
+        // one noted just before the reading began may be among its reads.
+        let from = (start.refined as usize).saturating_sub(1);
+        let mut deepest = None;
+        for read in self.refined_reads.get(from..).unwrap_or(&[]) {
+            let Some(depth) = read.and_then(|refinement| {
+                self.in_force
+                    .iter()
+                    .position(|in_force| in_force.refinement == refinement)
+            }) else {
+                return ReadUnder::Ended;
+            };
+            deepest = deepest.max(Some(depth));
+        }
+        match deepest {
+            Some(depth) => ReadUnder::Refinement(self.in_force[depth].refinement),
+            None => ReadUnder::Nothing,
+        }
     }
 
     /// The unknowns met unsolved since a reading began, solved since or
@@ -1351,6 +1411,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// statement of whoever drives the rules.
     pub(crate) fn forget_met(&mut self) {
         self.met.clear();
+        self.refined_reads.clear();
     }
 
     /// Keeps of what was met the unknowns `keep` answers for: those that
@@ -1363,8 +1424,24 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// variable a refinement defined, a cell a rule that compares filled,
     /// an answer kept under a refinement. No opening that began before
     /// keeps what it finds.
-    pub(crate) fn read_refined(&mut self) {
+    pub(crate) fn read_refined(&mut self, by: Option<Local<U>>) {
         self.dependent = self.dependent.wrapping_add(1);
+        // The refinement that defines the variable, or where it is not
+        // known which, the innermost in force.
+        let refinement = self
+            .in_force
+            .iter()
+            .rev()
+            .find(|in_force| {
+                by.is_none_or(|local| self.refinements[in_force.refinement.0].local == local)
+            })
+            .or(self.in_force.last())
+            .map(|in_force| in_force.refinement);
+        if let Some(refinement) = refinement
+            && self.refined_reads.last() != Some(&Some(refinement))
+        {
+            self.refined_reads.push(Some(refinement));
+        }
     }
 
     /// Whether nothing read since `since` rests on a refinement: what

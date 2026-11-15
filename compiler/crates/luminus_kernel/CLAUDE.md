@@ -1124,9 +1124,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   place, never by a rule: each unknown a read finds unsolved where a
   rule reads its head (`Region::met`, written by `State::force`,
   `weak_head` and `eliminate_value`), beside the reads that rest on a
-  refinement (`dependent`). A reading begins with
-  `Check::reading_starts` and ends with `rests_on`, so nested readings
-  save nothing. That two values differ whatever is solved later is made
+  refinement (`dependent`), and which refinement each read
+  (`refined_reads`). A reading begins with `Check::reading_starts` and
+  ends with `rests_on`, or `read_under`, the deepest refinement in force
+  it read, where what it found holds; nested readings save nothing. That two values differ whatever is solved later is made
   by one function (`convert.rs`, `different_after`, the only maker of
   `No`), from the reading of the turn of conversion in work: stuck where
   it met an unknown not solved yet. A probe of a turn that only accepts,
