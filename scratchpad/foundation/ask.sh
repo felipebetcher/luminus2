@@ -68,6 +68,34 @@ fi
     exit 2
 }
 branch=${BRANCH:-$(git rev-parse --abbrev-ref HEAD)}
+pause=${PAUSE:-15}
+file=$(echo "$branch" | tr / -)
+
+# Where a request of this branch waits in the stack, takes it back and
+# waits for the stack to be built without it: work rebased on a stack that
+# holds an earlier copy of itself would be dropped as already there.
+withdraw() {
+    git fetch -q origin "+refs/heads/landing:refs/remotes/origin/landing" 2>/dev/null || return 0
+    place=$(git show "origin/landing:$file" 2>/dev/null | sed -n 2p)
+    case "$place" in
+    "test: "*) place=${place#test: } ;;
+    *) return 0 ;;
+    esac
+    git fetch -q origin "+refs/heads/round:refs/remotes/origin/round" 2>/dev/null
+    git merge-base --is-ancestor "$place" origin/round 2>/dev/null || return 0
+    echo "a request of $branch is in the stack: it is withdrawn"
+    git push -q -f origin "HEAD:refs/heads/$branch" || return 1
+    turns=0
+    while git merge-base --is-ancestor "$place" origin/round 2>/dev/null; do
+        turns=$((turns + 1))
+        [ "$turns" -le 40 ] || {
+            echo "the stack still holds the request that was withdrawn" >&2
+            return 1
+        }
+        sleep "$pause"
+        git fetch -q origin "+refs/heads/round:refs/remotes/origin/round" 2>/dev/null
+    done
+}
 
 # The top of the stack: `main` with the requests that wait, which the
 # queue keeps in `round`. Where none waits, `main`.
@@ -98,6 +126,7 @@ if [ "$1" = --stand ]; then
         echo "commit what is in work first" >&2
         exit 2
     }
+    withdraw || exit 2
     onto=$(top_of_stack) || exit 2
     base=$(base_of HEAD) || exit 2
     if [ "$base" = "$onto" ] || [ "$(git rev-parse -q --verify "$base^")" = "$onto" ]; then
@@ -115,11 +144,9 @@ if [ "$1" = --stand ]; then
     echo "resolve the conflicts and run git rebase --continue, then ask"
     exit 1
 fi
-pause=${PAUSE:-15}
 tree=${LAND_TEST:-$HOME/land-test}
 target=${LAND_TARGET:-$HOME/land-target}
 logs=${LAND_LOGS:-$HOME}
-file=$(echo "$branch" | tr / -)
 # With a session of its own, a test and what it started stop together.
 group=""
 command -v setsid >/dev/null && group="setsid -w"
@@ -199,6 +226,7 @@ tell() {
 
 # 1. The work on the top of the stack.
 work=$(git rev-parse HEAD) || exit 2
+withdraw || exit 2
 onto=$(top_of_stack) || exit 2
 base=$(base_of "$work") || exit 2
 hold "$work" || exit 2
