@@ -1365,6 +1365,60 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(fitting)
     }
 
+    /// The constructor of a `type` that a value of a type is of, where it
+    /// is told by the type alone: the one it has, or the one of several
+    /// that fits by the unification of its indices and can be built
+    /// (rule 5 of Rules, `built.rs`). None for any other type. Nothing
+    /// stays defined. O(the constructors), each one unification and the
+    /// walk of its fields.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type, an index or a field waits on.
+    pub fn alone(&mut self, type_: Value<R::Unknown>) -> Result<Option<u32>, Refusal<R::Unknown>> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let former = self.state.region.rigids[rigid.0];
+        if !matches!(
+            self.state
+                .declaration(&self.run, former.global(), Part::Kind),
+            Some(Declaration::Former { .. })
+        ) {
+            return Ok(None);
+        }
+        let constructors = self.state.constructor_mentions(&self.run, former.mention);
+        if constructors.len() == 1 {
+            return Ok(Some(0));
+        }
+        let mut alone = None;
+        for (number, constructor) in constructors.into_iter().enumerate() {
+            let number = number as u32;
+            if self.constructor_built(former, number, constructor)?
+                == crate::rules::built::Built::Never
+            {
+                continue;
+            }
+            let before = self.state.region.refined();
+            let scrutinee = self.state.region.local(type_);
+            let fits = self.fit::<Refusal<R::Unknown>>(
+                former,
+                constructor,
+                type_,
+                scrutinee,
+                Environment::EMPTY,
+            );
+            self.state.region.restore(before);
+            if fits?.is_some() {
+                if alone.is_some() {
+                    return Ok(None);
+                }
+                alone = Some(number);
+            }
+        }
+        Ok(alone)
+    }
+
     /// Whether the constructors of a `type` are told apart by a tag: its
     /// indices leave several at some instance (`needs_tag`). One laid out
     /// alone has none either, and a `match` on it has one constructor that

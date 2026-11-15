@@ -51,7 +51,11 @@
 //! below it are mended where their shell is at it, each piece found at its
 //! own address (`pieces.rs`; `cut_down`, `mended_at`). A token in the
 //! content of an access in scope is reached by cutting the access
-//! (`opened_content`).
+//! (`opened_content`), and one in a field of a `tracked` value whose type
+//! leaves one constructor by its indices by taking the value apart in
+//! front (`opened_alone`). A request no token answers is built where its
+//! type is a tuple type or leaves one constructor that can be built
+//! (`buildable`, `Check::alone`).
 //!
 //! **Moves.** Each thing the search does to a token is a call of a
 //! `tracked function` of `memory.lus` it writes, bound in front of the
@@ -385,6 +389,11 @@ fn find(check: &mut Ck<'_>, node: Node, type_: Value<Unknown>, moves: bool) -> E
     while moves && matches!(found, Found::Missing(_)) && opened_content(check, node, asked.head)? {
         found = answer(check)?;
     }
+    // So is a token in a field of a `tracked` value whose type leaves one
+    // constructor, by taking the value apart.
+    while moves && matches!(found, Found::Missing(_)) && opened_alone(check, node, asked.head)? {
+        found = answer(check)?;
+    }
     match found {
         // None answers: a value the module may build is built.
         Found::Missing(_) if moves && buildable(check, type_)? => Ok(Found::Built),
@@ -436,19 +445,48 @@ fn opened_content(check: &mut Ck<'_>, node: Node, head: (usize, u32)) -> Elab<bo
     Ok(false)
 }
 
+/// Takes apart, in front, the innermost `tracked` value in scope whose
+/// type has several constructors and leaves one by its indices, visible
+/// here, a field of which has a token of the former `head`
+/// (`language/tokens.md`, Opening): whether one was. A value of one
+/// constructor needs none, since its fields are read through it. O(the
+/// tokens live in scope, and the fields of the constructor of each).
+fn opened_alone(check: &mut Ck<'_>, node: Node, head: (usize, u32)) -> Elab<bool> {
+    for (_, local) in crate::unify::live_tokens(check)?.into_iter().rev() {
+        let weak = check.weak_head(check.local_type(local))?;
+        if crate::expression::field_signs(check, weak)?.is_some()
+            || crate::unify::private_constructor(check, weak)?
+        {
+            continue;
+        }
+        let Some(constructor) = crate::expression::alone(check, weak)? else {
+            continue;
+        };
+        let Some(mut telescope) = check.fields_at(weak, constructor)? else {
+            continue;
+        };
+        let mut holds = false;
+        while !holds && telescope.given() < telescope.count() {
+            let field = check.parameter(&telescope)?;
+            holds = crate::unify::head_of(check, field)? == Some(head);
+            check.bind(&mut telescope)?;
+        }
+        if holds && crate::front::taken_apart(check, node, local, constructor)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Whether a value of a type is built where no token answers: a tuple
-/// type, or a `type` of one constructor the module may write.
+/// type, or a `type` that its indices leave one constructor of that can
+/// be built (`Check::alone`), which the module may write.
 fn buildable(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
     let weak = check.weak_head(type_)?;
     match check.shape(weak)? {
         (Shape::TupleType, _) => Ok(true),
-        (Shape::Rigid(mentioned, _), _) => {
-            let one = check
-                .run()
-                .constructors(mentioned.block, mentioned.member)
-                .is_some_and(|constructors| constructors.len() == 1);
-            Ok(one && !crate::unify::private_constructor(check, weak)?)
-        }
+        (Shape::Rigid(..), _) => Ok(crate::expression::alone(check, weak)?.is_some()
+            && !crate::unify::private_constructor(check, weak)?),
         _ => Ok(false),
     }
 }

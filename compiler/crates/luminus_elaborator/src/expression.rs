@@ -949,7 +949,7 @@ pub(crate) fn read_at(
     };
     // The equation of the read is taken apart: the value read is the
     // content, by conversion.
-    crate::front::taken_apart(check, node, same)?;
+    crate::front::taken_apart(check, node, same, 0)?;
     Ok(check.variable(Fresh::NEW, value)?)
 }
 
@@ -2321,7 +2321,7 @@ fn constructing(
         Which::Name(_) => constructors
             .iter()
             .position(|constructor| constructor.name.as_deref() == written),
-        Which::Only => (constructors.len() == 1).then_some(0),
+        Which::Only => alone(check, weak)?.map(|number| number as usize),
         Which::Numbered(number) => {
             Some(number as usize).filter(|number| *number < constructors.len())
         }
@@ -3377,12 +3377,7 @@ pub(crate) fn block_value(
                 // A body that ends with no value leaves every field of a
                 // result tuple out.
                 (Shape::TupleType, _) => tuple(check, node, std::iter::empty(), expected),
-                (Shape::Rigid(mentioned, _), _)
-                    if check
-                        .run()
-                        .constructors(mentioned.block, mentioned.member)
-                        .is_some_and(|constructors| constructors.len() == 1) =>
-                {
+                (Shape::Rigid(..), _) if alone(check, weak)?.is_some() => {
                     construct(check, node, expected, Which::Only, None)
                 }
                 (Shape::Unknown { .. }, _) => {
@@ -3397,6 +3392,17 @@ pub(crate) fn block_value(
                 },
             }
         }
+    }
+}
+
+/// The constructor a value of a type is of, told by the type alone: the
+/// one it has, or the one its indices leave that can be built
+/// (`Check::alone`). None where it waits.
+pub(crate) fn alone(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<u32>> {
+    match check.alone(type_) {
+        Ok(alone) => Ok(alone),
+        Err(Refusal::Stuck(_)) => Ok(None),
+        Err(Refusal::Wrong(wrong)) => Err(wrong.into()),
     }
 }
 

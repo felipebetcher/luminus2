@@ -285,17 +285,19 @@ pub(crate) fn opened(
     Ok(Some(locals))
 }
 
-/// Takes apart, in front of the statement in work, a proof of a `type` of
-/// one constructor that is a local: an equation the checker was given,
-/// as the `same` of a read, so that what its unification learns, the
-/// value read being the content, holds to the end of the sequence
-/// (`language/memory.md`, A cell and its content). Nothing where no
-/// sequence with a type stands to take the statement, since only a
-/// sequence of a known type holds one. The answer says whether it was.
+/// Takes apart, in front of the statement in work, a local of a `type`
+/// by the constructor of that number, the one its type leaves: an
+/// equation the checker was given, as the `same` of a read, so that what
+/// its unification learns, the value read being the content, holds to
+/// the end of the sequence (`language/memory.md`, A cell and its
+/// content), or a `tracked` value the search opens (`tokens.rs`). Nothing
+/// where no sequence with a type stands to take the statement, since only
+/// a sequence of a known type holds one. The answer says whether it was.
 pub(crate) fn taken_apart(
     check: &mut Ck<'_>,
     node: Node,
     proof: luminus_kernel::Local<Unknown>,
+    constructor: u32,
 ) -> Elab<bool> {
     let Some(mut writing) = take(check) else {
         return Ok(false);
@@ -313,7 +315,7 @@ pub(crate) fn taken_apart(
             &mut writing.sequence,
             whole,
             &subject,
-            0,
+            constructor,
             &[],
             false,
             |check, _, expected| Ok::<_, Stop>(check.written_typed(expected)?),

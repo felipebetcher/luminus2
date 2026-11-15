@@ -690,7 +690,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   built, yes, never or not known, as a property of the walk; a `type` met
   again builds nothing. `Check::built` asks it of a type, and
   `Check::constructors_built` of each constructor of a `type` at its
-  arguments.
+  arguments; `Check::alone` (`matching.rs`) is the one constructor a type
+  leaves by its indices that can be built, which an empty body and the
+  search build and the search opens.
 - `crossing.rs` is the C boundary: the prototype of a declared function
   that runs (`Check::crossing`), read by the walk of `layout.rs` as it
   lays each binder out (`Words::crossing`), so a C type is the layout
