@@ -63,10 +63,12 @@ fn decision_of(
 }
 
 /// The decision of a proposition, read by its head a step at a time;
-/// none where no head the table decides is reached. A loop over the
-/// steps; a `Not` nests once for each `Not` written, its decision a part
-/// of the call of `decide_not`, as `!=` writes it (`operators.rs`).
-fn decision(
+/// none where no head the table decides is reached, and the caller says
+/// LUS2001. The part is of `Decision` of the head read; `decide(P)` and
+/// the decider of a disjunction check it against what they ask. A loop
+/// over the steps; a `Not` nests once for each `Not` written, its decision
+/// a part of the call of `decide_not`, as `!=` writes it (`operators.rs`).
+pub(crate) fn decision(
     check: &mut Ck<'_>,
     node: Node,
     proposition: Value<Unknown>,
