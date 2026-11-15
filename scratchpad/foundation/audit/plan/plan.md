@@ -147,43 +147,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Size.** L, about 3,000 lines (`s3 f3`: small to medium, about 300
   lines of `tokens/`; the library's instances come on top).
 
-#### 28. Shared equalities and inversion
-
-- **Subject.** 1.5:
-  - the two procedures share every equality after purification
-    (Nelson–Oppen);
-  - a definition whose branches give distinct constructor heads is
-    inverted, by unification and by the closure;
-  - `contents(items)` where a `List(Content(T))` is expected;
-  - an unknown applied to distinct bound variables is solved.
-- **Compiler.** `luminus_decide` (the closure and the exchange), and
-  `unify.rs` (inversion, the pattern under a binder).
-- **Rows.**
-  - a6.16: `a6/p2/shared.lus`.
-  - a6.17: `a6/p2/inversion.lus`.
-  - a1.30: `a1/p2/inversion.lus`.
-  - a4.38: `a4/m2/arrays.lus:12`.
-  - a1.29: `a1/p2/unify_pattern.lus`.
-- **From the library (#965).** Two programs of a6.16: `library/programs/part_sum_in_constructor.lus`
-  (arc 93, 398) and `library/programs/equality_shared_through_call.lus` (arc 1213).
-  Threads 103 and the arrays of `binary_search` are a1.29 and a4.38.
-- **From unit 23.** The memo of decided equality is skipped while a record
-  is being expanded, so the cost can still double inside a record that
-  reaches itself. The memo holds across the expansion, keyed as the
-  closure keys its terms.
-- **From unit 24.** Where a decider reports no atoms (the closure,
-  `Filled`), cases walk the whole goal, and a term not shared could grow
-  exponentially. The closure reports its nodes in `Failure::Refuted.read`.
-- **From unit 27.**
-  - A dependent argument whose cast does not compute (a variable of an
-    indexed type) gives the closure no node, so two such calls are not
-    proved equal.
-  - On a mismatch, finding a hypothesis scans every equation in scope;
-    an index of equations by their sides would make it a lookup.
-- **Library and model.** None.
-- **Needs.** Units 18 and 23.
-- **Size.** L, about 3,000 lines.
-
 #### 29. Views and unfolding on demand
 
 - **Subject.** 1.7:
@@ -223,6 +186,19 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Unit 23.
 - **Size.** M, about 2,500 lines.
 
+#### 28b. Matching and casts modulo the closure
+
+- **Subject.** What the congruence closure of decided equality does not
+  yet see:
+  - **From unit 27.** Two calls that differ at an argument whose cast does
+    not compute (a variable of an indexed type) are not proved equal: the
+    closure gets no node for it. No program yet.
+  - **From unit 31.** A list equal to a call only by a hypothesis is not
+    matched: matching modulo the closure's classes (E-matching), which the
+    class of an address read from the closure also asks.
+- **Needs.** Nothing.
+- **Size.** M.
+
 #### 30. Literals at keys and where nothing runs
 
 - **Subject.** 1.7 with 1.9:
@@ -254,6 +230,14 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From unit 10.** a4.37 line 4 of `a4/m2/arrays.lus`: `[0; n]` with `n`
   a key needs the value form of a repeated array whose count is no closed
   number. It gives LUS9004 until then.
+- **Library and model.** None.
+- **Needs.** Units 23 and 24.
+- **Size.** M, about 2,500 lines.
+
+#### 30b. The cost and the fields of a proof by cases
+
+- **Subject.** What a proof by cases costs, and which fields a case may
+  read.
 - **From unit 24.**
   - A field of a case whose type reads an earlier proof field is refused
     (OutOfScope).
@@ -264,13 +248,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     reaches a quote that opens calls one inside another.
   - The measure of operations does not count `gcd`, so the time of an
     operation still varies with the size of its numbers.
-- **From unit 25b.** Where a field of an instance calls no member of its own
-  and the instance has binders, the operator is written with those binders
-  left out for the end of its statement. Only ghost decisions reach that
-  path today; an operator that runs there needs its program.
-- **Library and model.** None.
-- **Needs.** Units 23 and 24.
-- **Size.** M, about 2,500 lines.
+- **Needs.** Nothing; it meets 30 in `cases.rs`.
+- **Size.** M.
 
 #### 32. `Full` and `Filled`
 
@@ -336,9 +315,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   `kept_most`) compare heads by their key only, so `F(x).Owned` and
   `F(y).Owned` share one. No program reaches it yet; the relation of two
   roots, which this unit builds, is where they are told apart.
-- **From unit 31.** A list equal to a call only by a hypothesis is not
-  matched: matching modulo the closure's classes (E-matching), which the
-  class of an address read from the closure also asks.
 - **Library and model.** The range laws in `memory.lus`, as rules.
 - **Needs.** Units 26 and 31.
 - **Size.** M, about 2,500 lines (`s3 f2`: `addresses.rs` doubles from
@@ -479,6 +455,23 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Units 16 and 19.
 - **Size.** L, about 3,000 lines.
 
+#### 41b. Join points as the kernel holds them
+
+- **Subject.** Two places where the kernel's structure lets a defect be
+  written:
+  - **From unit 12.**
+    - The kernel lets the next function rule claim a join point's binders,
+      and decides which function is "the body awaited" by order. Unit 12
+      fixed the instance (`read_back` in `writer/writes.rs` holds the
+      awaited body). The awaited body becomes a value the rule is given,
+      not a position, so a function written back cannot claim it.
+- **From unit 37.** A `Telescope` is `Copy` but writes its frame in the
+  region, so two copies given different values overwrite each other.
+  Unit 37 met it once and built a second telescope. A telescope that
+  cannot be copied rules it out.
+- **Needs.** Nothing. Before 41, which builds on join points.
+- **Size.** S to M.
+
 #### 41. Loops carry types
 
 - **Subject.** 1.10 at a loop's head, by `s3 f5`:
@@ -510,11 +503,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     write it. The unit writes the program first.
   - Not built: a call that comes back (`values.md`, `loop`, Where nothing
     runs; a3.23) inside a `tracked` function.
-  - The kernel lets the next function rule claim a join point's binders,
-    and decides which function is "the body awaited" by order. Unit 12
-    fixed the instance (`read_back` in `writer/writes.rs` holds the
-    awaited body). The awaited body becomes a value the rule is given,
-    not a position, so a function written back cannot claim it.
 - **From unit 12, by way of unit 22.** Where a call of a loop does not fit
   its telescope, its LUS2001 is blamed on the `.Zero` end of the `match`,
   not on the call: `tests/loops/telescope.lus`, `count` against `early`.
@@ -524,10 +512,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   needs the head decided from the entry and each call before they are
   checked, which is this unit's walk with the parts as unknowns. The
   mark turns with it.
-- **From unit 37.** A `Telescope` is `Copy` but writes its frame in the
-  region, so two copies given different values overwrite each other.
-  Unit 37 met it once and built a second telescope. A telescope that
-  cannot be copied rules it out.
 - **Library and model.** None.
 - **Needs.** Units 15, 16 and 28 (for `fill`).
 - **Size.** L+, about 4,000 lines (`s3 f5`: "large, but it replaces the
@@ -753,6 +737,11 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a7.30, its LUS6015 half: a vector of another size given to C.
 - **From unit 7.** LUS6015 is one more case of `Prototype::refusals` in
   `luminus_kernel/src/rules/crossing.rs`, which unit 7 built.
+- **From unit 25b.** Where a field of an instance calls no member of its own
+  and the instance has binders, the operator is written with those binders
+  left out for the end of its statement. Only ghost decisions reach that
+  path today; an operator of a vector, at an instance with binders, is
+  the first that runs there.
 - **Library and model.** `simd.lus` readable.
 - **Needs.** Units 25 and 39.
 - **Size.** M, about 2,000 lines.
@@ -1170,10 +1159,11 @@ lanes: units with no section left.
 
 1. **Copies and cells:** 36 [33] → 38 [32, 33] → 49
 2. **The search:** 26 [20] → 33 [31] → 34 → 35 → 47 → 48 [32]
-3. **Decisions:** 28 → 30 → 50
-4. **The count:** 11b → 11c; 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
+3. **Decisions:** 30 → 30b → 50
+4. **The count:** 11b → 11c; 20 → 40 [16b] → 41 [41b] → 42 → 45 [44]
 5. **Numbers and roles:** 43 → 44 [20, 40] → 46 [45]
 6. **Rules:** 32
+7. **The closure and join points:** 28b → 41b (each can start now)
 
 Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
 code (56 to 61) start only once the user approves them, and not before.
@@ -1190,7 +1180,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 11b, 20, 28, 32 and 43 run; 29 is finishing.
+Today 11b and 29 (closing), 20, 30, 32 and 43 run; 28b and 41b can start.
 
 ### Where to start the research, by unit
 
