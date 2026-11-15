@@ -812,7 +812,25 @@ fn check_inferred(
 /// equal, the part is cast (`casts.rs`); else the mismatch, with where
 /// the comparison says the two differ. The cast is tried only where the
 /// rule refused, so a part that fits pays nothing for it.
+///
+/// What the meeting solved wakes the parts that waited on it, and they
+/// are taken up here, before the part is given back: whoever reads its
+/// value next, as a `match` its scrutinee, reads no part still open
+/// that could go on. O(1) where nothing woke.
 pub(crate) fn checked(
+    check: &mut Ck<'_>,
+    node: Node,
+    typed: Typed<Unknown>,
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let met = met(check, node, typed, expected)?;
+    crate::unify::drain(check)?;
+    Ok(met)
+}
+
+/// The part as the rule, the array or the cast gives it at the type
+/// expected (`checked`).
+fn met(
     check: &mut Ck<'_>,
     node: Node,
     typed: Typed<Unknown>,

@@ -676,6 +676,28 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // A part meets the type expected of it in one place, which takes up
+    // what the meeting woke before the part is read (`expression.rs`,
+    // `checked`): a part left woken and not taken up is read open by the
+    // next rule, as a `match` read a literal of its scrutinee.
+    (
+        ".checked(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/expression.rs free met",
+                "the one meeting, under `checked`, which takes up what it woke",
+            ),
+            (
+                "luminus_elaborator/src/arrays.rs free cells_where_array",
+                "a step of the meeting: a list of cells seen as the array expected",
+            ),
+            (
+                "luminus_elaborator/src/casts.rs free family_of",
+                "a step of the meeting: the family of a cast, written at the type it states",
+            ),
+        ],
+    ),
     (
         ".resume(",
         "luminus_elaborator/",
