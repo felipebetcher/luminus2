@@ -149,23 +149,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<bool, Refusal<R::Unknown>> {
         let mut read = vec![false; types.len()];
         let mut facts = |check: &mut Self, asked: FactAsked<R::Unknown>| {
-            let mut holds = false;
-            for (place, &type_) in types.iter().enumerate() {
-                let answers = match asked {
-                    FactAsked::Part(judgment, part) => match check.judgment_goal(type_)? {
-                        Some((fact, of)) => {
-                            judgment.answered_by(fact) && check.converts_as_it_stands(of, part)?
-                        }
-                        None => false,
-                    },
-                    FactAsked::Premise(premise) => check.converts_as_it_stands(type_, premise)?,
-                };
-                if answers {
-                    read[place] = true;
-                    holds = true;
-                }
+            let answering = check.facts_answering(asked, types)?;
+            for (read, answers) in read.iter_mut().zip(&answering) {
+                *read |= answers;
             }
-            Ok(holds)
+            Ok(answering.contains(&true))
         };
         let holds = self.judge_type(judgment, part, &mut facts)?.is_none();
         Ok(holds && read.iter().all(|&read| read))

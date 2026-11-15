@@ -275,6 +275,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(Some(judging.bounds))
     }
 
+    /// Which facts, of the types given, answer what the walk asks: a fact
+    /// `J(X)` of the judgment asked, or of one that answers for it, at a
+    /// part that converts with `X`; a fact of a premise that is no
+    /// judgment where its type converts with the premise. The one reader
+    /// of the facts of a judgment, whoever holds them: the hypotheses of a
+    /// decided term, the locals a lambda captures with. O(the facts), one
+    /// comparison each.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(crate) fn facts_answering(
+        &mut self,
+        asked: FactAsked<R::Unknown>,
+        types: &[Value<R::Unknown>],
+    ) -> Result<Vec<bool>, Wrong> {
+        let mut answering = Vec::with_capacity(types.len());
+        for &type_ in types {
+            answering.push(match asked {
+                FactAsked::Part(judgment, part) => match self.judgment_goal(type_)? {
+                    Some((fact, of)) => {
+                        judgment.answered_by(fact) && self.converts_as_it_stands(of, part)?
+                    }
+                    None => false,
+                },
+                FactAsked::Premise(premise) => self.converts_as_it_stands(type_, premise)?,
+            });
+        }
+        Ok(answering)
+    }
+
     /// The first part of a type that mentions a former of its thread
     /// (`language/concurrency.md`, Masks): the walk of `NoMask` where a
     /// type variable holds, since what it stands for is asked where the

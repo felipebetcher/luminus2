@@ -38,3 +38,16 @@ external P: proposition Type;
 refutes = function (v: ghost View, seen: In(v), no: Not(P)) -> Not(P) {
     function (p) { held: In(v) = seen; no(p) }
 };
+
+// An instance whose premise is no judgment is answered by a fact of that
+// premise among what the lambda captures with.
+external Ticket: function (n: Natural) -> ghost Type;
+#[instance]
+external objective_of_ticket: function (n: Natural, small: n < 10) -> Objective(Ticket(n));
+read_ticket = function (k: Natural, ticket: ghost Ticket(k), f: function (n: u64) -> u64) -> u64 { f(n = 1) };
+small = function (k: Natural, ticket: ghost Ticket(k), below: k < 10) -> u64 {
+    read_ticket(k, ticket, f = function (n) { m: ghost Ticket(k) = ticket; n })
+};
+large = function (k: Natural, ticket: ghost Ticket(k)) -> u64 {
+    read_ticket(k, ticket, f = function (n) { m: ghost Ticket(k) = ticket; n }) //~ ERROR LUS4028
+};

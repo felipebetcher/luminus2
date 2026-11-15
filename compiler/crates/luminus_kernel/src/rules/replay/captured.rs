@@ -48,15 +48,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // Under the refinement it was met under: a branch's variables
             // read as their constructors there.
             self.refine_to(capture.refinement);
+            // A capture is judged by the facts among the locals of its
+            // environment, read the first time one is asked.
             let mut facts = None;
-            // A capture is judged by the facts `Capturable` and `Objective`
-            // of its environment; a premise of an instance that is no
-            // judgment has none there.
-            let mut answer = |check: &mut Self, asked: FactAsked<R::Unknown>| match asked {
-                FactAsked::Part(_, part) => {
-                    check.fact_in_scope(capture.environment, &mut facts, part)
+            let mut answer = |check: &mut Self, asked: FactAsked<R::Unknown>| {
+                if facts.is_none() {
+                    facts = Some(check.facts_of(capture.environment)?);
                 }
-                FactAsked::Premise(_) => Ok(false),
+                let facts = facts.as_deref().unwrap_or_default();
+                Ok(check.facts_answering(asked, facts)?.contains(&true))
             };
             if self.kind_value(capture.kind)? == Kind::Erased
                 && let Some(result) = capture.result
@@ -82,31 +82,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(())
     }
 
-    /// Whether a fact `Capturable` or `Objective` of the locals of
-    /// `environment` holds at a part the walk leaves open; the facts are
-    /// read the first time one is asked.
-    fn fact_in_scope(
-        &mut self,
-        environment: Environment,
-        facts: &mut Option<Vec<Value<R::Unknown>>>,
-        part: Value<R::Unknown>,
-    ) -> Rule<'s, bool, R> {
-        if !matches!(self.weak_head(part)?, Value::Local(_) | Value::Neutral(_)) {
-            return Ok(false);
-        }
-        if facts.is_none() {
-            *facts = Some(self.facts_of(environment)?);
-        }
-        for &fact in facts.iter().flatten() {
-            if self.same_type(fact, part)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
-    /// The types a fact `Capturable` or `Objective` among the locals of an
-    /// environment is of. O(the locals of the environment).
+    /// The types of the locals of an environment that are facts, of a
+    /// type of class `proposition`, as a judgment of a type is. O(the
+    /// locals of the environment).
     fn facts_of(&mut self, mut environment: Environment) -> Rule<'s, Vec<Value<R::Unknown>>, R> {
         let mut facts = Vec::new();
         while let Some(frame) = environment.frame {
@@ -116,23 +94,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     continue;
                 };
                 let type_ = self.state.region.locals[local.0].type_;
-                if let Some((judgment, of)) = self.judgment_goal(type_)?
-                    && Judgment::Capturable.answered_by(judgment)
+                if self.judgment_goal(type_)?.is_some()
+                    || matches!(self.class_of(type_), Ok(class) if class.proposition)
                 {
-                    facts.push(of);
+                    facts.push(type_);
                 }
             }
             environment = node.parent;
         }
         Ok(facts)
-    }
-
-    /// Whether two types convert, with nothing kept of the comparison.
-    fn same_type(&mut self, one: Value<R::Unknown>, other: Value<R::Unknown>) -> Rule<'s, bool, R> {
-        match self.convert(one, other) {
-            Ok(crate::rules::run::Conversion::Equal) => Ok(true),
-            Ok(_) => Ok(false),
-            Err(wrong) => Err(Refusal::Wrong(wrong)),
-        }
     }
 }
