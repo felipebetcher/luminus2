@@ -1542,7 +1542,7 @@ impl Quote {
         (index, taken): (u32, Value<Unknown>),
         closure: Closure,
     ) -> Result<Term, Escape> {
-        let of = check.type_of_waiting(taken)?.ok_or(Escape::OutOfScope)?;
+        let of = check.matched_type(taken)?.ok_or(Escape::OutOfScope)?;
         let type_ = self.value(check, of)?;
         let local = check.new_variable(of);
         let closure = check.match_replacing(closure, index, local)?;
@@ -1598,7 +1598,7 @@ impl Quote {
         // value it computes to.
         let taken = check.read_variable(reader, index)?;
         let taken = check.force(taken)?;
-        let of = check.type_of_waiting(taken)?.ok_or(Escape::OutOfScope)?;
+        let of = check.matched_type(taken)?.ok_or(Escape::OutOfScope)?;
         let type_ = self.value(check, of)?;
         let local = check.new_variable(of);
         let replaced = check.reader_replacing(reader, index, local)?;

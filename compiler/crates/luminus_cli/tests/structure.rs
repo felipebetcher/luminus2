@@ -82,6 +82,119 @@ type Decider = (
 );
 
 const DECIDERS: &[Decider] = &[
+    // The type a `match` or a statement that takes a value apart takes
+    // what it waits on at is `Check::matched_type`, which reads an array
+    // as the list of its cells: each other place asks the type of a
+    // value that waits for another question, said beside it.
+    (
+        "type_of_waiting(",
+        "luminus_kernel/",
+        &[
+            (
+                "luminus_kernel/src/rules/convert.rs the module",
+                "its definition",
+            ),
+            (
+                "luminus_kernel/src/rules/convert.rs method matched_type",
+                "the one answer: the type a match takes what it waits on at",
+            ),
+            (
+                "luminus_kernel/src/rules/convert.rs method record_of",
+                "the record a projection reads its field through",
+            ),
+            (
+                "luminus_kernel/src/rules/convert.rs method unless_one_value",
+                "whether the type of a value that waits has one value",
+            ),
+            (
+                "luminus_kernel/src/rules/class.rs method selected_class",
+                "the sort of a type that waits",
+            ),
+            (
+                "luminus_kernel/src/rules/judgment.rs method waiting",
+                "the sort of a type that waits",
+            ),
+            (
+                "luminus_kernel/src/rules/copies.rs method copy_call",
+                "the type of a callee, for the telescope of its call",
+            ),
+            (
+                "luminus_kernel/src/rules/count.rs method in_hand_value",
+                "the type of what a projection reads a field of",
+            ),
+            (
+                "luminus_kernel/src/rules/typing.rs method outer_result",
+                "the type of a record whose field an address names",
+            ),
+        ],
+    ),
+    (
+        "type_of_waiting(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/casts.rs free function_type",
+                "the type of a value cast, a function type",
+            ),
+            (
+                "luminus_elaborator/src/casts.rs free type_of",
+                "the type of a value cast",
+            ),
+            (
+                "luminus_elaborator/src/contents.rs free filled_cells",
+                "the array type of cells in hand, which `held` is at",
+            ),
+            (
+                "luminus_elaborator/src/contents.rs free length_step",
+                "the array type of a list whose length is read",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free field_node",
+                "the record type a projection reads",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free of_atoms",
+                "the type of an atom of the closure",
+            ),
+            (
+                "luminus_elaborator/src/tokens/frozen.rs free thawed",
+                "the type of a fact found",
+            ),
+            (
+                "luminus_elaborator/src/tokens/request.rs free read",
+                "the type of a function called",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free settle_token",
+                "the type of a token found",
+            ),
+            (
+                "luminus_elaborator/src/valid.rs free numbered_integer",
+                "the type of the numbers bytes are read from",
+            ),
+            (
+                "luminus_elaborator/src/views.rs free range_of",
+                "the type a view reads a value of",
+            ),
+        ],
+    ),
+    // A decider reads the hypotheses of its goal, never those of the
+    // scope where the walk stands: what a part, a binder opened or a
+    // branch of cases holds is in the goal alone.
+    (
+        "hypotheses_in_scope(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/unify.rs the module",
+                "its definition",
+            ),
+            (
+                "luminus_elaborator/src/deciders.rs method scope",
+                "the one answer: the hypotheses of a goal asked where its hole stands",
+            ),
+        ],
+    ),
     // The head of a goal is read by one reader, `Check::goal_head`: a
     // step of a value that waits is taken here only by a reader of another
     // question.
