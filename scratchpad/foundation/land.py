@@ -15,16 +15,17 @@ The queue runs on the Mac and runs git alone: no build and no test.
 
 What goes over origin:
 
-- A session asks with `ask.sh` beside this file. It first tests its work
-  rebased on `main`, on its machine, and asks only where that passes. It
+- The branch `round` is the top of the stack: `main` with every request
+  that waits, or `main` where none does.
+- A session asks with `ask.sh` beside this file. It rebases its work on
+  `round`, checks it on its machine, and asks only where that passes. It
   then pushes its branch with an empty commit on top whose subject starts
-  with `land:`, and what that test gave above it.
+  with `land:` and whose body names the commit the work stands on,
+  `base: COMMIT`: the work of the request is what lies between the two.
 - The queue answers in the branch `landing`, in a file named as the branch
   with `-` for `/`. The first line is the commit that asked. The second is
-  `test: COMMIT` (test that commit and say), `waits: ...` (it does not
-  rebase on a request ahead of it, and is taken when that one is settled),
-  `landed: main is COMMIT`, or `refused: ...` with the reason under it.
-- The commits to test are reachable from the branch `round`.
+  `test: COMMIT` (test that commit and say), `landed: main is COMMIT`, or
+  `refused: ...` with the reason under it.
 - A session says what a test gave with an empty commit on top of its
   request: `tested: COMMIT passed` or `tested: COMMIT failed`, with the
   lines of the failure as its body.
@@ -33,11 +34,12 @@ So a request with none ahead of it lands on the test it came with, and
 the stack tests only what a session could not test alone: its work with
 the work of others.
 
-A request that does not rebase on `main` is refused with the files in
-conflict. When its branch asks again it is placed under the requests it
-conflicts with, which are stacked again above it, so that no branch is
-refused twice in a row for what landed ahead of it. It waits only for a
-place that is itself held for a branch refused before.
+A request that does not rebase on the top of the stack is refused at
+once, with the files in conflict: its session rebases on `round`, where
+the requests it conflicts with are, and asks again, so it tests beside
+them and does not wait for them to land. Where a request ahead of it is
+refused later, its work is rebased without that request's, since the
+queue takes only what lies above its base.
 
 `main` is checked out in $MAIN, where other sessions commit documents on
 it. A test of a commit stands for another commit as long as the two differ
@@ -101,27 +103,29 @@ def lines_of(path):
 
 class Request:
     """A branch whose top asks to land: `asked` is the commit that asks,
-    `results` what its session said of each commit it tested."""
+    `base` the commit its work stands on, or None where it is whatever
+    `main` does not hold, and `results` what its session said of each
+    commit it tested."""
 
-    def __init__(self, branch, asked, date, results):
+    def __init__(self, branch, asked, base, date, results):
         self.branch = branch
         self.asked = asked
+        self.base = base
         self.date = date
         self.results = results
 
 
 class Place:
     """A request in the stack: `commit` is its work rebased on the place
-    under it, `alone` whether a test of the work stands for it, `held`
-    whether its branch was refused for a conflict before, and `since` when
-    it was given that commit."""
+    under it, `alone` whether a test of the work stands for it, and
+    `since` when it was given that commit."""
 
     def __init__(self, request):
         self.branch = request.branch
         self.asked = request.asked
+        self.base = request.base
         self.commit = None
         self.alone = False
-        self.held = False
         self.since = time.time()
 
 
@@ -130,8 +134,6 @@ class Queue:
         os.makedirs(STATE, exist_ok=True)
         # The requests answered for good.
         self.settled = set(lines_of(STATE + "/done"))
-        # The branches refused for a conflict, until they land.
-        self.first = set(lines_of(STATE + "/first"))
         self.stack = []
         # The answers of this turn, by file, written and pushed at its end.
         self.answers = {}
@@ -172,8 +174,18 @@ class Queue:
             if subject.startswith("land:") and commit not in self.settled:
                 date = int(read(MAIN, "log", "-1", "--format=%ct", commit))
                 branch = ref[len("origin/"):]
-                found[branch] = Request(branch, commit, date, results)
+                found[branch] = Request(branch, commit, self.base(commit, body), date, results)
         return found
+
+    def base(self, asked, body):
+        """The commit the work of a request stands on: the one it names
+        where that is under it, or the last commit `ask.sh --stand` made
+        under it, which marks where a session rebased on the stack."""
+        named = re.search(r"^base: ([0-9a-f]{40})$", body, re.MULTILINE)
+        if named and not git(MAIN, "merge-base", "--is-ancestor", named.group(1), asked).returncode:
+            return named.group(1)
+        marker = git(MAIN, "rev-list", "-1", "--grep=^stand: ", asked, "^main")
+        return marker.stdout.strip() or None
 
     # Answers.
 
@@ -187,15 +199,8 @@ class Queue:
             done.write(place.asked + "\n")
         say(f"{place.branch}: {lines[0]}")
 
-    def goes_first(self, branch, yes):
-        if (branch in self.first) == yes:
-            return
-        (self.first.add if yes else self.first.discard)(branch)
-        with open(STATE + "/first", "w") as file:
-            file.write("".join(name + "\n" for name in sorted(self.first)))
-
     def publish(self):
-        if self.stack and self.round != self.top():
+        if self.round != self.top():
             read(MAIN, "push", "-q", "-f", "origin", self.top() + ":refs/heads/round")
             self.round = self.top()
         for place in self.stack:
@@ -217,16 +222,17 @@ class Queue:
 
     # The stack.
 
-    def rebase(self, work, onto):
-        """`work` rebased on `onto`: its commit, or None and the files in
-        conflict."""
+    def rebase(self, work, onto, base=None):
+        """`work` rebased on `onto`, only what lies above `base` where one
+        is given: its commit, or None and the files in conflict."""
         git(LAND, "rebase", "--abort")
         read(LAND, "checkout", "-q", "--detach", work)
         # The date of the commits it makes is the date of the work, so the
         # same rebase gives the same commit.
         date = read(MAIN, "log", "-1", "--format=%cI", work)
+        where = ["--onto", onto, base] if base else [onto]
         done = subprocess.run(
-            ["git", "-C", LAND, "rebase", "-q", onto],
+            ["git", "-C", LAND, "rebase", "-q", *where],
             capture_output=True, env={**os.environ, "GIT_COMMITTER_DATE": date},
         )
         if done.returncode == 0:
@@ -239,7 +245,7 @@ class Queue:
         """Gives the place its commit on `onto`; where the work does not
         rebase there, the files in conflict."""
         work = place.asked + "^"
-        commit, files = self.rebase(work, onto)
+        commit, files = self.rebase(work, onto, place.base)
         if commit and commit != place.commit:
             place.commit = commit
             place.alone = self.stands_for(work, commit)
@@ -253,7 +259,8 @@ class Queue:
 
     def stack_again(self, keep, rest):
         """The stack is `keep` and, above it, each of `rest` that still
-        rebases there. One that does not is a request that waits again."""
+        rebases there. One that does not is a request again, which the
+        turn refuses for its conflict."""
         self.stack = list(keep)
         for place in rest:
             if not self.put(place, self.top()):
@@ -289,7 +296,6 @@ class Queue:
             say(f"main is at {commit} here and its push failed: {pushed.stderr.strip()}")
         for place in self.stack[:count]:
             self.settle(place, f"landed: main is {commit}")
-            self.goes_first(place.branch, False)
         del self.stack[:count]
         return True
 
@@ -324,33 +330,31 @@ class Queue:
             request for request in requests.values()
             if request.branch not in placed and request.asked not in self.settled
         ]
-        waiting.sort(key=lambda request: (request.branch not in self.first, request.date))
+        waiting.sort(key=lambda request: request.date)
         for request in waiting:
             place = Place(request)
             if git(MAIN, "rev-parse", "-q", "--verify", request.asked + "^").returncode:
                 self.settle(place, "refused: the commit under the request is not there")
                 continue
-            place.held = request.branch in self.first
             files = self.put(place, self.top())
             if not files:
                 self.stack.append(place)
                 say(f"{place.branch}: place {len(self.stack)} of the stack, {place.commit}")
-                continue
-            main = self.main()
-            if self.stack:
-                files = self.put(place, main)
-            # Two branches refused before that conflict with each other
-            # would take the bottom from one another at every turn: the
-            # one that holds a place keeps it.
-            if not files and place.held and not any(other.held for other in self.stack):
-                say(f"{place.branch}: it was refused for a conflict, and goes under the stack")
-                self.stack_again([place], self.stack)
-            elif not files:
+            elif self.stack:
                 ahead = " ".join(other.branch for other in self.stack)
-                self.answer(place, f"waits: it does not rebase on what is ahead of it ({ahead})")
+                self.settle(
+                    place,
+                    f"refused: it does not rebase on the stack as it stands ({ahead})",
+                    f"conflicts: {files}",
+                    "they are in origin/round: `sh scratchpad/foundation/ask.sh --stand` "
+                    "rebases your branch there; resolve, and ask again",
+                )
             else:
-                self.settle(place, f"refused: it does not rebase on main at {main}", f"conflicts: {files}")
-                self.goes_first(request.branch, True)
+                self.settle(
+                    place,
+                    f"refused: it does not rebase on main at {self.main()}",
+                    f"conflicts: {files}",
+                )
 
     def turn(self):
         fetched = git(MAIN, "fetch", "-q", "--prune", "origin")

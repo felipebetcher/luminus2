@@ -109,9 +109,13 @@ it is about, and the file is deleted. Every file here says what is true
 now: what was done, moved or tried is in git.
 
 Units run side by side, each on its own branch, `unit/N`, cut from
-`main`. Commit there as you go, and rebase on `origin/main` often while
-you work, which costs no test and lets you meet the others' changes
-early. Land once, when the rows of the unit pass: a landing takes 15 to
+`main`. Commit there as you go, and rebase often while you work
+(`sh scratchpad/foundation/ask.sh --stand`, on `main` with what is about
+to land), which costs no test and lets you meet the others' changes
+early. A list every unit adds to (`DECIDERS` and its like, a table of a
+document) is kept in order, and a new entry goes at its place in the
+order and not at the end: entries added at the end by two units conflict
+every time. Land once, when the rows of the unit pass: a landing takes 15 to
 40 minutes in which your machine tests and you build nothing, so a unit
 that lands in three steps spends most of its time waiting. A part lands
 before the rest only where another unit that is running waits for it,
@@ -144,7 +148,8 @@ expected, and asks for no push and no report.
 It works in a tree of its own (`~/land-test`), with its logs in
 `~/land-check.log` and `~/land-closing.log`:
 
-1. It rebases your commit on `origin/main` and runs `compiler/check.sh`
+1. It rebases your commit on the top of the stack (`origin/round`:
+   `main` with the requests ahead of yours) and runs `compiler/check.sh`
    on it, which takes minutes. Where it does not rebase or does not
    pass, it ends there, `refused here`: nothing was asked, and no other
    session waited on it.
@@ -161,15 +166,23 @@ So the closing run, which is most of a landing, runs once, and it is
 not run `check.sh` before you ask, since step 1 is that.
 
 `landed` gives the commit `main` is at: rebase on it and go on. `refused`
-says why, a conflict in the rebase on `main` with its files, or the test
-that failed with its lines; both are yours to fix, and for a conflict
-read what the other unit did before you choose, since both changes have
-to stand. A branch the queue refused for a conflict asks first the next
-time, with no test of its own before: its place is held while it tests,
-and what lands meanwhile is stacked on it, so a large change is not
-refused again for the small ones that test faster. So ask again soon.
-When the last part has landed, report; the coordinator marks the unit
-done in the plan.
+says why, a conflict with its files or the test that failed with its
+lines; both are yours to fix. A conflict is with `main` or with a
+request ahead of yours that has not landed yet, and you do not wait for
+that one to land:
+
+    sh scratchpad/foundation/ask.sh --stand
+
+rebases your branch on the top of the stack, where the other work is.
+Resolve there, reading what the other unit did before you choose, since
+both changes have to stand, and ask again: your work is then tested
+beside the requests it conflicts with. Under your commits it leaves an
+empty commit, `stand: ...`, which marks where your work begins: what is
+under it belongs to the others and lands with them, never through you.
+Rebase with `--stand` from then on, while you work as well. A branch
+refused for a conflict asks without `check.sh` first the next time, so
+ask again soon. When the last part has landed, report; the coordinator
+marks the unit done in the plan.
 
 The report is read by someone who saw none of your work: what exists
 now, what you decided and why, what the plan has to change, and the

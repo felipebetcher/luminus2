@@ -11,11 +11,12 @@
 # built in $HOME/land-target). The logs of the last test are
 # $HOME/land-check.log and $HOME/land-closing.log.
 #
-# 1. It rebases the commit on `origin/main` in that tree and runs
+# 1. It rebases the commit on the top of the stack in that tree
+#    (`origin/round`: `main` with the requests ahead of this one) and runs
 #    `compiler/check.sh` on it, the cheap check, which takes minutes.
 #    Where it does not rebase or does not pass, it ends there: nothing was
 #    asked, and no other session waited on it.
-# 2. It pushes the request.
+# 2. It pushes the request, which names the commit the work stands on.
 # 3. The queue gives it the commit of its place: `main` with the work of
 #    the requests ahead of it and this one. It tests that and tells the
 #    queue, again where the queue stacks the requests anew. The test of a
@@ -23,10 +24,18 @@
 #    more than what step 1 checked. So the closing run, which is most of
 #    a landing, runs once and not twice.
 #
-# A branch the queue refused for a conflict asks before it tests: it
-# skips step 1, and its place in the stack is held while its test runs.
-# What lands meanwhile is stacked on it, so a large change is not refused
-# again and again for the small ones that test faster.
+# Where the work conflicts with `main` or with a request ahead, rebase
+# the branch itself on the top of the stack, with
+#
+#     sh scratchpad/foundation/ask.sh --stand
+#
+# resolve, and ask again: the work is then tested beside the requests it
+# conflicts with, without waiting for them to land. Under the work it
+# leaves an empty commit, `stand: ...`, which marks where the work begins:
+# what is under it belongs to other requests, and lands with them or not
+# at all. A branch the queue refused for a conflict asks before it tests:
+# it skips `check.sh` in step 1, so that what asks meanwhile does not
+# pass ahead of it again.
 #
 # It holds the branch on origin until it ends: a push of the branch
 # withdraws the request. BRANCH names the branch to push, where it is not
@@ -55,10 +64,57 @@ if [ "${1:-}" = --test ]; then
 fi
 
 [ $# -gt 0 ] || {
-    echo "usage: ask.sh WHAT LANDS" >&2
+    echo "usage: ask.sh WHAT LANDS, or ask.sh --stand" >&2
     exit 2
 }
 branch=${BRANCH:-$(git rev-parse --abbrev-ref HEAD)}
+
+# The top of the stack: `main` with the requests that wait, which the
+# queue keeps in `round`. Where none waits, `main`.
+top_of_stack() {
+    git fetch -q origin "+refs/heads/main:refs/remotes/origin/main" || return 1
+    git fetch -q origin "+refs/heads/round:refs/remotes/origin/round" 2>/dev/null
+    if git rev-parse -q --verify origin/round >/dev/null &&
+        ! git merge-base --is-ancestor origin/round origin/main; then
+        git rev-parse origin/round
+    else
+        git rev-parse origin/main
+    fi
+}
+
+# base_of COMMIT: the commit its work stands on: the last `stand:` commit
+# under it, or where it left `main`.
+base_of() {
+    marker=$(git rev-list -1 --grep='^stand: ' "$1" ^origin/main 2>/dev/null)
+    if [ -n "$marker" ]; then
+        echo "$marker"
+    else
+        git merge-base "$1" origin/main
+    fi
+}
+
+if [ "$1" = --stand ]; then
+    [ -z "$(git status --porcelain --untracked-files=no)" ] || {
+        echo "commit what is in work first" >&2
+        exit 2
+    }
+    onto=$(top_of_stack) || exit 2
+    base=$(base_of HEAD) || exit 2
+    if [ "$base" = "$onto" ] || [ "$(git rev-parse -q --verify "$base^")" = "$onto" ]; then
+        echo "$branch stands on $onto already"
+        exit 0
+    fi
+    under=$onto
+    if [ "$onto" != "$(git rev-parse origin/main)" ]; then
+        under=$(git commit-tree "$onto^{tree}" -p "$onto" -m "stand: $branch on $onto") || exit 2
+    fi
+    if git rebase --onto "$under" "$base"; then
+        echo "$branch stands on $onto"
+        exit 0
+    fi
+    echo "resolve the conflicts and run git rebase --continue, then ask"
+    exit 1
+fi
 pause=${PAUSE:-15}
 tree=${LAND_TEST:-$HOME/land-test}
 target=${LAND_TARGET:-$HOME/land-target}
@@ -141,24 +197,27 @@ tell() {
     }
 }
 
-# 1. The work alone, on `main`.
+# 1. The work on the top of the stack.
 work=$(git rev-parse HEAD) || exit 2
-git fetch -q origin "+refs/heads/main:refs/remotes/origin/main" || exit 2
+onto=$(top_of_stack) || exit 2
+base=$(base_of "$work") || exit 2
 hold "$work" || exit 2
-if ! git -C "$tree" rebase -q origin/main >/dev/null 2>&1; then
-    echo "refused here, nothing was asked: $work does not rebase on origin/main at $(git rev-parse origin/main)"
+if ! git -C "$tree" rebase -q --onto "$onto" "$base" >/dev/null 2>&1; then
+    echo "refused here, nothing was asked: $work does not rebase on $onto, the top of the stack"
     echo "conflicts: $(git -C "$tree" diff --name-only --diff-filter=U | tr '\n' ' ')"
+    echo "sh scratchpad/foundation/ask.sh --stand rebases this branch there: resolve, and ask again"
     git -C "$tree" rebase --abort >/dev/null 2>&1
     exit 1
 fi
 mine=$(git -C "$tree" rev-parse HEAD)
-asked=$(git commit-tree "$mine^{tree}" -p "$mine" -m "land: $*") || exit 2
+asked=$(printf 'land: %s\n\nbase: %s\n' "$*" "$onto" |
+    git commit-tree "$mine^{tree}" -p "$mine" -F -) || exit 2
 git fetch -q origin "+refs/heads/landing:refs/remotes/origin/landing" 2>/dev/null
 # The tree `check.sh` passed on, where it ran.
 checked=""
 case $(git show "origin/landing:$file" 2>/dev/null | sed -n 2p) in
 "refused: it does not rebase"*)
-    echo "the queue refused $branch for a conflict: it asks first, and its place is held while it tests"
+    echo "the queue refused $branch for a conflict: it asks before it tests"
     ;;
 *)
     part=check
@@ -166,7 +225,7 @@ case $(git show "origin/landing:$file" 2>/dev/null | sed -n 2p) in
     case "$said" in
     *" passed") ;;
     *)
-        echo "refused here, nothing was asked: compiler/check.sh fails on $work over origin/main"
+        echo "refused here, nothing was asked: compiler/check.sh fails on $work over $onto"
         echo "$said" | sed 1,2d
         echo "the log: $logs/land-check.log"
         exit 1
