@@ -1,0 +1,15 @@
+// The candidates are the tokens no use on the path spent: a use of a value
+// through a field a branch's pattern names, `b.one` in `.Some(one)`,
+// spends that field.
+external Token: tracked Type;
+external take: tracked function (token: Token = _);
+Holder = tracked type { Some(one: Token), None };
+used_by_path = tracked function (b: Holder) {
+    match b {
+        .Some(one) {
+            take(token = b.one);
+            take(); //~ ERROR LUS4018
+        }
+        .None { }
+    }
+};

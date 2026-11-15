@@ -1,0 +1,29 @@
+// memory.md, The mend: a token answers for a `tracked` field and holds what
+// the shell's content has there where it is the one the shell names, or
+// where its type has one value. A mend takes the token the shell names
+// where it is in scope.
+(Pointer, Access) = std.memory;
+
+// Two values of an `external` former of `tracked Type` convert
+// (theory.md, Tokens): an `Answer(3)` the program made holds what the
+// shell had, and at part 1 the record is whole again.
+external Answer: function (n: Natural) -> tracked Type;
+external answer_of: function (n: Natural) -> (answer: Answer(n));
+external drop_answer: function (n: Natural = _, answer: Answer(n) = _) -> Unit;
+Answered = type { (count: u64, answer: Answer(3)) };
+another = function (at: Pointer(Answered), v: ghost Answered, held: Access(at, v)) -> (held: Access(at, .(count = 1, answer = v.answer))) {
+    mutable at.count = 1;
+    drop_answer(n = 3);
+    (answer) = answer_of(n = 3);
+    (held = _)
+};
+
+// A token whose values differ: the mend takes the one the shell names,
+// and the other stays.
+Ticket = tracked type { (number: u64) };
+Booth = type { (count: u64, ticket: Ticket) };
+named = function (at: Pointer(Booth), v: ghost Booth, held: Access(at, v), other: Ticket)
+    -> (held: Access(at, v), other: Ticket, x: u64) {
+    x = at.count;
+    (held = _, other = other, x = x)
+};

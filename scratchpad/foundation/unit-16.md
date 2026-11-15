@@ -22,32 +22,43 @@ it. Branch `unit/16-9iwosp`.
 
 | Row | Program | Today | The cause, and what changes |
 |---|---|---|---|
-| a5.6 | `search_equal.lus` | LUS4018 | A fixed argument other than the address was compared by conversion alone. Done on the branch: one comparison (below). |
-| a5.7 | `content_equal.lus` | LUS2001 | The content was compared by conversion. Done on the branch: proved and cast, else LUS3002. |
-| a5.4 | `facts_open.lus` | passes, by the wrong mechanism | A fact is answered as a proposition (`unify.rs`, `hypothesis` and `propositions_with_unknowns`), innermost first with backtracking. It becomes a request of the search. |
-| a5.5 | `facts_two.lus` | accepted | Same cause: the innermost is taken. Through the search, two that answer and do not convert are LUS4020. |
-| a5.8 | `order_unique.lus` | LUS4020 | Requests are answered in binder order. Propagation (below). |
-| a5.9 | `part_inequality.lus` | LUS4019 | `rest_of` knows a `part_sum`, a half and two closed parts. `q <= p` decided, the rest `part_rest(p, q)` (below). |
-| a5.10 | `record_and_field.lus` | LUS4001 | Each request is found with its moves, so the record's request takes the whole access and the field's cuts it again. The shares of one token are planned before any move (below). |
-| a4.29 | `mend_named.lus` | accepted | Not a defect under the text: at part 1 the second mend takes any token of the field, and two `Answer(3)` convert (`theory.md`, Tokens). The program changes to say so; a second program shows the mend takes the named token where another of its type, not of one value, is in scope. LUS4019 below part 1 cannot be reached until a former other than `Access` has `Fractional` (unit 26). |
-| s3 | `made4.lus`, `bump_plain.lus` | LUS4018, LUS2002 | Not a defect of the search: `function () -> ()` is erased (`syntax.md`, A function with no value), so its locals are held at `ghost` and are no candidates. LUS4018 gains a note naming a token of the former held at `ghost`. The program of a call that takes no token, in a function that runs, passes and goes to `tests/tokens`. |
-| unit 4 | | | `opened_alone` reads one level of fields. One walk down the fields finds the path to a token at any depth, then opens each level on it. |
-| unit 37 | | | `spent` misses a use through `b.one` as a use of the field the branch's pattern names. A program that searches after such a use, and the fix in `writer/search.rs`. |
-| s1 | | | Done on the branch: the search support of `rules/count.rs` is `writer/search.rs`. |
+| a5.6 | `search_equal.lus` | LUS4018 | Done: one comparison (below). `tests/tokens/fixed_arguments.lus`. |
+| a5.7 | `content_equal.lus` | LUS2001 | Done: proved and cast, else LUS3002. Same file. |
+| a5.4 | `facts_open.lus` | passed by backtracking | Done: facts by the search. `tests/tokens/facts.lus`. |
+| a5.5 | `facts_two.lus` | accepted | Done: LUS4020. Same file. `tests/concurrency/sequential_region.lus` named the `In` it leaned on. |
+| a5.8 | `order_unique.lus` | LUS4020 | Done: propagation. `tests/tokens/order.lus`. |
+| a5.9 | `part_inequality.lus` | LUS4019 | Done: `part_rest`. `tests/tokens/fixed_part.lus`. |
+| a5.10 | `record_and_field.lus` | LUS4001 | Done: shares planned before any move, and the pieces mended at an address joined with those there. `tests/tokens/record_and_field.lus`. |
+| a4.29 | `mend_named.lus` | accepted | Not a defect under the text: at part 1 the second mend takes any token of the field, and two `Answer(3)` convert (`theory.md`, Tokens). `tests/memory/mend_named.lus` says so, and shows the mend takes the token the shell names where another of its type, not of one value, is in scope. LUS4019 below part 1 cannot be reached until a former other than `Access` has `Fractional` (unit 26). |
+| s3 | `made4.lus`, `bump_plain.lus` | LUS4018, LUS2002 | Not a defect of the search: `function () -> ()` is erased (`syntax.md`, A function with no value), so its locals are held at `ghost` and are no candidates. LUS4018 now names a binder of the former held at `ghost`. `tests/tokens/given_back.lus`. |
+| unit 4 | | | Done: `opened_alone` walks the fields at any depth (`reaches`). `tests/tokens/opening_depth.lus`. |
+| unit 37 | | | Done: `spent` sees a use of `b.one` as a use of the field `one` a branch bound out of `b` (kernel `Count::fields_out_of`). `tests/tokens/branch_field.lus`. |
+| s1 | | | Done: the search support of `rules/count.rs` is `writer/search.rs`. |
 
 ## The mechanisms
 
 **One comparison of a fixed argument** (`request.rs`, `same_argument`).
 Every argument a request fixes, of any type, is compared with the
 candidate's by conversion, then by decided equality at the type the
-former's binder gives it (`Asked::types`). The address asks also whether
-the two are apart (LUS4008 where neither); any other argument is the
-same or not. A candidate proved the same is cast to the arguments asked:
-the proof is decided again where the cast reads it, which is erased
-(`casts::Proof::Decided`), so what deciding writes stands where the
-proof does. This fixed a defect on `main`: `decided_equation` wrote the
-`Equal` it asks at the position of the statement, a runtime one, and a
-cast along a decided proof in a function that runs was LUS4002.
+former's binder gives it (`Asked::types`). Two closed values that
+compute to a form are told apart by conversion alone, so a
+contradiction of the scope never makes `1/2` and `1` one. The address
+asks also whether the two are apart (LUS4008 where neither); any other
+argument is the same or not. Where some candidate converts, those
+answer: one only proved the same, as by a contradiction, names no other.
+A candidate proved the same is cast in front to the arguments asked
+(`address.rs`, `cast_in_front`), its value walked as the value of the
+name it is bound to (`Check::given_to_name`). `casts.rs` decides the
+proof of a cast once, inside `apart`, and writes it back where the cast
+reads it, which is erased: on `main` the `Equal` it asked was mentioned
+where the statement stood, and a cast along a decided proof in a
+function that runs was LUS4002. Unit 27 has the same fix; one lands.
+
+**A scope that contradicts.** Where no token answers and the hypotheses
+in scope prove `Empty`, the request is a hole the contradiction decides
+(`Found::Refuted`), as a block of such a branch has a value of every type
+(`syntax.md`, A branch that contradicts). The rewrites of the test of
+meetings nest matches on one value and so make such branches.
 
 Research: VeriFast compares arguments by pointer equality, then an SMT
 query (`assertions.ml`, `definitely_equal`); Silicon by literal equality,
@@ -56,18 +67,16 @@ Cost: O(candidates × fixed arguments) comparisons, a decided goal only
 where conversion does not answer. For a former with an address only the
 candidates the address chose compare the rest.
 
-**Facts by the search.** A binder left out whose type is a fact (a
-declared `external` former of sort `ghost Type`; `Check::is_fact`, beside
-`found_in_scope`) is a request of the search at the end of its
-statement, after the tokens: its candidates are the facts of its head in
-scope (`facts_here`), compared as above, each open argument unified under
-an attempt given up. One answers, or all that answer convert with each
-other: it is taken (a fact is copied). Several that do not: LUS4020. None:
-the stage leaves it open, as today. The hypothesis stage and
-`propositions_with_unknowns` no longer take a fact. `syntax.md`, A
-proposition left out, says a fact is the search's (`tokens.md`, Facts),
-since decision 1.4 makes `tokens.md` its owner and the two texts read
-two ways today.
+**Facts by the search** (`facts.rs`). A binder left out whose type is a
+fact (a declared `external` former of class `ghost` that takes a value,
+`Check::is_fact`, whose head no decider answers, so not `Objective`) is
+given last as a token is (`Check::given_last` takes the driver's
+`searched`), and answered where the call ends by the facts of its head in
+scope, compared as above; open arguments are fixed when the binders given
+last are asked again. One that answers is taken, or one of several that
+convert; several that do not are LUS4020. A `_` of a fact no call gives
+last is answered the same at the end of its statement. `syntax.md`, A
+proposition left out, says a fact is the search's.
 
 **The requests of one call, planned before any move** (`mod.rs`,
 `search_call`). Three steps, where today each request is found with its

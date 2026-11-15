@@ -157,6 +157,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(named)
     }
 
+    /// Whether a value names no variable and holds no unknown, as written:
+    /// a closed value, which conversion alone compares.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn is_closed(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+        if self.holds_unknown(value)? {
+            return Ok(false);
+        }
+        let mut sought = |found: Met<R::Unknown>| matches!(found, Met::Local(_));
+        let mut walk = Walk::new(&mut sought);
+        Ok(self.mentions(&mut walk, value, false)? == Mentions::No)
+    }
+
     /// Whether a value names a variable, as written.
     ///
     /// # Errors

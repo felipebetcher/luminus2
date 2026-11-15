@@ -195,6 +195,8 @@ pub(crate) struct CallInWork {
 #[derive(Clone)]
 pub(super) enum Answer {
     Held(Held),
+    /// None, in a scope that contradicts: the contradiction answers.
+    Refuted,
     /// A fact, copied: no use is counted of it.
     Fact(Value<Unknown>),
     Waits,
@@ -288,6 +290,15 @@ pub(crate) fn search_call(check: &mut Ck<'_>, node: Node) -> Elab<()> {
         }
         answers[next] = Some(answer);
     }
+    // A request at an address that fixes its part takes it first; then
+    // those that leave it open share the token that covers their
+    // addresses.
+    for index in 0..asked.len() {
+        if answers[index].is_none() && part_fixed_at_address(check, asked[index].1)? {
+            answers[index] = Some(answered(check, node, asked[index].1, &taken)?);
+        }
+    }
+    shared(check, node, &asked, &mut answers)?;
     // The rest, in order.
     for index in 0..asked.len() {
         if answers[index].is_some() {
@@ -349,6 +360,118 @@ pub(crate) fn search_call(check: &mut Ck<'_>, node: Node) -> Elab<()> {
     Ok(())
 }
 
+/// Whether a request is at an address and fixes its part.
+fn part_fixed_at_address(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
+    let Some(asked) = read(check, type_)? else {
+        return Ok(false);
+    };
+    let (Some(at), Some(part)) = (asked.roles.address, asked.roles.part) else {
+        return Ok(false);
+    };
+    Ok(!is_open(check, asked.arguments[at])? && !is_open(check, asked.arguments[part])?)
+}
+
+/// The requests of a call that leave their part open and whose addresses
+/// one token covers, at an address or above it, share it
+/// (`language/tokens.md`, What a request takes): each takes a half of
+/// what is left, in the order of the callee's binders, the last the
+/// rest, and each share is then cut down to its address. So a request at
+/// a field and one at its record take a half each, the record its half
+/// whole. The shares are planned before any move, as VeriFast carries a
+/// struct's fraction to each field it opens and splits the fraction asked
+/// off after (`assertions.ml`, `match_coef`). O(the requests squared)
+/// beside the moves.
+fn shared(
+    check: &mut Ck<'_>,
+    node: Node,
+    asked: &[(usize, Value<Unknown>)],
+    answers: &mut [Option<Answer>],
+) -> Elab<()> {
+    let mut sources: Vec<(usize, Held, Vec<crate::addresses::Step>)> = Vec::new();
+    for (index, &(_, type_)) in asked.iter().enumerate() {
+        if answers[index].is_none()
+            && let Some((held, steps)) = source_of(check, type_)?
+        {
+            sources.push((index, held, steps));
+        }
+    }
+    let mut done = vec![false; sources.len()];
+    for first in 0..sources.len() {
+        if done[first] {
+            continue;
+        }
+        let group: Vec<usize> = (first..sources.len())
+            .filter(|&other| !done[other] && same_token(&sources[other].1, &sources[first].1))
+            .collect();
+        if group.len() < 2 {
+            continue;
+        }
+        let mut rest = sources[first].1.clone();
+        for (turn, &member) in group.iter().enumerate() {
+            done[member] = true;
+            let share = if turn + 1 == group.len() {
+                rest.clone()
+            } else {
+                let (half, other) = halved(check, node, rest)?;
+                rest = other;
+                half
+            };
+            let (index, _, ref steps) = sources[member];
+            let share = cut_down(check, node, share, steps)?;
+            let Some(request) = read(check, asked[index].1)? else {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            };
+            let share = match (request.roles.address, request.roles.content) {
+                (Some(at), Some(content)) => content_taken(
+                    check,
+                    node,
+                    &request,
+                    request.arguments[at],
+                    share,
+                    content,
+                    (true, false),
+                )?,
+                _ => share,
+            };
+            answers[index] = Some(Answer::Held(share));
+        }
+    }
+    Ok(())
+}
+
+/// The token a request at an address that leaves its part open is cut
+/// from, with no move: one in scope at the address, or else one above
+/// it, with the steps down. None where the address is open, the former
+/// has no part, or only decided equality would place a token there.
+fn source_of(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+) -> Elab<Option<(Held, Vec<crate::addresses::Step>)>> {
+    let Some(asked) = read(check, type_)? else {
+        return Ok(None);
+    };
+    let (Some(at), Some(part)) = (asked.roles.address, asked.roles.part) else {
+        return Ok(None);
+    };
+    let address = asked.arguments[at];
+    if is_open(check, address)? || !is_open(check, asked.arguments[part])? {
+        return Ok(None);
+    }
+    let asked_address = crate::addresses::read(check, address)?;
+    let (live, _) = at_class(check, asked.head, address)?;
+    let mut above = None;
+    for held in live {
+        let theirs = argument_of(check, held.type_, at)?;
+        let held_address = crate::addresses::read(check, theirs)?;
+        match crate::addresses::relation(check, &asked_address, &held_address)? {
+            crate::addresses::Relation::Same => return Ok(Some((held, Vec::new()))),
+            crate::addresses::Relation::Below(steps) => above = Some((held, steps)),
+            _ => {}
+        }
+    }
+    Ok(above)
+}
+
 /// What the search answers a request of a call, with the moves it takes
 /// written in front, no token taken whole by an earlier request of the
 /// call among its candidates.
@@ -358,6 +481,7 @@ fn answered(check: &mut Ck<'_>, node: Node, type_: Value<Unknown>, taken: &[Held
         Found::Fact(value) => Answer::Fact(value),
         Found::Waits => Answer::Waits,
         Found::Built => Answer::Built,
+        Found::Refuted => Answer::Refuted,
         Found::Missing(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
     })
 }
@@ -493,6 +617,17 @@ pub(crate) fn answered_last(
         None => Ok(None),
         Some((_, Answer::Held(held))) => written(check, &held).map(Some),
         Some((_, Answer::Fact(value))) => Ok(Some(check.written_typed(value)?)),
+        // A hole the contradiction decides, at the end of the statement
+        // or of the definition, where what its type leaves open is fixed.
+        Some((_, Answer::Refuted)) => Ok(Some(
+            crate::expression::unknown_at(
+                check,
+                parameter.expected,
+                at_node(node),
+                Purpose::Hole { owed: None },
+            )?
+            .1,
+        )),
         Some((_, Answer::Built)) => {
             crate::statements::block_value(check, node, None, Some(parameter.expected)).map(Some)
         }
@@ -525,6 +660,10 @@ pub(super) enum Found {
     Built,
     /// No token answers: where one went, where a use on the path took it.
     Missing(Option<crate::names::Place>),
+    /// No token answers, and the hypotheses in scope contradict: the
+    /// contradiction is a value of every type (`language/syntax.md`, A
+    /// branch that contradicts).
+    Refuted,
 }
 
 /// What answers a request that waited, at the end of its statement.
@@ -545,7 +684,7 @@ pub(crate) fn settled(
     match find(check, node, type_, false)? {
         Found::Token(held) => Ok(Some(Settled::Token(held.local, held.path))),
         Found::Fact(value) => Ok(Some(Settled::Fact(value))),
-        Found::Waits | Found::Built | Found::Missing(_) => Ok(None),
+        Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted => Ok(None),
     }
 }
 
@@ -581,7 +720,7 @@ pub(crate) fn answer(
     };
     Ok(match found {
         Found::Token(held) => Some(held),
-        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) => None,
+        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted => None,
     })
 }
 
@@ -653,6 +792,7 @@ pub(super) fn find_among(
     match found {
         // None answers: a value the module may build is built.
         Found::Missing(_) if moves && buildable(check, type_)? => Ok(Found::Built),
+        Found::Missing(_) if contradicts(check, node)? => Ok(Found::Refuted),
         Found::Missing(went) => {
             let (live, _) = candidates(check, asked.head)?;
             let request = crate::printer::printed(check, type_);
@@ -667,10 +807,30 @@ pub(super) fn find_among(
                     }
                 })
                 .collect();
-            Err(missing(check, node, Some((request, read)), went))
+            Err(missing(
+                check,
+                node,
+                Some((request, read, asked.head)),
+                went,
+            ))
         }
         found => Ok(found),
     }
+}
+
+/// Whether the hypotheses in scope contradict: decided arithmetic or
+/// decided equality proves `Empty` where the search stands. Asked only
+/// where no token answers, so it costs nothing where one does.
+fn contradicts(check: &mut Ck<'_>, node: Node) -> Elab<bool> {
+    let decided = check
+        .apart(|check| {
+            let Some(empty) = crate::contents::library_value(check, Role::Empty, &[])? else {
+                return Ok::<_, Stop>(false);
+            };
+            Ok(matches!(prove(check, node, empty)?, Proved::Yes(_)))
+        })
+        .0?;
+    Ok(decided)
 }
 
 /// Cuts an access in scope whose content holds, in a field, a token of
@@ -734,12 +894,59 @@ pub(super) fn opened_alone(check: &mut Ck<'_>, node: Node, head: (usize, u32)) -
         let mut holds = false;
         while !holds && telescope.given() < telescope.count() {
             let field = check.parameter(&telescope)?;
-            holds = crate::unify::head_of(check, field)? == Some(head);
+            holds = reaches(check, field, head, &mut Vec::new())?;
             check.bind(&mut telescope)?;
         }
         if holds && crate::front::taken_apart(check, node, local, constructor)? {
             return Ok(true);
         }
+    }
+    Ok(false)
+}
+
+/// Whether a value of a type holds a token of the former `head` at any
+/// depth of fields the search reaches (`language/tokens.md`, Opening):
+/// it is one, or it is a record or tuple, or a `tracked` value whose type
+/// leaves one constructor visible here, a field of which reaches one. One
+/// walk down the fields, each former met once on the way (`seen`), so a
+/// token is opened at any depth one level at a time. O(the fields of the
+/// formers met).
+fn reaches(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+    head: (usize, u32),
+    seen: &mut Vec<(usize, u32)>,
+) -> Elab<bool> {
+    let Some(former) = crate::unify::head_of(check, type_)? else {
+        return Ok(false);
+    };
+    if former == head {
+        return Ok(true);
+    }
+    if seen.contains(&former) {
+        return Ok(false);
+    }
+    seen.push(former);
+    let weak = check.weak_head(type_)?;
+    if crate::unify::private_constructor(check, weak)? {
+        return Ok(false);
+    }
+    let telescope = match crate::expression::field_signs(check, weak)? {
+        Some((fields, _)) => fields.telescope,
+        None => match crate::statements::alone(check, weak)? {
+            Some(constructor) => check.fields_at(weak, constructor)?,
+            None => None,
+        },
+    };
+    let Some(mut telescope) = telescope else {
+        return Ok(false);
+    };
+    while telescope.given() < telescope.count() {
+        let field = check.parameter(&telescope)?;
+        if check.nested(|check| reaches(check, field, head, seen))? {
+            return Ok(true);
+        }
+        check.bind(&mut telescope)?;
     }
     Ok(false)
 }

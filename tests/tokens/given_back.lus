@@ -1,0 +1,14 @@
+// What a callee gives back comes into scope with no name, where the
+// search finds it, whether or not the call took a token.
+external Count: function (n: Natural) -> tracked Type;
+external made0: function () -> (count: Count(0));
+external made_bare: function () -> Count(0);
+external done: function (n: Natural = _, count: Count(n) = _);
+bare = function (x: u64) -> u64 { made_bare(); done(); x };
+in_tuple = function (x: u64) -> u64 { y = made0(); done(); x };
+unnamed = function (x: u64) -> u64 { made0(); done(); x };
+
+// A function with no binder that runs and a result of no value is
+// erased (syntax.md, A function with no value): what it holds is held at
+// `ghost`, which gives no token.
+erased = function () -> () { made_bare(); done(); }; //~ ERROR LUS4018

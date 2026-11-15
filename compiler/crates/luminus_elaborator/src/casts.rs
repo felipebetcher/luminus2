@@ -23,7 +23,6 @@ use luminus_terms::{Kind, Member, Unknown};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{check_against, checked, equal_of_role, escaped, sort, with_its_type};
 use crate::front::Front;
-use crate::names::At;
 use crate::statements::Writing;
 use crate::unify::fits;
 
@@ -103,7 +102,7 @@ pub(crate) fn transport<'s>(
         of,
         (other, variable),
         (expected, variable),
-        Proof::Value(scrutinee_value),
+        scrutinee_value,
         |check, expected| {
             // The cast is typed with nothing refined, so the branch is
             // walked with the name of the variable bound to the other
@@ -145,7 +144,7 @@ fn cast_over<'s>(
     of: Value<Unknown>,
     (from_side, to_side): (Value<Unknown>, Value<Unknown>),
     (whole, leaf): (Value<Unknown>, Value<Unknown>),
-    proof: Proof,
+    proof: Value<Unknown>,
     value: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
 ) -> Elab<Typed<Unknown>> {
     // The family stands where nothing is counted, three times: made once,
@@ -184,10 +183,7 @@ fn cast_over<'s>(
                 |check| again(check),
                 |check, asked| Ok::<_, Stop>(check.written_back(from_side, asked)?),
                 |check, asked| Ok(check.written_back(to_side, asked)?),
-                |check| match proof {
-                    Proof::Value(proof) => proved(check, proof),
-                    Proof::Decided(goal, at) => decided_here(check, goal, at),
-                },
+                |check| proved(check, proof),
             )
         },
         value,
@@ -244,28 +240,6 @@ fn family_of(
     with_its_type(check, family?, &began)
 }
 
-/// The proof a cast is along: a value in scope, or a goal decided where
-/// the cast reads it, which is erased wherever the cast stands, so that
-/// what deciding it writes stands where its proof does.
-#[derive(Clone, Copy)]
-pub(crate) enum Proof {
-    Value(Value<Unknown>),
-    Decided(Value<Unknown>, At),
-}
-
-/// A proof that two values are equal, its type, and the type of the two.
-pub(crate) type Equation = (Proof, Value<Unknown>, Value<Unknown>);
-
-/// A goal decided where it is read: a hole made there and decided
-/// quietly, which was decided once before to tell the cast it holds.
-fn decided_here(check: &mut Ck<'_>, goal: Value<Unknown>, at: At) -> Elab<Typed<Unknown>> {
-    let (hole, typed) = check.hole_of(goal)?;
-    match crate::deciders::hole_quietly(check, hole, goal, at)? {
-        Ok(()) => Ok(typed),
-        Err(_) => Err(luminus_kernel::Wrong::Malformed.into()),
-    }
-}
-
 /// A proof in scope, by the rule of a variable where it is one, and
 /// written back and typed by the rules otherwise.
 pub(crate) fn proved(check: &mut Ck<'_>, proof: Value<Unknown>) -> Elab<Typed<Unknown>> {
@@ -285,7 +259,7 @@ fn equation_in_scope(
     node: Node,
     one: Value<Unknown>,
     other: Value<Unknown>,
-) -> Elab<Option<Equation>> {
+) -> Elab<Option<[Value<Unknown>; 3]>> {
     for entry in (0..check.run().scope.len()).rev() {
         let candidate = check.run().scope[entry].local;
         let Value::Local(local) = candidate else {
@@ -299,16 +273,15 @@ fn equation_in_scope(
             if check.converts_as_it_stands(first, one)?
                 && check.converts_as_it_stands(second, other)?
             {
-                return Ok(Some((Proof::Value(candidate), type_, of)));
+                return Ok(Some([candidate, type_, of]));
             }
         }
     }
     decided_equation(check, node, one, other)
 }
 
-/// A goal that two values are equal, where one of them waits, that
-/// decided arithmetic or decided equality proves where the walk stands
-/// (`language/proofs.md`): the goal to decide where the cast reads its
+/// A decided proof that two values are equal, where one of them waits
+/// (`language/proofs.md`, Decided arithmetic and Decided equality): the
 /// proof, its type and the type of the two. None where the hypotheses in
 /// scope do not decide it, which is no error here.
 fn decided_equation(
@@ -316,7 +289,7 @@ fn decided_equation(
     node: Node,
     one: Value<Unknown>,
     other: Value<Unknown>,
-) -> Elab<Option<Equation>> {
+) -> Elab<Option<[Value<Unknown>; 3]>> {
     let mut of = None;
     for side in [one, other] {
         let forced = check.force(side)?;
@@ -328,18 +301,18 @@ fn decided_equation(
     let Some(of) = of else {
         return Ok(None);
     };
-    let at = at_node(node);
-    // What writing the goal and deciding it log stands nowhere: the
-    // proof is written again where the cast reads it.
+    // The goal and its decision are walked apart: what they mention
+    // stands nowhere, and the proof is written back where the cast reads
+    // it, which is erased wherever the cast stands (`proved`).
     let decided = check
         .apart(|check| {
             let goal = equal_of_role(check, node, [of, one, other])?;
-            let decided = crate::deciders::quietly(check, goal, Some(at), None)?;
+            let decided = crate::deciders::quietly(check, goal, Some(at_node(node)), None)?;
             Ok::<_, Stop>((goal, decided))
         })
         .0?;
     Ok(match decided {
-        (goal, crate::deciders::Quietly::Proved(_)) => Some((Proof::Decided(goal, at), goal, of)),
+        (goal, crate::deciders::Quietly::Proved(proof)) => Some([proof, goal, of]),
         _ => None,
     })
 }
@@ -375,7 +348,7 @@ pub(crate) fn differing(
     found: Value<Unknown>,
     expected: Value<Unknown>,
     path: &mut Vec<u32>,
-    pairs: &mut Vec<(Vec<u32>, Equation)>,
+    pairs: &mut Vec<(Vec<u32>, [Value<Unknown>; 3])>,
 ) -> Elab<bool> {
     if check.converts_as_it_stands(found, expected)? {
         return Ok(true);
@@ -444,7 +417,7 @@ pub(crate) fn cast_where_equal(
     // cast leaves the term as it was.
     let mut casts = Vec::with_capacity(pairs.len());
     let mut current = found;
-    for (path, (proof, _, of)) in pairs {
+    for (path, [proof, _, of]) in pairs {
         let from_side = argument_on(check, current, &path)?;
         let to_side = argument_on(check, expected, &path)?;
         // An earlier cast took every place its argument stood at.
@@ -483,7 +456,7 @@ pub(crate) type Cast = (
     Value<Unknown>,
     (Value<Unknown>, Value<Unknown>),
     (Value<Unknown>, Value<Unknown>),
-    Proof,
+    Value<Unknown>,
     Value<Unknown>,
 );
 

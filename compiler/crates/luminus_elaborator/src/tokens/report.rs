@@ -61,17 +61,25 @@ pub(super) fn part_short(
 pub(super) fn missing(
     check: &mut Ck<'_>,
     node: Node,
-    request: Option<(String, Vec<Named>)>,
+    request: Option<(String, Vec<Named>, (usize, u32))>,
     went: Option<crate::names::Place>,
 ) -> Stop {
     let message = match request {
         None => Message::new("no token in scope answers this: none of its type is here"),
-        Some((request, read)) if read.is_empty() => Message::new(
-            "no token in scope answers `{request}`: none of its former is in scope",
-        )
-        .with("request", Named::Text(request))
-        .with("candidates", Named::List(read)),
-        Some((request, read)) => Message::new(
+        Some((request, read, head)) if read.is_empty() => {
+            match ghost_held(check, head) {
+                Some(held) => Message::new(
+                    "no token in scope answers `{request}`: {held} is of its former and held at `ghost` here, which gives no token",
+                )
+                .with("held", Named::Text(held)),
+                None => Message::new(
+                    "no token in scope answers `{request}`: none of its former is in scope",
+                ),
+            }
+            .with("request", Named::Text(request))
+            .with("candidates", Named::List(read))
+        }
+        Some((request, read, _)) => Message::new(
             "no token in scope answers `{request}`; the tokens of its former in scope are {candidates}",
         )
         .with("request", Named::Text(request))
@@ -178,4 +186,24 @@ pub(super) fn several_facts(
         )
         .with("names", Named::Text(names.join(", "))),
     )
+}
+
+/// A binder in scope held at `ghost` whose type has the former `head`,
+/// as in an erased function, where a reader may take it for a token
+/// (`language/tokens.md`, Candidates): its name. O(the scope), on the
+/// way to an error.
+fn ghost_held(check: &mut Ck<'_>, head: (usize, u32)) -> Option<String> {
+    for position in (0..check.run().scope.len()).rev() {
+        let Value::Local(local) = check.run().scope[position].local else {
+            continue;
+        };
+        if !matches!(check.held_local(local), Ok(luminus_kernel::Held::Ghost)) {
+            continue;
+        }
+        let type_ = check.local_type(local);
+        if crate::unify::head_of(check, type_).ok()? == Some(head) {
+            return Some(format!("`{}`", check.run().named_local(local)));
+        }
+    }
+    None
 }

@@ -119,16 +119,43 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.spent_reading(local, path, false)
     }
 
+    /// A field a pattern binds out of a value is used too by a use of that
+    /// value through the field, since the pattern bound it: `b.one` in
+    /// the branch `.Some(one)` of a `match` on `b` uses `one`, as the
+    /// replay sends it there (`replay.rs`, `through_refined`). A loop up
+    /// the values each field is out of, O(those values) beside the uses.
     fn spent_reading(
         &self,
         local: Local<R::Unknown>,
         path: &[u32],
         whole: bool,
     ) -> Option<R::Place> {
+        let (mut local, mut path, mut after) = (local, path.to_vec(), None);
+        loop {
+            if let Some(place) = self.spent_after(local, &path, whole, after) {
+                return Some(place);
+            }
+            let &(of, field, bound) = self.count.fields_out_of.get(&local)?;
+            path.insert(0, field);
+            (local, after) = (of, Some(bound));
+        }
+    }
+
+    /// As `spent_reading`, of the uses of the local itself, those after
+    /// the event `after` alone where it is given.
+    fn spent_after(
+        &self,
+        local: Local<R::Unknown>,
+        path: &[u32],
+        whole: bool,
+        after: Option<u32>,
+    ) -> Option<R::Place> {
         let uses = self.count.uses.get(&local)?;
         let (until, open) = self.path_read();
         'uses: for &(event, stands) in uses.iter().rev() {
-            if until.is_some_and(|until| event >= until) {
+            if until.is_some_and(|until| event >= until)
+                || after.is_some_and(|after| event <= after)
+            {
                 continue;
             }
             for (_, branches) in open {

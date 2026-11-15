@@ -60,7 +60,18 @@ pub(super) fn facts_answering(check: &mut Ck<'_>, node: Node, asked: &Asked) -> 
         }
         answering.push((value, held, target));
     }
-    Ok(answering)
+    // Where some fact converts, those answer, as tokens do (`answering`).
+    let mut converting = Vec::with_capacity(answering.len());
+    for &(value, held, target) in &answering {
+        if check.converts_as_it_stands(held, target)? {
+            converting.push((value, held, target));
+        }
+    }
+    Ok(if converting.is_empty() {
+        answering
+    } else {
+        converting
+    })
 }
 
 /// The fact that answers a request; none where none does, and LUS4020
@@ -91,8 +102,17 @@ pub(super) fn fact_found(
     if !moves {
         return Err(no_room(check, node));
     }
-    let fact = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
-    let local = cast_in_front(check, node, fact, target)?;
+    let local = cast_in_front(
+        check,
+        node,
+        // A fact is written back where nothing is counted, apart, and
+        // stands where the cast takes it.
+        &move |check| {
+            let fact = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
+            Ok(fact.part())
+        },
+        target,
+    )?;
     Ok(Found::Fact(Value::Local(local)))
 }
 

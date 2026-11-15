@@ -253,6 +253,12 @@ pub(super) fn answering(
         }
         fitting.push((held, proved));
     }
+    // Where some candidate converts, those answer: one proved the same
+    // otherwise, as by a contradiction in scope, names no other, as an
+    // address does (`by_address`).
+    if fitting.iter().any(|(_, proved)| proved.is_empty()) {
+        fitting.retain(|(_, proved)| proved.is_empty());
+    }
     Ok(fitting)
 }
 
@@ -299,9 +305,21 @@ pub(super) fn same_argument(
     if check.converts_as_it_stands(theirs, asked)? {
         return Ok(Same::Converts);
     }
+    // Two closed values that compute to a form, as two literals, are
+    // values: conversion has told them apart, and no hypothesis, nor a
+    // contradiction of the scope, makes them one. A stuck call may be
+    // equal to another by a hypothesis, and is decided.
+    if computed(check, theirs)? && computed(check, asked)? {
+        return Ok(Same::Apart);
+    }
     check
         .apart(|check| decided(check, node, of, theirs, asked, apart))
         .0
+}
+
+/// Whether a value is closed and computes to a form at its head.
+fn computed(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<bool> {
+    Ok(check.is_closed(value)? && !matches!(check.weak_head(value)?, Value::Neutral(_)))
 }
 
 /// Two arguments that do not convert, compared by decided equality.

@@ -43,16 +43,21 @@ pub(super) fn by_address(
         )?;
     }
     // A token above the address asked is cut down to it, one step at a
-    // time; pieces below it are mended where their shell is at it.
-    if same.is_empty() && moves {
-        if let Some((held, steps)) = below.pop() {
-            same.push((cut_down(check, node, held, &steps)?, None, true));
-        } else if let content = asked_content(check, asked)?
-            && let target = crate::addresses::read(check, address)?
-            && let Some(mended) = mended_at(check, node, content, &target)?
-        {
-            same.push((mended, None, true));
-        }
+    // time; pieces below it are mended where their shell is at it, and
+    // joined with those at it (`language/tokens.md`, What a request
+    // takes: pieces cut from a part are mended into it first).
+    if same.is_empty()
+        && moves
+        && let Some((held, steps)) = below.pop()
+    {
+        same.push((cut_down(check, node, held, &steps)?, None, true));
+    } else if moves
+        && asks_access(check, asked)
+        && let content = asked_content(check, asked)?
+        && let target = crate::addresses::read(check, address)?
+        && let Some(mended) = mended_at(check, node, content, &target)?
+    {
+        same.push((mended, None, true));
     }
     if same.is_empty() {
         let (live, others) = candidates(check, asked.head)?;
@@ -142,6 +147,20 @@ pub(super) fn by_address(
         held = content_taken(check, node, asked, address, held, content, (moves, meeting))?;
     }
     Ok(Found::Token(held))
+}
+
+/// Whether a request is for an `Access`, which a mend gives.
+fn asks_access(check: &mut Ck<'_>, asked: &Asked) -> bool {
+    check
+        .run_mut()
+        .role(Role::Access)
+        .is_some_and(|(block, member)| {
+            asked.head
+                == (
+                    crate::constructors::address(Some(block)).unwrap_or(0),
+                    member.index() as u32,
+                )
+        })
 }
 
 /// A token proved at the address asked: the proof where its address does
@@ -240,31 +259,41 @@ pub(super) fn cast_to(
         expected = check.replaced(expected, &[position as u32], asked.arguments[position])?;
     }
     // The token is used where the cast stands, as a move uses it.
-    let token = token_walked(check, &held)?;
-    let local = cast_in_front(check, node, token, expected)?;
+    let local = cast_in_front(check, node, &move |check| written(check, &held), expected)?;
     held_local(check, local)
 }
 
-/// A part walked apart, a token or a fact, cast to `expected` along the
-/// proofs that tell its type from it, bound in front of the statement in
-/// work with no name: the local bound.
+/// A part, a token or a fact that `walk` walks, cast to `expected` along
+/// the proofs that tell its type from it, bound in front of the
+/// statement in work with no name: the local bound. The part and its
+/// cast stand as the value of that name, held as its type holds it,
+/// whatever position the statement in work stands in.
 pub(super) fn cast_in_front(
     check: &mut Ck<'_>,
     node: Node,
-    part: luminus_kernel::Walked<Unknown>,
+    walk: &(dyn Fn(&mut Ck<'_>) -> Elab<Typed<Unknown>> + Sync),
     expected: Value<Unknown>,
 ) -> Elab<Local<Unknown>> {
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
     };
-    let made = check.in_front(statement, part, |check, part| {
+    let made = check.in_front(statement, (), |check, ()| {
         let began = check.began();
-        let part = part.part();
-        let cast = match crate::casts::cast_where_equal(check, node, part, expected)? {
-            Ok(cast) => cast,
-            Err(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
-        };
-        crate::front::opened(check, node, &began, cast, 1)
+        // Walked apart, as the value of the name, which stands where the
+        // statement in front takes it.
+        let cast = check.walked_apart(|check| {
+            check
+                .given_to_name(expected, |check| {
+                    let part = walk(check)?;
+                    match crate::casts::cast_where_equal(check, node, part, expected)? {
+                        Ok(cast) => Ok(cast),
+                        Err(_) => Err(Stop::from(luminus_kernel::Wrong::Malformed)),
+                    }
+                })
+                .map_err(Stop::from)
+                .and_then(|cast| cast)
+        })?;
+        crate::front::opened(check, node, &began, cast.part(), 1)
     })?;
     match made.as_deref() {
         Some(&[local]) => Ok(local),

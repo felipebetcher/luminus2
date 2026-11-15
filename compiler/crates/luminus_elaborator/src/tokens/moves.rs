@@ -26,12 +26,13 @@ pub(super) fn joined(
 }
 
 /// The part asked taken of a token (`language/tokens.md`, What a request
-/// takes): the token where it holds that part; where decided arithmetic
-/// proves the part asked `q` below the part held `p`, `q` split off it by
+/// takes): the token where it holds that part; where decided equality
+/// proves the two the same, the token cast to the part asked; where
+/// decided arithmetic proves the part asked `q` below the part held `p`,
+/// `q` split off it by
 /// `split_part`, the rest `part_rest(p, q, below)` staying in scope,
 /// which conversion reads as `p` less `q`, so the split takes the token
-/// as it is; where it proves them equal, the token cast to the part
-/// asked; LUS4019 otherwise. VeriFast leaves the term `g - t` the same
+/// as it is; LUS4019 otherwise. VeriFast leaves the term `g - t` the same
 /// way, guarded by `0 < t < g` (`assertions.ml`, `match_coef`). Two
 /// decided goals at most.
 pub(super) fn part_taken(
@@ -48,6 +49,15 @@ pub(super) fn part_taken(
     if is_open(check, wanted)? || check.converts_as_it_stands(wanted, has)? {
         return Ok(held);
     }
+    // Equal first: a branch that contradicts proves both, and leaves
+    // nothing, as the paths around it do.
+    match same_argument(check, node, asked.types[position], has, wanted, false)? {
+        Same::Converts => return Ok(held),
+        Same::Proved(_) if moves => return cast_to(check, node, held, asked, &[position]),
+        Same::Proved(_) => return Err(no_room(check, node)),
+        Same::Stopped(spent) => return Err(budget(check, node, spent)),
+        Same::Apart | Same::Doubt(_) => {}
+    }
     let below = check
         .apart(|check| {
             let Some(goal) = memory_value(check, Role::PartLess, &[wanted, has])? else {
@@ -61,15 +71,7 @@ pub(super) fn part_taken(
         })
         .0?;
     let Some(below) = below else {
-        return match same_argument(check, node, asked.types[position], has, wanted, false)? {
-            Same::Converts => Ok(held),
-            Same::Proved(_) if moves => cast_to(check, node, held, asked, &[position]),
-            Same::Proved(_) => Err(no_room(check, node)),
-            Same::Stopped(spent) => Err(budget(check, node, spent)),
-            Same::Apart | Same::Doubt(_) => {
-                Err(part_short(check, node, asked, address, &held, position))
-            }
-        };
+        return Err(part_short(check, node, asked, address, &held, position));
     };
     if !moves {
         return Err(no_room(check, node));

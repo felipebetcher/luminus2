@@ -813,6 +813,14 @@ pub(crate) struct Count<U, P> {
     /// whoever asks whether a path used a value (`Check::spent`).
     pub(crate) uses:
         std::collections::HashMap<Local<U>, Vec<(u32, u32)>, luminus_structures::WordBuildHasher>,
+    /// Each field a pattern bound out of a local: the local, the field and
+    /// the event of the binding, for whoever asks whether a use of the
+    /// local through the field since used it (`Check::spent`).
+    pub(crate) fields_out_of: std::collections::HashMap<
+        Local<U>,
+        (Local<U>, u32, u32),
+        luminus_structures::WordBuildHasher,
+    >,
     /// The `Splice` of each part walked apart or later, by the first event
     /// of its walk: a use there stands where the part does, inside the
     /// subjects around the splice (`spent`).
@@ -872,6 +880,7 @@ impl<U, P: Default> Count<U, P> {
             owed_kinds: Vec::new(),
             owed: Vec::new(),
             uses: std::collections::HashMap::default(),
+            fields_out_of: std::collections::HashMap::default(),
             splices: std::collections::HashMap::default(),
             standing_at: None,
             open_branches: Vec::new(),
@@ -887,6 +896,7 @@ impl<U, P: Default> Count<U, P> {
     pub(crate) fn restart(&mut self) {
         self.flows.clear();
         self.uses.clear();
+        self.fields_out_of.clear();
         self.splices.clear();
         self.open_branches.clear();
         self.erased = 0;
@@ -905,6 +915,8 @@ impl<U, P: Default> Count<U, P> {
         for uses in self.uses.values_mut() {
             uses.retain(|&(event, _)| event < written);
         }
+        self.fields_out_of
+            .retain(|_, &mut (_, _, bound)| bound < written);
         self.splices
             .retain(|&start, &mut splice| start < written && splice < written);
         self.open_branches.retain(|(began, _)| *began < written);
@@ -1685,6 +1697,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Some(from) => Origin::Field { holding, from },
                 None => Origin::Bound(holding),
             };
+            if let Some(Value::Local(of)) = from
+                && self.count.erased == 0
+            {
+                let bound = self.count.events.len() as u32;
+                self.count.fields_out_of.insert(local, (of, field, bound));
+            }
             self.log(Event::Bind {
                 local,
                 mark,
