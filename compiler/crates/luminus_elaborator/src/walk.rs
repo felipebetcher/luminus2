@@ -1,8 +1,9 @@
 //! A part of the source whose walk waits on an unknown.
 //!
 //! Some steps of the walk read the head of a type: a lambda, a
-//! constructor and a tuple read the type expected of them, and a field, a
-//! call and a `match` read the type of the value they take. Where that
+//! constructor and a tuple read the type expected of them, a field, a
+//! call and a `match` read the type of the value they take, and an order
+//! reads the type of its operands where none is known. Where that
 //! head is an unknown the step cannot go on, and nothing is wrong: a later
 //! argument, or the type expected of the call, may solve it. The step is
 //! then kept as a `Walk`, and an unknown stands for its term, so that
@@ -93,6 +94,16 @@ pub(crate) enum Step<'s> {
         given: crate::meetings::Given,
         expected: Expected<Unknown>,
     },
+    /// A comparison of two operands walked, one of a type that waits
+    /// (`operators.rs`, `compared`).
+    Compare {
+        node: Node,
+        relation: crate::operators::Relation,
+        spelling: crate::operators::Spelling<'s>,
+        operands: [crate::expression::Operand; 2],
+        proposition: bool,
+        expected: Expected<Unknown>,
+    },
 }
 
 /// A step that waits. It is taken up where its placeholder was made.
@@ -145,7 +156,9 @@ pub(crate) fn postpone<'s>(
                 None => (typed, None),
             }
         }
-        Step::Check { .. } | Step::Project { .. } | Step::Meet { .. } => (typed, None),
+        Step::Check { .. } | Step::Project { .. } | Step::Meet { .. } | Step::Compare { .. } => {
+            (typed, None)
+        }
     };
     let run = check.run_mut();
     let walk = Walk {
@@ -307,6 +320,25 @@ impl<'s> Step<'s> {
                 given,
                 expected,
             } => Ok((crate::meetings::give(check, node, given, expected)?, None)),
+            Self::Compare {
+                node,
+                relation,
+                spelling,
+                operands,
+                proposition,
+                expected,
+            } => {
+                let typed = crate::operators::compared(
+                    check,
+                    node,
+                    relation,
+                    spelling,
+                    operands,
+                    proposition,
+                    forced,
+                )?;
+                Ok((checked(check, node, typed, expected)?, None))
+            }
         }
     }
 
@@ -333,6 +365,9 @@ impl<'s> Step<'s> {
                 check.run().statement.expression(*node),
                 Expression::Number(_)
             ),
+            // A comparison of operands whose type nothing gave compares
+            // numbers.
+            Self::Compare { .. } => true,
             _ => false,
         }
     }

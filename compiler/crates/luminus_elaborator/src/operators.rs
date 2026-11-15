@@ -1943,6 +1943,32 @@ fn comparison<'s>(
     right: Operand,
     proposition: bool,
 ) -> Elab<Typed<Unknown>> {
+    compared(
+        check,
+        node,
+        relation,
+        spelling,
+        [left, right],
+        proposition,
+        false,
+    )
+}
+
+/// A comparison, as `comparison`. An operand whose type waits on an
+/// unknown has a type, not known yet, and is no operand with no type of
+/// its own: where no other operand has a type known, the comparison
+/// waits on it (`walk.rs`) and reads it once it is solved. `forced` says the definition ends, where a type nothing
+/// gave is a number's, as a literal's is (`language/values.md`,
+/// Literals).
+pub(crate) fn compared<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    relation: Relation,
+    spelling: Spelling<'s>,
+    [left, right]: [Operand; 2],
+    proposition: bool,
+    forced: bool,
+) -> Elab<Typed<Unknown>> {
     // What each operand is, before either is walked against a type. In
     // a proposition an operator of arithmetic is a number, whatever its
     // leaves are: they are walked, and the operator is written once the
@@ -1967,6 +1993,42 @@ fn comparison<'s>(
     }
     if an_address(check, &operands)? {
         return addresses(check, node, relation, spelling, operands, proposition);
+    }
+    // Where no operand has a type known, one whose type waits on an
+    // unknown makes the comparison wait: it reads that type once it is
+    // known, as no literal would give it one.
+    if !forced
+        && matches!(relation, Relation::Less | Relation::LessOrEqual)
+        && sums.iter().all(Option::is_none)
+    {
+        let mut waits = None;
+        for operand in &operands {
+            match operand {
+                Operand::Walked { part, .. } => match check.waits_on(part.type_())? {
+                    Some(on) => waits = Some(on),
+                    None => {
+                        waits = None;
+                        break;
+                    }
+                },
+                Operand::Node(_) | Operand::LeftOut(_) => {}
+            }
+        }
+        if let Some(on) = waits {
+            // The comparison's type is found when it is walked, and met
+            // with what it stands in then, as where it is walked at once.
+            let type_ = crate::expression::unknown_type(check, at_node(node))?;
+            let expected = check.as_expected(&type_)?;
+            let step = crate::walk::Step::Compare {
+                node,
+                relation,
+                spelling,
+                operands,
+                proposition,
+                expected,
+            };
+            return crate::walk::postpone(check, step, Some(expected), on, at_node(node));
+        }
     }
     let kinds = [
         numeric_of(check, &operands[0])?,

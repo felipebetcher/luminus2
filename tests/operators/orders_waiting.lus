@@ -1,0 +1,19 @@
+// An order between operands whose type is not known yet waits for it:
+// the type of `y` is fixed by the statement after the comparison, and the
+// order is read at `u8` then, not at the numbers of the checker.
+
+external make: function (T: free Type = _) -> T;
+
+later = ghost function () -> Type {
+    y = make();
+    c: Type = y < 3;
+    z: u8 = y;
+    c
+};
+
+too_large = ghost function () -> Type {
+    y = make();
+    c: Type = y < 300; //~ ERROR LUS2015
+    z: u8 = y;
+    c
+};
