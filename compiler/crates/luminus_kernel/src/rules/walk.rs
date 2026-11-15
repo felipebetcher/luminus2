@@ -179,7 +179,7 @@ pub(crate) enum Inside {
 }
 
 /// The state of the walks being read (`Check::walking`).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Walking<U> {
     /// What is being read, outermost first, each with the property that
     /// reads it.

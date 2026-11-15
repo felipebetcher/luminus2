@@ -101,10 +101,11 @@ three is one queue over the threads, the costliest first. A run takes
 the nets it names with `net=`, or else those its options are of, or
 else all three (`luminus_cli/tests/programs.rs`).
 
-The oracle and meetings make one check of each kind, on the smallest
-place that has it: about a thirtieth of the mutants and a fortieth of
-the checks of rewrites and pairs. What a kind is, and what one of each
-can miss, is said below for each. So the three nets cost less than
+The oracle shows every mutant, each by a try in one walk of its block
+and one of each kind checked whole too; meetings make one check of each
+kind, on the smallest place that has it: about a fortieth of the checks
+of rewrites and pairs. What a kind is, and what one of each
+can miss, is said below. So the three nets cost less than
 twice the net of programs alone and run before every commit, and the
 run that closes a phase makes every check. The smallest of a kind over
 every program is also the smallest in a run that names its program, so
@@ -144,24 +145,24 @@ cargo test -p luminus_cli --test programs -- usage/ operator=exchange
 cargo test -p luminus_cli --test programs -- net=oracle tunings=all
 ```
 
-A mutant costs a check of its whole block, so a block of one large
-member is most of the oracle: its work is put in the queue by runs of
-mutants, not by program. Most mutants are one change written again at
-every place of every block, so a run shows the kernel one mutant of each
-kind, on the block of the fewest mutants that has it, and every change
-to a whole member. The kind of a mutant is its operator, what it
-writes, the form it changes, the form that is a term of and which term,
-and whether it stands in a type and where code runs (`MutantKind`):
-what decides which rule must refuse it. One of each kind can miss a
-rule that is wrong only for some values of a kind (a type that is
-known, a binder far out, a term shared with another place) or only in a
-large block. `tunings=all` shows every mutant of the blocks the
-programs admit, each to a kernel with no shortcut too, which costs about
-three times as much again and finds a rule that is wrong only where a
-shortcut stands in for it. Of the blocks of the library every program
-reads (the base) it shows one mutant of each kind no program's block
-has: a mutant is checked again from the start of its member, so every
-mutant of the library's large blocks would be most of the run.
+A mutant costs what its change costs. The kernel walks a block once,
+and where its walk first reaches the term around a change, it walks the
+mutant's term in its place, from the state it has there, and comes back
+to that state (`luminus_kernel`, `Kernel::admit_trying`): a try. A
+mutant is refused by the rule of the form it changes, a few steps after
+its change, so the run shows every mutant of every block in about the
+time of one check of each. A try answers for its mutant where the term
+was read first where the driver walks it and is not read while the try
+walks; a mutant a try cannot answer for, or that its try does not
+refuse, is checked whole. As evidence that a try is the check of its
+mutant, a run checks whole one mutant of each kind too, on the block of
+the fewest mutants that has it, and every change to a whole member, and
+the two must answer the same. The kind of a mutant is its operator,
+what it writes, the form it changes, the form that is a term of and
+which term, and whether it stands in a type and where code runs
+(`MutantKind`): what decides which rule must refuse it. `tunings=all`
+shows each mutant to a kernel with no shortcut too, which finds a rule
+that is wrong only where a shortcut stands in for it.
 
 `refusals.rs` says, for every reason the kernel refuses for, the mutant
 that reaches it, the one owed, or why no block can. A reason added to
@@ -274,7 +275,6 @@ cd compiler
 cargo test -p luminus_cli --test programs -- tunings=all pairs=all
 ```
 
-It adds a collection at every turn on every program, every mutant of
-the programs' blocks, each shown to a kernel with no shortcut too, and
-every rewrite and every
-pair of rewrites on every program that has a place for it.
+It adds a collection at every turn on every program, each mutant shown
+to a kernel with no shortcut too, and every rewrite and every pair of
+rewrites on every program that has a place for it.

@@ -175,7 +175,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// written, with what its rule answered.
     pub fn function_ran(&mut self, function: Term, ran: Ran) {
         if ran != Ran::Nothing {
-            self.state.region.ran.insert(function, ran);
+            self.state.region.keep_ran(function, ran);
         }
     }
 

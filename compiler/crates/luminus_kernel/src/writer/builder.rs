@@ -400,6 +400,10 @@ impl Read for Writer {
         self.builder.free_range(term)
     }
 
+    fn tag(&self, term: Term) -> luminus_terms::Tag {
+        self.builder.tag(term)
+    }
+
     fn declaration(&self, member: Member) -> Option<Declaration> {
         self.builder.declaration(member)
     }

@@ -3,11 +3,11 @@
 use luminus_structures::deeper;
 use luminus_terms::Term;
 
-use crate::rules::count::Count;
-use crate::rules::evaluate::State;
+use crate::rules::count::{Count, CountMark};
+use crate::rules::evaluate::{State, StateMark};
 use crate::rules::run::{Limits, Run, Wrong};
-use crate::rules::termination::Recursion;
-use crate::rules::value::{Checkpoint, Environment, Region, Value};
+use crate::rules::termination::{Recursion, RecursionMark};
+use crate::rules::value::{Environment, Region, RegionMark, Value};
 
 /// The rules, run by `R` over the block it has in work. The kernel makes
 /// one to admit a block; an elaborator makes one for the block it writes.
@@ -43,6 +43,22 @@ pub struct Check<'s, R: Run<'s>> {
     /// While a layout is asked by `has_layout`, what it stopped at
     /// (`layout.rs`, `stuck_on`).
     pub(crate) layout_stuck: Option<crate::rules::layout::Stuck<R::Unknown>>,
+}
+
+/// The state of a check to come back to (`Check::checkpoint`).
+pub struct Checkpoint<'s, U, P> {
+    region: RegionMark<U>,
+    state: StateMark<'s, U>,
+    count: CountMark<U, P>,
+    class_least: bool,
+    walking: crate::rules::walk::Walking<U>,
+    level_refused: bool,
+    recursion: RecursionMark<U, P>,
+    rule_waits: Option<U>,
+    frame_taken: bool,
+    frame_binder: Option<usize>,
+    given_last: Vec<crate::rules::value::Local<U>>,
+    layout_stuck: Option<crate::rules::layout::Stuck<U>>,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -93,26 +109,78 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Marks the state of the check, to come back to with `rollback`.
-    /// Checkpoints nest: the last one made is the first one closed.
-    pub fn checkpoint(&mut self) -> Checkpoint {
-        let mut checkpoint = self.state.region.checkpoint();
-        checkpoint.count = self.count.written();
-        checkpoint.mentions = self.recursion.written();
-        checkpoint
+    /// Checkpoints nest: the last one made is the first one closed. Every
+    /// field of the check is named here, so one added does not compile
+    /// until it says how it comes back. O(the depth of the walk), and
+    /// what the region's checkpoint costs.
+    pub fn checkpoint(&mut self) -> Checkpoint<'s, R::Unknown, R::Place> {
+        let Self {
+            run: _,
+            state,
+            count,
+            class_least,
+            walking,
+            level_refused,
+            recursion,
+            rule_waits,
+            frame_taken,
+            frame_binder,
+            given_last,
+            layout_stuck,
+        } = self;
+        Checkpoint {
+            region: state.region.checkpoint(),
+            state: state.mark(),
+            count: count.mark(),
+            class_least: *class_least,
+            walking: walking.clone(),
+            level_refused: *level_refused,
+            recursion: recursion.mark(),
+            rule_waits: *rule_waits,
+            frame_taken: *frame_taken,
+            frame_binder: *frame_binder,
+            given_last: given_last.clone(),
+            layout_stuck: layout_stuck.clone(),
+        }
     }
 
-    /// Gives up what was done since a checkpoint: the cells forced and the
-    /// answers kept since are emptied, in O(1) each, and every value made
-    /// since is released and must not be used again. Whoever runs the
-    /// rules takes back the unknowns it solved since.
-    pub fn rollback(&mut self, checkpoint: Checkpoint) {
-        self.state.region.rollback(&checkpoint);
-        self.count.truncate(checkpoint.count);
-        self.recursion.truncate(checkpoint.mentions);
+    /// Gives up what was done since a checkpoint, whatever ended it, a
+    /// refusal included: the cells forced and the answers kept since are
+    /// emptied, in O(1) each, every value made since is released and must
+    /// not be used again, and the rest of the check is as it was. The
+    /// steps spent stay spent. Whoever runs the rules takes back the
+    /// unknowns it solved since.
+    pub fn rollback(&mut self, checkpoint: Checkpoint<'s, R::Unknown, R::Place>) {
+        let Checkpoint {
+            region,
+            state,
+            count,
+            class_least,
+            walking,
+            level_refused,
+            recursion,
+            rule_waits,
+            frame_taken,
+            frame_binder,
+            given_last,
+            layout_stuck,
+        } = checkpoint;
+        self.state.region.rollback(region);
+        self.state.back(state);
+        self.count.back(count);
+        self.class_least = class_least;
+        self.walking = walking;
+        self.level_refused = level_refused;
+        self.recursion.back(recursion);
+        self.rule_waits = rule_waits;
+        self.frame_taken = frame_taken;
+        self.frame_binder = frame_binder;
+        self.given_last = given_last;
+        self.layout_stuck = layout_stuck;
     }
 
     /// Keeps what was done since a checkpoint.
-    pub fn commit(&mut self, _checkpoint: Checkpoint) {
+    pub fn commit(&mut self, _checkpoint: Checkpoint<'s, R::Unknown, R::Place>) {
         self.state.region.commit();
     }
 

@@ -49,10 +49,11 @@ use std::sync::{Arc, Mutex};
 use luminus_structures::WordBuildHasher;
 use luminus_terms::{
     Block, Class, Declaration, Form, Import, Known, Member, Never, OneKind, Read, Shape, Site,
-    Stating, Target, Term,
+    Stating, Tag, Target, Term,
 };
 
 use crate::oracle::facts::{Facts, Ranks};
+use crate::oracle::tries::{Tried, Trying};
 use crate::rules::action::Reason;
 use crate::rules::check::Check;
 use crate::rules::class::{Answer, Held};
@@ -89,7 +90,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         );
         if own {
             self.caller_begins(member, false);
-            if matches!(self.run.root().form(type_), Form::FunctionType { .. }) {
+            if self.run.root().tag(type_) == Tag::FunctionType {
                 self.signature_first();
             }
         }
@@ -110,8 +111,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // The kind of the type of a constructor says nothing: building a
         // value is no call, and the class of its type is not known until
         // every constructor is declared.
-        let typed = match (declaration, self.run.root().form(type_)) {
-            (Declaration::Constructor { former, .. }, Form::FunctionType { .. }) => {
+        let typed = match (declaration, self.run.root().tag(type_)) {
+            (Declaration::Constructor { former, .. }, Tag::FunctionType) => {
                 // Its first binders are the parameters of its former.
                 let parameters = match self.run.root().declaration(former) {
                     Some(Declaration::Former { parameters, .. }) => parameters as usize,
@@ -367,7 +368,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Declaration::Definition { body, .. } = declaration else {
             return Ok(());
         };
-        let function = matches!(self.run.root().form(body), Form::Function { .. });
+        let function = self.run.root().tag(body) == Tag::Function;
         self.caller_begins(member, function);
         let checked = self.body_of(member, |check, expected| {
             if check.acts_by_type(expected.type_())? {
@@ -542,9 +543,77 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 }
 
+/// Who reads the terms of the block an admission walks, and what it
+/// does where the kernel's driver begins to walk one: the block itself,
+/// which does nothing there, or a block with tries (`tries.rs`).
+pub(crate) trait Reading<'s>: Sized {
+    type Root: Read<Unknown = Never>;
+
+    fn root(&self) -> &Self::Root;
+
+    fn walks(
+        _check: &mut Check<'s, Admission<'s, Self>>,
+        _term: Term,
+        _environment: Environment,
+        _expected: Option<Value<Never>>,
+    ) {
+    }
+}
+
+impl<'s> Reading<'s> for &'s Block {
+    type Root = Block;
+
+    fn root(&self) -> &Block {
+        self
+    }
+}
+
+/// How an admission makes who reads its block, and what it gives back
+/// of it once the walk ends.
+trait MakeReading {
+    type Reading<'b>: Reading<'b>;
+    type Answers;
+
+    fn make(self, block: &Block) -> Self::Reading<'_>;
+
+    fn answers(reading: Self::Reading<'_>) -> Self::Answers;
+}
+
+/// The block read as it is.
+struct Plain;
+
+impl MakeReading for Plain {
+    type Reading<'b> = &'b Block;
+    type Answers = ();
+
+    fn make(self, block: &Block) -> &Block {
+        block
+    }
+
+    fn answers(_: &Block) {}
+}
+
+/// The block read with tries.
+struct Tries<'t>(&'t [(Term, Term)]);
+
+impl MakeReading for Tries<'_> {
+    type Reading<'b> = Trying<'b>;
+    type Answers = Vec<Tried>;
+
+    fn make(self, block: &Block) -> Trying<'_> {
+        Trying::new(block, self.0)
+    }
+
+    fn answers(reading: Trying<'_>) -> Vec<Tried> {
+        reading.answers
+    }
+}
+
 /// The kernel's run of the rules: over a frozen block, with no unknown.
-pub(crate) struct Admission<'s> {
+pub(crate) struct Admission<'s, T = &'s Block> {
     block: &'s Block,
+    /// Who reads its terms.
+    pub(crate) reading: T,
     /// How many members have their declared type checked. A mention reads
     /// only those.
     declared: usize,
@@ -552,9 +621,9 @@ pub(crate) struct Admission<'s> {
     /// body in work.
     position: u32,
     /// The facts about levels the walk asked and that can stand.
-    levels: Facts<'s>,
+    pub(crate) levels: Facts<'s>,
     /// Who finds the ranks, handed in by whoever proposes the block.
-    ranks: Box<dyn Ranks>,
+    pub(crate) ranks: Box<dyn Ranks>,
     /// The rules of computation the block states it reads.
     stated: Option<&'s Stated>,
     /// It writes nothing.
@@ -613,10 +682,11 @@ impl Stated {
     }
 }
 
-impl<'s> Admission<'s> {
-    fn new(block: &'s Block, levels: Facts<'s>, ranks: Box<dyn Ranks>) -> Self {
+impl<'s, T: Reading<'s>> Admission<'s, T> {
+    fn new(block: &'s Block, reading: T, levels: Facts<'s>, ranks: Box<dyn Ranks>) -> Self {
         Self {
             block,
+            reading,
             declared: 0,
             position: 0,
             levels,
@@ -633,14 +703,23 @@ impl<'s> Admission<'s> {
     }
 }
 
-impl<'s> Run<'s> for Admission<'s> {
+impl<'s, T: Reading<'s>> Run<'s> for Admission<'s, T> {
     type Unknown = Never;
     type Place = ();
-    type Root = Block;
+    type Root = T::Root;
     type Writing = Reads;
 
-    fn root(&self) -> &Block {
-        self.block
+    fn root(&self) -> &T::Root {
+        self.reading.root()
+    }
+
+    fn walks(
+        check: &mut Check<'s, Self>,
+        term: Term,
+        environment: Environment,
+        expected: Option<Value<Never>>,
+    ) {
+        T::walks(check, term, environment, expected);
     }
 
     fn writing(&mut self) -> &mut Reads {
@@ -944,7 +1023,39 @@ impl Kernel {
     ///
     /// Time: the typing of the terms, what the ranks cost, and O(depth)
     /// lookups for each fact kept.
-    pub fn admit(&mut self, mut block: Block, ranks: impl Ranks + 'static) -> Shown {
+    pub fn admit(&mut self, block: Block, ranks: impl Ranks + 'static) -> Shown {
+        self.admit_reading(block, ranks, Plain).0
+    }
+
+    /// Admits a block as `admit` does, and tries each pair of a term of
+    /// the block and an alternative of it, a term of the block that its
+    /// members do not reach, where the walk first reaches the term
+    /// (`tries.rs`): what each try answered, in their order. The block
+    /// is admitted or refused as it would be with no try.
+    ///
+    /// Time: what `admit` costs, and for each try the walk of its
+    /// alternative until it ends or is refused.
+    pub fn admit_trying(
+        &mut self,
+        block: Block,
+        ranks: impl Ranks + 'static,
+        tries: &[(Term, Term)],
+    ) -> (Shown, Vec<Tried>) {
+        let (shown, answers) = self.admit_reading(block, ranks, Tries(tries));
+        (
+            shown,
+            answers.unwrap_or_else(|| vec![Tried::NotWalked; tries.len()]),
+        )
+    }
+
+    /// The admission, with who reads the block: what it gives back once
+    /// the walk ends, none where the block was refused before its walk.
+    fn admit_reading<M: MakeReading>(
+        &mut self,
+        mut block: Block,
+        ranks: impl Ranks + 'static,
+        reading: M,
+    ) -> (Shown, Option<M::Answers>) {
         let refused = |reason| Refused {
             member: None,
             reason,
@@ -957,31 +1068,39 @@ impl Kernel {
         });
         drop(admitted);
         if !all {
-            return Shown {
-                block: Arc::new(block),
-                admitted: Err(refused(Wrong::NotAdmitted)),
-                blamed: None,
-            };
+            return (
+                Shown {
+                    block: Arc::new(block),
+                    admitted: Err(refused(Wrong::NotAdmitted)),
+                    blamed: None,
+                },
+                None,
+            );
         }
-        let (walked, recorded, blamed) = {
+        let (walked, recorded, blamed, given) = {
             let stated = match Stated::of(&block) {
                 Ok(stated) => stated,
                 Err(reason) => {
-                    return Shown {
-                        block: Arc::new(block),
-                        admitted: Err(refused(reason)),
-                        blamed: None,
-                    };
+                    return (
+                        Shown {
+                            block: Arc::new(block),
+                            admitted: Err(refused(reason)),
+                            blamed: None,
+                        },
+                        None,
+                    );
                 }
             };
             let facts = Facts::new(&block, self.limits);
-            let run = Admission::new(&block, facts, Box::new(ranks)).reading(&stated);
+            let run = Admission::new(&block, reading.make(&block), facts, Box::new(ranks))
+                .reading(&stated);
             let mut check = Check::new(run, std::mem::take(&mut self.region), self.limits);
             let walked = Self::check_members(&mut check, &block);
             let (mut run, region) = check.finish();
             self.region = region;
             let blamed = run.levels.blamed;
-            (walked, run.levels.finish(&mut *run.ranks), blamed)
+            let recorded = run.levels.finish(&mut *run.ranks);
+            (walked, recorded, blamed, M::answers(run.reading))
         };
         let (stated, blamed) = match recorded {
             Ok(recorded) => {
@@ -1007,11 +1126,14 @@ impl Kernel {
             Err(refused) if refused.reason == Wrong::Level => blamed,
             _ => None,
         };
-        Shown {
-            block,
-            admitted,
-            blamed,
-        }
+        (
+            Shown {
+                block,
+                admitted,
+                blamed,
+            },
+            Some(given),
+        )
     }
 
     /// Admits a block that is its shape (a `type` that nothing binds,
@@ -1060,8 +1182,8 @@ impl Kernel {
     }
 
     /// Types every member of a block, by the rules of a declaration.
-    pub(crate) fn check_members<'s>(
-        check: &mut Check<'s, Admission<'s>>,
+    pub(crate) fn check_members<'s, T: Reading<'s>>(
+        check: &mut Check<'s, Admission<'s, T>>,
         block: &Block,
     ) -> Result<(), Refused> {
         let refused = |member| {
@@ -1073,7 +1195,7 @@ impl Kernel {
                 }
             }
         };
-        let settle = |check: &mut Check<'s, Admission<'s>>, member| {
+        let settle = |check: &mut Check<'s, Admission<'s, T>>, member| {
             let faults = check.settle().map_err(|reason| Refused {
                 member: Some(member),
                 reason,
@@ -1097,7 +1219,7 @@ impl Kernel {
         // Each member is checked within the budgets of the run, or `n`
         // times each where the block states `budget(n)` on it.
         let run = check.limits();
-        let within = |check: &mut Check<'s, Admission<'s>>, member| {
+        let within = |check: &mut Check<'s, Admission<'s, T>>, member| {
             check.within(run.times(block.budget(member)));
         };
         check.declaring(true);

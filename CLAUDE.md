@@ -19,8 +19,8 @@ is your call, and you will keep building on it.
   commit run `compiler/check.sh` once: the rows of the model, format,
   lints and the structure test first, which take seconds, then every
   test, with the three nets
-  over every program, the oracle and meetings one check of each kind;
-  it stops at the first failure. Fix a failure and rerun only what
+  over every program, the oracle every mutant and meetings one check of
+  each kind; it stops at the first failure. Fix a failure and rerun only what
   failed, then `check.sh` once more before the commit. Every check of
   the oracle and of meetings is the closing run of a phase
   (`tests/CLAUDE.md`), which takes about five minutes.

@@ -100,6 +100,26 @@ struct SourceNode<'s> {
     resolved: Vec<Option<Global>>,
 }
 
+/// What `State::mark` keeps, to come back to.
+pub(crate) struct StateMark<'s, U> {
+    limits: Limits,
+    pending: usize,
+    computing: bool,
+    checker: bool,
+    shortcuts: Shortcuts,
+    collection: Collection,
+    alive: usize,
+    dropped: usize,
+    running: bool,
+    at_last: bool,
+    solving: bool,
+    levels_aside: u32,
+    solved_seen: u64,
+    rows_in_work: Vec<[Value<U>; 2]>,
+    rows_depth: u32,
+    _sources: std::marker::PhantomData<&'s ()>,
+}
+
 /// The state of one check, apart from who runs it.
 pub(crate) struct State<'s, U> {
     pub(crate) region: Region<U>,
@@ -110,7 +130,7 @@ pub(crate) struct State<'s, U> {
     /// which only refuse, and the tuning.
     pub(crate) limits: Limits,
     /// The steps left of `limits.steps`.
-    steps: u64,
+    pub(crate) steps: u64,
     /// The stack the walks of the check nest on (`nested`).
     pub(crate) stack: GrowingStack,
     /// The stack of the machine of evaluation: empty between two runs
@@ -382,6 +402,92 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             levels_aside: 0,
             solved_seen: 0,
         }
+    }
+
+    /// The state to come back to (`Check::checkpoint`), apart from the
+    /// region: what nests, by a copy. The steps spent since stay spent:
+    /// an attempt given up was work done. The blocks read stay read: each
+    /// is a source the answers kept by block are keyed by, which outlive
+    /// a rollback, so a source is never numbered again for another. The stack the walks nest on is as deep again once the walk
+    /// that took the mark returns to it, whatever ended what it called.
+    pub(crate) fn mark(&self) -> StateMark<'s, U> {
+        let Self {
+            region: _,
+            sources: _,
+            root: _,
+            limits,
+            steps: _,
+            stack: _,
+            pending,
+            computing,
+            checker,
+            shortcuts,
+            collection,
+            alive,
+            dropped,
+            running,
+            at_last,
+            solving,
+            own_blocks: _,
+            levels_aside,
+            solved_seen,
+            rows_in_work,
+            rows_depth,
+        } = self;
+        StateMark {
+            limits: *limits,
+            pending: pending.len(),
+            computing: *computing,
+            checker: *checker,
+            shortcuts: *shortcuts,
+            collection: *collection,
+            alive: *alive,
+            dropped: *dropped,
+            running: *running,
+            at_last: *at_last,
+            solving: *solving,
+            levels_aside: *levels_aside,
+            solved_seen: *solved_seen,
+            rows_in_work: rows_in_work.clone(),
+            rows_depth: *rows_depth,
+            _sources: std::marker::PhantomData,
+        }
+    }
+
+    pub(crate) fn back(&mut self, mark: StateMark<'s, U>) {
+        let StateMark {
+            limits,
+            pending,
+            computing,
+            checker,
+            shortcuts,
+            collection,
+            alive,
+            dropped,
+            running,
+            at_last,
+            solving,
+            levels_aside,
+            solved_seen,
+            rows_in_work,
+            rows_depth,
+            _sources: _,
+        } = mark;
+        self.limits = limits;
+        self.pending.truncate(pending);
+        self.computing = computing;
+        self.checker = checker;
+        self.shortcuts = shortcuts;
+        self.collection = collection;
+        self.alive = alive;
+        self.dropped = dropped;
+        self.running = running;
+        self.at_last = at_last;
+        self.solving = solving;
+        self.levels_aside = levels_aside;
+        self.solved_seen = solved_seen;
+        self.rows_in_work = rows_in_work;
+        self.rows_depth = rows_depth;
     }
 
     /// From here on, the check spends within `limits`: each budget

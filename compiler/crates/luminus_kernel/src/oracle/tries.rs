@@ -1,0 +1,249 @@
+//! A block admitted with alternatives of its terms tried in place
+//! (`Kernel::admit_trying`).
+//!
+//! A try is a term `at` of the block and another term of the same block,
+//! `alternative`, that the members never reach. Where the kernel's driver
+//! first walks `at`, it walks each alternative of it instead, from the
+//! state the walk has there, at the same environment and against the same
+//! expected type; it comes back to that state (`Check::checkpoint`, the
+//! steps and the facts about levels with it) and walks `at` itself. So one
+//! walk of the block answers for every block that is it with one `at`
+//! written as an alternative: the mutant schemata of Untch, Offutt and
+//! Harrold ("Mutation analysis using mutant schemata", 1993), each chosen
+//! at its place as Major's conditional mutation does (Just, Schweiggert
+//! and Kapfhammer, 2011), and the fork at the place of a mutation of
+//! AccMut (Wang et al., ISSTA 2017), with the trail of the check in place
+//! of a process.
+//!
+//! **Why a try is the check of its block.** Let `at` stand at one place
+//! of the block, and let the other block be the block with that place
+//! written as the alternative. The two differ in `at` and in the terms
+//! above it, which differ only in the term one slot names. So until `at`
+//! is read, the walks of the two are one walk, with the terms above `at`
+//! renamed. Where the first read of `at` is the driver's walk of it, the
+//! walk of the alternative there is the other block's next step, and a
+//! refusal of it is the other block's refusal: a refusal of the driver's
+//! walk of a term is never caught (the rules that catch one catch it from
+//! a class question or the walk of a type, which walk no term). So the
+//! reader of the block notes each read of a term that has tries, and a
+//! try answers `Tried::Read` where `at` was read before the driver walked
+//! it, or while an alternative of it was walked (a label's rest or a body
+//! opened that reaches `at`, where the other block reaches the
+//! alternative). An alternative that stands where it is tried answers
+//! `Tried::Stood`: whether the other block stands is then decided above
+//! `at`, and only a check of it whole says.
+//!
+//! A read of a term's tag (`Read::tag`), its form without its parts, is
+//! not noted: an alternative is its term written again below its head,
+//! so the two have one tag, and a rule that asks no more of a term before
+//! it walks it, as `define` of a member's root, reads the same of both.
+//!
+//! The reader is a type of the run, so the run of every other admission
+//! reads the block itself and pays nothing for this.
+//!
+//! Time: one walk of the block, and for each try the walk of its
+//! alternative to where it ends or is refused, and a rollback of what it
+//! made. Space: O(the tries).
+
+use std::cell::Cell;
+use std::collections::HashMap;
+
+use luminus_structures::WordBuildHasher;
+use luminus_terms::{
+    Block, Branch, BranchForm, Declaration, Form, Member, Name, Never, OfSite, Read, Site, Stated,
+    Term, Written,
+};
+
+use crate::oracle::admit::{Admission, Reading};
+use crate::rules::check::Check;
+use crate::rules::run::{Refusal, Wrong};
+use crate::rules::value::{Environment, Value};
+
+/// What a try answered.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tried {
+    /// The alternative is refused where it stands, for this reason: so is
+    /// the block with it.
+    Refused(Wrong),
+    /// The alternative stands where it is tried.
+    Stood,
+    /// The term was read where the block with the alternative would not
+    /// have read it the same: before the driver walked it, or while the
+    /// alternative was walked.
+    Read,
+    /// The driver never walked the term.
+    NotWalked,
+}
+
+/// The terms of a block with tries, read with each read of a term that
+/// has them noted.
+pub(crate) struct Trying<'s> {
+    block: &'s Block,
+    /// The group of each term that has tries.
+    groups: HashMap<Term, usize, WordBuildHasher>,
+    /// For each group, its tries: the index of each and its alternative.
+    tries: Vec<Vec<(usize, Term)>>,
+    /// Whether each group's term was read.
+    read: Vec<Cell<bool>>,
+    /// The group whose alternatives are being walked.
+    trying: Cell<Option<usize>>,
+    /// Whether that group's own term was read while they were.
+    spoiled: Cell<bool>,
+    pub(crate) answers: Vec<Tried>,
+}
+
+impl<'s> Trying<'s> {
+    pub(crate) fn new(block: &'s Block, tries: &[(Term, Term)]) -> Self {
+        let mut groups: HashMap<Term, usize, WordBuildHasher> = HashMap::default();
+        let mut grouped: Vec<Vec<(usize, Term)>> = Vec::new();
+        for (index, &(at, alternative)) in tries.iter().enumerate() {
+            let group = *groups.entry(at).or_insert_with(|| {
+                grouped.push(Vec::new());
+                grouped.len() - 1
+            });
+            grouped[group].push((index, alternative));
+        }
+        Self {
+            block,
+            read: (0..grouped.len()).map(|_| Cell::new(false)).collect(),
+            groups,
+            tries: grouped,
+            trying: Cell::new(None),
+            spoiled: Cell::new(false),
+            answers: vec![Tried::NotWalked; tries.len()],
+        }
+    }
+
+    /// Notes a read of a term.
+    fn note(&self, term: Term) {
+        let Some(&group) = self.groups.get(&term) else {
+            return;
+        };
+        match self.trying.get() {
+            Some(trying) if trying == group => self.spoiled.set(true),
+            Some(_) => {}
+            None => self.read[group].set(true),
+        }
+    }
+}
+
+impl<'s> Reading<'s> for Trying<'s> {
+    type Root = Self;
+
+    fn root(&self) -> &Self {
+        self
+    }
+
+    /// Where the driver begins to walk a term that has tries and was not
+    /// read, each alternative is walked in its place and the check comes
+    /// back to where it was. O(the tries of the term), and their walks.
+    fn walks(
+        check: &mut Check<'s, Admission<'s, Self>>,
+        term: Term,
+        environment: Environment,
+        expected: Option<Value<Never>>,
+    ) {
+        let reading = &check.run().reading;
+        if reading.trying.get().is_some() {
+            return;
+        }
+        let Some(&group) = reading.groups.get(&term) else {
+            return;
+        };
+        let read = reading.read[group].replace(true);
+        let tries = reading.tries[group].clone();
+        if read {
+            // Read before the driver walked it; a second walk of the
+            // driver, as `check` makes through `infer`, leaves the tries
+            // answered.
+            for (index, _) in tries {
+                let answer = &mut check.run_mut().reading.answers[index];
+                if *answer == Tried::NotWalked {
+                    *answer = Tried::Read;
+                }
+            }
+            return;
+        }
+        for (index, alternative) in tries {
+            let steps = check.state.steps;
+            let facts = check.run().levels.mark();
+            let blamed = check.run().levels.blamed;
+            let checkpoint = check.checkpoint();
+            check.run().reading.trying.set(Some(group));
+            check.run().reading.spoiled.set(false);
+            let walked = match expected {
+                None => check.infer(alternative, environment).map(|_| ()),
+                Some(expected) => check.check(alternative, environment, expected).map(|_| ()),
+            };
+            check.run().reading.trying.set(None);
+            let spoiled = check.run().reading.spoiled.get();
+            check.rollback(checkpoint);
+            let run = check.run_mut();
+            let Admission { levels, ranks, .. } = run;
+            levels.undo(&mut **ranks, facts);
+            levels.blamed = blamed;
+            check.state.steps = steps;
+            check.run_mut().reading.answers[index] = match (spoiled, walked) {
+                (true, _) => Tried::Read,
+                (false, Ok(())) => Tried::Stood,
+                (false, Err(Refusal::Wrong(reason))) => Tried::Refused(reason),
+            };
+        }
+    }
+}
+
+impl Read for Trying<'_> {
+    type Unknown = Never;
+
+    fn form(&self, term: Term) -> Form<'_, Never> {
+        self.note(term);
+        self.block.form(term)
+    }
+
+    fn branch_form(&self, branch: Branch) -> BranchForm<'_> {
+        self.block.branch_form(branch)
+    }
+
+    fn text(&self, name: Name) -> &str {
+        self.block.text(name)
+    }
+
+    fn free_range(&self, term: Term) -> u32 {
+        self.note(term);
+        self.block.free_range(term)
+    }
+
+    /// Not noted: an alternative is its term written again below its
+    /// head, which it keeps.
+    fn tag(&self, term: Term) -> luminus_terms::Tag {
+        self.block.tag(term)
+    }
+
+    fn declaration(&self, member: Member) -> Option<Declaration> {
+        self.block.declaration(member)
+    }
+
+    fn constructors(&self, former: Member) -> &[Member] {
+        self.block.constructors(former)
+    }
+
+    fn height(&self, member: Member) -> u32 {
+        self.block.height(member)
+    }
+
+    fn stated(&self, member: Member) -> Option<&Stated> {
+        self.block.stated(member)
+    }
+
+    fn written(&self, member: Member) -> Option<Written> {
+        self.block.written(member)
+    }
+
+    fn of_site(&self, site: Site) -> OfSite {
+        self.block.of_site(site)
+    }
+
+    fn defined(&self, site: Site) -> Option<&[luminus_terms::Atom]> {
+        self.block.defined(site)
+    }
+}

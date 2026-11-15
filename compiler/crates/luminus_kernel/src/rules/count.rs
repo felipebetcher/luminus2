@@ -885,6 +885,39 @@ pub(crate) struct Capture<U, P> {
     written: u32,
 }
 
+/// What `Count::mark` keeps of the count, to come back to.
+pub(crate) struct CountMark<U, P> {
+    events: usize,
+    erased: u32,
+    place: P,
+    faults: usize,
+    flows: Vec<(Standing<U>, u32)>,
+    fronts: Vec<(u32, u32)>,
+    serials: u32,
+    definition: Option<(usize, u32)>,
+    branch_fields: (u32, u32),
+    held: std::collections::HashSet<u32>,
+    new_values: u32,
+    undecided: Vec<Leaned<U>>,
+    leans: usize,
+    acted: u32,
+    tracked: u32,
+    checked: u32,
+    built_at: Option<usize>,
+    whole_around: Vec<bool>,
+    reasons: usize,
+    declaring: bool,
+    owed_kinds: usize,
+    owed: usize,
+    standing_at: Option<u32>,
+    open_branches: Vec<(u32, Vec<u32>)>,
+    paths: usize,
+    reading_at: Option<(u32, u32)>,
+    demanded: usize,
+    lambdas: Vec<Lambda<U>>,
+    types: Option<u32>,
+}
+
 /// A function type that states no kind, read while a `type` of the block
 /// was not whole: the mark and the type of each binder, the result, the
 /// kind it was written with and where it stands.
@@ -952,25 +985,168 @@ impl<U, P: Default> Count<U, P> {
         self.types = None;
     }
 
-    pub(crate) fn written(&self) -> usize {
-        self.events.len()
+    /// The state of the count to come back to (`Check::checkpoint`):
+    /// what grows with the member by its length, and what nests by a
+    /// copy, which is as deep as the walk.
+    pub(crate) fn mark(&self) -> CountMark<U, P>
+    where
+        U: Copy,
+        P: Copy,
+    {
+        let Self {
+            events,
+            erased,
+            place,
+            faults,
+            flows,
+            fronts,
+            serials,
+            definition,
+            branch_fields,
+            held,
+            new_values,
+            undecided,
+            leans,
+            acted,
+            tracked,
+            checked,
+            built_at,
+            whole_around,
+            reasons,
+            declaring,
+            owed_kinds,
+            owed,
+            uses: _,
+            fields_out_of: _,
+            splices: _,
+            standing_at,
+            open_branches,
+            paths,
+            reading_at,
+            demanded,
+            lambdas,
+            types,
+            captures: _,
+        } = self;
+        CountMark {
+            events: events.len(),
+            erased: *erased,
+            place: *place,
+            faults: faults.len(),
+            flows: flows.clone(),
+            fronts: fronts.clone(),
+            serials: *serials,
+            definition: *definition,
+            branch_fields: *branch_fields,
+            held: held.clone(),
+            new_values: *new_values,
+            undecided: undecided.clone(),
+            leans: leans.len(),
+            acted: *acted,
+            tracked: *tracked,
+            checked: *checked,
+            built_at: *built_at,
+            whole_around: whole_around.clone(),
+            reasons: reasons.len(),
+            declaring: *declaring,
+            owed_kinds: owed_kinds.len(),
+            owed: owed.len(),
+            standing_at: *standing_at,
+            open_branches: open_branches.clone(),
+            paths: paths.len(),
+            reading_at: *reading_at,
+            demanded: demanded.len(),
+            lambdas: lambdas.clone(),
+            types: *types,
+        }
     }
 
-    pub(crate) fn truncate(&mut self, written: usize) {
-        self.events.truncate(written);
-        let written = written as u32;
-        for uses in self.uses.values_mut() {
-            uses.retain(|&(event, _)| event < written);
+    /// Comes back to a mark: O(the events logged since, and the depth
+    /// of the walk), whatever ended the walk since, a refusal included,
+    /// which leaves what was open as it stood.
+    pub(crate) fn back(&mut self, mark: CountMark<U, P>)
+    where
+        U: Copy + Eq + std::hash::Hash,
+    {
+        let written = mark.events as u32;
+        // The uses logged since are named by the events since.
+        for event in &self.events[mark.events..] {
+            if let Event::Use { local, .. } = event
+                && let Some(uses) = self.uses.get_mut(local)
+            {
+                while uses.last().is_some_and(|&(event, _)| event >= written) {
+                    uses.pop();
+                }
+                if uses.is_empty() {
+                    self.uses.remove(local);
+                }
+            }
         }
         self.fields_out_of
             .retain(|_, &mut (_, _, bound)| bound < written);
         self.splices
             .retain(|&start, &mut splice| start < written && splice < written);
-        self.open_branches.retain(|(began, _)| *began < written);
         self.captures.retain(|capture| capture.written < written);
-        for (_, branches) in &mut self.open_branches {
-            branches.retain(|&branch| branch < written);
-        }
+        let CountMark {
+            events,
+            erased,
+            place,
+            faults,
+            flows,
+            fronts,
+            serials,
+            definition,
+            branch_fields,
+            held,
+            new_values,
+            undecided,
+            leans,
+            acted,
+            tracked,
+            checked,
+            built_at,
+            whole_around,
+            reasons,
+            declaring,
+            owed_kinds,
+            owed,
+            standing_at,
+            open_branches,
+            paths,
+            reading_at,
+            demanded,
+            lambdas,
+            types,
+        } = mark;
+        self.events.truncate(events);
+        self.erased = erased;
+        self.place = place;
+        self.faults.truncate(faults);
+        self.flows = flows;
+        self.fronts = fronts;
+        self.serials = serials;
+        self.definition = definition;
+        self.branch_fields = branch_fields;
+        self.held = held;
+        self.new_values = new_values;
+        self.undecided = undecided;
+        self.leans.truncate(leans);
+        self.acted = acted;
+        self.tracked = tracked;
+        self.checked = checked;
+        self.built_at = built_at;
+        self.whole_around = whole_around;
+        self.reasons.truncate(reasons);
+        self.declaring = declaring;
+        self.owed_kinds.truncate(owed_kinds);
+        self.owed.truncate(owed);
+        self.standing_at = standing_at;
+        self.open_branches = open_branches;
+        self.paths.truncate(paths);
+        self.reading_at = reading_at;
+        self.demanded.truncate(demanded);
+        self.lambdas = lambdas;
+        self.types = types;
     }
 }
 /// What a function the rules walk is to its count.

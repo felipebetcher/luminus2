@@ -76,12 +76,13 @@ pub struct Node {
     pub(crate) payload: u32,
 }
 
-/// What a node is, in the low byte of its head. Each walk of the store
-/// matches every tag, with no arm for the others, so a tag added is a
-/// case each must say what to do with.
+/// What a node is, in the low byte of its head: the form of a term
+/// without its parts (`Read::tag`). Each walk of the store matches every
+/// tag, with no arm for the others, so a tag added is a case each must
+/// say what to do with.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
-pub(crate) enum Tag {
+pub enum Tag {
     Variable = 0,
     Mention = 1,
     Sort = 2,
@@ -699,6 +700,10 @@ macro_rules! read_store {
 
         fn free_range(&self, term: Term) -> u32 {
             self.store.free_range(term.0)
+        }
+
+        fn tag(&self, term: Term) -> crate::store::Tag {
+            self.store.nodes[term.0].tag()
         }
 
         fn declaration(&self, member: Member) -> Option<Declaration> {

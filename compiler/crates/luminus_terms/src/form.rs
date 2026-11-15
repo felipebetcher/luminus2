@@ -2059,6 +2059,11 @@ pub trait Read {
     /// highest free variable, and zero for a closed term. O(1).
     fn free_range(&self, term: Term) -> u32;
 
+    /// The form of a term without its parts: a read that tells no two
+    /// terms of one form apart, so a term written again below its head
+    /// answers the same (the oracle's tries, `luminus_kernel`). O(1).
+    fn tag(&self, term: Term) -> crate::store::Tag;
+
     /// What a member is, once it is declared.
     fn declaration(&self, member: Member) -> Option<Declaration>;
 

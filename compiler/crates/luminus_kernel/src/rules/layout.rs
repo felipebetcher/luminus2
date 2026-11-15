@@ -95,6 +95,7 @@ pub(crate) struct Words {
 /// What a layout stopped at, kept while `has_layout` asks (`copies.rs`):
 /// each value it read that is not known, and whether a `type` held itself
 /// in a field not behind an address.
+#[derive(Clone)]
 pub(crate) struct Stuck<U> {
     pub(crate) at: Vec<Value<U>>,
     pub(crate) holds_itself: bool,

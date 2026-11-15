@@ -225,7 +225,7 @@ fn main() -> ExitCode {
         units.extend(first.units);
         read.extend(first.met);
     }
-    let mutants = oracle::select(&mut units, &run.oracle);
+    let mutants = oracle::select(&mut units);
     for (piece, cost) in oracle::pieces(&units) {
         work.push((Work::Piece(piece), cost));
     }

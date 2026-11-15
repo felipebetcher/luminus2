@@ -918,6 +918,9 @@ pub struct Region<U> {
     /// What the body of each function of the block in work ran, where it
     /// ran an action or leans on a member not decided yet (`action.rs`).
     pub(crate) ran: HashMap<Term, Ran, WordBuildHasher>,
+    /// What `ran` held for each key kept while a checkpoint is open,
+    /// for its rollback.
+    ran_before: Vec<(Term, Option<Ran>)>,
     /// Whether a declared function is an action by its type, by its block
     /// and its member.
     pub(crate) by_type: HashMap<(u32, Member), bool, WordBuildHasher>,
@@ -967,15 +970,18 @@ pub struct Region<U> {
     in_force: Vec<InForce<U>>,
 }
 
-/// The state of a region to come back to.
-#[derive(Debug)]
-pub struct Checkpoint {
+/// The state of a region to come back to (`Check::checkpoint`).
+pub(crate) struct RegionMark<U> {
     lengths: [usize; 26],
     trail: usize,
-    /// How much of the log of the count was written (`count.rs`).
-    pub(crate) count: usize,
-    /// How many mentions inside a cycle were logged (`termination.rs`).
-    pub(crate) mentions: (usize, usize),
+    ran: usize,
+    settled: u64,
+    dependent: u32,
+    refined: Option<Refinement<U>>,
+    refinements: usize,
+    provisional: Vec<crate::rules::action::Leaned<U>>,
+    written: usize,
+    young: Option<crate::rules::collect::Young>,
 }
 
 impl<U: Copy + Eq + std::hash::Hash> Region<U> {
@@ -1014,6 +1020,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             dropped: 0,
             walked: Memo::new(),
             ran: HashMap::default(),
+            ran_before: Vec::new(),
             by_type: HashMap::default(),
             tags: HashMap::default(),
             called: HashMap::default(),
@@ -1043,6 +1050,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.maxes.clear();
         self.atoms.clear();
         self.ran.clear();
+        self.ran_before.clear();
         self.by_type.clear();
         self.tags.clear();
         self.called.clear();
@@ -1121,23 +1129,98 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.suspended.truncate(lengths[25]);
     }
 
-    /// O(1). From here to the matching `rollback` or `commit`, each cell
-    /// written is noted.
-    pub(crate) fn checkpoint(&mut self) -> Checkpoint {
+    /// From here to the matching `rollback` or `commit`, each cell
+    /// written is noted. O(the refinements in force and what the
+    /// bindings in work lean on). Every field is named: what grows is
+    /// kept by its length and the trail, a count by its value, and the
+    /// caches that answer for what their key alone says (`by_type`,
+    /// `tags`, `called`, `skipped`, `reads`, and the vectors their
+    /// answers point into) are left to grow.
+    pub(crate) fn checkpoint(&mut self) -> RegionMark<U> {
         self.checkpoints += 1;
-        Checkpoint {
-            lengths: self.lengths(),
-            trail: self.trail.len(),
-            count: 0,
-            mentions: (0, 0),
+        let lengths = self.lengths();
+        let Self {
+            closures: _,
+            rigids: _,
+            tuples: _,
+            literals: _,
+            words: _,
+            locals: _,
+            holdings: _,
+            neutrals: _,
+            suspensions: _,
+            flexibles: _,
+            casts: _,
+            aps: _,
+            rows: _,
+            frames: _,
+            instances: _,
+            instance_keys: _,
+            levels: _,
+            level_keys: _,
+            maxes: _,
+            atoms: _,
+            values: _,
+            equal: _,
+            types: _,
+            neutral_types: _,
+            through: _,
+            mentions: _,
+            suspended: _,
+            stuck: _,
+            settled,
+            dropped: _,
+            walked: _,
+            ran: _,
+            ran_before,
+            by_type: _,
+            tags: _,
+            called: _,
+            called_positions: _,
+            skipped: _,
+            skipped_positions: _,
+            reads: _,
+            read_entries: _,
+            provisional,
+            trail,
+            checkpoints: _,
+            young,
+            written,
+            collecting: _,
+            dependent,
+            refinements,
+            in_force: _,
+        } = self;
+        RegionMark {
+            lengths,
+            trail: trail.len(),
+            ran: ran_before.len(),
+            settled: *settled,
+            dependent: *dependent,
+            refined: self.in_force.last().map(|in_force| in_force.refinement),
+            refinements: refinements.len(),
+            provisional: provisional.clone(),
+            written: written.len(),
+            young: *young,
+        }
+    }
+
+    /// Keeps what the body of a function ran, noted for a rollback.
+    pub(crate) fn keep_ran(&mut self, function: Term, ran: Ran) {
+        let before = self.ran.insert(function, ran);
+        if self.checkpoints > 0 {
+            self.ran_before.push((function, before));
         }
     }
 
     /// Brings the region back to a checkpoint: O(1) for each cell written
     /// and each answer kept since, and the values made since are released.
-    pub(crate) fn rollback(&mut self, checkpoint: &Checkpoint) {
+    /// The refinements in force are those of the checkpoint again, first,
+    /// since ending one forgets what was found under it.
+    pub(crate) fn rollback(&mut self, mark: RegionMark<U>) {
         self.dropped += 1;
-        for cell in self.trail.drain(checkpoint.trail..) {
+        self.restore(mark.refined);
+        for cell in self.trail.drain(mark.trail..) {
             match cell {
                 Cell::Unfolded(neutral) => {
                     if let Some(node) = self.neutrals.get_mut(neutral.0) {
@@ -1157,7 +1240,19 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
                 }
             }
         }
-        self.release(&checkpoint.lengths);
+        for (function, before) in self.ran_before.drain(mark.ran..).rev() {
+            match before {
+                Some(ran) => self.ran.insert(function, ran),
+                None => self.ran.remove(&function),
+            };
+        }
+        self.release(&mark.lengths);
+        self.settled = mark.settled;
+        self.dependent = mark.dependent;
+        self.refinements.truncate(mark.refinements);
+        self.provisional = mark.provisional;
+        self.written.truncate(mark.written);
+        self.young = mark.young;
         self.close();
     }
 
@@ -1170,6 +1265,9 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.checkpoints -= 1;
         if !self.noting() {
             self.trail.clear();
+        }
+        if self.checkpoints == 0 {
+            self.ran_before.clear();
         }
     }
 

@@ -19,3 +19,4 @@ pub use form::{
 };
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};
 pub use luminus_structures::Name;
+pub use store::Tag;

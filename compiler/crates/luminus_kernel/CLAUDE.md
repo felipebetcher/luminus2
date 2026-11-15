@@ -485,6 +485,14 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   as each fact comes whether it can stand, since a rule needs the answer
   where it asks. An answer steers the walk and is trusted for nothing:
   the ranks given at the end are checked against every fact kept.
+- `tries.rs` is `Kernel::admit_trying`: a block admitted with
+  alternatives of its terms tried where the driver first walks each
+  (`Run::walks`), each from the state the walk has there and rolled
+  back. Its reader of the block notes each read of a term that has
+  tries, so a try answers for the block with the alternative written in
+  place, or says it cannot (`Tried::Read`). It is how the oracle shows
+  the kernel the mutants of a block in one walk of it; the admission of
+  every other block reads the block itself (`Reading`).
 - `ranks.rs` is the `Ranks` a proposer uses, `LeastRanks`: the least
   rank of each level, raised as the facts come, with the fact that
   closes a cycle answered no. `Kernel::admit` never makes one.
@@ -972,8 +980,16 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   one, and its own go with it.
 - A check owns a `Region` (`value.rs`): the values, the pairs found equal
   and the types found. It is cleared between checks and no value outlives
-  its check. `checkpoint` and `rollback` are for a run that tries a
-  comparison and gives it up.
+  its check. `Check::checkpoint` and `rollback` are the state of a check
+  to come back to, whatever ended the walk since, a refusal included:
+  the region by the lengths of its tables and the trail of its cells,
+  the logs of the count and of the mentions by their lengths, and what
+  nests by a copy. Each struct of the check names every field there
+  (`Count::mark`, `Recursion::mark`, `State::mark`,
+  `Region::checkpoint`), so a field added does not compile until it says
+  how it comes back. The steps spent stay spent, and the blocks read
+  stay read, since the answers kept by block are keyed by their source.
+  An elaborator gives up an attempt with it, and the oracle a try.
 - `collect.rs` drops what a run of the machine made and nothing reaches,
   during the run and at its end, and slides the rest down. What is older
   than the run never moves, so the rules, which hold values by index,

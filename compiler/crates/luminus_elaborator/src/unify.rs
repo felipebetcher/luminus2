@@ -1865,12 +1865,12 @@ fn propositions_with_unknowns(check: &mut Ck<'_>, since: usize) -> Elab<()> {
 fn answer_all<'s>(check: &mut Ck<'s>, open: &[(Unknown, Value<Unknown>)]) -> Elab<bool> {
     // For each proposition answered so far: what may answer it, the next
     // of those to try, and the attempt the one taken was made in.
-    struct Choice {
+    struct Choice<'s> {
         found: Vec<(Value<Unknown>, Value<Unknown>)>,
         next: usize,
-        trial: Option<crate::elaboration::Attempt>,
+        trial: Option<crate::elaboration::Attempt<'s>>,
     }
-    let mut choices: Vec<Choice> = Vec::with_capacity(open.len());
+    let mut choices: Vec<Choice<'s>> = Vec::with_capacity(open.len());
     loop {
         let at = choices.len();
         if at == open.len() {

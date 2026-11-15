@@ -246,6 +246,10 @@ impl From<crate::store::TooLarge> for FreezeError {
     }
 }
 
+/// A block frozen, the site of the block each site of the builder is,
+/// and the term of the block each term kept is.
+type Frozen = (Block, Vec<Option<Site>>, Vec<Term>);
+
 impl TermBuilder {
     /// The block of what was declared.
     ///
@@ -267,7 +271,25 @@ impl TermBuilder {
         let placed: Vec<Placed> = (0..self.store.members.len() as u32)
             .map(|index| Placed::Own(Member(index)))
             .collect();
-        self.freeze_placed(&placed)
+        self.freeze_placed(&placed, &[])
+            .map(|(block, sites, _)| (block, sites))
+    }
+
+    /// The block of what was declared, and the term of the block each of
+    /// `kept` is: terms of the builder that no member need reach, kept
+    /// beside the members and shared with them, which only whoever froze
+    /// the block reads (the oracle writes the terms it tries in place of
+    /// others so, `luminus_kernel`, `Kernel::admit_trying`).
+    ///
+    /// # Errors
+    ///
+    /// As `freeze`.
+    pub fn freeze_keeping(self, kept: &[Term]) -> Result<(Block, Vec<Term>), FreezeError> {
+        let placed: Vec<Placed> = (0..self.store.members.len() as u32)
+            .map(|index| Placed::Own(Member(index)))
+            .collect();
+        self.freeze_placed(&placed, kept)
+            .map(|(block, _, kept)| (block, kept))
     }
 
     /// The block of what was declared, with each group of members that
@@ -305,7 +327,10 @@ impl TermBuilder {
             for (index, member) in group.iter().enumerate() {
                 placed[member.index()] = Placed::Own(Member(index as u32));
             }
-            match self.freeze_placed(&placed) {
+            match self
+                .freeze_placed(&placed, &[])
+                .map(|(block, sites, _)| (block, sites))
+            {
                 Ok((block, sites)) => {
                     let block = apart(group, block, sites);
                     for (index, member) in group.iter().enumerate() {
@@ -334,7 +359,7 @@ impl TermBuilder {
                 }
             })
             .collect();
-        let (block, sites) = self.freeze_placed(&placed)?;
+        let (block, sites, _) = self.freeze_placed(&placed, &[])?;
         Ok(Apart {
             block,
             sites,
@@ -367,12 +392,13 @@ impl TermBuilder {
         for (index, member) in group.iter().enumerate() {
             placed[member.index()] = Placed::Own(Member(index as u32));
         }
-        self.freeze_placed(&placed)
+        self.freeze_placed(&placed, &[])
+            .map(|(block, sites, _)| (block, sites))
     }
 
     /// Freezes the members placed in the block, in the order of the
     /// builder, each mention of a member read through its place.
-    fn freeze_placed(&self, placed: &[Placed]) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
+    fn freeze_placed(&self, placed: &[Placed], kept: &[Term]) -> Result<Frozen, FreezeError> {
         if self.too_large {
             return Err(FreezeError::TooLarge);
         }
@@ -504,6 +530,10 @@ impl TermBuilder {
             let copy = freezer.copy(rule.0)?;
             freezer.to.rules.push(Term(copy, 0));
         }
+        let kept = kept
+            .iter()
+            .map(|term| freezer.copy(term.0).map(|copy| Term(copy, 0)))
+            .collect::<Result<Vec<_>, _>>()?;
         freezer.to.paths.sort_unstable();
         let path_sites = freezer
             .to
@@ -516,12 +546,13 @@ impl TermBuilder {
             .iter()
             .map(|&word| Id::from_word(word).map(Site))
             .collect();
+        let (store, kept) = crate::share::share(freezer.to, &kept);
         let block = Block {
-            store: crate::share::share(freezer.to),
+            store,
             levels: Levels::default(),
             path_sites,
         };
-        Ok((block, sites))
+        Ok((block, sites, kept))
     }
 }
 

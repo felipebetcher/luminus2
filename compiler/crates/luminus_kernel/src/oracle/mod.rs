@@ -4,3 +4,4 @@
 
 pub(crate) mod admit;
 pub(crate) mod facts;
+pub(crate) mod tries;

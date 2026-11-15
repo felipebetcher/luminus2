@@ -232,8 +232,8 @@ pub(crate) struct LateComparison {
     pub(crate) refined: Option<Refinement<Unknown>>,
 }
 
-pub(crate) struct Attempt {
-    kernel: Checkpoint,
+pub(crate) struct Attempt<'s> {
+    kernel: Checkpoint<'s, Unknown, Option<Place>>,
     unknowns: crate::unknowns::Mark,
     logs: crate::logs::Mark,
     /// How many inversions were met: those met since name values the
@@ -1276,24 +1276,24 @@ impl<'s> Writes<'s> for Elaboration<'s> {
         Elaboration::import(self, block, member)
     }
 
-    type Trial = Attempt;
+    type Trial = Attempt<'s>;
 
-    fn attempt(check: &mut Ck<'s>) -> Attempt {
+    fn attempt(check: &mut Ck<'s>) -> Attempt<'s> {
         attempt(check)
     }
 
-    fn keep(check: &mut Ck<'s>, trial: Attempt) {
+    fn keep(check: &mut Ck<'s>, trial: Attempt<'s>) {
         keep(check, trial);
     }
 
-    fn give_up(check: &mut Ck<'s>, trial: Attempt) {
+    fn give_up(check: &mut Ck<'s>, trial: Attempt<'s>) {
         give_up(check, trial);
     }
 }
 
 /// Marks the state of the check, of the unknowns and of the logs, to
 /// come back to.
-pub(crate) fn attempt<'s>(check: &mut Ck<'s>) -> Attempt {
+pub(crate) fn attempt<'s>(check: &mut Ck<'s>) -> Attempt<'s> {
     let kernel = check.checkpoint();
     let run = check.run_mut();
     let unknowns = run.unknowns.mark();
@@ -1308,7 +1308,7 @@ pub(crate) fn attempt<'s>(check: &mut Ck<'s>) -> Attempt {
 }
 
 /// Keeps what was done since an attempt started.
-pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt) {
+pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
     check.commit(attempt.kernel);
     let run = check.run_mut();
     run.unknowns.keep(attempt.unknowns);
@@ -1317,7 +1317,7 @@ pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt) {
 
 /// Gives up what was done since an attempt started: the values made, the
 /// unknowns solved, the comparisons woken, and what was logged.
-pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt) {
+pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
     let run = check.run_mut();
     // Its values may be among those the attempt made.
     run.differ = None;
@@ -1330,7 +1330,7 @@ pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt) {
 /// Ends an attempt that a stop ended: one that reported its error is
 /// kept, so the report stays with the definition that fails; one a rule
 /// refused, which no place was blamed for yet, is given up. The stop.
-pub(crate) fn stopped<'s>(check: &mut Ck<'s>, attempt: Attempt, stop: Stop) -> Stop {
+pub(crate) fn stopped<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>, stop: Stop) -> Stop {
     match stop {
         Stop::Reported => keep(check, attempt),
         Stop::Refusal(_) => give_up(check, attempt),

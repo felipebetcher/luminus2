@@ -205,6 +205,10 @@ const NEAR: usize = 16;
 /// change a block.
 pub struct Seen<'b> {
     pub at: usize,
+    /// The term of the block at the occurrence, and the occurrence it is
+    /// a term of; none at a root.
+    pub term: Term,
+    pub parent: Option<usize>,
     pub form: Form<'b, Never>,
     /// The member whose terms hold it; none for a rule the block states.
     pub member: Option<Member>,
@@ -304,6 +308,14 @@ pub struct Copy<'b> {
     within: Option<(&'static str, usize)>,
     /// Whoever looks at each occurrence.
     seen: Option<&'b mut dyn FnMut(Seen<'b>)>,
+    /// The occurrences being written, the innermost last.
+    open: Vec<usize>,
+    /// For each occurrence a try is at, the changes written in its place
+    /// beside the block, each with its index among the tries.
+    tries: HashMap<usize, Vec<(usize, Change)>>,
+    /// The term written at each occurrence a try is at, and the term
+    /// written for each try.
+    tried: Vec<Option<(Term, Term)>>,
 }
 
 /// Copies a block with one change. Freezing what it gives may fail, where
@@ -312,6 +324,32 @@ pub fn copy(from: &Block, change: Change, others: &Others) -> TermBuilder {
     let mut copy = Copy::new(from, change, others.clone(), None);
     copy.members();
     copy.builder
+}
+
+/// Copies a block with no change, and beside it, for each try, the term
+/// at its occurrence written again with its change: the builder, and for
+/// each try the term written at the occurrence and the term written for
+/// the try, both in the builder, in the order of the tries.
+pub fn copy_trying(
+    from: &Block,
+    others: &Others,
+    tries: &[(usize, Change)],
+) -> (TermBuilder, Vec<(Term, Term)>) {
+    let mut copy = Copy::new(from, Change::Nothing, others.clone(), None);
+    for (index, (at, change)) in tries.iter().enumerate() {
+        copy.tries
+            .entry(*at)
+            .or_default()
+            .push((index, change.clone()));
+    }
+    copy.tried = vec![None; tries.len()];
+    copy.members();
+    let tried = copy
+        .tried
+        .into_iter()
+        .map(|tried| tried.expect("the copy writes every occurrence"))
+        .collect();
+    (copy.builder, tried)
 }
 
 /// Walks a block as `copy` does, and shows each occurrence.
@@ -363,6 +401,9 @@ impl<'b> Copy<'b> {
             body_of: None,
             within: None,
             seen,
+            open: Vec::new(),
+            tries: HashMap::new(),
+            tried: Vec::new(),
         }
     }
 
@@ -687,11 +728,53 @@ impl<'b> Copy<'b> {
         VariableSeen { entry, near }
     }
 
-    /// Copies a term at the depth it stands at.
+    /// Copies a term at the depth it stands at, and first, where tries
+    /// are at its occurrence, the term again with the change of each.
     pub fn term(&mut self, term: Term) -> Term {
+        let at = self.next;
+        // Inside an alternative the occurrences after its change are
+        // numbered otherwise: it is written with no try in it.
+        let tries = if self.change == Change::Nothing {
+            self.tries.remove(&at).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let mut alternatives = Vec::with_capacity(tries.len());
+        for (index, change) in tries {
+            let state = (
+                self.within,
+                self.binder_type,
+                self.root_next,
+                self.argument_next,
+                self.body_of,
+                self.forced.clone(),
+            );
+            let change = std::mem::replace(&mut self.change, change);
+            alternatives.push((index, self.term_here(term)));
+            self.change = change;
+            self.next = at;
+            (
+                self.within,
+                self.binder_type,
+                self.root_next,
+                self.argument_next,
+                self.body_of,
+                self.forced,
+            ) = state;
+        }
+        let written = self.term_here(term);
+        for (index, alternative) in alternatives {
+            self.tried[index] = Some((written, alternative));
+        }
+        written
+    }
+
+    fn term_here(&mut self, term: Term) -> Term {
         let within = self.within;
         self.within = Some((shape(&self.from.form(term)), 0));
+        self.open.push(self.next);
         let written = self.term_within(term, within);
+        self.open.pop();
         self.within = within.map(|(form, index)| (form, index + 1));
         written
     }
@@ -732,7 +815,10 @@ impl<'b> Copy<'b> {
                 _ => None,
             };
             let runs = self.in_type == 0 && self.kinds.last() == Some(&Kind::Runs);
+            let parent = self.open.len().checked_sub(2).map(|index| self.open[index]);
             let seen = Seen {
+                term,
+                parent,
                 root,
                 in_constructor: self.in_constructor,
                 argument_of,

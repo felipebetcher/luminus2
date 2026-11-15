@@ -123,8 +123,11 @@ only way to make one, and the block a finished one is frozen into.
 - `freeze_apart` sets groups of members apart, each that mentions no
   other member of the builder in a block of its own, which the block
   then imports, and renumbers the members that stay; `freeze_group`
-  writes the block one group would be set apart in. A block numbers the
-  positions of its clock from one, with no gap. `Block::shape` is what a
+  writes the block one group would be set apart in. `freeze_keeping`
+  keeps terms of the builder beside the members, shared with them, and
+  gives the term of the block each is: what the oracle tries in place
+  of a term of the block (`luminus_kernel`, `Kernel::admit_trying`). A
+  block numbers the positions of its clock from one, with no gap. `Block::shape` is what a
   block is written of, whole and owned, the key of a block that is its
   shape.
 - `freeze` gives a `Block`: the members of one block of the program
@@ -138,7 +141,10 @@ only way to make one, and the block a finished one is frozen into.
   there is no signature here: a block reaches all it mentions, and which
   blocks stand is the kernel's to say (`Admitted`).
 - `Read` is how a builder and a block are read alike, one form at a time.
-  A reader of a block sees no unknown, by type.
+  A reader of a block sees no unknown, by type. `Read::tag` is the form
+  of a term without its parts (`Tag`), for a rule that asks no more: a
+  reader that watches what is read (the oracle's tries) does not count
+  it.
 - The place in the source is not in a term. A name is in a binder and in
   the table of names of its block. A site is a number of its block on a
   mention and on a sort, but a sort at the lowest level (`lowest`), which

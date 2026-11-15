@@ -25,19 +25,24 @@
 //!
 //! A filter is a part of a path under `tests/`, and `operator=` a part of
 //! the name of an operator. Each operator writes a mutant at every place
-//! it applies to, and a run shows the kernel one of each kind, and every
-//! one with `tunings=all` (`select`). A block shared by several programs,
-//! as those of the library, is mutated once. A program the compiler refuses in part
-//! is mutated too: the blocks it admitted are admitted blocks.
+//! it applies to, and a run shows the kernel every one. A block shared by
+//! several programs, as those of the library, is mutated once. A program
+//! the compiler refuses in part is mutated too: the blocks it admitted
+//! are admitted blocks.
 //!
 //! Each block a program admits is taken once with its mutants, and the
-//! runs of its mutants are pieces of the work of the whole run.
+//! runs of its mutants are pieces of the work of the whole run. A run of
+//! mutants is shown in one admission of a copy of its block, with the
+//! term around each change tried in place (`try_in_place`,
+//! `luminus_kernel`'s `tries.rs`); a mutant its try does not refuse, or
+//! cannot answer for, is checked whole, and so is one of each kind as
+//! evidence that a try answers what the check whole does (`select`).
 //!
-//! Time: for each mutant shown, one copy of its block and one check of
-//! it, two with `tunings=all`. A mutant is refused where its change stands, so a
-//! member of n places costs O(n^2) over its mutants. The kernel checks a
-//! member by a walk whose state is in the frames of the thread, so a
-//! check cannot be taken up at the place of a change.
+//! Time: for each run of mutants, a copy of its block with the term of
+//! each try beside it and one walk of it, two with `tunings=all`, and for
+//! each try the walk of its term until its refusal, a few steps past the
+//! change; for each mutant checked whole, a copy and a check of its
+//! block.
 
 mod copy;
 mod mutants;
@@ -52,12 +57,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use luminus_kernel::{
-    Collection, Facts, Kernel, LeastRanks, Limits, Node, Ranks, Shortcuts, Stacks, Tuning, Wrong,
+    Collection, Facts, Kernel, LeastRanks, Limits, Node, Ranks, Shortcuts, Stacks, Tried, Tuning,
+    Wrong,
 };
-use luminus_terms::{Block, Class, Read, Target, TermBuilder};
+use luminus_terms::{Block, Class, Read, Target, Term, TermBuilder};
 
 use crate::runner::{Tunings, caught, on_large_stack};
-use copy::{Change, Others, copy, walk};
+use copy::{Change, Others, copy, copy_trying, walk};
 use mutants::{Mutant, MutantKind, Operator, mutants, unit_of};
 use refusals::{Reach, reached, reasons};
 
@@ -107,61 +113,37 @@ impl Options {
     }
 }
 
-/// Keeps of the mutants made at a place one of each kind, on the
-/// smallest block that has it, and every change to a whole member. The
-/// run that takes every tuning, as the run that closes a phase does,
-/// shows every mutant of the blocks the programs admit, and of the
-/// blocks of the base, the library every program reads, one of each
-/// kind no program's block has: the library is no program written for a
-/// rule, and its blocks are large, so every mutant of them is most of a
-/// run and is not shown.
+/// Chooses the evidence that a try is the check of its mutant: of the
+/// mutants made at a place, one of each kind, on the smallest block that
+/// has it, and every change to a whole member, which has no place to be
+/// tried at. Each of those is checked whole too, and the two answers
+/// must be the same; every other mutant is shown by its try alone.
 ///
 /// A mutant is refused by the rule of the form it stands in, read at
 /// the place it stands, so one of each kind tries each rule at each
 /// place of a form, in a type and where code runs or not, for every
-/// operator (`MutantKind`). Most mutants are one kind written again at
-/// every place of every block: selective mutation (Offutt and others,
-/// "An experimental determination of sufficient mutant operators",
-/// 1996) found few mutants as strong as all, and the context of a
-/// mutant tells most of what it finds (Just, Kurtz and Ammann,
-/// "Inferring mutant utility from program context", 2017). The block
-/// of the fewest mutants costs the least to check again; the smallest
-/// of a kind over every program is the smallest in a run that names its
-/// program, so a failure is repeated by that name. What the selection
-/// can miss, and the run that closes a phase finds: a rule that is
-/// wrong only for some values of a kind, as a type that is known, a
-/// binder far out, a term shared with another place, or a large block.
+/// operator (`MutantKind`): it is where a try could part from the check
+/// of its mutant, which a state left behind by the try, or read where
+/// the try does not see it, would make wrong at some kind of place. The
+/// block of the fewest mutants costs the least to check again; the
+/// smallest of a kind over every program is the smallest in a run that
+/// names its program, so a failure is repeated by that name.
 ///
-/// Time: O(the mutants), and space O(the kinds). Gives how many
-/// mutants are kept, and how many the units had.
-pub fn select(units: &mut [Unit], options: &Options) -> (usize, usize) {
+/// Time: O(the mutants), and space O(the kinds). Gives how many mutants
+/// are checked whole, and how many the units have.
+pub fn select(units: &mut [Unit]) -> (usize, usize) {
     let all = units.iter().map(|unit| unit.mutants.len()).sum();
-    let every = options.tunings == Tunings::All;
     let mut least: HashMap<&MutantKind, (usize, u64, usize, usize)> = HashMap::new();
-    let mut chosen: Vec<Vec<usize>> = vec![Vec::new(); units.len()];
-    // The kinds every mutant of the programs' blocks shows.
-    let shown: HashSet<&MutantKind> = units
+    let mut evidence: Vec<Vec<bool>> = units
         .iter()
-        .filter(|unit| every && !unit.base)
-        .flat_map(|unit| {
-            unit.mutants
-                .iter()
-                .filter_map(|mutant| mutant.kind.as_ref())
-        })
+        .map(|unit| vec![false; unit.mutants.len()])
         .collect();
     for (unit, kept) in units.iter().enumerate() {
-        if every && !kept.base {
-            chosen[unit] = (0..kept.mutants.len()).collect();
-            continue;
-        }
         for (index, mutant) in kept.mutants.iter().enumerate() {
             let Some(kind) = &mutant.kind else {
-                chosen[unit].push(index);
+                evidence[unit][index] = true;
                 continue;
             };
-            if shown.contains(kind) {
-                continue;
-            }
             let order = (kept.mutants.len(), kept.print, index, unit);
             least
                 .entry(kind)
@@ -170,16 +152,14 @@ pub fn select(units: &mut [Unit], options: &Options) -> (usize, usize) {
         }
     }
     for (_, _, index, unit) in least.into_values() {
-        chosen[unit].push(index);
+        evidence[unit][index] = true;
     }
-    for (unit, mut chosen) in units.iter_mut().zip(chosen) {
-        chosen.sort_unstable();
-        unit.mutants = chosen
-            .into_iter()
-            .map(|index| unit.mutants[index].clone())
-            .collect();
+    let mut whole = 0;
+    for (unit, evidence) in units.iter_mut().zip(evidence) {
+        whole += evidence.iter().filter(|whole| **whole).count();
+        unit.evidence = evidence;
     }
-    (units.iter().map(|unit| unit.mutants.len()).sum(), all)
+    (whole, all)
 }
 
 /// What the run found.
@@ -190,6 +170,9 @@ pub struct Found {
     /// The mutants tried and those refused, by operator.
     tried: BTreeMap<Operator, (usize, usize)>,
     failures: Vec<String>,
+    /// What the tries answered, with how many: none for a mutant with no
+    /// place to be tried at.
+    tries: BTreeMap<String, usize>,
 }
 
 impl Found {
@@ -203,6 +186,9 @@ impl Found {
             entry.1 += refused;
         }
         self.failures.extend(other.failures);
+        for (answer, count) in other.tries {
+            *self.tries.entry(answer).or_default() += count;
+        }
     }
 }
 
@@ -210,13 +196,17 @@ impl Found {
 /// and the mutants the run tries of it.
 pub struct Unit {
     program: String,
-    /// Whether it is a block of the base, which no program admits.
-    base: bool,
     block: Arc<Block>,
     print: u64,
     kernel: Arc<Kernel>,
     others: Arc<Others>,
     mutants: Vec<Mutant>,
+    /// Whether each mutant is checked whole too (`select`).
+    evidence: Vec<bool>,
+    /// For each occurrence of the block, where a change there is tried:
+    /// the nearest term above it that stands at one place of the block
+    /// (`tried_at`).
+    tried_at: Vec<Option<usize>>,
 }
 
 /// A piece of the work on a unit: the checks of its block that are no
@@ -234,18 +224,19 @@ impl Piece {
     }
 }
 
-/// How many mutants a piece of work holds: enough that a piece costs
-/// more than the thread it runs on, few enough that the largest block
-/// is spread over every thread.
-const RUN: usize = 32;
+/// How many mutants a piece of work holds: enough that the copy and the
+/// walk of its block are a small part of the piece, few enough that the
+/// largest block is spread over every thread.
+const RUN: usize = 256;
 
-/// What a check of a mutant is estimated to cost for each mutant of its
-/// block: a mutant is a check of its block, which grows with the block,
-/// and this is what it came to on the largest one. An estimate orders
-/// the work and changes no answer.
+/// What a check of a block is estimated to cost for each mutant of it: a
+/// check grows with the block, and this is what it came to on the
+/// largest one. An estimate orders the work and changes no answer.
 const EACH: Duration = Duration::from_nanos(600);
 
-/// The pieces of the work on the units of a run, each with its estimate.
+/// The pieces of the work on the units of a run, each with its estimate:
+/// a run of mutants is a copy and a check of its block, and a try for
+/// each mutant, a few steps of the walk.
 pub fn pieces(units: &[Unit]) -> Vec<(Piece, Duration)> {
     let mut pieces = Vec::new();
     for (index, unit) in units.iter().enumerate() {
@@ -254,8 +245,7 @@ pub fn pieces(units: &[Unit]) -> Vec<(Piece, Duration)> {
         pieces.push((Piece::Block(index), check * 6));
         for start in (0..unit.mutants.len()).step_by(RUN) {
             let run = start..(start + RUN).min(unit.mutants.len());
-            let cost = check * run.len() as u32;
-            pieces.push((Piece::Mutants(index, run), cost));
+            pieces.push((Piece::Mutants(index, run), check * 2));
         }
     }
     pieces
@@ -285,7 +275,7 @@ pub fn finish(
     found: Found,
     programs: usize,
     blocks: usize,
-    (kept, all): (usize, usize),
+    (checked_whole, all): (usize, usize),
     whole: bool,
 ) -> bool {
     let mut failures = found.failures;
@@ -316,9 +306,12 @@ pub fn finish(
     for (reason, count) in &found.reasons {
         let _ = writeln!(summary, "  refused for {reason}: {count}");
     }
+    for (answer, count) in &found.tries {
+        let _ = writeln!(summary, "  tried in place: {answer}: {count}");
+    }
     eprint!("{summary}");
     eprintln!(
-        "oracle: {programs} programs, {blocks} blocks, {kept} mutants of {all}, {} failed",
+        "oracle: {programs} programs, {blocks} blocks, {all} mutants, {checked_whole} of them checked whole too, {} failed",
         failures.len()
     );
     failures.is_empty()
@@ -397,20 +390,13 @@ pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
 /// the blocks of the base too, which every program reads beneath its
 /// own and none admits.
 pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options) -> Vec<Unit> {
-    let mut blocks: Vec<(Arc<Block>, bool)> = kernel
+    let mut blocks: Vec<Arc<Block>> = kernel
         .admitted()
         .into_iter()
         .filter(|block| !Arc::ptr_eq(block, poison))
-        .map(|block| (block, false))
         .collect();
     if !options.beneath.swap(true, Ordering::Relaxed) {
-        blocks.extend(
-            kernel
-                .beneath()
-                .blocks()
-                .into_iter()
-                .map(|block| (block, true)),
-        );
+        blocks.extend(kernel.beneath().blocks());
     }
     let member = |index| {
         poison
@@ -427,21 +413,23 @@ pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options)
     });
     let kernel = Arc::new(kernel);
     let mut units = Vec::new();
-    for (block, base) in blocks {
+    for block in blocks {
         let print = fingerprint(&block, &others);
         if !options.seen.lock().unwrap().insert(print) {
             continue;
         }
         let mut chosen = mutants(&block, &others);
         chosen.retain(|mutant| options.wants(mutant.operator));
+        let tried_at = tried_at(&block, &others);
         units.push(Unit {
             program: name.to_owned(),
-            base,
             block,
             print,
             kernel: Arc::clone(&kernel),
             others: Arc::clone(&others),
+            evidence: Vec::new(),
             mutants: chosen,
+            tried_at,
         });
     }
     units
@@ -454,6 +442,38 @@ fn fingerprint(block: &Block, others: &Others) -> u64 {
     let mut seen = |seen: copy::Seen<'_>| format!("{:?}", seen.form).hash(&mut hasher);
     walk(block, others, &mut seen);
     hasher.finish()
+}
+
+/// For each occurrence of a block, the occurrence a change there is
+/// tried at: the nearest above it whose term stands at one place of the
+/// block, so that the block with that term written again is the block
+/// with the change (`luminus_kernel`, `tries.rs`). None at a root, or
+/// where every term above is written at several places. A term with a
+/// site below it is written once for each place; one with none is one
+/// value wherever it stands. O(the occurrences).
+fn tried_at(block: &Block, others: &Others) -> Vec<Option<usize>> {
+    let mut seen: Vec<(Term, Option<usize>)> = Vec::new();
+    let mut look = |seen_here: copy::Seen<'_>| {
+        debug_assert_eq!(seen_here.at, seen.len());
+        seen.push((seen_here.term, seen_here.parent));
+    };
+    walk(block, others, &mut look);
+    let mut places: HashMap<Term, u32> = HashMap::new();
+    for (term, _) in &seen {
+        *places.entry(*term).or_default() += 1;
+    }
+    seen.iter()
+        .map(|(_, parent)| {
+            let mut above = *parent;
+            while let Some(at) = above {
+                if places[&seen[at].0] == 1 {
+                    return Some(at);
+                }
+                above = seen[at].1;
+            }
+            None
+        })
+        .collect()
 }
 
 /// The checks of a block that are no mutant of it: its copies, which
@@ -560,6 +580,12 @@ fn block(unit: &Unit, options: &Options, found: &mut Found) {
 /// costs about three times the first and finds only a rule wrong where
 /// a shortcut stands in for it, so a run that names the oracle leaves it
 /// to the run that closes a phase.
+///
+/// A mutant whose change has a place to be tried at is tried there, in
+/// one walk of the block for the run (`try_in_place`); one refused there
+/// is refused, and the rest are checked whole. A mutant chosen as
+/// evidence (`select`) is checked whole too, and the two answers must
+/// be the same.
 fn mutate(unit: &Unit, run: Range<usize>, options: &Options, found: &mut Found) {
     let Unit {
         program,
@@ -568,16 +594,56 @@ fn mutate(unit: &Unit, run: Range<usize>, options: &Options, found: &mut Found) 
         kernel,
         others,
         mutants,
+        evidence,
+        tried_at,
         ..
     } = unit;
     let limits: &[Limits] = match options.tunings {
         Tunings::All => &[Limits::default(), plain()],
         Tunings::Commit => &[Limits::default()],
     };
-    for mutant in &mutants[run] {
+    let evidence = &evidence[run.clone()];
+    let mutants = &mutants[run];
+    let answers: Vec<Vec<Option<Tried>>> = limits
+        .iter()
+        .map(
+            |limits| match tried(kernel, block, others, tried_at, mutants, *limits) {
+                Ok(answers) => answers,
+                Err(why) => {
+                    found.failures.push(format!(
+                        "{program}, block {print:x}: its copy with the terms tried in place {why}"
+                    ));
+                    vec![None; mutants.len()]
+                }
+            },
+        )
+        .collect();
+    for (index, (mutant, &evidence)) in mutants.iter().zip(evidence).enumerate() {
         let verdicts: Vec<_> = limits
             .iter()
-            .map(|limits| shown(kernel, block, &mutant.change, others, *limits, None))
+            .zip(&answers)
+            .map(|(limits, answers)| {
+                let answer = answers[index];
+                *found.tries.entry(format!("{answer:?}")).or_default() += 1;
+                let whole = || shown(kernel, block, &mutant.change, others, *limits, None);
+                match answer {
+                    Some(Tried::Refused(reason)) => {
+                        if evidence {
+                            let verdict = whole();
+                            if verdict != Err(reason) {
+                                found.failures.push(format!(
+                                    "{program}, block {print:x}: a mutant tried in place is refused for {reason:?}, and checked whole it answers {verdict:?}: {:?}, {:?}{}",
+                                    mutant.operator,
+                                    mutant.change,
+                                    place(block, &mutant.change, others),
+                                ));
+                            }
+                        }
+                        Err(reason)
+                    }
+                    _ => whole(),
+                }
+            })
             .collect();
         record(found, mutant.operator, &verdicts);
         if verdicts.iter().any(Result::is_ok) {
@@ -593,6 +659,66 @@ fn mutate(unit: &Unit, run: Range<usize>, options: &Options, found: &mut Found) 
                 place(block, &mutant.change, others),
             ));
         }
+    }
+}
+
+/// What the tries of a run of mutants answer, in one admission of the
+/// block: none for a mutant with no place to be tried at.
+fn tried(
+    kernel: &Kernel,
+    block: &Arc<Block>,
+    others: &Others,
+    tried_at: &[Option<usize>],
+    mutants: &[Mutant],
+    limits: Limits,
+) -> Result<Vec<Option<Tried>>, String> {
+    let mut answers = vec![None; mutants.len()];
+    let open: Vec<(usize, usize)> = mutants
+        .iter()
+        .enumerate()
+        .filter_map(|(index, mutant)| match mutant.change {
+            Change::Term { at, .. } => tried_at[at].map(|place| (index, place)),
+            _ => None,
+        })
+        .collect();
+    let tries: Vec<(usize, Change)> = open
+        .iter()
+        .map(|&(index, place)| (place, mutants[index].change.clone()))
+        .collect();
+    let tried = try_in_place(kernel, block, others, &tries, limits)?;
+    for ((index, _), answer) in open.into_iter().zip(tried) {
+        answers[index] = Some(answer);
+    }
+    Ok(answers)
+}
+
+/// What a kernel beside the first answers of each try, in one admission
+/// of a copy of the block with the term of each try written beside it:
+/// the copy must be admitted, as the copy of the block is.
+fn try_in_place(
+    kernel: &Kernel,
+    block: &Arc<Block>,
+    others: &Others,
+    tries: &[(usize, Change)],
+    limits: Limits,
+) -> Result<Vec<Tried>, String> {
+    if tries.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (builder, written) = copy_trying(block, others, tries);
+    let kept: Vec<Term> = written
+        .iter()
+        .flat_map(|&(at, alternative)| [at, alternative])
+        .collect();
+    let (frozen, kept) = builder
+        .freeze_keeping(&kept)
+        .map_err(|error| format!("does not freeze ({error:?})"))?;
+    let pairs: Vec<(Term, Term)> = kept.chunks(2).map(|pair| (pair[0], pair[1])).collect();
+    let mut beside = kernel.beside_within(limits);
+    let (shown, answers) = beside.admit_trying(frozen, LeastRanks::new(limits), &pairs);
+    match shown.admitted {
+        Ok(_) => Ok(answers),
+        Err(refused) => Err(format!("is refused ({:?})", refused.reason)),
     }
 }
 

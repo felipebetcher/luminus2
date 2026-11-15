@@ -132,6 +132,7 @@ enum Body<U> {
 }
 
 /// A body in work.
+#[derive(Clone)]
 struct Caller<U> {
     body: Body<U>,
     /// Where its parameters are, in `Recursion::parameters`.
@@ -185,6 +186,23 @@ pub(crate) struct Recursion<U, P> {
     joins_walked: Vec<(Local<U>, Vec<Local<U>>)>,
 }
 
+/// What `Recursion::mark` keeps, to come back to.
+pub(crate) struct RecursionMark<U, P> {
+    callers: Vec<Caller<U>>,
+    parameters: Vec<Vec<Local<U>>>,
+    mentions: usize,
+    calls: usize,
+    callee: Option<usize>,
+    not_ending: usize,
+    asked: usize,
+    branch_held: Vec<crate::rules::holds::Holding>,
+    labels: Vec<(Local<U>, Vec<LabelCall<U>>)>,
+    own_written: u64,
+    stands_for: Vec<(Local<U>, Vec<Value<U>>)>,
+    joins_walked: Vec<(Local<U>, Vec<Local<U>>)>,
+    _place: std::marker::PhantomData<P>,
+}
+
 impl<U, P> Recursion<U, P> {
     pub(crate) fn new() -> Self {
         Self {
@@ -203,14 +221,72 @@ impl<U, P> Recursion<U, P> {
         }
     }
 
-    pub(crate) fn written(&self) -> (usize, usize) {
-        (self.mentions.len(), self.calls.len())
+    /// The state to come back to (`Check::checkpoint`): what is logged
+    /// by its length, and the rest by a copy.
+    pub(crate) fn mark(&self) -> RecursionMark<U, P>
+    where
+        U: Copy,
+        P: Clone,
+    {
+        let Self {
+            callers,
+            parameters,
+            mentions,
+            calls,
+            callee,
+            not_ending,
+            asked,
+            branch_held,
+            labels,
+            own_written,
+            stands_for,
+            joins_walked,
+        } = self;
+        RecursionMark {
+            callers: callers.clone(),
+            parameters: parameters.clone(),
+            mentions: mentions.len(),
+            calls: calls.len(),
+            callee: *callee,
+            not_ending: not_ending.len(),
+            asked: asked.len(),
+            branch_held: branch_held.clone(),
+            labels: labels.clone(),
+            own_written: *own_written,
+            stands_for: stands_for.clone(),
+            joins_walked: joins_walked.clone(),
+            _place: std::marker::PhantomData,
+        }
     }
 
-    pub(crate) fn truncate(&mut self, (mentions, calls): (usize, usize)) {
+    pub(crate) fn back(&mut self, mark: RecursionMark<U, P>) {
+        let RecursionMark {
+            callers,
+            parameters,
+            mentions,
+            calls,
+            callee,
+            not_ending,
+            asked,
+            branch_held,
+            labels,
+            own_written,
+            stands_for,
+            joins_walked,
+            _place: _,
+        } = mark;
+        self.callers = callers;
+        self.parameters = parameters;
         self.mentions.truncate(mentions);
         self.calls.truncate(calls);
-        self.callee = None;
+        self.callee = callee;
+        self.not_ending.truncate(not_ending);
+        self.asked.truncate(asked);
+        self.branch_held = branch_held;
+        self.labels = labels;
+        self.own_written = own_written;
+        self.stands_for = stands_for;
+        self.joins_walked = joins_walked;
     }
 }
 

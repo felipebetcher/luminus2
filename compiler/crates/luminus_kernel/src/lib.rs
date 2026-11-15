@@ -7,11 +7,12 @@ mod writer;
 pub use luminus_structures::Stacks;
 pub use oracle::admit::{Admitted, AdmittedBlocks, Declared, Kernel, Refused, Shown};
 pub use oracle::facts::{Facts, Node, Ranks};
+pub use oracle::tries::Tried;
 pub use rules::action::{Leaned, Ran, Reason, Verdict};
 pub use rules::built::Built;
 pub use rules::cells::{FieldCell, Piece};
 pub use rules::certificate::{Unrefuted, refutes};
-pub use rules::check::Check;
+pub use rules::check::{Check, Checkpoint};
 pub use rules::class::{Answer, Answered, Held, TypeClass};
 pub use rules::computation::Matched;
 pub use rules::copies::{
@@ -52,8 +53,8 @@ pub use rules::typing::{
 };
 pub use rules::unify::Equation;
 pub use rules::value::{
-    Arguments, Checkpoint, Closure, Environment, Flexible, Instance, Local, Neutral, Refinement,
-    Region, Rigid, Suspended, Tuple, Value,
+    Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, Refinement, Region, Rigid,
+    Suspended, Tuple, Value,
 };
 pub use writer::builder::{Fresh, Writer};
 pub use writer::proof::{DecidedPart, ProofBinder, ProofCase, ProofPart, ProofStep};

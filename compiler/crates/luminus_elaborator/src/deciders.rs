@@ -1236,9 +1236,9 @@ fn refuted(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
 /// read, since what it read may be values the attempt made (`Failure::
 /// given_up`). Every decider that gives up an attempt and answers goes
 /// through here.
-pub(crate) fn given_up(
-    check: &mut Ck<'_>,
-    trial: crate::elaboration::Attempt,
+pub(crate) fn given_up<'s>(
+    check: &mut Ck<'s>,
+    trial: crate::elaboration::Attempt<'s>,
     answer: Answer,
 ) -> Answer {
     crate::elaboration::give_up(check, trial);

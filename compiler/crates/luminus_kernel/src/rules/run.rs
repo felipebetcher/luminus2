@@ -13,7 +13,7 @@ use crate::rules::count::FaultKind;
 use crate::rules::level::Level;
 use crate::rules::rules_in_force::{Rules, Symbol};
 use crate::rules::typed::Writing;
-use crate::rules::value::{Instance, Value};
+use crate::rules::value::{Environment, Instance, Value};
 
 /// Who runs the rules: the kernel over a frozen block, or an elaborator
 /// over the block it is writing, with its unknowns.
@@ -167,6 +167,18 @@ pub trait Run<'s>: Sized {
     /// so a run that writes errors keeps the two to name them where the
     /// refusal is blamed; the kernel's run keeps nothing.
     fn fitted(_check: &mut Check<'s, Self>, _differ: Option<Differ<Self::Unknown>>) {}
+
+    /// Where the kernel's driver begins to walk a term of the block in
+    /// work, before it reads it, with the type it is checked against: a
+    /// run that tries alternatives of the term walks them here
+    /// (`oracle/tries.rs`). Nothing for every other run.
+    fn walks(
+        _check: &mut Check<'s, Self>,
+        _term: Term,
+        _environment: Environment,
+        _expected: Option<Value<Self::Unknown>>,
+    ) {
+    }
 
     /// The kind an unknown stands for, with whether it is final: one
     /// that is not is the least kind so far of a function type that
