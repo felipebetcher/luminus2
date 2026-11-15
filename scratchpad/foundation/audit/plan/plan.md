@@ -1225,12 +1225,12 @@ units in different lanes do not rewrite the same large file at the same
 time. Where they meet, it is in a few lines. Done, and so out of the
 lanes: units with no section left.
 
-1. **Copies and cells:** 39 → 36 [33] → 38 [32, 33] → 49 [25]
+1. **Copies and cells:** 39 → 36 [33] → 38 [32, 33] → 49
 2. **The search:** 25b → 26 [20] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 28 → 30 → 50
-4. **The count:** 11b → 19 [25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
+4. **The count:** 11b; 19 → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 29 → 43 → 44 [20, 40] → 46 [45]
-6. **Rules:** 31 → 32 (31 needs only 17 and 24, both done, so it can start now)
+6. **Rules:** 31 → 32
 
 Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
 code (56 to 61) start only once the user approves them, and not before.
