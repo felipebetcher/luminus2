@@ -686,7 +686,7 @@ fn split_decision(
         motive: Box::new(ProofPart::Value(goal.type_())),
         branches,
     };
-    let binders = vec![(variable, ProofPart::Value(decision_type))];
+    let binders = vec![(variable, ProofPart::Value(decision_type), None)];
     Ok(Some(Answer::Proved(Proof {
         steps: vec![ProofStep {
             type_: ProofPart::FunctionType {
@@ -814,8 +814,8 @@ fn generalized(
         .and_then(|at| at.value)
         .ok_or(luminus_kernel::Wrong::Malformed)?;
     let mut binders = vec![
-        (variable, ProofPart::Value(type_)),
-        (equation, ProofPart::Value(equation_type)),
+        (variable, ProofPart::Value(type_), None),
+        (equation, ProofPart::Value(equation_type), None),
     ];
     let mut arguments = vec![ProofPart::Value(scrutinee), ProofPart::Value(reflexivity)];
     let mut inside = Vec::with_capacity(base.hypotheses.len() + 1);
@@ -823,7 +823,7 @@ fn generalized(
         match check.over_variable(type_, scrutinee, variable) {
             Ok(Some(over)) => {
                 let binder = check.proof_binder(over);
-                binders.push((binder, ProofPart::Value(over)));
+                binders.push((binder, ProofPart::Value(over), None));
                 arguments.push(ProofPart::Value(proof));
                 inside.push((Value::Local(binder), over));
             }

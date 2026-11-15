@@ -42,7 +42,11 @@
 //!
 //! **A rule with a condition** is read by the decided procedures alone,
 //! as an equation (`luminus_elaborator`, `conditional.rs`): of it only
-//! that each condition is a proposition is asked.
+//! that each condition is a proposition is asked. A rule of a goal
+//! (`Gives`) is read by the driver of goals alone, never by conversion:
+//! of it, that each condition is erased, a proposition or of class
+//! `ghost`, and that its goal is no judgment an instance states
+//! (`OfJudgment`).
 //!
 //! **Its critical pairs join** (Knuth and Bendix, 1970; with the order
 //! above, Newman's lemma gives confluence). A left side is unified with
@@ -111,6 +115,9 @@ pub enum RuleRefused {
     /// Under the statuses the other rules of its file end by, it does
     /// not end.
     StatusesDisagree,
+    /// It is a rule of a goal that is a judgment of a type, which an
+    /// instance states.
+    OfJudgment,
     /// The check passed this budget.
     Bound(crate::Budget),
 }
@@ -150,6 +157,9 @@ pub fn rule_stands<'a>(
     limits: Limits,
 ) -> Result<Stood, RuleRefused> {
     let rule = Arc::new(Rule::read(block, member).ok_or(RuleRefused::NoPattern)?);
+    if rule.of_a_judgment() {
+        return Err(RuleRefused::OfJudgment);
+    }
     let with = scope.with(Arc::clone(&rule));
     let run = Proposal {
         writer: Writer::new(),
@@ -161,7 +171,7 @@ pub fn rule_stands<'a>(
     let mut check = Check::new(run, Region::new(), limits);
     // A rule with a condition is read by the decided procedures alone,
     // as an equation: nothing of conversion is asked of it.
-    if !rule.conditions.is_empty() {
+    if !rule.read_by_conversion() {
         let opened = check.rule_opened(&rule);
         return match opened.and_then(|opened| check.conditions_are_goals(&rule, &opened)) {
             Ok(None) => Ok(Stood {
@@ -625,7 +635,11 @@ fn ends(
             assigned,
         };
         let left = shapes.read(&rule.lemma, rule.binders, rule.lhs, precedence)?;
-        let right = shapes.read(&rule.lemma, rule.binders, rule.rhs, precedence)?;
+        // A rule of a goal has no right side and is in no order.
+        let Some(right) = rule.rhs else {
+            return Ok(Vec::new());
+        };
+        let right = shapes.read(&rule.lemma, rule.binders, right, precedence)?;
         let (Some(left), Some(right)) = (left, right) else {
             return Ok(Vec::new());
         };
@@ -913,7 +927,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Err(Wrong::Malformed.into());
             };
             let type_ = self.state.region.locals[local.0].type_;
-            if !self.is_proposition(type_)? {
+            // The condition of an equation is a proposition; that of a
+            // rule of a goal is a goal too, erased: a proposition or of
+            // class `ghost`, as `Filled(v)`.
+            let goal = self.is_proposition(type_)?
+                || (rule.of_a_goal()
+                    && self.class_of(type_)? == crate::rules::class::TypeClass::GHOST);
+            if !goal {
                 return Ok(Some(RuleRefused::ConditionNoGoal(condition)));
             }
         }
@@ -1105,7 +1125,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let by_inner = self.state.evaluate(
                 &self.run,
                 sides[1].instance,
-                inner.rhs,
+                inner.right()?,
                 sides[1].environment,
             )?;
             let by_inner = if position == 0 {
@@ -1119,7 +1139,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let by_host = self.state.evaluate(
                 &self.run,
                 sides[0].instance,
-                host.rhs,
+                host.right()?,
                 sides[0].environment,
             )?;
             Ok(self.convert(by_inner, by_host)? == Conversion::Equal)
@@ -1148,7 +1168,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let right = self.state.evaluate(
                     &self.run,
                     opened.instance,
-                    rule.rhs,
+                    rule.right()?,
                     opened.environment,
                 )?;
                 return Ok(self.convert(computed, right)? == Conversion::Equal);

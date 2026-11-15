@@ -553,6 +553,10 @@ pub enum Known {
     /// its three binders: a lemma whose type is a function to it states
     /// a rule of computation.
     Computes { equal: Target },
+    /// `Gives(P)`, a definition of one type that is that type: a lemma
+    /// whose type is a function to it states a rule of the goal `P`
+    /// (`language/theory.md`, Rules of a goal).
+    Gives,
     /// `Natural`: a `type` of two constructors, the first of no field
     /// and the second of one field of the type itself. A closed value of
     /// it is held in binary (`language/values.md`, Literals).
@@ -767,6 +771,7 @@ impl Known {
             | Self::Empty
             | Self::Equivalent
             | Self::Judged(_)
+            | Self::Gives
             | Self::Former { .. }
             | Self::Layout
             | Self::Allocates

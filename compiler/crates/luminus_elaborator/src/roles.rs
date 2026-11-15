@@ -121,6 +121,7 @@ roles! {
     Depth = "depth",
     Nodes = "nodes",
     Computes = "Computes",
+    Gives = "Gives",
     Natural = "Natural",
     Integer = "Integer",
     List = "List",
@@ -255,14 +256,8 @@ roles! {
     // What `Full` and `Filled` are shown by (`language/proofs.md`, `Filled`).
     FilledCells = "FilledCells": "function (T: Type = _, cells: List(Content(T))) -> ghost Type",
     Solid = "Solid": "function (T: Type) -> ghost Type",
-    ContentOfFilledCellsIsFull = "content_of_filled_cells_is_full": "function (T: Type = _, cells: List(Content(T)), at: Natural, all: FilledCells(cells), inside: at < length(cells)) -> Full(content_at(cells, at))",
+    ValueWithoutArrayIsFilled = "value_without_array_is_filled": "ghost function (T: Type = _, value: T, none: _) -> Filled(value)",
     PrependKeepsCellsFilled = "prepend_keeps_cells_filled": "function (T: Type = _, value: T, rest: List(Content(T)), here: Filled(value), others: FilledCells(rest)) -> FilledCells(.Prepend(.Initialized(value), rest))",
-    AppendKeepsCellsFilled = "append_keeps_cells_filled": "function (T: Type = _, left: List(Content(T)), right: List(Content(T)), first: FilledCells(left), second: FilledCells(right)) -> FilledCells(append(left, right))",
-    ReplicateOfFilledIsFilled = "replicate_of_filled_is_filled": "function (T: Type = _, count: Natural, value: T, here: Filled(value)) -> FilledCells(replicate(count, .Initialized(value)))",
-    ContentsOfSolidTypeAreFilled = "contents_of_solid_type_are_filled": "function (T: Type = _, items: List(T), every: Solid(T)) -> FilledCells(contents(items))",
-    TakeKeepsCellsFilled = "take_keeps_cells_filled": "function (T: Type = _, count: Natural, cells: List(Content(T)), all: FilledCells(cells)) -> FilledCells(take(count, cells))",
-    DropKeepsCellsFilled = "drop_keeps_cells_filled": "function (T: Type = _, count: Natural, cells: List(Content(T)), all: FilledCells(cells)) -> FilledCells(drop(count, cells))",
-    UpdateWithFilledKeepsCellsFilled = "update_with_filled_keeps_cells_filled": "function (T: Type = _, cells: List(Content(T)), at: Natural, value: T, all: FilledCells(cells), here: Filled(value)) -> FilledCells(update(cells, at, .Initialized(value)))",
     Lexicographic = "Lexicographic": "ghost function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B)) -> ghost Type" { 0: "function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B), smaller: less_a(small.first, big.first)) -> Lexicographic(less_a, less_b, small, big)", 1: "function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B), same: small.first == big.first, smaller: less_b(small.second, big.second)) -> Lexicographic(less_a, less_b, small, big)" },
     Replicate = "replicate": "function (T: Type = _, count: Natural, item: T) -> List(T)",
     // The operations at each number (`operators.rs`).

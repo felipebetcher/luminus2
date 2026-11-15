@@ -1437,6 +1437,95 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ))
     }
 
+    /// Whether a value is one the program has in hand
+    /// (`language/memory.md`, Forgetting), which `held` fills: a name
+    /// held in the program, a field in the program of a value in hand, a
+    /// tuple or a constructor whose fields are in hand, numbers, lists
+    /// written out of such values, or functions. A name bound to one of
+    /// these is read through its value. O(the nodes read), in a loop.
+    ///
+    /// Not read yet: an erased field of a tuple or a constructor, which
+    /// may hold any value; here it is asked to be in hand too.
+    ///
+    /// # Errors
+    ///
+    /// What reading the class of a type refuses.
+    pub fn in_hand_value(&mut self, value: Value<R::Unknown>) -> Result<bool, Refusal<R::Unknown>> {
+        let mut work = vec![value];
+        while let Some(value) = work.pop() {
+            let value = self.state.force(&self.run, value)?;
+            match value {
+                Value::Local(local) => {
+                    if !self.in_hand(local)? {
+                        return Ok(false);
+                    }
+                }
+                // A function, and a type, which holds no cell.
+                Value::Function(_)
+                | Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::TupleType(_) => {}
+                Value::Literal(literal) => {
+                    if let crate::rules::value::LiteralNode::List { items, .. } =
+                        self.state.region.literals[literal.0]
+                    {
+                        for position in 0..items.count {
+                            let item = self.state.region.value(items.start + position);
+                            work.push(item.ok_or(Wrong::Malformed)?);
+                        }
+                    }
+                }
+                Value::Tuple(tuple) => {
+                    let fields = self.state.region.tuples[tuple.0].fields;
+                    for position in 0..fields.count {
+                        let field = self.state.region.value(fields.start + position);
+                        work.push(field.ok_or(Wrong::Malformed)?);
+                    }
+                }
+                Value::Rigid(rigid) => {
+                    let node = self.state.region.rigids[rigid.0];
+                    let constructor = matches!(
+                        self.state.declaration(
+                            &self.run,
+                            node.global(),
+                            crate::rules::run::Part::Kind
+                        ),
+                        Some(luminus_terms::Declaration::Constructor { .. })
+                    );
+                    // A former applied is a type; a constructor holds
+                    // the parameters of its former, types, then its
+                    // fields.
+                    if constructor && let Some(arguments) = node.arguments {
+                        for position in 0..arguments.count {
+                            let argument = self.state.region.value(arguments.start + position);
+                            work.push(argument.ok_or(Wrong::Malformed)?);
+                        }
+                    }
+                }
+                Value::Neutral(neutral) => {
+                    let node = self.state.region.neutrals[neutral.0];
+                    let Some(crate::rules::value::Elimination::Project(_)) = node.elimination else {
+                        return Ok(false);
+                    };
+                    // A field in the program: of a type not erased.
+                    let Some(type_) = self.type_of_waiting(value)? else {
+                        return Ok(false);
+                    };
+                    if self.held(None, type_, Held::Linear)? == Held::Ghost {
+                        return Ok(false);
+                    }
+                    work.push(match (node.of, node.head) {
+                        (Some(of), _) => Value::Neutral(of),
+                        (None, crate::rules::value::Head::Local(local)) => Value::Local(local),
+                        _ => return Ok(false),
+                    });
+                }
+                _ => return Ok(false),
+            }
+        }
+        Ok(true)
+    }
+
     #[must_use]
     pub fn bound_where_counted(&self, local: Local<R::Unknown>) -> bool {
         matches!(

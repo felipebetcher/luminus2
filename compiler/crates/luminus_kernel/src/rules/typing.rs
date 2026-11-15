@@ -1696,9 +1696,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok((parts, held))
     }
 
-    /// Refuses a call of the member stated `held` whose value is no name
-    /// held in the program: only a value the program has in hand is
-    /// filled by it. O(1).
+    /// Refuses a call of the member stated `held` whose value is not one
+    /// the program has in hand (`Check::in_hand_value`): only such a
+    /// value is filled by it. O(the nodes of the value).
     fn held_in_hand(
         &mut self,
         function: Value<R::Unknown>,
@@ -1717,10 +1717,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .region
             .value(given.start + given.count - 1)
             .ok_or(Wrong::Malformed)?;
-        let in_hand = match self.state.force(&self.run, value)? {
-            Value::Local(local) => matches!(self.in_hand(local), Ok(true)),
-            _ => false,
-        };
+        let in_hand = matches!(self.in_hand_value(value), Ok(true));
         if in_hand {
             Ok(())
         } else {

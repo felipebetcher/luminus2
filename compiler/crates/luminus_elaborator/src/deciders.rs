@@ -155,16 +155,16 @@ fn moved(part: &mut ProofPart, offset: usize) {
             }
             ProofPart::Field(of, _) => work.push(of),
             ProofPart::Function { binders, body } => {
-                work.extend(binders.iter_mut().map(|(_, type_)| type_));
+                work.extend(binders.iter_mut().map(|(_, type_, _)| type_));
                 work.push(body);
             }
             ProofPart::FunctionType { binders, result } => {
-                work.extend(binders.iter_mut().map(|(_, type_)| type_));
+                work.extend(binders.iter_mut().map(|(_, type_, _)| type_));
                 work.push(result);
             }
             ProofPart::Tuple(fields) => work.extend(fields.iter_mut()),
             ProofPart::TupleType { binders } => {
-                work.extend(binders.iter_mut().map(|(_, type_)| type_));
+                work.extend(binders.iter_mut().map(|(_, type_, _)| type_));
             }
             ProofPart::NoBranch { scrutinee, motive } => {
                 work.push(scrutinee);
@@ -177,6 +177,8 @@ fn moved(part: &mut ProofPart, offset: usize) {
                 value,
             } => work.extend([&mut **from, &mut **to, &mut **proof, &mut **value]),
             ProofPart::Cases { motive, .. } => work.push(motive),
+            // Its steps are its own, and its value names them.
+            ProofPart::Sequence { .. } => {}
         }
     }
 }
@@ -279,6 +281,7 @@ const TABLE: &[(Role, Decider)] = &[
     (Role::NoMask, crate::judgment::judged),
     (Role::Full, crate::contents::full),
     (Role::Filled, crate::contents::filled_goal),
+    (Role::FilledCells, crate::contents::filled_cells),
     (Role::Valid, crate::valid::valid),
     (Role::Kept, crate::valid::kept),
 ];
@@ -344,6 +347,31 @@ impl Goal<'_> {
         self.part_bounded(check, type_, more, bounded)
     }
 
+    /// A part of the goal, as `part`, its proof a step of `steps` that
+    /// names it: the local that names it, which a value the decider
+    /// builds may hold, or what was answered where it is not proved.
+    pub(crate) fn named_part(
+        &self,
+        check: &mut Ck<'_>,
+        type_: Value<Unknown>,
+        more: &[(Value<Unknown>, Value<Unknown>)],
+        steps: &mut Vec<ProofStep>,
+    ) -> Elab<Result<Value<Unknown>, Answer>> {
+        match self.part(check, type_, more)? {
+            Answer::Proved(proof) => {
+                let value = proof.placed(steps);
+                let named = check.proof_binder(type_);
+                steps.push(ProofStep {
+                    type_: ProofPart::Value(type_),
+                    value,
+                    names: Some(named),
+                });
+                Ok(Ok(Value::Local(named)))
+            }
+            other => Ok(Err(other)),
+        }
+    }
+
     /// A part of the goal, as `part`, where `bounded` says the facts of
     /// its atoms are found by cases already.
     pub(crate) fn part_bounded(
@@ -371,9 +399,52 @@ impl Goal<'_> {
             decided,
         };
         check.nested(|check| {
+            // A part of function type is decided under its binders, each
+            // a hypothesis there (`language/proofs.md`, Under parameters).
+            let weak = check.weak_head(type_)?;
+            if let (Shape::FunctionType, forced) = check.shape(weak)? {
+                return self.under_binders(check, forced, within);
+            }
             let (at_head, decider) = at_head(check, type_)?;
             let part = self.branch(at_head, within);
             Ok::<_, crate::elaboration::Stop>(proved(check, &part, decider, When::Quietly)?.answer)
+        })
+    }
+
+    /// A part of function type: its binders opened as new variables, each
+    /// a hypothesis, its result a part under them; the proof the function
+    /// of the binders whose body is the result's proof.
+    fn under_binders(
+        &self,
+        check: &mut Ck<'_>,
+        type_: Value<Unknown>,
+        mut within: Within,
+    ) -> Elab<Answer> {
+        let mut telescope = check.telescope(type_)?;
+        let signs = check.signature(&telescope)?;
+        let mut binders = Vec::with_capacity(telescope.count() as usize);
+        for position in 0..telescope.count() as usize {
+            let binder = check.parameter(&telescope)?;
+            let local = check.proof_binder(binder);
+            check.give(&mut telescope, Value::Local(local))?;
+            within.hypotheses.push((Value::Local(local), binder));
+            let mark = signs.get(position).and_then(|sign| sign.mark);
+            binders.push((local, ProofPart::Value(binder), mark));
+        }
+        let result = check.result(&telescope)?;
+        let part = self.branch(type_, within);
+        Ok(match part.part(check, result, &[])? {
+            Answer::Proved(proof) => Answer::Proved(Proof {
+                steps: Vec::new(),
+                result: ProofPart::Function {
+                    binders,
+                    body: Box::new(ProofPart::Sequence {
+                        steps: proof.steps,
+                        result: Box::new(proof.result),
+                    }),
+                },
+            }),
+            other => other,
         })
     }
 
@@ -1040,16 +1111,44 @@ pub(crate) fn answers(check: &mut Ck<'_>, type_: Value<Unknown>, opens: bool) ->
 /// The answer of the decider of the head, or where there is none, of the
 /// arithmetic, then of one constructor, then of a disjunction.
 fn asked(check: &mut Ck<'_>, goal: &Goal<'_>, decider: Option<(Role, Decider)>) -> Elab<Answer> {
-    if let Some((_, decider)) = decider {
-        return decider(check, goal);
-    }
-    match crate::decided::arithmetic(check, goal)? {
-        Answer::NotMine => match one_constructor(check, goal)? {
-            Answer::NotMine => crate::disjunction::disjunction(check, goal),
-            answer => Ok(answer),
+    let answer = match decider {
+        Some((_, decider)) => decider(check, goal)?,
+        None => match crate::decided::arithmetic(check, goal)? {
+            Answer::NotMine => match one_constructor(check, goal)? {
+                Answer::NotMine => crate::disjunction::disjunction(check, goal)?,
+                answer => answer,
+            },
+            answer => answer,
         },
-        answer => Ok(answer),
+    };
+    if !matches!(answer, Answer::Fails(Failure::Refuted { .. }) | Answer::NotMine) {
+        return Ok(answer);
     }
+    // Where the head does not prove the goal, the rules the library
+    // states of it.
+    Ok(match crate::conditional::by_rules(check, goal)? {
+        Ok(proof) => Answer::Proved(proof),
+        Err(undecided) if undecided.is_empty() => answer,
+        Err(undecided) => {
+            let splits = undecided.into_iter().map(Split::Condition);
+            match answer {
+                Answer::Fails(Failure::Refuted {
+                    code,
+                    message,
+                    values,
+                    read,
+                    splits: named,
+                }) => Answer::Fails(Failure::Refuted {
+                    code,
+                    message,
+                    values,
+                    read,
+                    splits: named.into_iter().chain(splits).collect(),
+                }),
+                other => other,
+            }
+        }
+    })
 }
 
 /// A hole whose type is a `type` of one constructor, or a tuple type, is
@@ -1339,16 +1438,16 @@ fn mentioned(part: &ProofPart, values: &mut Vec<Value<Unknown>>) {
             }
             ProofPart::Field(of, _) => work.push(of),
             ProofPart::Function { binders, body } => {
-                work.extend(binders.iter().map(|(_, type_)| type_));
+                work.extend(binders.iter().map(|(_, type_, _)| type_));
                 work.push(body);
             }
             ProofPart::FunctionType { binders, result } => {
-                work.extend(binders.iter().map(|(_, type_)| type_));
+                work.extend(binders.iter().map(|(_, type_, _)| type_));
                 work.push(result);
             }
             ProofPart::Tuple(fields) => work.extend(fields),
             ProofPart::TupleType { binders } => {
-                work.extend(binders.iter().map(|(_, type_)| type_));
+                work.extend(binders.iter().map(|(_, type_, _)| type_));
             }
             ProofPart::Decided(decided) => {
                 values.extend(&decided.hypotheses);
@@ -1363,6 +1462,13 @@ fn mentioned(part: &ProofPart, values: &mut Vec<Value<Unknown>>) {
             ProofPart::NoBranch { scrutinee, motive } => {
                 work.push(scrutinee);
                 work.push(motive);
+            }
+            ProofPart::Sequence { steps, result } => {
+                for step in steps {
+                    work.push(&step.type_);
+                    work.push(&step.value);
+                }
+                work.push(result);
             }
             ProofPart::Cases {
                 motive, branches, ..

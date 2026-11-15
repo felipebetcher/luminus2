@@ -140,6 +140,13 @@ public Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
     from == to
 };
 
+// Gives(P): `P`, stated as a rule of a goal. A lemma whose result is a
+// `Gives` is a rule: a goal that matches `P` is proved by the lemma, each
+// binder `P` does not name a condition, decided where the rule is read
+// (theory.md, Rules of a goal).
+#[role(Gives)]
+public Gives = function (P: Type) -> Type { P };
+
 // ---- Views -------------------------------------------------------------------
 
 // A view reads a type in a number system (proofs.md, Decided arithmetic,
@@ -3212,6 +3219,7 @@ public representation_without_array_is_filled = function (
 
 // A value of a type whose layout holds no array is filled. The checker
 // proves `none` by computation where the type is known: `.Reflexivity`.
+#[role(value_without_array_is_filled)]
 public value_without_array_is_filled = function (T: Type = _, value: T, none: has_array(layout(T)) == .No)
     -> Filled(value) {
     representation_without_array_is_filled(layout(T), rep(value), none)
@@ -3248,14 +3256,13 @@ public prepend_keeps_cells_filled = function (
 };
 
 // Full cells, then full cells.
-#[role(append_keeps_cells_filled)]
 public append_keeps_cells_filled = function (
     T: Type = _,
     left: List(Content(T)),
     right: List(Content(T)),
     first: FilledCells(left),
     second: FilledCells(right),
-) -> FilledCells(append(left, right)) {
+) -> Gives(FilledCells(append(left, right))) {
     match left {
         .Nil { second }
         .Prepend(cell, rest) {
@@ -3271,9 +3278,8 @@ public append_keeps_cells_filled = function (
 
 // The cells of an array full of `items`, each of a type whose every value is
 // filled.
-#[role(contents_of_solid_type_are_filled)]
 public contents_of_solid_type_are_filled = function (T: Type = _, items: List(T), every: Solid(T))
-    -> FilledCells(contents(items)) {
+    -> Gives(FilledCells(contents(items))) {
     match items {
         .Nil { .() }
         .Prepend(head, tail) { (every(head), self(tail, every)) }
@@ -3281,9 +3287,8 @@ public contents_of_solid_type_are_filled = function (T: Type = _, items: List(T)
 };
 
 // Cells that all hold one filled value.
-#[role(replicate_of_filled_is_filled)]
 public replicate_of_filled_is_filled = function (T: Type = _, count: Natural, value: T, here: Filled(value))
-    -> FilledCells(replicate(count, .Initialized(value))) {
+    -> Gives(FilledCells(replicate(count, .Initialized(value)))) {
     match count {
         .Zero { .() }
         .Successor(count1) { (here, self(count1, value, here)) }
@@ -3291,9 +3296,8 @@ public replicate_of_filled_is_filled = function (T: Type = _, count: Natural, va
 };
 
 // The first cells of full cells.
-#[role(take_keeps_cells_filled)]
 public take_keeps_cells_filled = function (T: Type = _, count: Natural, cells: List(Content(T)), all: FilledCells(cells))
-    -> FilledCells(take(count, cells)) {
+    -> Gives(FilledCells(take(count, cells))) {
     match count {
         .Zero { .() }
         .Successor(count1) {
@@ -3311,9 +3315,8 @@ public take_keeps_cells_filled = function (T: Type = _, count: Natural, cells: L
 };
 
 // The cells after the first ones of full cells.
-#[role(drop_keeps_cells_filled)]
 public drop_keeps_cells_filled = function (T: Type = _, count: Natural, cells: List(Content(T)), all: FilledCells(cells))
-    -> FilledCells(drop(count, cells)) {
+    -> Gives(FilledCells(drop(count, cells))) {
     match count {
         .Zero { all }
         .Successor(count1) {
@@ -3331,7 +3334,6 @@ public drop_keeps_cells_filled = function (T: Type = _, count: Natural, cells: L
 };
 
 // Full cells with one of them written with a filled value.
-#[role(update_with_filled_keeps_cells_filled)]
 public update_with_filled_keeps_cells_filled = function (
     T: Type = _,
     cells: List(Content(T)),
@@ -3339,7 +3341,7 @@ public update_with_filled_keeps_cells_filled = function (
     value: T,
     all: FilledCells(cells),
     here: Filled(value),
-) -> FilledCells(update(cells, at, .Initialized(value))) {
+) -> Gives(FilledCells(update(cells, at, .Initialized(value)))) {
     match cells {
         .Nil { .() }
         .Prepend(cell, rest) {
@@ -3365,7 +3367,7 @@ public element_of_filled_contents_is_filled = function (
     index: Natural,
     in_bounds: index < length(items),
     all: FilledCells(contents(items)),
-) -> Filled(nth(items, index, in_bounds)) {
+) -> Gives(Filled(nth(items, index, in_bounds))) {
     match items {
         .Nil { match in_bounds { } }
         .Prepend(head, tail) {
@@ -3379,14 +3381,13 @@ public element_of_filled_contents_is_filled = function (
 
 // A cell of full cells, at an index inside them, is full: what a read at an
 // index that is not known owes of an array in hand (lang.md 3.1).
-#[role(content_of_filled_cells_is_full)]
 public content_of_filled_cells_is_full = function (
     T: Type = _,
     cells: List(Content(T)),
     at: Natural,
     all: FilledCells(cells),
     inside: at < length(cells),
-) -> Full(content_at(cells, at)) {
+) -> Gives(Full(content_at(cells, at))) {
     match cells {
         .Nil { match inside { } }
         .Prepend(cell, rest) {

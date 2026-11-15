@@ -187,10 +187,10 @@ fn fields_proved(
         else {
             return Ok(Err(Answer::NotMine));
         };
-        let binders: Vec<(Local<Unknown>, ProofPart)> = case
+        let binders: Vec<luminus_kernel::PartBinder> = case
             .fields
             .iter()
-            .map(|&(local, field)| (local, ProofPart::Value(field)))
+            .map(|&(local, field)| (local, ProofPart::Value(field), None))
             .collect();
         steps.push(ProofStep {
             type_: ProofPart::FunctionType {
@@ -284,7 +284,7 @@ fn chain(
         motive: Box::new(ProofPart::Value(goal.type_())),
         branches,
     };
-    let binders = vec![(variable, ProofPart::Value(*decision_type))];
+    let binders = vec![(variable, ProofPart::Value(*decision_type), None)];
     Ok(Ok(Proof {
         steps: vec![ProofStep {
             type_: ProofPart::FunctionType {

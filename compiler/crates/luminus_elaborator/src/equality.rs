@@ -2373,7 +2373,7 @@ fn congruence_of_tuple(
         let type_ = check.parameter(&telescope)?;
         if fields.contains(&position) {
             let variable = check.proof_binder(type_);
-            binders.push((variable, Part::Value(type_)));
+            binders.push((variable, Part::Value(type_), None));
             check.give(&mut telescope, Value::Local(variable))?;
         } else {
             check.give(&mut telescope, argument)?;
@@ -2451,7 +2451,7 @@ fn congruence_of_tuple(
             tuple_type.clone(),
             Part::Value(result_type),
             Part::Function {
-                binders: vec![(whole, tuple_type)],
+                binders: vec![(whole, tuple_type, None)],
                 body: Box::new(body),
             },
             left_tuple,
@@ -2526,7 +2526,7 @@ fn congruence_of_field(
             Part::Value(record),
             Part::Value(result_type),
             Part::Function {
-                binders: vec![(variable, Part::Value(record))],
+                binders: vec![(variable, Part::Value(record), None)],
                 body: Box::new(Part::Field(
                     Box::new(Part::Value(Value::Local(variable))),
                     field,
@@ -2610,7 +2610,7 @@ fn congruence_over(
                 Part::Value(argument_type),
                 Part::Value(result_type),
                 Part::Function {
-                    binders: vec![(variable, Part::Value(argument_type))],
+                    binders: vec![(variable, Part::Value(argument_type), None)],
                     body: Box::new(Part::Value(body)),
                 },
                 Part::Value(current[position]),
@@ -3085,7 +3085,7 @@ fn cycle_refuted(
                 Part::Value(argument_type),
                 Part::Value(result_type),
                 Part::Function {
-                    binders: vec![(bound, Part::Value(argument_type))],
+                    binders: vec![(bound, Part::Value(argument_type), None)],
                     body: Box::new(Part::Value(body)),
                 },
                 Part::Value(value_of(reader, field)),
@@ -3125,14 +3125,14 @@ fn cycle_refuted(
         .0;
     let same = check.proof_binder(same_type);
     let function = Part::Function {
-        binders: vec![(variable, Part::Value(of)), (same, Part::Value(same_type))],
+        binders: vec![(variable, Part::Value(of), None), (same, Part::Value(same_type), None)],
         body: Box::new(Part::NoBranch {
             scrutinee: Box::new(Part::Value(Value::Local(same))),
             motive: Box::new(Part::Value(lemmas.empty)),
         }),
     };
     let function_type = Part::FunctionType {
-        binders: vec![(variable, Part::Value(of)), (same, Part::Value(same_type))],
+        binders: vec![(variable, Part::Value(of), None), (same, Part::Value(same_type), None)],
         result: Box::new(Part::Value(lemmas.empty)),
     };
     writing.steps.push(ProofStep {

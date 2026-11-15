@@ -99,9 +99,10 @@ pub struct Rule {
     pub(crate) lemma: Arc<Block>,
     pub(crate) member: Member,
     pub(crate) binders: u32,
-    /// The two sides, terms of the lemma's block under its binders.
+    /// The two sides, terms of the lemma's block under its binders: of
+    /// a rule of a goal (`Gives`), the goal and no right side.
     pub(crate) lhs: Term,
-    pub(crate) rhs: Term,
+    pub(crate) rhs: Option<Term>,
     /// The left side in preorder, and what each position is read from.
     pub(crate) keys: Box<[Key]>,
     pub(crate) terms: Box<[Written]>,
@@ -138,9 +139,10 @@ pub(crate) fn list_constructors(block: &Arc<Block>, type_: Term) -> Option<[Symb
     }
 }
 
-/// The two sides a type states, where it is a function to the known
-/// `Computes`, or `Computes` itself: how many binders, then the sides.
-fn stated(block: &Arc<Block>, type_: Term) -> Option<(u32, Term, Term)> {
+/// What a type states, where it is a function to the known `Computes`
+/// or `Gives`, or one of them itself: how many binders, the left side,
+/// and the right side of an equation, none for a rule of a goal.
+fn stated(block: &Arc<Block>, type_: Term) -> Option<(u32, Term, Option<Term>)> {
     let (binders, result) = match block.form(type_) {
         Form::FunctionType {
             binders, result, ..
@@ -158,10 +160,13 @@ fn stated(block: &Arc<Block>, type_: Term) -> Option<(u32, Term, Term)> {
         return None;
     };
     let (of, member) = named(block, target);
-    if !matches!(of.known(member), Some(Known::Computes { .. })) || arguments.len() != 3 {
-        return None;
+    match (of.known(member), arguments.len()) {
+        (Some(Known::Computes { .. }), 3) => {
+            Some((binders, arguments.get(1), Some(arguments.get(2))))
+        }
+        (Some(Known::Gives), 1) => Some((binders, arguments.get(0), None)),
+        _ => None,
     }
-    Some((binders, arguments.get(1), arguments.get(2)))
 }
 
 impl Rule {
@@ -303,15 +308,13 @@ impl Rule {
                 );
             }
         }
-        let head_is_a_call = matches!(
-            keys.first(),
-            Some(Key::Applied {
-                call: true,
-                arity: 1..,
-                ..
-            })
-        );
-        if !head_is_a_call {
+        // The left side of an equation is a call; a goal may be a
+        // former applied too.
+        let head_is_applied = match keys.first() {
+            Some(Key::Applied { call, arity, .. }) => *arity > 0 && (*call || rhs.is_none()),
+            _ => false,
+        };
+        if !head_is_applied {
             return None;
         }
         let conditions = (0..binders)
@@ -327,6 +330,41 @@ impl Rule {
             terms: terms.into(),
             conditions,
         })
+    }
+
+    /// Whether conversion reads the rule: an equation with no
+    /// condition. Any other is read by the decided procedures alone.
+    #[must_use]
+    pub fn read_by_conversion(&self) -> bool {
+        self.conditions.is_empty() && self.rhs.is_some()
+    }
+
+    /// Whether the rule is of a goal (`Gives`), which proves a goal that
+    /// matches its left side, where a rule of computation reads a call.
+    #[must_use]
+    pub fn of_a_goal(&self) -> bool {
+        self.rhs.is_none()
+    }
+
+    /// Whether the goal of a rule of a goal is a judgment the kernel
+    /// reads off a type by its walk, which an instance states and no
+    /// rule (`language/theory.md`, Rules of a goal).
+    #[must_use]
+    pub fn of_a_judgment(&self) -> bool {
+        let target = match self.lemma.form(self.lhs) {
+            Form::Application { function, .. } => match self.lemma.form(function) {
+                Form::Mention(target, _) => target,
+                _ => return false,
+            },
+            _ => return false,
+        };
+        let (of, member) = named(&self.lemma, target);
+        self.of_a_goal() && of.known(member).and_then(luminus_terms::Judgment::of).is_some()
+    }
+
+    /// The right side, of an equation.
+    pub(crate) fn right(&self) -> Result<Term, crate::rules::run::Wrong> {
+        self.rhs.ok_or(crate::rules::run::Wrong::Malformed)
     }
 
     /// The binders the left side does not name: the conditions.
@@ -598,7 +636,7 @@ impl Rules {
     pub fn with(&self, rule: Arc<Rule>) -> Self {
         let head = rule.head();
         let mut entry = self.heads.get(&head).cloned().unwrap_or_default();
-        if !rule.conditions.is_empty() {
+        if !rule.read_by_conversion() {
             entry.conditional = Some(Node::with(entry.conditional.as_ref(), 1, &rule));
             return Self {
                 heads: self.heads.with(head, entry),

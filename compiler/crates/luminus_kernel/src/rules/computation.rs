@@ -554,7 +554,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let mut value = self
             .state
-            .evaluate(&self.run, instance, rule.rhs, environment)?;
+            .evaluate(&self.run, instance, rule.right()?, environment)?;
         for elimination in &call.eliminations {
             value = self.state.eliminate_value(&self.run, value, *elimination)?;
         }

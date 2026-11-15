@@ -33,19 +33,19 @@ pub enum ProofPart {
     /// of its type, which the values of the body and of the types after
     /// it may mention.
     Function {
-        binders: Vec<(Local<Unknown>, ProofPart)>,
+        binders: Vec<PartBinder>,
         body: Box<ProofPart>,
     },
     /// A function type of the binders, as `Function`.
     FunctionType {
-        binders: Vec<(Local<Unknown>, ProofPart)>,
+        binders: Vec<PartBinder>,
         result: Box<ProofPart>,
     },
     /// A tuple of parts.
     Tuple(Vec<ProofPart>),
     /// A tuple type of the binders, as `Function`: the fields.
     TupleType {
-        binders: Vec<(Local<Unknown>, ProofPart)>,
+        binders: Vec<PartBinder>,
     },
     /// The `match` with no branch on a part, at the type `motive`: a part
     /// of `Empty`, or of an equation no constructor fits.
@@ -63,6 +63,13 @@ pub enum ProofPart {
         proof: Box<ProofPart>,
         value: Box<ProofPart>,
     },
+    /// Steps of its own, each a statement of one sequence, and its value:
+    /// the body of a function a proof writes, whose steps read its
+    /// binders. A step inside it names a step of its own.
+    Sequence {
+        steps: Vec<ProofStep>,
+        result: Box<ProofPart>,
+    },
     /// A proof by cases: the `match` on a variable, at the type `motive`,
     /// which reads no value of it, with a branch for each constructor, in
     /// which the variable is that constructor at the fields.
@@ -72,6 +79,10 @@ pub enum ProofPart {
         branches: Vec<ProofCase>,
     },
 }
+
+/// A binder a part writes: its variable (`proof_binder`), its type and
+/// its mark.
+pub type PartBinder = (Local<Unknown>, ProofPart, Option<Class>);
 
 /// A decided hole (`rules/decided.rs`): its goal, its hypotheses with the
 /// type the reading read each at, the words of its certificate, and the
@@ -462,6 +473,11 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                     .builder
                     .match_(scrutinee, motive, &written, None))
             }
+            // Its steps are its own.
+            ProofPart::Sequence {
+                steps: own,
+                result,
+            } => self.nested(|check| check.proof_body(unknown, own, result, naming)),
             ProofPart::Decided(decided) => self.closed_decided(unknown, decided, naming),
             ProofPart::Cast {
                 from,
@@ -492,18 +508,24 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     fn part_binders(
         &mut self,
         unknown: Unknown,
-        binders: &[(Local<Unknown>, ProofPart)],
+        binders: &[PartBinder],
         naming: &[(Local<Unknown>, u32)],
         steps: &[Variable],
     ) -> Result<(Vec<(Variable, Binder)>, Vec<(Local<Unknown>, u32)>), Escape> {
         let mut naming = naming.to_vec();
         let mut written = Vec::with_capacity(binders.len());
-        for (local, type_) in binders {
+        for (local, type_, mark) in binders {
             let type_ = self.part(unknown, type_, &naming, steps)?;
             let variable = self.run.writing().builder.bind();
             let level = self.run.writing().builder.depth() - 1;
             naming.push((*local, level));
-            written.push((variable, binder(type_)));
+            written.push((
+                variable,
+                Binder {
+                    mark: *mark,
+                    ..binder(type_)
+                },
+            ));
         }
         Ok((written, naming))
     }

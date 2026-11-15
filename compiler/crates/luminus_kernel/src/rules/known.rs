@@ -591,6 +591,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.is_known(equal, |known| matches!(known, Known::Equal { .. }))
                     && self.is_computes(global, equal)?
             }
+            Known::Gives => self.is_gives(global)?,
             Known::Natural => self.is_natural(global)?,
             Known::Integer { natural } => {
                 let natural = self.companion(global, natural)?;
@@ -1540,6 +1541,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let at = self.state.applied(&self.run, function, given)?;
         Ok(self.is_at(at, equal, &variables)?)
+    }
+
+    /// `(P: Type) -> Type`, a definition whose body is its binder.
+    fn is_gives(&mut self, global: Global) -> Rule<'s, bool, R> {
+        let Some(Declaration::Definition { body, .. }) =
+            self.state.declaration(&self.run, global, Part::Body)
+        else {
+            return Ok(false);
+        };
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Some((binders, variables, result)) = self.opened_binders(type_, 1)? else {
+            return Ok(false);
+        };
+        if !matches!(self.weak_head(binders[0])?, Value::Sort(..))
+            || !matches!(self.weak_head(result)?, Value::Sort(..))
+        {
+            return Ok(false);
+        }
+        let function = self.evaluate(body, crate::rules::value::Environment::EMPTY)?;
+        if !matches!(function, Value::Function(_)) {
+            return Ok(false);
+        }
+        let given = self.state.region.reserve(1);
+        self.state.region.give(given.start, variables[0]);
+        let at = self.state.applied(&self.run, function, given)?;
+        Ok(self.same(at, variables[0])?)
     }
 
     /// Opens a function type of exactly `count` binders, answering the

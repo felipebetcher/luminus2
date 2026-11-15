@@ -56,7 +56,9 @@
 //! deep, which the kernel types nesting once a cell: its stack bounds it,
 //! and refuses past that bound.
 
-use luminus_kernel::{LayoutNode, LiteralShape, ScalarKind, Shape, Value};
+use std::cell::RefCell;
+
+use luminus_kernel::{LayoutNode, LiteralShape, ScalarKind, ProofPart, ProofStep, Shape, Value};
 use luminus_terms::{Declaration, Read, Target, Unknown};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
@@ -66,11 +68,11 @@ use crate::deciders::{Answer, Failure, Goal, Proof};
 use crate::elaboration::{Ck, Elab};
 use crate::names::At;
 use crate::roles::Role;
-use crate::unify::Own;
 
 /// The decider of `Valid(T, bytes)` (`deciders.rs`).
 pub(crate) fn valid(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let (own, at) = (goal.own(), goal.at());
+    let parts = Parts::of(goal);
+    let (own, at) = (&parts, goal.at());
     let Some((constructor, held, bytes)) = asked(check, goal.type_())? else {
         return Ok(Answer::NotMine);
     };
@@ -81,7 +83,7 @@ pub(crate) fn valid(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     }
     Ok(
         match valid_proof(check, own, at, constructor, (held, bytes))? {
-            Ok(proof) => Answer::Proved(Proof::value(proof)),
+            Ok(proof) => parts.proof(proof),
             Err(reason) => fails("Valid", reason),
         },
     )
@@ -100,7 +102,7 @@ fn fails(asked: &str, reason: &str) -> Answer {
 /// A proof of `Valid(T, bytes)`, or why there is none.
 fn valid_proof(
     check: &mut Ck<'_>,
-    own: &Own,
+    own: &Parts<'_, '_>,
     at: At,
     constructor: Target,
     (held, bytes): (Value<Unknown>, Value<Unknown>),
@@ -117,7 +119,8 @@ fn valid_proof(
 /// the value and that it is filled, and `bytes_of_valid_value` that its
 /// bytes are those. LUS3005 where none holds.
 pub(crate) fn kept(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let (own, type_, at) = (goal.own(), goal.type_(), goal.at());
+    let parts = Parts::of(goal);
+    let (own, type_, at) = (&parts, goal.type_(), goal.at());
     let (Some((block, kept)), Some((valid_block, valid))) = (
         check.run_mut().role(Role::Kept),
         check.run_mut().role(Role::Valid),
@@ -164,7 +167,7 @@ pub(crate) fn kept(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     // `.Alone`, where the part converts to 1 and the type is whole.
     let alone = check.run_mut().import(block, alone);
     if let Some(proof) = alone_proved(check, own, at, alone, &[held, bytes, part])? {
-        return Ok(Answer::Proved(Proof::value(proof)));
+        return Ok(parts.proof(proof));
     }
     // `.Exact`, at the value `Valid` of the bytes reads.
     let Some(valid_constructor) = check
@@ -202,7 +205,45 @@ pub(crate) fn kept(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     let exact = check.run_mut().import(block, exact);
     let (member, _) = check.member_applied(exact, &[])?;
     let proof = check.value_applied(member, &[held, bytes, part, value, whole, filled, same])?;
-    Ok(Answer::Proved(Proof::value(proof)))
+    Ok(parts.proof(proof))
+}
+
+/// The goal a proof of `Valid` or `Kept` is built for, and the steps of
+/// the parts of it asked on the way, each named by a local that the
+/// values built hold (`Goal::named_part`).
+struct Parts<'g, 'a> {
+    goal: &'g Goal<'a>,
+    steps: RefCell<Vec<ProofStep>>,
+}
+
+impl<'g, 'a> Parts<'g, 'a> {
+    fn of(goal: &'g Goal<'a>) -> Self {
+        Self {
+            goal,
+            steps: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// The proof: the steps asked, then the value.
+    fn proof(&self, value: Value<Unknown>) -> Answer {
+        Answer::Proved(Proof {
+            steps: self.steps.take(),
+            result: ProofPart::Value(value),
+        })
+    }
+
+    /// A part of the goal under the hints, named by a local.
+    fn named(
+        &self,
+        check: &mut Ck<'_>,
+        type_: Value<Unknown>,
+        hints: &[Hint],
+    ) -> Elab<Option<Value<Unknown>>> {
+        let mut steps = self.steps.take();
+        let named = self.goal.named_part(check, type_, hints, &mut steps);
+        self.steps.replace(steps);
+        Ok(named?.ok())
+    }
 }
 
 const KEPT_PADS: &str = "below part 1 the bytes are to be those of the value exactly, and a byte the layout leaves free is not shown empty";
@@ -211,7 +252,7 @@ const KEPT_PADS: &str = "below part 1 the bytes are to be those of the value exa
 /// its sides convert; none otherwise.
 fn alone_proved(
     check: &mut Ck<'_>,
-    own: &Own,
+    own: &Parts<'_, '_>,
     at: At,
     constructor: Target,
     first: &[Value<Unknown>],
@@ -257,12 +298,12 @@ type Hint = (Value<Unknown>, Value<Unknown>);
 /// What reading a value keeps: where the hole stands, and the proofs of
 /// the scalars read.
 struct Reading<'h, 'o> {
-    own: &'o Own,
+    own: &'o Parts<'o, 'o>,
     at: At,
     hints: &'h mut Vec<Hint>,
 }
 
-fn reading<'h, 'o>(own: &'o Own, at: At, hints: &'h mut Vec<Hint>) -> Reading<'h, 'o> {
+fn reading<'h, 'o>(own: &'o Parts<'o, 'o>, at: At, hints: &'h mut Vec<Hint>) -> Reading<'h, 'o> {
     Reading { own, at, hints }
 }
 
@@ -368,7 +409,7 @@ fn to_bytes_item(
 /// The proof where the bytes are `to_bytes(item)`.
 fn of_value(
     check: &mut Ck<'_>,
-    own: &Own,
+    own: &Parts<'_, '_>,
     at: At,
     constructor: Target,
     (held, bytes): (Value<Unknown>, Value<Unknown>),
@@ -424,7 +465,7 @@ const NOT_LONG: &str = "the length of the bytes is not shown to be the size of t
 /// The proof where the bytes are read as they are written.
 fn read(
     check: &mut Ck<'_>,
-    own: &Own,
+    own: &Parts<'_, '_>,
     at: At,
     constructor: Target,
     (held, bytes): (Value<Unknown>, Value<Unknown>),
@@ -496,7 +537,7 @@ fn read(
 /// binder after them, each found by `proved`.
 fn proved_call(
     check: &mut Ck<'_>,
-    own: &Own,
+    own: &Parts<'_, '_>,
     at: At,
     hints: &[Hint],
     target: Target,
@@ -539,7 +580,7 @@ fn reason(field: usize) -> &'static str {
 /// a tuple, which the layout of a type bounds.
 fn proved(
     check: &mut Ck<'_>,
-    own: &Own,
+    own: &Parts<'_, '_>,
     hints: &[Hint],
     goal: Value<Unknown>,
     at: At,
@@ -549,7 +590,7 @@ fn proved(
 
 fn proved_here(
     check: &mut Ck<'_>,
-    own: &Own,
+    own: &Parts<'_, '_>,
     hints: &[Hint],
     goal: Value<Unknown>,
     at: At,
@@ -559,20 +600,11 @@ fn proved_here(
             return Ok(Some(proof));
         }
     }
-    if let Some(fact) = contents::fact(check, own, goal)? {
+    if let Some(fact) = contents::fact(check, own.goal, goal)? {
         return Ok(Some(fact));
     }
-    if let Some(call) = contents::library_call(check, goal, &[Role::Filled, Role::FilledCells])? {
-        let found = match (call.name, &call.arguments[..]) {
-            (Role::Filled, [held, value]) => contents::filled(check, own, *held, *value, at)?,
-            (Role::FilledCells, [held, cells]) => {
-                contents::cells_filled(check, own, *held, *cells, at)?
-            }
-            _ => None,
-        };
-        if found.is_some() {
-            return Ok(found);
-        }
+    if contents::library_call(check, goal, &[Role::Filled, Role::FilledCells])?.is_some() {
+        return own.named(check, goal, hints);
     }
     // A value in hand has every address bounded.
     if let Some(call) = bytes_call(check, goal, Role::Bounded)?
@@ -609,7 +641,8 @@ fn proved_here(
         }
         return Ok(Some(check.tuple_value(&fields)));
     }
-    contents::proved(check, goal, at)
+    let _ = at;
+    own.named(check, goal, hints)
 }
 
 /// `layout(T)`, as the kernel computes it; none where it is stuck.

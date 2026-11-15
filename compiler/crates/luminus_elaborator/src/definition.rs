@@ -504,7 +504,7 @@ fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Pla
         RuleRefused::NoPattern => "its left side is no call of a definition on patterns".to_owned(),
         RuleRefused::ConditionNoGoal(binder) => format!(
             "binder {} of the lemma is not named by its left side, so it is a condition, and \
-             its type is no proposition",
+             its type is no goal: no proposition, and for a rule of a goal of no class `ghost`",
             binder + 1
         ),
         RuleRefused::StatusesDisagree => "its right side is below its left side only where a \
@@ -524,6 +524,9 @@ fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Pla
                  two ways that do not convert"
             )
         }
+        RuleRefused::OfJudgment => "its goal is a judgment read off a type, which an \
+                                    `#[instance]` at a former states"
+            .to_owned(),
         RuleRefused::DoesNotJoin => "its left side computes, by the definitions, to a value \
                                      that does not convert with its right side"
             .to_owned(),
@@ -1411,6 +1414,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
             companion(Role::Equivalent).map(|equivalent| Known::Quotient { equivalent })
         }
         Role::Computes => companion(Role::Equal).map(|equal| Known::Computes { equal }),
+        Role::Gives => Some(Known::Gives),
         Role::Integer => companion(Role::Natural).map(|natural| Known::Integer { natural }),
         Role::FixedInteger => companion(Role::Sign)
             .zip(companion(Role::Width))
@@ -1518,14 +1522,8 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::AtCell
         | Role::FilledCells
         | Role::Solid
-        | Role::ContentOfFilledCellsIsFull
         | Role::PrependKeepsCellsFilled
-        | Role::AppendKeepsCellsFilled
-        | Role::ReplicateOfFilledIsFilled
-        | Role::ContentsOfSolidTypeAreFilled
-        | Role::TakeKeepsCellsFilled
-        | Role::DropKeepsCellsFilled
-        | Role::UpdateWithFilledKeepsCellsFilled
+        | Role::ValueWithoutArrayIsFilled
         | Role::Replicate
         | Role::Valid
         | Role::ToBytes
