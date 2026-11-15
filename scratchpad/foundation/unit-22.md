@@ -30,74 +30,31 @@ constructor's field; and the test that holds each code to one meaning.
 
 ## What is built, in landing steps
 
-1. **One meaning for each code** (built, `ba577b5`).
-   `tests/diagnostics.rs`: every `LUSnnnn` the prose of `language/`
-   writes is a row of `code.rs`, and a section its row names stands
-   around it. A code span or a fenced block is an example and is not
-   read. The rows gain the sections that state their cases (LUS2001 is
-   written in ten). It passes once unit 8's rows LUS2058 and LUS2059
-   land, and lands after them.
-2. **A mark reads `data`.** `//~ ERROR LUS2001 expected="u32"
-   found="u64"`: each `name="text"` after the code is a field of the
-   diagnostic's `data`, compared as `Value` writes it. Fields not named
-   are not compared, so the template stays free and a message may name
-   more. `Value::written` becomes public for it. `tests/CLAUDE.md` says
-   so.
-3. **The printer, and the two sides of a mismatch.**
-   - `luminus_elaborator/src/printer.rs`: a term of the builder or of a
-     frozen block, written as `errors.md`, Terms says, resolved where
-     the error stands: a name the file binds bare, one of a module the
-     file binds behind that name, any other behind the module's whole
-     path; an operator where one stands for the call; a constructor
-     `.name` where the term around gives its type, `Type.name`
-     elsewhere, "the constructor of `T`" with no name; a literal as its
-     number; an unknown as `_`; binders left out by the source
-     (implicit, `= _`) left out (syntax.md, Messages). The names of
-     members of other modules come from one index, made the first time
-     an error of a file names one, and kept for the file. O(the term)
-     per print, plus that index once.
-   - LUS2001 names both types: written where the elaborator holds them
-     (`unify.rs` `compare`, `expression.rs` `fit_or_cast` and
-     `checked`), and where a kernel rule refuses inside, from the two
-     types `Check::fits` tells its run (`Run::fitted`); `Refusal` keeps
-     its shape. Where the two print the same, the first argument that
-     differs, by name. `data`: `expected`, `found`, and `argument`,
-     `expected_argument`, `found_argument` where they print the same.
-   - LUS2002 names the binder its unknown stands for: "cannot infer
-     `T`; write `T = ...`" (syntax.md, Application).
-   - `luminus dump core FILE`: each definition of each block as the
-     printer writes it, every call by its name and every constructor with
-     its type before the dot (a mode of the printer).
-4. **Each message its section names.** Each a program in `tests/`
-   with its `data` marked:
-   - LUS2015: the literal, the type, its range.
-   - LUS2021: the value unification would give, "write `head` here".
-   - LUS2024: the constructors of the type; LUS2014 and LUS2024 call a
-     nameless one "the constructor of `Point`".
-   - LUS2029: the head that stopped it.
-   - LUS3001, LUS3002, LUS3005, LUS3008: what asked for the hole (`_`,
-     a binder left out, an operator, a loop's measure, a cast). LUS3001
-     gives every atom of a counterexample a number, `m/n` at the
-     rational sort, and names each hypothesis read; LUS3008 the product
-     it breaks; LUS3002 the two normal forms and the first place they
-     differ.
-   - LUS3006: the `Mask` reached and where. LUS3007: the token and
-     where it stands.
-   - LUS4018: the request and the candidates read. LUS4019: where each
-     part went, and the token that does not split.
-   - A value of a `ghost` type where a value that runs is asked names
-     the class of the type and why: `type { First, Second }` with no
-     mark is `ghost`, and `free type { ... }` has bytes.
-   - The class a declaration owes, blamed on its own member; LUS2024
-     for the fault LUS2025 gives today where a type reads a value decided
-     late; LUS2053 asked of a default on a constructor's field.
+1. **One meaning for each code**: `tests/diagnostics.rs`, every
+   `LUSnnnn` of the prose of `language/` is a row whose sections stand
+   around it. In the queue with step 4.
+2. **A mark reads `data`** (landed, `8a9eafd`).
+3. **The printer, LUS2001 both sides, LUS2002 its binder** (landed,
+   `d984b15`). `Run::fitted` tells the elaborator the two types the
+   kernel's `fits` refused.
+4. **Messages as data** (in the queue, `cd81ad1`): LUS2014, LUS2015,
+   LUS2024, LUS2029 (`StuckAt::Call`), LUS3001, LUS3006, LUS3008 (goal,
+   what asked, every atom, hypotheses read, the product broken),
+   LUS3002, LUS3007, LUS4003 (`Fault::type_`, the ghost class), LUS4018,
+   LUS4019 (where each part went).
+5. **`luminus dump core`, LUS2021 "write `y` here"** (built, next to land).
 
-5. **Every error of a definition.** `errors.md` keeps one error per
-   top-level definition. The rule becomes one per statement, after
-   Lean's recovery: a failed statement binds its names to nothing, and a
-   later statement that mentions one is not checked, as `not checked:
-   NAME (mentions NAME)` works at the top level. It changes the marks of
-   programs with two errors in one body, so it comes last.
+## Left to a later unit
+
+- Every error of a definition, one per statement (the design is in the
+  report of unit 22): a failed statement's flow is not known, so the
+  count and the tokens after it are not read.
+- From phase 33: the class a declaration owes blamed on its own member;
+  LUS2024 where LUS2025 is given for a type that reads a value decided
+  late; LUS2053 asked of a default on a constructor's field.
+- The printer names a field read off a value whose type is not at hand
+  by its number, and a branch of a `match` by the number of its
+  constructor.
 
 ## What others call, and who hears
 
