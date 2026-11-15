@@ -672,7 +672,9 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
     `p/frozen.lus:30`).
 - **From the library (#965).** `library/programs/read_element_is_content.lus` (examples/exposed,
   table), a second program of a4.3.
-- **From unit 13.** The loop half of `a4/m2/reading_is_knowing.lus`, and
+- **From unit 13.** The straight half of `a4/m2/reading_is_knowing.lus`
+  passes on `main`: a read of a local's cell takes the read's equation
+  apart. The loop half of `a4/m2/reading_is_knowing.lus`, and
   `binders.lus` `looped`, now give LUS5005 where they gave LUS3001. Both
   stand in `tests/meetings/waits.txt` for this unit. If the LUS5005 is a measure the
   loop cannot find, not a read, the plan of this unit moves it to unit 42.
@@ -709,7 +711,8 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   writes its program.
 - **From unit 13.** A token that a call inside a nested block gives back
   is lost (LUS4018): `a2/p2/meet_tokens_leave.lus`, `by_call`, part of
-  a2.16. Twenty lines of `tests/meetings/waits.txt` wait on it.
+  a2.16. Twenty-one lines of `tests/meetings/waits.txt` wait on it, from
+  `tests/memory/binders.lus` and `paths.lus` under the meetings rewrites.
 - **From unit 12.**
   - `loops::label` now takes a part from anywhere in its statement.
   - The meeting's result type named its fields by the elaborator's scope
@@ -1133,7 +1136,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a later argument cast along a differing position;
   - `.Reflexivity` accepted by the hole;
   - an equation at `List(Content(T))` proves nothing at `Array(T, n)`.
-- **Compiler.** `expression.rs`'s casts (`transport`, `cast_over`,
+- **Compiler.** The casts of `casts.rs` (`transport`, `cast_over`,
   `family_of`) and `equality.rs`.
 - **Rows.**
   - a6.23, a6.24: `a6/p2/casts.lus`.
@@ -1442,7 +1445,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - A lambda for a tracked function type: its tokens are its binders,
     and its result is found at its end.
   - A lambda's environment `Kept` (1.15).
-- **Compiler.** The lambda in `expression.rs`, its captures in
+- **Compiler.** The lambda in `functions.rs`, its captures in
   `count.rs`, and the search inside a lambda.
 - **Rows.**
   - a1.3: `a1/p2/function_no_value.lus`.
@@ -1938,11 +1941,11 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 |---|---|---|---|
 | The codes, one table | `luminus_diagnostics/src/code.rs` | the phases before the plan | every unit with a new code (below) |
 | The table of attributes: names, places, arguments | elab `attributes.rs` | 1 (done) | 2 `budget`, 3 `polarity`, 17 `role`, 19 `property` and `reaches`, 25 `instance`, 29 `unfold_closed`, 42 `log` |
-| `not_built` (LUS9004 with its section) | elab `expression.rs` | 2 | every unit that builds a form removes its call |
+| `not_built` (LUS9004 with its section) | elab `expression.rs` | 2 (done) | every unit that builds a form removes its call |
 | `Limits` and the budgets of the run | kernel `run.rs` | 2 | 24 (splits), 43 (measures), 50 (options of the command) |
 | `Context` (frames, `FunctionBody` hiding the loops around), `Unknowns` (trail), `Logs` (absorb, truncate) | elab `context.rs`, `unknowns.rs`, `logs.rs` | 11 (done), 12 (`FunctionBody`) | 13, 15, 16, 18 (the attempt's mark), 40, 41 |
 | A label's entry taking a part from anywhere in its statement; what a part hands out (`read_after`, with the written names its types mention) | elab `loops.rs` (`label`, `read_after`) | 12 (done) | 15, 41 |
-| A value taking its type where nothing is asked: a block's value and a `break`'s | elab `expression.rs` (`takes_its_type`) | 12 (done) | 15, 41 |
+| A value taking its type where nothing is asked: a block's value and a `break`'s | elab `statements.rs` (`takes_its_type`) | 12 (done) | 15, 41 |
 | `Run::bound_as`; `holds_bound` (a `Result`, not for a binding in front) | kernel `run.rs`, `typing.rs` | 12 (done) | 15, 41 |
 | The table of shapes of a `type` nothing binds; `Elaborated::types` | elab `local.rs`, `elaboration.rs` (`shapes`), `names.rs` | 6 (done) | 6b, 55 (a verdict kept by shape) |
 | The C prototype and what does not cross | kernel `crossing.rs` (`Prototype::refusals`), elab `crossing.rs` (symbols) | 7 (done) | 10 (at each copy), 49 (LUS6015), 54 (symbols in the block), 59, 60 |
@@ -1954,7 +1957,10 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | Bringing an older program in line with the rule of entries | `scratchpad/foundation/fix_entries.py` (`tests/CLAUDE.md`) | 8 (done) | every unit that moves an audit program into `tests/` |
 | A site read whole: `Read::of_site` gives `OfSite { path, mentioned }` | `luminus_terms`, kernel `level.rs` | 6b (done) | every reader of a site, the oracle's copy |
 | The stack's limit bounds the stacks in use, reset with the budgets at each definition (`Check::within`) | `luminus_structures/src/stack.rs` | 6b (done) | 52 |
-| `Place { root, steps }` and its three consumers | elab `places.rs` | 13 | 14, 26 (forgetting at an index), 36, 37, 38, 46 (a static root), 47 (bytes) |
+| `Place { root, steps }`: a field, an index or `.dereference`, each step decided by its kind and the type it reaches; three consumers (read, write, `.pointer`) | elab `places.rs` | 13 (done) | 14, 26 (forgetting at an index), 36, 37, 38, 46 (a static root), 47 (bytes) |
+| Which binders get a cell: decided once for every kind (statement locals, pattern and branch fields, function and lambda parameters), from the scoped walk of `blocks.rs` and the binder's type | elab `blocks.rs`, `places.rs` | 13 (done) | 14, 36, 37, 38, 46 |
+| The walk over an expression, split by subject | elab `expression.rs` (operands), `statements.rs`, `functions.rs`, `signatures.rs`, `tuples.rs`, `constructors.rs`, `casts.rs` | 13 (done) | every unit that adds a form |
+| An array value keeps how it was written, so it writes back as an array | kernel `value.rs`, `writer/quote.rs` | 13 (done) | 34, 49 |
 | The registry of roles: `Role`, `Elaboration::role`; the expected type of a role (17b) | elab `library.rs`, `names.rs`, `definition.rs` (`state_known`) | 17, 17b | every unit that reads a member of the library: 18 to 21, 23, 25, 26, 31, 32, 35, 42 to 47 |
 | The printer of core terms, and `data` a test reads | `luminus_diagnostics`, kernel `writer/quote.rs` | 22 | every unit after it writes its messages through it |
 | The driver of deciders: `decide → Proved, Fails, NotMine, Waits` | elab `unify.rs` (`settle`), `decided.rs` | 18 | 19, 20, 24, 27, 30, 32, 48 |
@@ -1995,7 +2001,7 @@ test, since it already works on the messages and what each code shows.
 
 "Stands on" is what it must use and not write again. "Meets" is the units
 that change the same mechanism or the same large file:
-- elab: `expression.rs` 5,000 lines, `equality.rs`, `rows.rs`, `loops.rs`,
+- elab: `equality.rs`, `rows.rs`, `loops.rs`,
   `definition.rs`, `tokens.rs`, `unify.rs`;
 - kernel: `typing.rs`, `count.rs`, `convert.rs`, `layout.rs`.
 
@@ -2009,7 +2015,7 @@ that rename, so it lands alone and early.
 | 4 rule 5 | the walk (3), `needs_tag` (3) | 3 (`walk.rs`); 37, 38 (`rows.rs`); 39 (`layout.rs`) |
 | 5 marks, lowest | the walk (3) | 3; 2 (`convert.rs`) |
 | 6b two faults | the table of shapes (6) | 17 (`definition.rs`) |
-| 9 constants | `not_built` (2) | 2, 8, 13 (`expression.rs`, `literals.rs`) |
+| 9 constants | `not_built` (2) | 30 (`literals.rs`) |
 | 10 copies | constants (9), the C prototype (7), `Check::alone` (4) | 39 (`layout.rs`) |
 | 12 loops | `Context`, `Logs` (11), places (13) | 13, 15, 41 (`loops.rs`); 21 (`count.rs`) |
 | 14 rest of paths | places (13) | 36, 38, 46 (`places.rs`) |
@@ -2025,7 +2031,7 @@ that rename, so it lands alone and early.
 | 24 cases | deciders (18) | 30, 31 |
 | 25 instances | the attribute table (1), roles, numbers (23) | 26, 49 (`operators.rs`) |
 | 26 moves | instances (25), declared leaves (20), the search (16b) | 33, 34, 47 (`tokens.rs`) |
-| 27 casts | deciders (18) | 28 (`equality.rs`); 40 (`expression.rs`) |
+| 27 casts | deciders (18) | 28 (`equality.rs`); `casts.rs` |
 | 28 shared equalities | deciders, numbers (23) | 27 (`equality.rs`); 18, 30 (`unify.rs`) |
 | 29 views | numbers (23), the attribute table | 5, 52 (`convert.rs`) |
 | 30 literals at keys | numbers, cases (24) | 28 (`unify.rs`); 9 (`literals.rs`) |
@@ -2038,7 +2044,7 @@ that rename, so it lands alone and early.
 | 37 records by branch | places (13), rule 5 (4): `Check::built` | 4, 38 (`rows.rs`) |
 | 38 a variant in a cell | places, steps, `needs_tag`, `Full` (32) | 36, 37 (`rows.rs`, `places.rs`) |
 | 39 niches | the walk (3), copies (10), `Check::constructors_built` (4) | 4, 10, 36, 49 (`layout.rs`) |
-| 40 functions and lambdas | entries (8), the search (16b), judgments (19), the engine (21) | 27 (`expression.rs`); 19, 21 (`count.rs`) |
+| 40 functions and lambdas | entries (8), the search (16b), judgments (19), the engine (21) | `functions.rs`; 19, 21 (`count.rs`) |
 | 41 loops carry types | meetings (15), the search, `Logs` (11) | 12, 15 (`loops.rs`); 42 |
 | 42 logs and the trace | meetings (15), the attribute table | 41 |
 | 43 measures | views (29), `Limits` (2) | 44, 45 (`termination.rs`) |
