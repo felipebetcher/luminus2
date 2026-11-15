@@ -1332,6 +1332,30 @@ impl<'s> Callee<'s> {
     }
 }
 
+/// The number system numbers meet in (`language/values.md`, Propositions
+/// over numbers): the `Integer` where one is an `Integer`, a word of a
+/// signed type or of a sign not known, or a number below zero, and the
+/// `Natural` otherwise. Operands meet so, and arguments of one binder
+/// whose type is open where nothing runs (`expression.rs`, `call`).
+pub(crate) fn number_meet(kinds: impl IntoIterator<Item = Numeric>, below_zero: bool) -> Domain {
+    let integer = below_zero
+        || kinds.into_iter().any(|kind| {
+            matches!(
+                kind,
+                Numeric::Integer
+                    | Numeric::Fixed {
+                        signed: None | Some(true),
+                        ..
+                    }
+            )
+        });
+    if integer {
+        Domain::Integer
+    } else {
+        Domain::Natural
+    }
+}
+
 /// What a comparison stands for: the proposition where a sort is
 /// expected, and the function that decides it anywhere else, with
 /// whether that decides the negation, `!=` as `decide_not` of `==`.
@@ -1427,6 +1451,11 @@ impl Spelling<'_> {
 /// Whether a part has no type of its own, a number as written or a
 /// constructor with no type before its dot, and whether it is a number
 /// below zero: it takes the type of the other operand.
+/// Whether a part is a number literal below zero.
+pub(crate) fn below_zero(check: &Ck<'_>, node: Node) -> bool {
+    is_literal(check, &Operand::Node(node)) == Some(true)
+}
+
 fn is_literal(check: &Ck<'_>, operand: &Operand) -> Option<bool> {
     let Operand::Node(node) = operand else {
         return None;
@@ -1470,7 +1499,7 @@ fn typed(check: &mut Ck<'_>, operand: Operand) -> Elab<Operand> {
 /// number or a constructor written as it stands, an operator of
 /// arithmetic over such parts, and a block that is only its value, one
 /// of those. A loop over a stack of its own.
-fn takes_its_type(check: &Ck<'_>, node: Node) -> bool {
+pub(crate) fn takes_its_type(check: &Ck<'_>, node: Node) -> bool {
     let statement = check.run().statement;
     let mut work = vec![node];
     while let Some(node) = work.pop() {
@@ -1817,7 +1846,7 @@ fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Expected<Unknown>) -> 
 /// operands meet in: a word by `natural` or `integer`, a `Natural`
 /// beside an `Integer` by `.NonNegative`, a part with no type of its
 /// own against that type, and any other as it is.
-fn met(
+pub(crate) fn met(
     check: &mut Ck<'_>,
     node: Node,
     form: &'static str,
@@ -1910,7 +1939,7 @@ fn comparison<'s>(
     // An operator of arithmetic is of the `Integer` where a leaf of it
     // is one, is a word of a signed type or of a sign not known, or is
     // a number below zero.
-    let mut integer_inside = false;
+    let mut leaf_kinds = Vec::new();
     for sum in sums.iter().flatten() {
         let mut work = vec![sum];
         while let Some(sum) = work.pop() {
@@ -1918,11 +1947,7 @@ fn comparison<'s>(
                 Sum::Chain(_, parts) => work.extend(parts.iter().map(|(_, part)| part)),
                 Sum::Leaf(leaf) => {
                     negative |= is_literal(check, leaf) == Some(true);
-                    integer_inside |= match numeric_of(check, leaf)? {
-                        Some(Numeric::Integer) => true,
-                        Some(Numeric::Fixed { signed, .. }) => signed != Some(false),
-                        _ => false,
-                    };
+                    leaf_kinds.extend(numeric_of(check, leaf)?);
                 }
             }
         }
@@ -1947,6 +1972,15 @@ fn comparison<'s>(
         || arithmetic.contains(&true)
         || two_types;
     let untyped = kinds.iter().all(Option::is_none);
+    // Two operands with no type of their own, which nothing gives one:
+    // where nothing runs they are numbers of the checker (`values.md`,
+    // Literals), and nothing read waits, so this is what the end of the
+    // definition would decide.
+    let numbers_where_nothing_runs = operands
+        .iter()
+        .all(|operand| matches!(operand, Operand::Node(_)))
+        && sums.iter().all(Option::is_none)
+        && matches!(check.standing(), Standing::Erased);
     // Two parts are compared as parts, and two floats as floats; neither
     // meets another number. A leaf of an operator of arithmetic says so
     // too.
@@ -1971,13 +2005,9 @@ fn comparison<'s>(
     }
     let domain = if part.is_some() {
         part
-    } else if numbers || (untyped && proposition) {
-        let signed = words.iter().any(|(signed, _)| *signed != Some(false));
-        if is(|kind| *kind == Numeric::Integer) || signed || negative || integer_inside {
-            Some(Domain::Integer)
-        } else {
-            Some(Domain::Natural)
-        }
+    } else if numbers || (untyped && proposition) || numbers_where_nothing_runs {
+        let kinds = kinds.iter().flatten().copied().chain(leaf_kinds);
+        Some(number_meet(kinds, negative))
     } else if !words.is_empty() {
         Some(Domain::Machine)
     } else {

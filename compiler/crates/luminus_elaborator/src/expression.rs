@@ -1867,9 +1867,21 @@ pub(crate) fn call<'s>(
     let count = signs.len();
     let called = check.value(&function)?;
     let left_out = left_out_of(check, &filled);
+    let mut met = met_in_one_binder(check, node, function_type, &filled, &left_out)?;
     crate::tokens::calling(check, &telescope, &left_out, |check| {
         check.call(Fresh::NEW, function, &subject, count, |check, parameter| {
             let position = parameter.position;
+            match met.remove(&position) {
+                Some(Met::Binder(type_)) => {
+                    let type_ = check.written_back(type_, parameter.expected)?;
+                    return Ok(Argument::Given(type_));
+                }
+                Some(Met::Entry(entry, part)) => {
+                    let part = checked(check, entry, part.part(), parameter.expected)?;
+                    return Ok(Argument::Given(part));
+                }
+                None => {}
+            }
             // The fuel of a loop that reads a binder given last is given
             // last too. The ask where the other arguments ended is no
             // binder's (`Parameter::before`).
@@ -1884,6 +1896,123 @@ pub(crate) fn call<'s>(
             argument(check, node, filled[position], parameter, &signs[position])
         })
     })
+}
+
+/// What a call gives where its entries meet in one binder.
+enum Met {
+    /// The binder the call leaves out, given the type they meet in.
+    Binder(Value<Unknown>),
+    /// An entry of its own type, walked apart, checked at that type.
+    Entry(Node, luminus_kernel::Walked<Unknown>),
+}
+
+/// Where nothing runs, the entries of the binders whose type is one
+/// binder the call leaves out meet by the rule of numbers, whichever comes
+/// first (`language/values.md`, Propositions over numbers): the binder is
+/// the system they meet in, where they are numbers that are no one type,
+/// and each entry is read there, a word by its view. An entry with no
+/// type of its own takes the type met; one whose type waits leaves the
+/// binder to unification. O(the binders and the entries).
+fn met_in_one_binder(
+    check: &mut Ck<'_>,
+    call: Node,
+    function_type: Value<Unknown>,
+    filled: &[Option<Node>],
+    left_out: &[bool],
+) -> Elab<luminus_structures::Map<usize, Met>> {
+    let mut met = luminus_structures::Map::default();
+    if !matches!(check.standing(), Standing::Erased) {
+        return Ok(met);
+    }
+    let mut telescope = check.telescope(function_type)?;
+    if telescope.given() != 0 {
+        return Ok(met);
+    }
+    // Each binder left out, with the entries whose type is it.
+    let mut binders: Vec<(usize, Value<Unknown>, Vec<usize>)> = Vec::new();
+    for position in 0..telescope.count() as usize {
+        let type_ = check.parameter(&telescope)?;
+        let weak = check.weak_head(type_)?;
+        if let Some(binder) = binders.iter_mut().find(|binder| binder.1 == weak)
+            && filled.get(position).copied().flatten().is_some()
+            && !left_out[position]
+        {
+            binder.2.push(position);
+        }
+        let variable = check.bind(&mut telescope)?;
+        if left_out.get(position) == Some(&true) {
+            binders.push((position, variable, Vec::new()));
+        }
+    }
+    for (binder, _, entries) in binders {
+        if entries.len() < 2 {
+            continue;
+        }
+        let mut kinds = Vec::new();
+        let mut below_zero = false;
+        let mut walked = Vec::new();
+        let mut types: Vec<Value<Unknown>> = Vec::new();
+        let mut numbers = true;
+        for &position in &entries {
+            let Some(entry) = filled[position] else {
+                continue;
+            };
+            if crate::operators::takes_its_type(check, entry) {
+                below_zero |= crate::operators::below_zero(check, entry);
+                continue;
+            }
+            let part = check.walked_apart(|check| infer(check, entry))?;
+            let type_ = part.type_();
+            if check.waits_on(type_)?.is_some() {
+                numbers = false;
+                break;
+            }
+            match check.numeric(type_)? {
+                kind @ (luminus_kernel::Numeric::Natural
+                | luminus_kernel::Numeric::Integer
+                | luminus_kernel::Numeric::Fixed { .. }) => {
+                    kinds.push(kind);
+                }
+                _ => {
+                    numbers = false;
+                    break;
+                }
+            }
+            if !types.contains(&type_) {
+                types.push(type_);
+            }
+            walked.push((position, entry, part));
+        }
+        // Numbers of one type meet in it, as unification has it.
+        let of_one_type = types.len() < 2
+            && !kinds
+                .iter()
+                .any(|kind| matches!(kind, luminus_kernel::Numeric::Natural | luminus_kernel::Numeric::Integer));
+        if !numbers || walked.is_empty() || of_one_type {
+            continue;
+        }
+        let form = "arguments that meet in one binder";
+        let meet = crate::operators::number_meet(kinds, below_zero);
+        let system = match meet {
+            crate::operators::Domain::Integer => Role::Integer,
+            _ => Role::Natural,
+        };
+        let system = crate::literals::library(check, call, system, form)?;
+        let of = check.as_expected(&system)?;
+        let system = check.value(&system)?;
+        met.insert(binder, Met::Binder(system));
+        // Each entry read in the system they meet in, a word by its view.
+        for (position, entry, part) in walked {
+            let operand = Operand::Walked { node: entry, part };
+            let Operand::Walked { part, .. } =
+                crate::operators::met(check, entry, form, operand, meet, of)?
+            else {
+                return Err(Stop::from(luminus_kernel::Wrong::Malformed));
+            };
+            met.insert(position, Met::Entry(entry, part));
+        }
+    }
+    Ok(met)
 }
 
 /// Which binders the entries of a call leave out: those with no entry
