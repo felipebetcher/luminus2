@@ -713,6 +713,40 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
+    /// Whether a value is a call of an operation of a number system,
+    /// which a reading reads by its role whatever its body
+    /// (`Known::Operation`): decided equality takes it as one number of
+    /// the arithmetic and does not open it (`language/proofs.md`, Decided
+    /// equality, Two procedures). O(1).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn is_number_operation(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+        let Value::Neutral(neutral) = self.force(value)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.neutrals[neutral.0];
+        let Some(Elimination::Apply(_)) = node.elimination else {
+            return Ok(false);
+        };
+        let global = match (node.head, node.of) {
+            (Head::Definition(mention), Some(of)) => {
+                let below = self.state.region.neutrals[of.0];
+                if below.of.is_some() || below.elimination.is_some() {
+                    return Ok(false);
+                }
+                mention.global()
+            }
+            (Head::Member(rigid), None) => self.state.region.rigids[rigid.0].global(),
+            _ => return Ok(false),
+        };
+        Ok(matches!(
+            self.known_name(global),
+            Some(Known::Operation { .. })
+        ))
+    }
+
     /// A call of an operation conversion reads, with every operand: the
     /// operation and the member of the system it is stated of. Of the
     /// `Natural`, a call the machine computes (`State::computed_call`),

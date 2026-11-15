@@ -370,6 +370,19 @@ impl Closure {
         self.given[place as usize]
     }
 
+    /// How many equations were given.
+    #[must_use]
+    pub fn given_count(&self) -> u32 {
+        self.given.len() as u32
+    }
+
+    /// The node that names the class of a node: two nodes of one class
+    /// give one name, until a merge.
+    #[must_use]
+    pub fn class_name(&self, node: Node) -> Node {
+        self.class[node.0 as usize]
+    }
+
     /// The difference given in a place.
     #[must_use]
     pub fn difference_given(&self, place: u32) -> (Node, Node) {

@@ -21,10 +21,22 @@
 //! none apart. Only the searcher reads this way: the kernel types the
 //! proof, and reads no closure.
 //!
-//! **Numbers.** Where two calls would be one but for two numbers, the
+//! **Numbers** (`language/proofs.md`, Two procedures). The closure and
+//! the arithmetic tell each other what they find until neither finds
+//! more (`exchanged`), as Nelson and Oppen combine two procedures. A
+//! node of a number type the arithmetic reads is a term both see. A call
+//! of an operation of a number is read as that call and not as what it
+//! opens to, so `p + q` of a fraction type is one number of the
+//! arithmetic and not the parts of the fraction (the purification of
+//! Nelson and Oppen, with the node as the new name). Of each class, each
+//! such node is stated to the arithmetic equal to the first of its
+//! class, a proof the closure writes, so `Equal(.Some(a), .Some(b + 1))`
+//! gives it `a == b + 1`. Where two calls would be one but for two
+//! numbers (`Closure::numbers_asked`, the care graph of cvc5), the
 //! arithmetic is asked of the two, quietly, with the hypotheses in scope
-//! (`decided.rs`), and an equation it decides is given back to the
-//! closure, until none is new.
+//! and what was stated (`decided.rs`), and an equation it decides is
+//! given back to the closure. A member with no body, as `natural` of a
+//! fixed integer, is a head as a call that does not unfold is.
 //!
 //! **Casts.** Where two calls would be one but at a cast position, the
 //! argument of the one is cast to the type the other's has there and read
@@ -284,10 +296,10 @@ pub(crate) fn closure(check: &mut Ck<'_>, goal: &deciders::Goal<'_>) -> Elab<Ans
 /// whether it is of the `Integer`.
 pub(crate) fn of_atoms(
     check: &mut Ck<'_>,
-    (atoms, calls): ReadAtoms<'_>,
+    (atoms, fractions, calls): ReadAtoms<'_>,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
-    if (atoms.is_empty() && calls.is_empty()) || check.run().closing {
+    if (atoms.is_empty() && fractions.is_empty() && calls.is_empty()) || check.run().closing {
         return Ok(Vec::new());
     }
     let mut equations = Vec::new();
@@ -317,6 +329,11 @@ pub(crate) fn of_atoms(
         };
         nodes.push(intern(check, &mut reader, atom, type_)?);
     }
+    for &atom in fractions {
+        if let Some(type_) = check.type_of_waiting(atom)? {
+            intern(check, &mut reader, atom, type_)?;
+        }
+    }
     // The products, quotients and remainders read, each of its type.
     let mut read_calls = Vec::with_capacity(calls.len());
     for &call in calls {
@@ -330,40 +347,14 @@ pub(crate) fn of_atoms(
     for (proof, type_) in equations {
         given(check, &mut reader, proof, type_)?;
     }
+    let mut exchange = Exchange::default();
     if !matches!(
-        reader.closure.close(check.limits().merges),
+        exchanged(check, &mut reader, &lemmas, hypotheses, &mut exchange, None)?,
         Closed::Consistent
     ) {
         return Ok(Vec::new());
     }
-    // The pairs to state: of each atom, the first atom of its class, or a
-    // closed number of it.
-    let mut stated: Vec<(Node, Node)> = Vec::new();
-    for (at, &node) in nodes.iter().enumerate() {
-        let first = nodes[..at]
-            .iter()
-            .copied()
-            .find(|&before| reader.closure.equal(before, node));
-        match first {
-            Some(first) if first != node => stated.push((first, node)),
-            Some(_) => {}
-            // Each closed value of its class: two that differ are a
-            // contradiction the arithmetic reads.
-            None => {
-                for closed in closed_of_class(check, &reader, node)? {
-                    if closed != node {
-                        stated.push((node, closed));
-                    }
-                }
-            }
-        }
-    }
-    let mut made = Vec::with_capacity(stated.len());
-    for (left, right) in stated {
-        if let Some(proof) = stated_equal(check, &reader, &lemmas, left, right)? {
-            made.push(proof);
-        }
-    }
+    let mut made = exchange.shared;
     // A call whose arguments the closure proves equal to closed values,
     // where the call on those computes to a number.
     for &node in &nodes {
@@ -385,9 +376,14 @@ pub(crate) fn of_atoms(
     Ok(made)
 }
 
-/// The atoms of a reading, each with whether it is of the `Integer`, and
-/// the products, quotients and remainders it read.
-pub(crate) type ReadAtoms<'a> = (&'a [(Value<Unknown>, bool)], &'a [Value<Unknown>]);
+/// The atoms of a reading, each with whether it is of the `Integer`, its
+/// atoms of a fraction type, and the products, quotients and remainders
+/// it read.
+pub(crate) type ReadAtoms<'a> = (
+    &'a [(Value<Unknown>, bool)],
+    &'a [Value<Unknown>],
+    &'a [Value<Unknown>],
+);
 
 /// A reader with nothing read.
 fn new_reader(check: &mut Ck<'_>) -> Reader {
@@ -424,29 +420,6 @@ fn closed_in_class(check: &mut Ck<'_>, reader: &Reader, node: Node) -> Elab<Opti
         }
     }
     Ok(None)
-}
-
-/// The nodes of the class of a node that are closed values, one of each
-/// value. O(the class and what its constructors hold).
-fn closed_of_class(check: &mut Ck<'_>, reader: &Reader, node: Node) -> Elab<Vec<Node>> {
-    let mut found: Vec<Node> = Vec::new();
-    for &member in reader.closure.class_of(node) {
-        if !closed(check, reader, member)? {
-            continue;
-        }
-        let value = reader.nodes[member.0 as usize].value;
-        let mut seen = false;
-        for &other in &found {
-            if check.converts_as_it_stands(reader.nodes[other.0 as usize].value, value)? {
-                seen = true;
-                break;
-            }
-        }
-        if !seen {
-            found.push(member);
-        }
-    }
-    Ok(found)
 }
 
 /// Whether a node is a closed value: a number written in binary, or a
@@ -678,57 +651,8 @@ fn search(
     for &(proof, type_) in hypotheses {
         given(check, &mut reader, proof, type_)?;
     }
-    // The closure, the numbers asked of the arithmetic and the arguments
-    // asked cast, until none is new.
-    let mut tried: Vec<(Node, Node)> = Vec::new();
-    let mut cast: Vec<(Node, Node)> = Vec::new();
-    loop {
-        match reader.closure.close(check.limits().merges) {
-            Closed::Stopped => return Ok(Searched::Stopped(Budget::Merges)),
-            Closed::Contradiction(_) => break,
-            Closed::Consistent => {}
-        }
-        if let Some((left, right)) = goal
-            && reader.closure.equal(left, right)
-        {
-            break;
-        }
-        let asked: Vec<(Node, Node)> = reader
-            .closure
-            .numbers_asked()
-            .into_iter()
-            .filter(|pair| !tried.contains(pair))
-            .collect();
-        let mut new = false;
-        for (left, right) in asked {
-            tried.push((left, right));
-            if let Some(proof) = numbers_equal(check, &reader, lemmas, hypotheses, left, right)? {
-                let place = reader.closure.equation(left, right);
-                debug_assert_eq!(place as usize, reader.equations.len());
-                reader.equations.push(proof);
-                new = true;
-            }
-        }
-        // Two calls one but at a cast position: the argument of the one
-        // cast to the type of the other's, read as a node.
-        let asked: Vec<(Node, Node)> = reader
-            .closure
-            .casts_asked()
-            .into_iter()
-            .filter(|pair| !cast.contains(pair))
-            .collect();
-        for (left, right) in asked {
-            cast.push((left, right));
-            if let Some(casts) = arguments_cast(check, &mut reader, left, right)? {
-                reader.closure.cast_congruence(left, right, casts);
-                new = true;
-            }
-        }
-        if !new {
-            break;
-        }
-    }
-    let conflict = match reader.closure.close(check.limits().merges) {
+    let mut exchange = Exchange::default();
+    let conflict = match exchanged(check, &mut reader, lemmas, hypotheses, &mut exchange, goal)? {
         Closed::Contradiction(conflict) => Some(conflict),
         Closed::Stopped => return Ok(Searched::Stopped(Budget::Merges)),
         Closed::Consistent => None,
@@ -765,6 +689,188 @@ fn search(
         (None, None) => return Ok(Searched::Unproved(String::new())),
     };
     Ok(Searched::Found(writing.steps, result))
+}
+
+/// What the closure and the arithmetic told each other in one search
+/// (`language/proofs.md`, Decided equality, Two procedures).
+#[derive(Default)]
+struct Exchange {
+    /// The equations of numbers stated to the arithmetic, each a proof
+    /// the closure wrote and its type.
+    shared: Vec<(Value<Unknown>, Value<Unknown>)>,
+    /// Of each node, an earlier node the arithmetic knows it equal to:
+    /// a forest whose trees are what it knows, by a hypothesis it reads,
+    /// an equation stated or one it proved.
+    known: Vec<u32>,
+    /// The equations given to the closure that were read into `known`.
+    given: u32,
+    /// Each pair of numbers asked of the arithmetic, with how many
+    /// equations had been stated when it was asked: asked again only once
+    /// more are.
+    asked: HashMap<(Node, Node), usize>,
+    /// The pairs of calls asked cast.
+    cast: Vec<(Node, Node)>,
+    /// Whether each node is of a number type the arithmetic reads.
+    numbers: HashMap<Node, bool>,
+}
+
+impl Exchange {
+    fn root(&mut self, node: Node) -> u32 {
+        while self.known.len() <= node.0 as usize {
+            self.known.push(self.known.len() as u32);
+        }
+        let mut at = node.0;
+        while self.known[at as usize] != at {
+            let up = self.known[at as usize];
+            self.known[at as usize] = self.known[up as usize];
+            at = up;
+        }
+        at
+    }
+
+    /// Records that the arithmetic knows two nodes equal: whether it did
+    /// not before.
+    fn know(&mut self, left: Node, right: Node) -> bool {
+        let (left, right) = (self.root(left), self.root(right));
+        if left == right {
+            return false;
+        }
+        let (low, high) = if left < right {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        self.known[high as usize] = low;
+        true
+    }
+
+    fn is_number(&mut self, check: &mut Ck<'_>, reader: &Reader, node: Node) -> bool {
+        if let Some(&number) = self.numbers.get(&node) {
+            return number;
+        }
+        let number = is_number_type(check, reader.nodes[node.0 as usize].type_);
+        self.numbers.insert(node, number);
+        number
+    }
+}
+
+/// Whether a type is a number the arithmetic reads: the `Natural`, the
+/// `Integer`, a fraction type.
+fn is_number_type(check: &mut Ck<'_>, type_: Value<Unknown>) -> bool {
+    matches!(
+        check.numeric(type_),
+        Ok(Numeric::Natural | Numeric::Integer | Numeric::Part | Numeric::Rational)
+    )
+}
+
+/// The closure and the arithmetic, each told what the other found until
+/// neither finds more (Nelson and Oppen, "Simplification by cooperating
+/// decision procedures", TOPLAS 1(2), 1979). Of each class the closure
+/// makes, each node of a number type is stated equal to the first of
+/// its class, a proof the closure writes (`stated_equal`), so `Equal(.Some(a),
+/// .Some(b + 1))` gives the arithmetic `a == b + 1`. Each pair of numbers
+/// that would make two calls one (`Closure::numbers_asked`, the care
+/// graph of cvc5) is asked of the arithmetic with the hypotheses and what
+/// was stated, and an equation it proves is given back to the closure
+/// with its `decided` term. Arguments of two calls one but at a cast
+/// position are cast (`arguments_cast`). Only equalities are shared:
+/// a disjunction of them is split by cases (`cases.rs`).
+///
+/// Each round merges a class or ends, so the rounds are at most the
+/// classes of numbers; a round is one close of the closure and one
+/// search of the arithmetic for each pair asked anew or since more was
+/// stated. It ends where the goal's two sides meet, at a contradiction,
+/// or at the budget of merges.
+fn exchanged(
+    check: &mut Ck<'_>,
+    reader: &mut Reader,
+    lemmas: &Lemmas,
+    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    exchange: &mut Exchange,
+    goal: Option<(Node, Node)>,
+) -> Elab<Closed> {
+    loop {
+        match reader.closure.close(check.limits().merges) {
+            Closed::Consistent => {}
+            stopped => return Ok(stopped),
+        }
+        if let Some((left, right)) = goal
+            && reader.closure.equal(left, right)
+        {
+            return Ok(Closed::Consistent);
+        }
+        shared(check, reader, lemmas, exchange)?;
+        let mut new = false;
+        let mut known: Option<Vec<(Value<Unknown>, Value<Unknown>)>> = None;
+        for (left, right) in reader.closure.numbers_asked() {
+            if exchange.asked.get(&(left, right)) == Some(&exchange.shared.len()) {
+                continue;
+            }
+            exchange.asked.insert((left, right), exchange.shared.len());
+            let known = known.get_or_insert_with(|| {
+                hypotheses.iter().chain(&exchange.shared).copied().collect()
+            });
+            if let Some(proof) = numbers_equal(check, reader, lemmas, known, left, right)? {
+                let place = reader.closure.equation(left, right);
+                debug_assert_eq!(place as usize, reader.equations.len());
+                reader.equations.push(proof);
+                new = true;
+            }
+        }
+        // Two calls one but at a cast position: the argument of the one
+        // cast to the type of the other's, read as a node.
+        for (left, right) in reader.closure.casts_asked() {
+            if exchange.cast.contains(&(left, right)) {
+                continue;
+            }
+            exchange.cast.push((left, right));
+            if let Some(casts) = arguments_cast(check, reader, left, right)? {
+                reader.closure.cast_congruence(left, right, casts);
+                new = true;
+            }
+        }
+        if !new {
+            return Ok(Closed::Consistent);
+        }
+    }
+}
+
+/// States to the arithmetic, of each class, each node of a number type
+/// it does not know equal to the first of its class, and records what it
+/// knows: the equations of numbers given to the closure, which the
+/// arithmetic reads or proved. O(the nodes, and the explanation of each
+/// equation stated).
+fn shared(
+    check: &mut Ck<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    exchange: &mut Exchange,
+) -> Elab<()> {
+    while exchange.given < reader.closure.given_count() {
+        let (left, right) = reader.closure.given(exchange.given);
+        exchange.given += 1;
+        if exchange.is_number(check, reader, left) {
+            exchange.know(left, right);
+        }
+    }
+    let mut firsts: HashMap<Node, Node> = HashMap::new();
+    for at in 0..reader.nodes.len() {
+        let node = Node(at as u32);
+        if !exchange.is_number(check, reader, node) {
+            continue;
+        }
+        let name = reader.closure.class_name(node);
+        let Some(&first) = firsts.get(&name) else {
+            firsts.insert(name, node);
+            continue;
+        };
+        if exchange.know(first, node)
+            && let Some(proof) = stated_equal(check, reader, lemmas, first, node)?
+        {
+            exchange.shared.push(proof);
+        }
+    }
+    Ok(())
 }
 
 /// The proof of a goal whose two sides are one node: `.Reflexivity`.
@@ -1021,6 +1127,7 @@ fn intern_once<'s>(
     let applied = match shape {
         Shape::Rigid(mentioned, arguments) => Some((mentioned.block, mentioned.member, arguments)),
         Shape::Neutral(neutral) => called(check, neutral)
+            .or(without_body(check, neutral)?)
             .map(|(block, member, arguments)| (block, member, Some(arguments))),
         _ => None,
     };
@@ -1066,20 +1173,57 @@ fn intern_once<'s>(
         reader.locals.entry(local).or_default().push(node);
         return Ok(node);
     }
-    // A leaf is one with a leaf of its type it converts with.
+    other_leaf(check, reader, forced, type_)
+}
+
+/// The leaf of a value that is no variable: one with a leaf of its type
+/// it converts with.
+fn other_leaf(
+    check: &mut Ck<'_>,
+    reader: &mut Reader,
+    value: Value<Unknown>,
+    type_: Value<Unknown>,
+) -> Elab<Node> {
     for at in 0..reader.others.len() {
         let other = reader.others[at];
         let read = &reader.nodes[other.0 as usize];
         let (other_value, other_type) = (read.value, read.type_);
         if check.converts_as_it_stands(other_type, type_)?
-            && check.converts_as_it_stands(other_value, forced)?
+            && check.converts_as_it_stands(other_value, value)?
         {
             return Ok(other);
         }
     }
-    let node = leaf(reader, forced, type_);
+    let node = leaf(reader, value, type_);
     reader.others.push(node);
     Ok(node)
+}
+
+/// A call: the block of its member, none for the block in work, the
+/// member and the arguments.
+pub(crate) type Call<'s> = (
+    Option<&'s std::sync::Arc<luminus_terms::Block>>,
+    Member,
+    luminus_kernel::Arguments,
+);
+
+/// A member with no body at its arguments, as `natural(x)` of an
+/// `external`: a head the closure reads as any call that does not
+/// unfold. None for any other neutral.
+fn without_body<'s>(
+    check: &mut Ck<'s>,
+    neutral: luminus_kernel::Neutral<Unknown>,
+) -> Elab<Option<Call<'s>>> {
+    let shape = check.neutral(neutral);
+    let (HeadShape::Member(member), Some(EliminationShape::Apply(arguments)), None) =
+        (shape.head, shape.elimination, shape.of)
+    else {
+        return Ok(None);
+    };
+    let (Shape::Rigid(mentioned, None), _) = check.shape(member)? else {
+        return Ok(None);
+    };
+    Ok(Some((mentioned.block, mentioned.member, arguments)))
 }
 
 /// A value computed as far as it goes, a call opened one step at a time:
@@ -1087,13 +1231,17 @@ fn intern_once<'s>(
 /// whose arguments are then read (`language/proofs.md`, Decided
 /// arithmetic, Terms: a stuck call is an atom), read as written
 /// (`Check::read_through`).
-fn computed(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Value<Unknown>> {
+pub(crate) fn computed(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Value<Unknown>> {
     let mut at = check.read_through(value)?;
     let mut last_call = None;
+    let mut operation = None;
     loop {
         match at {
             Value::Neutral(neutral) if called(check, neutral).is_some() => {
                 last_call = Some(at);
+                if operation.is_none() && check.is_number_operation(at)? {
+                    operation = Some(at);
+                }
                 match check.unfold(neutral)? {
                     Some(next) if check.force(next)? != at => at = check.force(next)?,
                     _ => break,
@@ -1130,8 +1278,19 @@ fn computed(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Value<Unknown>> {
             _ => break,
         }
     }
-    Ok(match (at, last_call) {
-        (Value::Neutral(_), Some(call)) => call,
+    Ok(match (at, last_call, operation) {
+        // A number the arithmetic reads by its operation, as `p + q` of a
+        // fraction type, is not read as what it opens to: it stays the
+        // call, a number the arithmetic is told of (`language/proofs.md`,
+        // Two procedures: a number inside a term is named first, as Nelson
+        // and Oppen purify a term). One that computes to a closed number
+        // or to a variable is that.
+        (_, _, Some(operation))
+            if !matches!(check.shape(at)?.0, Shape::Literal(_) | Shape::Local(_)) =>
+        {
+            operation
+        }
+        (Value::Neutral(_), Some(call), _) => call,
         _ => at,
     })
 }
@@ -1177,11 +1336,7 @@ fn same_stuck(check: &Ck<'_>, before: Value<Unknown>, after: Value<Unknown>) -> 
 pub(crate) fn called<'s>(
     check: &Ck<'s>,
     neutral: luminus_kernel::Neutral<Unknown>,
-) -> Option<(
-    Option<&'s std::sync::Arc<luminus_terms::Block>>,
-    Member,
-    luminus_kernel::Arguments,
-)> {
+) -> Option<Call<'s>> {
     let shape = check.neutral(neutral);
     let (HeadShape::Definition(mentioned), Some(EliminationShape::Apply(arguments))) =
         (shape.head, shape.elimination)
@@ -1350,10 +1505,7 @@ fn tuple_head(
                 break;
             }
         }
-        let number = matches!(
-            check.numeric(types[position]),
-            Ok(Numeric::Natural | Numeric::Integer)
-        );
+        let number = is_number_type(check, types[position]);
         positions.push(if read_later {
             Position::Fixed
         } else if check.is_proposition(types[position])? {
@@ -1577,10 +1729,7 @@ fn read_head<'s>(
         } else if propositions[position] {
             Position::Skipped
         } else {
-            let number = matches!(
-                check.numeric(types[position]),
-                Ok(Numeric::Natural | Numeric::Integer)
-            );
+            let number = is_number_type(check, types[position]);
             Position::Compared { number }
         });
     }

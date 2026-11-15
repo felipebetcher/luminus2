@@ -28,14 +28,16 @@
 //! content that the problem reads as an atom, in the order found
 //! (`contents.rs`, `length_steps`). The problem is read again with them
 //! until a reading brings no new one. Where that does not refute it, the
-//! closure of the equations in scope is asked of the atoms, since it
-//! only adds facts: an atom it proves equal to one met before, or to a
-//! closed value, and a call it proves equal to a call on closed values
-//! or with a closed operand, give an equation (`equality.rs`,
-//! `of_atoms`), and the products, quotients and remainders the reading
-//! read with an operand it proves closed are read among them, each a hole
-//! the closure solves. The problem is read once more. An `Equal` between
-//! terms that are no numbers states no fact to the arithmetic.
+//! closure of the equations in scope is asked, since it only adds facts:
+//! the closure and the arithmetic exchange equalities until neither finds
+//! more, each number of a class the closure makes stated equal to the
+//! first of its class (`equality.rs`, `of_atoms`, `exchanged`), and a
+//! call it proves equal to a call on closed values or with a closed
+//! operand gives an equation; the products, quotients and remainders the
+//! reading read with an operand it proves closed are read among them,
+//! each a hole the closure solves. The problem is read once more. An
+//! `Equal` between terms that are no numbers states no fact to the
+//! arithmetic, but through the numbers it makes equal.
 //!
 //! The laws of a fraction type the reading
 //! asks for (`Run::stated`) are found by the member they name and stated
@@ -138,7 +140,16 @@ fn from_hypotheses(
                 _ => None,
             })
             .collect();
-        let of_closure = crate::equality::of_atoms(check, (&atoms, &reading.calls), &hypotheses)?;
+        let fractions: Vec<Value<Unknown>> = reading
+            .unknowns
+            .iter()
+            .filter_map(|stands| match stands {
+                StandsFor::Fraction(atom) => Some(*atom),
+                _ => None,
+            })
+            .collect();
+        let of_closure =
+            crate::equality::of_atoms(check, (&atoms, &fractions, &reading.calls), &hypotheses)?;
         if !of_closure.is_empty() {
             hypotheses.extend(of_closure);
             let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
@@ -580,9 +591,32 @@ fn atoms(
             StandsFor::Above(atom) => (*atom, values[unknown].minus(&values[unknown + 1])),
             StandsFor::Below(_) | StandsFor::Made | StandsFor::Product(_) => continue,
         };
-        atoms.push((crate::printer::printed(check, atom), value.to_string()));
+        let written = written_atom(check, atom).unwrap_or(atom);
+        atoms.push((crate::printer::printed(check, written), value.to_string()));
     }
     atoms
+}
+
+/// An atom that is a call, written as its head at its arguments each
+/// computed as decided equality reads it (`equality.rs`, `computed`): the
+/// same value whatever an earlier step opened, so a message names it the
+/// same way however the check ran. None for any other atom. O(the
+/// arguments, each computed).
+fn written_atom(check: &mut Ck<'_>, atom: Value<Unknown>) -> Option<Value<Unknown>> {
+    let (luminus_kernel::Shape::Neutral(neutral), _) = check.shape(atom).ok()? else {
+        return None;
+    };
+    let (block, member, arguments) = crate::equality::called(check, neutral)?;
+    let mut values = Vec::with_capacity(arguments.count());
+    for position in 0..arguments.count() {
+        let argument = check.argument_at(arguments, position).ok()?;
+        values.push(crate::equality::computed(check, argument).ok()?);
+    }
+    let import = match block {
+        Some(block) => check.run_mut().import(block, member),
+        None => luminus_terms::Target::Own(member),
+    };
+    Some(check.member_applied(import, &values).ok()?.0)
 }
 
 /// What a failed goal of arithmetic names (`language/proofs.md`,

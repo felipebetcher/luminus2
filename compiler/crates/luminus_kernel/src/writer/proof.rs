@@ -169,6 +169,10 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             Value::Rigid(rigid) => self.state.region.rigids[rigid.0].mention,
             Value::Neutral(neutral) => match self.state.region.neutrals[neutral.0].head {
                 crate::rules::value::Head::Definition(mention) => mention,
+                // A member with no body, at its arguments.
+                crate::rules::value::Head::Member(rigid) => {
+                    self.state.region.rigids[rigid.0].mention
+                }
                 _ => return Ok(None),
             },
             _ => return Ok(None),

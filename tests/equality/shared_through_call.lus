@@ -1,0 +1,4 @@
+// proofs.md, Two procedures: decided equality and decided arithmetic share
+// every equality between terms they both see. `a == b` gives
+// `natural(a) == natural(b)` by congruence, and the arithmetic then refutes.
+f = function (a: u64, b: u64, same: a == b, zero: natural(a) == 0, some: 0 < natural(b)) -> Empty { _ };
