@@ -537,7 +537,8 @@ pub(crate) fn refuted_body(
         scrutinee: Box::new(luminus_kernel::ProofPart::Value(check.value(&proof)?)),
         motive: Box::new(luminus_kernel::ProofPart::Value(expected.type_())),
     };
-    let (unknown, typed) = unknown_at(check, expected, at_node(node), Purpose::Hole { owed: None })?;
+    let (unknown, typed) =
+        unknown_at(check, expected, at_node(node), Purpose::Hole { owed: None })?;
     match check.solve_proof(unknown, &[], &[], &refutation)? {
         Ok(()) => Ok(Some(typed)),
         Err(_) => Err(luminus_kernel::Wrong::Malformed.into()),
