@@ -1,6 +1,6 @@
 # The work left on the compiler, cut into units
 
-This plan cuts what is left into 64 units, in the order they are built.
+This plan cuts what is left into 65 units, in the order they are built.
 When the last is done, the compiler builds every rule of `language/` and
 fast checking stands as `scratchpad/foundation/cache.md` asks. Every one
 of the 299 rows of the seven maps is closed by exactly one unit. Where a
@@ -8,7 +8,8 @@ row is cut in two, each half is named with the unit that closes it.
 
 **Numbers are names.** Sessions use the numbers of the units, so a
 unit keeps its number when the order changes. The order is the order of
-the sections: unit 22 comes third, unit 6b follows unit 6, unit 16b follows unit 16,
+the sections: unit 22 comes third, unit 6b follows unit 6, unit 9b follows unit 10, unit 16b follows
+unit 16,
 and unit 17b follows unit 17.
 
 **How rows are cited.** `a3.17` is the 17th row of the table of
@@ -558,6 +559,34 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Needs.** Unit 9.
 - **Size.** L, about 3,000 lines. No precedent: it is a new pass.
 
+#### 9b. What the checker computes on a path it cannot decide
+
+- **Subject.** The defects unit 9 met outside its rows. One rule judges a
+  constant's writes by their values and another judges checker calls by
+  their path, and the two disagree. This unit makes them one rule, the
+  path's (`path_decided`), and closes the rest of `values.md`, Keys:
+  1. A constant written in an undecided branch and never read is
+     accepted, where `values.md` says LUS2034. The kernel sees a write
+     only through the name bound again after the `match`:
+     `branch = function (x: Flag) -> Flag { n: constant Flag = .Yes;
+     match x { .Yes { mutable n = .No; } .No { } }; .Yes };`
+  2. The same write, read later, gives LUS2034 twice.
+  3. Under `match where()`, with `where` an `external`, a write gives
+     LUS2029 where a checker call gives LUS2034.
+  4. A `Type` binder on a function bound in a body that is not lifted,
+     and on a lambda that runs, is not refused (LUS2018).
+     `chooses_at_compile_time` reads only what is written.
+  5. An or-pattern that covers every constructor counts as undecided
+     (LUS2034), once the text says whether it is (section 2).
+  6. LUS2034 for a call points at its last argument, not at the call.
+     LUS2029 from `decided::fails` carries no `call` field.
+  7. The meetings net knows a checker call by the name of its definition
+     only, so a call through a function value of such a type is missed.
+- **Rows.** The program of each item above, from unit 9's report.
+- **Library and model.** None.
+- **Needs.** Unit 9.
+- **Size.** M, about 2,500 lines.
+
 #### 11. Elaboration by lifetime (done)
 
 - **Done**, on `main`. What it left is placed in units 18 and 41.
@@ -754,6 +783,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   constructor holds the token directly as a field. A deeper token is
   reached only when each level is itself opened so. One walk down the
   fields reaches it at any depth.
+- **From unit 37.** `Check::spent` misses a use through `b.one` as a use of
+  the field the branch's pattern names. A search for that field after
+  `b.one` would offer it again, and the count would then refuse with
+  LUS4001. No program reaches it yet; this unit is the next to search
+  inside a branch.
 - **Library and model.** None.
 - **Needs.**
   - Unit 11.
@@ -885,7 +919,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a6.1: `a6/p2/one_constructor.lus`.
   - a6.2: `a6/p2/contradiction.lus`.
   - a2.8: `a2/p2/match_contradiction.lus`.
-  - a6.13: `a6/p2/filled.lus`, `solid_linear` and `solid_array`.
+  - a6.13: `a6/p2/filled.lus`, `solid_array`. `solid_linear` is unit 24's.
 - **From the library (#965).** Two programs no row names: a decided hole's certificate
   under a branch's hypothesis (arc 208, LUS9003), and `Objective` under a
   refinement (arc 519): `library/programs/decided_hole_hypothesis_of_branch.lus`,
@@ -1037,6 +1071,12 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Rows.**
   - a6.3: `a6/p2/cases.lus`.
   - a6.4: `a6/p2/disjunction.lus`.
+  - a6.13, from unit 18: `a6/p2/filled.lus`, `solid_linear`. `Solid(Coin)`
+    opens to a function type whose result is stuck on a `match` over
+    `rep(value)` of a variable, so it needs a proof by cases
+    (`proofs.md`, Decided holes, Cases). A split inside the `Filled`
+    decider would be a second copy of the rule this unit builds over
+    every decider.
 - **Library and model.** None.
 - **Needs.** Unit 18.
 - **Size.** M, about 2,500 lines.
@@ -1070,6 +1110,9 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   stops with LUS9004 (unit 2). This unit replaces that with the meaning,
   and checks the semantic half of the place: an instance of a trait at a former, in the module of the trait or of
   the former.
+- **From unit 22.** The printer does not write the arithmetic of the
+  machine as operators. It writes an operator only where one stands for
+  the call, so it reads the instance's field this unit makes.
 - **Library and model.** One `#[instance]` per pair of trait and former,
   in the prelude, `fixed_integers.lus`, `memory.lus`, `floats.lus` and
   `rationals.lus`.
@@ -1415,6 +1458,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a2.11: `a2/p2/match_address.lus`.
   - a5.17: `a5/m2/match_address.lus`.
   - a4.2 and the `whole_coin` half of a4.4: `a4/m2/full_variant.lus`.
+- **From unit 37.** The mend owes the index equation where the fields fix
+  an index that does not convert with the cell's, and casts the content
+  along it (`memory.md`, An index). Today that is LUS2001:
+  `type (n: Natural) { Holds(k: Natural): Self(k) }` in a cell of
+  `Self(3)`, after `mutable at.k = m`.
 - **Library and model.** None.
 - **Needs.** Units 32, 33 and 37.
 - **Size.** L, about 3,500 lines (phases 24e).
@@ -1508,6 +1556,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   needs the head decided from the entry and each call before they are
   checked, which is this unit's walk with the parts as unknowns. The
   mark turns with it.
+- **From unit 37.** A `Telescope` is `Copy` but writes its frame in the
+  region, so two copies given different values overwrite each other.
+  Unit 37 met it once and built a second telescope. A telescope that
+  cannot be copied rules it out.
 - **Library and model.** None.
 - **Needs.** Units 15, 16 and 28 (for `fill`).
 - **Size.** L+, about 4,000 lines (`s3 f5`: "large, but it replaces the
@@ -1734,6 +1786,18 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Rows.**
   - a7.37: the command.
   - a5.37, its checker half: `a5/m2/target.lus`.
+- **From unit 22.**
+  - A sort with no site prints as `lowest tracked Type`, one line of
+    `printer.rs`, now that unit 5 is on `main`.
+  - A field read off a value whose type is not at hand prints by its
+    number.
+  - A `match` branch in `dump core` prints by the number of its
+    constructor.
+  - LUS2018 says "the type cannot have this mark" and names no class. One
+    LUS2008 in `arc.lus` has an empty message.
+  - LUS2001's row lists eleven sections, because the text writes the code
+    in each. The text form prints only the section where the error was
+    found.
 - **Library and model.** `std.target`, written per target.
 - **Needs.** Nothing structural.
 - **Size.** S to M, about 2,000 lines with the net.
@@ -1954,7 +2018,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | `Run::bound_as`; `holds_bound` (a `Result`, not for a binding in front) | kernel `run.rs`, `typing.rs` | 12 (done) | 15, 41 |
 | The table of shapes of a `type` nothing binds; `Elaborated::types` | elab `local.rs`, `elaboration.rs` (`shapes`), `names.rs` | 6 (done) | 6b, 55 (a verdict kept by shape) |
 | The C prototype and what does not cross | kernel `crossing.rs` (`Prototype::refusals`), elab `crossing.rs` (symbols) | 7 (done) | 10 (at each copy), 49 (LUS6015), 54 (symbols in the block), 59, 60 |
-| The walk of a type: decomposition, driver, memo, polarity | kernel `walk.rs` | 3 (done) | 4 (can be built), 5 (holds a type), 19 and 20 (declared leaves), 39 (layout), 44 (`Obligations` of its thread) |
+| The walk of a type: decomposition, driver, memo, polarity | kernel `walk.rs` | 3 (done) | 4 (can be built), 9 (`HoldsChosen`), 19 and 20 (declared leaves), 39 (layout), 44 (`Obligations` of its thread) |
 | The lowest level as a sort: `Form::Sort(Option<Class>, Option<Site>)`, no site being the lowest | `luminus_terms/src/form.rs` | 5 (done) | 21 (the content of an invariant), 44 |
 | What a mark changes: `Check::marks_one`, `Check::mark_inside` | kernel | 5 (done) | 19, 20, 40 |
 | `Obligation::Unchanged` and `Given::TrackedBinder` (a tracked function holds its binders as the fields of a value held `tracked`) | kernel `count.rs` | 5 (done) | 21, 40, 41 |
@@ -1966,16 +2030,19 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | Bringing an older program in line with the rule of entries | `scratchpad/foundation/fix_entries.py` (`tests/CLAUDE.md`) | 8 (done) | every unit that moves an audit program into `tests/` |
 | A site read whole: `Read::of_site` gives `OfSite { path, mentioned }` | `luminus_terms`, kernel `level.rs` | 6b (done) | every reader of a site, the oracle's copy |
 | The stack's limit bounds the stacks in use, reset with the budgets at each definition (`Check::within`) | `luminus_structures/src/stack.rs` | 6b (done) | 52 |
-| The fields of a value by its constructor, read one way | kernel `typing.rs` | 37 | 14, 36 (`cells.rs`, `places.rs`), 38 |
-| A use of a refined local sent along its fields to the branch's field local | kernel `count.rs` (`used`) | 37 | 19, 21, 40 |
+| The fields of a value by its constructor, read one way: `Check::fields_by_constructor`; a branch's field placed at its pattern (`Check::field_stands_at`) | kernel `typing.rs` | 37 (done) | 14, 36 (`cells.rs`, `places.rs`), 38 |
+| A use of a refined local sent along its fields to the branch's field local | kernel `count.rs` (`used`, `through_refined`) | 37 (done) |
+| Which fields of a record a write changes, one rule for the use whole and the mend | elab `pieces.rs` (`unwritten`) | 37 (done) | 38 | 19, 21, 40 |
+| A constant as the root of a place, and the cell of a field: `places::Root::Constant`, `cells::field`, `Known::AddressForm`, `Known::Outer` | elab `places.rs`, `cells.rs`; kernel `known.rs` | 14 | 36, 38, 46, 47 |
+| What the checker computes and where: `Known::StaticAddress`, `Check::compiled_here`, `Check::computed_here`, `path_decided`, the walk's `HoldsChosen` | kernel `known.rs`, `count.rs`, `walk.rs` | 9 (done) | 9b, 10, 40, 46 |
 | `Place { root, steps }`: a field, an index or `.dereference`, each step decided by its kind and the type it reaches; three consumers (read, write, `.pointer`) | elab `places.rs` | 13 (done) | 14, 26 (forgetting at an index), 36, 37, 38, 46 (a static root), 47 (bytes) |
 | Which binders get a cell: decided once for every kind (statement locals, pattern and branch fields, function and lambda parameters), from the scoped walk of `blocks.rs` and the binder's type | elab `blocks.rs`, `places.rs` | 13 (done) | 14, 36, 37, 38, 46 |
 | The walk over an expression, split by subject | elab `expression.rs` (operands), `statements.rs`, `functions.rs`, `signatures.rs`, `tuples.rs`, `constructors.rs`, `casts.rs` | 13 (done) | every unit that adds a form |
 | An array value keeps how it was written, so it writes back as an array | kernel `value.rs`, `writer/quote.rs` | 13 (done) | 34, 49 |
 | The registry of roles: `Role`, `Elaboration::role`; the expected type of a role (17b) | elab `library.rs`, `names.rs`, `definition.rs` (`state_known`) | 17, 17b | every unit that reads a member of the library: 18 to 21, 23, 25, 26, 31, 32, 35, 42 to 47 |
-| The printer of core terms, and `data` a test reads | `luminus_diagnostics`, kernel `writer/quote.rs` | 22 | every unit after it writes its messages through it |
-| The driver of deciders: `decide → Proved, Fails, NotMine, Waits` | elab `unify.rs` (`settle`), `decided.rs` | 18 | 19, 20, 24, 27, 30, 32, 48 |
-| The one role of a number's operation, and the one reader of numbers | `luminus_terms/src/form.rs`, kernel `reading.rs`, `arithmetic.rs`, `known.rs` | 23 | 28, 29, 30, 43 |
+| The printer of core terms and `luminus dump core`; the `data` of a message and the test mark that reads it (`//~ ERROR LUS2001 expected="u32"`); `Run::fitted` and `Differ` (the two types a fit refused); `StuckAt::Call`; the test of one meaning per code | elab `printer.rs`, `luminus_diagnostics`, kernel `run.rs` | 22 (done) | every unit writes its messages through it |
+| The driver of deciders: `Decider`, `Answer { Proved, Fails, NotMine, Waits }`, the table `decider(Role)` | elab `deciders.rs`, `unify.rs` (`settle`) | 18 | 19, 20, 24, 27, 30, 32, 48 |
+| The one role of a number's operation, and the one reader of numbers: `Known::Operation`, `Known::View`; the one hook `Run::stated(Stating, block, member)` | `luminus_terms/src/form.rs`, kernel `reading.rs`, `arithmetic.rs`, `known.rs`, `run.rs` | 23 | 28, 29, 30, 43 |
 | The engine over the count's log, one analysis each | kernel `count.rs` (`replay`) | 21 | 12 (what may not end), 19 (LUS4028), 40 (captures), 44 |
 | The table of instances, an operator as an instance's field | elab `operators.rs` | 25 | 26, 34, 47, 49 |
 | Moves of a token as calls through traits | elab `tokens.rs` (`halved`, `joined`, `emptied`, `thawed`) | 26 | 34, 35, 47 |
@@ -2079,7 +2146,7 @@ named in brackets. Two units in different lanes do not rewrite the same
 large file at the same time. Where they meet, it is in a few lines.
 
 1. **Types:** 3 → 4 → 5 → 37 [13] → 39 [10] → 49 [25]
-2. **Keys and faults:** 2 → 6b → 9 → 10 [4] → 14 [13] → 36 [33, 39] → 38 [32, 37]
+2. **Keys and faults:** 2 → 6b → 9 → 10 [4] → 9b → 14 [13] → 36 [33, 39] → 38 [32, 37]
 3. **Decisions:** 8 → 18 [16, 17] → 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
 4. **Paths and loops:** 13 → 12 → 15 → 40 [16b, 19, 21] → 41 [28] → 42
 5. **Roles:** 17 → 17b → 23 [3] → 21 [12] → 19 [18] → 20 → 25 → 29 → 43 → 44 [40] → 45 [42] → 46
@@ -2191,6 +2258,10 @@ LUS2053 (18), and `give().made` (15). A term read twice is no rule but a
 cost of `reading.rs` (23). `library.md`, `main`, lists no `Blocking`,
 which the library expects: unit 44 replaces `Blocking`.
 
+From unit 9: whether an or-pattern that covers every constructor is a
+branch on a value of the program, which `values.md`, Keys, refuses with
+LUS2034 under a checker call (unit 9b).
+
 From unit 2: what code a limit of the block format gives
 (`FreezeError::TooLarge`, today LUS9002), since `errors.md`, Limits,
 names only budgets of the run (unit 54).
@@ -2247,11 +2318,11 @@ but none of these builds the compiler.
 
 | Stage | Units | Hours |
 |---|---|---|
-| 1. Defects | 19 (1 to 16, 6b, 16b, and 22) | about 48 |
+| 1. Defects | 20 (1 to 16, 6b, 9b, 16b, and 22) | about 51 |
 | 2. The checker whole | 35 (17 to 51 with 17b, less 22) | about 96 |
 | 3. The cache | 4 (52 to 55) | about 12 |
 | 4. Code generation | 6 (56 to 61) | about 18 |
-| **Total** | **64** | **about 174** |
+| **Total** | **65** | **about 177** |
 
 The hours are session time on the main line, a third of it in builds and
 tests. They do not count the coordinator's reading of plans and reports.
@@ -2283,10 +2354,10 @@ about 7 days around the clock.
 ## 5. For the user: the plan in a page
 
 The compiler checks about two thirds of the language today. What is left
-comes in 64 pieces of work. Each is about one session of two to three
+comes in 65 pieces of work. Each is about one session of two to three
 and a half hours, and has a fixed list of rules it must make true.
 
-**Stage 1: fix what is wrong (19 pieces, about 48 hours).**
+**Stage 1: fix what is wrong (20 pieces, about 51 hours).**
 - First the compiler stops accepting wrong programs, and stops crashing.
 - The worst defect is a soundness hole: an `external` type former counts
   as positive, so `Bad = ghost type { Make(n: Neg(Self)) }` proves
@@ -2354,5 +2425,5 @@ estimate).**
 - **The text.** Settle the few small points it still leaves open, each
   before the piece that needs it.
 
-**Total:** about 174 hours of sessions, about a week around the clock
+**Total:** about 177 hours of sessions, about a week around the clock
 with one session at a time.
