@@ -288,7 +288,7 @@ pub(crate) struct Elaboration<'s> {
     /// its statement declared it (`definition.rs`, `state_instance`).
     pub(crate) instances_in_work: Vec<(crate::names::Slot, Member)>,
     /// The names of the instances of the block in work whose type failed.
-    pub(crate) instances_failed: Vec<&'s str>,
+    pub(crate) instances_failed: Vec<(&'s str, u32)>,
     /// Each premise of an instance the table gave, an unknown, with the
     /// unknown the instance was given to and the slot and the type of
     /// that one's goal: the chain of goals (`operators.rs`, `from_table`).

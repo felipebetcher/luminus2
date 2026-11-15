@@ -1,0 +1,16 @@
+// An instance of a judgment at a former is a slot of the table like any
+// other (`language/tokens.md`, The table of instances): assumed by an
+// `external` or proved by a definition, with a premise where it holds of
+// the former as it holds of an argument. The kernel checks that its type
+// is the judgment at a type whose head is the former.
+external Held: function (T: Type) -> tracked Type;
+#[instance]
+external held_is_objective: function (T: Type, objective: Objective(T)) -> Objective(Held(T));
+
+external Mark: function (n: Natural) -> tracked Type;
+#[instance]
+external mark_is_objective: function (n: Natural) -> Objective(Mark(n));
+
+// A hole of the judgment at the former is filled from the table.
+objective_mark = ghost function (n: Natural, objective: Objective(Mark(n)) = _) -> Objective(Mark(n)) { objective };
+mark_two = ghost function () -> Objective(Mark(2)) { objective_mark(n = 2) };

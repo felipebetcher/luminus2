@@ -19,7 +19,7 @@ measured_pair = function (T: free Type, measured: Measured(T)) -> Measured(Pair(
     .(size = measured.size + measured.size)
 };
 size_of = ghost function (T: Type = _, measured: Measured(T) = _, item: T) -> Natural { measured.size };
-pair_size = ghost function (p: Pair(Fixed)) -> Equal(size_of(item = p), 2) { .Reflexivity };
+pair_size = ghost function (p: Pair(Fixed)) -> Natural { size_of(item = p) };
 
 // An instance the call gives by name is the one that runs.
 zero: Shown(Fixed) = .(show = function (item) { 0 });

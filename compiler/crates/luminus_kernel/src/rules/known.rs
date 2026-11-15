@@ -19,8 +19,8 @@
 use std::sync::Arc;
 
 use luminus_terms::{
-    Block, Class, Declaration, Instruction, Judged, Known, Member, Memory, Operation, Reach, Read,
-    Stating, Table, Target, View,
+    Block, Class, Declaration, Instruction, Judged, Judgment, Known, Member, Memory, Operation,
+    Reach, Read, Stating, Table, Target, View,
 };
 
 use crate::rules::check::Check;
@@ -80,6 +80,74 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => None,
         })
+    }
+
+    /// Whether a member is an instance of `judgment` at `former`
+    /// (`Known::Instance`): its type, past the binders of a function type,
+    /// is the judgment at a type whose head is the former. O(the binders).
+    fn is_instance(
+        &mut self,
+        global: Global,
+        judgment: Judgment,
+        former: Global,
+    ) -> Rule<'s, bool, R> {
+        let mut type_ = self.state.type_by_rule(&self.run, global)?;
+        while let Value::FunctionType(_) = self.weak_head(type_)? {
+            let mut telescope = self.telescope(type_)?;
+            while telescope.given() < telescope.count() {
+                self.bind(&mut telescope)?;
+            }
+            type_ = self.result(&telescope)?;
+        }
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        let (Some(arguments), Some(of)) = (
+            node.arguments,
+            self.known_name(node.global()).and_then(Judgment::of),
+        ) else {
+            return Ok(false);
+        };
+        if of != judgment || arguments.count() == 0 {
+            return Ok(false);
+        }
+        let argument = self.argument_at(arguments, 0)?;
+        let Value::Rigid(head) = self.weak_head(argument)? else {
+            return Ok(false);
+        };
+        let head = self.state.region.rigids[head.0].global();
+        let same_block = match (self.state.block_of(head), self.state.block_of(former)) {
+            (Some(one), Some(other)) => Arc::ptr_eq(one, other),
+            (None, None) => true,
+            _ => false,
+        };
+        Ok(same_block && head.member == former.member)
+    }
+
+    /// The instance of a judgment at a declared former, from the table of
+    /// instances (`language/tokens.md`, The table of instances): the
+    /// mention the block in work states it read in the role
+    /// `Stating::Instance` of the former, evaluated. Its member was checked
+    /// to be such an instance when its block was admitted
+    /// (`Known::Instance`), whether a definition proves it or an
+    /// `external` assumes it; its type gives the premises, the binders of
+    /// a function type. None where the block states none: the former has
+    /// no instance of the judgment. O(1) past evaluating the mention.
+    ///
+    /// # Errors
+    ///
+    /// `NoRule` where the block states another member there, and the
+    /// bound of the check.
+    pub fn instance_at(
+        &mut self,
+        judgment: Judgment,
+        block: &'s Arc<Block>,
+        former: Member,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        Ok(self
+            .stated_mention(Stating::Instance(judgment), Some((block, former)))?
+            .map(|(_, value)| value))
     }
 
     /// Whether a member is stated to be `known`, companions aside.
@@ -212,6 +280,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     fn known_holds(&mut self, global: Global, known: Known) -> Rule<'s, bool, R> {
         Ok(match known {
+            Known::Instance { judgment, former } => {
+                let former = self.companion(global, former)?;
+                self.is_instance(global, judgment, former)?
+            }
             Known::Unit => self.is_unit(global)?,
             Known::Empty => self.is_empty(global)?,
             Known::Equal { unit, empty } => {

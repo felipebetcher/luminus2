@@ -468,6 +468,12 @@ pub enum Known {
     /// `Splits(T)`, a declared former of one type, decided as
     /// `Objective` is.
     Splits,
+    /// The instance of a judgment at a former, the slot of the table of
+    /// instances it is declared at (`language/tokens.md`, The table of
+    /// instances): its type, past the binders of a function type, is the
+    /// judgment at a type whose head is `former`. Proved by a definition
+    /// or assumed by an `external`.
+    Instance { judgment: Judgment, former: Target },
     /// `Capturable(P)`, a declared former of one type, decided as
     /// `Objective` is but for a declared type of class `tracked`.
     Capturable,
@@ -765,6 +771,10 @@ impl Known {
                 packs,
                 unaligned: target(unaligned),
             },
+            Self::Instance { judgment, former } => Self::Instance {
+                judgment,
+                former: target(former),
+            },
             Self::Rep { layout } => Self::Rep {
                 layout: target(layout),
             },
@@ -816,6 +826,54 @@ impl Known {
     }
 }
 
+/// A judgment the checker reads off a type.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Judgment {
+    /// `Objective(P)`: a `P` does not depend on what a thread has seen.
+    Objective,
+    /// `Splits(T)`: every token a `T` holds has a part.
+    Splits,
+    /// `Capturable(P)`: a `P` is objective held at `ghost`.
+    Capturable,
+    /// The bounds of a mask a type reaches (`language/proofs.md`, Depth),
+    /// which `depth` is the largest of: asked by `reach`, never a goal.
+    Depth,
+}
+
+impl Judgment {
+    /// The judgment a known name is the former of.
+    #[must_use]
+    pub fn of(known: Known) -> Option<Self> {
+        match known {
+            Known::Objective => Some(Self::Objective),
+            Known::Splits => Some(Self::Splits),
+            Known::Capturable => Some(Self::Capturable),
+            _ => None,
+        }
+    }
+
+    /// Whether a fact of the judgment `fact` answers for this one: its
+    /// own, and `Objective` for `Capturable`.
+    #[must_use]
+    pub fn answered_by(self, fact: Self) -> bool {
+        self == fact || (self == Self::Capturable && fact == Self::Objective)
+    }
+
+    /// Whether a declared type of a class has the property, where the
+    /// block states nothing else of its former.
+    #[must_use]
+    pub fn of_class(self, class: Option<Class>) -> bool {
+        match (self, class) {
+            (Self::Capturable, Some(Class::Tracked)) => true,
+            (Self::Objective | Self::Capturable, class) => {
+                matches!(class, Some(Class::Ghost | Class::Free | Class::Proposition))
+            }
+            (Self::Splits, class) => class != Some(Class::Tracked),
+            (Self::Depth, _) => true,
+        }
+    }
+}
+
 /// What a block states it read of a member that plays a role, beside
 /// its terms (`Block::rules`), as the rules that read it ask for it: the
 /// kind of the role, which with the member it names where it names one
@@ -826,6 +884,9 @@ impl Known {
 pub enum Stating {
     /// The lemma of a rule of computation, which names itself.
     Rule,
+    /// The instance of a judgment at the former it names, from the table
+    /// of instances (`Known::Instance`).
+    Instance(Judgment),
     /// What reads the number of an unsigned integer of the former it
     /// names (`NaturalOf`).
     NaturalOf,
@@ -891,6 +952,7 @@ impl Known {
             Self::FractionLaw { law, of } => (Stating::Law(law.kind()), Some(of)),
             Self::Packing { packs, unaligned } => (Stating::Packing { packs }, Some(unaligned)),
             Self::Layout => (Stating::Layout, None),
+            Self::Instance { judgment, former } => (Stating::Instance(judgment), Some(former)),
             _ => return None,
         })
     }

@@ -352,6 +352,9 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
                     && let Some(type_) = entry.type_
                 {
                     let (at, refined) = (entry.place.at, entry.refined);
+                    if from_table(check, hole, type_, at, refined)? {
+                        continue;
+                    }
                     check.nested(|check| {
                         in_own_scope(check, hole, |check, own| {
                             decide(check, own, type_, at, refined, When::Statement)
@@ -497,6 +500,25 @@ fn settle_token(check: &mut Ck<'_>, index: usize) -> Elab<()> {
     Ok(())
 }
 
+/// The stage of the table of instances (`operators.rs`, `from_table`),
+/// in the scope and under the refinement the unknown was made in. Every
+/// place that decides an unknown asks it first, so a hole at a slot the
+/// table fills takes the instance before any hypothesis or decider.
+fn from_table(
+    check: &mut Ck<'_>,
+    unknown: Unknown,
+    type_: Value<Unknown>,
+    at: At,
+    refined: Option<luminus_kernel::Refinement<Unknown>>,
+) -> Elab<bool> {
+    let from = stand_under(check, refined);
+    let filled = in_own_scope(check, unknown, |check, _| {
+        crate::operators::from_table(check, unknown, type_)
+    });
+    stand_under(check, from);
+    filled.map_err(|stop| blame(check, stop, at))
+}
+
 /// Fills one unknown that is still open, where a stage answers for it.
 /// `at_last` says the definition ends: only the type and the table of
 /// instances are asked again, since the other stages answered at the end
@@ -552,16 +574,11 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         Err(Refusal::Wrong(wrong)) => return Err(blame(check, wrong.into(), at)),
     }
     // The table of instances, at the end of the statement and, where the
-    // number was still open then, at the end of the definition.
-    if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. }) {
-        let from = stand_under(check, refined);
-        let filled = in_own_scope(check, unknown, |check, _| {
-            crate::operators::from_table(check, unknown, type_)
-        });
-        stand_under(check, from);
-        if filled.map_err(|stop| blame(check, stop, at))? {
-            return drain(check);
-        }
+    // head was still open then, at the end of the definition.
+    if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. })
+        && from_table(check, unknown, type_, at, refined)?
+    {
+        return drain(check);
     }
     // The decisions of proofs read the hypotheses of the scope the
     // unknown was made in.
@@ -1712,6 +1729,12 @@ pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
             continue;
         };
         let (role, at, refined) = (entry.role.clone(), entry.place.at, entry.refined);
+        if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. })
+            && from_table(check, unknown, type_, at, refined)?
+        {
+            drain(check)?;
+            continue;
+        }
         if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. })
             && in_own_scope(check, unknown, |check, own| hypothesis(check, own, type_))?
         {

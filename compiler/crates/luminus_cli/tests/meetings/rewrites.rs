@@ -1176,10 +1176,29 @@ pub fn cut_of(tree: &SyntaxTree, site: &Site) -> Cut {
 /// rule of computation is not cut, since the rules in force follow the
 /// order of the blocks of a file, and one that takes names from a module
 /// at its top level is a file of a program of several already.
+/// Whether a statement of the top level is written with an attribute of
+/// this name.
+fn has_attribute(statement: Statement<'_>, name: &str) -> bool {
+    let attributes = match statement.statement(statement.root()) {
+        StatementForm::Definition { attributes, .. }
+        | StatementForm::External { attributes, .. } => attributes,
+        _ => None,
+    };
+    attributes
+        .into_iter()
+        .flatten()
+        .any(|attribute| statement.token_text(statement.attribute(attribute).name) == name)
+}
+
 fn another_module(tree: &SyntaxTree) -> Vec<Site> {
     let statements: Vec<_> = tree.statements().collect();
+    // A rule of computation is stated in the module of its head, and an
+    // instance in the module of its trait or of its former: moved to
+    // another module, either is refused there.
     let plain = statements.iter().all(|statement| {
-        name_of(*statement).is_some() && !mentions(*statement, &(0..u32::MAX), "Computes")
+        name_of(*statement).is_some()
+            && !mentions(*statement, &(0..u32::MAX), "Computes")
+            && !has_attribute(*statement, "instance")
     });
     if !plain || statements.len() < 2 {
         return Vec::new();

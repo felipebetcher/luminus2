@@ -188,7 +188,7 @@ pub type Slot = (Key, Key);
 
 /// What a module holds at a slot: the instance, and the names of its
 /// instances whose type failed.
-pub(crate) type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [String]);
+pub(crate) type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [(String, Failure)]);
 
 /// What elaborating a block gives.
 pub struct Elaborated {
@@ -232,7 +232,7 @@ pub struct Elaborated {
     pub instances: Vec<(Slot, Member)>,
     /// The names of the instances of the block whose type failed, which
     /// have no slot: a hole that finds none rests on them.
-    pub instances_failed: Vec<String>,
+    pub instances_failed: Vec<(String, u32)>,
     /// The externals that cross to C, in the order they are written.
     pub symbols: Vec<ExternalSymbol>,
 }
@@ -368,7 +368,7 @@ pub struct Names {
     /// instances of the file (`operators.rs`).
     pub(crate) instances: HashMap<Slot, (Arc<Block>, Member)>,
     /// The instances whose type failed, which have no slot.
-    pub(crate) instances_failed: Vec<String>,
+    pub(crate) instances_failed: Vec<(String, Failure)>,
     /// The place of each block added among them, by its address: a
     /// definition is above those of the blocks before its own in the
     /// order of the rules.
@@ -543,8 +543,13 @@ impl Names {
                     .insert((own(*trait_), own(*former)), (Arc::clone(block), *member));
             }
         }
-        self.instances_failed
-            .extend(elaborated.instances_failed.iter().cloned());
+        for (name, statement) in &elaborated.instances_failed {
+            let failure = Failure {
+                module: Arc::from(self.header.name.as_str()),
+                statement: *statement,
+            };
+            self.instances_failed.push((name.clone(), failure));
+        }
         for export in &elaborated.exports {
             let stands = match (&export.gives, &elaborated.block) {
                 (Gives::Own(Some(member)), Some(block)) => {

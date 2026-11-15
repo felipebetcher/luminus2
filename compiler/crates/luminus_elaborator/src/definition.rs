@@ -215,7 +215,7 @@ pub fn elaborate<'s>(
     let instances = std::mem::take(&mut run.instances_in_work);
     let instances_failed = std::mem::take(&mut run.instances_failed)
         .into_iter()
-        .map(str::to_owned)
+        .map(|(name, statement)| (name.to_owned(), statement))
         .collect();
     let reads = run
         .reads()
@@ -1118,7 +1118,8 @@ fn state_instance(
     let Some(member) = member else {
         let run = check.run_mut();
         let written = run.statement.token_text(name);
-        run.instances_failed.push(written);
+        let statement = run.statement_index;
+        run.instances_failed.push((written, statement));
         return outcome;
     };
     let does_not_fit = |check: &mut Ck<'_>, text: &'static str| {
@@ -1162,8 +1163,47 @@ fn state_instance(
             Message::new("this module declares the instance of this trait at this former twice"),
         ));
     }
+    // An instance of a judgment the kernel reads is stated so, and the
+    // kernel checks it (`Known::Instance`): the walk of a type asks it by
+    // the former (`Check::instance_at`).
+    let ((trait_block, trait_member), (former_block, former_member)) = slot;
+    let judgment =
+        trait_known(check, trait_block, trait_member).and_then(luminus_terms::Judgment::of);
+    if let Some(judgment) = judgment
+        && check.run().writer.known(member).is_none()
+    {
+        let former = match former_block {
+            0 => luminus_terms::Target::Own(former_member),
+            address => {
+                let run = check.run_mut();
+                let Some(block) = run.block_at(address) else {
+                    return Err(luminus_kernel::Wrong::Malformed.into());
+                };
+                run.import(block, former_member)
+            }
+        };
+        let known = luminus_terms::Known::Instance { judgment, former };
+        check.run_mut().writer.state_known(member, Some(known));
+        if check.stated_known(member).is_err() {
+            check.run_mut().writer.state_known(member, None);
+            return Err(does_not_fit(
+                check,
+                "this instance of a judgment does not have the shape the kernel reads it by",
+            ));
+        }
+    }
     check.run_mut().instances_in_work.push((slot, member));
     outcome
+}
+
+/// The name the rules know a member to be, of the block in work where
+/// its address is zero.
+fn trait_known(check: &mut Ck<'_>, address: usize, member: Member) -> Option<luminus_terms::Known> {
+    use luminus_terms::Read as _;
+    match address {
+        0 => check.run().writer.known(member),
+        address => check.run_mut().block_at(address)?.known(member),
+    }
 }
 
 /// States what the rules know of a member that plays a role

@@ -459,8 +459,9 @@ pub(crate) enum InTable<'s> {
         luminus_terms::Member,
     ),
     /// None, where an instance whose type failed, which has no slot, may
-    /// be the one: what asked rests on that definition.
-    RestsOn(&'s str),
+    /// be the one: what asked rests on that definition, of the block in
+    /// work where it has no `Failure`.
+    RestsOn(&'s str, Option<&'s crate::names::Failure>),
     Absent,
 }
 
@@ -473,6 +474,22 @@ impl<'s> crate::elaboration::Elaboration<'s> {
     /// the two: no other module may hold it. A failed instance with a type
     /// keeps its slot, its member assumed at its declared type, so no
     /// other instance takes its place. O(1) expected: three lookups.
+    /// The block a key names by its address, of the file or of another
+    /// module; none for zero, the block in work. O(1) expected.
+    pub(crate) fn block_at(
+        &self,
+        address: usize,
+    ) -> Option<&'s std::sync::Arc<luminus_terms::Block>> {
+        let names: &'s crate::names::Names = self.names;
+        let program: &'s crate::names::Program = self.program;
+        let names = match names.order.contains_key(&address) {
+            true => names,
+            false => &program.home(address)?.names,
+        };
+        let place = *names.order.get(&address)?;
+        names.blocks.get(place as usize)
+    }
+
     pub(crate) fn instance(&self, slot: Slot) -> InTable<'s> {
         if let Some((_, member)) = self.instances_in_work.iter().find(|(at, _)| *at == slot) {
             return InTable::Declared(None, *member);
@@ -487,8 +504,11 @@ impl<'s> crate::elaboration::Elaboration<'s> {
             rests = self
                 .instances_failed
                 .first()
-                .copied()
-                .or(names.instances_failed.first().map(String::as_str));
+                .map(|(name, _)| (*name, None))
+                .or(names
+                    .instances_failed
+                    .first()
+                    .map(|(name, failure)| (name.as_str(), Some(failure))));
         }
         let program: &'s crate::names::Program = self.program;
         for address in [slot.0.0, slot.1.0] {
@@ -499,11 +519,13 @@ impl<'s> crate::elaboration::Elaboration<'s> {
                 if let Some((block, member)) = found {
                     return InTable::Declared(Some(block), *member);
                 }
-                rests = rests.or(failed.first().map(String::as_str));
+                rests = rests.or(failed
+                    .first()
+                    .map(|(name, failure)| (name.as_str(), Some(failure))));
             }
         }
         match rests {
-            Some(name) => InTable::RestsOn(name),
+            Some((name, failure)) => InTable::RestsOn(name, failure),
             None => InTable::Absent,
         }
     }
@@ -546,7 +568,9 @@ pub(crate) fn from_table(
     };
     let (block, member) = match check.run().instance(slot) {
         InTable::Absent => return Ok(false),
-        InTable::RestsOn(name) => return Err(crate::resolve::untyped(check.run_mut(), name)),
+        InTable::RestsOn(name, failure) => {
+            return Err(crate::resolve::untyped(check.run_mut(), name, failure));
+        }
         InTable::Declared(block, member) => (block, member),
     };
     let at = check.run().unknowns.entry(unknown).place.at;
@@ -711,7 +735,7 @@ fn instance_written(check: &mut Ck<'_>, trait_: Role, type_: Value<Unknown>) -> 
             .iter()
             .find(|(_, own)| own.member == Some(member))
             .map(|(name, _)| (*name).to_owned()),
-        InTable::RestsOn(_) | InTable::Absent => None,
+        InTable::RestsOn(..) | InTable::Absent => None,
     }
 }
 

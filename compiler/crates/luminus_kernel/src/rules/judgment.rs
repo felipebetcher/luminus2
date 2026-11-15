@@ -73,52 +73,7 @@ use crate::rules::walk::{Kept, Part, Property, Shape};
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
-/// A judgment the checker reads off a type.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Judgment {
-    /// `Objective(P)`: a `P` does not depend on what a thread has seen.
-    Objective,
-    /// `Splits(T)`: every token a `T` holds has a part.
-    Splits,
-    /// `Capturable(P)`: a `P` is objective held at `ghost`.
-    Capturable,
-    /// The bounds of a mask a type reaches (`language/proofs.md`, Depth),
-    /// which `depth` is the largest of: asked by `reach`, never a goal.
-    Depth,
-}
-
-impl Judgment {
-    /// The judgment a known name is the former of.
-    #[must_use]
-    pub fn of(known: Known) -> Option<Self> {
-        match known {
-            Known::Objective => Some(Self::Objective),
-            Known::Splits => Some(Self::Splits),
-            Known::Capturable => Some(Self::Capturable),
-            _ => None,
-        }
-    }
-
-    /// Whether a fact of the judgment `fact` answers for this one: its
-    /// own, and `Objective` for `Capturable`.
-    #[must_use]
-    pub fn answered_by(self, fact: Self) -> bool {
-        self == fact || (self == Self::Capturable && fact == Self::Objective)
-    }
-
-    /// Whether a declared type of a class has the property, where the
-    /// block states nothing else of its former.
-    fn of_class(self, class: Option<Class>) -> bool {
-        match (self, class) {
-            (Self::Capturable, Some(Class::Tracked)) => true,
-            (Self::Objective | Self::Capturable, class) => {
-                matches!(class, Some(Class::Ghost | Class::Free | Class::Proposition))
-            }
-            (Self::Splits, class) => class != Some(Class::Tracked),
-            (Self::Depth, _) => true,
-        }
-    }
-}
+pub use luminus_terms::Judgment;
 
 /// A goal of a judgment: the judgment, and the type it is asked of.
 pub type Asked<U> = (Judgment, Value<U>);
