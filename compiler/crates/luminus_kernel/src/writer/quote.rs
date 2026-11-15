@@ -1146,10 +1146,24 @@ impl Quote {
         // variable a branch has since learned the constructor of. It is
         // written as what it computes to, since the rule of a `match`
         // would read its scrutinee as that constructor and ask of each
-        // branch hypotheses other than those it was typed with.
-        if let Some(EliminationShape::Match(_)) = shape.elimination {
+        // branch hypotheses other than those it was typed with. Only where
+        // it takes a branch: a weak head that is the same `match` over its
+        // scrutinee opened a step took none, and writing that would open
+        // a definition that calls itself once for each branch it writes.
+        if let Some(EliminationShape::Match(closure)) = shape.elimination {
             let now = check.weak_head(Value::Neutral(neutral))?;
-            if !matches!(now, Value::Neutral(same) if same == neutral) {
+            let same_match = |check: &mut Check<'s, R>, now: Value<Unknown>| {
+                let Value::Neutral(now) = now else {
+                    return false;
+                };
+                let Some(EliminationShape::Match(again)) = check.neutral(now).elimination else {
+                    return false;
+                };
+                let closures = &check.state.region.closures;
+                let (was, is) = (closures[closure.0], closures[again.0]);
+                (was.term, was.environment) == (is.term, is.environment)
+            };
+            if !same_match(check, now) {
                 return self.value(check, now);
             }
         }
