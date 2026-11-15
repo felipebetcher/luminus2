@@ -94,7 +94,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 
 #### 2. Limits and the codes of what is not built (done)
 
-- **Done**, on `main`. What it left is placed in units 5, 6b and 54.
+- **Done**, on `main`. What it left is placed in units 6b and 54.
 - **Subject.** 1.17 and `s2 f6`. Every budget is a setting of the run,
   and passing one is LUS9002. A form not built is LUS9004. LUS9003 is a
   fault alone.
@@ -261,6 +261,12 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a2.10: `a2/p2/match_ended.lus`.
   - a5.1: `a5/m2/candidates_indexed.lus`.
   - a5.3: `a5/m2/build_indexed.lus`.
+- **First step, from unit 3's model.** `Self` under a `positive` argument
+  of a declared former is refused (LUS5004; `language/syntax.md`,
+  Positivity, `41b20c1`). The kernel accepts it today, so this unit
+  brings the walk's positivity level with the text before anything else.
+  #964 found the lemma owed for `Trade`'s `Get` false as stated, and
+  proved what holds.
 - **Library and model.** `exit` and `Exited` of `effects.lus` copied into
   `tests/std`.
 - **Needs.** Unit 3.
@@ -290,11 +296,6 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   `ghost`, a `linear` one `tracked`). Today one passed to a tracked callee,
   to `self` or into its result is LUS4001 (memory 1483, 1499; mutex 398):
   `library/programs/tracked_argument.lus`, `library/programs/tracked_binder_linear.lus`.
-- **From unit 3's model.** Whether `Self` may stand under a `positive`
-  argument of a declared former is with #959. #964 found the lemma owed
-  for `Trade`'s `Get` false as stated, and proved what holds. Once the
-  text decides, this unit brings the walk's positivity level with it. It
-  is the next unit on the walk.
 - **Library and model.** `lowest` on `Invariant`'s `P` and on the kept
   part of `Trade`, in `library/` and `tests/std`.
 - **Needs.** Unit 3.
@@ -2100,9 +2101,6 @@ From unit 2: what code a limit of the block format gives
 (`FreezeError::TooLarge`, today LUS9002), since `errors.md`, Limits,
 names only budgets of the run (unit 54).
 
-From unit 3's model: whether `Self` may stand under a `positive`
-argument of a declared former (unit 5).
-
 ---
 
 ## 3. What may be built beside the main line
@@ -2133,8 +2131,8 @@ but none of these builds the compiler.
     `Trade` monotone in the sides it is positive or negative in, and
     `Pointer(T)` depending on `T` only through its size. `Array`'s
     `strict` binder is owed too. The lemma for `Trade`'s `Get` was false
-    as stated. #964 proved what holds, and the rule it bears on is
-    unit 5's.
+    as stated. #964 proved what holds, and unit 4 refuses `Self` under
+    a `positive` argument (LUS5004).
   - **The rule of a turn that waits** (1.14). Its first stage stands:
     `waits/termination.v` proves it over an abstract system of threads,
     in the fixed form unit 44 builds, and `waits/counterexample.v` shows
