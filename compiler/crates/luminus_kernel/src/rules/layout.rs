@@ -93,20 +93,15 @@ pub(crate) struct Words {
 }
 
 /// What a layout stopped at, kept while `has_layout` asks (`copies.rs`):
-/// each value it read that is not known, and whether a `type` held itself
-/// in a field not behind an address.
+/// each value it read that is not known.
 #[derive(Clone)]
 pub(crate) struct Stuck<U> {
     pub(crate) at: Vec<Value<U>>,
-    pub(crate) holds_itself: bool,
 }
 
 impl<U> Default for Stuck<U> {
     fn default() -> Self {
-        Self {
-            at: Vec::new(),
-            holds_itself: false,
-        }
+        Self { at: Vec::new() }
     }
 }
 
@@ -1139,9 +1134,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 None => type_,
             };
             if declared.is_some() && self.holds_in_work(class_type, in_work)? {
-                if let Some(stuck) = &mut self.layout_stuck {
-                    stuck.holds_itself = true;
-                }
                 return Ok(None);
             }
             let held_erased = matches!(binder.mark, Some(Class::Ghost | Class::Tracked));

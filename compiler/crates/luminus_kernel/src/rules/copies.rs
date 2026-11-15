@@ -461,16 +461,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if laid?.is_some() {
             return Ok(true);
         }
-        // A `type` that holds itself by value has no layout
-        // (`language/compilation.md`, Layout), and is let through until
-        // unit 43 (row a7.22, `by_value` at `Chain(u8)`): before measures
-        // over words, a structural measure over such a type is the one
-        // way a program ends a recursion that runs, and the programs that
-        // do so are rewritten then. A warning meanwhile would mark each of
-        // them for a rewrite that unit 43 makes anyway.
-        if stuck.holds_itself {
-            return Ok(true);
-        }
         // Stuck only where what it read waits on a constant.
         if stuck.at.is_empty() {
             return Ok(false);
