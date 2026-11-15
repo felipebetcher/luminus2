@@ -92,20 +92,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Unit 19.
 - **Size.** M, about 2,500 lines.
 
-#### 25b. Defaults and the holes before them
-
-- **Subject.** A default and the implicit holes of earlier binders are
-  filled in an order the elaborator does not settle:
-  - LUS7001 (`FunctionUnexpected`) where `Order`'s typed-lambda default for
-    a decision meets an instance whose laws are written `_`;
-  - a default does not stand while the implicit holes of earlier fields
-    are open, since defaults are filled before those holes are solved.
-    `orders.lus` works around it with named entries.
-- **Rows.** The two cases, from unit 25's report, and the named entries of
-  `orders.lus` written back as they were.
-- **Needs.** Nothing.
-- **Size.** S to M.
-
 #### 26. Moves through traits
 
 - **Subject.** 1.3 and `s3 f3`:
@@ -278,6 +264,10 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     reaches a quote that opens calls one inside another.
   - The measure of operations does not count `gcd`, so the time of an
     operation still varies with the size of its numbers.
+- **From unit 25b.** Where a field of an instance calls no member of its own
+  and the instance has binders, the operator is written with those binders
+  left out for the end of its statement. Only ghost decisions reach that
+  path today; an operator that runs there needs its program.
 - **Library and model.** None.
 - **Needs.** Units 23 and 24.
 - **Size.** M, about 2,500 lines.
@@ -819,6 +809,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From unit 16b.** Whether the library lines the audit cited in `arc`,
   `chain`, `mutex`, `array_list` and `logical` now pass; only the row
   programs that reduce them were run.
+- **From unit 25b.** A law written `_` that no decider proves now shows
+  LUS2002, where the default's refusal hid it.
 - **Needs.** Every unit of stage 2.
 - **Size.** Unknown: it is what is left when everything else passes.
 
@@ -1063,6 +1055,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | A view is an instance of the trait `View(T, N)` (role `View`), with five lemmas over any view; the fixed integers' view is `view_of_fixed_integer`; `Judgment::View`, `Known::NumberOf`; `views.rs` (`view_of`, `range_of`, `through_goal`, `lemma`); `Check::relation` → `Related { relation, of, left, right }` for any type; `Stated::only_when_closed`, `State::closed_as_they_stand`, `Check::held_step`; `luminus_decide` solves the equalities in force over the whole numbers first (`Bounded::fixed`) | elab `views.rs`; kernel `reading.rs`; `luminus_decide` | 29 | 28, 30, 43 |
 | A condition a decider neither proved nor refuted (`deciders::Split::Condition(goal)`); `Failure::Refuted` with one list of splits; `split_decision(check, goal, when, base, proposition)`; a status per head for the order by which rules end | elab `deciders.rs`, `cases.rs`; kernel `computation.rs` | 31 (done) | 32, 33, 34, 47 |
 | A checkpoint of the whole check (`Check::checkpoint`, `rollback`, `Checkpoint<'s, U, P>`, `Attempt<'s>`), the marks of `Count`, `Recursion`, `State` and `Region` destructured with no rest; `Run::walks`, `Read::tag`, `Kernel::admit_trying`, `TermBuilder::freeze_keeping` | kernel; `luminus_terms` | 11b | 41 (rounds no longer needed), every unit that tries and gives up |
+| A default is the equation of its binder with the default, stated at the end of the statement as a comparison that waits on what it reads; a `decided` term states the type of each hypothesis (`Form::Decided`, `TermBuilder::decided`, `Check::decided`, `DecidedPart`, `Proof::decided` with `types`), checked by the kernel; `Decides::Field` and `Callee::Field` where a field of an instance calls no member of its own | elab `unify.rs`; kernel; `luminus_terms` | 25b (done) | 26, 28, 30 |
 | The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted. `Elaboration::instance(slot) -> InTable::{Declared(block or none, member), RestsOn(name, Failure), Absent}`, with `operators::slot_of(type)` and `operators::applied(target, at)`; every place that decides a hole asks the table first. Kernel: the instance's member states `Known::Instance { judgment, former }`, checked at admission; `Check::instance_at(judgment, former_block, former_member) -> Option<Value>`; the mention keyed by `Stating::Instance(judgment)`. `Judgment` is in `luminus_terms`: a unit that adds a judgment adds its variant there. `unit-25-instance-roles.py` rewrites `#[role(x_of_y), instance]` as `#[instance]` | elab `names.rs`, `operators.rs`; kernel `run.rs`, `known.rs`; `luminus_terms` | 25 (done) | 19, 20, 26 (instances of judgments), 34, 47, 49 |
 | The leaf of a judgment at a declared former of class `ghost` or `tracked`: the instance the table holds, its premises walked (`Check::instance_premises(judgment, node)`, called from `judgment.rs` `declared`; `Judgment::of_declared(class)` says which judgment's instance decides); `Known::Instance` checked to be the former's binders in order, each given to it as itself, then premises each a judgment at a type; the elaborator's `Run::stated` answers `Stating::Instance` from the table. `#[depth(binder)]` on `Declaration::External` (`depth`), read by `Check::depth_binder` | kernel `known.rs`, `judgment.rs`, `oracle/admit.rs`; elab `elaboration.rs` (`stated`); `luminus_terms` | 19 (done) | 20, 26 (`Splits` reads instances of `Splits` until 26 reads `Fractional`), 29 |
 | What a lambda captures: the count's stack of open lambdas (`Count::lambdas`, pushed by `function_begins` for a function that is no join point), the type positions (`Check::enter_type`), `Check::captured` at the rule of a variable, judged in `settle` (`replay/captured.rs`, LUS4028) | kernel `count.rs`, `replay/captured.rs` | 19 (done) | 40 (the environment of a lambda) |
@@ -1176,7 +1169,7 @@ time. Where they meet, it is in a few lines. Done, and so out of the
 lanes: units with no section left.
 
 1. **Copies and cells:** 36 [33] → 38 [32, 33] → 49
-2. **The search:** 25b → 26 [20] → 33 [31] → 34 → 35 → 47 → 48 [32]
+2. **The search:** 26 [20] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 28 → 30 → 50
 4. **The count:** 11b → 11c; 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 29 → 43 → 44 [20, 40] → 46 [45]
@@ -1197,7 +1190,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 11b, 20, 25b, 28 and 29 run; 32 starts as a lane frees.
+Today 11b, 20, 28, 29 and 32 run.
 
 ### Where to start the research, by unit
 
