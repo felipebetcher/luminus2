@@ -277,6 +277,23 @@ were the answer.*
 - Unit 18: the driver had to be made to stand where the hole was made
   and under its refinement (`unify.rs`, `in_own_scope`, `stand_under`),
   since six deciders read the scope where the walk stood. **[code]**
+- Unit 32 (`9f51b831` to `cd92bab8`): seven items of the deciders of
+  contents had one cause: they read the scope where the walk stood, not
+  their goal. Every question such a decider asks is now a part of its
+  goal (`Goal::named_part`), and a part of function type is decided
+  under its binders; `valid.rs` asks its parts the same way.
+  **[report]**
+- Open, unit 20's premises: a premise of an instance that is no
+  judgment is asked by `deciders::quietly(check, premise, ..., None)`,
+  from the hypotheses where the walk stands, inside a decider
+  (`judgment.rs:89`, `cd92bab8`). **[code]** The same kind, a third
+  time.
+
+  `Goal::named_part` does not rule it out for a decider written
+  tomorrow: a decider is a function of `&mut Ck` and `&Goal`, and `Ck`
+  reaches the scope of the walk, the index of hypotheses and `quietly`,
+  which reads that scope where no hypotheses are given. What rules it
+  out is below, under the better structure.
 
 *"Absent" said of what failed.*
 - Unit 20 (`c1995a56`): the walk took an instance whose declaration in
@@ -347,7 +364,9 @@ from a record that holds no open unknown.
   `Failure::Refuted`, a quiet failure and every "no" of the search are
   made by one function of the `Reads` of the reading that found them,
   which gives the blocked answer where the record holds an unknown. The
-  constructors are private to that function. So `held_against_number`
+  constructors are private to that function; `contents::failed`, which
+  builds a `Failure::Refuted` by hand to carry a part's splits (unit
+  32), goes through it too. So `held_against_number`
   is not needed, `waiting_on` goes, `quietly` gives
   `Blocked(blocker)` beside `Refuted`, and the four callers that read
   open as no do not compile until they say what they do with a blocked
@@ -361,6 +380,17 @@ from a record that holds no open unknown.
   given up, passes a check that it holds no young value. A failure
   writes its message before the attempt ends, as `Failure::given_up`
   does by hand today.
+- **A decider reads its goal, never the walk.** The hypotheses of a
+  question are reached through its `Goal` alone: the lookups of the
+  index of hypotheses take a `&Goal`, which answers from what it holds
+  (`Within`, the hypotheses a waiting hole kept) or from the scope it
+  stands in, and `quietly` and `hole_quietly` refuse where a goal is in
+  work (`run.searching` is some): inside a decider a question is a part
+  of the goal (`Goal::part`, `named_part`). This is Lean's discipline
+  that a tactic reads the local context of its goal
+  (`withMainContext`), held here by the type and not by habit. Small,
+  about 200 lines: `unify.rs` (the lookups), `deciders.rs`,
+  `judgment.rs` (its premise as a part), `contents.rs`.
 - **A message is a function of the value.** `quote_settled` opens a
   projection of a value with a constructor at its weak head, so how a
   producer spelled a value does not reach a message. The runner's net
@@ -514,6 +544,16 @@ the stages around them were not made one.
   `at_head` and `answers`, `decide::head`, `operators` `applied` and
   `state_instance` call it. **[report]** Reached the mechanism; to read
   once it is on `main`.
+- Unit 32 (`97dd92da`): eight readers of the type a stuck `match` takes
+  its scrutinee at each asked `type_of_waiting`, and none read an
+  `Array(T, n)` as `List(Content(T))`, so a `match` of `length`,
+  `rep_cells` or `AllFull` stuck on an array was LUS9003. Now one
+  reader, `Check::matched_type`, with `Known::Former` of `Array` stating
+  its companions. **[code]** Reached the mechanism in the kernel. One
+  reader of the same question is left in the elaborator: `cases.rs:233`
+  reads the type of what a `match` waits on by `type_of_waiting` and
+  splits it by its constructors, so a split of an array as its cells is
+  not made there. **[read]**, no program.
 - Open, unit 32 (`library/programs/filled_slice_kernel.lus`, traced by
   unit 63): `Check::is_closed` counts a local that has a value as a
   variable, and `quote_closed` writes it as its value, so the search
