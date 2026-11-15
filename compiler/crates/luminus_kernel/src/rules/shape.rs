@@ -383,15 +383,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.force(&self.run, value)
     }
 
-    /// The head of a goal, read a step at a time: each function type on
-    /// the way is given to `open`, which opens it and gives its result or
-    /// leaves it as the result; each head, a member at its arguments or a
-    /// value that waits, is shown to `stop`, which says what it is where the
-    /// reading stops there, before it is opened one step as a rule that
-    /// compares opens it (`opened_value`). So a definition
+    /// The head of a goal, read a step at a time: each value met on the
+    /// way is shown first to `stop`, which says what it is where the
+    /// reading stops there; a function type it does not stop at is given
+    /// to `open`, which opens it and gives its result or leaves it as the
+    /// result; a member at its arguments or a value that waits is opened
+    /// one step as a rule that compares opens it (`opened_value`). So a definition
     /// that plays a role is met before it unfolds to what it stands for:
     /// the one reader of a goal's head, for the rule of a judgment, the
-    /// driver of the deciders and the table of instances. This is how Lean
+    /// driver of the deciders, the table of instances and what decided
+    /// arithmetic reads of a proposition. This is how Lean
     /// reads the head constant of a goal under reducible unfolding. O(the
     /// steps to the head and the binders opened).
     ///
@@ -411,6 +412,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if let Some(unknown) = self.state.flexible(forced) {
                 return Ok(GoalHead::Waits(unknown));
             }
+            if let Some(said) = stop(self, forced)? {
+                return Ok(GoalHead::Stopped(said, forced));
+            }
             match forced {
                 Value::FunctionType(_) => match open(self, forced)? {
                     Some(opened) => {
@@ -420,9 +424,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     None => return Ok(GoalHead::Result(result)),
                 },
                 Value::Rigid(_) | Value::Neutral(_) | Value::Local(_) => {
-                    if let Some(said) = stop(self, forced)? {
-                        return Ok(GoalHead::Stopped(said, forced));
-                    }
                     // One step, as a rule that compares takes it: a
                     // definition, a rule of computation, a cast, a local
                     // a refinement defined.

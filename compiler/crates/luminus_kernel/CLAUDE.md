@@ -701,8 +701,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `Check::goal_head` (`shape.rs`): the one reader of a goal's head, each
   function type on the way given to whoever opens it, each head shown to
   whoever stops there before it is opened a step as conversion opens it.
-  The deciders' driver, `decide`, the table of instances and the
-  arithmetic's reading of a goal of function type read through it too. A `type`
+  The deciders' driver, `decide`, the table of instances and what
+  decided arithmetic reads of a proposition read through it too; the
+  structure test lists who else may take a step of a goal
+  (`luminus_cli/tests/structure.rs`, `DECIDERS`). A `type`
   met again inside its reading holds (coinduction), and so does one met
   at other type arguments that have the property; at a declared former
   the class answers, or the arguments the walk enters, or an instance

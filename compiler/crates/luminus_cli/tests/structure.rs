@@ -82,6 +82,95 @@ type Decider = (
 );
 
 const DECIDERS: &[Decider] = &[
+    // The head of a goal is read by one reader, `Check::goal_head`: a
+    // step of a value that waits is taken here only by a reader of another
+    // question.
+    (
+        ".unfold(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/equality.rs free computed",
+                "a value computed a call at a time, to the last call it is stuck at: no goal",
+            ),
+            (
+                "luminus_elaborator/src/operators.rs free field_member",
+                "the value of an instance opened to its record: no goal",
+            ),
+            (
+                "luminus_elaborator/src/operators.rs free head_member",
+                "the member a value calls: no goal",
+            ),
+        ],
+    ),
+    (
+        ".opened_value(",
+        "luminus_kernel/src/rules/",
+        &[
+            (
+                "luminus_kernel/src/rules/shape.rs method goal_head",
+                "the one reader of a goal's head",
+            ),
+            (
+                "luminus_kernel/src/rules/convert.rs method compare_waiting",
+                "a side of a comparison opened: conversion's own step",
+            ),
+            (
+                "luminus_kernel/src/rules/convert.rs method opened_side",
+                "a side of a comparison opened: conversion's own step",
+            ),
+            (
+                "luminus_kernel/src/rules/computation.rs method match_node",
+                "a value matched against the left side of a rule of computation",
+            ),
+            (
+                "luminus_kernel/src/rules/equation.rs method number_side",
+                "a side of an equation read as a number",
+            ),
+            (
+                "luminus_kernel/src/rules/reading.rs method fraction_order",
+                "an operand of an order of a fraction type read as a number",
+            ),
+            (
+                "luminus_kernel/src/rules/reading.rs method fraction_variables",
+                "a value read as a variable of a fraction type",
+            ),
+            (
+                "luminus_kernel/src/rules/reading.rs method read_number_once",
+                "a value read as a number",
+            ),
+        ],
+    ),
+    // What the walk of a judgment asks of the facts, a part or a premise
+    // of an instance, is asked by the walk and answered by one reader of
+    // a list of fact types (`Check::facts_answering`); the elaborator's
+    // facts are the scope's, and a premise is a part of the goal.
+    (
+        "FactAsked::",
+        "luminus_kernel/",
+        &[
+            (
+                "luminus_kernel/src/rules/judgment.rs method facts_answering",
+                "the one reader of facts, of whoever holds them as types",
+            ),
+            (
+                "luminus_kernel/src/rules/judgment.rs method leaf",
+                "the walk asks a part",
+            ),
+            (
+                "luminus_kernel/src/rules/judgment.rs method declared",
+                "the walk asks a premise of an instance",
+            ),
+        ],
+    ),
+    (
+        "FactAsked::",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/judgment.rs free judged",
+            "the elaborator's facts: those of the scope at a part, a premise a part of the goal (`Goal::named_part`)",
+        )],
+    ),
     // A member is paired with its block where a mention is resolved, or
     // where a declaration of the block names it: no caller holds a member
     // beside the block of another.

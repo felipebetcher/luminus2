@@ -117,6 +117,7 @@ use crate::rules::check::Check;
 use crate::rules::judgment::Bound;
 use crate::rules::numbers::Computed;
 use crate::rules::run::{Conversion, Run, Wrong};
+use crate::rules::shape::GoalHead;
 use crate::rules::value::{Elimination, Global, Head, Value};
 use luminus_structures::Map;
 
@@ -1156,74 +1157,83 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         reader: &mut Reader<R::Unknown>,
         type_: Value<R::Unknown>,
     ) -> Result<Result<Said, Unread>, Wrong> {
-        let mut value = self.state.force(&self.run, type_)?;
-        loop {
-            self.state.step()?;
-            if self.state.flexible(value).is_some() {
-                return Ok(Err(Unread));
-            }
-            match value {
-                Value::Neutral(neutral) => {
-                    if let Some(said) = self.fraction_order(reader, neutral)? {
-                        return Ok(said);
-                    }
-                    if let Some(call) = self.state.computed_call(&self.run, neutral)
-                        && matches!(
-                            call.computed,
-                            Computed::Operation(Operation::LessOrEqual { .. })
-                        )
-                    {
-                        let (low, high) =
-                            (self.state.operand(&call, 0)?, self.state.operand(&call, 1)?);
-                        let low = match self.read_number(reader, low, Sort::Natural)? {
-                            Ok(low) => low,
-                            Err(unread) => return Ok(Err(unread)),
-                        };
-                        let mut high = match self.read_number(reader, high, Sort::Natural)? {
-                            Ok(high) => high,
-                            Err(unread) => return Ok(Err(unread)),
-                        };
-                        add(&mut high, low, &Integer::from(-1));
-                        return Ok(Ok(Said::Facts(vec![reader.form(high)])));
-                    }
-                    if let Some((Operation::LessOrEqual { .. }, Sort::Integer, operands)) =
-                        self.operation_call(reader, neutral)?
-                    {
-                        let low = match self.read_number(reader, operands[0], Sort::Integer)? {
-                            Ok(low) => low,
-                            Err(unread) => return Ok(Err(unread)),
-                        };
-                        let mut high = match self.read_number(reader, operands[1], Sort::Integer)? {
-                            Ok(high) => high,
-                            Err(unread) => return Ok(Err(unread)),
-                        };
-                        add(&mut high, low, &Integer::from(-1));
-                        return Ok(Ok(Said::Facts(vec![reader.form(high)])));
-                    }
+        let read = self.goal_head(type_, &mut |_, _| Ok(None), &mut |check, value| {
+            check.state.step()?;
+            check.said_at(reader, value)
+        })?;
+        Ok(match read {
+            GoalHead::Stopped(said, _) => said,
+            GoalHead::Waits(_) => Err(Unread),
+            GoalHead::Result(_) => Ok(Said::Nothing),
+        })
+    }
+
+    /// What a proposition read to a head says there: an order, `Empty`,
+    /// `Unit`, an equation, a guarded fact, or the facts of a record of
+    /// propositions. None at any other head, which is opened a step.
+    fn said_at(
+        &mut self,
+        reader: &mut Reader<R::Unknown>,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<Result<Said, Unread>>, Wrong> {
+        match value {
+            Value::Neutral(neutral) => {
+                if let Some(said) = self.fraction_order(reader, neutral)? {
+                    return Ok(Some(said));
                 }
-                Value::Rigid(rigid) => {
-                    let node = self.state.region.rigids[rigid.0];
-                    match self.known_name(node.global()) {
-                        Some(Known::Empty) => return Ok(Ok(Said::Empty)),
-                        Some(Known::Unit) => return Ok(Ok(Said::Holds)),
-                        Some(Known::Equal { .. }) => return self.equation(reader, value),
-                        _ => {}
-                    }
+                if let Some(call) = self.state.computed_call(&self.run, neutral)
+                    && matches!(
+                        call.computed,
+                        Computed::Operation(Operation::LessOrEqual { .. })
+                    )
+                {
+                    let (low, high) =
+                        (self.state.operand(&call, 0)?, self.state.operand(&call, 1)?);
+                    let low = match self.read_number(reader, low, Sort::Natural)? {
+                        Ok(low) => low,
+                        Err(unread) => return Ok(Some(Err(unread))),
+                    };
+                    let mut high = match self.read_number(reader, high, Sort::Natural)? {
+                        Ok(high) => high,
+                        Err(unread) => return Ok(Some(Err(unread))),
+                    };
+                    add(&mut high, low, &Integer::from(-1));
+                    return Ok(Some(Ok(Said::Facts(vec![reader.form(high)]))));
                 }
-                Value::FunctionType(closure) => return self.guarded_fact(reader, closure),
-                _ => {}
+                if let Some((Operation::LessOrEqual { .. }, Sort::Integer, operands)) =
+                    self.operation_call(reader, neutral)?
+                {
+                    let low = match self.read_number(reader, operands[0], Sort::Integer)? {
+                        Ok(low) => low,
+                        Err(unread) => return Ok(Some(Err(unread))),
+                    };
+                    let mut high = match self.read_number(reader, operands[1], Sort::Integer)? {
+                        Ok(high) => high,
+                        Err(unread) => return Ok(Some(Err(unread))),
+                    };
+                    add(&mut high, low, &Integer::from(-1));
+                    return Ok(Some(Ok(Said::Facts(vec![reader.form(high)]))));
+                }
             }
-            if matches!(value, Value::TupleType(_) | Value::Rigid(_))
-                && let Some(record) = self.record(value)?
-                && let Some(mut telescope) = record.telescope
-            {
-                return self.read_fields(reader, &mut telescope);
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                match self.known_name(node.global()) {
+                    Some(Known::Empty) => return Ok(Some(Ok(Said::Empty))),
+                    Some(Known::Unit) => return Ok(Some(Ok(Said::Holds))),
+                    Some(Known::Equal { .. }) => return self.equation(reader, value).map(Some),
+                    _ => {}
+                }
             }
-            match self.opened_value(value)? {
-                Some(next) => value = self.state.force(&self.run, next)?,
-                None => return Ok(Ok(Said::Nothing)),
-            }
+            Value::FunctionType(closure) => return self.guarded_fact(reader, closure).map(Some),
+            _ => {}
         }
+        if matches!(value, Value::TupleType(_) | Value::Rigid(_))
+            && let Some(record) = self.record(value)?
+            && let Some(mut telescope) = record.telescope
+        {
+            return self.read_fields(reader, &mut telescope).map(Some);
+        }
+        Ok(None)
     }
 
     /// What the fields of a record of propositions say, each under a new
