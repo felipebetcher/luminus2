@@ -97,56 +97,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Unit 9.
 - **Size.** M, about 2,500 lines.
 
-#### 15. Where paths meet in blocks and matches
-
-- **Subject.** 1.10 for the ends of a block and of a `match`, with the
-  destination of a block passed explicitly (`s3 f8`):
-  - a token leaves whether a local named it or not;
-  - parts that differ are opened, in any order, cycles included;
-  - an action at the head of a path;
-  - a `match` read back by a later `match`.
-- **Compiler.**
-  - `meetings.rs`.
-  - `equation.rs:126`, the cause of the crash.
-  - `paths::leave` reads the destination from the walk, in place of
-    `ends_of`'s identity of types.
-  - The LUS9003 in `meetings.rs`, `give` (phases 24g, last item), is
-    fixed here.
-- **Rows.**
-  - a2.16: `a2/p2/meet_tokens_leave.lus`.
-  - a2.17, a crash: `a2/p2/meet_parts.lus`.
-  - a2.15: `a2/p2/meet_tokens_leave.lus`, `head_of_path`.
-  - a2.12: `a2/p2/match_read_back.lus`.
-- **From the library (#965).** A `match` on a call does not refine the expected type:
-  a scrutinee that is no name is a binding, read as such in the expected
-  type (`syntax.md`, Refinement; atomic 180, 191):
-  `library/programs/refine_call_scrutinee.lus`. And a path on an action,
-  `give().made`, takes that field. The call's other `tracked` and erased
-  fields come into scope with no name (`syntax.md`, `7dfe977`). The unit
-  writes its program.
-- **From unit 13.** A token that a call inside a nested block gives back
-  is lost (LUS4018): `a2/p2/meet_tokens_leave.lus`, `by_call`, part of
-  a2.16. Twenty-one lines of `tests/meetings/waits.txt` wait on it, from
-  `tests/memory/binders.lus` and `paths.lus` under the meetings rewrites.
-- **From unit 12.**
-  - `loops::label` now takes a part from anywhere in its statement.
-  - The meeting's result type named its fields by the elaborator's scope
-    depth, one binder short of the writer's depth before a join point
-    enters. Unit 12 fixed the instance in `meetings.rs`. Nothing makes the
-    two depths agree, so the same mistake can be written again. This unit
-    gives the depth a type, so that one cannot be passed where the other is
-    asked. Its program is unit 12's `tests/loops/telescope.lus`, which
-    stands.
-- **From unit 14.** A result `Access(at, _)` over a record holding a
-  `tracked` token gives LUS7001 (`ErasedUsed`) when the body is a `match`.
-  The result's hidden binder from the `_` is not ghost, yet it holds a
-  ghost value. The program is the one unit 14 sent through #494, and it
-  stands on `main`.
-- **Library and model.** None.
-- **Needs.** Unit 11.
-- **Size.** M, about 2,500 lines. Phase 24c, the same mechanism, was
-  2,246.
-
 #### 16. The search for tokens
 
 - **Subject.** What a request takes and which candidate answers:
@@ -1371,7 +1321,9 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | The table of instances, an operator as an instance's field | elab `operators.rs` | 25 | 26, 34, 47, 49 |
 | Moves of a token as calls through traits | elab `tokens.rs` (`halved`, `joined`, `emptied`, `thawed`) | 26 | 34, 35, 47 |
 | The search: candidates, fixed arguments, requests | elab `tokens.rs` (`read`) | 16, then 16b | 26, 33, 34, 35, 40, 41, 47 |
-| Meetings: anti-unification at the ends of a block and a `match`, the read back over a variable; the destination of a block by its node (`loops::hand_on`, `ends_at`); a level of the writer (`loops::WriterLevel`) | elab `meetings.rs`, `paths.rs`, `loops.rs` | 15 | 41 (a loop's head), 42 (logs) |
+| Meetings: anti-unification at the ends of a block and a `match`, the read back over a variable; the destination of a block by its node (`loops::hand_on`, `ends_at`); a level of the writer (`loops::WriterLevel`) | elab `meetings.rs`, `paths.rs`, `loops.rs` | 15 (done) | 41 (a loop's head), 42 (logs) |
+| A part decided unless a loop carries it (`meetings::decided_unless_carried`); a branch no value reaches gives its result by refutation | elab `meetings.rs` | 15 (done) | 41, 42 |
+| `Check::inferable_term`, `Check::motive_matters`; the count's `splices` | kernel | 15 (done) | 19, 21, 40, 41 |
 | Rules with conditions; contents as lemmas matched by head | kernel `computation.rs`, `rules_in_force.rs`; elab `contents.rs` | 31 | 32, 33, 34, 47, 48 |
 | Steps of an address: relation, cut, mend | elab `addresses.rs` (`Step`) | 33 | 34, 35, 38, 47 |
 | The decoder of a layout node | kernel `layout.rs`, `rep.rs`; elab `valid.rs` | 39 | 36, 48, 49, 56 |
@@ -1473,9 +1425,9 @@ time. Where they meet, it is in a few lines. Done, and so out of the
 lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 
 1. **Copies and cells:** 10 → 9b → 39 → 36 [33] → 38 [32, 33] → 49 [25]
-2. **Meetings and the search:** 15 → 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
+2. **The search:** 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 18 → 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
-4. **The count:** 21 → 19 [18] → 20 → 40 [16b] → 41 [15, 28] → 42 → 45 [44]
+4. **The count:** 21 → 19 [18] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 23 → 17b → 25 → 29 → 43 → 44 [20, 40] → 46 [45]
 
 51a runs now. Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
@@ -1484,7 +1436,6 @@ Until then every unit of stages 1 and 2 that can run, runs.
 
 These share a large file, so one after another saves rebases:
 - 16 and 18, both in `unify.rs`. 18 started first, so 16 waits for it.
-- 15 and 41, both in `loops.rs`.
 - 16, 16b, 26, 33, 34, 35 and 47, all in `tokens.rs`.
 - 16, 19, 21 and 40, all in `count.rs`. 21's engine comes before 19 and
   40 extend it, and before 16 moves the search's support out of
