@@ -220,6 +220,159 @@ pub(super) fn is_open(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<bool> {
     Ok(false)
 }
 
+/// How an argument a request leaves open matches a candidate's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Matched {
+    Yes,
+    /// The two cannot be one: the candidate does not answer.
+    No,
+    /// Outside the pattern, or a comparison that waits: the candidate is
+    /// counted among those that answer, and its equation waits as any
+    /// comparison does.
+    Doubt,
+}
+
+/// A variable of the pattern an open argument is: a binder of its call
+/// given last, or an unknown.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Variable {
+    Last(Local<Unknown>),
+    Unknown(Unknown),
+}
+
+/// What each variable of the pattern met so far was matched with.
+pub(super) type Bound = Vec<(Variable, Value<Unknown>)>;
+
+/// Matches an argument a request leaves open, wholly or in part, with the
+/// candidate's (`language/tokens.md`, The search): the argument is a
+/// pattern whose variables are the binders its call gives last and the
+/// unknowns in it. A variable met first matches anything, and met again
+/// what converts with what it matched first; a former or a constructor is
+/// matched argument by argument, and two of them that differ do not
+/// match; a tuple field by field; a part that holds nothing open is
+/// compared by conversion, and two closed values that differ do not
+/// match. Anything else is in doubt: a call that does not reduce met with
+/// another head, or an unknown that a later solution may open.
+///
+/// This is first-order matching modulo conversion, VeriFast's matching of
+/// a `?x` against a heap chunk, which is decidable and has one answer: the
+/// unknowns are those of Miller's patterns applied to nothing, and the
+/// candidate holds none of the request's. The search only chooses by it:
+/// the unifier fixes the values where the token found is written at its
+/// binder (`unify.rs`). An equation in doubt waits for its unknown, as
+/// Agda postpones one; first-order approximation, which Lean and Rocq try
+/// beyond the pattern, may pick a solution that is not the only one, and
+/// the search never guesses. O(the nodes of the argument).
+pub(super) fn matching(
+    check: &mut Ck<'_>,
+    asked: Value<Unknown>,
+    theirs: Value<Unknown>,
+    bound: &mut Bound,
+) -> Elab<Matched> {
+    let asked = check.force(asked)?;
+    let variable = match check.shape(asked)? {
+        (Shape::Unknown { unknown, .. }, _) => Some(Variable::Unknown(unknown)),
+        (Shape::Local(local), _) if check.stands_for_last(asked) => Some(Variable::Last(local)),
+        _ => None,
+    };
+    if let Some(variable) = variable {
+        let Some(&(_, first)) = bound.iter().find(|(met, _)| *met == variable) else {
+            bound.push((variable, theirs));
+            return Ok(Matched::Yes);
+        };
+        return compared(check, first, theirs);
+    }
+    if !is_open(check, asked)? {
+        return compared(check, asked, theirs);
+    }
+    let theirs = check.weak_head(theirs)?;
+    match (check.shape(asked)?, check.shape(theirs)?) {
+        ((Shape::Rigid(one, ones), _), (Shape::Rigid(other, others), _)) => {
+            let same = one.member == other.member
+                && match (one.block, other.block) {
+                    (Some(one), Some(other)) => std::sync::Arc::ptr_eq(one, other),
+                    (None, None) => true,
+                    _ => false,
+                };
+            if !same {
+                return Ok(
+                    if data_member(check, one.block, one.member)
+                        && data_member(check, other.block, other.member)
+                    {
+                        Matched::No
+                    } else {
+                        Matched::Doubt
+                    },
+                );
+            }
+            match (ones, others) {
+                (Some(ones), Some(others)) if ones.count() == others.count() => {
+                    matched_all(check, ones, others, bound)
+                }
+                _ => Ok(Matched::Doubt),
+            }
+        }
+        ((Shape::Tuple(ones), _), (Shape::Tuple(others), _)) if ones.count() == others.count() => {
+            matched_all(check, ones, others, bound)
+        }
+        _ => Ok(Matched::Doubt),
+    }
+}
+
+/// The arguments of two calls of one member, or the fields of two tuples,
+/// matched in order: no where one is no, else in doubt where one is.
+fn matched_all(
+    check: &mut Ck<'_>,
+    ones: luminus_kernel::Arguments,
+    others: luminus_kernel::Arguments,
+    bound: &mut Bound,
+) -> Elab<Matched> {
+    let mut answer = Matched::Yes;
+    for position in 0..ones.count() {
+        let one = check.argument_at(ones, position)?;
+        let other = check.argument_at(others, position)?;
+        match check.nested(|check| matching(check, one, other, bound))? {
+            Matched::No => return Ok(Matched::No),
+            Matched::Doubt => answer = Matched::Doubt,
+            Matched::Yes => {}
+        }
+    }
+    Ok(answer)
+}
+
+/// Two values a pattern compares, by conversion: two closed values that
+/// compute to a form and differ cannot be one.
+fn compared(check: &mut Ck<'_>, one: Value<Unknown>, other: Value<Unknown>) -> Elab<Matched> {
+    Ok(if check.converts_as_it_stands(one, other)? {
+        Matched::Yes
+    } else if computed(check, one)? && computed(check, other)? {
+        Matched::No
+    } else {
+        Matched::Doubt
+    })
+}
+
+/// Whether a member is a former or a constructor: two calls of two such
+/// are never one.
+fn data_member(
+    check: &mut Ck<'_>,
+    block: Option<&std::sync::Arc<luminus_terms::Block>>,
+    member: luminus_terms::Member,
+) -> bool {
+    use luminus_terms::Read as _;
+    let declaration = match block {
+        Some(block) => block.declaration(member),
+        None => check.run().writer.declaration(member),
+    };
+    matches!(
+        declaration,
+        Some(
+            luminus_terms::Declaration::Former { .. }
+                | luminus_terms::Declaration::Constructor { .. }
+        )
+    )
+}
+
 /// Whether a type is an application of the former of the library `name`.
 pub(super) fn former_is(check: &mut Ck<'_>, type_: Value<Unknown>, name: Role) -> Elab<bool> {
     let weak = check.weak_head(type_)?;
@@ -392,7 +545,8 @@ pub(super) fn by_arguments(
 pub(super) type Fit = (Held, Vec<usize>);
 
 /// The candidates that answer a request, innermost first: those each
-/// argument of whose type the request fixes is proved the same.
+/// argument of whose type the request fixes is proved the same, and each
+/// it leaves open matches (`matching`).
 pub(super) fn answering(
     check: &mut Ck<'_>,
     node: Node,
@@ -406,11 +560,15 @@ pub(super) fn answering(
     let mut fitting = Vec::new();
     'candidates: for held in live {
         let mut proved = Vec::new();
+        let mut bound = Bound::new();
         for (position, &argument) in asked.arguments.iter().enumerate() {
+            let theirs = argument_of(check, held.type_, position)?;
             if !fixed[position] {
+                if matching(check, argument, theirs, &mut bound)? == Matched::No {
+                    continue 'candidates;
+                }
                 continue;
             }
-            let theirs = argument_of(check, held.type_, position)?;
             match same_argument(check, node, asked.types[position], theirs, argument, false)? {
                 Same::Converts => {}
                 Same::Proved(_) => proved.push(position),

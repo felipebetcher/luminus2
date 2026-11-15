@@ -1,0 +1,29 @@
+// tokens.md, The search: an argument the request leaves open in part is
+// unified with each candidate. A candidate whose argument cannot be one
+// with the request's does not answer, and one where it may answers.
+Holds = tracked type (items: List(u64)) {
+    Nil: Self(.Nil),
+};
+external take: function (item: ghost u64 = _, rest: List(u64) = _, h: Holds(.Prepend(item, rest)) = _)
+    -> (h: Holds(.Prepend(item, rest)));
+
+// `.Nil` is no `.Prepend`: only `full` answers.
+one_unifies = function (item: ghost u64, rest: List(u64), empty: Holds(.Nil), full: Holds(.Prepend(item, rest)))
+    -> (empty: Holds(.Nil), h: Holds(.Prepend(item, rest))) {
+    (h = got) = take();
+    (empty = empty, h = got)
+};
+
+// Two `.Prepend`s both unify: the call names the one it means.
+two_unify = function (a: ghost u64, b: ghost u64, rest: List(u64), one: Holds(.Prepend(a, rest)), other: Holds(.Prepend(b, rest))) {
+    take(); //~ ERROR LUS4020
+};
+
+// A function with no body may compute to the number the other holds, so
+// that candidate is in doubt, and counts.
+external At: function (n: Natural) -> tracked Type;
+external counted: function (n: Natural) -> Natural;
+external take_at: function (n: Natural = _, h: At(counted(n)) = _) -> (h: At(counted(n)));
+in_doubt = function (one: At(counted(1)), other: At(2)) {
+    take_at(); //~ ERROR LUS4020
+};

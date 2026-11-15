@@ -132,7 +132,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   at its type under what is given then, in a telescope of its own, and
   asks each binder given in its turn at its type again (`typing.rs`,
   `fill`). `Check::given_last` says which a driver gives last: the tokens
-  of one value left out and those whose type the driver searches for (a
+  of one value left out, or of a type that may be one once the call
+  fixes it, and those whose type the driver searches for (a
   fact of the elaborator), the binders left out their types read and
   those left out whose types read them, but none the call computes (a
   key of a call that is compiled, `computed_binder`), which has no

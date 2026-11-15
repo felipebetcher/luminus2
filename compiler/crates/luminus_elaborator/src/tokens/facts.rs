@@ -3,7 +3,7 @@
 //! request of the search, given last as a token is, and answered by the
 //! facts of its former in scope (`unify.rs`, `facts_here`): each argument
 //! the request fixes is proved the same (`same_argument`), and those it
-//! leaves open are unified, under an attempt given up. A fact is copied,
+//! leaves open are matched (`matching`), as a token's are. A fact is copied,
 //! so one that answers is taken, or one of several that all convert;
 //! several that do not are LUS4020. A fact proved the same and not
 //! converting is cast in front, as a token is (`cast_to`). A `_` of a
@@ -42,11 +42,15 @@ pub(super) fn facts_answering(check: &mut Ck<'_>, node: Node, asked: &Asked) -> 
     };
     'facts: for (value, held) in crate::unify::facts_here(check, (block, member))? {
         let mut target = held;
+        let mut bound = Bound::new();
         for (position, &argument) in asked.arguments.iter().enumerate() {
+            let theirs = argument_of(check, held, position)?;
             if !fixed[position] {
+                if matching(check, argument, theirs, &mut bound)? == Matched::No {
+                    continue 'facts;
+                }
                 continue;
             }
-            let theirs = argument_of(check, held, position)?;
             match same_argument(check, node, asked.types[position], theirs, argument, false)? {
                 Same::Converts => {}
                 Same::Proved(_) => {

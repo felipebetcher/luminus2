@@ -47,8 +47,10 @@
 //! first, so one token at most answers for an address, and the part
 //! asked is then split off it. A former with
 //! no address is answered by the one candidate whose arguments the
-//! request fixes are proved the same (`same_argument`), and several are
-//! LUS4020. Every argument a request fixes is compared so, and a token
+//! request fixes are proved the same (`same_argument`) and whose
+//! arguments it leaves open, wholly or in part, match them as one pattern
+//! (`matching`), and several are LUS4020; the unifier then fixes what
+//! was open where the token is written at its binder. Every argument a request fixes is compared so, and a token
 //! proved the same that does not convert is cast to the request. A
 //! content the address chose that is not proved the same is LUS3002. In
 //! one call the requests one candidate answers are taken first; then the
