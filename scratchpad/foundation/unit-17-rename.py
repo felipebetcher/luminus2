@@ -61,7 +61,8 @@ for path in sorted(glob.glob(SOURCE + '*.rs')):
     # The lookups.
     text = re.sub(r'\.library_member\(\s*([^,]+?),\s*(?:None|Some\([a-z_]+\))\s*,?\s*\)',
                   r'.role(\1)', text)
-    text = re.sub(r'\.library_member_in\(\s*([^,]+?),\s*[^)]*?\)?\s*,?\s*\)', r'.role(\1)', text)
+    text = re.sub(r'\.library_member_in\(\s*([^,]+?),\s*(?:[^()]|\([^()]*\))*?,?\s*\)',
+                  r'.role(\1)', text)
     text = re.sub(r'\.library_member_of\(\s*(?:crate::names::)?LibraryModule::\w+,\s*([^,]+?),'
                   r'\s*(?:None|Some\([a-z_]+\))\s*,?\s*\)', r'.role(\1)', text)
     text = re.sub(r'\bknown_name\(', 'role_mention(', text)
