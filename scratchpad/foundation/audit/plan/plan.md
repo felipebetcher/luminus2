@@ -48,6 +48,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 #### 11c. Operators the oracle lacks
 
+- **Waits** for the review by cause (`audit/s4/review.md`), which folds
+  it into the plan again.
+
 - **Subject.** Mutants owed for LUS4024 (a step where an invariant is
   open), LUS4029, the excuse of an ended path and LUS4028. Each needs an
   operator kind the oracle lacks: moving a statement, swapping an
@@ -188,6 +191,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 #### 28b. Matching and casts modulo the closure
 
+- **Waits** for the review by cause (`audit/s4/review.md`), which folds
+  it into the plan again.
+
 - **Subject.** What the congruence closure of decided equality does not
   yet see:
   - **From unit 27.** Two calls that differ at an argument whose cast does
@@ -235,6 +241,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Size.** M, about 2,500 lines.
 
 #### 30b. The cost and the fields of a proof by cases
+
+- **Waits** for the review by cause (`audit/s4/review.md`), which folds
+  it into the plan again.
 
 - **Subject.** What a proof by cases costs, and which fields a case may
   read.
@@ -456,6 +465,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Size.** L, about 3,000 lines.
 
 #### 41b. Join points as the kernel holds them
+
+- **Waits** for the review by cause (`audit/s4/review.md`), which folds
+  it into the plan again.
 
 - **Subject.** Two places where the kernel's structure lets a defect be
   written:
@@ -1148,6 +1160,11 @@ that rename, so it lands alone and early.
 | 56 to 61 code | copies (10), the layout decoder (39), the C prototype (7), instances (25) | each the next |
 
 ### What may run side by side
+
+Units 11c, 28b, 30b and 41b wait for the review by cause
+(`audit/s4/review.md`). A follow-up goes into the entry of the unit
+already working in that code, until the plan is cut again from the
+review.
 
 The user wants four to five units at a time, and the language whole
 before the cache and the code generation. So five lanes run at once. Each
