@@ -7,3 +7,9 @@ Pair = type (A: Type, B: Type) { (first: A, second: B) };
 above = function (thread: ThreadId) -> depth(Pair(Mask(thread, .At(2)), Mask(thread, .At(5)))) < 5 { _ }; //~ ERROR LUS3006
 top = function (thread: ThreadId) -> depth(Mask(thread, .Top)) < 9 { _ }; //~ ERROR LUS3006
 open = function (T: Type) -> depth(Pair(T, Natural)) < 3 { _ }; //~ ERROR LUS3006
+
+// A bound that names a binder inside the type is never below a level.
+inner = function (thread: ThreadId) -> depth((make: ghost function (n: Natural) -> Mask(thread, .At(n)))) < 100 { _ }; //~ ERROR LUS3006
+#[depth(level)]
+external Lease: function (level: Natural) -> tracked Type;
+leased = function () -> depth(Lease(4)) < 4 { _ }; //~ ERROR LUS3006

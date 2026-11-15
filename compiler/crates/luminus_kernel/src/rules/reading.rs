@@ -2811,7 +2811,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .ok_or(Wrong::Malformed)?;
         let bounds = match self.reach(of) {
             Ok(Some(bounds)) => bounds,
-            Ok(None) => return Ok(None),
+            // A bound under a binder of `P`: an atom, and still a `depth`.
+            Ok(None) => {
+                reader.depth = true;
+                return Ok(None);
+            }
             Err(crate::rules::run::Refusal::Stuck(_)) => return Ok(Some(Err(Unread))),
             Err(crate::rules::run::Refusal::Wrong(wrong)) => return Err(wrong),
         };

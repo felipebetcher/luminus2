@@ -23,6 +23,8 @@
 // made by two calls never have the same name.
 
 public external Name: ghost Type;
+#[instance]
+public external objective_of_name: Objective(Name);
 
 // ---- An algebra ------------------------------------------------------------
 // The values of a ghost state, over a type `M` of specification data.
@@ -56,8 +58,10 @@ public Algebra = ghost type (M: ghost Type) {
 // Own(algebra, name, value) is a token: its holder holds `value` of the ghost
 // state `name`. It does not depend on what a thread has seen (lang.md 3.8).
 
-#[role(Own)]
 public external Own: function (M: ghost Type = _, algebra: Algebra(M), name: Name, value: M) -> tracked Type;
+#[instance]
+public external objective_of_own: function (M: ghost Type, algebra: Algebra(M), name: Name, value: M)
+    -> Objective(Own(algebra, name, value));
 
 // A new ghost state, from a value that is valid.
 public external make: tracked function (

@@ -40,7 +40,9 @@ only way to make one, and the block a finished one is frozen into.
   many binders of its function type stand before `...` where it writes
   one, which only the C boundary reads, and the polarity of each binder
   where it is a former (`Polarities`, three bits a binder, a binder not
-  stated mixed), which the walk of a type reads (`Declaration::External`).
+  stated mixed), which the walk of a type reads, and the binder whose
+  value is the level it reaches, which `depth` reads
+  (`Declaration::External`).
 - A member is declared ahead of its body (`declare_ahead`): it has a type,
   and gets its body with `define`.
 - A definition states whether it is an action, with a rank (`Acts`):
@@ -57,8 +59,9 @@ only way to make one, and the block a finished one is frozen into.
 - A member may be stated to be a name the rules know (`Known`): `Unit`,
   `Empty`, `Equal` with its `Unit` and its `Empty`, `Equivalent`,
   `Quotient` with its `Equivalent`, `Objective`, `Splits`, `Capturable`,
-  a declared former a judgment reads otherwise than by its class
-  (`Former`), `Computes` with its
+  the instance of a judgment at a former (`Instance`), a declared former
+  the backend's table lays out or the rules of a cell read (`Former`),
+  `Computes` with its
   `Equal`, the types of numbers (`Natural`, `Integer`, `List`, `Sign`,
   `Width`, `FixedInteger`), `Content` and `array_length`
   (`ArrayLength`), `layout` (`Layout`), `rep`

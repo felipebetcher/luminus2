@@ -485,16 +485,11 @@ pub enum Known {
     /// number of constructors a value is made of, which decided
     /// arithmetic reads on a value written with a constructor.
     Nodes { natural: Target },
-    /// A declared former of the library that the rules read otherwise
-    /// than by its class or its parameters: by a judgment or by `depth`
-    /// (`language/proofs.md`, Depth, `Splits`, `Objective`), or by
-    /// `layout`, where the backend's table lays it out
-    /// (`language/compilation.md`, Layout). The trust boundary its
+    /// A declared former of the library that the backend's table lays
+    /// out (`language/compilation.md`, Layout), or that the rules of a
+    /// record in a cell read (`Memory`). The trust boundary its
     /// declaration already is.
     Former {
-        objective: Judged,
-        splits: Judged,
-        depth: Reach,
         table: Option<Table>,
         memory: Option<Memory>,
     },
@@ -668,20 +663,6 @@ pub enum RepWord {
     Address,
 }
 
-/// How a judgment read off a type reads a declared former that the block
-/// states (`Known::Former`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Judged {
-    /// As any declared type of its class.
-    ByClass,
-    /// It holds at any arguments.
-    Always,
-    /// It does not hold.
-    Never,
-    /// It holds where it holds of the argument at this position, a type.
-    At(u8),
-}
-
 /// How the backend's table lays out a declared former
 /// (`language/compilation.md`, Layout; `Known::Former`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -710,22 +691,6 @@ pub enum Memory {
     /// `Shell(T, at, content, part, taken, kept)`, what is left of an
     /// access to a record when its fields are taken.
     Shell,
-}
-
-/// What a declared former reaches, for `depth` (`Known::Former`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Reach {
-    /// What its arguments that are types reach.
-    Parameters,
-    /// Nothing: an `Invariant`, whose content stands at its own level.
-    Nothing,
-    /// A `Mask`: the bound at this position, a value of a type of two
-    /// constructors, the first of no field, above every level, and the
-    /// second of one `Natural`, the bound it reaches.
-    Mask(u8),
-    /// A `Trade`: what its arguments that are types reach, and the
-    /// `Natural` at this position.
-    Trade(u8),
 }
 
 impl Known {
@@ -859,17 +824,23 @@ impl Judgment {
         self == fact || (self == Self::Capturable && fact == Self::Objective)
     }
 
-    /// Whether a declared type of a class has the property, where the
-    /// block states nothing else of its former.
+    /// What decides the judgment at a declared former of class `ghost`,
+    /// `tracked` or `proposition` (`language/theory.md`, What a type is
+    /// made of): none where the class does, holding, and otherwise the
+    /// judgment whose instance at the former does. A proposition holds no
+    /// token and no fact of a thread; a `ghost` former holds no token, so
+    /// it splits; a `tracked` one held at `ghost`, what a lambda captures,
+    /// is no resource. Every other answer is the former's instance, and
+    /// `Capturable` reads that of `Objective`.
     #[must_use]
-    pub fn of_class(self, class: Option<Class>) -> bool {
+    pub fn of_declared(self, class: Option<Class>) -> Option<Self> {
         match (self, class) {
-            (Self::Capturable, Some(Class::Tracked)) => true,
-            (Self::Objective | Self::Capturable, class) => {
-                matches!(class, Some(Class::Ghost | Class::Free | Class::Proposition))
-            }
-            (Self::Splits, class) => class != Some(Class::Tracked),
-            (Self::Depth, _) => true,
+            (_, Some(Class::Proposition))
+            | (Self::Splits, Some(Class::Ghost))
+            | (Self::Capturable, Some(Class::Tracked))
+            | (Self::Depth, _) => None,
+            (Self::Capturable, _) => Some(Self::Objective),
+            (judgment, _) => Some(judgment),
         }
     }
 }
@@ -1113,6 +1084,11 @@ pub enum Declaration {
         /// gives a sort and its declaration states some
         /// (`#[polarity(...)]`). It is trusted, as the declaration is.
         polarities: Polarities,
+        /// The binder whose value is the level the former reaches, where
+        /// its declaration names one (`#[depth(binder)]`,
+        /// `language/proofs.md`, Depth): a `Natural`, or the bound of a
+        /// mask. Trusted as the polarities are.
+        depth: Option<u8>,
     },
     /// A `type`. The first `parameters` binders of its type are its
     /// parameters, the same variables in the result of every

@@ -190,3 +190,6 @@ Print Assumptions parts.part_le.
 Print Assumptions parts.part_lt.
 Print Assumptions parts.part_fraction_one.
 Print Assumptions parts.part_q_one.
+
+(** The instance of [Objective] at the reading of [Own]. *)
+Print Assumptions ghost.Own_objective.

@@ -402,18 +402,25 @@ A former of class `free` or `linear` gives data, which holds no token and
 no fact of a thread: `Objective`, `Splits` and `NoMask` hold of it as of the
 arguments the walk enters. Any other property, and every property of a
 former of class `ghost` or `tracked`, holds where the former has an instance
-of the judgment of the property ([Traits and instances](tokens.md#traits-and-instances)),
-with the arguments the walk enters: `Objective(F(...))`, `NoMask(F(...))`,
-`Plain(F(...))`, `OneValue(F(...))`, and for `Splits` an instance of
-`Fractional` ([`Splits`](proofs.md#splits)). `#[depth(binder)]` gives its
-[Depth](proofs.md#depth).
+of the judgment of the property ([Traits and instances](tokens.md#traits-and-instances))
+and the premises of the instance hold at its arguments: `Objective(F(...))`,
+`NoMask(F(...))`, `Plain(F(...))`, `OneValue(F(...))`, and for `Splits` an
+instance of `Fractional` ([`Splits`](proofs.md#splits)). The instance stands
+in the place of the walk into the arguments, so `At(P, v)` is objective
+whatever `P` is. `#[depth(binder)]` gives its [Depth](proofs.md#depth).
 
 An instance of a judgment is a value of it. An `external` assumes it, trusted
 as every `external` is, with its row and its lemma in `model/README.md`; a
 definition proves it, as the rules of `Valid` prove `Plain` of an integer
 type. A property that holds of a former where it holds of an argument is an
 instance with that premise, `function (T: Type, objective: Objective(T)) ->
-Objective(F(T))`. A former with no instance does not have the property, so a
+Objective(F(T))`. Its type is the binders of the former in order, each given
+to the former as itself, then its premises, each a judgment at a type: so the
+checker applies it to the arguments of the former as they stand and asks each
+premise, with no search. An instance at chosen arguments,
+`Objective(Lease(1))`, does not fit its attribute
+([Attributes](syntax.md#definitions)): what depends on an argument is a
+premise. A former with no instance does not have the property, so a
 declaration that leaves one out is refused where the property is asked, and
 never accepted where it should not be: a `tracked` former with no instance of
 `NoMask` is of its thread, never stored ([Masks](concurrency.md#invariants)).

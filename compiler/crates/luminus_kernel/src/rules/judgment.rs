@@ -8,9 +8,11 @@
 //! The reach reads the same parts with no facts: a proposition, a sort
 //! and a function type that runs reach nothing; an erased or tracked
 //! function type what its binders and its result reach; a declared
-//! former what its arguments that are types reach, or as the block
-//! states it (a `Mask` its bound, an `Invariant` nothing, a `Trade` its
-//! sides and its number); a part nothing computes `depth` of itself. A
+//! former the level of the binder its declaration names
+//! (`#[depth(binder)]`, a `Mask` its bound, a `Trade` its number), and
+//! what its arguments the walk enters reach, but one of class `ghost`,
+//! whose values are facts and hold no token (an `Invariant` reaches
+//! nothing); a part nothing computes `depth` of itself. A
 //! `type` met again at the same parameters adds nothing, and at other
 //! parameters is read again.
 //!
@@ -24,11 +26,21 @@
 //! - a tuple type and a `type` hold where every field of every
 //!   constructor does, erased ones too, each read under a new variable
 //!   for the fields before it;
-//! - a declared former is read as the block states it (`Known::Former`),
-//!   and otherwise by its class: for `Objective` one of class `ghost` or
-//!   `free` holds and any other not; for `Splits` one of class `tracked`
-//!   does not and any other does; for `Capturable` one of class
-//!   `tracked` holds and any other is read as for `Objective`;
+//! - a declared former of class `free` or `linear` gives data: it holds
+//!   as the arguments the walk enters do. One of class `proposition`
+//!   holds. One of class `ghost` or `tracked` holds where the table holds
+//!   an instance of the judgment at the former (`Judgment::of_declared`
+//!   says which, and where the class answers alone: a `ghost` one splits,
+//!   a `tracked` one is capturable), and its premises hold: the instance's
+//!   type gives the binders of the former in order, then each premise a
+//!   judgment at a type (`Known::Instance`), so it is applied to the
+//!   arguments as they stand, with no search, and each premise is walked
+//!   at its type (`Check::instance_premises`). The block states it read
+//!   the instance (`Stating::Instance`); none stated, the former has none
+//!   and the part fails. So an instance replaces the reading by the
+//!   arguments, as an explicit impl replaces the structural rule of an
+//!   auto trait in Rust, and as an `Objective` instance of Iris is per
+//!   primitive, with its premises as class arguments;
 //! - a `match` that waits holds where each branch does;
 //! - a variable, an application of one, a projection and a call that does
 //!   not reduce hold only by a fact, but for `Splits` one whose sort is
@@ -64,7 +76,7 @@
 //! once, each part asked of the facts by one comparison for each fact.
 //! Space: the `type`s and `match`es being read and read to their end.
 
-use luminus_terms::{Class, Judged as JudgedBy, Kind, Known, Polarity, Reach};
+use luminus_terms::{Class, Declaration, Kind, Known, Polarity};
 
 use crate::rules::check::Check;
 use crate::rules::run::{Refusal, Run, Wrong};
@@ -372,69 +384,67 @@ impl<'s, R: Run<'s>> Judging<'_, '_, 's, R> {
             return self.reach_of_declared(check, node);
         }
         let class = check.stated_class(node)?;
-        if judgment == Judgment::Capturable && class == Some(Class::Tracked) {
-            return Ok(Some(None));
+        // A former of class `free` or `linear` gives data, which holds no
+        // token and no fact of a thread: it holds as the arguments the
+        // walk enters do (`language/theory.md`, What a type is made of).
+        if matches!(class, Some(Class::Free | Class::Linear)) {
+            return Ok(None);
         }
-        let stated = match check.known_name(node.global()) {
-            Some(Known::Former {
-                objective, splits, ..
-            }) => match judgment {
-                Judgment::Objective | Judgment::Capturable => objective,
-                Judgment::Splits | Judgment::Depth => splits,
-            },
-            _ => JudgedBy::ByClass,
+        let Some(asked) = judgment.of_declared(class) else {
+            return Ok(Some(None));
         };
-        match stated {
-            JudgedBy::Always => Ok(Some(None)),
-            JudgedBy::Never => Ok(Some(Some(type_))),
-            // A former of class `free` or `linear` gives data, which
-            // holds no token and no fact of a thread: it holds as the
-            // arguments the walk enters do (`language/theory.md`, What a
-            // type is made of).
-            JudgedBy::ByClass if matches!(class, Some(Class::Free | Class::Linear)) => Ok(None),
-            JudgedBy::ByClass if judgment.of_class(class) => Ok(Some(None)),
-            JudgedBy::ByClass => Ok(Some(Some(type_))),
-            JudgedBy::At(position) => {
-                let arguments = node.arguments.unwrap_or(Arguments::NONE);
-                if u32::from(position) >= arguments.count {
-                    return Err(Wrong::Malformed.into());
-                }
-                let argument = check
-                    .state
-                    .region
-                    .value(arguments.start + u32::from(position))
-                    .ok_or(Wrong::Malformed)?;
-                Ok(Some(check.walk(self, argument)?))
+        let Some(premises) = check.instance_premises(asked, node)? else {
+            return Ok(Some(Some(type_)));
+        };
+        for (premise, part) in premises {
+            let failed = if premise == judgment {
+                check.walk(self, part)?
+            } else {
+                check.judge_type(premise, part, self.facts)?
+            };
+            if failed.is_some() {
+                return Ok(Some(failed));
             }
         }
+        Ok(Some(None))
     }
 
-    /// What a declared former reaches: as the block states it, and
-    /// otherwise what the arguments the walk enters reach.
+    /// What a declared former reaches: the level of the binder its
+    /// declaration names (`#[depth(binder)]`), a `Natural` or the bound of
+    /// a mask, `.Top` above every level and `.At(b)` at `b`, a bound that
+    /// does not reduce to one of them reaching `depth` of the former's
+    /// type; and what the arguments the walk enters reach, but of a
+    /// former of class `ghost` or `proposition`, whose values are facts
+    /// and hold no token, so no mask: an `Invariant` reaches nothing.
     fn reach_of_declared(
         &mut self,
         check: &mut Check<'s, R>,
         node: RigidNode,
     ) -> Rule<'s, Option<Judged<R::Unknown>>, R> {
-        let reach = match check.known_name(node.global()) {
-            Some(Known::Former { depth, .. }) => depth,
-            _ => Reach::Parameters,
+        let facts = matches!(
+            check.stated_class(node)?,
+            Some(Class::Ghost | Class::Proposition)
+        );
+        let enters = if facts { Some(None) } else { None };
+        let Some(Declaration::External {
+            depth: Some(position),
+            ..
+        }) = check
+            .state
+            .declaration(&check.run, node.global(), crate::rules::run::Part::Type)
+        else {
+            return Ok(enters);
         };
         let arguments = node.arguments.unwrap_or(Arguments::NONE);
-        let argument = |check: &mut Check<'s, R>, position: u32| {
-            if position >= arguments.count {
-                return Err(Wrong::Malformed);
-            }
-            check
-                .state
-                .region
-                .value(arguments.start + position)
-                .ok_or(Wrong::Malformed)
-        };
-        match reach {
-            Reach::Nothing => Ok(Some(None)),
-            Reach::Mask(position) => {
-                let bound = argument(check, u32::from(position))?;
+        let values: Vec<Value<R::Unknown>> = (0..arguments.count)
+            .map(|position| check.state.region.value(arguments.start + position))
+            .collect::<Option<_>>()
+            .ok_or(Wrong::Malformed)?;
+        let declared = check.state.declared_type(&check.run, node.mention)?;
+        let bound = *values.get(usize::from(position)).ok_or(Wrong::Malformed)?;
+        match check.depth_binder(declared, &values, position)? {
+            DepthBinder::Natural => self.bounds.push(Bound::Number(bound)),
+            DepthBinder::Bound => {
                 let bound = check.weak_head(bound)?;
                 match check.state.taken(&check.run, bound)? {
                     Some((0, _)) => self.bounds.push(Bound::Top),
@@ -452,29 +462,53 @@ impl<'s, R: Run<'s>> Judging<'_, '_, 's, R> {
                         self.bounds.push(Bound::Part(whole));
                     }
                 }
-                Ok(Some(None))
-            }
-            Reach::Parameters => Ok(None),
-            // What its arguments that are types reach, in order, with its
-            // number in its place.
-            Reach::Trade(number) => {
-                let declared = check.state.declared_type(&check.run, node.mention)?;
-                if matches!(check.weak_head(declared)?, Value::FunctionType(_)) {
-                    let mut telescope = check.telescope(declared)?;
-                    for position in 0..arguments.count {
-                        let binder = check.parameter(&telescope)?;
-                        let value = argument(check, position)?;
-                        if matches!(check.weak_head(binder)?, Value::Sort(..)) {
-                            check.walk(self, value)?;
-                        }
-                        if position == u32::from(number) {
-                            self.bounds.push(Bound::Number(value));
-                        }
-                        check.give(&mut telescope, value)?;
-                    }
-                }
-                Ok(Some(None))
             }
         }
+        Ok(enters)
+    }
+}
+
+/// What the binder of the depth of a declared former is of.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DepthBinder {
+    /// The `Natural`: its value is the level.
+    Natural,
+    /// The bound of a mask: a `type` of no binder and two constructors,
+    /// the first of no field, above every level, and the second of one
+    /// `Natural`, the level.
+    Bound,
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// What the binder at `position` of a former of type `declared` is
+    /// of, given the arguments before it, or variables where there are
+    /// none (admission). O(the binders before it).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where it is of neither, and the bound of the check.
+    pub fn depth_binder(
+        &mut self,
+        declared: Value<R::Unknown>,
+        arguments: &[Value<R::Unknown>],
+        position: u8,
+    ) -> Rule<'s, DepthBinder, R> {
+        let mut telescope = self.telescope(declared)?;
+        for at in 0..usize::from(position) {
+            match arguments.get(at) {
+                Some(&value) => self.give(&mut telescope, value)?,
+                None => {
+                    self.bind(&mut telescope)?;
+                }
+            }
+        }
+        let binder = self.parameter(&telescope)?;
+        if self.known_head(binder)? == Some(Known::Natural) {
+            return Ok(DepthBinder::Natural);
+        }
+        if !self.is_bound(binder)? {
+            return Err(Wrong::Malformed.into());
+        }
+        Ok(DepthBinder::Bound)
     }
 }

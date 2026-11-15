@@ -426,12 +426,14 @@ impl TermBuilder {
                     mark,
                     variadic,
                     polarities,
+                    depth,
                 } => (
                     Declaration::External {
                         type_: root(type_)?,
                         mark,
                         variadic,
                         polarities,
+                        depth,
                     },
                     0,
                 ),

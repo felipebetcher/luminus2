@@ -175,14 +175,14 @@ public join = function (a: View, b: View) -> View {
 public ViewLessOrEqual = proposition type (a: View, b: View) {
     public (at_each: function (at: Natural) -> time_at(a, at) <= time_at(b, at)),
 };
-#[role(In)]
 public external In: function (v: View) -> ghost Type;
-#[role(Acquires)]
 public external Acquires: function (v: View, thread: ThreadId) -> ghost Type;
-#[role(Releases)]
 public external Releases: function (v: View, thread: ThreadId) -> ghost Type;
-#[role(At)]
 public external At: function (P: tracked Type, v: View) -> tracked Type;
+// What is under a stamp is objective, whatever it is: the stamp says the view
+// it holds at, so any thread holds it as it is.
+#[instance]
+public external objective_of_at: function (P: tracked Type, v: View) -> Objective(At(P, v));
 
 // What is pending is a view, the fact that the thread will have seen it once
 // it acquires, and P under its stamp. What is released is the same with the
@@ -548,7 +548,6 @@ public view = function (w: Write) -> View {
 // last write, `w`, wrote `value`, the state of the cell. `id` is the name of
 // the cell. It is objective, so it is what the content of an invariant holds of
 // a cell that threads share.
-#[role(Cell)]
 public external Cell: function (
     at: Pointer(u64),
     id: Name,
@@ -556,12 +555,21 @@ public external Cell: function (
     value: u64,
     w: Write,
 ) -> tracked Type;
+#[instance]
+public external objective_of_cell: function (
+    at: Pointer(u64),
+    id: Name,
+    rule: function (value: u64) -> Phase,
+    value: u64,
+    w: Write,
+) -> Objective(Cell(at, id, rule, value, w));
 
 // Seen(at, id, part) is a token with a part: the thread has seen the cell, and
 // every access that was made through this part. Every instruction takes a
 // part of it and gives it back. It is not objective.
-#[role(Seen)]
 public external Seen: function (at: Pointer(u64), id: Name, part: Part) -> tracked Type;
+#[instance]
+public external splits_of_seen: function (at: Pointer(u64), id: Name, part: Part) -> Splits(Seen(at, id, part));
 
 // Turn(at, id, w) is a token: `w` is the last write, its thread has seen it,
 // and nobody else writes next. It is held once, and it is not objective.
@@ -570,6 +578,8 @@ public external Turn: function (at: Pointer(u64), id: Name, w: Write) -> tracked
 // Wrote(id, w, value) is a fact: the write `w` of the cell `id` wrote `value`.
 // It is objective.
 public external Wrote: function (id: Name, w: Write, value: u64) -> ghost Type;
+#[instance]
+public external objective_of_wrote: function (id: Name, w: Write, value: u64) -> Objective(Wrote(id, w, value));
 
 // What a write of `value` leaves to its thread: the Turn where the value is
 // .Held, and nothing otherwise.
@@ -1028,8 +1038,10 @@ public external read_modify_write: function (
 // Turn, Write or Wrote is of a sequential cell. What a sequential cell guards
 // is objective, or under a stamp that its thread takes out with an In it got
 // elsewhere.
-#[role(SequentialCell)]
 public external SequentialCell: function (at: Pointer(u64), id: Name, value: u64) -> tracked Type;
+#[instance]
+public external objective_of_sequential_cell: function (at: Pointer(u64), id: Name, value: u64)
+    -> Objective(SequentialCell(at, id, value));
 
 // Makes a cell sequential. It takes the whole access to the cell, and gives a
 // new name, the SequentialCell and the whole Seen of the cell.

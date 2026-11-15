@@ -219,12 +219,13 @@ impl TermBuilder {
     /// Declares a member with a type and no body. One declared ahead keeps
     /// its type and is assumed.
     pub fn external(&mut self, member: Member, type_: Term) {
-        self.external_held(member, type_, None, None, Polarities::MIXED);
+        self.external_held(member, type_, None, None, Polarities::MIXED, None);
     }
 
     /// A declared member whose name holds its value as a mark says, with
     /// how many binders stand before `...` where it writes one, and the
-    /// polarity of each binder where it is a former.
+    /// polarity of each binder and the binder of its depth where it is a
+    /// former.
     pub fn external_held(
         &mut self,
         member: Member,
@@ -232,6 +233,7 @@ impl TermBuilder {
         mark: Option<Class>,
         variadic: Option<u32>,
         polarities: Polarities,
+        depth: Option<u8>,
     ) {
         self.declare(
             member,
@@ -240,6 +242,7 @@ impl TermBuilder {
                 mark,
                 variadic,
                 polarities,
+                depth,
             },
         );
     }
@@ -259,6 +262,7 @@ impl TermBuilder {
                 mark: None,
                 variadic: None,
                 polarities: Polarities::MIXED,
+                depth: None,
             };
             entry.stated.termination = None;
         }

@@ -48,3 +48,22 @@ answered = function (T: Type, objective: Objective(T)) -> Capturable(Tree(T)) { 
 Tagged = type (n: Natural) { End, Cons(m: Natural, rest: Self(m)) };
 tagged: Objective(Tagged(0)) = _;
 tagged_splits: Splits(Tagged(0)) = _;
+
+// A declared former of class `ghost` or `tracked` is objective where it has
+// an instance of `Objective`, which an `external` assumes: `Lease` at any
+// argument, `Box` where its argument is, by the premise of its instance.
+external Lease: function (n: Natural) -> tracked Type;
+#[instance]
+external lease_objective: function (n: Natural) -> Objective(Lease(n));
+leased = function () -> Objective(Lease(1)) { _ };
+external Stamp: ghost Type;
+#[instance]
+external stamp_objective: Objective(Stamp);
+stamp: Objective(Pair(Stamp, Natural)) = _;
+external Box: function (T: Type) -> tracked Type;
+#[instance]
+external box_objective: function (T: Type, objective: Objective(T)) -> Objective(Box(T));
+boxed: Objective(Box(Tree(Lease(2)))) = _;
+boxed_fact = function (T: Type, objective: Objective(T)) -> Objective(Box(Pair(T, Stamp))) { _ };
+// `Capturable` reads the instance of `Objective` at a ghost former.
+stamp_captured: Capturable(Stamp) = _;

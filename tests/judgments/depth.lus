@@ -36,3 +36,17 @@ tagged: depth(Tagged(0)) == 0 = _;
 // A part nothing computes is bounded by a fact of function type at it.
 family = function (F: function (n: Natural) -> Type, shallow: function (n: Natural) -> depth(F(n)) < 3, k: Natural) -> depth(Pair(F(k), Natural)) < 3 { _ };
 successor = function (F: function (T: Type) -> Type, T: Type, shallow: function (T: Type) -> depth(F(T)) <= depth(T), deep: depth(T) < 2) -> depth(F(T)) < 2 { _ };
+
+// A declared former reaches the level of the binder `depth` names: a
+// `Natural`, or the bound of a mask.
+#[depth(level)]
+external Lease: function (level: Natural) -> tracked Type;
+leased = function () -> depth(Lease(3)) < 4 { _ };
+leases: depth(Pair(Lease(2), Lease(6))) == 6 = _;
+#[depth(bound)]
+external Ticket: function (thread: ThreadId, bound: Bound) -> tracked Type;
+ticket = function (thread: ThreadId) -> depth(Ticket(thread, .At(5))) < 6 { _ };
+// A fact holds no token: a former of class `ghost` reaches no mask through
+// its arguments.
+external Fact: function (T: tracked Type) -> ghost Type;
+fact = function (thread: ThreadId) -> depth(Fact(Mask(thread, .At(9)))) == 0 { _ };

@@ -524,6 +524,7 @@ impl<'b> Copy<'b> {
                 mark,
                 variadic,
                 polarities,
+                depth,
             } => {
                 let type_ = self.root(member, type_);
                 let polarities = match self.change {
@@ -533,7 +534,7 @@ impl<'b> Copy<'b> {
                     _ => polarities,
                 };
                 self.builder
-                    .external_held(member, type_, mark, variadic, polarities);
+                    .external_held(member, type_, mark, variadic, polarities, depth);
             }
             Declaration::Former {
                 type_,

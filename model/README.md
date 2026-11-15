@@ -282,7 +282,11 @@ gives is in what the lemma concludes.
   that any thread opens holds the mask that a step lends (see the thread
   that runs, below).
 - **A fact** is an entailment into the fact, `tokens ⊢ ⌜fact⌝`, which keeps
-  the tokens. `below_frozen` opens an invariant, so it is an update that
+  the tokens. An instance of a judgment at a declared former
+  (`language/theory.md`, What a type is made of) is a fact of the class of
+  the model at the reading of the former: `Objective` is Iris's
+  `Objective` of the reading, and a premise the instance takes is the
+  class at the reading of the argument. `below_frozen` opens an invariant, so it is an update that
   gives the access back with the fact.
 
 A value of `T` that a function takes or gives is its words `ws`, with
@@ -374,11 +378,15 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
 |---|---|---|---|---|---|
 | `Pointer` | name | `ref T`: a location, where a cell of `T` ends below `2^64` (`fits_at`) | `types.v` | | |
 | `Access` | name | `access` | `types.v` | | |
+| `splits_of_access` | fact | `split_part` | `access.v` | less: the model's `Splits` is a class of types of values, and an access splits by `split_part`, which takes `Splits T`, the premise | |
 | `Frozen` | name | `frozen` | `frozen.v` | | |
 | `Shell` | name | `shell_named`, at a record | `builtin.v` | | |
+| `splits_of_shell` | fact | | | none: owes `shell Ts l c (p + q) ⊣⊢ shell Ts l c p ∗ shell Ts l c q`, which the cut by field reads | |
 | `at_offset` | name | `at_offset` | `types.v` | | |
 | `Exposed` | name | `exposed`: the address is in the set the machine exposed, and its type has a size | `numbers.v` | | |
 | `Allocation` | name | `alloc` | `types.v` | | |
+| `objective_of_allocation` | fact | `block_objective`, of the `block` that `alloc` is | `invariants/tokens.v` | same | |
+| `splits_of_allocation` | fact | | | none: the model's `Splits` is a class of types of values; an `Allocation` splits as `block l n (p + q) ⊣⊢ block l n p ∗ block l n q`, which it owes | |
 | `heap_instance` | name | a `gname` at which no ghost state is allocated | | | |
 | `Frame` | name | `frame` | `builtin.v` | | |
 | `Text` | name | `str`, the bytes before the zero that ends them; at an access `str_access`, at a `Frozen` `str_frozen` | `std/static.v` | | |
@@ -510,11 +518,16 @@ on a lemma of `atomics/cell.v` or `atomics/views.v` for a free `tid`.
 | `Sees` | name | the same, as a token, `TIn`, not objective | `atomics/views.v` | |
 | `Acquires`, `Releases` | name | `▽{tid}` and `△{tid}` of `⊒V` | `atomics/views.v` | |
 | `At` | name | `@{V} P` | `atomics/views.v` | |
+| `objective_of_at` | fact | `view_at_objective` | `gpfsl/base_logic/vprop.v` | same |
 | `Cell` | name | `acell` | `atomics/cell.v` | |
+| `objective_of_cell` | fact | `cell_objective` | `atomics/cell.v` | same |
 | `Seen` | name | `aseen` | `atomics/cell.v` | |
+| `splits_of_seen` | fact | | | none: owes `aseen l γ (p + q) ⊣⊢ aseen l γ p ∗ aseen l γ q`, which the instructions that take a part of it read |
 | `Turn` | name | `turn` | `atomics/cell.v` | |
 | `Wrote` | name | `wrote` | `atomics/cell.v` | |
+| `objective_of_wrote` | fact | `wrote_objective` | `atomics/cell.v` | same |
 | `SequentialCell` | name | `seqcell`, objective: `seqcell_objective` | `atomics/cell.v` | |
+| `objective_of_sequential_cell` | fact | `seqcell_objective` | `atomics/cell.v` | same |
 | `RiseCell` | name | `rcell`, objective: `rcell_objective` | `atomics/cell.v` | |
 | `in_none`, `in_mono`, `in_join` | move | the same names | `atomics/views.v` | same |
 | `sees_introduction`, `sees_elimination`, `sees_forget` | move | `sees_intro`, `sees_elim`, `sees_forget` | `atomics/views.v` | same |
@@ -611,9 +624,13 @@ of `Natural`. The model has a lemma of each still, which no external asks.
 | External | Kind | Lemma | File | Statement |
 |---|---|---|---|---|
 | `ThreadId` | name | `thread`, the name of the view of a thread | `std/invariant.v` | |
+| `objective_of_thread_id` | fact | | | none: a `ThreadId` is data, a `thread`, which no view reads |
 | `first` | name | the `thread` whose key is 0, for which `soundness_threads` holds at every name | `std/invariant.v` | |
 | `Invariant` | name | `Invariant` | `std/moves.v` | |
+| `objective_of_invariant` | fact | `invariant_objective`, with the pure part of `Invariant` | `threads/local.v` | same |
 | `Stake`, `Permanent` | name | `Stake`, `Permanent` | `std/moves.v` | |
+| `objective_of_stake`, `objective_of_permanent` | fact | `stake_objective`, of the `stake` each is | `atomics/shared.v` | same |
+| `splits_of_stake` | fact | `split_stake`, `join_stake` | `std/moves.v` | less: the model's `Splits` is a class of types of values, and a `Stake` splits by these two moves |
 | `Mask` | name | `Mask` | `std/invariant.v` | |
 | `Opened` | name | `Opened` | `std/moves.v` | |
 | `split_stake`, `join_stake` | move | the same names | `std/moves.v` | same |
@@ -632,9 +649,12 @@ concurrency.
 | External | Kind | Lemma | File | Statement | Not used |
 |---|---|---|---|---|---|
 | `Name` | name | `gname` | | | |
+| `objective_of_name` | fact | | | none: a `Name` is data, a `gname`, which no view reads | |
 | `Own` | name | `Own A γ a` | `std/ghost.v` | | |
+| `objective_of_own` | fact | `Own_objective` | `std/ghost.v` | same | |
 | `Trade` | name | the code `CTrade give get`, read as `Trade M give get` | `std/trade.v` | | |
 | `Prophecy` | name | `Prophecy p vs` | `atomics/prophecy.v` | | |
+| `objective_of_prophecy` | fact | `Prophecy_objective` | `atomics/prophecy.v` | same | |
 | `Thread` | name | `thread ns nr h Q` | `threads/spawn.v` | | |
 | `logical.make` | move | `make` | `std/ghost.v` | same | |
 | `logical.cut`, `logical.join` | move | `cut`, `join` | `std/ghost.v` | same | |

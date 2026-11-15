@@ -29,6 +29,8 @@
 // runs the identity of the new thread.
 
 public external ThreadId: ghost Type;
+#[instance]
+public external objective_of_thread_id: Objective(ThreadId);
 public external first: ThreadId;
 
 // ---- The types -------------------------------------------------------------
@@ -46,18 +48,25 @@ public Kind = ghost type {
 
 // The invariant `name` holds a content of type P. A fact: any number of
 // holders know the invariant. The search finds it by its name (lang.md 4.6).
-#[role(Invariant)]
 public external Invariant: function (name: Name, P: lowest tracked Type, kind: Kind, level: Natural) -> ghost Type;
+#[instance]
+public external objective_of_invariant: function (name: Name, P: lowest tracked Type, kind: Kind, level: Natural)
+    -> Objective(Invariant(name, P, kind, level));
 
 // The right to cancel the invariant, a token with a part. Any part of it opens
 // the invariant, and the whole one cancels it. A Stake left at the `}` of its
 // scope is a leak: it is cancelled, or it is made permanent.
-#[role(Stake)]
 public external Stake: function (name: Name, part: Part) -> tracked Type;
+#[instance]
+public external objective_of_stake: function (name: Name, part: Part) -> Objective(Stake(name, part));
+#[instance]
+public external splits_of_stake: function (name: Name, part: Part) -> Splits(Stake(name, part));
 
 // The invariant lasts for ever. A fact, which opens it as a part of the Stake
 // does.
 public external Permanent: function (name: Name) -> ghost Type;
+#[instance]
+public external objective_of_permanent: function (name: Name) -> Objective(Permanent(name));
 
 // The bound of a Mask: .Top, above every level, or .At(level).
 public Bound = ghost type {
@@ -81,7 +90,7 @@ public Below = function (level: Natural, bound: Bound) -> proposition Type {
 // (lang.md 4.2). The function a thread runs takes that of its thread at .Top
 // and gives it back at .Top. No function makes a Mask: `open` lowers it and
 // `close` gives it back.
-#[role(Mask)]
+#[depth(bound)]
 public external Mask: function (thread: ThreadId, bound: Bound) -> tracked Type;
 
 // The token of an invariant that is open. It records the Mask that its `open`

@@ -361,6 +361,7 @@ pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
         Some(Class::Ghost),
         None,
         luminus_terms::Polarities::MIXED,
+        None,
     );
     let site = builder.site();
     let sort = builder.sort(Some(Class::Linear), Some(site));

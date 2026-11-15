@@ -64,3 +64,7 @@ Print Assumptions words_cells.
 Print Assumptions copy_words.
 Print Assumptions block_parts.
 Print Assumptions par_client_safe.
+
+(** The instances of [Objective] at the readings of declared formers. *)
+Print Assumptions invariant_objective.
+Print Assumptions luminus.invariants.tokens.block_objective.

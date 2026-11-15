@@ -145,23 +145,12 @@ roles! {
     Modulo = "modulo",
     IntegerMinimum = "integer_minimum",
     IntegerMaximum = "integer_maximum",
-    // The declared formers a judgment reads otherwise than by their
-    // class (`luminus_kernel`, `judgment.rs`; `language/proofs.md`,
-    // `Splits`, `Objective`).
-    At = "At",
-    Stake = "Stake",
-    Own = "Own",
-    Allocation = "Allocation",
-    Cell = "Cell",
-    SequentialCell = "SequentialCell",
-    Prophecy = "Prophecy",
-    Frozen = "Frozen",
-    In = "In",
-    Acquires = "Acquires",
-    Releases = "Releases",
+    // The declared formers the backend's table lays out, or the rules of
+    // a record in a cell read (`luminus_kernel`, `layout.rs`, `cells.rs`),
+    // and `Frozen`, which the search for tokens thaws (`tokens/frozen.rs`).
+    Frozen = "Frozen": "function (T: Type = _, at: Pointer(T), content: Content(T)) -> ghost Type",
     Thread = "Thread",
     Array = "Array",
-    Seen = "Seen",
     Shell = "Shell",
     NamedPiece = "Piece": "ghost Type" { 0: "function (T: tracked Type = _, token: ghost T) -> Piece" },
     Option = "Option": "ghost function (T: Type) -> Type" { 0: "function (T: Type) -> Option(T)" },
@@ -171,9 +160,6 @@ roles! {
     Exited = "Exited": "tracked Type",
     Result = "Result": "ghost function (T: Type, E: Type) -> Type",
     Access = "Access",
-    Mask = "Mask",
-    Trade = "Trade",
-    Invariant = "Invariant",
     // The token of an invariant that is open, and the instructions of the
     // target an atomic region admits (`luminus_kernel`, `replay/region.rs`).
     Opened = "Opened",

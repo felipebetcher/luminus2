@@ -243,17 +243,18 @@ impl Writer {
     }
 
     /// A member declared with no body, of a type a rule typed, held as a
-    /// mark says, with the polarity of each binder where it is a former.
+    /// mark says, with the polarity of each binder and the binder of its
+    /// depth where it is a former.
     pub fn external(
         &mut self,
         member: Member,
         type_: &Typed<Unknown>,
         mark: Option<Class>,
         variadic: Option<u32>,
-        polarities: luminus_terms::Polarities,
+        (polarities, depth): (luminus_terms::Polarities, Option<u8>),
     ) {
         self.builder
-            .external_held(member, type_.term, mark, variadic, polarities);
+            .external_held(member, type_.term, mark, variadic, polarities, depth);
     }
 
     /// A member declared ahead whose body failed: it keeps its type, and

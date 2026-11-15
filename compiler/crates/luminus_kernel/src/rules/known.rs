@@ -19,8 +19,8 @@
 use std::sync::Arc;
 
 use luminus_terms::{
-    Block, Class, Declaration, Instruction, Judged, Judgment, Known, Member, Memory, Operation,
-    Reach, Read, Stating, Table, Target, View,
+    Block, Class, Declaration, Instruction, Judgment, Known, Member, Memory, Operation, Read,
+    Stating, Table, Target, View,
 };
 
 use crate::rules::check::Check;
@@ -39,6 +39,10 @@ type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 /// A member the block in work states it read, and its mention evaluated
 /// (`Check::stated_mention`).
 type StatedMention<U> = (Global, Value<U>);
+
+/// The premises of an instance at a former's arguments: each judgment it
+/// asks, and the type it asks it of.
+pub(crate) type Premises<U> = Vec<(Judgment, Value<U>)>;
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// The known name a member is stated to be. O(1).
@@ -84,46 +88,77 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Whether a member is an instance of `judgment` at `former`
-    /// (`Known::Instance`): its type, past the binders of a function type,
-    /// is the judgment at a type whose head is the former. O(the binders).
+    /// (`Known::Instance`): its type is
+    /// `function (x1: A1, ..., xn: An, p1: J1(X1), ...) -> J(F(x1, ..., xn))`,
+    /// the binders of the former in order, each given to it as itself,
+    /// then premises, each a judgment at a type. So the walk applies it to
+    /// the arguments of the former as they stand, with no unification and
+    /// no search (`judgment.rs`, `instance_premises`). O(the binders).
     fn is_instance(
         &mut self,
         global: Global,
         judgment: Judgment,
         former: Global,
     ) -> Rule<'s, bool, R> {
+        let declared = self.state.type_by_rule(&self.run, former)?;
+        let arity = match self.weak_head(declared)? {
+            Value::FunctionType(_) => self.telescope(declared)?.count(),
+            _ => 0,
+        };
         let mut type_ = self.state.type_by_rule(&self.run, global)?;
-        while let Value::FunctionType(_) = self.weak_head(type_)? {
+        let mut parameters = Vec::with_capacity(arity as usize);
+        if let Value::FunctionType(_) = self.weak_head(type_)? {
             let mut telescope = self.telescope(type_)?;
             while telescope.given() < telescope.count() {
-                self.bind(&mut telescope)?;
+                if telescope.given() >= arity {
+                    let premise = self.parameter(&telescope)?;
+                    if self.judgment_goal(premise)?.is_none() {
+                        return Ok(false);
+                    }
+                }
+                let local = self.bind(&mut telescope)?;
+                if parameters.len() < arity as usize {
+                    parameters.push(local);
+                }
             }
             type_ = self.result(&telescope)?;
         }
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
-            return Ok(false);
-        };
-        let node = self.state.region.rigids[rigid.0];
-        let (Some(arguments), Some(of)) = (
-            node.arguments,
-            self.known_name(node.global()).and_then(Judgment::of),
-        ) else {
-            return Ok(false);
-        };
-        if of != judgment || arguments.count() == 0 {
+        if parameters.len() != arity as usize {
             return Ok(false);
         }
-        let argument = self.argument_at(arguments, 0)?;
-        let Value::Rigid(head) = self.weak_head(argument)? else {
+        let Some((of, part)) = self.judgment_goal(type_)? else {
             return Ok(false);
         };
-        let head = self.state.region.rigids[head.0].global();
+        let Value::Rigid(head) = self.weak_head(part)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.rigids[head.0];
+        let head = node.global();
         let same_block = match (self.state.block_of(head), self.state.block_of(former)) {
             (Some(one), Some(other)) => Arc::ptr_eq(one, other),
             (None, None) => true,
             _ => false,
         };
-        Ok(same_block && head.member == former.member)
+        if of != judgment || !same_block || head.member != former.member {
+            return Ok(false);
+        }
+        let arguments = node
+            .arguments
+            .unwrap_or(crate::rules::value::Arguments::NONE);
+        if arguments.count() != arity as usize {
+            return Ok(false);
+        }
+        for (position, parameter) in parameters.into_iter().enumerate() {
+            let argument = self.argument_at(arguments, position)?;
+            let (Value::Local(given), Value::Local(bound)) = (self.weak_head(argument)?, parameter)
+            else {
+                return Ok(false);
+            };
+            if given != bound {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// The instance of a judgment at a declared former, from the table of
@@ -149,6 +184,66 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(self
             .stated_mention(Stating::Instance(judgment), Some((block, former)))?
             .map(|(_, value)| value))
+    }
+
+    /// The premises of the instance of `judgment` at the declared former a
+    /// type is, at its arguments: each judgment its instance asks, and
+    /// the type it asks it of (`Known::Instance`, whose shape gives the
+    /// former's binders first, so the instance is applied to the
+    /// arguments as they stand). None where the block states no instance:
+    /// the former does not have the property. A former of the block in
+    /// work has none, since no block before it can declare one. O(the
+    /// binders of the instance), past evaluating its mention.
+    ///
+    /// # Errors
+    ///
+    /// `NoRule` where the block states another member, `Malformed` where
+    /// the instance is not of that shape, and the bound of the check.
+    pub(crate) fn instance_premises(
+        &mut self,
+        judgment: Judgment,
+        node: RigidNode,
+    ) -> Rule<'s, Option<Premises<R::Unknown>>, R> {
+        let former = node.global();
+        let Some(block) = self.state.block_of(former) else {
+            return Ok(None);
+        };
+        let Some((_, instance)) =
+            self.stated_mention(Stating::Instance(judgment), Some((block, former.member)))?
+        else {
+            return Ok(None);
+        };
+        // Its type at the reading the block states it read it under.
+        let mention = match instance {
+            Value::Rigid(rigid) => self.state.region.rigids[rigid.0].mention,
+            Value::Neutral(neutral) => match self.state.region.neutrals[neutral.0].head {
+                Head::Member(rigid) => self.state.region.rigids[rigid.0].mention,
+                Head::Definition(mention) => mention,
+                _ => return Err(Wrong::Malformed.into()),
+            },
+            _ => return Err(Wrong::Malformed.into()),
+        };
+        let type_ = self.state.declared_type(&self.run, mention)?;
+        let arguments = node
+            .arguments
+            .unwrap_or(crate::rules::value::Arguments::NONE);
+        let mut premises = Vec::new();
+        if let Value::FunctionType(_) = self.weak_head(type_)? {
+            let mut telescope = self.telescope(type_)?;
+            for position in 0..arguments.count() {
+                let argument = self.argument_at(arguments, position)?;
+                self.give(&mut telescope, argument)?;
+            }
+            while telescope.given() < telescope.count() {
+                let premise = self.parameter(&telescope)?;
+                let asked = self.judgment_goal(premise)?.ok_or(Wrong::Malformed)?;
+                premises.push(asked);
+                self.bind(&mut telescope)?;
+            }
+        } else if arguments.count() > 0 {
+            return Err(Wrong::Malformed.into());
+        }
+        Ok(Some(premises))
     }
 
     /// Whether a member is stated to be `known`, companions aside.
@@ -303,15 +398,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Known::Objective | Known::Splits | Known::Capturable => {
                 self.reads_a_property(global)?
             }
-            Known::Former {
-                objective,
-                splits,
-                depth,
-                table,
-                memory,
-            } => {
-                self.is_judged_former(global, [objective, splits], depth, table)?
-                    && self.is_memory_former(global, memory)?
+            Known::Former { table, memory } => {
+                self.is_table_former(global, table)? && self.is_memory_former(global, memory)?
             }
             Known::Layout => self.is_layout(global)?,
             Known::Rep { layout } => {
@@ -1584,15 +1672,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             ))
     }
 
-    /// Whether a member is a declared former that a judgment reads, each
-    /// position it names a binder of a sort. O(the binders).
-    fn is_judged_former(
-        &mut self,
-        global: Global,
-        judged: [Judged; 2],
-        depth: Reach,
-        table: Option<Table>,
-    ) -> Rule<'s, bool, R> {
+    /// Whether a member is a declared former that gives a sort, of the
+    /// shape its row of the backend's table reads. O(the binders).
+    fn is_table_former(&mut self, global: Global, table: Option<Table>) -> Rule<'s, bool, R> {
         if !matches!(
             self.state.declaration(&self.run, global, Part::Kind),
             Some(Declaration::External { .. })
@@ -1612,37 +1694,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if !matches!(self.weak_head(type_)?, Value::Sort(..)) {
             return Ok(false);
         }
-        for judged in judged {
-            if let Judged::At(position) = judged {
-                let Some(&binder) = binders.get(usize::from(position)) else {
-                    return Ok(false);
-                };
-                if !matches!(self.weak_head(binder)?, Value::Sort(..)) {
-                    return Ok(false);
-                }
-            }
-        }
-        if let Some(table) = table
-            && !self.is_in_table(table, &binders)?
-        {
-            return Ok(false);
-        }
-        match depth {
-            Reach::Parameters | Reach::Nothing => Ok(true),
-            Reach::Mask(position) => match binders.get(usize::from(position)) {
-                Some(&binder) => self.is_bound(binder),
-                None => Ok(false),
-            },
-            Reach::Trade(position) => match binders.get(usize::from(position)) {
-                Some(&binder) => Ok(self.known_head(binder)? == Some(Known::Natural)),
-                None => Ok(false),
-            },
+        match table {
+            Some(table) => self.is_in_table(table, &binders),
+            None => Ok(true),
         }
     }
 
     /// Whether a type is a `type` of two constructors, the first of no
     /// field and the second of one `Natural`: the bound of a mask.
-    fn is_bound(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+    pub(crate) fn is_bound(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(false);
         };

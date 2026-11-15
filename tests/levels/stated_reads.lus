@@ -1,7 +1,7 @@
 // What a block states it read beside its terms (`language/theory.md`,
 // Universes, with `compiler/architecture.md`, Universe levels): the lemma
 // of a rule of computation, `pack` and `unpack`, a word of `rep`,
-// `layout`. Each is read at its levels in the block that reads it, and no
+// `layout`, the instance of a judgment at a former. Each is read at its levels in the block that reads it, and no
 // term of a member writes them, so no mention of the block reads them.
 // Each block below reads one in its first member, the middle of the
 // block, or in its last, the end; a block after it calls the other
@@ -157,3 +157,37 @@ level_writes = function (a) {
     level_calls(a)
 };
 level_one = function (a: Natural, s: Sized(level_calls(a))) -> Sized(level_calls(a)) { s };
+
+// The instance of `Objective` at a declared former, which the walk of a
+// type reads at its leaf, with a premise at a type.
+external Box: function (T: Type) -> tracked Type;
+#[instance]
+external box_objective: function (T: Type, objective: Objective(T)) -> Objective(Box(T));
+
+instance_reads: function (a: Natural) -> Objective((held: Box(List(Natural))));
+instance_calls: function (a: Natural) -> Natural;
+instance_reads = function (a) {
+    n = instance_calls(.Zero);
+    _
+};
+instance_calls = function (a) {
+    match a {
+        .Zero { .Zero }
+        .Successor(p) { instance_calls(p) }
+    }
+};
+instance_one = function (a: Natural, s: Sized(instance_calls(a))) -> Sized(instance_calls(a)) { s };
+
+instance_called: function (a: Natural) -> Natural;
+instance_read: function (a: Natural) -> Objective((held: Box(List(Natural))));
+instance_called = function (a) {
+    match a {
+        .Zero { .Zero }
+        .Successor(p) { instance_called(p) }
+    }
+};
+instance_read = function (a) {
+    n = instance_called(.Zero);
+    _
+};
+instance_one_at_end = function (a: Natural, s: Sized(instance_called(a))) -> Sized(instance_called(a)) { s };

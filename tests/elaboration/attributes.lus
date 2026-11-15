@@ -11,7 +11,9 @@
 // Checked, and then not built yet: LUS9004 names the section of its rule.
 #[unfolds_only_when_closed] opened_on_closed = function (x: u64) -> u64 { x }; //~ ERROR LUS9004
 #[instance] external assumed: function (x: u64) -> u64; //~ ERROR LUS1015
-#[depth(level)] external Held: function (level: u64) -> tracked Type; //~ ERROR LUS9004
+#[depth(level)] external Held: function (level: Natural) -> tracked Type;
+#[depth(level)] external Wide: function (level: u64) -> tracked Type; //~ ERROR LUS1015
+#[depth(other)] external Named: function (level: Natural) -> tracked Type; //~ ERROR LUS1015
 #[log(done = joined)] external Trace: function (done: u64) -> tracked Type; //~ ERROR LUS9004
 #[log(items = joined)] Listed = type (items: u64) { Made }; //~ ERROR LUS9004
 

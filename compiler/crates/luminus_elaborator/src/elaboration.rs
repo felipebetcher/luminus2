@@ -1150,6 +1150,29 @@ impl<'s> Run<'s> for Elaboration<'s> {
         if let (luminus_terms::Stating::Rule, Some((block, member))) = (stating, named) {
             return Some(self.stated_read(block, member));
         }
+        // The instance of a judgment at a former, from the table of
+        // instances at the slot of the judgment's role and the former.
+        if let (luminus_terms::Stating::Instance(judgment), Some((block, former))) =
+            (stating, named)
+        {
+            let role = match judgment {
+                luminus_terms::Judgment::Objective => crate::roles::Role::Objective,
+                luminus_terms::Judgment::Splits => crate::roles::Role::Splits,
+                luminus_terms::Judgment::Capturable => crate::roles::Role::Capturable,
+                luminus_terms::Judgment::Depth => return None,
+            };
+            let (trait_block, trait_member) = self.role(role)?;
+            let slot = (
+                (Arc::as_ptr(trait_block) as usize, trait_member),
+                (Arc::as_ptr(block) as usize, former),
+            );
+            return match self.instance(slot) {
+                crate::operators::InTable::Declared(Some(block), member) => {
+                    Some(self.stated_read(block, member))
+                }
+                _ => None,
+            };
+        }
         let role = self.stating_role(stating, named)?;
         let (block, member) = self.role(role)?;
         Some(self.stated_read(block, member))

@@ -635,8 +635,9 @@ checker reads it off `P` by the walk of
 parts gathered:
 
 - a declared former reaches the level of the binder its `#[depth(binder)]`
-  names ([Attributes](syntax.md#definitions)), and what the arguments the walk
-  enters reach: a `Mask(thread,
+  names ([Attributes](syntax.md#definitions)), a `Natural` or a `Bound`, and
+  what the arguments the walk enters reach, but one of class `ghost`, whose
+  values are facts and hold no token: a `Mask(thread,
   .At(b))` reaches `b`, a `Mask` at `.Top` is above every level, a
   `Trade(Give, Get, bound)` reaches what `Give` and `Get` reach and `bound`,
   and an `Invariant` reaches nothing. `trade.make` owes that the kept part
@@ -715,7 +716,8 @@ every part is objective, erased fields included:
   [Rules](theory.md#rules));
 - a declared former of class `free` or `linear` is objective where the
   arguments the walk enters are; one of class `ghost` or `tracked` is
-  objective as its declaration states: `Stake` and an
+  objective where it has an instance of `Objective`, and the premises of
+  the instance hold: `Stake` and an
   `At(Q, v)` are, an `Access`, a `Frozen` and the facts of a thread are not;
 - a sort is, and a function type is ([Functions](syntax.md#functions)). What
   an index of a type names does not count;

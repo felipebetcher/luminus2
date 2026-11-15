@@ -150,6 +150,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 mark,
                 variadic,
                 polarities,
+                depth,
             } => {
                 let type_ = self.evaluate(type_, Environment::EMPTY)?;
                 // `...` stands in the binders of a function type that runs.
@@ -178,6 +179,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     if polarities.of(position) != luminus_terms::Polarity::Mixed && !of_a_sort {
                         return Err(Wrong::Malformed.into());
                     }
+                }
+                // The binder of its depth is one, of the `Natural` or of a
+                // bound of a mask (`judgment.rs`, `depth_binder`).
+                if let Some(position) = depth {
+                    if usize::from(position) >= binders.len() {
+                        return Err(Wrong::Malformed.into());
+                    }
+                    self.depth_binder(type_, &[], position)?;
                 }
                 Ok(())
             }

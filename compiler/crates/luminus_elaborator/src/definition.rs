@@ -724,8 +724,8 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             }
             let declared = declared(check, unmarked, first).and_then(|(typed, type_)| {
                 let what = top_level_class(check, type_, true, mark, declared_type)?;
-                let polarities = crate::attributes::placed(check, &attributes, &what)?;
-                Ok((typed, type_, polarities))
+                let stated = crate::attributes::placed(check, &attributes, (&what, Some(type_)))?;
+                Ok((typed, type_, stated))
             });
             let member = declared.as_ref().ok().map(|(typed, _, polarities)| {
                 let member = reserve(check, at_token(name));
@@ -814,7 +814,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                         return Err(stop);
                     }
                     return define_ahead(check, member, value, first).and_then(|declared| {
-                        crate::attributes::placed(check, &attributes, &declared).map(|_| ())
+                        crate::attributes::placed(check, &attributes, (&declared, None)).map(|_| ())
                     });
                 }
                 if let Some(declared_type) = declared_type {
@@ -874,7 +874,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             let mut member = None;
             let outcome = definition(check, name, declared_type, value, first, &mut member)
                 .and_then(|declared| {
-                    crate::attributes::placed(check, &attributes, &declared).map(|_| ())
+                    crate::attributes::placed(check, &attributes, (&declared, None)).map(|_| ())
                 });
             if let (Ok(()), Some(member), Some(role)) = (&outcome, member, attributes.role) {
                 check.run_mut().logs.known_owed.push((role, member));
@@ -1025,33 +1025,11 @@ fn state_proofs(check: &mut Ck<'_>, declared: usize) {
     }
 }
 
-/// How the judgments read a declared former of the library whose answer
-/// is not that of its class (`language/proofs.md`, `Splits`,
-/// `Objective`), and how the backend's table lays it out.
-fn judged_former(name: Role) -> Known {
-    use luminus_terms::Judged::{Always, At, ByClass, Never};
-    use luminus_terms::{Reach, Table};
-    let (objective, splits) = match name {
-        Role::Stake | Role::Allocation => (Always, Always),
-        Role::At
-        | Role::Own
-        | Role::Cell
-        | Role::SequentialCell
-        | Role::Prophecy
-        | Role::Thread => (Always, ByClass),
-        Role::Frozen | Role::In | Role::Acquires | Role::Releases => (Never, ByClass),
-        Role::Array => (At(0), At(0)),
-        Role::Seen | Role::Shell => (ByClass, Always),
-        Role::Access => (ByClass, At(0)),
-        _ => (ByClass, ByClass),
-    };
-    // `Mask(thread, bound)`, `Trade(Give, Get, bound)`, `Invariant`.
-    let depth = match name {
-        Role::Mask => Reach::Mask(1),
-        Role::Trade => Reach::Trade(2),
-        Role::Invariant => Reach::Nothing,
-        _ => Reach::Parameters,
-    };
+/// How the backend's table lays out a declared former of the library,
+/// and what it is to the rules of a record in a cell
+/// (`language/compilation.md`, Layout; `language/memory.md`).
+fn laid_out_former(name: Role) -> Known {
+    use luminus_terms::Table;
     let table = match name {
         Role::Byte => Some(Table::Byte),
         Role::Pointer | Role::Thread => Some(Table::Address),
@@ -1066,13 +1044,7 @@ fn judged_former(name: Role) -> Known {
         Role::Shell => Some(luminus_terms::Memory::Shell),
         _ => None,
     };
-    Known::Former {
-        objective,
-        splits,
-        depth,
-        table,
-        memory,
-    }
+    Known::Former { table, memory }
 }
 
 /// The member `fraction` of the fraction type a name of it is of.
@@ -1241,29 +1213,14 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         Role::Capturable => Some(Known::Capturable),
         Role::Depth => companion(Role::Natural).map(|natural| Known::Depth { natural }),
         Role::Nodes => companion(Role::Natural).map(|natural| Known::Nodes { natural }),
-        Role::At
-        | Role::Stake
-        | Role::Own
-        | Role::Allocation
-        | Role::Cell
-        | Role::SequentialCell
-        | Role::Prophecy
-        | Role::Frozen
-        | Role::In
-        | Role::Acquires
-        | Role::Releases
-        | Role::Thread
+        Role::Thread
         | Role::Array
-        | Role::Seen
         | Role::Shell
         | Role::Access
-        | Role::Mask
-        | Role::Trade
-        | Role::Invariant
         | Role::Pointer
         | Role::Byte
         | Role::Unaligned
-        | Role::Float => Some(judged_former(name)),
+        | Role::Float => Some(laid_out_former(name)),
         Role::LayoutOf => Some(Known::Layout),
         Role::Rep => companion(Role::LayoutOf).map(|layout| Known::Rep { layout }),
         Role::RepCells | Role::FixedIntegerBytes | Role::AddressRep => {
@@ -1621,6 +1578,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::QuotientOf
         | Role::RemainderOf
         | Role::NamedPiece
+        | Role::Frozen
         | Role::Option
         | Role::Effects
         | Role::Event

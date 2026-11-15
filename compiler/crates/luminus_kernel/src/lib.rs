@@ -24,7 +24,7 @@ pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::evaluate::Arm;
 pub use rules::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use rules::join::JoinBinding;
-pub use rules::judgment::{Bound as Reached, JudgedFacts, Judgment};
+pub use rules::judgment::{Bound as Reached, DepthBinder, JudgedFacts, Judgment};
 pub use rules::layout_node::{LayoutNode, ScalarKind};
 pub use rules::level::{Found, Level};
 pub use rules::matching::{

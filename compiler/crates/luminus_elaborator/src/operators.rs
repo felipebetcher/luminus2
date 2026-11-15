@@ -903,14 +903,13 @@ pub(crate) fn from_table(
         None => luminus_terms::Target::Own(member),
     };
     let trial = crate::elaboration::attempt(check);
-    let (arguments, instance_type) = applied(check, target, at)?;
+    let (arguments, instance_type, offered) = applied(check, target, at)?;
     for (premise, _, type_of) in &arguments {
         check
             .run_mut()
             .premises
             .insert(*premise, (unknown, slot, *type_of));
     }
-    let arguments: Vec<Value<Unknown>> = arguments.iter().map(|(_, value, _)| *value).collect();
     if crate::unify::fits_or_waits(check, instance_type, type_).is_err() {
         crate::elaboration::give_up(check, trial);
         let written = crate::printer::printed(check, type_);
@@ -921,7 +920,6 @@ pub(crate) fn from_table(
                 .with("type", Named::Text(written)),
         ));
     }
-    let offered = check.member_at(target, &arguments)?;
     if check.solve_to(unknown, offered, None)?.is_err() {
         crate::elaboration::give_up(check, trial);
         return Ok(false);
@@ -931,23 +929,25 @@ pub(crate) fn from_table(
 }
 
 /// The binders of a member applied, each an unknown with its value and
-/// its type, and the result type.
+/// its type, the result type, and the member applied to them.
 pub(crate) type Applied = (
     Vec<(Unknown, Value<Unknown>, Value<Unknown>)>,
+    Value<Unknown>,
     Value<Unknown>,
 );
 
 /// A member applied with each binder left out, an unknown the end of the
 /// statement fills, made at `at`: each unknown with its value and its
-/// type, and the
-/// result type. Whoever applies it fixes what it can by unifying that
-/// result with the type it asks.
+/// type, the result type, and the application. Whoever applies it fixes
+/// what it can by unifying that result with the type it asks. The types
+/// are read under the one mention the application writes, so what fills
+/// a binder is typed at the levels the kernel reads it at.
 pub(crate) fn applied(
     check: &mut Ck<'_>,
     target: luminus_terms::Target,
     at: crate::names::At,
 ) -> Elab<Applied> {
-    let mut type_ = check.declared_type_of(target)?;
+    let (member, mut type_) = check.member_typed(target)?;
     let mut arguments = Vec::new();
     while let Value::FunctionType(_) = check.weak_head(type_)? {
         let mut telescope = check.telescope(type_)?;
@@ -966,7 +966,12 @@ pub(crate) fn applied(
         }
         type_ = check.result(&telescope)?;
     }
-    Ok((arguments, type_))
+    let values: Vec<Value<Unknown>> = arguments.iter().map(|(_, value, _)| *value).collect();
+    let applied = match values.is_empty() {
+        true => member,
+        false => check.instance(member, &values)?,
+    };
+    Ok((arguments, type_, applied))
 }
 
 /// Where the table gives the number of an operation no instance of its

@@ -441,6 +441,33 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.state.applied(&self.run, member, arguments)
     }
 
+    /// A member alone, as `member_at` writes it, and its type read under
+    /// the same mention: what fills a binder of its type is then typed at
+    /// the levels the kernel reads the mention at.
+    ///
+    /// # Errors
+    ///
+    /// What reading the member refuses.
+    pub fn member_typed(
+        &mut self,
+        target: Import,
+    ) -> Result<(Value<Unknown>, Value<Unknown>), Wrong> {
+        let member = self.member_at(target, &[])?;
+        let mention = match member {
+            Value::Rigid(rigid) => self.state.region.rigids[rigid.0].mention,
+            Value::Neutral(neutral) => match self.state.region.neutrals[neutral.0].head {
+                crate::rules::value::Head::Definition(mention) => mention,
+                crate::rules::value::Head::Member(rigid) => {
+                    self.state.region.rigids[rigid.0].mention
+                }
+                _ => return Err(Wrong::Malformed),
+            },
+            _ => return Err(Wrong::Malformed),
+        };
+        let type_ = self.state.declared_type(&self.run, mention)?;
+        Ok((member, type_))
+    }
+
     /// The tuple of values. O(the values).
     pub fn tuple_value(&mut self, fields: &[Value<Unknown>]) -> Value<Unknown> {
         let fields = self.values(fields);

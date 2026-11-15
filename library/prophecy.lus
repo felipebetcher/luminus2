@@ -21,8 +21,10 @@
 (Name) = std.logical;
 (Valid, to_bytes) = std.bytes;
 
-#[role(Prophecy)]
 public external Prophecy: function (V: Type = _, name: Name, values: List(V)) -> tracked Type;
+#[instance]
+public external objective_of_prophecy: function (V: Type, name: Name, values: List(V))
+    -> Objective(Prophecy(name, values));
 
 // A new prophecy. Nothing fixes `V` but the call, which writes it. The name and
 // the list are new: only the type of the Prophecy speaks of them.

@@ -22,3 +22,20 @@ captured = function (v: View) -> Capturable(In(v)) { _ }; //~ ERROR LUS3007
 // Read once, a token at each field still counts.
 Held = type (n: Natural) { End, Cons(m: Natural, token: Token(m), rest: Self(m)) };
 held: Objective(Held(0)) = _; //~ ERROR LUS3007
+
+// A declared former with no instance is not objective, of class `ghost` or
+// `tracked`; one whose instance has a premise is not where the premise fails.
+external Seen: ghost Type;
+seen_alone: Objective(Seen) = _; //~ ERROR LUS3007
+external Ticket: function (n: Natural) -> tracked Type;
+ticket = function () -> Objective(Ticket(1)) { _ }; //~ ERROR LUS3007
+external Box: function (T: Type) -> tracked Type;
+#[instance]
+external box_objective: function (T: Type, objective: Objective(T)) -> Objective(Box(T));
+boxed_token: Objective(Box(Token(.Zero))) = _; //~ ERROR LUS3007
+boxed_open = function (T: Type) -> Objective(Box(T)) { _ }; //~ ERROR LUS3007
+// An instance at chosen arguments is no instance by its former: its
+// arguments are the former's binders, each itself.
+external Lease: function (n: Natural) -> tracked Type;
+#[instance] //~ ERROR LUS1015
+external lease_one: Objective(Lease(1));

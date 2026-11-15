@@ -228,7 +228,8 @@ says:
   of it.
 - `depth(binder)`: the former reaches the level its argument `binder` gives
   ([Depth](proofs.md#depth)). It stands before an `external` that gives a
-  sort.
+  sort, and names a binder of it of the `Natural` or of the `Bound` of a
+  `Mask`.
 - `log(binder = monoid, ...)`: the index `binder` of the former is a log that
   grows by the operation of `monoid`, a value of `Monoid` at the type of the
   index ([Where paths meet](#where-paths-meet)). It stands before a former,

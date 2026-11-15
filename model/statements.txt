@@ -23,6 +23,7 @@ atomics/cell.v aseen_join 0901f82119ea4334
 atomics/cell.v cell_cas a4677a88f7dcdeca
 atomics/cell.v cell_load a0fd3b0df2d31561
 atomics/cell.v cell_make 86af324f15cd57ae
+atomics/cell.v cell_objective 42e2ca04cbd3b857
 atomics/cell.v cell_rmw 7e955556c6bd5b21
 atomics/cell.v cell_store ee08b630983c5a3b
 atomics/cell.v cell_turn_last 2d78761dbbdb21ad
@@ -37,6 +38,9 @@ atomics/cell.v rcell_store ee50d351820b7613
 atomics/cell.v rcell_turn_last d30ca089f2e95488
 atomics/cell.v rcell_unmake 5d34d56bd80289e0
 atomics/cell.v rcell_whole_seen b4fb14ef296f91ab
+atomics/cell.v seqcell_objective 46f417590318c264
+atomics/cell.v wrote_objective 4fd8f85d47e45f68
+atomics/prophecy.v Prophecy_objective 00f114b3a16543c0
 atomics/prophecy.v new_spec 374a3e1d0e203c64
 atomics/prophecy.v prophecy_end a09392790f0788be
 atomics/prophecy.v resolve_spec 2c910a603940fd46
@@ -47,6 +51,7 @@ atomics/sequential.v seqcell_make ded665eda14a4542
 atomics/sequential.v seqcell_rmw c9db35ba30267565
 atomics/sequential.v seqcell_store 1be3ac5763773451
 atomics/sequential.v seqcell_unmake 5be3ba2e4b2ce3d4
+atomics/shared.v stake_objective 4e96088826f026a5
 atomics/views.v acquires_join d9059e21e3a0c706
 atomics/views.v acquires_none 4c3b73328ebae84d
 atomics/views.v at_elim 0f79b095ab625ec8
@@ -92,6 +97,7 @@ floats.v to_integer_spec e64c913a98d94f23
 frozen.v below_frozen 4988bf9b9250f593
 frozen.v freeze 5b8a64e1976f0253
 frozen.v thaw f84cba23c75a13d9
+gpfsl/base_logic/vprop.v view_at_objective 33a0d53b4b220ff5
 gpfsl/lang/lang.v FreezeOp bef29b0d36800263
 gpfsl/lang/lang.v NumOp bef29b0d36800263
 gpfsl/lang/lang.v addr b55797bce62f424c
@@ -113,6 +119,7 @@ instructions.v read_at c823f134ee1d6917
 instructions.v slice cd549a8112ed5c08
 instructions.v write ac2361a1ef2aaaf3
 instructions.v write_at d5d5de40b9106de7
+invariants/tokens.v block_objective c5cef1e4ea3c921a
 invariants/weak.v vlwp_rel_revert_view_at 5eff7c84b8eb0110
 layout.v Array ff50ff5dfa8c4a20
 layout.v pieces a6c5e3219146e316
@@ -225,6 +232,7 @@ std/effects.v exit_spec 6708f6bc8fd13f98
 std/effects.v fork_effects 588086d417777818
 std/effects.v join_effects 477ca657220aa043
 std/effects.v puts_spec a0ab25589097f58c
+std/ghost.v Own_objective 2372240b134e93b4
 std/ghost.v cut d82a6bfdaab4e6d0
 std/ghost.v forget 17fa0d9023953be6
 std/ghost.v join 108a445726dfd312
@@ -249,6 +257,7 @@ std/static.v constant_spec fa3965f2504c3d72
 std/static.v text_spec 281d3ef92279da22
 std/trade.v make 017b2f0d8dc8b2f9
 std/trade.v use 0a9be0f8b22133b4
+threads/local.v invariant_objective a460c2b1434b7a1d
 threads/spawn.v join_spec 1b8935fbddfb005e
 threads/spawn.v spawn_spec ee2d097ca90e6a5e
 types.v at_cell a1d50719e943ceb6

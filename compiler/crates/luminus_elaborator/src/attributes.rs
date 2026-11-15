@@ -34,12 +34,16 @@
 //! declared (`definition.rs`, `state_role`). `instance` puts the
 //! declaration in the table of instances at its slot, which its type
 //! gives once it is declared (`definition.rs`, `state_instance`).
-//! `unfolds_only_when_closed`, `depth` and `log` are checked by the form
-//! of the statement and their arguments, and are then not built yet
-//! (LUS9004, with the section of the rule of each).
+//! `depth(binder)` names the binder whose value is the level a declared
+//! former reaches, which the declaration states beside its polarities
+//! (`Declaration::External`) and the reach of a type reads
+//! (`luminus_kernel`, `judgment.rs`). `unfolds_only_when_closed` and
+//! `log` are checked by the form of the statement and their arguments,
+//! and are then not built yet (LUS9004, with the section of the rule of
+//! each).
 //!
 //! Time: O(the attributes and their arguments), and the binders of the
-//! type where `polarity` names some.
+//! type where `polarity` or `depth` names some.
 
 use std::num::NonZeroU64;
 
@@ -77,6 +81,8 @@ enum Reading {
     Role,
     /// The polarity of each binder of a declared former.
     Polarity,
+    /// The binder whose value is the level a declared former reaches.
+    Depth,
     /// The instance the table gives at its slot.
     Instance,
     /// Not built yet (LUS9004), with the section of the rule.
@@ -183,8 +189,8 @@ const TABLE: &[Entry] = &[
         name: "depth",
         arguments: Shape::Name,
         place: Place::Sort,
-        reading: Reading::NotBuilt("proofs.md#depth"),
-        says: "`depth(binder)` stands before an `external` that gives a sort",
+        reading: Reading::Depth,
+        says: "`depth(binder)` stands before an `external` that gives a sort, and names a binder of it",
     },
     Entry {
         name: "log",
@@ -243,6 +249,8 @@ pub(crate) struct Attributes {
     /// `polarity(...)`, and each binder it names with the polarity it
     /// states.
     polarity: Option<(Node, Vec<(Token, Polarity)>)>,
+    /// `depth(binder)`, and the name of the binder.
+    depth: Option<(Node, Token)>,
     /// The role `role(name)` says the declaration plays, and where it is
     /// written.
     pub(crate) role: Option<(Role, Node)>,
@@ -310,6 +318,13 @@ pub(crate) fn read(
             }
             Reading::Code => read.runs = Some(node),
             Reading::Instance => read.instance = Some(node),
+            Reading::Depth => {
+                let entry = statement.entry(arguments[0]);
+                let Expression::Name(binder) = statement.expression(entry.value) else {
+                    unreachable!("the argument of `depth` is a name")
+                };
+                read.depth = Some((node, binder));
+            }
             Reading::Tag => {
                 let bytes = match argument {
                     Argument::Name("u8") => 1,
@@ -389,33 +404,58 @@ pub(crate) fn read(
 
 /// What the attributes ask of the type of what they stand before, now
 /// that the kernel has said what it is: its kind, whether it gives a
-/// sort, and the names of its binders, which `polarity` names. The
-/// answer is the polarity of each binder, which only a former declared
-/// with `polarity` states.
+/// sort, and the names of its binders, which `polarity` and `depth` name.
+/// The answer is the polarity of each binder, which only a former
+/// declared with `polarity` states, and the binder `depth` names, whose
+/// type admission checks (`luminus_kernel`, `admit.rs`).
 pub(crate) fn placed(
     check: &mut Ck<'_>,
     attributes: &Attributes,
-    declared: &Declared,
-) -> Elab<Polarities> {
+    (declared, type_): (
+        &Declared,
+        Option<luminus_kernel::Value<luminus_terms::Unknown>>,
+    ),
+) -> Elab<(Polarities, Option<u8>)> {
     if let Some(node) = attributes.runs
         && *declared != Declared::Function(Kind::Runs)
     {
         return Err(misplaced(check, entry_of(check, node), node));
     }
-    let Some((node, named)) = &attributes.polarity else {
-        return Ok(Polarities::MIXED);
-    };
     let statement = check.run().statement;
+    let binders: &[(Option<String>, bool)] = match declared {
+        Declared::Sort { binders, .. } => binders,
+        _ => &[],
+    };
+    let depth = match attributes.depth {
+        Some((node, name)) => {
+            let text = statement.token_text(name);
+            let position = binders
+                .iter()
+                .position(|(binder, _)| binder.as_deref() == Some(text))
+                .and_then(|position| u8::try_from(position).ok());
+            // The binder is of the `Natural` or of the bound of a mask.
+            match position {
+                Some(position)
+                    if type_
+                        .is_some_and(|type_| check.depth_binder(type_, &[], position).is_ok()) =>
+                {
+                    Some(position)
+                }
+                _ => return Err(misplaced(check, entry_of(check, node), node)),
+            }
+        }
+        None => None,
+    };
+    let Some((node, named)) = &attributes.polarity else {
+        return Ok((Polarities::MIXED, depth));
+    };
     let mut polarities = Some(Polarities::MIXED);
     let mut stated: Vec<usize> = Vec::new();
     for &(name, polarity) in named {
         let text = statement.token_text(name);
-        let position = match declared {
-            Declared::Sort { binders, .. } => binders
-                .iter()
-                .position(|(binder, sort)| *sort && binder.as_deref() == Some(text)),
-            _ => None,
-        };
+        let position = binders
+            .iter()
+            .position(|(binder, sort)| *sort && binder.as_deref() == Some(text));
         // A binder named twice, or past those a polarity can be stated of,
         // does not fit either.
         polarities = match position {
@@ -426,7 +466,8 @@ pub(crate) fn placed(
             _ => None,
         };
     }
-    polarities.ok_or_else(|| misplaced(check, entry_of(check, *node), *node))
+    let polarities = polarities.ok_or_else(|| misplaced(check, entry_of(check, *node), *node))?;
+    Ok((polarities, depth))
 }
 
 /// An argument as its shape reads it.

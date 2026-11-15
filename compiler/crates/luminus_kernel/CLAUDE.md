@@ -567,8 +567,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   a type and never has its type found.
 - `known.rs` is the names the rules know. A block states which of its
   members are `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient`,
-  `Objective`, `Splits`, `Capturable` and `Computes`, a declared former
-  the judgments or `layout` read otherwise than by its class (`Former`),
+  `Objective`, `Splits`, `Capturable` and `Computes`, the instance of a
+  judgment at a former (`Instance`), whose type is the binders of the
+  former in order, each given to it as itself, then premises, each a
+  judgment at a type (`is_instance`), a declared former the backend's
+  table lays out or the rules of a cell read (`Former`),
   `layout` (`Layout`), `rep` (`Rep`) and the words of the library it
   gives (`RepWord`), a static address (`StaticAddress`, whose call at
   value forms is one), an address at a constant offset from another
@@ -664,7 +667,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   of a type (`walk.rs`). A `type` met again inside its reading holds
   (coinduction), and so does one met at other type arguments that have
   the property; a former of class `free` or `linear` holds as the
-  arguments the walk enters do. A decided term of a judgment has no
+  arguments the walk enters do, and one of class `ghost` or `tracked`
+  where the table holds an instance of the judgment at it
+  (`Known::Instance`, read through `Stating::Instance`) and its premises
+  hold, each walked at its type (`instance_premises`). A declared former
+  reaches the level of the binder its declaration names
+  (`Declaration::External`, `depth`; `depth_binder`). A decided term of a judgment has no
   certificate: its hypotheses are the instances of the facts used, and
   the kernel reads the type again with their types as the facts.
 - `certificate.rs` checks a certificate against a problem by adding and

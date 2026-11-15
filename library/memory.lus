@@ -863,6 +863,11 @@ public division_of_part: Division(Part) = .(quotient = function (p, q) { part_qu
 #[role(Access)]
 public external Access: function (T: Type = _, at: Pointer(T), content: Content(T), part: Part = 1)
     -> tracked Type;
+// An access splits where what its cell holds does: a part of it is a part of
+// each token the content holds.
+#[instance]
+public external splits_of_access: function (T: Type, at: Pointer(T), content: Content(T), part: Part, splits: Splits(T))
+    -> Splits(Access(at, content, part = part));
 
 // Frozen(at, content) is a fact: the cell at `at` holds `content`, and a part of
 // its access is gone for good, so nobody writes the cell, moves out of it or
@@ -903,6 +908,15 @@ public external Shell: function (
     taken: List(Piece) = .Nil,
     kept: Option(Natural) = .None,
 ) -> tracked Type;
+#[instance]
+public external splits_of_shell: function (
+    T: Type,
+    at: Pointer(T),
+    content: Content(T),
+    part: Part,
+    taken: List(Piece),
+    kept: Option(Natural),
+) -> Splits(Shell(at, content, part = part, taken = taken, kept = kept));
 
 // ---- Reads and writes ------------------------------------------------------
 // `p.dereference` and `p.f` where a value is expected are calls of `read` or of
@@ -1287,9 +1301,14 @@ public libc: Region = .Libc;
 // gave, of the kind `by`. It is a token apart from the access, and it has a
 // part as an access has. Allocation(at) is the whole one, of `heap`, and only the
 // whole one frees.
-#[role(Allocation)]
 public external Allocation: function (T: Type = _, at: Pointer(T), by: Region = heap, part: Part = 1)
     -> tracked Type;
+#[instance]
+public external objective_of_allocation: function (T: Type, at: Pointer(T), by: Region, part: Part)
+    -> Objective(Allocation(at, by = by, part = part));
+#[instance]
+public external splits_of_allocation: function (T: Type, at: Pointer(T), by: Region, part: Part)
+    -> Splits(Allocation(at, by = by, part = part));
 
 // Gives an Allocation up, of any region and of any part. Nobody holds the whole
 // Allocation again, so the allocation is never freed: a leak is written, by name

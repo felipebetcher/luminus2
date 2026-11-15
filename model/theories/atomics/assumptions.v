@@ -237,3 +237,11 @@ Print Assumptions spawn_spec.
 Print Assumptions join_spec.
 Print Assumptions thread_once.
 Print Assumptions par_client_safe.
+
+(** The instances of [Objective] at the readings of declared formers. *)
+Print Assumptions cell_objective.
+Print Assumptions seqcell_objective.
+Print Assumptions wrote_objective.
+Print Assumptions Prophecy_objective.
+Print Assumptions stake_objective.
+Print Assumptions luminus.gpfsl.base_logic.vprop.view_at_objective.
