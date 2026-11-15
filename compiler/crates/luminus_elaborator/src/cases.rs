@@ -634,37 +634,24 @@ fn split_variable(
 fn in_case(answer: Answer, (name, case): (String, Option<String>), asked: String) -> Answer {
     use luminus_diagnostics::Value as Named;
     match (answer, case) {
-        (
-            Answer::Fails(Failure::Refuted {
-                code,
-                message,
-                values,
-                read,
-                splits,
-            }),
-            Some(case),
-        ) => {
-            // As `decided.rs`, `shown`, writes the values.
-            let shown = format!(
-                ", where `{name}` = {case}{}",
-                values.replacen(", where ", ", ", 1)
-            );
-            let message = message
-                .replaced("values", |values| {
-                    let mut record = vec![(name, Named::Text(case))];
-                    if let Some(Named::Record(more)) = values {
-                        record.extend(more);
-                    }
-                    Named::Record(record)
-                })
-                .replaced("goal", |_| Named::Text(asked));
-            Answer::Fails(Failure::Refuted {
-                code,
-                message,
-                values: shown,
-                read,
-                splits,
-            })
+        (Answer::Fails(Failure::Refuted(refutation)), Some(case)) => {
+            Answer::Fails(Failure::Refuted(refutation.said(|message, values| {
+                // As `decided.rs`, `shown`, writes the values.
+                let shown = format!(
+                    ", where `{name}` = {case}{}",
+                    values.replacen(", where ", ", ", 1)
+                );
+                let message = message
+                    .replaced("values", |values| {
+                        let mut record = vec![(name, Named::Text(case))];
+                        if let Some(Named::Record(more)) = values {
+                            record.extend(more);
+                        }
+                        Named::Record(record)
+                    })
+                    .replaced("goal", |_| Named::Text(asked));
+                (message, shown)
+            })))
         }
         (answer, _) => answer,
     }

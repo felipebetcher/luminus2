@@ -230,6 +230,18 @@ impl Refutation {
         &self.values
     }
 
+    /// This refutation with its message and the values it fails under
+    /// as `said` gives them from its own: what it read and the splits
+    /// it named stay.
+    pub(crate) fn said(self, said: impl FnOnce(Message, String) -> (Message, String)) -> Self {
+        let (message, values) = said(self.message, self.values);
+        Self {
+            message,
+            values,
+            ..self
+        }
+    }
+
     /// The failure `as_` says, with what this one read and the splits it
     /// named: a goal that fails where a part of it did, said as its own.
     pub(crate) fn restated(self, as_: Failure) -> Failure {
@@ -977,12 +989,10 @@ fn proved_from(
             // only did not prove the goal. A branch refuted at atoms is a
             // reading again, which how a term unfolds may change, so the
             // head's is said.
-            Some(failed @ Answer::Fails(Failure::Refuted { .. })) if matches!(&failed, Answer::Fails(Failure::Refuted { read, .. }) if read.is_empty()) => {
-                Asked {
-                    answer: failed,
-                    of_head: None,
-                }
-            }
+            Some(Answer::Fails(Failure::Refuted(branch))) if branch.read.is_empty() => Asked {
+                answer: Answer::Fails(Failure::Refuted(branch)),
+                of_head: None,
+            },
             _ => Asked {
                 answer,
                 of_head: None,
