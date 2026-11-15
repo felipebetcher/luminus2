@@ -329,6 +329,22 @@ pub trait Run<'s>: Sized {
         Ok(None)
     }
 
+    /// `List(Content(held))`, the type a `match` takes an array of `held`
+    /// at (`Check::matched_type`), as whoever writes terms writes it from
+    /// its library, so a term written over it states its levels at its
+    /// own sites. None where the run writes no term: the kernel's own run
+    /// reads it off the companions the role `Array` states.
+    ///
+    /// # Errors
+    ///
+    /// What making the value refuses.
+    fn cells_of(
+        _check: &mut Check<'s, Self>,
+        _held: Value<Self::Unknown>,
+    ) -> Result<Option<Value<Self::Unknown>>, Wrong> {
+        Ok(None)
+    }
+
     /// Compares two values where the head of `flexible` is the unsolved
     /// `unknown`. Whoever has unknowns solves here, or answers that the
     /// comparison waits on one.

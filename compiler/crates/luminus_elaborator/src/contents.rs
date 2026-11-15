@@ -337,7 +337,7 @@ fn held_value(
     value: Value<Unknown>,
     asked: Value<Unknown>,
 ) -> Elab<Option<Value<Unknown>>> {
-    if !matches!(check.in_hand_value(value), Ok(true)) {
+    if !matches!(check.in_hand_value(value, type_), Ok(true)) {
         return Ok(None);
     }
     let Some((proof, filled)) = lemma(check, Role::Held, &[type_, value])? else {

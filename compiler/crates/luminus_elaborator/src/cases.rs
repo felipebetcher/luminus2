@@ -217,8 +217,19 @@ pub(crate) fn split(
         return split_variable(check, goal, when, goal.type_(), base, split).map(Some);
     }
     for &waits in &found {
-        let Waited::Value(scrutinee) = waits else {
-            continue;
+        // A variable whose own type has no constructors to split is split as the
+        // value it is, taken over by a variable of the type the `match`
+        // takes it at: an array as the list of its cells
+        // (`Check::matched_type`).
+        let scrutinee = match waits {
+            Waited::Value(scrutinee) => scrutinee,
+            Waited::Variable(variable) => {
+                let own = check.local_type(variable);
+                if check.constructors_split(own)?.is_some() {
+                    continue;
+                }
+                Value::Local(variable)
+            }
         };
         let mut seen = false;
         for &before in &taken {
@@ -230,9 +241,10 @@ pub(crate) fn split(
         if seen {
             continue;
         }
-        let Some(type_) = check.type_of_waiting(scrutinee)? else {
+        let Some(type_) = check.matched_type(scrutinee)? else {
             continue;
         };
+
         let Some(former) = former_of(check, type_)? else {
             continue;
         };

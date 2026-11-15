@@ -8,6 +8,13 @@ field = function (b: Boxed) -> u64 { f: Full(.Initialized(b.cells)) = _; 0 };
 whole_record = function (b: Boxed) -> u64 { f: Full(.Initialized(b)) = _; 0 };
 pair = function (a: Array(u64, 2), b: Array(u64, 2)) -> u64 { f: Full(T = (x: Array(u64, 2), y: Array(u64, 2)), .Initialized((x = a, y = b))) = _; 0 };
 indexed = function (a: Array(u64, 2)) -> u64 { f: Filled(a) = _; a[1] };
+// An erased field asks nothing: it does not run, and its layout holds no
+// cell, so it may hold a value that is not in hand.
+Noted = type { (cells: Array(u64, 2), seen: ghost Array(u64, 2)) };
+erased_field = function (a: Array(u64, 2), g: ghost Array(u64, 2)) -> u64 { f: Full(T = Noted, .Initialized(.(cells = a, seen = g))) = _; 0 };
+erased_in_tuple = function (a: Array(u64, 2), g: ghost Array(u64, 2)) -> u64 { f: Full(T = (x: Array(u64, 2), y: ghost Array(u64, 2)), .Initialized((x = a, y = g))) = _; 0 };
+// A field in the program is to be in hand.
+field_not_in_hand = function (g: ghost Array(u64, 2)) -> u64 { f: Full(T = Noted, .Initialized(.(cells = g, seen = g))) = _; 0 }; //~ ERROR LUS4005
 // A name held `ghost` is not in hand.
 erased = function (a: ghost Array(u64, 2)) -> u64 { f: Full(.Initialized(a)) = _; 0 }; //~ ERROR LUS4005
 // A function whose result is a proof is erased (theory.md, Three kinds of

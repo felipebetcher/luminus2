@@ -820,9 +820,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   The role `Array` states the `List` and the `Content` its cells are
   (`Known::Former`, `cells`), so the one reader of the type a `match`
   or a statement that takes a value apart takes it at
-  (`Check::matched_type`) reads an `Array(T, n)` as `List(Content(T))`:
-  conversion of two `match`es, the walk, positivity, copies, rule 4 and
-  `shape.rs` ask it. The
+  (`Check::matched_type`) reads an `Array(T, n)` as `List(Content(T))`,
+  written by whoever writes terms from its library (`Run::cells_of`):
+  conversion of two `match`es, the walk, positivity, copies, rule 4,
+  `shape.rs` and the elaborator's proof by cases ask it. The
   other way is `Form::Sized`, a list seen as an array with the proof of
   its length, of the type `array_length` states of it (`cells.rs`,
   `sized`; `Known::ArrayLength`), whose value is the list's: a cast of

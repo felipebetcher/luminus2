@@ -1953,6 +1953,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .region
             .value(given.start)
             .ok_or(Wrong::Malformed)?;
+        if let Some(cells) = R::cells_of(self, held)? {
+            return Ok(Some(cells));
+        }
         let reading = node.mention.reading();
         let content = self.companion(node.global(), content)?;
         let content = self.known_value(content, reading)?;

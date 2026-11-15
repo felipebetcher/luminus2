@@ -1,0 +1,8 @@
+// An array is the list of its cells (memory.md, Arrays): a goal that waits
+// on a `match` of a list stuck on an array is decided by cases on its cells
+// (proofs.md, Decided holes, Cases), as on a list.
+nonempty = function (T: Type = _, l: List(T)) -> Bool { match l { .Nil { .No } .Prepend(_, _) { .Yes } } };
+empty = function (T: Type = _, l: List(T)) -> Bool { match l { .Nil { .Yes } .Prepend(_, _) { .No } } };
+flip = function (b: Bool) -> Bool { match b { .Yes { .No } .No { .Yes } } };
+of_list = function (cells: List(Content(u64))) -> Equal(nonempty(cells), flip(empty(cells))) { _ };
+of_array = function (n: Natural, cells: ghost Array(u64, n)) -> Equal(nonempty(cells), flip(empty(cells))) { _ };

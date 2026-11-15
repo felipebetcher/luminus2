@@ -1437,22 +1437,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ))
     }
 
-    /// Whether a value is one the program has in hand
+    /// Whether a value of a type is one the program has in hand
     /// (`language/memory.md`, Forgetting), which `held` fills: a name
     /// held in the program, a field in the program of a value in hand, a
-    /// tuple or a constructor whose fields are in hand, numbers, lists
-    /// written out of such values, or functions. A name bound to one of
-    /// these is read through its value. O(the nodes read), in a loop.
-    ///
-    /// Not read yet: an erased field of a tuple or a constructor, which
-    /// may hold any value; here it is asked to be in hand too.
+    /// tuple or a constructor whose fields in the program are in hand,
+    /// numbers, lists written out of such values, or functions. A field
+    /// held `ghost` asks nothing: it does not run, and `Filled` reads a
+    /// value through its layout, where an erased field holds no cell
+    /// (`.Erased`). A name bound to one of these is read through its
+    /// value. O(the nodes read), in a loop.
     ///
     /// # Errors
     ///
     /// What reading the class of a type refuses.
-    pub fn in_hand_value(&mut self, value: Value<R::Unknown>) -> Result<bool, Refusal<R::Unknown>> {
-        let mut work = vec![value];
-        while let Some(value) = work.pop() {
+    pub fn in_hand_value(
+        &mut self,
+        value: Value<R::Unknown>,
+        type_: Value<R::Unknown>,
+    ) -> Result<bool, Refusal<R::Unknown>> {
+        let mut work: ValuesTyped<R::Unknown> = vec![(value, type_)];
+        while let Some((value, type_)) = work.pop() {
             let value = self.state.force(&self.run, value)?;
             match value {
                 Value::Local(local) => {
@@ -1466,34 +1470,42 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 | Value::FunctionType(_)
                 | Value::TupleType(_) => {}
                 Value::Literal(literal) => {
-                    if let crate::rules::value::LiteralNode::List { items, .. } =
+                    if let crate::rules::value::LiteralNode::List { of, items, .. } =
                         self.state.region.literals[literal.0]
                     {
+                        let element = self.state.region.rigids[of.0]
+                            .arguments
+                            .and_then(|given| self.state.region.value(given.start))
+                            .ok_or(Wrong::Malformed)?;
                         for position in 0..items.count {
                             let item = self.state.region.value(items.start + position);
-                            work.push(item.ok_or(Wrong::Malformed)?);
+                            work.push((item.ok_or(Wrong::Malformed)?, element));
                         }
                     }
                 }
                 Value::Tuple(tuple) => {
+                    let Value::TupleType(closure) = self.weak_head(type_)? else {
+                        return Ok(false);
+                    };
+                    let telescope = self.telescope_of(closure)?;
                     let fields = self.state.region.tuples[tuple.0].fields;
-                    for position in 0..fields.count {
-                        let field = self.state.region.value(fields.start + position);
-                        work.push(field.ok_or(Wrong::Malformed)?);
-                    }
+                    self.fields_in_hand(telescope, fields, &mut work)?;
                 }
                 Value::Rigid(_) => {
-                    // A former applied is a type; a constructor holds
-                    // the parameters of its former, types, then its
-                    // fields.
-                    if let Some((node, _)) = self.state.constructor_of(&self.run, value)?
-                        && let Some(arguments) = node.arguments
-                    {
-                        for position in 0..arguments.count {
-                            let argument = self.state.region.value(arguments.start + position);
-                            work.push(argument.ok_or(Wrong::Malformed)?);
-                        }
-                    }
+                    // A former applied is a type. A constructor holds the
+                    // parameters of its former, then its fields.
+                    let Some((node, _)) = self.state.constructor_of(&self.run, value)? else {
+                        continue;
+                    };
+                    let Value::Rigid(former) = self.weak_head(type_)? else {
+                        return Ok(false);
+                    };
+                    let former = self.state.region.rigids[former.0];
+                    let (Some(telescope), _) = self.fields_of(former, node.mention)? else {
+                        continue;
+                    };
+                    let given = node.arguments.ok_or(Wrong::Malformed)?;
+                    self.fields_in_hand(telescope, given, &mut work)?;
                 }
                 Value::Neutral(neutral) => {
                     let node = self.state.region.neutrals[neutral.0];
@@ -1502,22 +1514,53 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         return Ok(false);
                     };
                     // A field in the program: of a type not erased.
-                    let Some(type_) = self.type_of_waiting(value)? else {
-                        return Ok(false);
-                    };
                     if self.held(None, type_, Held::Linear)? == Held::Ghost {
                         return Ok(false);
                     }
-                    work.push(match (node.of, node.head) {
+                    let of = match (node.of, node.head) {
                         (Some(of), _) => Value::Neutral(of),
                         (None, crate::rules::value::Head::Local(local)) => Value::Local(local),
                         _ => return Ok(false),
-                    });
+                    };
+                    let Some(of_type) = self.type_of_waiting(of)? else {
+                        return Ok(false);
+                    };
+                    work.push((of, of_type));
                 }
                 _ => return Ok(false),
             }
         }
         Ok(true)
+    }
+
+    /// The fields of a tuple or a constructor, from the binder of the
+    /// telescope given so far on, each with its type, onto `work`: those
+    /// in the program, which are to be in hand.
+    fn fields_in_hand(
+        &mut self,
+        mut telescope: Telescope,
+        values: crate::rules::value::Arguments,
+        work: &mut ValuesTyped<R::Unknown>,
+    ) -> Result<(), Refusal<R::Unknown>> {
+        let closure = self.closure_of(&telescope);
+        while telescope.given() < telescope.count() {
+            let position = telescope.given();
+            let field = self
+                .state
+                .region
+                .value(values.start + position)
+                .ok_or(Wrong::Malformed)?;
+            let type_ = self.parameter(&telescope)?;
+            let mark = self
+                .state
+                .binder(&self.run, closure, position as usize)?
+                .mark;
+            if self.held(mark, type_, Held::Linear)? != Held::Ghost {
+                work.push((field, type_));
+            }
+            self.give(&mut telescope, field)?;
+        }
+        Ok(())
     }
 
     #[must_use]
@@ -2825,3 +2868,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 }
+
+/// Values, each with its type, still to read.
+type ValuesTyped<U> = Vec<(Value<U>, Value<U>)>;

@@ -1240,6 +1240,17 @@ impl<'s> Run<'s> for Elaboration<'s> {
         let content = check.run_mut().import(block, member);
         check.member_at(content, &[held]).map(Some)
     }
+
+    fn cells_of(check: &mut Ck<'s>, held: Value<Unknown>) -> Result<Option<Value<Unknown>>, Wrong> {
+        let Some(content) = Self::content_of(check, held)? else {
+            return Ok(None);
+        };
+        let Some((block, member)) = check.run_mut().role(crate::roles::Role::List) else {
+            return Ok(None);
+        };
+        let list = check.run_mut().import(block, member);
+        check.member_at(list, &[content]).map(Some)
+    }
 }
 
 impl<'s> Writes<'s> for Elaboration<'s> {

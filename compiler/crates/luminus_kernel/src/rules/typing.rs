@@ -1717,7 +1717,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .region
             .value(given.start + given.count - 1)
             .ok_or(Wrong::Malformed)?;
-        let in_hand = matches!(self.in_hand_value(value), Ok(true));
+        let held = self
+            .state
+            .region
+            .value(given.start)
+            .ok_or(Wrong::Malformed)?;
+        let in_hand = matches!(self.in_hand_value(value, held), Ok(true));
         if in_hand {
             Ok(())
         } else {
