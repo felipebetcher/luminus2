@@ -66,10 +66,14 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - from unit 21 (was 50's): a call's fault stands at a part of the call;
   - from units 17 and 25 (were 54's): `roles_read` read by nothing, and an
     absent instance not recorded. This unit gives 54 its record of reads.
-- **Also, from the review's cause 1** (third appearance, units 18, 32 and
-  20): hypothesis lookups take the `&Goal`, and `quietly` refuses while a
-  goal is being decided, since a decider decides its goal, not the scope
-  where the walk stands. Units 62, 63 and 20 are settling who carries it.
+- **Also, in step 2:** a decider decides its goal, not the scope where the
+  walk stands. While a goal is decided, `quietly` and `hole_quietly`
+  refuse, and a lookup of hypotheses takes the `&Goal` (the review's
+  cause 1; units 18, 32 and 20 met it).
+- **From unit 63, in step 3 or earlier:**
+  `library/programs/filled_slice_kernel.lus`. `is_closed` and
+  `closed_as_they_stand` read a binding through, refined or not, and no
+  cell keeps what read a refinement.
 - **Rows**, the review's "How to know it is done" of §1 and §3:
   - no module but the one that makes answers writes `Different`,
     `Refuted` or a "no" of the search; `luminus_cli/tests/structure.rs`
@@ -97,16 +101,12 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   binder, so a goal of the wrong type is refused where it is made, with
   both sides. `member_at` becomes private to the kernel's writer; `Goal`
   holds a `Typed`; `Goal::sub` goes for `Goal::part`.
-- **Closes:**
-  - from unit 24 (was 32's): `Goal::sub` makes a hole, so `one_constructor`
-    refuses under binders or in a branch;
-  - from #965 (was 32's): `library/programs/filled_slice_kernel.lus`, a
-    `Filled` hole the checker accepts and the kernel refuses (LUS7001), by
-    its symptom; its cause is not traced.
+- **Closes:** from unit 24 (was 32's): `Goal::sub` makes a hole, so
+  `one_constructor` refuses under binders or in a branch.
 - **Rows**, the review's "How to know it is done": `member_at` is not
   public, and the structure test lists its callers, the writer alone. The
-  programs of units 19, 25b and 27 in §2 and `filled_slice_kernel.lus`
-  fail where the goal is made, with its two sides, or pass.
+  programs of units 19, 25b and 27 in §2 fail where the goal is made, with
+  its two sides, or pass.
 - **Needs.** Nothing. Ahead of 26 and 32's deciders; after 62 as lanes
   free.
 - **Size.** M, about 800 lines.
@@ -252,6 +252,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   shows them): the default budget of 64 splits is tight, about 30 atoms of
   three cases; a runaway proof by cases ends on the `unfoldings` budget;
   the measure of operations does not count `gcd`.
+- **Asked of it, until it says otherwise:** one walk of a neutral's spine
+  for every step of `compared_step` (the review, cause 3).
 - **Library and model.** None.
 - **Needs.** Units 23 and 24.
 - **Size.** M, about 2,500 lines.
