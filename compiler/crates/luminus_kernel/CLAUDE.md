@@ -291,9 +291,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   type is a sort or a family of types of a function that runs is a key
   without the word (`chosen_at_compile_time`). A key is called through,
   so a call through it is a term, and a `match` on a constant is
-  decided in each copy. `Wrong::KeyOutOfPlace` is a key on a function
-  that is not the whole value of a definition (`at_value_of_definition`),
-  on a field, or whose type names a binder before it that runs. The
+  decided in each copy. `Wrong::KeyOutOfPlace` is a key, or a binder
+  chosen at compile time, on a function that runs and is not the whole
+  value of a definition (`at_value_of_definition`), a key on a field, or
+  one whose type names a binder before it that runs. The elaborator asks
+  the same rule of a signature (`type_chooses_at_compile_time`) to decide
+  that a local function is a member of its own. The
   kernel is shown the part as written and computes it again.
 - A function the checker runs (`Kind::Checked`, a result `constant U`)
   gives a value the checker computes at each call (`callee_verdict`):
