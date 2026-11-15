@@ -112,10 +112,6 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Compiled {
         }
         if let Some(copy) = check.demanded(function, &values)? {
             check.count.demanded.push((copy, member, place));
-            // The block states it read `layout` while a statement is in
-            // work, where what it writes has a place: each copy asks it
-            // when the block ends.
-            self.layout(check)?;
         }
         Ok(())
     }

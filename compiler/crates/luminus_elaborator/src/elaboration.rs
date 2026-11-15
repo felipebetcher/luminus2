@@ -856,13 +856,18 @@ impl<'s> Elaboration<'s> {
 
     /// The mention of a member of another block that the block states
     /// it read beside its terms (`Block::rules`), once for each member.
-    pub(crate) fn stated_read(&mut self, block: &'s Arc<Block>, member: Member) -> Term {
+    pub(crate) fn stated_read(
+        &mut self,
+        block: &'s Arc<Block>,
+        member: Member,
+        sited: bool,
+    ) -> Term {
         let key = (Arc::as_ptr(block) as usize, member);
         if let Some(mention) = self.rule_mentions.get(&key) {
             return *mention;
         }
         let target = self.import(block, member);
-        let (mention, site) = self.writer.state_read(target, block.has_levels());
+        let (mention, site) = self.writer.state_read(target, sited && block.has_levels());
         if let Some(site) = site {
             self.site_made(site);
         }
@@ -1104,11 +1109,17 @@ impl<'s> Run<'s> for Elaboration<'s> {
         // site of its own where the lemma's block has levels, and states
         // the mention: the kernel reads the rules stated and no other.
         if let (luminus_terms::Stating::Rule, Some((block, member))) = (stating, named) {
-            return Some(self.stated_read(block, member));
+            return Some(self.stated_read(block, member, true));
         }
         let role = self.stating_role(stating, named)?;
         let (block, member) = self.role(role)?;
-        Some(self.stated_read(block, member))
+        // `layout` is only evaluated, so its read instantiates no level: at
+        // a site of its own, it would be a level of the block that its
+        // members never read and every mention of them carries, which
+        // nothing ties, so that two mentions of one member are not shown
+        // one. Every other read is typed at its levels where it is read.
+        let sited = stating != luminus_terms::Stating::Layout;
+        Some(self.stated_read(block, member, sited))
     }
 
     fn decided(&self, leaned: crate::front::Leaned) -> Option<bool> {
