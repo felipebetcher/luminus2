@@ -1,0 +1,28 @@
+// theory.md, Three kinds of function: a tracked function holds its binders,
+// the fields of its result and the names of its body as the fields of a
+// value held `tracked`: a `free` one at `ghost`, a `linear` one `tracked`.
+// So is a binder of the tracked function it calls, from any caller.
+external Word: free Type;
+external Token: tracked Type;
+external Pair: linear Type;
+external Count: function (n: u64) -> tracked Type;
+external split: tracked function (n: u64, c: Count(n) = _) -> (left: Count(n), right: Count(n));
+external keep: tracked function (last: Pair) -> (kept: Pair);
+
+pass = tracked function (w: Word, t: Token) -> (t: Token, a: Word, b: Word) { (t = t, a = w, b = w) };
+bare = tracked function (w: Word) -> Word { w };
+named = tracked function (w: Word) -> (a: Word) { v = w; (a = v) };
+
+outer = tracked function (n: u64, c: Count(n)) -> (left: Count(n), right: Count(n)) {
+    split(n)
+};
+runs = function (n: u64, c: Count(n)) -> (left: Count(n), right: Count(n)) { split(n) };
+
+given = tracked function (last: Pair) -> (kept: Pair) { keep(last) };
+again = tracked function (n: Natural, last: Pair) -> (kept: Pair) {
+    match n {
+        .Zero { (kept = last) }
+        .Successor(m) { self(n = m, last) }
+    }
+};
+twice = tracked function (last: Pair) -> (kept: Pair, other: Pair) { (kept = last, other = last) }; //~ ERROR LUS4001

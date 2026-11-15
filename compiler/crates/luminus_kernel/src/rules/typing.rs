@@ -1273,10 +1273,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // `end_cell` takes the mark of its cell at its binder of a
         // `Frame`.
         self.frame_binder = self.mark_binder(function, &telescope).map_err(refusal)?;
+        let to = if kind == Kind::Tracked {
+            Given::TrackedBinder
+        } else {
+            Given::Binder
+        };
         let (parts, held) = self.fill(
             &mut telescope,
             (erased, None),
-            Given::Binder,
+            to,
             &mut argument,
             &mut |check, position, mark, type_, value| {
                 if erased {

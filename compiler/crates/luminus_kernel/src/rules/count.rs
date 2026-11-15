@@ -507,6 +507,11 @@ pub(crate) enum Given {
     /// A binder of a function, of a constructor or of a former: where the
     /// binder is held `ghost` the argument is erased.
     Binder,
+    /// A binder of a tracked function, held as the field of a value held
+    /// `tracked` (`language/theory.md`, Three kinds of function): a
+    /// `free` one at `ghost`, so its argument is erased from any caller,
+    /// and a `linear` one `tracked`.
+    TrackedBinder,
     /// A binder of a constructor or of a former: building a value runs
     /// nothing, and the name of a definition given there is held, not
     /// mentioned where it runs.
@@ -1579,11 +1584,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// How the value a part given `to` is a part of is held: a part a
     /// value is built of, or a field of a tuple, is held inside the value
     /// it builds, which a field held `tracked` holds so; any other part is
-    /// held alone. The replay reads the same off its position
+    /// held alone. In a tracked function every part but an argument of a
+    /// callee is held as the field of a value held `tracked`, and so is
+    /// an argument of a tracked callee. The replay reads the same off its position
     /// (`held_position`).
     fn held_inside(&mut self, to: Given) -> Result<Held, Wrong> {
-        if !matches!(to, Given::Built | Given::Field) {
-            return Ok(Held::Linear);
+        // Everything a tracked function holds is held as the field of a
+        // value held `tracked`, and so is a binder of one.
+        if to == Given::TrackedBinder || (self.count.tracked > 0 && to != Given::Binder) {
+            return Ok(Held::Tracked);
+        }
+        match to {
+            Given::TrackedBinder => return Ok(Held::Tracked),
+            Given::Built | Given::Field => {}
+            Given::Binder | Given::Name => return Ok(Held::Linear),
         }
         let Some(&(
             Standing::Held {
@@ -2915,9 +2929,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 replay.enter(at, index);
             }
             Event::EnterResult { type_ } => {
+                // The result of a tracked function is held as the field
+                // of a value held `tracked`: nothing is counted of a
+                // `free` one.
+                let inside = if replay.tracked() {
+                    Held::Tracked
+                } else {
+                    Held::Linear
+                };
                 let at = if replay.erased() {
                     At::Erased
-                } else if self.held(None, type_, Held::Linear)? == Held::Ghost {
+                } else if self.held(None, type_, inside)? == Held::Ghost {
                     At::Unheld
                 } else {
                     At::Result
@@ -3351,8 +3373,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             At::Unheld if matches!(to, Given::Built | Given::Field) => return Ok(At::Unheld),
             _ => {}
         }
-        // A part a value is built of is held inside it (`held_inside`).
+        // A part a value is built of is held inside it (`held_inside`),
+        // and so is a binder of a tracked function and a field of the
+        // result of one.
         let inside = match flow {
+            _ if to == Given::TrackedBinder || (replay.tracked() && to != Given::Binder) => {
+                Held::Tracked
+            }
             At::Once { tracked: true } if matches!(to, Given::Built | Given::Field) => {
                 Held::Tracked
             }
