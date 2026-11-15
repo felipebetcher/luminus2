@@ -56,7 +56,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     facts = Some(check.facts_of(capture.environment)?);
                 }
                 let facts = facts.as_deref().unwrap_or_default();
-                Ok(check.facts_answering(asked, facts)?.contains(&true))
+                Ok(check.first_answering(asked, facts)?.is_some())
             };
             if self.kind_value(capture.kind)? == Kind::Erased
                 && let Some(result) = capture.result

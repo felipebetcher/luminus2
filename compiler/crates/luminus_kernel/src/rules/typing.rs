@@ -79,6 +79,7 @@ use luminus_terms::{
 };
 
 use crate::rules::action::Verdict;
+use crate::rules::asked::Asked;
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
@@ -3541,7 +3542,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Form::Sort(class, site) => self.sort(node, class, site.is_none()),
             // A finished term holds no unknown; one of the block in work
             // has the type whoever runs the rules gave it.
-            Form::Unknown { unknown, .. } => {
+            // Where it stands is the builder's, which answers its type.
+            Form::Unknown { unknown, under: _ } => {
                 let type_ = self.run.unknown_type(unknown).ok_or(Wrong::Malformed)?;
                 Ok(self.found(term, environment, type_, None))
             }
@@ -3577,8 +3579,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 negative,
                 magnitude,
             } => (type_, Some((negative, magnitude.to_vec())), Vec::new()),
-            // More than a value: both are of the `Natural`.
-            Form::Offset { type_, rest, .. } => (type_, Some((false, Vec::new())), vec![rest]),
+            // More than a value by a closed number above zero: both are of
+            // the `Natural`, and the number is written with no zero word
+            // at its high end.
+            Form::Offset { type_, by, rest } => {
+                if by.last().is_none_or(|high| *high == 0) {
+                    return Err(Wrong::Malformed.into());
+                }
+                (type_, Some((false, Vec::new())), vec![rest])
+            }
             Form::List { type_, items } => (type_, None, items.iter().collect()),
             _ => return Err(Wrong::Malformed.into()),
         };
@@ -3910,7 +3919,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             motive,
             branches,
             default,
-            ..
+            respects,
         } = self.run.root().form(term)
         else {
             return Err(Wrong::Malformed.into());
@@ -3924,7 +3933,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let motive = motive.body;
         let subject = self.subject();
         let scrutinee = self.infer(scrutinee, environment)?;
-        self.eliminate(
+        let mut read = Asked::new(usize::from(respects.is_some()));
+        let typed = self.eliminate(
             Self::read_node(term, environment),
             scrutinee,
             &subject,
@@ -3934,8 +3944,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             |check, hypothesis| check.stated_hypothesis(term, None, &hypothesis),
             |check, offer| check.branch(term, None, &offer),
             |_, _| Wrong::MissingBranch.into(),
-            |check, respects| check.stated_respects(term, &respects),
-        )
+            |check, asked| {
+                // A proof the term lacks is said by the rule of the part.
+                if matches!(asked, Respects::Proof { .. }) && respects.is_some() {
+                    read.ask(0)?;
+                }
+                check.stated_respects(term, &asked)
+            },
+        )?;
+        read.whole()?;
+        Ok(typed)
     }
 
     /// The type of a `cast` of a finished term.
@@ -3982,14 +4000,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let hypotheses: Vec<Term> = hypotheses.iter().collect();
         let types: Vec<Term> = types.iter().collect();
         let certificate = certificate.to_vec();
-        self.decided(
+        let mut read = Asked::new(hypotheses.len());
+        let typed = self.decided(
             Self::read_node(term, environment),
             |check| check.infer(goal, environment),
             hypotheses.len(),
             |check, place| check.infer(types[place], environment),
-            |check, place, asked| check.check(hypotheses[place], environment, asked.type_()),
+            |check, place, asked| {
+                read.ask(place)?;
+                check.check(hypotheses[place], environment, asked.type_())
+            },
             &certificate,
-        )
+        )?;
+        read.whole()?;
+        Ok(typed)
     }
 
     /// The type of an `ap` of a finished term, apart as `infer_cast` is.

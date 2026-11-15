@@ -145,7 +145,10 @@ impl Part {
             | Edit::Variable(_)
             | Edit::SortClass(_)
             | Edit::ShorterCertificate
-            | Edit::FewerFacts => Self::Form,
+            | Edit::FewerFacts
+            | Edit::SurplusHypothesis
+            | Edit::SurplusStep
+            | Edit::SurplusRespects => Self::Form,
         }
     }
 }
@@ -306,6 +309,15 @@ pub enum Operator {
     /// values give one value: its type is no proposition, since it holds
     /// one.
     DropRespects,
+    /// A form of evidence holds one part more: a decided hole its first
+    /// hypothesis again, a certificate a sum of the fact it ends at
+    /// before its last step, a `match` with no proof that related values
+    /// give one value such a proof, `poison`. A part a rule reads is
+    /// checked and `poison` has no type; the hypothesis again answers
+    /// nothing its first did not, the sum is read by no step, and a
+    /// `match` that held no proof owed none: a part no rule reads is
+    /// refused for that (`Unread`).
+    Surplus,
     /// A definition whose result holds values where code runs, called
     /// where code runs and counts in another member, or whose body calls
     /// an action where code runs, is erased, in its type and in its body
@@ -616,6 +628,8 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                     seen,
                     Edit::DropRespects,
                 );
+            } else {
+                term(found, block, Operator::Surplus, seen, Edit::SurplusRespects);
             }
             if seen.runs
                 && let Some(Entry {
@@ -810,15 +824,34 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         } => {
             if !hypotheses.is_empty() {
                 term(found, block, Operator::Fact, seen, Edit::FewerFacts);
+                term(
+                    found,
+                    block,
+                    Operator::Surplus,
+                    seen,
+                    Edit::SurplusHypothesis,
+                );
             }
         }
-        Form::Decided { .. } => term(
-            found,
-            block,
-            Operator::Certificate,
-            seen,
-            Edit::ShorterCertificate,
-        ),
+        Form::Decided { hypotheses, .. } => {
+            term(
+                found,
+                block,
+                Operator::Certificate,
+                seen,
+                Edit::ShorterCertificate,
+            );
+            term(found, block, Operator::Surplus, seen, Edit::SurplusStep);
+            if !hypotheses.is_empty() {
+                term(
+                    found,
+                    block,
+                    Operator::Surplus,
+                    seen,
+                    Edit::SurplusHypothesis,
+                );
+            }
+        }
         Form::Sort(..)
         | Form::FunctionType { .. }
         | Form::Function {

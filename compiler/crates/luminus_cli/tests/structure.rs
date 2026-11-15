@@ -13,6 +13,12 @@
 //!   may match one, with why: the one that answers it, or another
 //!   question of the same shape. A function that decides it again by
 //!   hand fails here in the commit that writes it.
+//! - A form of evidence holds no part its rule does not read
+//!   (`luminus_kernel`, `asked.rs`). The kernel's driver of a finished
+//!   term names every part of each form it reads in one pattern, so a
+//!   part added to a form does not compile there until the driver hands
+//!   it to a rule, and a form read only with `..` fails here in the
+//!   commit that writes it.
 //! - A limit only refuses (`CLAUDE.md`). `CONSTANTS` lists each integer
 //!   constant of the sources, with whether it is a bound and what it
 //!   refuses, or why it changes no answer. A constant that would stand
@@ -1023,6 +1029,49 @@ fn the_oracle_and_the_rules_name_nothing_of_the_writer() {
         }
     }
     assert!(found.is_empty(), "these name the writer: {found:?}");
+}
+
+/// The kernel's driver of a finished term names every part of each form
+/// it reads, in one pattern at least: the one its rule is handed the
+/// parts by. So a part added to a form does not compile there until the
+/// driver hands it to a rule, and a rule that never asks for it is
+/// refused by `asked.rs` where a term holds one. A pattern of `..` alone
+/// hands a term to the rule of its form and reads no part; one that names
+/// some parts reads those alone, beside the rule that reads them all.
+#[test]
+fn the_driver_names_every_part_of_a_form() {
+    let file = sources()
+        .into_iter()
+        .find(|file| name_of(file) == "luminus_kernel/src/rules/typing.rs")
+        .expect("the driver is read");
+    let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+    let bytes = text.as_bytes();
+    // Each form read with braces, and whether a pattern names every part.
+    let mut whole: BTreeMap<String, bool> = BTreeMap::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find("Form::") {
+        from += at + 6;
+        let name: String = text[from..]
+            .chars()
+            .take_while(|character| character.is_alphanumeric() || *character == '_')
+            .collect();
+        let after = from + name.len();
+        if !text[after..].trim_start().starts_with('{') {
+            continue;
+        }
+        let open = after + text[after..].find('{').expect("a brace follows");
+        let close = closing(bytes, open);
+        *whole.entry(name).or_default() |= !text[open..close].contains("..");
+    }
+    let found: Vec<&String> = whole
+        .iter()
+        .filter(|(_, whole)| !**whole)
+        .map(|(name, _)| name)
+        .collect();
+    assert!(
+        found.is_empty(),
+        "no pattern of the driver names every part of these forms: {found:?}"
+    );
 }
 
 /// The `.rs` files under the `src` of every crate, in order.

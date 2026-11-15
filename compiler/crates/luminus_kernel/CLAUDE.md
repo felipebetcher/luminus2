@@ -725,17 +725,26 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   level of the binder its declaration names (`Declaration::External`,
   `depth`; `depth_binder`). A decided term of a judgment has no
   certificate: its hypotheses are the instances of the facts used, and
-  the kernel reads the type again with their types as the facts, each
-  of which must hold where the walk asks.
+  the kernel reads the type again with their types as the facts; a fact
+  is read where it is the first that answers a part the walk asks, and
+  only those are asked for (`asked.rs`).
 - `certificate.rs` checks a certificate against a problem by adding and
   multiplying integers, and two facts by multiplying their forms out over
-  the table of products the problem states (`luminus_terms`,
-  `Products`), and `decided.rs` is the rule of a `decided`
+  the table of products the problem states and its `Product` steps
+  number (`luminus_terms`, `Products`), and refuses a step no end reaches
+  through the facts each step reads (`reach`, `Unrefuted::Unread`): what
+  the steps name of the problem is its `Read`, and the searcher cuts by
+  `reach`. `decided.rs` is the rule of a `decided`
   term: the goal and the type stated for each hypothesis are typed where
-  nothing runs, each hypothesis is checked at its type, the types are
-  read, and refuted by the certificate (`NotRefuted` otherwise), which names
-  each hypothesis in a step (`Reading::named`), so a term holds only what
-  its evidence reads. As a value a
+  nothing runs, the types are read and refuted by the certificate
+  (`NotRefuted` otherwise), and the rule asks for the hypotheses whose
+  statements it read (`Reading::named`), each checked at its type.
+- `asked.rs` is the one record of the parts of evidence a finished term
+  holds: the driver hands each to its rule as the rule asks for it by
+  its place, and refuses `Unread` where the term holds one never asked
+  for. The decided rule asks the hypotheses its evidence read, the
+  `match` rule the proof a quotient owes; so a term holds only what its
+  evidence reads, and no rule compares counts of its own. As a value a
   decided hole is a proof nothing opens (`Head::Decided`, the closure of
   its term), which quote writes back from its closure. The decided term
   a writer solves a hole to is closed over the locals it reads, written

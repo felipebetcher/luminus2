@@ -456,7 +456,11 @@ once. The kernel reads the goal and the types of the hypotheses into a
 problem (`luminus_kernel`, `reading.rs`): unknowns, facts, differences and
 guarded facts (`luminus_terms`, `arithmetic.rs`). `luminus_decide`
 searches it with a simplex and gives a certificate. The kernel checks
-the certificate by adding and multiplying integers (`certificate.rs`).
+the certificate by adding and multiplying integers (`certificate.rs`),
+and every step must be read: an end reaches it through the facts each
+step reads. The searcher cuts its certificate to the steps the kernel's
+check reads (`luminus_kernel`, `reach`; `luminus_decide`, `cut`), so the
+rule that checks a certificate is the one that trims it.
 The elaborator runs the reading to search and the kernel runs it again
 to check, so nothing of a reading is stored and the two cannot read two
 problems. A closed number is read as what it computes to, whatever was
@@ -466,7 +470,12 @@ The hole is a `decided` term: the goal, the hypotheses the certificate
 names, the type each was read at, and the certificate. The kernel
 checks each hypothesis at its type, as a branch states the types of its
 hypotheses: a substitution may make a hypothesis a function or a
-tuple, which has no type of its own. It is closed over the locals it reads: a
+tuple, which has no type of its own. A part of evidence is read only
+where its rule asks for it, and the kernel's driver refuses a term that
+holds a part its rule never asked for (`luminus_kernel`, `asked.rs`):
+a hypothesis no step read names, a fact of a judgment no part of its
+walk is first answered by, a `respects` a `match` owes none of. So a
+term says no more than was checked. It is closed over the locals it reads: a
 statement binds a function of them, under its function type, to the
 `decided` term written over its binders, and the hole is that function
 applied to the locals, so one structure serves wherever its shape

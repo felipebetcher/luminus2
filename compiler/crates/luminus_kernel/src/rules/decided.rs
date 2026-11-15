@@ -5,10 +5,13 @@
 //! (`reading.rs`, `certificate.rs`). The type is stated, as a branch
 //! states the types of its hypotheses: a substitution may make a
 //! hypothesis a function or a tuple, which has no type of its own.
-//! A proof reads every hypothesis it names: one that no step of the
-//! certificate names is refused (`Reading::named`), as is one read into
-//! the problem only, so a term names what its evidence reads and nothing
-//! else stands in its list. A goal of a judgment read off a type
+//! The rule reads the stated types, then the evidence, then asks its
+//! driver for the hypotheses the evidence read, each at its type, and no
+//! other (`asked.rs`): those whose statements a step of the certificate
+//! names (`certificate.rs`, `Read`; `Reading::named`), or the facts that
+//! first answer a part of a judgment's walk. So a term names what its
+//! evidence reads, and one that holds a hypothesis more is refused where
+//! its driver ends (`Unread`). A goal of a judgment read off a type
 //! (`Objective`, `Splits`, `Capturable`, `NoSize`, `Plain`, `NoMask`) has
 //! no certificate: the type is read again with the types of the
 //! hypotheses as the facts (`judgment.rs`), each an instance `J(X)` that
@@ -19,7 +22,8 @@
 //! The evidence is a certificate, a reading of a type, or a term typed
 //! against the goal, as the proof of an equality is
 //! (`writer/proof.rs`). The rule checks it once, over the binders of its
-//! goal: the type of each hypothesis, then the evidence against them.
+//! goal: the type of each hypothesis, the evidence against them, then
+//! each hypothesis it read.
 //! The term is closed over the locals it reads, so it proves its goal
 //! wherever it is applied, to the locals of its site or to what a
 //! substitution made of them.
@@ -34,6 +38,7 @@
 use luminus_terms::Term;
 use luminus_terms::arithmetic::Certificate;
 
+use crate::rules::certificate::refutes;
 use crate::rules::check::Check;
 use crate::rules::judgment::{FactAsked, Judgment};
 use crate::rules::run::{Refusal, Run, Wrong};
@@ -48,9 +53,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `NotAType` where the goal or a stated type is none, what a
-    /// hypothesis refuses at its type, and `NotRefuted` where the goal is
-    /// no goal form, where a hypothesis reads as no fact, or where the
-    /// certificate does not refute what the goal and the hypotheses read.
+    /// hypothesis the evidence read refuses at its type, and `NotRefuted`
+    /// where the goal is no goal form, where a hypothesis reads as no
+    /// fact, or where the certificate does not refute what the goal and
+    /// the hypotheses read, or holds a step it does not read.
     pub fn decided<E: From<Refusal<R::Unknown>>>(
         &mut self,
         node: Over<'s, R>,
@@ -66,96 +72,92 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         certificate: &[u32],
     ) -> Result<Typed<R::Unknown>, E> {
         self.enter_erased();
-        let parts = (|| {
+        let stated_parts = (|| {
             let goal = goal(self)?;
             self.take(&goal).map_err(Refusal::from)?;
             self.is_sort(goal.type_())?;
-            let mut hypotheses = Vec::with_capacity(count);
+            let mut written = Vec::with_capacity(count);
             let mut types = Vec::with_capacity(count);
-            let mut stated_types = Vec::with_capacity(count);
             for place in 0..count {
                 let type_ = stated(self, place)?;
                 self.take(&type_).map_err(Refusal::from)?;
                 self.is_sort(type_.type_())?;
-                let stated = self.value(&type_).map_err(Refusal::from)?;
-                let asked = self.expected(stated);
-                let part = hypothesis(self, place, asked)?;
-                self.part_at::<E>(&part, asked)?;
-                stated_types.push(asked.type_());
-                types.push(type_);
-                hypotheses.push(part);
+                types.push(self.value(&type_).map_err(Refusal::from)?);
+                written.push(type_);
             }
-            Ok::<_, E>((goal, hypotheses, types, stated_types))
+            Ok::<_, E>((goal, written, types))
         })();
         self.leave();
-        let (goal, hypotheses, written_types, types) = parts?;
+        let (goal, written, types) = stated_parts?;
         let goal_value = self.value(&goal).map_err(Refusal::from)?;
-        if let Some((judgment, part)) = self.judgment_goal(goal_value).map_err(Refusal::from)? {
-            if !certificate.is_empty() || !self.judged(judgment, part, &types)? {
-                return Err(Refusal::from(Wrong::NotRefuted).into());
+        let read = match self.judgment_goal(goal_value).map_err(Refusal::from)? {
+            Some((judgment, part)) => {
+                if !certificate.is_empty() {
+                    return Err(Refusal::from(Wrong::NotRefuted).into());
+                }
+                self.judged(judgment, part, &types)?
+                    .ok_or(Refusal::from(Wrong::NotRefuted))?
             }
-            let (goal_term, terms, type_terms) =
-                self.decided_parts(&goal, &hypotheses, &written_types);
-            return Ok(self.typed(node, goal_value, None, |builder| {
-                builder.decided(goal_term, &terms, &type_terms, certificate)
-            }));
-        }
-        let reading = self
-            .read_hole(&types, goal_value)
-            .map_err(Refusal::from)?
-            .ok_or(Refusal::from(Wrong::NotRefuted))?;
-        // A hypothesis the term names is one a step of the certificate
-        // reads: one read into the problem and named by no step is no
-        // part of the proof.
-        let Some(read) = Certificate::from_words(certificate) else {
-            return Err(Refusal::from(Wrong::NotRefuted).into());
+            None => {
+                let reading = self
+                    .read_hole(&types, goal_value)
+                    .map_err(Refusal::from)?
+                    .ok_or(Refusal::from(Wrong::NotRefuted))?;
+                let read = Certificate::from_words(certificate)
+                    .and_then(|read| refutes(&reading.problem, &read).ok())
+                    .ok_or(Refusal::from(Wrong::NotRefuted))?;
+                reading.named(&read)
+            }
         };
-        let Ok(read) = crate::rules::certificate::refutes(&reading.problem, &read) else {
-            return Err(Refusal::from(Wrong::NotRefuted).into());
-        };
-        if reading.named(&read).len() != hypotheses.len() {
-            return Err(Refusal::from(Wrong::NotRefuted).into());
-        }
-        let (goal_term, terms, type_terms) = self.decided_parts(&goal, &hypotheses, &written_types);
+        // The hypotheses the evidence read, each checked at the type
+        // stated for it: a hypothesis it did not read is never asked for.
+        self.enter_erased();
+        let checked = (|| {
+            let mut hypotheses = Vec::with_capacity(read.len());
+            for &place in &read {
+                let asked = self.expected(types[place]);
+                let part = hypothesis(self, place, asked)?;
+                self.part_at::<E>(&part, asked)?;
+                hypotheses.push(part);
+            }
+            Ok::<_, E>(hypotheses)
+        })();
+        self.leave();
+        let hypotheses = checked?;
+        let goal_term = self.here(&goal);
+        let terms: Vec<Term> = hypotheses.iter().map(|part| self.here(part)).collect();
+        let type_terms: Vec<Term> = read
+            .iter()
+            .map(|&place| self.here(&written[place]))
+            .collect();
         Ok(self.typed(node, goal_value, None, |builder| {
             builder.decided(goal_term, &terms, &type_terms, certificate)
         }))
     }
 
-    /// The terms of a decided hole's parts where it stands.
-    fn decided_parts(
-        &mut self,
-        goal: &Typed<R::Unknown>,
-        hypotheses: &[Typed<R::Unknown>],
-        types: &[Typed<R::Unknown>],
-    ) -> (Term, Vec<Term>, Vec<Term>) {
-        let goal = self.here(goal);
-        let hypotheses = hypotheses.iter().map(|part| self.here(part)).collect();
-        let types = types.iter().map(|part| self.here(part)).collect();
-        (goal, hypotheses, types)
-    }
-
-    /// Whether `part` has the property `judgment` with the types of the
-    /// hypotheses as the facts, and each is read: a fact `J(X)` holds at a
-    /// part that converts with `X` and that the walk asks, and a fact of a
-    /// premise that is no judgment where the premise converts with its
-    /// type. Every fact that holds where the walk asks is read, so a
-    /// hypothesis nothing reads is one the term need not name.
+    /// The places of the facts `part` has the property `judgment` by,
+    /// with the types of the hypotheses as the facts: none where it has it
+    /// by none. At each part the walk asks, the first fact that answers is
+    /// read: a fact `J(X)` answers at a part that converts with `X`, and a
+    /// fact of a premise that is no judgment where the premise converts
+    /// with its type. A fact that answers where another already did is
+    /// read by nothing.
     fn judged(
         &mut self,
         judgment: Judgment,
         part: Value<R::Unknown>,
         types: &[Value<R::Unknown>],
-    ) -> Result<bool, Refusal<R::Unknown>> {
+    ) -> Result<Option<Vec<usize>>, Refusal<R::Unknown>> {
         let mut read = vec![false; types.len()];
         let mut facts = |check: &mut Self, asked: FactAsked<R::Unknown>| {
-            let answering = check.facts_answering(asked, types)?;
-            for (read, answers) in read.iter_mut().zip(&answering) {
-                *read |= answers;
+            let first = check.first_answering(asked, types)?;
+            if let Some(place) = first {
+                read[place] = true;
             }
-            Ok(answering.contains(&true))
+            Ok(first.is_some())
         };
         let holds = self.judge_type(judgment, part, &mut facts)?.is_none();
-        Ok(holds && read.iter().all(|&read| read))
+        let places = (0..types.len()).filter(|&place| read[place]).collect();
+        Ok(holds.then_some(places))
     }
 }

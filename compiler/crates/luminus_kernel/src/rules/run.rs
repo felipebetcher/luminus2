@@ -456,6 +456,11 @@ pub enum Wrong {
     /// does not refute what its goal and its hypotheses read
     /// (`decided.rs`).
     NotRefuted,
+    /// A form of evidence holds a part its rule did not read: a
+    /// hypothesis no step of its certificate names, a fact no part of
+    /// its judgment's walk is answered by, a proof that related values
+    /// give one value where the `match` owes none (`asked.rs`).
+    Unread,
     NotAType,
     NotAFunction,
     /// A call gives more or fewer arguments than the function has binders.

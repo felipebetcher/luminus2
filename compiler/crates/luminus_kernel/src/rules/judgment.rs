@@ -291,25 +291,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(Some(judging.bounds))
     }
 
-    /// Which facts, of the types given, answer what the walk asks: a fact
-    /// `J(X)` of the judgment asked, or of one that answers for it, at a
-    /// part that converts with `X`; a fact of a premise that is no
-    /// judgment where its type converts with the premise. The one reader
-    /// of the facts of a judgment, whoever holds them: the hypotheses of a
-    /// decided term, the locals a lambda captures with. O(the facts), one
+    /// The first fact, of the types given, that answers what the walk
+    /// asks: a fact `J(X)` of the judgment asked, or of one that answers
+    /// for it, at a part that converts with `X`; a fact of a premise that
+    /// is no judgment where its type converts with the premise. The one
+    /// reader of the facts of a judgment, whoever holds them: the
+    /// hypotheses of a decided term, the locals a lambda captures with. A
+    /// fact after the first that answers is read by nothing, so a decided
+    /// term that holds it is refused (`asked.rs`). O(the facts), one
     /// comparison each.
     ///
     /// # Errors
     ///
     /// At the bound of the check.
-    pub(crate) fn facts_answering(
+    pub(crate) fn first_answering(
         &mut self,
         asked: FactAsked<R::Unknown>,
         types: &[Value<R::Unknown>],
-    ) -> Result<Vec<bool>, Wrong> {
-        let mut answering = Vec::with_capacity(types.len());
-        for &type_ in types {
-            answering.push(match asked {
+    ) -> Result<Option<usize>, Wrong> {
+        for (place, &type_) in types.iter().enumerate() {
+            let answers = match asked {
                 FactAsked::Part(judgment, part) => match self.judgment_goal(type_)? {
                     Some((fact, of)) => {
                         judgment.answered_by(fact) && self.converts_as_it_stands(of, part)?
@@ -317,9 +318,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     None => false,
                 },
                 FactAsked::Premise(premise) => self.converts_as_it_stands(type_, premise)?,
-            });
+            };
+            if answers {
+                return Ok(Some(place));
+            }
         }
-        Ok(answering)
+        Ok(None)
     }
 
     /// The first part of a type that mentions a former of its thread

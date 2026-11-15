@@ -132,7 +132,8 @@ does. `luminus_cli/tests/oracle/` checks each program, takes every block
 the kernel admitted, and writes it again with one change that makes it
 wrong by construction: a value of a type nothing else has at any place,
 a kind, a mark, a branch, an argument, a use of a value used once, a
-fact the block states. Each mutant is shown to the kernel and must be
+fact the block states, a part of evidence more than its rule reads.
+Each mutant is shown to the kernel and must be
 refused, with every shortcut and with none. Each operator says, in
 `mutants.rs`, why what it writes cannot stand, read off the block alone;
 a mutant the kernel admits is a defect of the kernel or of that

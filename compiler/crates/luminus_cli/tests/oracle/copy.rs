@@ -20,7 +20,8 @@
 
 use std::sync::Arc;
 
-use luminus_structures::Map;
+use luminus_structures::{Integer, Map};
+use luminus_terms::arithmetic::Step;
 use luminus_terms::{
     Binder, Block, Bound, Branch, Class, Declaration, Default, Form, Kind, Kinded, Known, Measure,
     Member, Name, Never, OfSite, Read, SequenceStatement, Site, Stated, Target, Term, TermBuilder,
@@ -121,6 +122,15 @@ pub enum Edit {
     ShorterCertificate,
     /// A decided hole without its last hypothesis.
     FewerFacts,
+    /// A decided hole with its first hypothesis, and its type, again
+    /// after the last.
+    SurplusHypothesis,
+    /// A certificate with a step before its last that adds the fact the
+    /// last step ends at, which no step reads.
+    SurplusStep,
+    /// A `match` that holds no proof that related values give one value
+    /// holds one, `poison` under its three names.
+    SurplusRespects,
 }
 
 /// The one change of a copy.
@@ -1021,6 +1031,14 @@ impl<'b> Copy<'b> {
                 let default = default.map(|branch| self.branch(branch, None));
                 let respects = respects.map(|branch| self.branch(branch, None));
                 let respects = respects.filter(|_| edit != Some(Edit::DropRespects));
+                let respects = match (respects, &edit) {
+                    (None, Some(Edit::SurplusRespects)) => {
+                        let names: Vec<_> = (0..3).map(|_| (self.builder.bind(), None)).collect();
+                        let body = self.mention_of(self.others.poison.clone());
+                        Some(self.builder.branch_with(&names, &[], body))
+                    }
+                    (respects, _) => respects,
+                };
                 self.builder
                     .match_respecting(scrutinee, motive, &written, default, respects)
             }
@@ -1266,13 +1284,28 @@ impl<'b> Copy<'b> {
                     hypotheses.pop();
                     types.pop();
                 }
+                if edit == Some(Edit::SurplusHypothesis) {
+                    hypotheses.push(hypotheses[0]);
+                    types.push(types[0]);
+                }
                 let mut words = certificate.to_vec();
-                if edit == Some(Edit::ShorterCertificate) {
-                    let read = luminus_terms::arithmetic::Certificate::from_words(certificate);
-                    if let Some(mut read) = read {
-                        read.steps.pop();
-                        words = read.to_words();
+                let read = luminus_terms::arithmetic::Certificate::from_words(certificate);
+                if let Some(mut read) = read {
+                    match edit {
+                        Some(Edit::ShorterCertificate) => {
+                            read.steps.pop();
+                        }
+                        Some(Edit::SurplusStep) => {
+                            if let Some(Step::End { fact }) = read.steps.last().cloned() {
+                                let added = Step::Add {
+                                    parts: vec![(fact, Integer::ONE)],
+                                };
+                                read.steps.insert(read.steps.len() - 1, added);
+                            }
+                        }
+                        _ => {}
                     }
+                    words = read.to_words();
                 }
                 self.builder.decided(goal, &hypotheses, &types, &words)
             }
