@@ -62,9 +62,10 @@ pub(crate) enum Front<'s> {
     /// A sequence being written.
     Writing(Writing<'s>),
     /// The body of a function or of a branch, which has bound no name
-    /// yet, the type expected of it, where it began, and the part in work
-    /// whose end it is (`loops.rs`, `hand_on`).
-    Body(Expected<Unknown>, StatementDepth, Option<usize>),
+    /// yet, the type expected of it, where it began, the part in work
+    /// whose end it is (`loops.rs`, `hand_on`), and whether it is lent to
+    /// a block with no statement of its own (`Writing::lent`).
+    Body(Expected<Unknown>, StatementDepth, Option<usize>, bool),
     /// Nothing is bound here: the sequence is in the hands of the
     /// statement that is being added to it, or the part is one whose walk
     /// was taken up late.
@@ -84,7 +85,7 @@ pub(crate) fn body<'s>(
     let depth = run.scope.len();
     let begun = check.statement_depth();
     let run = check.run_mut();
-    run.context.push(Front::Body(expected, begun, ends));
+    run.context.push(Front::Body(expected, begun, ends, false));
     let walked = walk(check);
     let front = check.run_mut().context.pop::<Front>();
     let typed = walked?;
@@ -109,10 +110,11 @@ pub(crate) fn take<'s>(check: &mut Ck<'s>) -> Option<Writing<'s>> {
     let front = check.run_mut().context.last_mut::<Front>()?;
     match std::mem::replace(front, Front::Closed) {
         Front::Writing(writing) => Some(writing),
-        Front::Body(expected, begun, ends) => {
+        Front::Body(expected, begun, ends, lent) => {
             let mut writing = Writing::new(check, 1, Some(expected));
             writing.statement = begun;
             writing.ends = ends;
+            writing.lent = lent;
             Some(writing)
         }
         Front::Closed => None,
@@ -239,7 +241,7 @@ pub(crate) fn bound_local(
 pub(crate) fn statement_began(check: &Ck<'_>) -> Option<StatementDepth> {
     match check.run().context.last::<Front>()? {
         Front::Writing(writing) => Some(writing.statement),
-        Front::Body(_, begun, _) => Some(*begun),
+        Front::Body(_, begun, _, _) => Some(*begun),
         Front::Closed => None,
     }
 }

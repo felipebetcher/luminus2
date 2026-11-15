@@ -387,6 +387,7 @@ fn block_in<'s>(
 fn lend(check: &mut Ck<'_>, lent: bool) -> bool {
     match check.run_mut().context.last_mut::<crate::front::Front>() {
         Some(Front::Writing(writing)) => std::mem::replace(&mut writing.lent, lent),
+        Some(Front::Body(_, _, _, body)) => std::mem::replace(body, lent),
         _ => false,
     }
 }

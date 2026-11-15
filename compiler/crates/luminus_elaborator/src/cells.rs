@@ -286,10 +286,11 @@ pub(crate) fn ended_at<'s>(
     depth: usize,
     of_statement: bool,
 ) -> Elab<Vec<Local<Unknown>>> {
-    let lent = matches!(
-        check.run().context.last::<crate::front::Front>(),
-        Some(crate::front::Front::Writing(writing)) if writing.lent
-    );
+    let lent = match check.run().context.last::<crate::front::Front>() {
+        Some(crate::front::Front::Writing(writing)) => writing.lent,
+        Some(crate::front::Front::Body(_, _, _, lent)) => *lent,
+        _ => false,
+    };
     let ending: Vec<(Local<Unknown>, Cell)> = check.run().scope[depth..]
         .iter()
         .rev()
