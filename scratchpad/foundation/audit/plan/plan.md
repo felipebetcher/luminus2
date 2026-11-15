@@ -45,6 +45,10 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 #### 62. What an answer read
 
+Step 1 of its three is on `main` (one maker of each "no":
+`Check::different`, `Failure::refuted`, `Quietly::Blocked`). Steps 2 and
+3 are in `scratchpad/foundation/unit-62.md`.
+
 - **Subject.** Cause 1 of `audit/s4/review.md`, with the one driver of
   stages of cause 3, which needs its answer type. The design is in the
   review, §1 and §3, "The better structure": an answer carries what it
@@ -92,73 +96,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Size.** L+, about 3,000 lines touched (the review), fewer standing
   after.
 
-
-#### 63. Goals by the rule of a call
-
-- **Subject.** Cause 2 of `audit/s4/review.md`, §2: a goal and a proof are
-  built by the rule of a call over values (`Check::applied(target,
-  values) -> Result<Typed, Mismatched>`), each argument fitted to its
-  binder, so a goal of the wrong type is refused where it is made, with
-  both sides. `member_at` becomes private to the kernel's writer; `Goal`
-  holds a `Typed`; `Goal::sub` goes for `Goal::part`.
-- **Closes:** from unit 24 (was 32's): `Goal::sub` makes a hole, so
-  `one_constructor` refuses under binders or in a branch.
-- **Rows**, the review's "How to know it is done": `member_at` is not
-  public, and the structure test lists its callers, the writer alone. The
-  programs of units 19, 25b and 27 in §2 fail where the goal is made, with
-  its two sides, or pass.
-- **Needs.** Nothing. Ahead of 26 and 32's deciders; after 62 as lanes
-  free.
-- **Size.** M, about 800 lines.
-
-#### 20. Declared judgments, part two: `NoSize`, `Plain`, of its thread
-
-- **Subject.**
-  - `NoSize` as a judgment of the walk (LUS3003).
-  - `Plain` decided off the type.
-  - "Of its thread, never stored" (1.13): LUS4025, and `NoMask` decided
-    by the walk.
-  - The frame mark's flags of `Check` go into this property (`s1 f5`)
-    if the property covers LUS4031. The unit's plan settles that.
-- **Compiler.** Three properties on the walk, each a decider of unit 18.
-- **Rows.**
-  - a6.22: `a6/p2/nosize.lus`.
-  - a6.30: `a6/p2/plain.lus`.
-  - a5.30, a defect: `a5/m2/masks.lus`.
-  - a5.26: `library/memory.lus:1503`, the `NoMask` hole of `malloc`'s
-    law `plain`.
-- **From unit 21.** `create` of `atomic.lus` needs `NoMask` decided.
-- **From unit 10b.** `Stating::Instance` gets a site by the one rule of
-  stated reads. The first of 19, 20 and 26 to call `Check::instance_at`
-  adds its program to `tests/levels/stated_reads.lus`.
-- **From unit 25.** A fact no step of a certificate uses still stands in an
-  arithmetic proof, and proofs by `Objective`, `Splits` and `Capturable`
-  have no certificate, so they admit a hypothesis nothing reads. A rule
-  that a proof reads every hypothesis it names is about 40 lines.
-- **Library and model.**
-  - An instance of `Plain` at the integer types and `Byte`.
-  - "Of its thread" is `NoMask`, held only where an instance states it: an
-    instance of `NoMask` at each `tracked` former that is not of its
-    thread, and none at `Mask` and `Opened` (unit 1b).
-  - `Obligations` gets none in unit 44.
-- **Needs.** Unit 19.
-- **Size.** M, about 2,500 lines.
-
-#### 64. Every part of evidence read
-
-- **Subject.** Cause 5 of `audit/s4/review.md`, §5: a rule that checks
-  evidence returns the parts its answer read, and admission refuses a term
-  that holds a part outside them, one rule for `decided.rs`,
-  `certificate.rs`, a cast, `respects` and a branch's equations. The
-  steps of a certificate kept are those the last step reaches.
-- **Closes:**
-  - what unit 20 leaves of its item from unit 25 (steps that derive a fact
-    no later step uses; a cast's proof, `respects`, a branch's equations
-    and a judgment's premise, each checked with no shared rule).
-- **Rows.** Every mutant of a part of each evidence form is refused, by its
-  try in `check.sh` and in full under `tunings=all`.
-- **Needs.** Unit 20. 11c's mutants are measured by it.
-- **Size.** S to M, about 500 lines of the kernel.
 
 #### 26. Moves through traits
 
@@ -216,76 +153,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Units 20 and 25.
 - **Size.** L, about 3,000 lines (`s3 f3`: small to medium, about 300
   lines of `tokens/`; the library's instances come on top).
-
-#### 30. Literals at keys and where nothing runs
-
-- **Subject.** 1.7 with 1.9:
-  - the fit of a literal is a hole, decided at the definition, by cases
-    where the key's type is finite;
-  - a contradiction decides it;
-  - a float at a keyed precision;
-  - an untyped literal in a comparison where nothing runs;
-  - arguments meeting in one open binder meet by the rule of numbers.
-- **Compiler.** `literals.rs` and `unify.rs` (the meeting of numbers).
-- **Rows.**
-  - a3.3, a3.47: `a3/p2/literal_keyed_width.lus`.
-  - a3.4: `a3/p2/literal_contradiction.lus`.
-  - a3.6: `a3/p2/float_keyed_precision.lus`.
-  - a4.43: `a4/m2/floats.lus`.
-  - a3.5: `a3/p2/literal_comparison_nothing_runs.lus`.
-  - a3.12: `a3/p2/meet_open_binder.lus`.
-- **From the library (#965).** Two programs:
-  - `{ a + b }` of words where nothing runs is a grouping in `Natural`,
-    not a sum at `u64` (`values.md`, Propositions over numbers;
-    examples/bits 72, 83): `library/programs/grouped_leaves.lus`;
-  - `to_integer` of a float an `external` gave (examples/floating 148):
-    `library/programs/float_result_is_literal.lus`. The unit judges first what the
-    text says it computes to.
-- **From unit 21, to weigh.** An order passed through as a key cannot
-  settle its proposition, so a wrapper takes the proposition as a binder
-  of its own. The proof a keyed term owes, decided at the definition by
-  cases over the key's finite type (a3.47), may settle it instead.
-- **From unit 10.** a4.37 line 4 of `a4/m2/arrays.lus`: `[0; n]` with `n`
-  a key needs the value form of a repeated array whose count is no closed
-  number. It gives LUS9004 until then.
-- **No program yet** (measures of what a step counts; taken when a program
-  shows them): the default budget of 64 splits is tight, about 30 atoms of
-  three cases; a runaway proof by cases ends on the `unfoldings` budget;
-  the measure of operations does not count `gcd`.
-- **Asked of it, until it says otherwise:** one walk of a neutral's spine
-  for every step of `compared_step` (the review, cause 3).
-- **Library and model.** None.
-- **Needs.** Units 23 and 24.
-- **Size.** M, about 2,500 lines.
-
-#### 32. `Full` and `Filled`
-
-- **Subject.** 1.8 and 1.9 for contents:
-  - a hole of `Full` is the constructor at `v` with `Filled(v)`;
-  - `Full` of a cell of filled cells;
-  - `Filled` by the type, then the value, then the rules;
-  - a value in hand has its cells full.
-- **Compiler.** The deciders of `Full` and `Filled` over the rules of
-  unit 31.
-- **Rows.**
-  - a6.11: `a6/p2/full.lus`.
-  - a6.12: `a6/p2/filled.lus`.
-  - a4.39: `a4/m2/in_hand.lus`.
-  - Also the fault `a6/p2/defect_full_term.lus`.
-- **From the library (#965).** `library/programs/full_without_array.lus`, `library/programs/full_by_the_type.lus`
-  (a6.11, a6.12; chain 139, arc 723, linked_list).
-- **From unit 13.** `a4/m2/paths.lus:10`, as the audit wrote it, needs a
-  fact `FilledCells(cells)` found. `found_in_scope` in the kernel's
-  `equality.rs` takes only propositions and ghost externals, so
-  `contents::fact` never sees it. Its line stands in `tests/meetings/waits.txt`.
-- **From unit 18.** `held` of an array parameter of a function that runs is
-  not found, because the parameter is read through its cell (header of
-  `contents.rs`).
-- **Removes a table** (cause 4 of `audit/s4/review.md`): budget for library
-  lemmas that never stood, which the table let the compiler use unchecked.
-- **Library and model.** The `Full` and `Filled` lemmas as rules.
-- **Needs.** Unit 31.
-- **Size.** M, about 2,500 lines.
 
 #### 33. Steps of an address
 
@@ -534,47 +401,11 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Unit 41.
 - **Size.** M, about 2,500 lines.
 
-#### 43. Measures for every definition
-
-- **Subject.** 1.18:
-  - every definition that calls itself, at the top level, erased, or in
-    a cycle, gets an inferred measure where no list goes down;
-  - the finished body is rewritten once to a fuel function;
-  - LUS5005, with LUS5001 kept only for a name used other than as a
-    call;
-  - more candidates: a literal bound, a side that leaves by `.break()`,
-    an untyped literal;
-  - a measured loop on words computes where its measure is closed.
-- **Compiler.** `termination.rs` tries the lists, then `measure.rs`
-  reads the recorded calls of any definition. Cycles get one shared
-  order.
-- **Rows.**
-  - a2.21: `a2/p2/term_measure.lus`.
-  - a3.30: `a3/p2/top_level_measure.lus`.
-  - a3.31: `a3/p2/measure_candidates.lus`.
-  - a3.32: `a3/p2/measure_cycle.lus`.
-  - a3.36, a3.57: `a3/p2/measured_word_loop_computes.lus`.
-- **From unit 10.** a7.22, line 6 of `a7/m2/no_layout.lus` (`by_value`
-  with `Chain(u8)`): LUS6002 for a type that holds itself where code runs.
-  21 programs of `tests/` run values of such a type, since a structural
-  measure over one is today the only way to end a recursion that runs.
-  They pass only by one condition in `copies.rs`, `has_layout`
-  (`stuck.holds_itself`), which goes when they are rewritten to loops over
-  words: `actions/definitions`, `actions/errors`,
-  `concurrency/atomic_region`, `constants/key_cycle`,
-  `constants/meetings`, `inductive/in_block`, `loops/after_a_jump`,
-  `loops/carried`, `loops/errors`, `loops/in_an_expression`,
-  `loops/local_recursion`, `loops/may_not_end`, `loops/meetings`,
-  `loops/runs`, `matching/tagless`, `meetings/contradictions`,
-  `meetings/recursion_through_unknowns`, `meetings/used_once`,
-  `usage/classes`, `usage/match_nothing_keeps`, `usage/nonregular`.
-- **Library and model.** None.
-- **Needs.** Unit 29 (words read through their view).
-- **Size.** L, about 3,000 lines.
-- **Risk.** Cycles (1.18: "the part Lean found hardest").
-
 #### 44. Waits, part one: obligations, signals, the wait
 
+- **From unit 43.** A local function with a key binder that calls itself
+  with no list is still LUS5001: its second walk (`measure.rs`) is of
+  top-level definitions and of cycles.
 - **Subject.** 1.14, rules 1 to 4:
   - `Obligations` and its split by `spawn`;
   - signals with levels;
@@ -1143,24 +974,18 @@ that rename, so it lands alone and early.
 
 ### What may run side by side
 
-Units 62, 63 and 64 come from the review by cause (`audit/s4/review.md`).
-Nothing of 26, 33, 40 or 41 starts before 62 lands.
-
-The user wants four to five units at a time, and the language whole
-before the cache and the code generation. So five lanes run at once. Each
-lane is a chain: a unit starts when the unit before it in its lane has
-landed, and when its other needs have landed, named in brackets. Two
+Each lane is a chain: a unit starts when the unit before it in its lane
+has landed, and when its other needs have landed, named in brackets. Two
 units in different lanes do not rewrite the same large file at the same
-time. Where they meet, it is in a few lines. Done, and so out of the
-lanes: units with no section left.
+time. Done, and so out of the lanes: units with no section left. How
+many run at once is the user's to say.
 
-1. **Copies and cells:** 36 [33] → 38 [32, 33] → 49
-2. **The search:** 26 [20, 62, 63] → 33 → 34 → 35 → 47 → 48 [32]
-3. **Decisions:** 30 → 50
-4. **The count:** 11c; 20 → 40 [62] → 41b → 41 → 42 → 45 [44]
-5. **Numbers and roles:** 43 → 44 [20, 40] → 46 [45]
-6. **Rules:** 32
-7. **Causes:** 62 → 63 → 64 [20]
+1. **Copies and cells:** 36 [33] → 38 [33] → 49
+2. **The search:** 26 [62] → 33 → 34 → 35 → 47 → 48
+3. **Decisions:** 50
+4. **The count:** 11c; 40 [62] → 41b → 41 → 42 → 45 [44]
+5. **Numbers and roles:** 44 [40] → 46 [45]
+6. **Causes:** 62, steps 2 and 3
 
 Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
 code (56 to 61) start only once the user approves them, and not before.
@@ -1176,8 +1001,6 @@ These share a large file, so one after another saves rebases:
 
 This is the order units are launched in, not a limit on what a session
 may touch.
-
-Today 20, 30, 32, 43, 62 and 63 run.
 
 ### Where to start the research, by unit
 
