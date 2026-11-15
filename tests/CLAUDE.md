@@ -155,9 +155,13 @@ and whether it stands in a type and where code runs (`MutantKind`):
 what decides which rule must refuse it. One of each kind can miss a
 rule that is wrong only for some values of a kind (a type that is
 known, a binder far out, a term shared with another place) or only in a
-large block. `tunings=all` shows every mutant, each to a kernel with no
-shortcut too, which costs about three times as much again and finds a
-rule that is wrong only where a shortcut stands in for it.
+large block. `tunings=all` shows every mutant of the blocks the
+programs admit, each to a kernel with no shortcut too, which costs about
+three times as much again and finds a rule that is wrong only where a
+shortcut stands in for it. Of the blocks of the library every program
+reads (the base) it shows one mutant of each kind no program's block
+has: a mutant is checked again from the start of its member, so every
+mutant of the library's large blocks would be most of the run.
 
 `refusals.rs` says, for every reason the kernel refuses for, the mutant
 that reaches it, the one owed, or why no block can. A reason added to
@@ -270,6 +274,7 @@ cd compiler
 cargo test -p luminus_cli --test programs -- tunings=all pairs=all
 ```
 
-It adds a collection at every turn on every program, every mutant,
-each shown to a kernel with no shortcut too, and every rewrite and every
+It adds a collection at every turn on every program, every mutant of
+the programs' blocks, each shown to a kernel with no shortcut too, and
+every rewrite and every
 pair of rewrites on every program that has a place for it.

@@ -108,9 +108,13 @@ impl Options {
 }
 
 /// Keeps of the mutants made at a place one of each kind, on the
-/// smallest block that has it, and every change to a whole member,
-/// unless the run takes every tuning, as the
-/// run that closes a phase does, which shows every mutant.
+/// smallest block that has it, and every change to a whole member. The
+/// run that takes every tuning, as the run that closes a phase does,
+/// shows every mutant of the blocks the programs admit, and of the
+/// blocks of the base, the library every program reads, one of each
+/// kind no program's block has: the library is no program written for a
+/// rule, and its blocks are large, so every mutant of them is most of a
+/// run and is not shown.
 ///
 /// A mutant is refused by the rule of the form it stands in, read at
 /// the place it stands, so one of each kind tries each rule at each
@@ -132,17 +136,32 @@ impl Options {
 /// mutants are kept, and how many the units had.
 pub fn select(units: &mut [Unit], options: &Options) -> (usize, usize) {
     let all = units.iter().map(|unit| unit.mutants.len()).sum();
-    if options.tunings == Tunings::All {
-        return (all, all);
-    }
+    let every = options.tunings == Tunings::All;
     let mut least: HashMap<&MutantKind, (usize, u64, usize, usize)> = HashMap::new();
     let mut chosen: Vec<Vec<usize>> = vec![Vec::new(); units.len()];
+    // The kinds every mutant of the programs' blocks shows.
+    let shown: HashSet<&MutantKind> = units
+        .iter()
+        .filter(|unit| every && !unit.base)
+        .flat_map(|unit| {
+            unit.mutants
+                .iter()
+                .filter_map(|mutant| mutant.kind.as_ref())
+        })
+        .collect();
     for (unit, kept) in units.iter().enumerate() {
+        if every && !kept.base {
+            chosen[unit] = (0..kept.mutants.len()).collect();
+            continue;
+        }
         for (index, mutant) in kept.mutants.iter().enumerate() {
             let Some(kind) = &mutant.kind else {
                 chosen[unit].push(index);
                 continue;
             };
+            if shown.contains(kind) {
+                continue;
+            }
             let order = (kept.mutants.len(), kept.print, index, unit);
             least
                 .entry(kind)
@@ -191,6 +210,8 @@ impl Found {
 /// and the mutants the run tries of it.
 pub struct Unit {
     program: String,
+    /// Whether it is a block of the base, which no program admits.
+    base: bool,
     block: Arc<Block>,
     print: u64,
     kernel: Arc<Kernel>,
@@ -358,13 +379,20 @@ pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
 /// the blocks of the base too, which every program reads beneath its
 /// own and none admits.
 pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options) -> Vec<Unit> {
-    let mut blocks: Vec<Arc<Block>> = kernel
+    let mut blocks: Vec<(Arc<Block>, bool)> = kernel
         .admitted()
         .into_iter()
         .filter(|block| !Arc::ptr_eq(block, poison))
+        .map(|block| (block, false))
         .collect();
     if !options.beneath.swap(true, Ordering::Relaxed) {
-        blocks.extend(kernel.beneath().blocks());
+        blocks.extend(
+            kernel
+                .beneath()
+                .blocks()
+                .into_iter()
+                .map(|block| (block, true)),
+        );
     }
     let member = |index| {
         poison
@@ -376,11 +404,11 @@ pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options)
         poison_type: (Arc::clone(poison), member(0)),
         poison: (Arc::clone(poison), member(1)),
         once: (Arc::clone(poison), member(2)),
-        unit: unit_of(&blocks).or_else(|| unit_of(&kernel.beneath().blocks())),
+        unit: unit_of(&kernel.admitted()).or_else(|| unit_of(&kernel.beneath().blocks())),
     });
     let kernel = Arc::new(kernel);
     let mut units = Vec::new();
-    for block in blocks {
+    for (block, base) in blocks {
         let print = fingerprint(&block, &others);
         if !options.seen.lock().unwrap().insert(print) {
             continue;
@@ -389,6 +417,7 @@ pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options)
         chosen.retain(|mutant| options.wants(mutant.operator));
         units.push(Unit {
             program: name.to_owned(),
+            base,
             block,
             print,
             kernel: Arc::clone(&kernel),
@@ -520,6 +549,7 @@ fn mutate(unit: &Unit, run: Range<usize>, options: &Options, found: &mut Found) 
         kernel,
         others,
         mutants,
+        ..
     } = unit;
     let limits: &[Limits] = match options.tunings {
         Tunings::All => &[Limits::default(), plain()],
