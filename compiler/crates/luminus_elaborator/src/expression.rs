@@ -816,15 +816,17 @@ fn check_inferred(
 /// What the meeting solved wakes the parts that waited on it, and they
 /// are taken up here, before the part is given back: whoever reads its
 /// value next, as a `match` its scrutinee, reads no part still open
-/// that could go on. O(1) where nothing woke.
+/// that could go on. Only what this meeting woke: what was woken before
+/// it is being taken up further out. O(1) where nothing woke.
 pub(crate) fn checked(
     check: &mut Ck<'_>,
     node: Node,
     typed: Typed<Unknown>,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
+    let woken = check.run().unknowns.woken_so_far();
     let met = met(check, node, typed, expected)?;
-    crate::unify::drain(check)?;
+    crate::unify::drain_since(check, woken)?;
     Ok(met)
 }
 

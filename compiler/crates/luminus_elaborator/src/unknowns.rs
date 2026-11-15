@@ -380,9 +380,16 @@ impl<'s> Unknowns<'s> {
         self.steps[step as usize].next
     }
 
-    /// The last step woken, above the floor of the innermost attempt.
-    pub(crate) fn next_ready(&mut self) -> Option<u32> {
-        if self.ready.len() <= self.floor.ready {
+    /// How many steps are woken and not taken up: a mark for
+    /// `next_ready`, of what is woken from here on.
+    pub(crate) fn woken_so_far(&self) -> usize {
+        self.ready.len()
+    }
+
+    /// The last step woken, above `mark` and above the floor of the
+    /// innermost attempt.
+    pub(crate) fn next_ready(&mut self, mark: usize) -> Option<u32> {
+        if self.ready.len() <= self.floor.ready.max(mark) {
             return None;
         }
         self.ready.pop()

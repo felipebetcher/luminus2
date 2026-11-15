@@ -557,7 +557,15 @@ fn solved_as(
 /// Takes up what was woken, until nothing is: a comparison is asked
 /// again, and a walk goes on (`walk.rs`).
 pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
-    while let Some(kept) = check.run_mut().unknowns.next_ready() {
+    drain_since(check, 0)
+}
+
+/// Takes up what was woken since `mark` (`Unknowns::woken_so_far`), and
+/// what that wakes: what was woken before is left to whoever is taking
+/// it up, a loop further out, so a step taken up nests under the one
+/// that woke it and never under one that only stood beside it.
+pub(crate) fn drain_since(check: &mut Ck<'_>, mark: usize) -> Elab<()> {
+    while let Some(kept) = check.run_mut().unknowns.next_ready(mark) {
         let waiting = &check.run().unknowns.step(kept);
         match waiting.what {
             Waits::Done => {}
