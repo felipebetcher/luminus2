@@ -200,7 +200,24 @@ the current frame goes on with, and `rest` is below the rank of that frame.
   wait comes back. A wait on another agent is no step of the machine. What
   stands between it and `waits_end` is not proved: that a run of a program
   of `lang.v` is a run of `waits/machine.v` with its ghost operations taken
-  out. The logic of `waits/logic.v` is that of the machine's base steps, with
+  out. The erasure takes a call, a turn and a wait to `App`, a spawn to
+  `Fork`, a make to its flag, a set and an observation to their
+  instruction, and a return to its operand, a step the run of `lang.v`
+  does not take. Two things make the proof longer than the erasure of
+  prophecies in `erasure.v`:
+  - the memory may hold a closure whose body has ghost operations, so the
+    erasure maps values and the memory too, as `erasure.v` does with
+    `erase_val` and `map_global`;
+  - `waits_end` reads a run as a function from the step to the
+    configuration, and Rocq gives that function with no axiom only where
+    each configuration is computed. So the lift is a function: from a
+    configuration of `waits/machine.v` and the step of `lang.v` of its
+    erasure, it finds the redex, takes the ghost steps before it, and takes
+    the step of the redex with the outcome of the step of `lang.v`; a lemma
+    shows that this is a step of `waits/machine.v`. That a next
+    configuration exists, or is unique, gives no function.
+
+  The logic of `waits/logic.v` is that of the machine's base steps, with
   views written out.
   An observation must read the flag of an unset signal only while it is
   unset, which a load at `.Sequential` gives; a load at `.Acquire` may read a
