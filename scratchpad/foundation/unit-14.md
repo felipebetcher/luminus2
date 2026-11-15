@@ -30,50 +30,42 @@ ends in `places::known_read`: a cell read through `expression::read_at`,
 and an element read through `element_read`. So
 `read_element_is_content.lus` passes (#965).
 
-Landed in step 1: `a25f8fc`, rows a4.3 and a4.13, and the library
+Landed in step 1 (`c1b37fc`): rows a4.3 and a4.13, and the library
 program.
 
-## What is left, by step
+## What is built
 
-1. **A constant as a root.** A constant named with steps that reach memory
-   becomes a root of the place. `.pointer`, an index and `.dereference`
-   all reach memory. The walk starts at the cell `constant_address(c)`
-   (`At::Cell`):
-   - a field step is the `field_address` term;
-   - an element at any index is read through the `Frozen` by `read_at`,
-     owing `i < n`;
-   - the address of an element is `at_cell(address, natural(i))`, a value
-     form;
-   - `.dereference` is read through the `Frozen`.
+- **A constant as a root** (`places.rs`, `Root::Constant`, `At::Constant`).
+  An element is read in place through the constant's `Frozen`. The
+  address of an element at a closed index is `at_cell`, a constant the
+  checker computes. At any other index the address is made by `index`.
+  Rows a3.41, a3.42 and a3.43, and `frozen.lus:30`.
+- **A `Frozen` above the address asked** answers a request: thawed at its
+  own address and cut down (`tokens.rs`, `thawed`). A read that thawed
+  freezes again right after itself, in front of its statement
+  (`places::known_read`, `tokens::refrozen_in_front`).
+- **The kernel's value forms of addresses**
+  (`luminus_terms::Known::AddressForm`, `constant.rs`):
+  `constant_address`, `text_address`, `at_offset` and `retype`, each
+  given value forms, and the address of a field inside one.
+- **A field with no cell** is read off the content
+  (`cells::content_field`, `tokens::token_of_field`). Rows a4.19 and a4.20.
+- **`outer`** (`Known::Outer`, `typing.rs`, `outer_result`; `equation.rs`).
+  Its call is typed as the record's address and converts to it. A
+  `field` that is no field address is `Wrong::NotAFieldAddress`, LUS2011.
+  Row a4.45.
 
-   This replaces the case `.pointer` of a constant in `expression.rs`
-   and its LUS9004 "a step after the address of a constant". Rows a3.41,
-   a3.42 and a3.43, and a5 `frozen.lus:30`.
-2. **A `Frozen` at the root answers below it.** `thawed` reads a
-   `Frozen` at the root of the asked address (`addresses::read`), and
-   the cut takes the access it gives down to the field. Then a `Frozen`
-   of a record answers a read of its field. That covers `frozen.lus`
-   `field` and the fields of a constant.
-3. **A `tracked` or erased field at a cell.** A field with no cell
-   (`FieldCell::None`) is the projection of the content the access
-   holds. The walk then stands at a value. Where that value is used, the
-   cut takes the token out (`Piece::Token`). Row a4.20.
-   - a4.19 (`swap`) passes as it stands, and its program goes into
-     `tests/`.
-4. **`outer`.** The kernel gets a rule for the call of the role `outer`:
-   - where `field` normalizes to `field_address(r, f)`, the call is typed
-     `Pointer` of `r`'s cell type, and it converts to `r`;
-   - any other `field` is LUS2011.
+## What is left
 
-   `outer` goes into `tests/std/memory.lus`. Row a4.45.
-5. **A packed record.** `Unaligned` goes into `tests/std/bytes.lus`.
-   - At a cell of `Unaligned(R)`, a field step reaches the cell of
-     `Unaligned(F)`: the frame of `R` at alignment 1.
-   - A read at the end of such a path unpacks, and a write packs.
-   - The cut of an access to `Unaligned(R)` by field goes through to
-     `R`'s fields.
-
-   Row a4.48.
+- **A packed record** (a4.48). `Unaligned` goes into
+  `tests/std/bytes.lus`. The kernel's frame of `Unaligned(R)` is `R`'s at
+  alignment 1: each field's cell holds `Unaligned(F)`, with
+  `pack(field(unpack(v)))` as its value. That needs `pack` and `unpack`
+  known to the kernel (roles), with `unpack(pack(x))` and
+  `pack(unpack(x))` computing, so that a cut and a mend give back the
+  content. A read at the end of such a path unpacks, and a write packs.
+  This meets unit 37's `constructor_fields` in the kernel's `cells.rs`
+  (it sits in front of that call), and unit 48's `rep` at `Unaligned`.
 
 ## What others call that changes
 
