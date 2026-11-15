@@ -239,7 +239,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Risk.** Seven walks with three cycle rules become one. Tests of
   nested types (`Nest(T)`) may change answer.
 
-#### 4. Rule 5: what can be built
+#### 4. Rule 5: what can be built (done)
 
 - **Subject.** 1.12 on the walk. A constructor with a field of a type
   that cannot be built is never built. A path holding such a value has
@@ -335,7 +335,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Size.** M, about 2,500 lines. Eleven rows. The `type` nothing binds
   is the one of substance.
 
-#### 6b. Faults no unit's subject owns
+#### 6b. Faults no unit's subject owns (done)
 
 - **Subject.** Faults that no unit's subject owns. Faults come first, so
   they get a small unit of their own:
