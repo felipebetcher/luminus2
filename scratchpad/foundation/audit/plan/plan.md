@@ -261,7 +261,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Subject.** The leaves of 1.2 for the judgments of tokens. The leaf of
   a declared former of class `free` or `linear`, data through its
   `strict` arguments, is unit 3's.
-  - `#[property(objective)]` and `#[reaches(binder)]`;
+  - a property of a former is an instance of its judgment at the former
+    (`Objective`), found by the lookup by head and former of unit 25;
+    `depth(binder)` replaces `reaches` (unit 1b);
   - `judged_former` goes (`s2 f1.5`);
   - LUS3006 for a bound inside the type;
   - LUS4028: what no lambda captures, judged by `Objective` and
@@ -277,17 +279,13 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a6.37: `a6/p2/objective.lus`.
   - a6.32, a6.33: `a6/p2/depth.lus`.
   - a2.6, a defect, and a2.7: `a2/p2/fn_capture_fact.lus`.
-- **From unit 1.** `attributes::read` checks the place and arguments of `property` and
-  `reaches`, then
-  stops with LUS9004 (unit 2). This unit replaces that with the meaning,
-  and checks the semantic half of the place: an `external` that gives a sort.
-  `Declared::Sort { class, .. }` already carries it.
 - **Library and model.**
-  - `#[property(objective)]` on `Stake`, `At`, `Invariant`,
+  - An instance of `Objective` at `Stake`, `At`, `Invariant`,
     `Permanent`, `Own`, `Allocation`, `Cell`, `SequentialCell`, `Wrote`
     and `Prophecy`.
-  - `#[reaches]` on `Mask` and `Trade`.
-- **Needs.** 1b (what becomes of `property`, `reaches`). Units 3, 17 and 18.
+  - `depth(...)` on `Mask` and `Trade`.
+- **Needs.** Units 1b, 3, 17, 18, and 25 for the lookup of an instance by
+  head and former, built once there rather than here and again there.
 - **Size.** M, about 2,500 lines.
 
 #### 20. Declared judgments, part two: `NoSize`, `Plain`, of its thread
@@ -307,10 +305,11 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a5.26: `library/memory.lus:1503`, the `NoMask` hole of `malloc`'s
     law `plain`.
 - **Library and model.**
-  - `#[property(plain)]` on the integer types and `Byte`.
-  - `#[property(of_thread)]` on `Mask` and `Opened`.
-  - The declaration of `NoMask`.
-  - `Obligations` takes the property in unit 44.
+  - An instance of `Plain` at the integer types and `Byte`.
+  - "Of its thread" is `NoMask`, held only where an instance states it: an
+    instance of `NoMask` at each `tracked` former that is not of its
+    thread, and none at `Mask` and `Opened` (unit 1b).
+  - `Obligations` gets none in unit 44.
 - **Needs.** Unit 19.
 - **Size.** M, about 2,500 lines.
 
@@ -445,7 +444,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - The three traits and the cut by field in `memory.lus`.
   - Instances for `Access`, `Allocation`, `Stake`, `Device`, `Seen`
     and `A.Owned`.
-  - `#[property(one_value)]` on `Access`, `Allocation`, `Shell`, `Stake`
+  - An instance of `OneValue` at `Access`, `Allocation`, `Shell`, `Stake`
     and `Open`.
   - The model's row and lemma for each new `external` (a split or join
     of a former that has none today).
@@ -543,7 +542,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - The views `natural` and `integer`, with `integer_injective` and the
     range laws, in `fixed_integers.lus`.
   - `#[unfold_closed]` on `bitwise` and `to_bytes`.
-- **Needs.** 1b (what becomes of `unfold_closed`). Unit 23.
+- **Needs.** 1b, which renames `unfold_closed`. Unit 23.
 - **Size.** M, about 2,500 lines.
 
 #### 30. Literals at keys and where nothing runs
@@ -849,8 +848,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 #### 42. Logs and the trace
 
 - **Subject.** 1.10's logs:
-  - `#[log(index, operation, grows, unit = …, associative = …)]` with
-    its lemmas checked;
+  - `log(binder = monoid)`, with a trait `Monoid` (a role) whose instance
+    holds the operation and its laws, and an `opposite` for `Effects`
+    (unit 1b);
   - a log carried at a meeting by taking the entry off its end;
   - the `did` of `Effects(append(did, done))` found;
   - a function writing a log stands where its entries are asked.
@@ -867,7 +867,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   stops with LUS9004 (unit 2). This unit replaces that with the meaning,
   and checks the semantic half of the place: a former of class `tracked`.
   `Declared::Sort { class, .. }` already carries it.
-- **Library and model.** `#[log]` on `Effects` and `ArrayList`.
+- **Library and model.** `Monoid` and its instances; `log` on `Effects`
+  and `ArrayList`.
 - **Needs.** 1b (what becomes of `log`). Unit 41.
 - **Size.** M, about 2,500 lines.
 
@@ -1254,7 +1255,7 @@ each unit researches before it builds.
     stands as one instruction.
   - One copy per instance of a trait's function, with direct calls.
     `minimum` is one `min`.
-  - What `inline`, `noinline` and `cold` do.
+  - What `inline(always)`, `inline(never)` and `rarely_called` do.
 - **From unit 7.** Declarations under `std` are left out of the table of LUS6006 by
   the root they are under. The backend's table of instructions decides
   instead, by its own entry for the declaration.
@@ -1296,7 +1297,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | Mechanism | Where | Built by | Used or extended by |
 |---|---|---|---|
 | The codes, one table | `luminus_diagnostics/src/code.rs` | the phases before the plan | every unit with a new code (below) |
-| The table of attributes: names, places, arguments | elab `attributes.rs` | 1 (done) | 2 `budget`, 3 `polarity`, 17 `role`, 19 `property` and `reaches`, 25 `instance`, 29 `unfold_closed`, 42 `log` |
+| The table of attributes: names, places, arguments | elab `attributes.rs` | 1 (done), 1b | 2 `budget`, 3 `polarity`, 17 `role`, 19 `depth`, 25 `instance` (also before an `external`), 29 (the renamed `unfold_closed`), 42 `log(binder = monoid)`, 38 `tag(W)` |
 | `not_built` (LUS9004 with its section) | elab `expression.rs` | 2 (done) | every unit that builds a form removes its call |
 | `Limits` and the budgets of the run | kernel `run.rs` | 2 | 24 (splits), 43 (measures), 50 (options of the command) |
 | `Context` (frames, `FunctionBody` hiding the loops around), `Unknowns` (trail), `Logs` (absorb, truncate) | elab `context.rs`, `unknowns.rs`, `logs.rs` | 11 (done), 12 (`FunctionBody`) | 13, 15, 16, 18 (the attempt's mark), 40, 41 |
@@ -1445,7 +1446,7 @@ lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 1. **Copies and cells:** 10 → 9b → 39 → 36 [33] → 38 [32, 33] → 49 [25]
 2. **The search:** 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 18 → 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
-4. **The count:** 21 → 19 [18] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
+4. **The count:** 21 → 19 [18, 25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 17b → 25 [1b] → 29 → 43 → 44 [20, 40] → 46 [45]
 
 51a runs now. Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
