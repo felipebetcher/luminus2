@@ -3,7 +3,7 @@
 D=scratchpad/foundation/audit/decisions/changes
 for f in "$@"; do
   echo "=== $(basename $f)"
-  ( compiler/target/debug/luminus check --root std=tests/std --format json $f 2>&1 | python3 -I -c '
+  ( compiler/target/debug/luminus check --root std=library --format json $f 2>&1 | python3 -I -c '
 import sys,json
 for l in sys.stdin:
     l=l.strip()

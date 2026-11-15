@@ -9,9 +9,9 @@ fixes of LUS2058 and LUS2059 in rounds until none is left.
 A PATH is a program of `tests/` or a folder of them, each run as the
 runner of `tests/` runs it: a `.lus` file alone, or a folder that holds
 `main.lus`, whose folders are its roots and whose own files its paths.
-Every run has `std=tests/std` but where its folder has a `std` of its own or
+Every run has `std=library` but where its folder has a `std` of its own or
 lists its roots. Only the files of the program are written. `--std` writes
-`tests/std`, checked through a program that reaches each of its modules.
+`library/`, checked through a program that reaches each of its modules.
 
 An entry that is the bare name of another binder has no fix, since only the
 program knows which of the two it meant: each is printed as `NOFIX`, to
@@ -27,7 +27,7 @@ import tempfile
 
 REPOSITORY = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LUMINUS = os.path.join(REPOSITORY, 'compiler/target/debug/luminus')
-STD = os.path.join(REPOSITORY, 'tests/std')
+STD = os.path.join(REPOSITORY, 'library')
 CODES = {'LUS2058', 'LUS2059'}
 
 

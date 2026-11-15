@@ -167,9 +167,8 @@ impl Feature {
 }
 
 /// The folders of `tests/` that are about no feature: what the parser
-/// says, the library the programs share, and the programs written for a
-/// meeting.
-pub const NO_FEATURE: [&str; 3] = ["syntax", "std", "meetings"];
+/// says, and the programs written for a meeting.
+pub const NO_FEATURE: [&str; 2] = ["syntax", "meetings"];
 
 /// The feature a kind of node shows wherever it stands, or none for a
 /// kind that is plain or told by more than its kind (`of`).

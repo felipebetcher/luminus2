@@ -5,7 +5,7 @@
 //! of several files. The roots of a folder are its folders, each under
 //! its own name, or exactly those its `main.lus` lists as `//~ ROOT
 //! name=path`; the files that stand in the folder itself are the paths
-//! of the run. Every program has the root `std` at `tests/std`, unless
+//! of the run. Every program has the root `std` at `library/`, unless
 //! its folder has its own or lists its roots.
 //!
 //! The compiler is called as a library, in this process: no process is
@@ -30,6 +30,12 @@ use luminus_kernel::{Collection, Limits, Shortcuts, Stacks, Tuning};
 /// The folder of the programs.
 pub fn tests() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests")
+}
+
+/// The folder of the library, the root `std` of every program that has
+/// none of its own.
+pub fn library() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../library")
 }
 
 /// The programs under `tests/` whose path holds one of the filters, or
@@ -70,12 +76,15 @@ pub fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     })
 }
 
-/// The base of the library the programs share, `tests/std`, checked
-/// within the limits given: once for each set of limits a run checks
-/// under, on first use. A thread that asks while it is made waits for
-/// it. Every program is checked over it, and takes a module of it where
-/// the module is the same (`luminus_cli::Base`); a program with a
-/// library of its own takes none.
+/// The base of the library the programs share, checked within the
+/// limits given: once for each set of limits a run checks under, on
+/// first use. A thread that asks while it is made waits for it. It is
+/// the root `std` with no path, so it holds what every run loads, the
+/// modules bare in every file and the modules of roles with what they
+/// reach; a program that reaches more checks it in its own run. Every
+/// program is checked over it, and takes a module of it where the
+/// module is the same (`luminus_cli::Base`); a program with a library of
+/// its own takes none.
 pub fn base(limits: Limits) -> Arc<Base> {
     type Bases = Mutex<Vec<(Limits, Arc<OnceLock<Arc<Base>>>)>>;
     static BASES: Bases = Mutex::new(Vec::new());
@@ -91,9 +100,8 @@ pub fn base(limits: Limits) -> Arc<Base> {
         }
     };
     let made = cell.get_or_init(|| {
-        let library = tests().join(LIBRARY);
-        let roots = [(LIBRARY.to_owned(), library.clone())];
-        let sources = Sources::load(&roots, &[library], &HashMap::new(), 1)
+        let roots = [(LIBRARY.to_owned(), library())];
+        let sources = Sources::load(&roots, &[], &HashMap::new(), 1)
             .expect("the library of the tests is read");
         Arc::new(Base::new(&sources, limits).0)
     });
@@ -110,8 +118,7 @@ pub const MAIN: &str = "main.lus";
 pub const LIBRARY: &str = "std";
 
 /// Adds every program under a directory, with its path under `tests/`:
-/// a `.lus` file, or a folder that holds a `main.lus`. The folder of the
-/// library the programs share holds no program.
+/// a `.lus` file, or a folder that holds a `main.lus`.
 fn collect(directory: &Path, under: &str, programs: &mut Vec<(String, PathBuf)>) {
     let entries = std::fs::read_dir(directory)
         .unwrap_or_else(|error| panic!("cannot read {}: {error}", directory.display()));
@@ -120,9 +127,6 @@ fn collect(directory: &Path, under: &str, programs: &mut Vec<(String, PathBuf)>)
         let name = path.file_name().expect("an entry has a name");
         let name = format!("{under}{}", name.to_string_lossy());
         if path.is_dir() {
-            if under.is_empty() && name == LIBRARY {
-                continue;
-            }
             if path.join(MAIN).is_file() {
                 programs.push((name, path));
             } else {
@@ -176,7 +180,7 @@ const BUILD: &str = "BUILD";
 
 impl Program {
     pub fn new(name: &str, path: &Path) -> Result<Self, String> {
-        let library = tests().join(LIBRARY);
+        let library = library();
         if !path.is_dir() {
             let text = std::fs::read_to_string(path).map_err(|error| format!("  {error}\n"))?;
             return Ok(Self {

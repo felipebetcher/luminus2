@@ -15,8 +15,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 **Why this order.**
 - Defects first: wrong programs accepted, crashes.
 - A structure many units would pay for comes before them.
-- The root of the tests is `library/` once unit 51a lands; until then a
-  unit copies what it adds to `library/` into `tests/std`.
+- The root of the tests is `library/`, the one copy of the library.
 - Sizes follow phases 24, 24b and 24c, one session each, about 2,200 to
   3,500 lines: S about 2 hours, M 2.5, L 3, L+ 3.5.
 

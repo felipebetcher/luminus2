@@ -868,7 +868,7 @@ The runner of the tests (`luminus_cli/tests/programs.rs`) calls `check`
 in its own process for every program of `tests/`, and `check_syntax` for
 those of `tests/syntax/`, on every thread, and
 compares the report with the marks of the program. No process is started
-and no output is read back, so what is checked once, as the library will
-be, can be shared by every program. Every program is given the root
-`std` at `tests/std`, and a program of several files is a folder
+and no output is read back, so what is checked once, as the library
+is, can be shared by every program. Every program is given the root
+`std` at `library/`, and a program of several files is a folder
 (`tests/CLAUDE.md`).

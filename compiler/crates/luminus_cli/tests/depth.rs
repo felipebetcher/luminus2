@@ -24,9 +24,10 @@
 
 use std::collections::HashMap;
 use std::fmt::Write;
-use std::path::PathBuf;
 
-use luminus_cli::{Sources, check, check_within};
+mod runner;
+
+use luminus_cli::Sources;
 use luminus_kernel::{Limits, Stacks, Tuning};
 
 const TYPES: &str = "
@@ -43,18 +44,17 @@ not = function (b: Bool) -> Bool {
 };
 ";
 
-/// Checks a program of one file with the prelude of `tests/` and says
-/// how many diagnostics it has.
+/// Checks a program of one file over the library, as the programs of
+/// `tests/` are (`runner::base`), and says how many diagnostics it has.
 fn diagnostics(name: &str, text: &str) -> usize {
     let folder = std::env::temp_dir().join(format!("luminus-depth-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("a folder for the test");
     let main = folder.join("main.lus");
     std::fs::write(&main, text).expect("a file is written");
-    let prelude = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/std");
-    let roots = vec![("std".to_owned(), prelude)];
+    let roots = vec![(runner::LIBRARY.to_owned(), runner::library())];
     let sources = Sources::load(&roots, &[main], &HashMap::new(), 4).expect("the files are read");
-    let report = check(&sources);
+    let report = runner::base(Limits::default()).check(&sources);
     // Again on the smallest stacks, on a thread of the room they are said
     // to have: a walk that nests with no guard overflows it.
     let limits = Limits {
@@ -68,7 +68,7 @@ fn diagnostics(name: &str, text: &str) -> usize {
         std::thread::Builder::new()
             .name(name.to_owned())
             .stack_size(Stacks::SMALLEST.room)
-            .spawn_scoped(scope, || check_within(&sources, limits))
+            .spawn_scoped(scope, || runner::base(limits).check(&sources))
             .expect("a thread starts")
             .join()
             .expect("the check does not panic")
@@ -272,11 +272,10 @@ fn a_stack_one_definition_grew_is_not_spent_by_the_next() {
         std::fs::create_dir_all(&folder).expect("a folder for the test");
         let main = folder.join("main.lus");
         std::fs::write(&main, &text).expect("a file is written");
-        let prelude = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/std");
-        let roots = vec![("std".to_owned(), prelude)];
+        let roots = vec![(runner::LIBRARY.to_owned(), runner::library())];
         let sources =
             Sources::load(&roots, &[main], &HashMap::new(), 4).expect("the files are read");
-        let report = check_within(&sources, limits);
+        let report = runner::base(limits).check(&sources);
         let _ = std::fs::remove_dir_all(&folder);
         let shallow_at = text.find("shallow =").expect("`shallow` is defined") as u32;
         let deep_at = text.find("deep =").expect("`deep` is defined") as u32;

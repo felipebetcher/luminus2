@@ -27,7 +27,7 @@
 //! the name of an operator. Each operator writes a mutant at every place
 //! it applies to, and a run shows the kernel one of each kind, and every
 //! one with `tunings=all` (`select`). A block shared by several programs,
-//! as those of `tests/std`, is mutated once. A program the compiler refuses in part
+//! as those of the library, is mutated once. A program the compiler refuses in part
 //! is mutated too: the blocks it admitted are admitted blocks.
 //!
 //! Each block a program admits is taken once with its mutants, and the

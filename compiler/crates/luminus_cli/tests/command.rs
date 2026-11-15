@@ -5,7 +5,7 @@
 use std::path::Path;
 
 /// Runs `luminus check` over a program of `tests/` with the root `std`
-/// at `tests/std` and the options given: its exit status and what it
+/// at `library/` and the options given: its exit status and what it
 /// wrote.
 fn check(options: &[&str], program: &str) -> (u8, String) {
     run(&["check"], options, program)
@@ -16,7 +16,7 @@ fn run(command: &[&str], options: &[&str], program: &str) -> (u8, String) {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests");
     let mut arguments: Vec<String> = command.iter().map(|word| (*word).to_owned()).collect();
     arguments.push("--root".to_owned());
-    arguments.push(format!("std={}", tests.join("std").display()));
+    arguments.push(format!("std={}", tests.join("../library").display()));
     arguments.extend(options.iter().map(|option| (*option).to_owned()));
     arguments.push(tests.join(program).display().to_string());
     let (mut output, mut errors) = (Vec::new(), Vec::new());

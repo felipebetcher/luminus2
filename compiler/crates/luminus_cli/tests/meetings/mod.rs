@@ -578,7 +578,7 @@ impl Stage {
     /// a syntax error has none.
     fn sites(&self, rewrite: Rewrite) -> Vec<(usize, Site)> {
         // The numbers are those of the prelude the programs share.
-        let shared = real(&tests().join(LIBRARY));
+        let shared = real(&crate::runner::library());
         let prelude = self
             .program
             .roots

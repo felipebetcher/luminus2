@@ -59,45 +59,29 @@ An error of a root is marked on the line that lists it.
 has several files, is checked as the root module of a build: it defines
 `main`, of one of its three types (`language/library.md`, `main`).
 
-**The prelude.** Every test has the root `std` at `tests/std`, unless
+**The library.** Every test has the root `std` at `library/`, unless
 its folder has a folder `std` of its own or lists its roots. So a
-program writes `Equal`, `Unit` and the other names of the prelude bare
-and declares none of them. `tests/std/prelude.lus` holds the
-declarations of `library/prelude.lus` that the compiler reads today, as
-they are written there; a phase that makes more of the library readable
-adds here what its programs need. `tests/std/fixed_integers.lus` holds
-those of `library/fixed_integers.lus` the same way, and its `public`
-names are bare in every program too, below those of the prelude,
-among them the externals behind the operators of the machine, with
-their keys and what each owes. `tests/std/memory.lus` holds the
-`Part` of `library/memory.lus`, its functions, orders, laws and instances,
-`Pointer`, `size` and `align`, the accesses, `Piece` and `Shell`, reads and writes,
-`retype`, `outer`, the addresses inside an array (`at_offset`, `at_cell`, `index`), `Frozen`,
-the moves by part, `Text` and what the checker writes for read-only data, which a program imports as `(Part) =
-std.memory;`, and
-`tests/std/rationals.lus` the `Rational` of `library/rationals.lus` the
-same way, and `tests/std/floats.lus` is `library/floats.lus` whole, and
-`tests/std/effects.lus` holds `Event`, `Effects` and `Exited` of
-`library/effects.lus`, which the type of `main` names.
-`tests/std/bytes.lus` holds `library/bytes.lus` as it is written there
-but the moves over cells (`bytes_of` to `copy_bytes`, `freeze_bytes`),
-and `array_of_plain_is_plain`, which the compiler does not read yet,
-and `packing_keeps_bytes` and `every_address_is_aligned_for_unaligned`; its first line imports of `std.memory` only what it names.
-`tests/std/invariant.lus` holds `library/invariant.lus` but `create`,
-whose `NoMask` the compiler does not read yet, and
-`tests/std/atomic.lus` is `library/atomic.lus` whole. When the compiler reads the library
-whole, the runner's root becomes `library/` and `tests/std` goes. No file under `tests/std` is
-a test. `tests/std` is checked once a run for each set of limits a
-program is checked under, and each program takes its modules from that
-check (`luminus_cli::Base`); a program with a `std` of its own checks
-its own.
+program writes `Equal`, `Unit` and the other names of the prelude, and
+the `public` names of `std.fixed_integers`, bare, and declares none of
+them; it imports what it uses of another module, `(Part) =
+std.memory;`. There is one copy of the library: a phase that changes it
+changes `library/`. A declaration of the library the compiler refuses
+fails the programs that rest on it, and no other: the run says its
+error, at its place in `library/`, with a note at the definition of the
+program that reached it (`language/errors.md`, What a run reports). The
+root with no path, what every run loads (the modules bare in every file
+and the modules of roles, with what they reach), is checked once a run
+for each set of limits a program is checked under, and each program
+takes its modules from that check (`luminus_cli::Base`); a module no
+role module reaches is checked in the run of each program that reaches
+it, and a program with a `std` of its own checks its own.
 
 **Entries.** A program writes the entries of each call, constructor,
 tuple and pattern in the order of the declaration, named where the callee
 runs (`language/syntax.md`, Application). A program written before that
 rule is brought in line by its fixes, applied in rounds:
 `python3 scratchpad/foundation/fix_entries.py PATH...` over programs or
-folders, and `--std` for `tests/std`, after `cargo build -p luminus_cli`.
+folders, and `--std` for `library/`, after `cargo build -p luminus_cli`.
 What it prints as `NOFIX`, the bare name of another binder, is written by
 hand with the meaning it had.
 

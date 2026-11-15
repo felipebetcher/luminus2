@@ -71,8 +71,8 @@ The plan cites these lists as "phases 24d", "phases 31" and so on
       LUS3005, or LUS2002 where no stage fills the hole.
     - The moves between a cell and its bytes (`as_bytes`,
       `as_full_bytes`, `as_value`, `as_uninitialized`, a narrower cell by
-      `retype`), which the search writes; `tests/std/bytes.lus` then takes
-      the moves over cells (`bytes_of` to `copy_bytes`, `freeze_bytes`).
+      `retype`), which the search writes; the moves over cells of
+      `bytes.lus` (`bytes_of` to `copy_bytes`, `freeze_bytes`) then check.
     - `rep` at `Unaligned(T)` is stuck (`rep.rs`), so
       `packing_keeps_bytes` does not check.
     - `array_of_plain_is_plain` of `bytes.lus` does not check: in

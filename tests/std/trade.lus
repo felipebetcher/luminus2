@@ -1,8 +1,0 @@
-// The trade of `library/trade.lus` the compiler reads today, as it is
-// written there.
-
-// A trade takes a `Give` and gives a `Get`, as a function type takes its binder
-// and gives its result: `Give` is `negative` and `Get` `positive`.
-#[role(Trade), polarity(Give = negative, Get = positive)]
-public external Trade: function (Give: tracked Type, Get: tracked Type, bound: Natural = 0)
-    -> tracked Type;

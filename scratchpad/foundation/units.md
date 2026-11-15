@@ -46,8 +46,9 @@ compiler gives there is a defect of either side. Weigh which one against
 `language/`: when the library is wrong, fix the library; when the rule
 is wrong, change the rule with the argument.
 
-What a unit changes in `library/` it copies into `tests/std`, the root
-of the tests until the library checks whole. An `external` it adds gets
+`library/` is the root `std` of the tests, and its only copy: a
+declaration the compiler refuses there fails the programs that rest on
+it and no other (`tests/CLAUDE.md`, The library). An `external` it adds gets
 its row and its lemma in `model/` in the same commit, which the commit
 hook refuses without them (`model/CLAUDE.md`).
 
