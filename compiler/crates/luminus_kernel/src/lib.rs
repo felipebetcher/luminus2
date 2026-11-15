@@ -13,7 +13,7 @@ pub use rules::cells::{FieldCell, Piece};
 pub use rules::certificate::{Unrefuted, refutes};
 pub use rules::check::Check;
 pub use rules::class::{Answer, Answered, Held, TypeClass};
-pub use rules::copies::{Copied, Copies, Copy, CopyFails, Crossed};
+pub use rules::copies::{Copied, Copies, Copy, CopyFails, Crossed, Cycles};
 pub use rules::count::{
     Apart, Began, Fault, FaultKind, Faults, Holds, KeptSubject, Later, Raised, Standing,
     StatementDepth, StuckAt, Subject,
