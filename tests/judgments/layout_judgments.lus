@@ -2,7 +2,7 @@
 // with a tag has a byte and is not plain; an erased field has no byte and
 // is not plain; a type with no constructor that can be built has no byte,
 // and no list of numbers is a value of it.
-(Plain) = std.bytes;
+(Plain, Unaligned) = std.bytes;
 Flag = free type { On, Off };
 Proof = type (k: u64) { (n: u64, seen: ghost u64) };
 Erased = type { (seen: ghost u64, other: ghost u8) };
@@ -15,3 +15,6 @@ never_size = function () -> NoSize(Never) { _ };
 never_plain = function () -> Plain(Never) { _ }; //~ ERROR LUS3005
 code = function () -> NoSize((f: function (n: u64) -> u64)) { _ }; //~ ERROR LUS3003
 nested = function () -> Plain((a: Array(u8, 2), b: (c: u16, d: i64))) { _ };
+// `Unaligned(T)` is plain where `T` is: `rep` reads it through `unpack`.
+packed = function () -> Plain(Unaligned(u32)) { _ };
+packed_generic = function (T: free Type, each: Plain(T)) -> Plain(Unaligned(T)) { _ };

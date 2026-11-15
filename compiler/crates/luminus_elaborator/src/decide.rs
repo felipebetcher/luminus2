@@ -80,52 +80,51 @@ pub(crate) enum Head<'s> {
 /// `Not`, or a head the table decides (`operators.rs`,
 /// `decision_by_head`). A loop over the steps. O(the steps).
 pub(crate) fn head<'s>(check: &mut Ck<'s>, proposition: Value<Unknown>) -> Elab<Head<'s>> {
-    let mut value = proposition;
-    loop {
-        let (shape, _) = check.shape(value)?;
-        let (head, arguments, neutral) = match shape {
-            Shape::Rigid(mentioned, arguments) => (
-                mentioned.block.map(|block| (block, mentioned.member)),
-                arguments,
-                None,
-            ),
-            Shape::Neutral(neutral) => {
-                let read = check.neutral(neutral);
-                match (read.head, read.elimination) {
-                    (
-                        HeadShape::Definition(mentioned),
-                        Some(EliminationShape::Apply(arguments)),
-                    ) => (
-                        mentioned.block.map(|block| (block, mentioned.member)),
-                        Some(arguments),
-                        Some(neutral),
-                    ),
-                    _ => (None, None, Some(neutral)),
-                }
-            }
-            _ => return Ok(Head::Undecided),
-        };
-        if let Some((block, member)) = head {
-            if let Some(arguments) = arguments
-                && arguments.count() == 1
-                && crate::operators::plays(check, block, member, Role::Not)
-            {
-                return Ok(Head::Not(check.argument_at(arguments, 0)?));
-            }
-            if let Some(decides) =
-                crate::operators::decision_by_head(check, block, member, arguments)?
-            {
-                return Ok(Head::Decided(decides, value));
+    let read = check.goal_head(
+        proposition,
+        &mut |_, _| Ok::<_, crate::elaboration::Stop>(None),
+        &mut |check, value| at_head(check, value),
+    )?;
+    Ok(match read {
+        luminus_kernel::GoalHead::Stopped(head, _) => head,
+        luminus_kernel::GoalHead::Waits(_) | luminus_kernel::GoalHead::Result(_) => Head::Undecided,
+    })
+}
+
+/// What a head a proposition is read to says: a `Not`, or a head the table
+/// decides; none for any other, which is opened a step.
+fn at_head<'s>(check: &mut Ck<'s>, value: Value<Unknown>) -> Elab<Option<Head<'s>>> {
+    let (shape, _) = check.shape(value)?;
+    let (head, arguments) = match shape {
+        Shape::Rigid(mentioned, arguments) => (
+            mentioned.block.map(|block| (block, mentioned.member)),
+            arguments,
+        ),
+        Shape::Neutral(neutral) => {
+            let read = check.neutral(neutral);
+            match (read.head, read.elimination) {
+                (HeadShape::Definition(mentioned), Some(EliminationShape::Apply(arguments))) => (
+                    mentioned.block.map(|block| (block, mentioned.member)),
+                    Some(arguments),
+                ),
+                _ => (None, None),
             }
         }
-        let Some(neutral) = neutral else {
-            return Ok(Head::Undecided);
-        };
-        match check.unfold(neutral)? {
-            Some(next) => value = next,
-            None => return Ok(Head::Undecided),
-        }
+        _ => (None, None),
+    };
+    let Some((block, member)) = head else {
+        return Ok(None);
+    };
+    if let Some(arguments) = arguments
+        && arguments.count() == 1
+        && crate::operators::plays(check, block, member, Role::Not)
+    {
+        return Ok(Some(Head::Not(check.argument_at(arguments, 0)?)));
     }
+    Ok(
+        crate::operators::decision_by_head(check, block, member, arguments)?
+            .map(|decides| Head::Decided(decides, value)),
+    )
 }
 
 /// The decision the table gives a proposition, as a value, with its type

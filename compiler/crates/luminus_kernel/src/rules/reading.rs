@@ -1103,33 +1103,35 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         goal: Value<R::Unknown>,
     ) -> Result<Option<Opened<R::Unknown>>, Wrong> {
-        let mut value = self.state.force(&self.run, goal)?;
-        loop {
-            if self.state.flexible(value).is_some() {
-                return Ok(None);
-            }
-            if let Value::FunctionType(closure) = value {
-                let mut telescope = self.telescope_of(closure)?;
+        let mut opened: Option<Opened<R::Unknown>> = None;
+        self.goal_head(
+            goal,
+            &mut |check, function| {
+                if opened.is_some() {
+                    return Ok(None);
+                }
+                let Value::FunctionType(closure) = function else {
+                    return Ok(None);
+                };
+                let mut telescope = check.telescope_of(closure)?;
                 let mut binders = Vec::with_capacity(telescope.count() as usize);
                 for _ in 0..telescope.count() {
-                    binders.push(self.parameter(&telescope)?);
-                    self.bind(&mut telescope)?;
+                    binders.push(check.parameter(&telescope)?);
+                    check.bind(&mut telescope)?;
                 }
-                let result = self.result(&telescope)?;
-                return Ok(Some(Opened { binders, result }));
-            }
-            if self.goal_head(value)? {
-                return Ok(None);
-            }
-            match self.opened_value(value)? {
-                Some(next) => value = self.state.force(&self.run, next)?,
-                None => return Ok(None),
-            }
-        }
+                let result = check.result(&telescope)?;
+                opened = Some(Opened { binders, result });
+                // The first function type is the goal's: what is under it
+                // is read as its result.
+                Ok(None)
+            },
+            &mut |check, head| Ok(check.is_goal_form(head)?.then_some(())),
+        )?;
+        Ok(opened)
     }
 
     /// Whether a value, as it stands, has the head of a goal form.
-    fn goal_head(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+    fn is_goal_form(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
         if let Value::Neutral(neutral) = value
             && let Some(call) = self.state.computed_call(&self.run, neutral)
         {

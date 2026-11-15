@@ -2834,6 +2834,17 @@ public packing_keeps_bytes = function (T: free Type = _, item: T) -> to_bytes(pa
     fit_of_fit_is_shorter_fit(size(T), size(T), serialize(layout(T), rep(item), 0), _)
 };
 
+// Unaligned(T) is plain where T is: the same bytes are a value of T, and
+// packed they are one of Unaligned(T), whose `rep` is that of the value
+// unpacked (lang.md 3.5).
+#[instance]
+public plain_of_unaligned = function (T: free Type, each: Plain(T)) -> Plain(Unaligned(T)) {
+    function (values, long) {
+        inner = each(values, long);
+        .(pack(item = inner.value), inner.whole, inner.long, inner.filled, inner.bounded, inner.read)
+    }
+};
+
 // Every address is aligned for it: 1 divides every number.
 public every_address_is_aligned_for_unaligned = function (T: free Type, U: Type = _, raw: Pointer(U)) -> Aligned(Unaligned(T), raw) {
     whole: natural_total_remainder(address(at = raw), 1) == 0 = _;

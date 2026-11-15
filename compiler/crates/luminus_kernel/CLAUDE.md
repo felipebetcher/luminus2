@@ -697,7 +697,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   and of each premise of an instance that is no judgment whether a fact
   of it holds (`JudgedFacts`, `FactAsked`), as a property of the walk of
   a type (`walk.rs`). `judgment_goal` reads a goal a step at a time, so a
-  definition stated a judgment is its goal before it unfolds. A `type`
+  definition stated a judgment is its goal before it unfolds, through
+  `Check::goal_head` (`shape.rs`): the one reader of a goal's head, each
+  function type on the way given to whoever opens it, each head shown to
+  whoever stops there before it is opened a step as conversion opens it.
+  The deciders' driver, `decide`, the table of instances and the
+  arithmetic's reading of a goal of function type read through it too. A `type`
   met again inside its reading holds (coinduction), and so does one met
   at other type arguments that have the property; at a declared former
   the class answers, or the arguments the walk enters, or an instance

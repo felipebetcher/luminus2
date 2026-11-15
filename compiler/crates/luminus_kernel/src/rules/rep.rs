@@ -21,9 +21,12 @@
 //!   off the constructor the value is;
 //! - a type of several constructors, where the value is one of them, is
 //!   `.Error` once for each constructor before it, then `.Ok` of its
-//!   record, the last one's record alone.
+//!   record, the last one's record alone;
+//! - a value of `Unaligned(T)` is `rep` of its `unpack` at `T`, the bytes
+//!   it has at its type, with `unpack` the member the block in work states
+//!   it read (`Stating::Packing`).
 //!
-//! It is stuck where the layout is, at a float, at `Unaligned`, at code,
+//! It is stuck where the layout is, at a float, at code,
 //! where the value of a type of several constructors is no constructor,
 //! and where the block states no word it needs.
 //!
@@ -236,6 +239,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     },
                 };
                 self.record_rep(rep, type_, fields, chain, result)
+            }
+            // The bytes of a value at alignment 1 are those it has at its
+            // type: `rep` of what `unpack` gives.
+            LayoutNode::Unaligned { .. } => {
+                let [inner] = arguments[..] else {
+                    return Ok(None);
+                };
+                let Some(unpacked) = self.packing(former, false, inner, value)? else {
+                    return Ok(None);
+                };
+                let arguments = self.state.run_of(&[inner, unpacked]);
+                Ok(Some(self.state.eliminate_value(
+                    &self.run,
+                    rep,
+                    Elimination::Apply(arguments),
+                )?))
             }
             LayoutNode::Tagged { constructors, .. }
             | LayoutNode::Untagged { constructors, .. }

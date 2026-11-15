@@ -94,6 +94,27 @@ pub enum LiteralShape<U> {
 /// A shape and the value it is of, forced.
 pub type Shaped<'s, U> = (Shape<'s, U>, Value<U>);
 
+/// What opens a function type on the way to a goal's head: its result,
+/// or none to leave it as the result (`Check::goal_head`).
+pub type Opens<'f, C, U, E> = dyn FnMut(&mut C, Value<U>) -> Result<Option<Value<U>>, E> + 'f;
+
+/// What a reader of a goal says of a head it stops at, or none to open it
+/// a step (`Check::goal_head`).
+pub type Stops<'f, C, U, T, E> = dyn FnMut(&mut C, Value<U>) -> Result<Option<T>, E> + 'f;
+
+/// What the reading of a goal's head met (`Check::goal_head`).
+#[derive(Clone, Copy, Debug)]
+pub enum GoalHead<T, U> {
+    /// A head the reader stopped at, with what it said of it, and the goal
+    /// there.
+    Stopped(T, Value<U>),
+    /// An unknown of whoever runs the rules that the head waits on.
+    Waits(U),
+    /// No head it stopped at: the result of the last function type
+    /// opened, or the goal itself where none was.
+    Result(Value<U>),
+}
+
 /// A function and the arguments it is applied to (`Check::application`).
 pub type Application<U> = (Value<U>, Vec<Value<U>>);
 
@@ -360,6 +381,59 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// At the bound of the check, and for a value no typed term has.
     pub fn force(&mut self, value: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
         self.state.force(&self.run, value)
+    }
+
+    /// The head of a goal, read a step at a time: each function type on
+    /// the way is given to `open`, which opens it and gives its result or
+    /// leaves it as the result; each head, a member at its arguments or a
+    /// value that waits, is shown to `stop`, which says what it is where the
+    /// reading stops there, before it is opened one step as a rule that
+    /// compares opens it (`opened_value`). So a definition
+    /// that plays a role is met before it unfolds to what it stands for:
+    /// the one reader of a goal's head, for the rule of a judgment, the
+    /// driver of the deciders and the table of instances. This is how Lean
+    /// reads the head constant of a goal under reducible unfolding. O(the
+    /// steps to the head and the binders opened).
+    ///
+    /// # Errors
+    ///
+    /// What `open` and `stop` refuse, and the bound of the check.
+    pub fn goal_head<T, E: From<Wrong>>(
+        &mut self,
+        goal: Value<R::Unknown>,
+        open: &mut Opens<'_, Self, R::Unknown, E>,
+        stop: &mut Stops<'_, Self, R::Unknown, T, E>,
+    ) -> Result<GoalHead<T, R::Unknown>, E> {
+        let mut value = goal;
+        let mut result = goal;
+        loop {
+            let forced = self.force(value)?;
+            if let Some(unknown) = self.state.flexible(forced) {
+                return Ok(GoalHead::Waits(unknown));
+            }
+            match forced {
+                Value::FunctionType(_) => match open(self, forced)? {
+                    Some(opened) => {
+                        value = opened;
+                        result = opened;
+                    }
+                    None => return Ok(GoalHead::Result(result)),
+                },
+                Value::Rigid(_) | Value::Neutral(_) | Value::Local(_) => {
+                    if let Some(said) = stop(self, forced)? {
+                        return Ok(GoalHead::Stopped(said, forced));
+                    }
+                    // One step, as a rule that compares takes it: a
+                    // definition, a rule of computation, a cast, a local
+                    // a refinement defined.
+                    match self.opened_value(forced)? {
+                        Some(next) => value = next,
+                        None => return Ok(GoalHead::Result(result)),
+                    }
+                }
+                _ => return Ok(GoalHead::Result(result)),
+            }
+        }
     }
 
     /// A value one level deep, and the value forced, which is the one the

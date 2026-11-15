@@ -1127,16 +1127,25 @@ fn state_instance(
             .run_mut()
             .error(Code::AttributeDoesNotFit, at_node(node), Message::new(text))
     };
-    let mut type_ = check.declared_type_of(luminus_terms::Target::Own(member))?;
-    while check.judgment_goal(type_)?.is_none()
-        && let luminus_kernel::Value::FunctionType(_) = check.weak_head(type_)?
-    {
-        let mut telescope = check.telescope(type_)?;
-        for _ in 0..telescope.count() {
-            check.bind(&mut telescope)?;
-        }
-        type_ = check.result(&telescope)?;
-    }
+    let declared = check.declared_type_of(luminus_terms::Target::Own(member))?;
+    // Read past the binders of each function type to the judgment or the
+    // trait it gives.
+    let read = check.goal_head(
+        declared,
+        &mut |check, function| {
+            let mut telescope = check.telescope(function)?;
+            for _ in 0..telescope.count() {
+                check.bind(&mut telescope)?;
+            }
+            Ok::<_, crate::elaboration::Stop>(Some(check.result(&telescope)?))
+        },
+        &mut |check, head| Ok(check.judgment_at(head)?),
+    )?;
+    let type_ = match read {
+        luminus_kernel::GoalHead::Stopped(_, at_judgment) => at_judgment,
+        luminus_kernel::GoalHead::Result(result) => result,
+        luminus_kernel::GoalHead::Waits(_) => declared,
+    };
     let slot = match crate::operators::slot_of(check, type_) {
         Ok(Some(slot)) => slot,
         Ok(None) | Err(luminus_kernel::Refusal::Stuck(_)) => {

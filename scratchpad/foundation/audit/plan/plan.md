@@ -35,8 +35,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Rows.** One mutant of each, refused by the kernel.
 - **From unit 11b.** About 27,700 mutants have no place to be tried (a
   change to a whole member or at its root) and are checked whole.
-- **From unit 20.** No mutant writes a former of its thread into a field
-  (LUS4025 owed).
+- **From unit 20.** LUS4025 (`Wrong::OfItsThreadStored`) is owed: the type
+  of a field of a `type` replaced by a former of its thread, a `Mask`,
+  which needs an operator that changes the type of a field.
 - **Needs.** 11b, which changes how a mutant is checked.
 - **Size.** M.
 

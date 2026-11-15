@@ -7,7 +7,9 @@
 //! on (`Answer`). It solves no unknown, reports no error and keeps no
 //! wait: the driver does each of those once, for every decider.
 //!
-//! **The head.** The goal is read a step at a time (`Check::unfold`): a
+//! **The head.** The goal is read a step at a time (`Check::goal_head`,
+//! the one reader of a goal's head, which `decide`, the table of
+//! instances and the kernel's judgments and arithmetic read through): a
 //! function type is opened, its binders new variables that are
 //! hypotheses of its result; a call of a member, or a former, whose role
 //! has a decider in the table is that decider's goal; any other call is
@@ -70,11 +72,12 @@ use std::rc::Rc;
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
-    Budget, DecidedPart, Escape, HeadShape, Local, ProofPart, ProofStep, Refusal, Shape, Value,
+    Budget, DecidedPart, Escape, GoalHead, HeadShape, Local, ProofPart, ProofStep, Refusal, Shape,
+    Value,
 };
 use luminus_terms::Unknown;
 
-use crate::elaboration::{Ck, Elab, blame, stand_under};
+use crate::elaboration::{Ck, Elab, Stop, blame, stand_under};
 use crate::names::At;
 use crate::roles::Role;
 use crate::unify::{Fact, Own, in_own_scope};
@@ -944,30 +947,15 @@ pub(crate) fn at_head(
     check: &mut Ck<'_>,
     type_: Value<Unknown>,
 ) -> Elab<(Value<Unknown>, Option<Played>)> {
-    let mut value = type_;
-    loop {
-        let (shape, forced) = check.shape(value)?;
-        match shape {
-            Shape::Rigid(mentioned, _) => {
-                return Ok(match played(check, mentioned) {
-                    Some(decider) => (forced, Some(decider)),
-                    None => (type_, None),
-                });
-            }
-            Shape::Neutral(neutral) => {
-                if let HeadShape::Definition(mentioned) = check.neutral(neutral).head
-                    && let Some(decider) = played(check, mentioned)
-                {
-                    return Ok((forced, Some(decider)));
-                }
-                match check.unfold(neutral)? {
-                    Some(next) => value = next,
-                    None => return Ok((type_, None)),
-                }
-            }
-            _ => return Ok((type_, None)),
-        }
-    }
+    let read = check.goal_head(
+        type_,
+        &mut |_, _| Ok::<_, Stop>(None),
+        &mut played_at,
+    )?;
+    Ok(match read {
+        GoalHead::Stopped(decider, forced) => (forced, Some(decider)),
+        GoalHead::Waits(_) | GoalHead::Result(_) => (type_, None),
+    })
 }
 
 /// The contradiction asked of a goal: where the hypotheses prove `Empty`,
@@ -1008,49 +996,32 @@ fn opened<'g>(
 ) -> Elab<Opened<'g>> {
     let mut parameters = Vec::new();
     let mut result = whole;
-    let mut value = whole;
-    let found = loop {
-        let (shape, forced) = check.shape(value)?;
-        match shape {
-            Shape::Unknown { unknown, .. } => {
-                if unknown != own.unknown() {
-                    return Ok(Opened::Waits(unknown));
-                }
-                break None;
+    let read = check.goal_head(
+        whole,
+        &mut |check, function| {
+            let mut telescope = check.telescope(function)?;
+            let signs = check.signature(&telescope)?;
+            let mut binders = Vec::with_capacity(telescope.count() as usize);
+            for position in 0..telescope.count() as usize {
+                let type_ = check.parameter(&telescope)?;
+                let local = check.proof_binder(type_);
+                check.give(&mut telescope, Value::Local(local))?;
+                let mark = signs.get(position).and_then(|sign| sign.mark);
+                binders.push((local, type_, mark));
             }
-            Shape::FunctionType => {
-                let mut telescope = check.telescope(forced)?;
-                let signs = check.signature(&telescope)?;
-                let mut binders = Vec::with_capacity(telescope.count() as usize);
-                for position in 0..telescope.count() as usize {
-                    let type_ = check.parameter(&telescope)?;
-                    let local = check.proof_binder(type_);
-                    check.give(&mut telescope, Value::Local(local))?;
-                    let mark = signs.get(position).and_then(|sign| sign.mark);
-                    binders.push((local, type_, mark));
-                }
-                // A function type to a function type is a function to a
-                // function: each its own run of binders.
-                parameters.push(binders);
-                value = check.result(&telescope)?;
-                result = value;
-            }
-            Shape::Rigid(mentioned, _) => {
-                break played(check, mentioned).map(|decider| (decider, forced));
-            }
-            Shape::Neutral(neutral) => {
-                if let HeadShape::Definition(mentioned) = check.neutral(neutral).head
-                    && let Some(decider) = played(check, mentioned)
-                {
-                    break Some((decider, forced));
-                }
-                match check.unfold(neutral)? {
-                    Some(next) => value = next,
-                    None => break None,
-                }
-            }
-            _ => break None,
-        }
+            // A function type to a function type is a function to a
+            // function: each its own run of binders.
+            parameters.push(binders);
+            result = check.result(&telescope)?;
+            Ok::<_, Stop>(Some(result))
+        },
+        &mut played_at,
+    )?;
+    let found = match read {
+        GoalHead::Stopped(decider, at_head) => Some((decider, at_head)),
+        GoalHead::Waits(unknown) if unknown != own.unknown() => return Ok(Opened::Waits(unknown)),
+        GoalHead::Waits(_) => None,
+        GoalHead::Result(_) => None,
     };
     let (type_, decider) = match found {
         Some((decider, at_head)) => (at_head, Some(decider)),
@@ -1081,6 +1052,19 @@ fn played(check: &mut Ck<'_>, mentioned: luminus_kernel::Mentioned<'_>) -> Optio
     })
 }
 
+/// The role and decider of a head a goal is read to: a member, or a call
+/// of a definition, that plays a role with a decider.
+fn played_at(check: &mut Ck<'_>, head: Value<Unknown>) -> Elab<Option<(Role, Decider)>> {
+    Ok(match check.shape(head)?.0 {
+        Shape::Rigid(mentioned, _) => played(check, mentioned),
+        Shape::Neutral(neutral) => match check.neutral(neutral).head {
+            HeadShape::Definition(mentioned) => played(check, mentioned),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
 /// Whether the head of a type has a decider, read a step at a time as a
 /// goal is: a goal form. Where `opens`, a function type is opened and its
 /// result read, as the driver reads a goal: what LUS2053 asks of a binder
@@ -1089,32 +1073,21 @@ fn played(check: &mut Ck<'_>, mentioned: luminus_kernel::Mentioned<'_>) -> Optio
 /// kept by the head of its result (`unify.rs`, `Hypotheses`). O(the steps
 /// of the head).
 pub(crate) fn answers(check: &mut Ck<'_>, type_: Value<Unknown>, opens: bool) -> Elab<bool> {
-    let mut value = type_;
-    loop {
-        let (shape, forced) = check.shape(value)?;
-        match shape {
-            Shape::FunctionType if opens => {
-                let mut telescope = check.telescope(forced)?;
-                while telescope.given() < telescope.count() {
-                    check.bind(&mut telescope)?;
-                }
-                value = check.result(&telescope)?;
+    let read = check.goal_head(
+        type_,
+        &mut |check, function| {
+            if !opens {
+                return Ok::<_, Stop>(None);
             }
-            Shape::Rigid(mentioned, _) => return Ok(played(check, mentioned).is_some()),
-            Shape::Neutral(neutral) => {
-                if let HeadShape::Definition(mentioned) = check.neutral(neutral).head
-                    && played(check, mentioned).is_some()
-                {
-                    return Ok(true);
-                }
-                match check.unfold(neutral)? {
-                    Some(next) => value = next,
-                    None => return Ok(false),
-                }
+            let mut telescope = check.telescope(function)?;
+            while telescope.given() < telescope.count() {
+                check.bind(&mut telescope)?;
             }
-            _ => return Ok(false),
-        }
-    }
+            Ok(Some(check.result(&telescope)?))
+        },
+        &mut played_at,
+    )?;
+    Ok(matches!(read, GoalHead::Stopped(..)))
 }
 
 /// The answer of the decider of the head, or where there is none, of the

@@ -1049,36 +1049,43 @@ pub(crate) fn applied(
     target: luminus_terms::Target,
     at: crate::names::At,
 ) -> Elab<Applied> {
-    let (member, mut type_) = check.member_applied(target, &[])?;
+    let (member, type_) = check.member_applied(target, &[])?;
     let mut arguments = Vec::new();
     let mut applied = member;
     // Each function type is one call, up to the judgment or the trait it
     // gives: a judgment defined as a function type, as `Plain`, is the
     // instance's result and no binder of it.
-    while check.judgment_goal(type_)?.is_none()
-        && let Value::FunctionType(_) = check.weak_head(type_)?
-    {
-        let mut telescope = check.telescope(type_)?;
-        let mut values = Vec::new();
-        for _ in 0..telescope.count() {
-            let name = check.binder_shape(&telescope)?.name;
-            let expected = check.parameter_expected(&telescope)?;
-            let role = crate::unknowns::Purpose::Binder {
-                name,
-                default: None,
-                owed: None,
-            };
-            let (unknown, typed) = crate::expression::unknown_at(check, expected, at, role)?;
-            let value = check.value(&typed)?;
-            check.give(&mut telescope, value)?;
-            arguments.push((unknown, value, expected.type_()));
-            values.push(value);
-        }
-        type_ = check.result(&telescope)?;
-        if !values.is_empty() {
-            applied = check.value_applied(applied, &values)?;
-        }
-    }
+    let read = check.goal_head(
+        type_,
+        &mut |check, function| {
+            let mut telescope = check.telescope(function)?;
+            let mut values = Vec::new();
+            for _ in 0..telescope.count() {
+                let name = check.binder_shape(&telescope)?.name;
+                let expected = check.parameter_expected(&telescope)?;
+                let role = crate::unknowns::Purpose::Binder {
+                    name,
+                    default: None,
+                    owed: None,
+                };
+                let (unknown, typed) = crate::expression::unknown_at(check, expected, at, role)?;
+                let value = check.value(&typed)?;
+                check.give(&mut telescope, value)?;
+                arguments.push((unknown, value, expected.type_()));
+                values.push(value);
+            }
+            if !values.is_empty() {
+                applied = check.value_applied(applied, &values)?;
+            }
+            Ok::<_, crate::elaboration::Stop>(Some(check.result(&telescope)?))
+        },
+        &mut |check, head| Ok(check.judgment_at(head)?),
+    )?;
+    let type_ = match read {
+        luminus_kernel::GoalHead::Stopped(_, at_judgment) => at_judgment,
+        luminus_kernel::GoalHead::Result(result) => result,
+        luminus_kernel::GoalHead::Waits(_) => type_,
+    };
     Ok((arguments, type_, applied))
 }
 

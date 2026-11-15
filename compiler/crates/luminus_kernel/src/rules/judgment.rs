@@ -103,6 +103,7 @@ use crate::rules::class::Answer;
 use crate::rules::check::Check;
 use crate::rules::known::Premise;
 use crate::rules::run::{Refusal, Run, Wrong};
+use crate::rules::shape::GoalHead;
 use crate::rules::value::{Arguments, Elimination, Head, RigidNode, Value};
 use crate::rules::walk::{Kept, Part, Property, Shape};
 
@@ -167,32 +168,47 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         goal: Value<R::Unknown>,
     ) -> Result<Option<Asked<R::Unknown>>, Wrong> {
-        let mut value = self.force(goal)?;
-        while let Value::Neutral(neutral) = value {
-            let node = self.state.region.neutrals[neutral.0];
-            if let (Head::Definition(mention), Some(of), Some(Elimination::Apply(arguments))) =
-                (node.head, node.of, node.elimination)
-                && self.state.region.neutrals[of.0].elimination.is_none()
-                && let Some(judgment) = self.known_name(mention.global()).and_then(Judgment::of)
-            {
-                return self.judgment_of(judgment, Some(arguments));
+        let read = self.goal_head(goal, &mut |_, _| Ok(None), &mut |check, head| {
+            check.judgment_at(head)
+        })?;
+        Ok(match read {
+            GoalHead::Stopped(asked, _) => Some(asked),
+            GoalHead::Waits(_) | GoalHead::Result(_) => None,
+        })
+    }
+
+    /// The judgment a head is, at its one argument: a known former of one,
+    /// or a call of a definition stated one. None for any other head. What
+    /// `judgment_goal` stops at, for a reader of a goal that stops there.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` for a call of no argument.
+    pub fn judgment_at(
+        &mut self,
+        head: Value<R::Unknown>,
+    ) -> Result<Option<Asked<R::Unknown>>, Wrong> {
+        match head {
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                match self.known_name(node.global()).and_then(Judgment::of) {
+                    Some(judgment) => self.judgment_of(judgment, node.arguments),
+                    None => Ok(None),
+                }
             }
-            value = match self.unfold(neutral)? {
-                Some(opened) => self.force(opened)?,
-                None => self.weak_head(value)?,
-            };
-            if matches!(value, Value::Neutral(again) if again == neutral) {
-                break;
+            Value::Neutral(neutral) => {
+                let node = self.state.region.neutrals[neutral.0];
+                if let (Head::Definition(mention), Some(of), Some(Elimination::Apply(arguments))) =
+                    (node.head, node.of, node.elimination)
+                    && self.state.region.neutrals[of.0].elimination.is_none()
+                    && let Some(judgment) = self.known_name(mention.global()).and_then(Judgment::of)
+                {
+                    return self.judgment_of(judgment, Some(arguments));
+                }
+                Ok(None)
             }
+            _ => Ok(None),
         }
-        let Value::Rigid(rigid) = value else {
-            return Ok(None);
-        };
-        let node = self.state.region.rigids[rigid.0];
-        let Some(judgment) = self.known_name(node.global()).and_then(Judgment::of) else {
-            return Ok(None);
-        };
-        self.judgment_of(judgment, node.arguments)
     }
 
     /// A judgment at its one argument; none at any other count.
