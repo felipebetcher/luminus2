@@ -204,6 +204,12 @@ the current frame goes on with, and `rest` is below the rank of that frame.
   or the kernel takes. The externals of `system.lus` have no lemma; its
   section says what each owes.
 - Choice of `classical.lus`.
+- A type that holds itself through a `positive` argument, as through the
+  `Get` of a `Trade`. Its reading is not the union of its approximations
+  (`trade_reading_not_chain`). The least fixpoint of Iris asks only that
+  the reading keep entailment inside the logic, which it does, but it is
+  not known to be timeless, which `ty_rep_timeless` asks; and the `Get` of a
+  trade is a code, which is a finite tree.
 - A type that mentions itself through an invariant. `recursive.v` proves the
   reading of a type that mentions itself through a token, but a code of a
   type in `invariants/tokens.v` is a finite tree, so an invariant whose
@@ -309,10 +315,16 @@ stand in its own fields through the former, so a polarity stated wrong makes
 a type that proves `Empty`. Each one stated is part of the assumption of its
 external, and owes a lemma on the reading of the former:
 
-- `strict` and `positive`: the reading, as a map from the reading of the
-  argument, keeps entailment and goes through the union of a rising chain:
-  `F_mono` and `F_chain` of `recursive.v`, which `chain_fix_unfold` turns
-  into the reading of a type that holds itself through the former;
+- `strict`: the reading, as a map from the reading of the argument, keeps
+  entailment and goes through the union of a rising chain: `F_mono` and
+  `F_chain` of `recursive.v`, which `chain_fix_unfold` turns into the
+  reading of a type that holds itself through the former;
+- `positive`: the reading keeps entailment, also inside the logic, as a
+  function type keeps its result. It need not go through the union of a
+  rising chain, and the wand of a `Trade` does not
+  (`trade_reading_not_chain`), so `chain_fix_unfold` reads no type that
+  holds itself through a `positive` argument (What the model does not
+  cover);
 - `unused`: the reading reads the argument through its layout alone, which
   is computed before any reading, as `access_uninit_shape` of `recursive.v`
   says of an empty cell;
@@ -324,10 +336,10 @@ file, its former and its binder, and every row to a polarity stated.
 
 | Former | Binder | Polarity | Lemma | File | Statement |
 |---|---|---|---|---|---|
-| `memory.Pointer` | `T` | unused | `ty_size T1 = ty_size T2 → ref T1 = ref T2`: `ref T` reads `T` through `fits_at (ty_size T)` alone | `types.v` | none: owed |
-| `prelude.Array` | `T` | strict | `array T n` keeps entailment and goes through the union of a rising chain in the reading of `T` | `types.v` | none: owed |
+| `memory.Pointer` | `T` | unused | `ref_size` | `types.v` | same |
+| `prelude.Array` | `T` | strict | `array_reading_mono`, `array_reading_chain`, with `array_reading_rep` | `types.v` | same |
 | `trade.Trade` | `Give` | negative | | | |
-| `trade.Trade` | `Get` | positive | `Trade M give get` keeps entailment and goes through the union of a rising chain in the reading of `get` | `std/trade.v` | none: owed |
+| `trade.Trade` | `Get` | positive | `trade_reading_mono`, `trade_reading_mono_inner`, with `trade_is_reading` | `std/trade.v` | less: keeps entailment, and does not go through the union of a rising chain (`trade_reading_not_chain`) |
 
 ## `memory.lus`
 

@@ -659,11 +659,6 @@ Section a_type.
   Lemma filled_no_array (value : T) : has_array layout = false → Filled value.
   Proof. apply filled_rep_no_array. Qed.
 
-  (** An address seen through its layout: its number, the size of a cell of
-      [T], and its pieces. It is what [rep] gives of an address. *)
-  Definition address_rep (at' : loc) : nat * nat * list byte :=
-    (Z.to_nat (addr at'), size, pieces at').
-
   (** The bytes that a value is: [size(T)] contents of [Byte], with
       [.Uninitialized] for each byte of padding ([language/proofs.md],
       [Valid]). *)
@@ -683,6 +678,12 @@ Section a_type.
     valid_read : Reads layout (rep valid_value) bytes 0;
   }.
 End a_type.
+
+(** An address seen through its layout: its number, the size [n] of a cell
+    of the type it points to, and its pieces. It is what [rep] gives of an
+    address. *)
+Definition address_rep (n : nat) (at' : loc) : nat * nat * list byte :=
+  (Z.to_nat (addr at'), n, pieces at').
 
 Global Arguments valid_value {_ _ _ _} _.
 Global Arguments valid_whole {_ _ _ _} _.

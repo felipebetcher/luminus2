@@ -449,3 +449,9 @@ From luminus.invariants Require tokens.
 Print Assumptions tokens.tinterp_tagged.
 Print Assumptions tokens.tinterp_untagged.
 Print Assumptions tokens.tinterp_niche.
+
+(** The polarities of declared formers. *)
+Print Assumptions ref_size.
+Print Assumptions array_reading_rep.
+Print Assumptions array_reading_mono.
+Print Assumptions array_reading_chain.

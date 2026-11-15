@@ -1241,28 +1241,37 @@ Section types.
   Proof. by rewrite /pieces_decode /= decide_True. Qed.
 
   (** The bound of a [Pointer(T)] is [Bounded] of its address: its number is
-      not zero, and a cell of [T] there ends below [2^64]. *)
-  Lemma fits_at_bounded T l :
-    fits_at (ty_size T) l → BoundedScalar Address (address_rep (ty_layout T) l).
+      not zero, and a cell of [T], of [n] bytes, there ends below [2^64]. *)
+  Lemma fits_at_bounded n l :
+    fits_at n l → BoundedScalar Address (address_rep n l).
   Proof.
-    rewrite /fits_at /address_rep /layout.size ty_layout_size /=. intros [H0 H64].
+    rewrite /fits_at /address_rep /=. intros [H0 H64].
     split; [lia|]. apply Nat2Z.inj_lt. rewrite Nat2Z.inj_add pow2_Z Z2Nat.id; lia.
   Qed.
 
   (** An address is a scalar of one word, seen as [address_rep]: its
       number, the size of [T], and its pieces. *)
-  Lemma ref_layout T :
-    run_layout (fits_at (ty_size T)) 8 8 pieces (Scalar' Address 8 8)
-      (address_rep (ty_layout T)).
+  Lemma ref_layout n :
+    run_layout (fits_at n) 8 8 pieces (Scalar' Address 8 8) (address_rep n).
   Proof. apply scalar_layout; [done|done|apply fits_at_bounded]. Qed.
+
+  (** A pointer to cells of [n] bytes. *)
+  Definition ref_at (n : nat) : type :=
+    run loc (fits_at n) 8 8 pieces (pieces_inj _) pieces_length
+      is_align_8 (Nat.divide_refl 8) (λ l _, pieces_ok l)
+      pieces_decode (λ l _, pieces_decode_pieces l)
+      (Scalar' Address 8 8) (address_rep n) (ref_layout n).
 
   (** [Pointer(T)]: the eight pieces of an address, at the alignment 8. Its
       number has the bound of [T]. *)
-  Definition ref (T : type) : type :=
-    run loc (fits_at (ty_size T)) 8 8 pieces (pieces_inj _) pieces_length
-      is_align_8 (Nat.divide_refl 8) (λ l _, pieces_ok l)
-      pieces_decode (λ l _, pieces_decode_pieces l)
-      (Scalar' Address 8 8) (address_rep (ty_layout T)) (ref_layout T).
+  Definition ref (T : type) : type := ref_at (ty_size T).
+
+  (** [Pointer(T)] is [unused] in [T] ([language/theory.md], What a type is
+      made of): it reads [T] through its size alone, which the layout gives
+      before any reading. So a type that holds itself through a pointer has
+      the reading of a pointer whatever its own reading is. *)
+  Lemma ref_size T1 T2 : ty_size T1 = ty_size T2 → ref T1 = ref T2.
+  Proof. rewrite /ref. by intros ->. Qed.
 
   (** The one-word shape, [Option(Pointer(T))]: the pieces of the address, or
       eight zeros for [.None]. *)
@@ -1309,7 +1318,7 @@ Section types.
   Definition option_ref_view (T : type) (o : option loc) : Rep option_ref_layout :=
     match o with
     | None => inl ()
-    | Some l => inr (address_rep (ty_layout T) l, ())
+    | Some l => inr (address_rep (ty_size T) l, ())
     end.
 
   Lemma option_ref_run T :
@@ -3089,6 +3098,80 @@ Section types.
     iSplit.
     - iIntros "(#$ & [$ $] & #$)".
     - iIntros "[($ & $ & $) (_ & $ & _)]".
+  Qed.
+
+  (** [Array(T, n)] is [strict] in [T] ([language/theory.md], What a type is
+      made of). Its reading, as a map from a reading [Φ] of [T], keeps
+      entailment ([array_reading_mono]) and goes through the union of a
+      rising chain ([array_reading_chain]): [F_mono] and [F_chain] of
+      [recursive.v]. The union goes through because an array has finitely
+      many cells, so one approximation serves all of them. *)
+  Fixpoint array_read T (Φ : ty_car T → Qp → list val → vProp)
+      (cs : list (content T)) q ws : vProp :=
+    match cs with
+    | [] => ⌜ws = []⌝
+    | c :: cs =>
+      ∃ ws1 ws2, ⌜ws = ws1 ++ ws2⌝ ∗
+        match c with Uninit => ⌜length ws1 = ty_size T⌝ | Init v => Φ v q ws1 end ∗
+        array_read T Φ cs q ws2
+    end%I.
+
+  Definition array_reading T n (Φ : ty_car T → Qp → list val → vProp)
+      (cs : list (content T)) q ws : vProp :=
+    (⌜length cs = n⌝ ∗ array_read T Φ cs q ws ∗ ⌜Forall is_byte_val ws⌝)%I.
+
+  Lemma array_reading_rep T n cs q ws :
+    ty_rep (array T n) cs q ws ⊣⊢ array_reading T n (ty_rep T) cs q ws.
+  Proof.
+    rewrite /array_reading /=. do 2 f_equiv. revert ws.
+    induction cs as [|c cs IH]; intros ws; simpl; [done|].
+    setoid_rewrite IH. by destruct c.
+  Qed.
+
+  Lemma array_read_mono T Φ Ψ cs q ws :
+    (∀ v q' ws', Φ v q' ws' ⊢ Ψ v q' ws') →
+    array_read T Φ cs q ws ⊢ array_read T Ψ cs q ws.
+  Proof.
+    intros HΦ. revert ws. induction cs as [|c cs IH]; intros ws; simpl; [done|].
+    iIntros "(%ws1 & %ws2 & -> & H1 & H2)". iExists ws1, ws2. iSplit; [done|].
+    iSplitL "H1"; [destruct c; [done|by iApply HΦ]|by iApply IH].
+  Qed.
+
+  Lemma array_read_chain T (G : nat → ty_car T → Qp → list val → vProp) cs q ws :
+    (∀ k v q' ws', G k v q' ws' ⊢ G (S k) v q' ws') →
+    array_read T (λ v q' ws', ∃ k, G k v q' ws')%I cs q ws ⊢
+    ∃ k, array_read T (G k) cs q ws.
+  Proof.
+    intros HG.
+    assert (∀ (k m : nat) v q' ws', (k ≤ m)%nat → G k v q' ws' ⊢ G m v q' ws') as Hle.
+    { intros k m v q' ws' Hkm. induction Hkm as [|m _ IH]; [done|].
+      etrans; [apply IH|apply HG]. }
+    revert ws. induction cs as [|c cs IH]; intros ws; simpl.
+    { iIntros "H". by iExists 0%nat. }
+    iIntros "(%ws1 & %ws2 & -> & H1 & H2)".
+    iDestruct (IH with "H2") as (k2) "H2".
+    iAssert (∃ k1, match c with
+      | Uninit => ⌜length ws1 = ty_size T⌝ | Init v => G k1 v q ws1 end)%I
+      with "[H1]" as (k1) "H1".
+    { destruct c; [by iExists 0%nat|done]. }
+    iExists (k1 `max` k2)%nat, ws1, ws2. iSplit; [done|]. iSplitL "H1".
+    - destruct c; [done|]. iApply (Hle with "H1"). lia.
+    - iApply (array_read_mono with "H2"). intros. apply Hle. lia.
+  Qed.
+
+  Lemma array_reading_mono T n Φ Ψ cs q ws :
+    (∀ v q' ws', Φ v q' ws' ⊢ Ψ v q' ws') →
+    array_reading T n Φ cs q ws ⊢ array_reading T n Ψ cs q ws.
+  Proof. iIntros (HΦ) "($ & H & $)". by iApply (array_read_mono with "H"). Qed.
+
+  Lemma array_reading_chain T n (G : nat → ty_car T → Qp → list val → vProp) cs q ws :
+    (∀ k v q' ws', G k v q' ws' ⊢ G (S k) v q' ws') →
+    array_reading T n (λ v q' ws', ∃ k, G k v q' ws')%I cs q ws ⊢
+    ∃ k, array_reading T n (G k) cs q ws.
+  Proof.
+    iIntros (HG) "(%Hl & H & %Hb)".
+    iDestruct (array_read_chain with "H") as (k) "H"; [done|].
+    iExists k. iFrame "H". by iPureIntro.
   Qed.
 
   (** The address of the cell [i] of an array, and the address of the

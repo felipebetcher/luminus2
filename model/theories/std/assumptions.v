@@ -116,6 +116,10 @@ Print Assumptions trade.use.
 Print Assumptions trade.trade_below.
 Print Assumptions trade.trade_depth.
 Print Assumptions trade.trade_local.
+Print Assumptions trade.trade_is_reading.
+Print Assumptions trade.trade_reading_mono.
+Print Assumptions trade.trade_reading_mono_inner.
+Print Assumptions trade.trade_reading_not_chain.
 
 (** A [Device]. *)
 Print Assumptions device.read.
