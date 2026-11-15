@@ -591,6 +591,15 @@ fn split_variable(
                 deciders::proved(check, &branch, decider, when)?.answer,
             )
         });
+        // A branch that fails says the case it fails in: the variable as
+        // the branch refined it.
+        let case = match &answer {
+            Ok(Answer::Fails(Failure::Refuted { .. })) => {
+                let refined = check.weak_head(Value::Local(variable))?;
+                Some(crate::printer::printed(check, refined))
+            }
+            _ => None,
+        };
         check.unprobe(probe);
         match answer? {
             Answer::Proved(proof) => branches.push(ProofCase {
@@ -599,7 +608,11 @@ fn split_variable(
                 steps: proof.steps,
                 result: proof.result,
             }),
-            other => return Ok(other),
+            other => {
+                let name = crate::printer::printed(check, Value::Local(variable));
+                let asked = crate::printer::printed(check, motive);
+                return Ok(in_case(other, (name, case), asked));
+            }
         }
     }
     Ok(Answer::Proved(Proof {
@@ -610,6 +623,51 @@ fn split_variable(
             branches,
         },
     }))
+}
+
+/// A failure of a branch of a split, said of the goal as it was asked,
+/// `asked`, with its case first among the values it fails at
+/// (`decided.rs`, `counterexample`): the variable and the constructor the
+/// branch refined it to, or a proposition and whether it holds. Splits
+/// one inside another each add theirs, the outermost first. Any other
+/// answer as it is.
+fn in_case(answer: Answer, (name, case): (String, Option<String>), asked: String) -> Answer {
+    use luminus_diagnostics::Value as Named;
+    match (answer, case) {
+        (
+            Answer::Fails(Failure::Refuted {
+                code,
+                message,
+                values,
+                read,
+                splits,
+            }),
+            Some(case),
+        ) => {
+            // As `decided.rs`, `shown`, writes the values.
+            let shown = format!(
+                ", where `{name}` = {case}{}",
+                values.replacen(", where ", ", ", 1)
+            );
+            let message = message
+                .replaced("values", |values| {
+                    let mut record = vec![(name, Named::Text(case))];
+                    if let Some(Named::Record(more)) = values {
+                        record.extend(more);
+                    }
+                    Named::Record(record)
+                })
+                .replaced("goal", |_| Named::Text(asked));
+            Answer::Fails(Failure::Refuted {
+                code,
+                message,
+                values: shown,
+                read,
+                splits,
+            })
+        }
+        (answer, _) => answer,
+    }
 }
 
 /// The goal decided by cases on the decision of a proposition, an
@@ -690,7 +748,13 @@ fn split_decision(
                 steps: proof.steps,
                 result: proof.result,
             }),
-            other => return Ok(Some(other)),
+            other => {
+                // The case is whether the proposition holds.
+                let name = crate::printer::printed(check, proposition);
+                let case = ["holds", "does not hold"][number as usize].to_owned();
+                let asked = crate::printer::printed(check, goal.type_());
+                return Ok(Some(in_case(other, (name, Some(case)), asked)));
+            }
         }
     }
     let cases = ProofPart::Cases {

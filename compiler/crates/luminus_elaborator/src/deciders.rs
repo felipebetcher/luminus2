@@ -931,6 +931,20 @@ pub(crate) fn proved(
                 answer: stopped,
                 of_head: None,
             },
+            // A branch not proved fails the goal, in the case it names.
+            // Where it read no atom it refuted closed numbers: a
+            // counterexample whatever the search, where the head's reading
+            // only did not prove the goal. A branch refuted at atoms is a
+            // reading again, which how a term unfolds may change, so the
+            // head's is said.
+            Some(failed @ Answer::Fails(Failure::Refuted { .. }))
+                if matches!(&failed, Answer::Fails(Failure::Refuted { read, .. }) if read.is_empty()) =>
+            {
+                Asked {
+                    answer: failed,
+                    of_head: None,
+                }
+            }
             _ => Asked {
                 answer,
                 of_head: None,

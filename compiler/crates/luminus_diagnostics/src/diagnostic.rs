@@ -109,6 +109,20 @@ impl Message {
         self
     }
 
+    /// The message with the value it names `name` given by `with`, from
+    /// the one it had or none, in its place, or after those it has.
+    #[must_use]
+    pub fn replaced(mut self, name: &'static str, with: impl FnOnce(Option<Value>) -> Value) -> Self {
+        match self.data.iter().position(|(key, _)| *key == name) {
+            Some(at) => {
+                let old = std::mem::replace(&mut self.data[at].1, Value::Count(0));
+                self.data[at].1 = with(Some(old));
+            }
+            None => self.data.push((name, with(None))),
+        }
+        self
+    }
+
     /// The same values under another template, where what is known of
     /// them says more.
     #[must_use]

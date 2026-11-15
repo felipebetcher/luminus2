@@ -192,10 +192,12 @@ pub(crate) fn does_not_fit(
         _ => None,
     };
     let Some((signed, bits)) = closed else {
+        let type_ = crate::printer::printed(check, type_);
         let message = failed
             .with("literal", Named::Text(literal))
+            .with("type", Named::Text(type_))
             .reworded(
-                "`{literal}` does not fit the type expected of it: `{goal}` fails where {values}; the hypotheses read are {hypotheses}",
+                "`{literal}` is no value of `{type}`: `{goal}` fails where {values}; the hypotheses read are {hypotheses}",
             );
         return check
             .run_mut()
