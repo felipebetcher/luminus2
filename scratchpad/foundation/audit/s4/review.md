@@ -1,0 +1,655 @@
+# The defects of the units: a review by cause
+
+Read: the closing reports of units 1b, 9b, 10, 10b, 11b, 14, 15, 16, 16b,
+17b, 18, 19, 21, 23, 24, 25, 25b, 27, 28, 29, 31, 37, 39 and 51a (Board,
+sessions #982 to #1006), the research of units 20, 32 and 43, a note of
+unit 20 on its rule of hypotheses, every item "From unit N" of
+`audit/plan/plan.md` and its units 11c, 28b, 30b and 41b, and the code
+each defect names. Paths are under `compiler/crates/` unless they start
+otherwise. Each instance is marked **[code]** where the code was read
+for it, **[report]** where it rests on a unit's report alone, and
+**[read]** where this review found it by reading the code, with no
+program run (nothing was built or run for this review).
+
+Six causes account for every defect of the reports but a few of their
+own (the last section of each list). The first is most of them. The
+recurring kind the coordinator saw is one cause, confirmed: the
+structure that keeps it whole exists already, inside the kernel's
+region, and stops at its edge.
+
+## 1. An answer does not carry what it read
+
+**What is there.** An answer is computed under conditions: the
+refinements in force, which unknowns are solved, the attempt it was made
+in, whether a `type` it read has its last constructor, the place where
+the walk stood, the instances in the table. The kernel's region keeps
+this for its own answers, in three ways each written once:
+
+- a memo of the region is truncated by length when the refinement it
+  was made under ends (`rules/value.rs`, `InForce`, `lift`: `equal`,
+  `types`, `neutral_types`, `through`, `stuck`, `walked`) and when an
+  attempt is rolled back (`Region::checkpoint`, each field named, since
+  unit 11b);
+- a cell of a neutral is kept only where nothing read since its opening
+  began rests on a refinement (`Since`, `Region::read_refined`,
+  `keep_step`, `keep_weak_head`): a counter bumped by every read that
+  rests on one, and the one way evaluation writes a cell takes it;
+- an answer of the walk of a type that leaned on the assumption of a
+  `type` further out, or read a former not whole, is provisional and not
+  kept (`rules/walk.rs`, after rustc's search graph).
+
+Outside the region nothing does. Every index and memo of the elaborator,
+every answer a decider hands back, every value held in a Rust local
+across an attempt, and the printer, each keeps its conditions by hand or
+not at all. And no answer type tells "no" from "not yet": `Conversion`
+has `Stuck(U)`, but `Different` is built in 82 places, and the
+elaborator's answers above it (`Failure::Refuted`, `Quietly`,
+`Proved::No`, `Same::Doubt`) carry nothing of what they read.
+
+**The instances.** Grouped by the condition that was lost.
+
+*A refinement.*
+- Unit 18: the index of hypotheses reused a binder's fields read under
+  one branch in the next; the kernel refused the certificate (LUS9003).
+  Fixed by hand in the index: each entry holds the refinement it was
+  read under, a prefix test, a list of entries whose type was stuck,
+  numbers of entry so a dropped one is not read again
+  (`luminus_elaborator/src/unify.rs`, `Hypotheses`, `enter_scope`,
+  about 250 lines). **[code]**
+- Units 18 and 15: a binder stuck before a `match` was never read again
+  inside its branch. The `stuck` list above. **[code]**
+- Unit 19 (#965): a `match` that waited where it was made was written
+  back unchanged inside a branch where it computes (LUS2008); unit 25b
+  then met that fix looping and narrowed it to where the weak head takes
+  a branch. A case of quote (kernel `CLAUDE.md`, `writer/quote.rs`).
+  **[report]**
+- Unit 24: a branch of a proof by cases is written under the refinement
+  it was searched under, a rule added to `writer/proof.rs`. **[report]**
+- Unit 16: the search made decisions inside branches that contradict,
+  where every decision holds, so it chose otherwise than in the branches
+  beside them; three rules added to the search. **[report]**
+- Unit 23, refined by 28: the closure's memo of what it read is not
+  kept where the reading met a record being expanded: a counter of
+  cuts, the same shape as `Since`, written a third time
+  (`luminus_elaborator/src/equality.rs`, `intern_level`, `cuts`).
+  **[code]**
+
+*An unknown not solved yet: "no" said of what is still open.*
+- Unit 25b: a default was written at once although it read an earlier
+  field holding an unknown the end of the definition fixes; reported as
+  "does not stand" (LUS2022). Now an equation that waits. **[report]**
+- Unit 24's fix (found by 51a): a decider's failure where a hypothesis
+  read an unsolved unknown was split by cases at once and never ended.
+  Now the driver scans the goal and the hypotheses for an unknown after
+  the failure (`deciders.rs`, `waiting_on`), in two places (`run` and
+  `proved`). The scan is not what the decider read: a failure that read
+  none of the unknown waits anyway, and one that read an unknown through
+  a rule or the table of instances, not through a hypothesis, does not.
+  **[code]**
+- Unit 29: a call of a held definition (`#[unfolds_only_when_closed]`)
+  against a number answered "different" where an argument held an
+  unknown. Fixed by a check placed before the general path
+  (`rules/convert.rs`, `held_against_number`, commit `cb737f32`); the
+  general path still answers `Different` by default. **[code]**
+- Unit 16b: `fill` refused a comparison that met an unknown where it had
+  to keep it (`update`'s LUS2002). **[report]**
+- Unit 25: a default and the holes of an instance met in an order the
+  elaborator did not settle (LUS7001); the same as 25b's. **[report]**
+- Found by reading. `deciders::quietly` answers `Open` where a goal
+  waits on an unknown, and four callers read `Open` as no:
+  `tokens/request.rs`, `prove`, maps it to `Proved::No`, which
+  `tokens/moves.rs:69` turns into `part_short`, an error;
+  `rows.rs:2266` reports LUS2002 (`CannotInfer`) at once where
+  `hole_quietly` is open; `measure.rs:849`, `:1016` and `:1104` take an
+  open measure goal as unproved; `contents.rs`, `proved`, gives none.
+  `casts.rs`, `of_type`, answers yes where the type of a side is not
+  known. Each says "no" or "yes" of something that may still change.
+  No program was run to show one. **[read]**
+
+*An attempt given up.*
+- Unit 18: five sites gave up an attempt and passed its stop on, losing
+  the error reported inside (a statement failed with no diagnostic).
+  One function now, `elaboration::stopped`. **[code]**
+- Unit 28: three deciders gave up an attempt and returned its failure,
+  which held values the attempt made; the checker crashed. One helper,
+  `deciders::given_up`, drops `read` and `splits` (`Failure::given_up`).
+  Nothing stops the next value held in a Rust local across `give_up`.
+  **[code]**
+- Unit 11b: the rollback left the count's stacks, the stacks of
+  mentions, the refinements in force and `ran`; fixed at the mechanism,
+  each struct now names every field. Rolling back level nodes then broke
+  the admission, which holds them by index. **[report]**
+- Unit 39: a field added to `Walking` has to be restored by length in a
+  trial, by hand. **[report]**
+- Unit 9b: a trial spanned the end of a block, which `logs.rs` forbids by
+  an assertion; caught as a panic. **[report]**
+- Found by reading: `give_up` clears `run.differ` and truncates
+  `run.inversions` by hand, two fields outside `Logs`; `run.refined` is
+  a copy of the kernel's refinement, kept equal by `sync_refinement` at
+  each place that moves it (`elaboration.rs`). **[read]**
+
+*The state of a memo, read as if it were the answer.*
+- Unit 28: a message named a value according to what an earlier step
+  had opened, since the quote read the cells the openings left. Fixed in
+  one place (`quote_settled`). The rule "a memo may save work, never
+  change an answer" has a net for verdicts (`Shortcuts`, the runner with
+  each off) and none for messages, since tests read no message.
+  **[report]**
+- Unit 43 (`unit/43-76wwcx`, `858bdcd`): a word computed by a declared
+  function was accepted by the checker and refused by the kernel
+  (LUS7001): the elaborator's value held the literal its run had
+  computed, and the kernel computed again from the term, where the
+  reader of numbers did not ask the step a comparison takes
+  (`compared_step`) and `operands_step` saw a call only at the top of a
+  spine. What the checker's run had kept decided its verdict. The
+  second half is cause 3 too: a reader that opens a neutral outside the
+  one list of steps. **[report]**
+
+*The mention or the place it was read at.*
+- Unit 19: any instance with a decided premise was LUS2006: the table
+  read the instance's type at one mention, unsited, and wrote the call
+  at another. Now one mention, `member_applied`. **[report]**
+- Unit 27: an equation's sides compared with their levels, where the
+  kernel reads an equation levels aside (`converts_levels_aside`).
+  **[report]**
+- Unit 16: `decided_equation` mentioned `Equal` at the position of the
+  statement in work (LUS4002); a cast in front walked its value where
+  the statement stood, not as the value of the name it binds (LUS4001).
+  **[report]**
+- Unit 18: the driver had to be made to stand where the hole was made
+  and under its refinement (`unify.rs`, `in_own_scope`, `stand_under`),
+  since six deciders read the scope where the walk stood. **[code]**
+
+*The table it read.*
+- Unit 25: a lookup that finds no instance is not recorded as something
+  the block depended on (open; unit 54). **[report]**
+
+**What is wrong.** Every one of these is an answer that does not say
+what it rested on, used where that no longer held, or a "no" given of
+something that rested on what was still open. The principles name the
+remedy ("an answer keeps what it depended on", "wait in place of doing
+again"), and the kernel's region keeps it, but only for its tables. The
+elaborator and the answers that cross between the kernel and the
+elaborator each keep it by hand, so each new index, memo, decider or
+stage is a new place to forget it. Each fix above repaired its index or
+its path; the next index starts without it. Two copies of the `Since`
+counter already exist outside the region (`cuts`; the `stuck` list),
+and the scan in `waiting_on` re-derives after the fact what the decider
+could have recorded as it read.
+
+**The better structure.** One record of what an answer read, one store
+that keeps answers by it, and answer types in which "no" is made only
+from a record that holds no open unknown.
+
+- **`Reads`**, the record. The region already notes each read that can
+  change; it notes it into one value instead of a counter. A reading
+  begins with `region.since()` and ends with `region.reads(since)`,
+  which gives:
+  - the deepest refinement read, or none. Those in force are one path,
+    so the deepest one names them all: the answer holds wherever it is
+    in force (`in_force`, O(the refinements in force)). Today the
+    counter can only say "read one, keep nothing";
+  - the unknowns met unsolved: Agda's `Blocker`. Where it is not empty
+    the answer is not final;
+  - the variables it was stuck on (Agda's `StuckOn`): an answer that a
+    later refinement of one of them may change, the "stuck" entries of
+    the index of hypotheses;
+  - whether it leaned on a provisional assumption: a cycle of the walk,
+    a record being expanded, a `type` of the block not whole (Agda's
+    `MissingClauses` and `UnblockOnDef`).
+  It is a few words: the refinement is an index, and the unknowns and
+  variables are short lists, empty in nearly every answer. The kernel's
+  own run has no unknown (`Never`), so that part costs nothing there.
+- **`Kept<K, V>`**, the store. A table of the elaborator whose entries
+  carry their `Reads`, registered with the region as its own memos are:
+  an entry made under a refinement goes when the refinement ends, one
+  made after a checkpoint goes at the rollback, by lengths, and one
+  read under a refinement that refines a variable it was stuck on is not
+  read. The index of hypotheses, the closure's memo, `Dependents`
+  (`loops.rs`), the run's `differ` and `inversions`, and every index a
+  later unit adds are `Kept`. `run.refined` goes: the kernel's
+  refinement is read where it is needed.
+- **Answers in three values.** `Conversion::Different`,
+  `Failure::Refuted`, a quiet failure and every "no" of the search are
+  made by one function of the `Reads` of the reading that found them,
+  which gives the blocked answer where the record holds an unknown. The
+  constructors are private to that function. So `held_against_number`
+  is not needed, `waiting_on` goes, `quietly` gives
+  `Blocked(blocker)` beside `Refuted`, and the four callers that read
+  open as no do not compile until they say what they do with a blocked
+  answer. This is rustc's `ProcessResult::{Changed, Unchanged, Error}`
+  with `stalled_on`, and its new solver's `Certainty::Maybe` beside
+  `NoSolution`.
+- **A value made in an attempt does not leave it given up.** A region
+  value is an index; one made since a checkpoint has an index at or past
+  the checkpoint's length, which the region can tell in O(1). An attempt
+  is a closure (`attempt(check, |check| ...)`) whose result, where it is
+  given up, passes a check that it holds no young value. A failure
+  writes its message before the attempt ends, as `Failure::given_up`
+  does by hand today.
+- **A message is a function of the value.** The runner's net that
+  checks each shortcut off compares the diagnostics, code, place and
+  data, not only the verdict.
+
+**Size and what it touches.** Large, about 2,500 lines touched and fewer
+standing after. The kernel: `value.rs` (`Since` becomes `Reads`, the
+region notes the unknowns and variables it already knows it met:
+`Region::stuck`, `Conversion::Stuck`), `walk.rs` (provisional answers
+through the record), `convert.rs` (82 `Different` through one
+function, mechanical). The elaborator: `unify.rs` (the index of
+hypotheses on `Kept`, its `stuck` list and its numbers gone),
+`deciders.rs` (`Failure` carries its `Reads`, `waiting_on` goes),
+`equality.rs` (`cuts` goes), `elaboration.rs` (`Attempt` as a closure,
+`differ`, `inversions`, `refined`), `tokens/request.rs`,
+`tokens/moves.rs`, `rows.rs`, `measure.rs`, `contents.rs` (blocked
+answers), `loops.rs` (`Dependents`).
+
+**How to know it is done.**
+- No module but the one that makes answers can write `Different`,
+  `Refuted` or a "no" of the search: the constructors are private, and
+  `luminus_cli/tests/structure.rs` lists the one maker.
+- A table of the elaborator that keeps answers across statements is a
+  `Kept`; the structure test refuses a `HashMap` field of `Elaboration`
+  or of `OfStatement` that holds a `Value` and is not one.
+- Two nets of the runner, each over every program, must give the same
+  diagnostics as the plain run: one with every `Kept` and every cell of
+  the region off (nothing kept), one that takes up every wait only at
+  the end of the definition and the woken ones in reverse order. The
+  first shows an answer kept beyond its conditions; the second shows a
+  "no" given of something open, or an order that decides an answer.
+
+## 2. Goals and proofs are values no rule typed
+
+**What is there.** `luminus_elaborator/CLAUDE.md` says the elaborator
+writes no term: each part it hands a rule is a `Typed` a rule answered.
+That holds for the walk of the source. It does not hold for the goals
+the elaborator asks its deciders and the proofs they give back: these
+are values made by `Check::member_at` (`writer/writes.rs:428`), which
+applies a member of the library to values "as evaluation applies it",
+with no argument checked against its binder, through
+`contents::library_value`, `memory_value`, `expression::equal_of_role`
+and `library_applied`: 53 calls. **[code]** A goal of the wrong type is
+then decided, proved, written, and refused by the kernel far from where
+it was made.
+
+**The instances.**
+- Unit 27: a cast asked `Equal(T, Boxed, Grid)` with the two sides of
+  different types; the deciders proved it by a contradiction in scope
+  and the kernel refused the motive with a bare mismatch. Fixed for
+  equations alone: `casts::equation_goal` checks the sides first.
+  **[code]**
+- Unit 19: LUS2006 for an instance with a decided premise, the type read
+  at one mention and the call written at another. **[report]**
+- Unit 25b: a decided proof with a lambda among its hypotheses, which
+  the kernel infers and cannot (LUS7001); fixed by stating the type of
+  each hypothesis. **[report]**
+- Unit 18, found by 51a: the proof of a function type returning
+  `Not(...)` written as one function of too many binders (LUS2008).
+  **[report]**
+- Unit 19: LUS5001 where a decided term's hypothesis was written as a
+  value inside its closed function. **[report]**
+- Unit 24: `Goal::sub` still makes a hole, so a part of a goal under
+  binders or in a branch is refused (open, unit 32). **[code]**, the
+  header of `deciders.rs`.
+- Open, unit 32: a `Filled` hole of a slice of a local array that the
+  checker accepts and the kernel refuses (LUS7001,
+  `library/programs/filled_slice_kernel.lus`). **[report]**, by its
+  symptom; its cause is not traced.
+
+**What is wrong.** The kernel is the only judge of these values, and it
+sees them only as part of a finished proof. Every new decider and every
+new goal is a new place where a goal of the wrong shape, levels or
+binders can be written, and the error comes as a kernel refusal at the
+definition, with no word of the goal that was wrong.
+
+**The better structure.** A goal and a proof are built by the rule of a
+call, run over values: `Check::applied(target, values) ->
+Result<Typed, Mismatched>`, the rule of `call` with each argument fitted
+to its binder by conversion, the mention made where the rule makes one,
+so the levels and the site are the rule's. `member_at` becomes private
+to the kernel's writer. A goal is then a `Typed`, and a goal of the
+wrong type is refused where it is made, with both sides, as unit 27's
+`equation_goal` does for one case. This is Lean's `mkAppM` beside
+`mkApp`: tactics build with the one that infers and checks the types of
+the arguments, and keep the raw one for terms they already typed.
+
+**Size and what it touches.** Medium, about 800 lines: one rule in the
+kernel's writer, the 53 calls of the elaborator moved to it, `Goal`
+holding a `Typed`, `Goal::sub` gone in favour of `Goal::part`. The cost
+is one conversion per argument of a goal, against a decider's search.
+
+**How to know it is done.** `member_at` is not public; the structure
+test lists its callers, the writer alone. The programs of units 19, 25b
+and 27 above, and `filled_slice_kernel.lus`, fail where the goal is
+made, with its two sides, or pass.
+
+## 3. One decision written twice
+
+**What is there.** Several decisions are written once to propose and
+again to check, or once per path that reaches them, and the copies
+drift. The review `s2` named one (finding 3, the end of a statement
+chains its deciders by hand). Unit 18 made one driver for the deciders;
+the stages around them were not made one.
+
+**The instances.**
+- The chain of stages at the end of a statement is written three times
+  in `unify.rs`: where a woken decision is taken up (`:581`, the table
+  and then the deciders, no hypothesis), at the end of a statement and
+  of the definition (`:836`), and at the end of a statement again
+  (`:2086`, the table, a hypothesis, the deciders). **[code]** Unit 25
+  found two of them asking a hypothesis or a decider before the table,
+  and changed each; unit 25b's default is a stage of the same chain.
+  **[report]**
+- Unit 15: two places decided whether a term needs its type written
+  beside it; quote and the kernel's typing each decided when a `match`
+  is "on a variable". **[report]**
+- Unit 9b: what is chosen at compile time was decided by the elaborator
+  and by the kernel; now the kernel's rule alone
+  (`chooses_at_compile_time`). **[report]**
+- Units 37 and 16: `Check::spent` (the search's reading of the log) did
+  not count a use through `b.one` that the replay sends to the field
+  (`through_refined`); unit 16 added `fields_out_of` to the search.
+  **[report]**
+- Unit 10b: `has_levels` counted sites the elaborator stated, where the
+  kernel's walk derives the right ones; now derived. **[report]**
+- Unit 21: the excuse of an ended path read in two places, now
+  `Paths::never_returns`. **[report]**
+- Unit 27: a part met its expected type through `checked` and
+  `fit_or_cast`; now one. **[report]**
+- Open, unit 40: a local function's signature is read twice, for the
+  lifted path and for the closure (`functions.rs`, `local.rs`).
+  **[report]**
+- Open, unit 32: the kernel's `found_in_scope` (`rules/equality.rs`)
+  takes only propositions and ghost externals, where the elaborator's
+  index of hypotheses takes facts too: two readers of the hypotheses of
+  a scope. **[report]**
+- Open, unit 26: the search chooses a candidate by conversion of the
+  fixed pieces, and the unifier decides when the token is written: two
+  comparisons of one pair. **[report]**
+
+**What is wrong.** Each pair is a rule with two texts. The principle is
+"one implementation of each thing"; the reports show it broken in the
+two places it is easiest to break: where the elaborator predicts what
+the kernel will decide, and where several entry points each run a chain
+by hand.
+
+**The better structure.** For the stages: one list of stages, each a
+function of an unknown to an answer of cause 1 (solved, failed, blocked
+on), and one driver that runs the list in its order from the end of a
+statement, from the end of the definition and from a wake, and keeps a
+blocked answer as the wait. What differs between the three entry points
+is the `When` already passed to the deciders, not the list. For the
+rest: no new mechanism; each pair is merged in the unit that meets it,
+and the plan lists the open ones (40, 32, 26).
+
+**Size and what it touches.** The driver of stages is small to medium,
+about 400 lines of `unify.rs`, and depends on cause 1's answer type.
+
+**How to know it is done.** `from_table`, `hypothesis` and `decide` are
+each called from the driver alone. The second net of cause 1 (waits
+taken up late and in reverse) runs through the one list.
+
+## 4. A table of the compiler repeats the library
+
+**What is there.** Known since `s1` finding 2, `s2` finding 1 and `s3`
+findings 3, 4 and 7: roles and tables by name stand where the library
+can state the fact. The units remove them one by one (19 `judged_former`
+and 14 roles; 23 one role for an operation; 25 the 32 roles of
+instances and the operator tables; 29 eleven fixed-integer lemmas; 31
+fourteen roles and 300 lines of tables in `contents.rs`). **[report]**
+257 roles remain in `roles.rs`, with the moves of `tokens/`, the cells
+filled in `contents.rs` and `valid.rs`, and `HELD` in `operators.rs`.
+**[code]**
+
+**What recurs.** Each removal uncovers library lemmas that never stood:
+unit 31's `take` and `drop` length rules and the `drop` content rule,
+rules in one block never checked against each other; unit 19's `Name`
+and `ThreadId`, objective only by class, and `rep_objective`; unit 25's
+two decisions whose roles had no declaration and a ghost decision that
+cannot fill a running field; unit 17b's forty role texts copied by
+hand. **[report]** A table let the compiler use a lemma without the
+check its general reader runs on every other lemma.
+
+**The structure.** No new mechanism: the removals the plan already
+holds. What follows from the instances is a rule for the order of work:
+a role is checked by every reader it has (unit 17b's rule), and a unit
+that removes a table budgets for the library lemmas it will find wrong.
+Units 26 (moves), 32 (cells filled) and 48 (`Valid`) remove the rest.
+
+## 5. The kernel admits a part it does not read
+
+**What is there.** A form that carries evidence holds parts its rule may
+not read. The oracle shows the kernel each mutant, and a mutant of a
+part nobody reads is admitted: a defect of the oracle's measure and a
+term that is not minimal.
+
+**The instances.**
+- Unit 51a: a hypothesis of a decided term the reading read as no fact
+  was skipped, so poison in its place was admitted
+  (`tests/equality/refuted_by_injectivity.lus`). Now refused.
+  **[report]**, `rules/decided.rs` header **[code]**.
+- Unit 25: a fact no step of the certificate uses still stood; proofs of
+  `Objective`, `Splits` and `Capturable` admitted a hypothesis nothing
+  reads; `check.sh`'s one mutant of each kind did not tell a needed
+  hypothesis from an unused one. **[report]**
+- Unit 51a: a block that failed termination still went to the kernel and
+  was admitted with its definitions assumed. **[report]** A driver
+  defect of the same family: what stood was not what was checked.
+- Unit 20 (in the queue, `unit/20-d2qhvo`): a decided term's hypotheses
+  are those a step of the certificate names (`Reading::named`, one
+  function the kernel and the elaborator call), and a judgment's those
+  a part of the walk asks. It reports what is left: steps of a
+  certificate that derive a fact no later step uses; a judgment's fact
+  counts as read where it was consulted, not needed; and a cast's proof,
+  a quotient's `respects`, a branch's equations and a judgment's premise
+  that is a fact each check their parts with no shared rule.
+  **[report]**
+
+**What is wrong.** Which parts a rule reads is decided rule by rule, so a
+new form of evidence can forget it, and the oracle cannot tell a part
+that matters from one that does not.
+
+**The better structure.** Unit 20's proposal holds, and it is the same
+idea as cause 1 applied to the kernel's evidence: a rule that checks
+evidence returns the parts its answer read, and admission refuses a term
+that holds a part outside them, one rule for `decided.rs`,
+`certificate.rs`, a cast, `respects` and a branch's equations. Where the
+parts can be derived from the evidence, they are not stated beside it:
+the hypotheses of a decided term are those its certificate names, and
+the steps of a certificate kept are those the last step reaches (a walk
+of a graph, O(the steps)). A judgment that consults a fact the structure
+also answers is left as unit 20 decided: the term need not be minimal
+there, only every part of it read.
+
+**Size and what it touches.** Small to medium, about 500 lines of the
+kernel: `certificate.rs` (reach from the last step), `decided.rs`,
+`cast.rs`, `matching.rs` (`respects`, the equations of a branch).
+
+**How to know it is done.** The oracle's mutants of the parts of each
+evidence form are all refused under `tunings=all`, and the sample of
+`check.sh` needs no mutant of each hypothesis.
+
+## 6. A thing named by where it sits
+
+**What is there.** A part identified by its order, its position, its
+name or a copy of a handle, where the structure could hold it as a value.
+
+**The instances.**
+- Unit 12 (open, 41b): the kernel decides which function is "the body
+  awaited" by order, and lets the next function rule claim a join
+  point's binders. **[report]**
+- Unit 37 (open, 41b): `Telescope` is `Copy` and writes its frame in
+  the region, so two copies given different values overwrite each
+  other. **[code]**, `rules/typing.rs:105`.
+- Unit 15 (`s3` finding 8): which part a block ends was told by the
+  identity of the type it was checked against; now read from the node.
+  **[report]**
+- Unit 16b: the kernel's signal "the other arguments are done" was read
+  as a binder at the fuel path. **[report]**
+- Unit 11b: a copy took the tries inside it by occurrence numbers the
+  change had shifted. **[report]**
+- Unit 1b: an attribute was read by its place or the shape of its
+  argument. **[report]**
+- Units 17b, 25, 29: a role's expected type compared binder names; a
+  call fills some binders by place and some by name. **[report]**
+
+**What is wrong.** The principle "equal by its shape is the same object"
+puts names, places and numberings beside the structure. Each instance
+put one inside it, as the identity of a part.
+
+**The better structure.** No one mechanism. Unit 41b holds the two that
+are open: the awaited body is a value the rule is given, and a
+telescope cannot be copied. A protocol value between the kernel and a
+driver is a variant of an enum, never a sentinel in the range of
+another.
+
+## What was not one cause
+
+- **A budget or an order local where it should be of the whole.** The
+  budget instances were fixed at the mechanism: unit 24 made one budget
+  for a goal and every goal asked under it (`Searching`), and unit 18
+  limited splitting to a goal `Empty` of its own. What is left in 30b
+  (64 splits tight, a runaway ending on `unfoldings`, `gcd` not counted)
+  is what a step counts, a measure of its own, not a recurring defect.
+  The orders that changed answers are the chain of stages, cause 3.
+  The others are decisions of the language, not defects: an instance
+  counts from its statement on (25), a member's status is chosen by the
+  rules of its file (31).
+- **Watched, not yet a cause: what a join keeps.** Unit 43 holds two
+  programs where facts are dropped at a meeting of paths whose inputs
+  were all known: after a `match` with a side that leaves, the side that
+  falls through keeps no facts; an inner loop carries a variable written
+  only on a path that jumps to the outer loop. Unit 15's row reached on
+  two paths was a meeting decided before its inputs were known, which is
+  cause 1, not this. One unit's report so far; a second makes it a cause
+  of `meetings.rs` and the loops of unit 41. **[report]**
+- **Of their own:** unit 23's doubling cost (sharing, fixed at the
+  mechanism); unit 10's growing copies (LUS6004); unit 39's audit row
+  and first marker; unit 31's rules never checked against each other
+  (fixed); unit 21's oracle mutants owed.
+
+## Every open item of the plan, by cause
+
+| Item | Cause |
+|---|---|
+| 11b, from 25: `check.sh`'s sample does not tell a needed hypothesis from an unused one | 5: once every part is read, any mutant of it is refused |
+| 11c, operators the oracle lacks | Its own: moving a statement, swapping an address, changing a result type and mentioning another local are edits, not parts of a form |
+| 20, from 21: `create` needs `NoMask` | Its own (a feature) |
+| 20 and 26, from 10b: the first caller of `instance_at` adds its program | Done: unit 19 added the read of an instance to `tests/levels/stated_reads.lus` |
+| 20, from 25: a fact no step uses stands; judgments admit unread hypotheses | 5; unit 20 closes the first part |
+| 26, from 13: forgetting by the equation form | Its own |
+| 26, from 16b: split and join always use `Access`'s moves | 4 |
+| 26, from 16b: a fixed piece compared by conversion only | 3: the search and the unifier compare one pair twice |
+| 28b, from 27: two calls differ at an argument whose cast does not compute | Its own (what the closure sees); no program yet |
+| 28b, from 31: matching modulo the closure | Its own; no program yet |
+| 29, all items | Done (29 landed; `fits_expected` no longer compares names, 6) |
+| 30, from 21: an order passed through as a key | Its own |
+| 30, from 10: `[0; n]` with `n` a key | Its own |
+| 30b, from 24: a field of a case that reads an earlier proof field (OutOfScope) | 1, the place it was read at, inferred from the symptom: a part made under a case's binders written where they are not |
+| 30b, from 24: the budget of 64 splits; a runaway on `unfoldings`; `gcd` not counted | Its own: what a step counts |
+| 32, from 13: `found_in_scope` takes no fact | 3: two readers of the hypotheses of a scope |
+| 32, from 18: `held` of an array parameter read through its cell | Its own |
+| 32, from 24: `Goal::sub` makes a hole | 2 |
+| 32, from 31: the `cells_filled` table | 4 |
+| 32, from 31: `.Nil` at `u8` never matched | Its own (a key of the tree) |
+| 32, from 31: a lemma stated as `Computes` infers its binders less well | Its own |
+| 32, `filled_slice_kernel.lus` | 2, by its symptom; not traced |
+| 33, from 16b: heads compared by their key only (`F(x).Owned`, `F(y).Owned`) | 1: a key that omits what the answer depends on |
+| 38, from 37: the mend's index equation | Its own |
+| 38, from 14: an erased field in a cell | Its own (the text decides) |
+| 40, from 9b: a signature read twice | 3 |
+| 41, from 11: `Dependents` uses the prefix test of the index of hypotheses | 1: a `Kept` |
+| 41, from 12: a binding that shadows a written variable | Its own, untested |
+| 41, from 12: a call that comes back in a `tracked` function | Its own |
+| 41, from 12 by 22: LUS2001 blamed at the `.Zero` end | Its own (41's walk with the parts as unknowns) |
+| 41b, from 12: the awaited body by order | 6 |
+| 41b, from 37: `Telescope` is `Copy` | 6 |
+| 42, from 1: `log` | Its own |
+| 43, from 10: a type that holds itself by value | Its own |
+| 48, from 24: a stuck primitive scrutinee counts as waited on | 1: what a rule is stuck on is the `Reads` of its reading |
+| 49, from 7: LUS6015 | Its own |
+| 49, from 25b: an operator written with the instance's binders left out | Its own |
+| 50, from 22: the printer's items | Its own |
+| 50, from 17: `under-proof` writes `Equal` by name | 4 |
+| 50, from 21: a call's fault at a part of the call | 1, the place it was read at: it takes the place in force after the arguments |
+| 50, from 9b: `CopyFails` with no data | Its own |
+| 51, from 16b and 25b | Its own |
+| 54, from 7 and 2 | Its own |
+| 54, from 17: `roles_read` read by nothing | 1: the record of what a block depended on |
+| 54, from 25: an absent instance is not recorded | 1: a "no" depends on the table, as Lean's cache of instances keys by the local instances |
+| 55, from 6 | Its own |
+| 60, from 7, 21 and 10 | Its own (the table of instructions) |
+
+## What follows for the plan
+
+Three pieces of work by cause come before the units that would keep
+meeting their kind. Each is a unit of its own, and none waits on a unit
+of stage 2.
+
+1. **What an answer read** (cause 1, with the driver of stages of cause
+   3, which needs its answer type). L+, about 3,000 lines touched. Before
+   26, 30, 32, 33 and 41: each adds an index, a stage or a search, and
+   each would otherwise meet the kind again. It empties 41's item from
+   unit 11 and 48's from unit 24, and gives 54 its record of reads
+   (`roles_read`, the absent instance). 30b's OutOfScope is checked
+   against it.
+2. **Goals by the rule of a call** (cause 2). M, about 800 lines. Before
+   32 and 26, whose deciders build goals. It takes `Goal::sub` and, by
+   its symptom, `filled_slice_kernel` out of 32.
+3. **Every part of evidence read** (cause 5). S to M, about 500 lines,
+   after unit 20 lands. It answers 11b's item from 25 and is what 11c's
+   mutants are measured by.
+
+Cause 4 needs no unit: 26, 32 and 48 remove the rest of the tables, and
+each should plan for library lemmas that never stood. Cause 6 is 41b as
+it stands. 28b and 30b's items have no program, or are measures; they
+wait until a program shows them, and 30b's OutOfScope moves to the
+first piece. 11c stays a unit of its own after 11b.
+
+## How established checkers hold the same thing
+
+- **Lean 4.** `inferType` keeps an answer only where the term has no
+  metavariable and the type found has none
+  (`Lean/Meta/InferType.lean`, `checkInferTypeCache`: `e.hasMVar` and
+  `type.hasMVar`), so its cache needs no rollback when an attempt
+  restores the metavariable context. The cache of instances keys by the
+  local instances in scope as well as the type, records the
+  dependencies of each entry (`deps := entryDeps log`), and shares an
+  entry across contexts only where it mentions no local, no
+  metavariable and no universe parameter (`SynthInstance.lean`,
+  `cacheResult`). What transfers: the key of a kept answer holds
+  everything it read, or the answer is not kept outside its context;
+  and a "has an unknown" bit on a term makes that question O(1), which
+  Luminus values lack (`convert.rs` says so of the closed bit).
+- **Agda.** Reduction answers `Blocked { theBlocker }` or `NotBlocked {
+  blockingStatus }` (`Agda/Syntax/Internal/Blockers.hs`): a blocker says
+  which metas, problems or definitions must change for the answer to
+  change (`UnblockOnMeta`, `UnblockOnDef`, `UnblockOnAll`/`Any`), and
+  `StuckOn` says it is stuck on a neutral that no solution unsticks.
+  Conversion postpones a comparison that is blocked instead of failing.
+  This is the type of cause 1's answers, and "stuck on a variable"
+  that a refinement may unstick is the case Agda does not have, since it
+  substitutes into the context where Luminus refines without
+  substituting.
+- **rustc.** A pending obligation records the inference variables it is
+  stalled on and is not processed again until one changes
+  (`rustc_trait_selection/src/traits/fulfill.rs`,
+  `PendingPredicateObligation::stalled_on`), and processing answers
+  `Changed`, `Unchanged` (not enough is known) or `Error`, three values.
+  The search graph of the new solver keeps provisional results out of
+  the global cache until the cycle head ends, which `walk.rs` already
+  follows. The query system records what each query read and keeps its
+  result keyed by that (the dependency graph), which is what unit 54
+  builds for blocks and cause 1 builds inside one.
+- **What does not transfer.** Lean and Agda give a branch new variables,
+  so an answer about a term inside a branch is about another term and
+  needs no key for the branch. Luminus defines the same variable for the
+  extent of a branch (`value.rs`, Refinements), which is cheaper and is
+  why the refinement has to be in the record.
+
+## Defects reported after this review
+
+The coordinator sends each closing report's defects. For each, this file
+says which cause it is an instance of and whether its fix reached the
+mechanism or one case, and a kind that has appeared twice with no
+structure ruling it out becomes a cause here.
