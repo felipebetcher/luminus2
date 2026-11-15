@@ -4,7 +4,7 @@ wrap = function (n: Count) -> Count { .More(less = n) };
 in_an_argument = function (n: Count) -> Count {
     m = n;
     loop again {
-        wrapped = wrap(match m {
+        wrapped = wrap(n = match m {
             .None { again.break(m) }
             .More(less) { less }
         });

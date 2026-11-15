@@ -3876,19 +3876,6 @@ fn bind_with<'s>(
         _ if crate::loops::jumps_out(check, value) => {
             crate::loops::label(check, value, binding.expected())
         }
-        // A part that jumps out of itself inside an expression would run
-        // before the parts written before it: it is named first.
-        _ if crate::loops::calls_a_loop(check, value)
-            && crate::loops::holds_a_part(check, value) =>
-        {
-            Err(check.run_mut().error(
-                Code::JumpInsideExpression,
-                at_node(value),
-                Message::new(
-                    "this expression holds a block, `match` or `loop` that jumps out of itself: name that part as a local in a statement of its own before this one",
-                ),
-            ))
-        }
         Some(expected) => check_against(check, value, expected),
         None => infer(check, value),
     };

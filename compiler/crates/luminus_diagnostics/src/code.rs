@@ -152,7 +152,6 @@ codes! {
     MayNotEndInErasedPosition = 5003, Error, "something that may not end is in an erased position", ["syntax.md#termination"];
     NotStrictlyPositive = 5004, Error, "a type mentions itself where it is not strictly positive", ["syntax.md#inductive-types"];
     CannotProveItEnds = 5005, Error, "cannot prove that it ends", ["values.md#loop"];
-    JumpInsideExpression = 5006, Error, "a block, `match` or `loop` that jumps out of itself stands inside an expression", ["values.md#loop"];
     NoLayout = 6002, Error, "a runtime binder, or a call that needs a size, has no layout", ["compilation.md"];
     InstanceGrows = 6004, Error, "a definition of a cycle gives an instance binder an argument that grows from a binder it reaches again", ["values.md#constants-and-keys"];
     WrongMain = 6005, Error, "`main` has the wrong type, or the file has no `main`", ["library.md#main"];

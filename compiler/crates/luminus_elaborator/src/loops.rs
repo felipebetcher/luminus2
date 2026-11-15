@@ -67,10 +67,13 @@
 //! the whole value of its statement is the entry of a label bound in front
 //! of the statement: its ends call the label with what it writes, its
 //! value and what is used once after it, and the rest of the sequence is
-//! the label's body (`label`). One inside an expression is LUS5006. A
-//! statement form that takes the value of a part that jumps out of itself
-//! some other way than by a name, as a pattern does, joins `label` where
-//! it walks it.
+//! the label's body (`label`). One inside an expression is the entry of
+//! a label the same way, bound in front of its statement in the order the
+//! statement runs: the terms of the statement written before it are raised
+//! under the label's parameters (`front.rs`), and the rest of the
+//! statement is the start of the label's body. A statement form that
+//! takes the value of a part that jumps out of itself some other way than
+//! by a name, as a pattern does, joins `label` where it walks it.
 //!
 //! Not read yet: a write through a field or an index other than those
 //! above; a loop whose carried token changes its type other than by a
@@ -895,6 +898,11 @@ pub(crate) fn loop_<'s>(
     // gives that part's result, as its jumps do; any other is a value
     // there, with a result of its own (`paths.rs`, `hands_on`).
     let inherited = ends_of(check, expected).filter(|_| calls_a_loop(check, body));
+    // Anywhere else, one that jumps to a loop around it is the entry of a
+    // label (`label`).
+    if inherited.is_none() && calls_a_loop(check, body) {
+        return label(check, node, expected);
+    }
     // Its exits meet as the ends of a `match` do (`meetings.rs`): what
     // comes back of the tokens it carries, and of those its body makes, is
     // decided once its body is walked. A value used once read after it by
@@ -1825,21 +1833,6 @@ pub(crate) fn jumps_out(check: &Ck<'_>, node: Node) -> bool {
     ) && calls_a_loop(check, node)
 }
 
-/// Whether an expression holds a block, a `match` or a `loop` below it,
-/// outside every function written in it. O(the nodes of the expression).
-pub(crate) fn holds_a_part(check: &Ck<'_>, node: Node) -> bool {
-    let statement = check.run().statement;
-    let mut work = vec![node];
-    while let Some(at) = work.pop() {
-        match statement.kind(at) {
-            NodeKind::Function | NodeKind::Lambda => continue,
-            NodeKind::Block | NodeKind::Match | NodeKind::Loop if at != node => return true,
-            _ => work.extend(statement.children(at)),
-        }
-    }
-    false
-}
-
 /// Whether the syntax of a part calls a loop in work around it.
 pub(crate) fn calls_a_loop(check: &Ck<'_>, node: Node) -> bool {
     let statement = check.run().statement;
@@ -2107,6 +2100,11 @@ pub(crate) fn writing_part<'s>(
 ) -> Elab<Option<Typed<Unknown>>> {
     if ends_of(check, expected).is_some() || check.run().of_statement.body == Some(node) {
         return Ok(None);
+    }
+    // A part that jumps out of itself is the entry of a label, whose body
+    // is the rest of the statement and of its sequence.
+    if jumps_out(check, node) {
+        return label(check, node, expected).map(Some);
     }
     let written = written_locals(check, node)?;
     let written = read_after(check, node, &written);
