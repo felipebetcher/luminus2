@@ -14,8 +14,9 @@
 //! runs the list of their cells seen as the array: the two have one
 //! value, the list of `.Initialized` of each item. A count other than
 //! the length expected is walked at its own count and cast (`Equal
-//! types`). `[e; n]` is the same, with `n` a closed number where code
-//! runs.
+//! types`). `[e; n]` is the same, with `n` a closed number or a key
+//! where code runs: at a key, one item at the count the key is, a list in
+//! each copy.
 //!
 //! A list of cells found where an array is expected reaches here from
 //! `expression.rs`, `checked`, as `cells_where_array`,
@@ -105,6 +106,16 @@ fn array_at(
     like: ArrayType,
     length: &[u32],
 ) -> Elab<Value<Unknown>> {
+    let count = natural_value(check, node, length)?;
+    array_of_length(check, like, count)
+}
+
+/// The array of the element of `like` at a length that is a value.
+fn array_of_length(
+    check: &mut Ck<'_>,
+    like: ArrayType,
+    length: Value<Unknown>,
+) -> Elab<Value<Unknown>> {
     let (Shape::Rigid(former, _), _) = check.shape(like.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -112,8 +123,7 @@ fn array_at(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let array = check.run_mut().import(block, former.member);
-    let count = natural_value(check, node, length)?;
-    Ok(check.member_at(array, &[like.held, count])?)
+    Ok(check.member_at(array, &[like.held, length])?)
 }
 
 /// A type a rule may ask a part at, from its value.
@@ -184,16 +194,21 @@ pub(crate) fn repeated(
     let length = check.walked_apart(|check| check_against(check, count, natural))?;
     let length = check.value(&length.part())?;
     let Some(words) = check.closed_natural(length)? else {
-        // A count a key gives is closed in each copy, but the value of the
-        // array at a count no closed number is not built yet.
+        // A count a key gives is closed in each copy, where the array is
+        // its list; here it is the array at that count, which the kernel
+        // holds as a value nothing opens (`luminus_kernel`, `evaluate.rs`).
         let named = check.locals_named(length)?;
         if !named.is_empty() && named.iter().all(|local| check.is_constant(*local)) {
-            return Err(crate::expression::not_built(
-                check,
-                count,
-                "an array repeated as many times as a key says",
-                "memory.md, Arrays",
-            ));
+            let at_count = array_of_length(check, array, length)?;
+            let asked = expected_of(check, at_count)?;
+            let cells = cells_type(check, node, array.held)?;
+            let walk = move |check: &mut Ck<'_>, _: usize, asked: Expected<Unknown>| {
+                let began = check.began();
+                let typed = check_against(check, item, asked)?;
+                crate::front::named(check, item, &began, typed)
+            };
+            let typed = check.array(Fresh::NEW, asked, cells, 1, true, walk)?;
+            return crate::expression::checked(check, node, typed, expected).map(Some);
         }
         return Err(check.run_mut().error(
             Code::NoLayout,

@@ -1373,7 +1373,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The rule of an array where code runs (`language/memory.md`,
     /// Arrays): its type is `Array(T, n)`, `n` the number of its items
-    /// or, where one item is `repeated`, a closed number written out; the
+    /// or, where one item is `repeated`, any count, a key among them; the
     /// type of its cells, `cells`, is the `List` of `Content(T)` the
     /// array fits; each item is a `T`, held as a field of the array is,
     /// and a repeated one at class `free`, since it is taken `n` times.
@@ -1417,7 +1417,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let closed = self.natural_form(length).map_err(refusal)?;
         let stated_count = luminus_structures::natural::from_word(count as u64);
-        if closed.rest.is_some() || (!repeated && closed.closed != stated_count) {
+        if !repeated && (closed.rest.is_some() || closed.closed != stated_count) {
             return Err(Refusal::from(Wrong::Mismatch).into());
         }
         self.fits(head, cells).map_err(E::from)?;
@@ -1440,13 +1440,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 _ => None,
             })
             .map_err(E::from)?;
-        // A repeated item is taken as many times as a closed number
-        // written out says, which evaluation reads off the term.
+        // A repeated item is taken as many times as the count of the
+        // type says, which evaluation reads off the term: a list where it
+        // is a closed number, and a value nothing opens otherwise.
         if repeated
             && !matches!(
                 self.run.root().form(type_term),
-                Form::Application { arguments, .. }
-                    if arguments.iter().nth(1).is_some_and(|count| matches!(self.run.root().form(count), Form::Number { .. }))
+                Form::Application { arguments, .. } if arguments.iter().nth(1).is_some()
             )
         {
             return Err(Refusal::from(Wrong::Mismatch).into());

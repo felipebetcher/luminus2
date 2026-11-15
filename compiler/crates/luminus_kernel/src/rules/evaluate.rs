@@ -1579,17 +1579,25 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 type_,
             } => {
                 // The list, seen as the array as `Form::Sized` is, so that
-                // it is written back at its type.
-                let list =
-                    self.array(run, instance, environment, [type_, cells], items, repeated)?;
-                let type_ = self.argument(run, instance, type_, environment)?;
-                self.region.cast(crate::rules::value::CastNode {
-                    from: type_,
-                    to: type_,
-                    value: list,
-                    proof: None,
-                    seen: Some(crate::rules::value::Seen::Array),
-                })
+                // it is written back at its type. One item repeated a count
+                // that is no closed number is a value nothing opens, its
+                // term kept, as a move is: the list once the count is.
+                match self.array(run, instance, environment, [type_, cells], items, repeated)? {
+                    Some(list) => {
+                        let type_ = self.argument(run, instance, type_, environment)?;
+                        self.region.cast(crate::rules::value::CastNode {
+                            from: type_,
+                            to: type_,
+                            value: list,
+                            proof: None,
+                            seen: Some(crate::rules::value::Seen::Array),
+                        })
+                    }
+                    None => {
+                        let closure = self.region.closure(inside(term));
+                        self.region.neutral(Head::Move(closure), None, None)
+                    }
+                }
             }
             // A list of cells seen as an array is that list, where a rule
             // that compares opens it: a cast from the array type to
@@ -2287,7 +2295,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         [type_, cells]: [Term; 2],
         items: luminus_terms::Terms<'_>,
         repeated: bool,
-    ) -> Result<Value<U>, Wrong> {
+    ) -> Result<Option<Value<U>>, Wrong> {
         let (of, content) = self.written_known(run, instance, cells, environment, Known::List)?;
         let [content] = content[..] else {
             return Err(Wrong::Malformed);
@@ -2321,28 +2329,39 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             let Some(count) = arguments.iter().nth(1) else {
                 return Err(Wrong::Malformed);
             };
-            let Form::Number { magnitude, .. } = self.form(run, instance, count) else {
-                return Err(Wrong::Malformed);
-            };
             if items.len() != 1 {
                 return Err(Wrong::Malformed);
             }
+            // The count as it stands, a number or a binding of one, which
+            // the machine does not force here: in a copy a key is its
+            // value. One that is no closed number gives no list.
+            let mut count = self.argument(run, instance, count, environment)?;
+            while let Value::Local(local) = count
+                && let Some(value) = self.opened_local(local)
+            {
+                count = value;
+            }
+            let layer = self.layer(run, count);
+            if layer.of.is_none() || layer.rest.is_some() {
+                return Ok(None);
+            }
+            let magnitude = layer.closed;
             if magnitude.is_empty() {
-                return Ok(self.region.literal(LiteralNode::List {
+                return Ok(Some(self.region.literal(LiteralNode::List {
                     of,
                     items: Arguments::NONE,
                     repeated: None,
-                }));
+                })));
             }
-            Some(self.region.magnitude(magnitude))
+            Some(self.region.magnitude(&magnitude))
         } else {
             None
         };
-        Ok(self.region.literal(LiteralNode::List {
+        Ok(Some(self.region.literal(LiteralNode::List {
             of,
             items: given,
             repeated,
-        }))
+        })))
     }
 
     /// The value of a term that stands as an argument.
