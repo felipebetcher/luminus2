@@ -26,15 +26,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 ### Stage 1: defects, and the structures their fixes need
 
-#### 1b. The attributes weighed again
-
-- **Subject.** For each of the twelve attributes, whether the language can
-  say it without one (a trait and its instance, a lemma, a role, a form of
-  definition), and, where one stays, its name in whole words. The user
-  asked for it.
-- **Needs.** Nothing. It runs now. Units 19, 25, 29 and 42 build what it
-  leaves.
-
 #### 10. Copies of keyed definitions
 
 - **Subject.** The set of copies a program makes, and what each owes,
@@ -237,7 +228,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 - **Subject.** The leaves of 1.2 for the judgments of tokens. The leaf of
   a declared former of class `free` or `linear`, data through its
-  `strict` arguments, is unit 3's.
+  `contained` arguments, is unit 3's.
   - a property of a former is an instance of its judgment at the former
     (`Objective`), found by the lookup by head and former of unit 25;
     `depth(binder)` replaces `reaches` (unit 1b);
@@ -264,7 +255,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     `Permanent`, `Own`, `Allocation`, `Cell`, `SequentialCell`, `Wrote`
     and `Prophecy`.
   - `depth(...)` on `Mask` and `Trade`.
-- **Needs.** Units 1b, 3, 17, 18, and 25 for the lookup of an instance by
+- **Needs.** Units 3, 17, 18, and 25 for the lookup of an instance by
   head and former, built once there rather than here and again there.
 - **Size.** M, about 2,500 lines.
 
@@ -360,7 +351,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   in the prelude, `fixed_integers.lus`, `memory.lus`, `floats.lus` and
   `rationals.lus`.
 - **Needs.**
-  - 1b (what becomes of `instance`).
   - Units 17 and 23.
   - From section 3, the code of coherence.
 - **Size.** L, about 3,000 lines.
@@ -469,7 +459,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Subject.** 1.7:
   - a declared view into a number system, with its injectivity and
     range;
-  - `#[unfold_closed]`;
+  - `#[unfolds_only_when_closed]`;
   - `Not(Not(Q))` of words;
   - `Aligned` deciding the low bits of an address.
 - **Compiler.**
@@ -491,17 +481,14 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     atom first met as `pattern(x)` states its range;
   - `library/programs/constant_operation_number.lus` (examples/bits 156):
     `natural(s)` of a constant operation's result is computed, not an atom.
-- **From unit 1.** `attributes::read` checks `unfold_closed`'s place and arguments, then
-  stops with LUS9004 (unit 2). This unit replaces that with the meaning,
-  and checks the semantic half of the place: a definition of a `function`.
 - **From unit 23.** The number of a fixed integer and `bits_of` are
   stated as `Known::View`. Reading them as views, with their range, is
   this unit's.
 - **Library and model.**
   - The views `natural` and `integer`, with `integer_injective` and the
     range laws, in `fixed_integers.lus`.
-  - `#[unfold_closed]` on `bitwise` and `to_bytes`.
-- **Needs.** 1b, which renames `unfold_closed`. Unit 23.
+  - `#[unfolds_only_when_closed]` on `bitwise` and `to_bytes`.
+- **Needs.** Unit 23.
 - **Size.** M, about 2,500 lines.
 
 #### 30. Literals at keys and where nothing runs
@@ -832,7 +819,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   `Declared::Sort { class, .. }` already carries it.
 - **Library and model.** `Monoid` and its instances; `log` on `Effects`
   and `ArrayList`.
-- **Needs.** 1b (what becomes of `log`). Unit 41.
+- **Needs.** Unit 41.
 - **Size.** M, about 2,500 lines.
 
 #### 43. Measures for every definition
@@ -1268,7 +1255,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | Mechanism | Where | Built by | Used or extended by |
 |---|---|---|---|
 | The codes, one table | `luminus_diagnostics/src/code.rs` | the phases before the plan | every unit with a new code (below) |
-| The table of attributes: names, places, arguments | elab `attributes.rs` | 1 (done), 1b | 2 `budget`, 3 `polarity`, 17 `role`, 19 `depth`, 25 `instance` (also before an `external`), 29 (the renamed `unfold_closed`), 42 `log(binder = monoid)`, 38 `tag(W)` |
+| The table of attributes: names, places, arguments | elab `attributes.rs` | 1 and 1b (done) | 2 `budget`, 3 `polarity`, 17 `role`, 19 `depth`, 25 `instance` (also before an `external`), 29 `unfolds_only_when_closed`, 42 `log(binder = monoid)`, 38 `tag(W)` |
 | `not_built` (LUS9004 with its section) | elab `expression.rs` | 2 (done) | every unit that builds a form removes its call |
 | `Limits` and the budgets of the run | kernel `run.rs` | 2 | 24 (splits), 43 (measures), 50 (options of the command) |
 | `Context` (frames, `FunctionBody` hiding the loops around), `Unknowns` (trail), `Logs` (absorb, truncate) | elab `context.rs`, `unknowns.rs`, `logs.rs` | 11 (done), 12 (`FunctionBody`) | 13, 15, 16, 18 (the attempt's mark), 40, 41 |
@@ -1420,7 +1407,7 @@ lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 2. **The search:** 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 18 → 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
 4. **The count:** 19 [18, 25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
-5. **Numbers and roles:** 25 [1b] → 29 → 43 → 44 [20, 40] → 46 [45]
+5. **Numbers and roles:** 25 → 29 → 43 → 44 [20, 40] → 46 [45]
 
 51a runs now. Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
 code (56 to 61) start only once the user approves them, and not before.
@@ -1437,7 +1424,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 1b, 10, 17b, 18, 21 and 51a run.
+Today 10, 18, 25 and 51a run.
 
 ### Where to start the research, by unit
 
@@ -1616,7 +1603,7 @@ but none of these builds the compiler.
   - **The polarities unit 3 declares**, as lemmas proved on the Mac:
     `Trade` monotone in the sides it is positive or negative in, and
     `Pointer(T)` depending on `T` only through its size. `Array`'s
-    `strict` binder is owed too. The lemma for `Trade`'s `Get` was false
+    `contained` binder is owed too. The lemma for `Trade`'s `Get` was false
     as stated. #964 proved what holds, and unit 4 refuses `Self` under
     a `positive` argument (LUS5004).
   - **The rule of a turn that waits** (1.14). Its first stage stands:
