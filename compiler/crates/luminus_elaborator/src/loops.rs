@@ -458,6 +458,12 @@ pub(crate) struct Rebinding {
 }
 
 impl Rebinding {
+    /// The binders stand for these locals, in order, none where a binder
+    /// stands for no local.
+    pub(crate) fn standing_for(locals: Vec<Option<luminus_kernel::Local<Unknown>>>) -> Self {
+        Self { locals }
+    }
+
     /// The locals the names written are bound to where the walk
     /// stands, then none for the value where `value`, then those that
     /// stand for what is carried.
@@ -1206,15 +1212,10 @@ fn join_in<'s>(
         },
     )?;
     // A loop none of whose binders takes a value used once carries no
-    // token, and a call of it reads whether it gives one from its result:
-    // nothing crosses its exits, which is decided before its body.
-    if check.run().context.get::<Ends>(ends).meeting.is_some()
-        && !matches!(
-            check.takes_or_gives_used_once(binding.expected().type_()),
-            Ok(true)
-        )
-    {
-        crate::meetings::decided_before(check, node, Some(ends))?;
+    // token: nothing crosses its exits.
+    if let Some(meeting) = check.run().context.get::<Ends>(ends).meeting {
+        let join = binding.expected().type_();
+        crate::meetings::decided_unless_carried(check, node, meeting, join)?;
     }
     // The join point is a name of the sequence with no name of the
     // source: the loop's name is in scope in its body alone.

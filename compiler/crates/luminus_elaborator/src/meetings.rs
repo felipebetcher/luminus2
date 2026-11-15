@@ -1216,6 +1216,29 @@ pub(crate) fn decided_before(check: &mut Ck<'_>, node: Node, ends: Option<usize>
     else {
         return Ok(());
     };
+    decided_first(check, node, meeting)
+}
+
+/// A meeting whose join point takes no value used once: a call of it
+/// reads whether it gives one from its result, and nothing crosses, so
+/// the meeting is decided before the body of the join point
+/// (`loops.rs`, `join_point`; `rows.rs`, a body several leaves take).
+/// `join` is the type of the join point.
+pub(crate) fn decided_unless_carried(
+    check: &mut Ck<'_>,
+    node: Node,
+    meeting: usize,
+    join: Value<Unknown>,
+) -> Elab<()> {
+    if matches!(check.takes_or_gives_used_once(join), Ok(true)) {
+        return Ok(());
+    }
+    decided_first(check, node, meeting)
+}
+
+/// A meeting decided before its ends, with nothing crossing, where no end
+/// walked yet fixed that a token crosses.
+fn decided_first(check: &mut Ck<'_>, node: Node, meeting: usize) -> Elab<()> {
     // Where an end walked already fixed that tokens cross, what opens is
     // known only once every end is: it waits. Where it fixed that none
     // does, the result is what it will be.

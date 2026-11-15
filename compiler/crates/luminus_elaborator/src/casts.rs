@@ -58,14 +58,6 @@ pub(crate) fn transport<'s>(
     let Some([of, left, right]) = check.equal_sides(scrutinee_type)? else {
         return Ok(None);
     };
-    // The cast reads its result where it is written.
-    let ends = crate::loops::ends_at(check, node);
-    crate::meetings::decided_before(check, node, ends)?;
-    if check.waits_on(expected)?.is_some()
-        || !matches!(check.class_of(expected), Ok(class) if !class.proposition)
-    {
-        return Ok(None);
-    }
     // The side that is a variable with no value, the other not naming it.
     let mut sides = None;
     for (variable, other) in [(right, left), (left, right)] {
@@ -96,6 +88,15 @@ pub(crate) fn transport<'s>(
         {
             return Ok(None);
         }
+    }
+    // The cast reads its result where it is written: only a `match` that
+    // is a cast decides its meeting before its ends.
+    let ends = crate::loops::ends_at(check, node);
+    crate::meetings::decided_before(check, node, ends)?;
+    if check.waits_on(expected)?.is_some()
+        || !matches!(check.class_of(expected), Ok(class) if !class.proposition)
+    {
+        return Ok(None);
     }
     check.subject_is_proof(subject, scrutinee_type);
     let variable = Value::Local(variable);

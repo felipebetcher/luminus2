@@ -94,3 +94,22 @@ renamed = function (count: Count(0)) -> Count(1) {
     step();
     _
 };
+
+// A body two rows share is walked once, in its join point, and its end is
+// an end of the `match`: the token it gives back leaves the `match`.
+shared_row = function (choice: Choice, count: Count(0)) -> Count(1) {
+    match choice {
+        .Left | .Right { step(); }
+    };
+    _
+};
+
+// A proof of a type of one constructor whose fields are proofs gives what
+// it holds to any motive: its `match` reads no motive before its branch,
+// and the token the branch gives back leaves it.
+by_proof = function (same: Equal(Choice.Left, Choice.Left), count: Count(0)) -> Count(1) {
+    match same {
+        .Reflexivity { step(); }
+    };
+    _
+};

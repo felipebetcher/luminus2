@@ -1,9 +1,1 @@
-memory/binders.lus under-or-pattern parameter LUS4018 unit 15
-memory/binders.lus under-or-pattern whole LUS4018 unit 15
-memory/binders.lus under-or-pattern field LUS4018 unit 15
-memory/binders.lus under-or-pattern indexed LUS4018 unit 15
-memory/binders.lus under-proof parameter LUS4018 unit 15
-memory/binders.lus under-proof whole LUS4018 unit 15
-memory/binders.lus under-proof field LUS4018 unit 15
-memory/binders.lus under-proof indexed LUS4018 unit 15
 memory/paths.lus through-loop direct LUS4018 unit 15

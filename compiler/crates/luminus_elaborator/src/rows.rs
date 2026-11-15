@@ -1247,10 +1247,19 @@ impl Rows {
         (rows, shared): (&[Row], Vec<(Node, Reached)>),
         expected: Expected<Unknown>,
     ) -> Elab<()> {
-        // A join point's type is written before its body is walked: a
-        // meeting of the ends is decided first.
+        // A join point's type is written before its body is walked: where
+        // the ends meet and the meeting is not decided, its result is an
+        // unknown under its binders that the meeting solves.
         let ends = crate::loops::ends_at(check, self.node);
-        crate::meetings::decided_before(check, self.node, ends)?;
+        let meeting = ends
+            .and_then(|ends| {
+                check
+                    .run()
+                    .context
+                    .get::<crate::loops::Ends>(ends)
+                    .meeting()
+            })
+            .filter(|&meeting| !crate::meetings::is_decided(check, meeting));
         for (body, reached) in shared {
             // The body ends what the `match` ends, walked once in its join
             // point.
@@ -1258,7 +1267,13 @@ impl Rows {
                 crate::loops::hand_on(check, body, ends);
             }
             let facts = self.facts(check, rows, body)?;
-            let join = Self::join_row(check, writing, body, (&reached.names, &facts), expected)?;
+            let join = Self::join_row(
+                check,
+                writing,
+                body,
+                (&reached.names, &facts),
+                (expected, meeting),
+            )?;
             self.joins.insert(body, join);
         }
         Ok(())
@@ -1309,7 +1324,7 @@ impl Rows {
         writing: &mut Writing<'s>,
         body: Node,
         (names, facts): (&[Named], &[Value<Unknown>]),
-        expected: Expected<Unknown>,
+        (expected, meeting): (Expected<Unknown>, Option<usize>),
     ) -> Elab<Join> {
         let statement = check.run().statement;
         let texts: Vec<&str> = names
@@ -1324,7 +1339,7 @@ impl Rows {
                 writing,
                 body,
                 (names, &texts, &carried, facts),
-                expected,
+                (expected, meeting),
             )
         })?;
         Ok(Join {
@@ -1340,7 +1355,7 @@ impl Rows {
         writing: &mut Writing<'s>,
         body: Node,
         (names, texts, carried, facts): JoinBinders<'_, 's>,
-        expected: Expected<Unknown>,
+        (expected, meeting): (Expected<Unknown>, Option<usize>),
     ) -> Elab<Value<Unknown>> {
         let kind = match check.standing() {
             luminus_kernel::Standing::Erased => luminus_terms::Kind::Erased,
@@ -1353,10 +1368,23 @@ impl Rows {
             .collect();
         writing.reserve(check, 1);
         let binding = check.join_begins(Fresh::NEW, &mut writing.sequence, None, |check, _| {
-            Self::join_signature(check, kind, body, (names, carried, facts), (expected, true))
+            Self::join_signature(
+                check,
+                (kind, body),
+                (names, carried, facts),
+                (expected, true, meeting),
+            )
         })?;
+        // A join point that carries no value used once carries no token:
+        // nothing crosses the ends of the `match`.
+        if let Some(meeting) = meeting {
+            let join = binding.expected().type_();
+            crate::meetings::decided_unless_carried(check, body, meeting, join)?;
+        }
         check.run_mut().enter(None, binding.name());
         let inside = check.run().scope.len();
+        let rebinding =
+            crate::loops::Rebinding::standing_for(Self::stood_for(check, names, carried)?);
         let function = check.function(
             Fresh::NEW,
             binding.expected(),
@@ -1384,10 +1412,14 @@ impl Rows {
                     None => check.run_mut().enter_marked(name, local, mark),
                 }
             },
+            // The body reads the binders in place of the locals they stand
+            // for, as a loop's does.
             |check, _, asked| {
                 let ends = crate::loops::ends_at(check, body);
-                front::body(check, (asked, ends), |check| {
-                    check_against(check, body, asked)
+                crate::loops::under_binders(check, (&rebinding, inside), |check| {
+                    front::body(check, (asked, ends), |check| {
+                        check_against(check, body, asked)
+                    })
                 })
             },
         );
@@ -1396,6 +1428,26 @@ impl Rows {
         let name = binding.name();
         check.join_ends(&mut writing.sequence, binding, function, Some(&[]))?;
         Ok(name)
+    }
+
+    /// The locals the binders of a join point stand for: the place of each
+    /// name, where it is a local, then each value carried.
+    fn stood_for(
+        check: &Ck<'_>,
+        names: &[Named],
+        carried: &[Handed<'_>],
+    ) -> Elab<Vec<Option<luminus_kernel::Local<Unknown>>>> {
+        let mut stands_for = Vec::with_capacity(names.len() + carried.len());
+        for &(_, _, value) in names {
+            stands_for.push(match value {
+                Value::Local(local) => Some(local),
+                _ => None,
+            });
+        }
+        for &handed in carried {
+            stands_for.push(Some(crate::loops::standing(check, handed)?));
+        }
+        Ok(stands_for)
     }
 
     /// The function type of the join point of a body several leaves take:
@@ -1407,30 +1459,24 @@ impl Rows {
     /// own (LUS2056).
     fn join_signature<'s>(
         check: &mut Ck<'s>,
-        kind: luminus_terms::Kind,
-        body: Node,
+        (kind, body): (luminus_terms::Kind, Node),
         (names, carried, facts): (&[Named], &[Handed<'s>], &[Value<Unknown>]),
-        (expected, over_binders): (Expected<Unknown>, bool),
+        (expected, over_binders, meeting): (Expected<Unknown>, bool, Option<usize>),
     ) -> Elab<Typed<Unknown>> {
         let statement = check.run().statement;
         // Each binder stands for the local of a name's place, or of a
         // value carried: a type is written over the binders before it.
-        let mut stands_for: Vec<Option<luminus_kernel::Local<Unknown>>> = Vec::new();
+        let stands_for = Self::stood_for(check, names, carried)?;
         let mut given: Vec<(
             Option<&'s str>,
             Value<Unknown>,
             Option<luminus_terms::Class>,
         )> = Vec::new();
-        for &(name, type_, value) in names {
-            stands_for.push(match value {
-                Value::Local(local) => Some(local),
-                _ => None,
-            });
+        for &(name, type_, _) in names {
             given.push((Some(statement.token_text(name)), type_, None));
         }
         for &handed in carried {
             let local = crate::loops::standing(check, handed)?;
-            stands_for.push(Some(local));
             let mark = check.run().mark_of_local(local);
             given.push((handed.name, check.local_type(local), mark));
         }
@@ -1488,8 +1534,24 @@ impl Rows {
                 check.run_mut().enter(name, local);
             },
             // A join point gives its type over its binders; a label gives
-            // the type of its sequence.
+            // the type of its sequence. Where the meeting of the ends is
+            // not decided, the join point's is an unknown under its
+            // binders, which the meeting solves to what it decides, read
+            // over them (`meetings.rs`, `read_under`).
             |check, _| {
+                if let Some(meeting) = meeting {
+                    let typed = crate::expression::unknown_type(check, at_node(body))?;
+                    let value = check.value(&typed)?;
+                    let inner = check.waits_on(value)?.ok_or(Wrong::Malformed)?;
+                    let rebinding = crate::loops::Rebinding::standing_for(stands_for.clone());
+                    crate::meetings::read_under(
+                        check,
+                        meeting,
+                        (inner, rebinding),
+                        (depth, given.len()),
+                    );
+                    return Ok(typed);
+                }
                 let naming = if over_binders {
                     naming(given.len())
                 } else {
@@ -1749,10 +1811,9 @@ impl Rows {
                 check.label_begins(Fresh::NEW, &mut writing.sequence, None, |check, _| {
                     Self::join_signature(
                         check,
-                        kind,
-                        node,
+                        (kind, node),
                         (&names, &carried, &[]),
-                        (expected, false),
+                        (expected, false, None),
                     )
                 })?;
             check.run_mut().enter(None, binding.name());

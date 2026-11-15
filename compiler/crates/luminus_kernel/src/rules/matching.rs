@@ -1485,25 +1485,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Whether the rule of a `match` on a value of `type_` reads the
-    /// class of its motive before it asks a branch: a proof gives data
-    /// only to a proposition, and a class of a quotient owes a proof where
-    /// it gives data. For a driver that would find the motive once the
-    /// branches are walked. O(the class of the type).
+    /// class of its motive before it asks a branch: a proof that gives
+    /// data only to a proposition, and a class of a quotient, which owes
+    /// a proof where it gives data (`motive_matters`). For a driver that
+    /// would find the motive once the branches are walked. O(the class of
+    /// the type).
     ///
     /// # Errors
     ///
-    /// At the bound of the check.
-    pub fn reads_motive(&mut self, type_: Value<R::Unknown>) -> Result<bool, Wrong> {
-        if self.is_proposition(type_)? {
-            return Ok(true);
-        }
+    /// At the bound of the check, and the unknown the type waits on.
+    pub fn reads_motive(&mut self, type_: Value<R::Unknown>) -> Result<bool, Refusal<R::Unknown>> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
-            return Ok(false);
+            return Ok(self.is_proposition(type_)?);
         };
         let former = self.state.region.rigids[rigid.0];
-        Ok(self.is_known(former.global(), |known| {
-            matches!(known, luminus_terms::Known::Quotient { .. })
-        }))
+        Ok(self.motive_matters(former, type_)?.is_some())
     }
 
     /// Ends what a probe defined.

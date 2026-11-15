@@ -275,14 +275,20 @@ pub(crate) fn ended_with_statement<'s>(check: &mut Ck<'s>, node: Node, depth: us
 
 /// The ends of the cells bound since the scope stood at `depth`, the last
 /// first, written where a path leaves their scope by a jump or an end of
-/// a part: they stay cells on the other paths. The answer is the
-/// addresses ended. O(the binders since `depth`).
+/// a part: they stay cells on the other paths. A cell of a statement
+/// bound in front of the statement around a block with no statement of
+/// its own (`Writing::lent`) is that statement's, and ends with it. The
+/// answer is the addresses ended. O(the binders since `depth`).
 pub(crate) fn ended_at<'s>(
     check: &mut Ck<'s>,
     node: Node,
     depth: usize,
     of_statement: bool,
 ) -> Elab<Vec<Local<Unknown>>> {
+    let lent = matches!(
+        check.run().context.last::<crate::front::Front>(),
+        Some(crate::front::Front::Writing(writing)) if writing.lent
+    );
     let ending: Vec<(Local<Unknown>, Cell)> = check.run().scope[depth..]
         .iter()
         .rev()
@@ -290,7 +296,10 @@ pub(crate) fn ended_at<'s>(
             Value::Local(local) => cell_of(check, local).map(|cell| (local, cell)),
             _ => None,
         })
-        .filter(|(_, cell)| cell.of_statement || !of_statement)
+        .filter(|(_, cell)| match cell.of_statement {
+            true => of_statement || !lent,
+            false => !of_statement,
+        })
         .collect();
     let mut ended = Vec::with_capacity(ending.len());
     for (at, cell) in ending {

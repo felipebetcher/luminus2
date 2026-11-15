@@ -33,6 +33,18 @@ use crate::rules::run::Part;
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::value::{Arguments, Elimination, Global, Neutral, RigidNode, Value};
 
+/// What a `match` owes where its motive is no proposition, of a value
+/// whose type makes it ask (`Check::motive_matters`).
+#[derive(Clone, Copy)]
+pub(crate) enum Owed {
+    /// A class of a quotient: the proof that related values give one
+    /// value.
+    Proof,
+    /// A proof that gives data only to a proposition: the motive must be
+    /// one.
+    Proposition,
+}
+
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
 /// A binder as a variable, with its type.
@@ -189,7 +201,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What rule 4 asks of a `match`: `former` is the type of the
     /// scrutinee at its arguments, and `motive` the type of the `match`.
     /// The answer is whether the `match` is on a class of a quotient and
-    /// owes the proof that related values give one value.
+    /// owes the proof that related values give one value. The motive is
+    /// read only where the answer depends on it (`motive_matters`), so a
+    /// driver that finds the motive once the branches are walked waits on
+    /// nothing elsewhere.
     ///
     /// # Errors
     ///
@@ -200,16 +215,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         scrutinee_type: Value<R::Unknown>,
         motive: Value<R::Unknown>,
     ) -> Rule<'s, bool, R> {
+        let Some(owed) = self.motive_matters(former, scrutinee_type)? else {
+            return Ok(false);
+        };
         if self.is_proposition(motive)? {
             return Ok(false);
         }
+        match owed {
+            Owed::Proof => Ok(true),
+            Owed::Proposition => Err(Wrong::Fault(FaultKind::DataOutOfProof).into()),
+        }
+    }
+
+    /// Whether what rule 4 asks of a `match` on a value of `former` depends
+    /// on its motive, and what is owed where the motive is no
+    /// proposition: a class of a quotient owes the proof that related
+    /// values give one value, and a proof of a type with several
+    /// constructors, or with a field that is no proof, gives data only to
+    /// a proposition. A proof of any other type gives what it holds to
+    /// any motive. O(the fields of its constructor).
+    pub(crate) fn motive_matters(
+        &mut self,
+        former: RigidNode,
+        scrutinee_type: Value<R::Unknown>,
+    ) -> Rule<'s, Option<Owed>, R> {
         if self.is_known(former.global(), |known| {
             matches!(known, Known::Quotient { .. })
         }) {
-            return Ok(true);
+            return Ok(Some(Owed::Proof));
         }
         if !self.is_proposition(scrutinee_type)? {
-            return Ok(false);
+            return Ok(None);
         }
         let parameters = self.state.parameters(&self.run, former.global())?;
         let constructors = self.state.constructor_globals(&self.run, former.global());
@@ -220,11 +256,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => false,
         };
-        if stands {
-            Ok(false)
-        } else {
-            Err(Wrong::Fault(FaultKind::DataOutOfProof).into())
-        }
+        Ok((!stands).then_some(Owed::Proposition))
     }
 
     /// A `match` that waits on a value of a type of one constructor,
