@@ -5,3 +5,12 @@ Box = type (n: Natural) { Made };
 shifted = function (n: Natural, b: Box(0 + n)) -> Box(n + 1) {
     b //~ ERROR LUS2001 expected="Box(n + 1)" found="Box(n)"
 };
+
+// A call of a definition that calls itself, stuck on a variable, is
+// written as the call: the sum of the `Natural` waits on `m`.
+stuck = function (n: Natural, m: Natural, b: Box(n + m)) -> Box(n) {
+    b //~ ERROR LUS2001 found="Box(n + m)"
+};
+grown = function (n: Natural, m: Natural, b: Box(n + .Successor(m))) -> Box(n) {
+    b //~ ERROR LUS2001 found="Box(n + .Successor(m))"
+};
