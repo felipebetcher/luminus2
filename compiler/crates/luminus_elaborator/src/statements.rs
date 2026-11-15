@@ -519,11 +519,11 @@ pub(crate) fn refuted_body(
     let refutation = match crate::equality::refuted_by_scope(check, expected.type_())? {
         Some(refutation) => refutation,
         None if dead => {
-            let Some(empty) = known_name(check, Name::Empty)? else {
+            let Some(empty) = role_mention(check, Role::Empty)? else {
                 return Ok(None);
             };
             let empty = check.as_expected(&empty)?;
-            let (_, proof) = unknown_at(check, empty, at_node(node), Role::Hole { owed: None })?;
+            let (_, proof) = unknown_at(check, empty, at_node(node), Purpose::Hole { owed: None })?;
             luminus_kernel::ProofPart::NoBranch {
                 scrutinee: Box::new(luminus_kernel::ProofPart::Value(check.value(&proof)?)),
                 motive: Box::new(luminus_kernel::ProofPart::Value(expected.type_())),

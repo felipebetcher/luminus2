@@ -1469,8 +1469,12 @@ fn read_back(
     }
     let typed = check.written_typed(type_)?;
     let expected = check.as_expected(&typed)?;
-    let (_, hole) =
-        crate::expression::unknown_at(check, expected, at_node(node), crate::unknowns::Role::Made)?;
+    let (_, hole) = crate::expression::unknown_at(
+        check,
+        expected,
+        at_node(node),
+        crate::unknowns::Purpose::Made,
+    )?;
     let hole = check.value(&hole)?;
     let Some(unknown) = check.waits_on(hole)? else {
         return Ok(None);
