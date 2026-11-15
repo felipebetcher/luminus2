@@ -19,7 +19,9 @@ a function is erased (`theory.md`, Three kinds of function: its result
 is of class `ghost` and no binder is used once), so `a` is held `ghost`
 and is not in hand. `tests/memory/filled.lus` (`not_in_hand`) already
 says so. The rows go into `tests/` with the hole in a body that runs:
-`function (a: Array(u64, 3)) -> u64 { f: Filled(a) = _; 0 }`. Written
+`function (a: Array(u64, 3)) -> u64 { f: Filled(a) = _; 0 }`, and the
+program as the audit wrote it stands beside it, marked LUS4005 with the
+reason in a comment. Written
 so, a parameter and a local are in hand today; a field (`b.cells`) and a
 tuple of values in hand are not.
 
@@ -70,6 +72,29 @@ goal's head, read by the driver**.
    `Split::Condition` for cases, as in `conditional.rs`, whose walk of
    a lemma's telescope it shares. The kernel checks the lemma applied as
    any call.
+   **Where the line is.** The library has one way to state each case:
+   - a judgment *of a type* that the kernel reads by the walk of the
+     type (`Objective`, `Splits`, `Capturable`, `Fractional`, the known
+     `Judgment`s): an `#[instance]` at a former, its premises walked.
+     The walk is the decision and the kernel runs it again; an instance
+     says what the walk cannot see inside a declared former;
+   - an equation of two values: `Computes`, a rule of computation;
+   - any other goal (about a value, as `Filled(v)`, `FilledCells(c)`,
+     `Full(c)`): `Gives`, keyed by the head of the goal and the patterns
+     of its arguments.
+   A `Gives` rule whose goal is a known judgment is LUS2051, so no goal
+   is stated two ways. Where a decider and rules both could answer, the
+   decider reads the type, then the value, then the driver asks the
+   rules: `Filled` "by the type, then the value, then the rules".
+
+   **Why a type of the library.** A rule is read off the type of its
+   lemma, as a rule of computation is: `Rule::read` reads a frozen block
+   and nothing else, so the kernel's tree and LUS2051 see the rule with
+   no table beside the block, and a reader of the lemma sees it is a
+   rule in what it states. A role names one member, and there are many
+   rules. An attribute would be a second record beside the type, read by
+   the elaborator alone, and could mark a lemma whose result has no goal
+   shape, which would need its own error.
 4. **The deciders read the type, then the value.**
    - `Filled(v)`: a fact; `Solid(T)` as a part at `v`; a type whose
      layout holds no array, `has_array(layout(T))` computed to `.No`, by
