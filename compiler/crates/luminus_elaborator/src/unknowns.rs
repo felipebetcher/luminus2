@@ -175,10 +175,23 @@ enum Undo<'s> {
     Made(Unknown),
 }
 
-/// Where an attempt began among the unknowns.
+/// Where an attempt began among the unknowns, with the floor of the
+/// attempt around it, which keeping it or giving it up restores.
 pub(crate) struct Mark {
     trail: usize,
     steps: usize,
+    at: Floor,
+    around: Floor,
+}
+
+/// How many of the steps woken and of the unknowns and walks no end of a
+/// statement looked at were there when the innermost attempt began. The
+/// attempt takes none of those: what it would take below its mark it
+/// could not give back. So a statement that began outside an attempt and
+/// ends inside it leaves what it made before the attempt to the end of a
+/// statement outside, which looks at it again.
+#[derive(Clone, Copy, Default)]
+struct Floor {
     ready: usize,
     unsettled: usize,
     unsettled_walks: usize,
@@ -201,6 +214,7 @@ pub(crate) struct Unknowns<'s> {
     kinds_least: HashSet<Unknown, WordBuildHasher>,
     trail: Vec<Undo<'s>>,
     attempts: u32,
+    floor: Floor,
     /// How many times an unknown was solved or its solution taken back.
     solved: u64,
 }
@@ -214,6 +228,7 @@ impl<'s> Unknowns<'s> {
         self.ready.clear();
         self.trail.clear();
         self.attempts = 0;
+        self.floor = Floor::default();
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -367,12 +382,16 @@ impl<'s> Unknowns<'s> {
         self.steps[step as usize].next
     }
 
+    /// The last step woken, above the floor of the innermost attempt.
     pub(crate) fn next_ready(&mut self) -> Option<u32> {
+        if self.ready.len() <= self.floor.ready {
+            return None;
+        }
         self.ready.pop()
     }
 
     pub(crate) fn clear_ready(&mut self) {
-        self.ready.clear();
+        self.ready.truncate(self.floor.ready);
     }
 
     /// Marks a step that waited as answered, and gives back what it was.
@@ -412,29 +431,37 @@ impl<'s> Unknowns<'s> {
         self.unsettled_walks.get(at).copied()
     }
 
-    /// An end of a statement has looked at the unknowns after `since`.
+    /// An end of a statement has looked at the unknowns after `since`,
+    /// and at none below the floor of the innermost attempt.
     pub(crate) fn unknowns_settled(&mut self, since: usize) {
-        self.unsettled.truncate(since);
+        self.unsettled.truncate(since.max(self.floor.unsettled));
     }
 
-    /// An end of a statement has looked at the walks after `since`.
+    /// An end of a statement has looked at the walks after `since`, and at
+    /// none below the floor of the innermost attempt.
     pub(crate) fn walks_settled(&mut self, since: usize) {
-        self.unsettled_walks.truncate(since);
+        self.unsettled_walks
+            .truncate(since.max(self.floor.unsettled_walks));
     }
 
     pub(crate) fn mark(&mut self) -> Mark {
         self.attempts += 1;
-        Mark {
-            trail: self.trail.len(),
-            steps: self.steps.len(),
+        let at = Floor {
             ready: self.ready.len(),
             unsettled: self.unsettled.len(),
             unsettled_walks: self.unsettled_walks.len(),
+        };
+        Mark {
+            trail: self.trail.len(),
+            steps: self.steps.len(),
+            at,
+            around: std::mem::replace(&mut self.floor, at),
         }
     }
 
     /// Keeps what was done since a mark.
-    pub(crate) fn keep(&mut self, _mark: Mark) {
+    pub(crate) fn keep(&mut self, mark: Mark) {
+        self.floor = mark.around;
         self.close();
     }
 
@@ -475,9 +502,10 @@ impl<'s> Unknowns<'s> {
             }
         }
         self.steps.truncate(mark.steps);
-        self.ready.truncate(mark.ready);
-        self.unsettled.truncate(mark.unsettled);
-        self.unsettled_walks.truncate(mark.unsettled_walks);
+        self.ready.truncate(mark.at.ready);
+        self.unsettled.truncate(mark.at.unsettled);
+        self.unsettled_walks.truncate(mark.at.unsettled_walks);
+        self.floor = mark.around;
         self.close();
     }
 
