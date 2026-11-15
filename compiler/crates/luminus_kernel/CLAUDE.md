@@ -262,11 +262,13 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   that stops at a branch on a variable of the program, read where it is
   computed or used where it is not closed, and a constant binder of a
   join point, are `UndecidedPath` (LUS2034): a write to a constant on a
-  path the checker does not decide. The replay keeps
-  whether its path is decided: a branch of a `match` whose subject is
-  not closed, and the body of a loop, are not, in the innermost function
-  that is no join point and that the checker does not run; a call of a
-  function the checker runs there is `UndecidedPath` too. A piece a
+  path the checker does not decide. Whether the path
+  the replay stands on is decided is asked where a call of a function the
+  checker runs stands (`path_decided`): the body of a loop is not, nor a
+  branch of a `match` that two constructors fit whose subject is not
+  closed where its branches begin or that the checker does not compute,
+  in the innermost function that is no join point and that the checker
+  does not run; such a call there is `UndecidedPath` too. A piece a
   pattern takes out of a constant is a constant (`is_constant`). A body of
   a function inside a standing is code that runs again. A binder whose
   type is a sort or a family of types of a function that runs is a key

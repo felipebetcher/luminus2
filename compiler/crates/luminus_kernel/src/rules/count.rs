@@ -670,10 +670,10 @@ enum Event<U, P> {
     EndFunction {
         place: P,
     },
-    /// The branches of a `match` on the subject of that event, where
-    /// one was taken apart.
+    /// The branches of a `match` on the subject of that event, of that
+    /// value, where one was taken apart.
     Branches {
-        subject: Option<u32>,
+        subject: Option<(u32, Value<U>)>,
     },
     Branch,
     /// The branch in work is of a constructor that does not fit: it is
@@ -981,6 +981,18 @@ pub(crate) enum Framed {
     Label,
 }
 
+/// The path in work, inside the innermost function that is no join point
+/// (`language/values.md`, Constants that change): the checker does not
+/// decide it in the body of a loop that runs, nor in a branch of a
+/// `match` it cannot decide, among those from `joins` on. In a function
+/// the checker runs it decides every path.
+#[derive(Clone, Copy, Default)]
+struct Path {
+    looping: bool,
+    joins: usize,
+    in_checker: bool,
+}
+
 struct FunctionFrame {
     tracked: bool,
     /// Whether the checker runs it: what its body runs makes nothing
@@ -989,8 +1001,8 @@ struct FunctionFrame {
     /// Whether the checker runs it or a function around it: every path
     /// in it is one the checker decides.
     in_checker: bool,
-    /// Whether the path around it was decided.
-    undecided: bool,
+    /// The path around it, given back where it ends.
+    path: Path,
     /// Whether it is the function of a join point, which closes over
     /// nothing: its body reads what is around it where it runs.
     join: bool,
@@ -1003,8 +1015,11 @@ struct FunctionFrame {
 
 struct Join<U, P> {
     number: u32,
-    /// Whether the path around the `match` was decided.
-    undecided: bool,
+    /// The subject the `match` takes apart, by its event, its value, and
+    /// whether it was closed where the branches began, before a branch
+    /// refined it: whether the checker decides the branch is asked of
+    /// them where something asks the path (`Check::path_decided`).
+    subject: Option<(u32, Value<U>, bool)>,
     trail: usize,
     /// The slots made before it: a slot made inside is of one branch.
     slots: usize,
@@ -1079,11 +1094,8 @@ struct Replay<U, P> {
     bound: Vec<u32>,
     /// Whether control never gets past this point of the path.
     never_returns: bool,
-    /// Whether the path in work is one the checker does not decide: a
-    /// branch of a `match` on a value that is not closed, or the body of
-    /// a loop that runs, inside the innermost function that is no join
-    /// point (`language/values.md`, Constants that change).
-    undecided: bool,
+    /// The path in work, for whether the checker decides it.
+    path: Path,
     /// The members whose functions stand around this point.
     members: Vec<Member>,
     /// The slot each subject that was taken apart filled, by its event.
@@ -1121,7 +1133,7 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
             trail: Vec::new(),
             bound: Vec::new(),
             never_returns: false,
-            undecided: false,
+            path: Path::default(),
             members: Vec::new(),
             taken: HashMap::default(),
             ghost_match: None,
@@ -2333,12 +2345,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The branches of a `match` begin, on the subject taken apart at
-    /// that event, where one was.
-    pub(crate) fn branches_begin(&mut self, subject: Option<u32>) {
+    /// that event, where one was, of that value.
+    pub(crate) fn branches_begin(&mut self, subject: Option<u32>, value: Value<R::Unknown>) {
         if self.count.erased == 0 {
             let event = self.count.events.len() as u32;
             self.count.open_branches.push((event, Vec::new()));
         }
+        let subject = subject.map(|subject| (subject, value));
         self.log(Event::Branches { subject });
     }
 
@@ -3228,7 +3241,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.count.place = place;
                 // A call the checker runs stands on a path it decides
                 // (`language/values.md`, Functions the checker runs).
-                if checked && replay.undecided && !replay.tracked() && replay.runs() {
+                if checked
+                    && !replay.tracked()
+                    && replay.runs()
+                    && !self.path_decided(replay, events)?
+                {
                     self.fault(FaultKind::UndecidedPath, None, None);
                 }
                 if no_term {
@@ -3307,18 +3324,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         .functions
                         .last()
                         .is_some_and(|frame| frame.in_checker);
-                let undecided = replay.undecided;
-                replay.undecided = match framed {
-                    _ if in_checker => false,
-                    Framed::Function => false,
-                    Framed::Loop => true,
-                    Framed::Label => undecided,
+                let path = replay.path;
+                replay.path = match framed {
+                    Framed::Function => Path {
+                        looping: false,
+                        joins: replay.joins.len(),
+                        in_checker,
+                    },
+                    Framed::Loop => Path {
+                        looping: true,
+                        in_checker,
+                        ..path
+                    },
+                    Framed::Label => Path { in_checker, ..path },
                 };
                 replay.functions.push(FunctionFrame {
                     tracked: kind == Kind::Tracked,
                     checked: kind == Kind::Checked,
                     in_checker,
-                    undecided,
+                    path,
                     join,
                     constant: replay.constant.take(),
                     bound: replay.bound.len(),
@@ -3335,28 +3359,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.close(replay, frame.bound, place)?;
                 replay.function_never_returned = replay.never_returns;
                 replay.never_returns = frame.never_returns;
-                replay.undecided = frame.undecided;
+                replay.path = frame.path;
                 replay.constant = frame.constant;
                 replay.leave();
             }
             Event::Branches { subject } => {
-                // A branch on a value that is not closed is a path the
-                // checker does not decide, where the checker does not run
-                // the function.
-                let undecided = replay.undecided;
-                if let Some(subject) = subject
-                    && replay.runs()
-                    && !replay
-                        .functions
-                        .last()
-                        .is_some_and(|frame| frame.in_checker)
-                    && !replay.closed(subject)
-                {
-                    replay.undecided = true;
-                }
+                let subject = subject.map(|(event, value)| (event, value, replay.closed(event)));
                 replay.join_number += 1;
                 replay.joins.push(Join {
-                    undecided,
+                    subject,
                     number: replay.join_number,
                     trail: replay.trail.len(),
                     slots: replay.slots.len(),
@@ -3406,7 +3417,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Event::EndBranches => {
                 let join = replay.joins.pop().ok_or(Wrong::Malformed)?;
-                replay.undecided = join.undecided;
                 // A `match` on a value out of the program whose branches
                 // ran nothing ran nothing.
                 if replay
@@ -3441,6 +3451,44 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Event::Splice { .. } | Event::Spliced { .. } => {}
         }
         Ok(())
+    }
+
+    /// Whether the checker decides the path the replay stands on: no loop
+    /// that runs is around it, and of each `match` around it, inside the
+    /// innermost function, at most one constructor fits or the subject
+    /// is closed and the checker computes it to a value form, or one
+    /// stuck only at a constant, which each copy decides. Asked where something stands
+    /// that only a decided path may hold, so that no other `match` pays
+    /// for it. O(the `match`es around, and the steps of each subject).
+    fn path_decided(
+        &mut self,
+        replay: &Replay<R::Unknown, R::Place>,
+        events: &[Event<R::Unknown, R::Place>],
+    ) -> Rule<'s, bool, R> {
+        let path = replay.path;
+        if path.in_checker {
+            return Ok(true);
+        }
+        if path.looping {
+            return Ok(false);
+        }
+        for join in replay.joins.iter().skip(path.joins) {
+            let Some((event, value, closed)) = join.subject else {
+                continue;
+            };
+            let constructors = match events[event as usize] {
+                Event::EnterSubject {
+                    kind: SubjectKind::Taken { constructors, .. },
+                    ..
+                } => constructors,
+                _ => 1,
+            };
+            // A closed subject names no variable a branch refines.
+            if constructors > 1 && (!closed || self.stuck_at(value, None)?.is_some()) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// The end of the outermost constant standing: what its part

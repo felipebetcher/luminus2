@@ -15,6 +15,12 @@ looped = function (x: u64) -> u64 {
     }
 };
 
+// Nor in a branch on a value the checker cannot compute.
+external where: function () -> Flag;
+outside = function () -> u64 {
+    match where() { .Yes { crc(poly = 1); 0 } .No { 0 } } //~ ERROR LUS2034
+};
+
 // A branch on a key is decided in each copy.
 on_key = function (k: constant Flag) -> u64 {
     match k { .Yes { crc(poly = 1); 0 } .No { 0 } }
@@ -38,4 +44,11 @@ in_checker = function (n: constant u64) -> constant u64 {
         crc(poly = n);
         walk.break(n)
     }
+};
+
+// A `match` that one constructor fits takes the same path whatever the
+// value.
+Single = free type { Only };
+single = function (s: Single) -> u64 {
+    match s { .Only { crc(poly = 1); 0 } }
 };
