@@ -41,6 +41,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   machine of evaluation, whose stack is already off the thread.
 - **Rows.** The oracle over every block of the base, in about the time of
   a landing before 51a.
+- **From unit 25.** `check.sh`'s one mutant of each kind does not tell a
+  needed hypothesis from an unused one; only `tunings=all` found it.
 - **Needs.** 51a's step 2.
 - **Size.** L, unknown until its plan.
 
@@ -107,6 +109,10 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From unit 10b.** `Stating::Instance` gets a site by the one rule of
   stated reads. The first of 19, 20 and 26 to call `Check::instance_at`
   adds its program to `tests/levels/stated_reads.lus`.
+- **From unit 25.** A fact no step of a certificate uses still stands in an
+  arithmetic proof, and proofs by `Objective`, `Splits` and `Capturable`
+  have no certificate, so they admit a hypothesis nothing reads. A rule
+  that a proof reads every hypothesis it names is about 40 lines.
 - **Library and model.**
   - An instance of `Plain` at the integer types and `Byte`.
   - "Of its thread" is `NoMask`, held only where an instance states it: an
@@ -116,49 +122,19 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Unit 19.
 - **Size.** M, about 2,500 lines.
 
-#### 25. Instances and operators
+#### 25b. Defaults and the holes before them
 
-- **Subject.** 1.6:
-  - `#[instance]` fills one table by head;
-  - two declarations of one trait at one former in one module are an
-    error;
-  - a binder whose head is still open is filled at the end of the
-    definition;
-  - an operator is the field of an instance, and stands only where the
-    operation is erased or an instruction (LUS2016, whose fix writes the
-    call);
-  - `decide(P)`.
-- **Compiler.** `operators.rs` loses the tables `row`, `instance` and
-  `decision`, and reads the instance's field.
-- **Rows.**
-  - a1.15: `a1/p2/attribute_instance.lus`.
-  - a5.21: `a5/m2/shown_instance.lus`.
-  - a5.22: `a5/m2/table_later.lus`.
-  - a5.23: `a5/m2/instance_twice.lus`, marked once the text gives the
-    code.
-  - a5.24: `a5/m2/operator_hidden.lus`.
-  - a3.10: `a3/p2/equal_outside_table.lus`.
-  - a3.11: `a3/p2/operator_own_instance.lus`.
-  - a3.13, a3.14: `a3/p2/decide.lus`.
-- **From unit 1.** `attributes::read` checks `instance`'s place and arguments, then
-  stops with LUS9004 (unit 2). This unit replaces that with the meaning,
-  and checks the semantic half of the place: an instance of a trait at a former, in the module of the trait or of
-  the former.
-- **From unit 22.** The printer does not write the arithmetic of the
-  machine as operators. It writes an operator only where one stands for
-  the call, so it reads the instance's field this unit makes.
-- **From unit 51a** (`errors.md`, What a run reports). An `instance` whose
-  definition failed is absent from the table. A hole that searched the
-  table rests on the failed instances at its head and former, so the
-  cause is reported there. Weigh whether another instance could then fill
-  the hole and change a meaning.
-- **Library and model.** One `#[instance]` per pair of trait and former,
-  in the prelude, `fixed_integers.lus`, `memory.lus`, `floats.lus` and
-  `rationals.lus`.
-- **Needs.**
-  - Units 17 and 23.
-  - From section 3, the code of coherence.
-- **Size.** L, about 3,000 lines.
+- **Subject.** A default and the implicit holes of earlier binders are
+  filled in an order the elaborator does not settle:
+  - LUS7001 (`FunctionUnexpected`) where `Order`'s typed-lambda default for
+    a decision meets an instance whose laws are written `_`;
+  - a default does not stand while the implicit holes of earlier fields
+    are open, since defaults are filled before those holes are solved.
+    `orders.lus` works around it with named entries.
+- **Rows.** The two cases, from unit 25's report, and the named entries of
+  `orders.lus` written back as they were.
+- **Needs.** Nothing.
+- **Size.** S to M.
 
 #### 26. Moves through traits
 
@@ -282,6 +258,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From unit 23.** The number of a fixed integer and `bits_of` are
   stated as `Known::View`. Reading them as views, with their range, is
   this unit's.
+- **From unit 25.** `fits_expected` compares binder names, so an expected
+  type written with operators failed. A comparison by shape removes it.
 - **Library and model.**
   - The views `natural` and `integer`, with `integer_injective` and the
     range laws, in `fixed_integers.lus`.
@@ -948,6 +926,8 @@ each unit researches before it builds.
 - **From unit 17.** `Elaborated::roles_read` is recorded and read by
   nothing. The record of what a block depended on reads it beside
   `names_read`.
+- **From unit 25.** An absent instance is not recorded as something an
+  answer depended on.
 - **Rows.** A warm run of an unchanged program reads records and
   elaborates nothing. A change of one line redoes its block and its
   readers.
@@ -1137,7 +1117,8 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | One budget for a goal and every goal asked under it (`Searching`), spent by the questions of cases and every arithmetic search; `luminus_decide::decide(problem, &mut budget)`, measured in word operations (`Limits::operations`, `Integer::words`, `Rational::words`); a failure that reads an unsolved unknown waits and is not split | elab `elaboration.rs`; `luminus_decide`; kernel `run.rs` | 24 (done) | 28, 30, 31, 32, 43 |
 | What a run reports: an error of a file reached only through a root is reported where a definition of the paths that failed rests on it (a mention, a role a form reads, a lemma whose rule is on a head it mentions), once, at its place, with a note (`errors.md`, What a run reports) | `luminus_cli/src/check.rs` (`reached_failures`) | 51a (done) | 25 (a hole rests on the failed instances it searched), 51 |
 | `Head`: a declared former, or a value that does not reduce (a variable, a chain of fields and calls such as `A.Owned`), in `Asked`, `unify::Token` and `addresses::Root::Head`; `candidates` and `at_class` take `asked.key()`; `role_head(check, Role)`; the open arguments of a request matched as one pattern (`request.rs`, `matching`); the kernel's `given_last` and `fill` (a key binder is not given last) | elab `tokens/`, `unify.rs`, `addresses.rs`; kernel | 16b (done) | 26, 33, 34, 35, 47 |
-| The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted. `Elaboration::instance(slot) -> InTable::{Declared(block or none, member), RestsOn(name, Failure), Absent}`, with `operators::slot_of(type)` and `operators::applied(target, at)`; every place that decides a hole asks the table first. Kernel: the instance's member states `Known::Instance { judgment, former }`, checked at admission; `Check::instance_at(judgment, former_block, former_member) -> Option<Value>`; the mention keyed by `Stating::Instance(judgment)`. `Judgment` is in `luminus_terms`: a unit that adds a judgment adds its variant there. `unit-25-instance-roles.py` rewrites `#[role(x_of_y), instance]` as `#[instance]` | elab `names.rs`, `operators.rs`; kernel `run.rs`, `known.rs`; `luminus_terms` | 25 | 19, 20, 26 (instances of judgments), 34, 47, 49 |
+| An operator, `decide(P)` and the printer read the field of the instance they find; an instance counts from its statement on, or from its declaration where declared ahead; `Order` holds the ghost decisions (`decide_less`, `decide_less_or_equal`, `decide_equal`), `DecidableOrder` and `DecidableEquality` the ones that run | elab `operators.rs`, `printer.rs`; `library/orders.lus` | 25 (done) | 26, 29, 49 |
+| The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted. `Elaboration::instance(slot) -> InTable::{Declared(block or none, member), RestsOn(name, Failure), Absent}`, with `operators::slot_of(type)` and `operators::applied(target, at)`; every place that decides a hole asks the table first. Kernel: the instance's member states `Known::Instance { judgment, former }`, checked at admission; `Check::instance_at(judgment, former_block, former_member) -> Option<Value>`; the mention keyed by `Stating::Instance(judgment)`. `Judgment` is in `luminus_terms`: a unit that adds a judgment adds its variant there. `unit-25-instance-roles.py` rewrites `#[role(x_of_y), instance]` as `#[instance]` | elab `names.rs`, `operators.rs`; kernel `run.rs`, `known.rs`; `luminus_terms` | 25 (done) | 19, 20, 26 (instances of judgments), 34, 47, 49 |
 | Moves of a token as calls through traits | elab `tokens/moves.rs`, `tokens/mod.rs` (`halved`, `joined`, `part_taken`), `tokens/mend.rs` (`emptied`), `tokens/frozen.rs` (`thawed`) | 26 | 34, 35, 47 |
 | The one meeting of a part with its type expected, which casts where the two are one function at arguments proved equal: `expression::checked` (`fit_or_cast` is gone); a value read as a function at its arguments, `Check::application`, and a path through applications, `Step` (`Unfold`, `Function`, `Argument`) for `Check::at_path` and `Check::replaced` | elab `expression.rs`, `casts.rs`; kernel `shape.rs` | 27 (done) | every unit that adds a form (`checked`), 16 (`cast_where_equal`, `replaced`) |
 | The search: a request read (`request.rs`, `read`, `Asked { types }`), each fixed argument by conversion then decided equality (`same_argument`, `answering`), facts (`facts.rs`), the requests of a call planned before any move: one candidate first, fixed parts, shares (`mod.rs`, `search_call`, `shared`), a fixed part's rest `part_rest` of `memory.lus`, a token cast in front (`address.rs`, `cast_in_front`) | elab `tokens/` | 16 (done), then 16b | 26, 33, 34, 35, 40, 41, 47 |
@@ -1245,10 +1226,10 @@ time. Where they meet, it is in a few lines. Done, and so out of the
 lanes: units with no section left.
 
 1. **Copies and cells:** 39 → 36 [33] → 38 [32, 33] → 49 [25]
-2. **The search:** 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
+2. **The search:** 25b → 26 [20] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 28 → 30 → 50
 4. **The count:** 11b → 19 [25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
-5. **Numbers and roles:** 25 → 29 → 43 → 44 [20, 40] → 46 [45]
+5. **Numbers and roles:** 29 → 43 → 44 [20, 40] → 46 [45]
 6. **Rules:** 31 → 32 (31 needs only 17 and 24, both done, so it can start now)
 
 Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
@@ -1266,7 +1247,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 11b, 25, 28 and 39 run; 31 can start.
+Today 11b, 19, 28, 31 and 39 run; 29 and 25b start as lanes free.
 
 ### Where to start the research, by unit
 
