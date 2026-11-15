@@ -40,7 +40,22 @@ whichever part of the codebase the cause is in and whoever wrote it. A
 way around it is not written: a helper lemma, an entry spelled out, a
 test changed to avoid the case each hide the defect from the next
 program that reaches it, and you are the one who holds the program that
-shows it. Find the cause before you decide its size. Where it is another
+shows it. Find the cause before you decide its size.
+
+A fix is done when writing the defect again fails, in the commit that
+writes it, with nobody remembering to look. Merging two copies into one
+function leaves the third to be written tomorrow by a session that does
+not know the function exists; so does a principle in a `CLAUDE.md`. What
+fails is one of: a type that cannot hold the wrong state (a constructor
+private to its one maker, a value a function must be given), a lint
+(`compiler/clippy.toml`), or a line of the structure test
+(`luminus_cli/tests/structure.rs`: `DECIDERS` lists each question that
+has one answerer and who may match its pattern). The report names, for
+each defect, which of these now refuses it; a defect with none is not
+fixed, and says why none can be written. #1011 reads the diff of each
+closing unit for this.
+
+Where it is another
 unit's subject and too large to carry, tell the coordinator the cause
 and the program before you go on, and the plan gives it a unit that
 yours then waits for where it needs it.
