@@ -29,7 +29,6 @@ use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::{Event, FaultKind, SubjectKind};
 use crate::rules::run::{Run, Wrong};
-use crate::rules::value::Origin;
 use luminus_structures::Set;
 
 pub(super) struct Runs<P> {
@@ -99,7 +98,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
         }
         if !paths.before_constant(using.binder)
             && let At::Taken { event } = using.base
-            && let Origin::Constant = check.state.region.locals[using.local.0].origin
+            && check.is_constant(using.local)
         {
             // A `match` on a constant is decided in each copy.
             self.decided.insert(event);

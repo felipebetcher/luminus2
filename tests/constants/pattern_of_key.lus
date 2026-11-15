@@ -6,3 +6,16 @@ pattern_of_key = function (p: constant Pair) -> Flag {
     .Both(a, b) = p;
     pick(flag = a)
 };
+// A `match` on such a name is decided in each copy, as one on the key: a
+// `Natural` has no bytes for code to look at.
+field_of_key = function (count: constant Natural) -> u64 {
+    match count {
+        .Zero { 0 }
+        .Successor(less) { match less { .Zero { 1 } .Successor(more) { 2 } } }
+    }
+};
+// A name bound to a key is the key.
+name_of_key = function (count: constant Natural) -> u64 {
+    other = count;
+    match other { .Zero { 0 } .Successor(less) { 1 } }
+};

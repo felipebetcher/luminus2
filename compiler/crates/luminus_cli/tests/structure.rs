@@ -676,6 +676,48 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // Whether a local is a constant of the definition in work is asked
+    // of `Check::is_constant`, which follows a field a pattern took out
+    // of one and a name bound to one: a rule that looked at the origin
+    // alone took a `match` on such a name for one that runs.
+    (
+        "Origin::Constant",
+        "luminus_kernel/",
+        &[
+            (
+                "luminus_kernel/src/rules/constant.rs method is_constant",
+                "the one answer",
+            ),
+            (
+                "luminus_kernel/src/rules/count.rs method bound_constant",
+                "the maker: a binder the checker computes",
+            ),
+            (
+                "luminus_kernel/src/rules/action.rs method variable_known",
+                "how a variable is held, for the verdict of a call through it",
+            ),
+            (
+                "luminus_kernel/src/rules/class.rs method held_local",
+                "the class a local is held at",
+            ),
+            (
+                "luminus_kernel/src/rules/replay.rs free closed_by_origin",
+                "closed by the origin alone; a field and a name are followed by their events (`closed.rs`)",
+            ),
+            (
+                "luminus_kernel/src/rules/replay.rs method replay",
+                "a mention of a key is made again, and counts no use",
+            ),
+            (
+                "luminus_kernel/src/rules/replay/closed.rs method bound",
+                "a constant is judged once, where its value is computed",
+            ),
+            (
+                "luminus_kernel/src/rules/replay/compiled.rs method bound",
+                "a key has no cell in the frame, so no layout is asked of it",
+            ),
+        ],
+    ),
     // A part meets the type expected of it in one place, which takes up
     // what the meeting woke before the part is read (`expression.rs`,
     // `checked`): a part left woken and not taken up is read open by the
