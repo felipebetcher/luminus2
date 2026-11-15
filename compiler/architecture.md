@@ -520,7 +520,9 @@ finding the kinds wakes it. A block is written once. Freezing writes each kind f
 term, so a frozen block states every kind and the kernel reads it as
 stated.
 
-The count of uses is a log and its replay (`count.rs`). A rule of typing
+The count of uses is a log (`count.rs`) and its replay (`replay.rs`): one
+engine over the paths, and analyses that each keep their own state, the
+count among them. A rule of typing
 says where each part it asks for stands, erased, given to a binder, the
 result of a function, and logs each local bound and each use; neither
 driver counts. When a member is whole its log is replayed: a use fills

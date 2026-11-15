@@ -198,7 +198,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   read by its fields (`class_under_tracked`): a field or a binder marked
   so, a field a `match` takes out of such a value (`held_local`), and a
   part a value is built of where the value is held so (`count.rs`,
-  `held_inside`, and its replay in `held_position`). A tracked function
+  `held_inside`, and its replay in `replay.rs`, `held_position`). A tracked function
   holds every part but an argument of a callee that runs so, and an
   argument of a tracked callee is held so from any caller
   (`Given::TrackedBinder`).
@@ -208,13 +208,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   ask it. A mark written inside a type is owed of its class
   (`Check::mark_inside`, `TypeClass::changed_by`) and leaves no trace in
   the term.
-- `count.rs` is the count of uses. A rule of typing says where each part
-  stands before it asks its driver for the part, and logs what it binds
-  and what is used; `Check::settle` replays the log of a member once the
-  member is whole, and answers what it refuses. Both runs write the same
-  log and replay it by the same code, so the kernel takes no count on
-  trust. A use fills the slot of its local in O(1), and the branches of a
-  `match` are joined on a trail of the slots they filled. A driver that
+- `count.rs` is the log of the count of uses. A rule of typing says
+  where each part stands before it asks its driver for the part, and logs
+  what it binds, what is used and each call; `Check::settle` replays the
+  log of a member once the member is whole, and answers what it refuses.
+  Both runs write the same log and replay it by the same code, so the
+  kernel takes no count on trust. A driver that
   walks a part later than where it stands marks the place
   (`Check::later`) and walks it inside `Check::resume`: its events are
   replayed where the part stands. Whether the path to what is walked now
@@ -225,6 +224,18 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   statement went on. A record a statement opened into names holds its
   fields there (`opened_into_names`), and a use that read a field of it
   on the way is told from a use of it whole (`spent_through_field`).
+- `replay.rs` is the replay of that log: one engine that walks the
+  paths once (positions, statements in front, the scope with how each
+  binder is held, functions, `match`es, where control never gets, the
+  outermost constant standing) and calls each analysis at fixed hooks
+  (`Analysis`), each with its own state and its own join. `uses.rs` is
+  the count: a use fills the slot of its local in O(1), and the branches
+  of a `match` are joined on a trail of the slots they filled.
+  `closed.rs` is what the checker computes and whether the path is
+  decided, `runs.rs` what runs and where nothing does, and `region.rs`
+  the atomic region: while an `Opened` (`Known::Opened`) of an
+  invariant that is not `.Local` is held, a call that runs is one
+  instruction (`Known::Instruction`), LUS4024 and LUS4029.
 - `action.rs` is rule 6 of Rules. A block states on each definition
   whether it is an action, with a rank; the rule of a mention and the rule
   of a call log the reasons a body gives, the replay of the count keeps
@@ -253,7 +264,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`Standing::Constant`, `Event::EnterConstant`, `At::Checked`): nothing
   is counted there, and a use of a local bound outside it that is a
   variable of the program is `NotClosed`, read off the closed bit each
-  slot of the replay carries (`Slot::closed`, derived from `Origin` and
+  binder of the replay carries (`closed.rs`, derived from `Origin` and
   `Holding` with no rest, a binding closed where its value is: from the
   first event of its value's walk, which a statement bound in front of
   the one in work takes from where its part `Began`). At the
