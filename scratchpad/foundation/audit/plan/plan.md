@@ -94,6 +94,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 
 #### 2. Limits and the codes of what is not built (done)
 
+- **Done**, on `main`. What it left is placed in units 5, 6b and 54.
 - **Subject.** 1.17 and `s2 f6`. Every budget is a setting of the run,
   and passing one is LUS9002. A form not built is LUS9004. LUS9003 is a
   fault alone.
@@ -114,9 +115,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a1.12, its effect half: a definition that passes a budget of the run
     and checks under `#[budget(n)]`.
   - a7.38: a test of the command.
-  - a7.39: `a7/m2/budget.lus`.
-  - a7.40: one probe of a form still not built, marked LUS9004. The
-    unit that builds the form turns the mark.
+  - a7.39: `a7/m2/budget.lus`. It now passes at `c = 16` with no
+    `#[budget(1000)]`, so it no longer shows the attribute doing anything:
+    a1.12 does.
+  - a7.40: `#[unfold_closed]`, marked LUS9004, since `variadic.lus` is
+    built. Unit 29 turns the mark.
   - The "not read yet" LUS9003s of a3, a4 and a6 become LUS9004. This
     closes no row: each row stays with its mechanism.
 - **From unit 1.**
@@ -287,6 +290,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   `ghost`, a `linear` one `tracked`). Today one passed to a tracked callee,
   to `self` or into its result is LUS4001 (memory 1483, 1499; mutex 398):
   `library/programs/tracked_argument.lus`, `library/programs/tracked_binder_linear.lus`.
+- **From unit 3's model.** Whether `Self` may stand under a `positive`
+  argument of a declared former is with #959. #964 found the lemma owed
+  for `Trade`'s `Get` false as stated, and proved what holds. Once the
+  text decides, this unit brings the walk's positivity level with it. It
+  is the next unit on the walk.
 - **Library and model.** `lowest` on `Invariant`'s `P` and on the kept
   part of `Trade`, in `library/` and `tests/std`.
 - **Needs.** Unit 3.
@@ -326,11 +334,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Size.** M, about 2,500 lines. Eleven rows. The `type` nothing binds
   is the one of substance.
 
-#### 6b. Two faults the kernel shows
+#### 6b. Faults no unit's subject owns
 
-- **Subject.** Two faults that no unit's subject owns, where the kernel
-  is given something the elaborator or the oracle got wrong. Faults come
-  first, so they get a small unit of their own:
+- **Subject.** Faults that no unit's subject owns. Faults come first, so
+  they get a small unit of their own:
   - inside a `type` nothing binds, the label of an enclosing `type` that
     itself closes over locals of a block points at binders that are not
     there. This is untested, and likely a fault. The fix is to close the
@@ -338,14 +345,21 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - the oracle's copy of a block is refused (Malformed) for `Counted =
     free type { (a: u64, b: u64) }; built = function (x: u64, y: u64) ->
     Equal(Counted.(a = x, b = y).a, x) { .Reflexivity };`. It predates
-    unit 8 (from unit 8).
-- **Rows.** The program above, and one with a `type` nothing binds, inside
-  another such `type` that closes over a block's locals, whose label it
-  names.
+    unit 8 (from unit 8);
+  - the stacks one definition grows stay for the next. A definition with
+    a smaller `stack` budget may then use stacks an earlier one grew, so
+    the answer depends on the order of the definitions. "A limit only
+    refuses" forbids that (from unit 2).
+- **Rows.**
+  - The program above.
+  - A `type` nothing binds, inside another such `type` that closes over
+    a block's locals, whose label it names.
+  - Two definitions, one that grows the stack and one under a smaller
+    `stack` budget, that give the same report in either order.
 - **Library and model.** None.
 - **Needs.** Unit 6.
-- **Size.** S, about 1 hour, unless the oracle's copy shows a cause in
-  how blocks are shared.
+- **Size.** S, about 1.5 hours, unless the oracle's copy shows a cause
+  in how blocks are shared.
 
 #### 7. The C boundary in the checker (done)
 
@@ -1713,6 +1727,11 @@ each unit researches before it builds.
 - **From unit 7.** The C symbol of an `external` is kept beside the frozen block
   (`Elaborated::symbols`), not in it. A record holds the block, and the
   backend reads the block, so the symbol moves into the block here.
+- **From unit 2.** `FreezeError::TooLarge` is still LUS9002, but it is a
+  limit of the block format (fields of 24 bits), not a budget of the run,
+  and no option raises it. Its code and wording wait on the text, which
+  names only budgets (section 2). The format's limits are this unit's,
+  since it writes blocks as their words.
 - **Rows.** A warm run of an unchanged program reads records and
   elaborates nothing. A change of one line redoes its block and its
   readers.
@@ -2077,6 +2096,13 @@ LUS2053 (18), and `give().made` (15). A term read twice is no rule but a
 cost of `reading.rs` (23). `library.md`, `main`, lists no `Blocking`,
 which the library expects: unit 44 replaces `Blocking`.
 
+From unit 2: what code a limit of the block format gives
+(`FreezeError::TooLarge`, today LUS9002), since `errors.md`, Limits,
+names only budgets of the run (unit 54).
+
+From unit 3's model: whether `Self` may stand under a `positive`
+argument of a declared former (unit 5).
+
 ---
 
 ## 3. What may be built beside the main line
@@ -2106,7 +2132,9 @@ but none of these builds the compiler.
   - **The polarities unit 3 declares**, as lemmas proved on the Mac:
     `Trade` monotone in the sides it is positive or negative in, and
     `Pointer(T)` depending on `T` only through its size. `Array`'s
-    `strict` binder is owed the same way.
+    `strict` binder is owed too. The lemma for `Trade`'s `Get` was false
+    as stated. #964 proved what holds, and the rule it bears on is
+    unit 5's.
   - **The rule of a turn that waits** (1.14). Its first stage stands:
     `waits/termination.v` proves it over an abstract system of threads,
     in the fixed form unit 44 builds, and `waits/counterexample.v` shows
@@ -2127,7 +2155,7 @@ but none of these builds the compiler.
 
 | Stage | Units | Hours |
 |---|---|---|
-| 1. Defects | 19 (1 to 16, 6b, 16b, and 22) | about 48 |
+| 1. Defects | 19 (1 to 16, 6b, 16b, and 22) | about 48.5 |
 | 2. The checker whole | 34 (17 to 51, less 22) | about 94 |
 | 3. The cache | 4 (52 to 55) | about 12 |
 | 4. Code generation | 6 (56 to 61) | about 18 |
