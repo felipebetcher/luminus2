@@ -218,7 +218,11 @@ elaborator's answers above it (`Failure::Refuted`, `Quietly`,
 - Unit 11b: the rollback left the count's stacks, the stacks of
   mentions, the refinements in force and `ran`; fixed at the mechanism,
   each struct now names every field. Rolling back level nodes then broke
-  the admission, which holds them by index. **[report]**
+  the admission, which holds them by index. **[report]** In the kernel
+  this reached the mechanism: a field added does not compile until it
+  says how it comes back. The elaborator's `give_up` still clears
+  `run.differ` and truncates `run.inversions` by hand (`elaboration.rs`,
+  `1484d1e6`). **[code]**
 - Unit 39: a field added to `Walking` has to be restored by length in a
   trial, by hand. **[report]**
 - Unit 9b: a trial spanned the end of a block, which `logs.rs` forbids by
@@ -274,9 +278,19 @@ were the answer.*
   and under its refinement (`unify.rs`, `in_own_scope`, `stand_under`),
   since six deciders read the scope where the walk stood. **[code]**
 
-*The table it read.*
+*The table it read, or a key that leaves out what the answer read.*
 - Unit 25: a lookup that finds no instance is not recorded as something
   the block depended on (open; unit 54). **[report]**
+- Unit 11b (`1484d1e6`): the oracle mutated a block once by a print of
+  its terms alone, so two blocks that differ in what they import or
+  state of a member were one, and 297 blocks were never mutated. The
+  print now reads the print of each block it names and what it states
+  of each member. **[code]**, the commit. One case: the key was widened
+  by hand to what the answer reads, which is the record of reads of
+  unit 54 for a block.
+- Unit 16b (open, unit 33): opening and meetings compare the heads of
+  two chains by their key alone, so `F(x).Owned` and `F(y).Owned` share
+  one. **[report]**
 
 **What is wrong.** Every one of these is an answer that does not say
 what it rested on, used where that no longer held, or a "no" given of
@@ -607,6 +621,18 @@ name or a copy of a handle, where the structure could hold it as a value.
   as a binder at the fuel path. **[report]**
 - Unit 11b: a copy took the tries inside it by occurrence numbers the
   change had shifted. **[report]**
+- Unit 11b (`1484d1e6`): a run wrote other blocks from run to run. The
+  standard hash maps iterate in the order of a hash seeded per process,
+  which for a key holding an address changes with the allocator; and
+  the hypotheses in scope stood in the order of the addresses of the
+  blocks their heads name, so a decided hole wrote `many` in one run and
+  `holds.0` in another. Fixed at the mechanism: every map and set is
+  `luminus_structures::Map` or `Set`, which iterate in the order of
+  insertion, `clippy.toml` refuses the standard ones, and the hypotheses
+  stand in the order they were entered. **[code]** The kind is ruled out
+  by structure. Keys still name a block by its address
+  (`constructors::address`, `Arc::as_ptr` in `equality.rs`), which no
+  longer orders anything.
 - Unit 1b: an attribute was read by its place or the shape of its
   argument. **[report]**
 - Units 17b, 25, 29: a role's expected type compared binder names; a
