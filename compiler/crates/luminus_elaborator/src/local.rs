@@ -21,7 +21,10 @@
 //! `type` a block binds is a former over the same locals, before its
 //! declared parameters, and its name and `Self` are the former at them.
 //! The label of a `type` being written names it in its body as `Self`
-//! does, innermost first (`TypeLabel`, a frame of the context).
+//! does, innermost first (`TypeLabel`, a frame of the context). A member
+//! written inside that body closes over the locals of each label it
+//! names, as over a local it names, and the label there is the former at
+//! the binders of that member that stand for them.
 //!
 //! A `type` that nothing binds is the same former, and its value where
 //! it is written is the former at those locals. Once it has its last
@@ -102,14 +105,19 @@ pub(crate) fn has_key(check: &Ck<'_>, node: Node) -> bool {
 }
 
 /// The locals of the scope a part names, and those their types name, in
-/// the order of the scope.
+/// the order of the scope. The label of a `type` around it names the
+/// locals that `type` closes over, since the label stands for the former
+/// at them.
 fn mentioned<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Vec<Closed<'s>>> {
     let statement = check.run().statement;
     let mut named: Vec<&'s str> = Vec::new();
     crate::blocks::walk_from(
         statement,
         node,
-        &|name| crate::loops::local_of(check, name).is_some(),
+        &|name| {
+            crate::loops::local_of(check, name).is_some()
+                || label(check, name).is_some_and(|label| label.closed.is_some())
+        },
         &mut |name, _| {
             let text = statement.token_text(name);
             if !named.contains(&text) {
@@ -120,8 +128,19 @@ fn mentioned<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Vec<Closed<'s>>> {
     );
     let mut closed: Vec<(usize, Closed<'s>)> = Vec::new();
     for name in named {
-        if let Some((Value::Local(local), depth)) = crate::loops::local_of(check, name) {
-            closed.push((depth, closed_local(check, name, local)));
+        let locals = match crate::loops::local_of(check, name) {
+            Some((Value::Local(local), depth)) => vec![(depth, name, local)],
+            Some(_) => Vec::new(),
+            None => label(check, name)
+                .and_then(|label| label.closed)
+                .map(|items| standing_for(check, &items))
+                .transpose()?
+                .unwrap_or_default(),
+        };
+        for (depth, name, local) in locals {
+            if !closed.iter().any(|(_, held)| held.local == local) {
+                closed.push((depth, closed_local(check, name, local)));
+            }
         }
     }
     // The locals the types of those name, until none is added.
@@ -150,6 +169,29 @@ fn mentioned<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Vec<Closed<'s>>> {
     }
     closed.sort_by_key(|(depth, _)| *depth);
     Ok(closed.into_iter().map(|(_, closed)| closed).collect())
+}
+
+/// The local of the scope each binder of a member being written stands
+/// for, by the items of its prefix: the depth of the binder, the name of
+/// the local it closes over, and the binder.
+fn standing_for<'s>(
+    check: &Ck<'s>,
+    items: &[crate::expression::Item],
+) -> Elab<Vec<(usize, &'s str, Local<Unknown>)>> {
+    let run = check.run();
+    let mut locals = Vec::new();
+    for item in items {
+        let crate::expression::Item::Closed(index, _) = *item else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        let closed = &run.closed[index as usize];
+        let level = closed.level.ok_or(luminus_kernel::Wrong::Malformed)? as usize;
+        let Some(Value::Local(local)) = run.scope.get(level).map(|entry| entry.local) else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        locals.push((level, closed.name, local));
+    }
+    Ok(locals)
 }
 
 fn closed_local<'s>(check: &mut Ck<'s>, name: &'s str, local: Local<Unknown>) -> Closed<'s> {
@@ -348,13 +390,38 @@ fn over_locals<'s>(
         parts: Parts::Apart,
     };
     // The labels of the `type`s around name them inside it too, though
-    // it is written apart from the parts in work.
-    let labels: Vec<TypeLabel<'s>> = check
+    // it is written apart from the parts in work: each at the binders of
+    // this member that stand for the locals its `type` closes over. A
+    // label this member does not name closes over none of its binders,
+    // and is left out.
+    let around: Vec<TypeLabel<'s>> = check
         .run()
         .context
         .iter::<TypeLabel<'s>>()
         .map(|(_, label)| label.clone())
         .collect();
+    let mut labels = Vec::with_capacity(around.len());
+    for label in around {
+        let Some(items) = &label.closed else {
+            labels.push(label);
+            continue;
+        };
+        let run = check.run();
+        let inside: Option<Vec<crate::expression::Item>> = standing_for(check, items)?
+            .into_iter()
+            .map(|(_, _, local)| {
+                (first..first + count)
+                    .find(|&index| run.closed[index].local == local)
+                    .map(|index| crate::expression::Item::Closed(index as u32, node))
+            })
+            .collect();
+        if let Some(inside) = inside {
+            labels.push(TypeLabel {
+                closed: Some(inside),
+                ..label
+            });
+        }
+    }
     let written = elsewhere(check, top, |check| {
         for label in labels.into_iter().rev() {
             check.run_mut().context.push(label);

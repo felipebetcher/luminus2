@@ -1,0 +1,26 @@
+// A `type` that nothing binds, inside a `type` that closes over locals of
+// a block, may name the label of the `type` around it. It closes over the
+// same locals, and the label there is the former at them
+// (`language/syntax.md`, A `type` in a block).
+
+bound = function (T: free Type, t: T) -> T {
+    Chain = free type C { End(last: T), Link(value: T, next: free type { (inner: C) }) };
+    chain: Chain = .Link(value = t, next = .(inner = .End(last = t)));
+    match chain {
+        .End(last = last) { last }
+        .Link(value = value, next = _) { value }
+    }
+};
+
+// The same, where the `type` around is bound by nothing either.
+unbound = function (T: free Type, t: T) -> u64 {
+    held: free type { (chain: free type C { End(last: T), Link(value: T, next: free type { (inner: C) }) }) } = .(chain = .Link(value = t, next = .(inner = .End(last = t))));
+    0
+};
+
+// The label is the type at `T`, and no other.
+other = function (T: free Type, t: T) -> u64 {
+    Chain = free type C { End(last: T), Link(value: T, next: free type { (inner: C) }) };
+    chain: Chain = .Link(value = t, next = .(inner = .End(last = 0))); //~ ERROR LUS2001
+    0
+};
