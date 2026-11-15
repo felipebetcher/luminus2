@@ -301,6 +301,12 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From unit 24.** Where a decider reports no atoms (the closure,
   `Filled`), cases walk the whole goal, and a term not shared could grow
   exponentially. The closure reports its nodes in `Failure::Refuted.read`.
+- **From unit 27.**
+  - A dependent argument whose cast does not compute (a variable of an
+    indexed type) gives the closure no node, so two such calls are not
+    proved equal.
+  - On a mismatch, finding a hypothesis scans every equation in scope;
+    an index of equations by their sides would make it a lookup.
 - **Library and model.** None.
 - **Needs.** Units 18 and 23.
 - **Size.** L, about 3,000 lines.
@@ -1185,6 +1191,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | The engine over the count's log: one walk, an `Analysis` at fixed hooks (`uses.rs`, `closed.rs`, `runs.rs`, `region.rs`) | kernel `rules/replay.rs` | 21 (done) | 12 (what may not end), 19 (LUS4028), 40 (captures), 44 |
 | The atomic region: `Known::Opened`, `Known::Instruction`; `Check::called` with `(runs_action, runs)` and the instruction; `walk::Holds(Sought)`; `Check::jumps_to`; `Paths::never_returns` | kernel | 21 (done) | 19, 40, 44, 60 |
 | A proof as parts, written once (`deciders::proved`, `Goal::part`, `ProofStep.names`); proof by cases, a stage after any decider that fails, with the bounds of each atom before the product (`cases.rs`); a disjunction (`disjunction.rs`); `Check::constructors_split`; `decide(P)` (`decide.rs`, `decision_value`) | elab `deciders.rs`, `cases.rs`, `disjunction.rs`, `decide.rs`; kernel | 24 (done) | 25, 27, 28, 30, 31, 32 |
+| Where a part meets its expected type, one place (`expression::checked`); any value read as a function applied to its arguments (`Check::application`), with a path of `Step`s (`Unfold`, `Function`, `Argument`) for `at_path` and `replaced`; a decided equation decided once, apart, and written back where the cast reads it | elab `expression.rs`, `casts.rs`; kernel | 27 | every form; 28, 30, 38 |
 | The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted. `Elaboration::instance(slot) -> InTable::{Declared(block or none, member), RestsOn(name, Failure), Absent}`, with `operators::slot_of(type)` and `operators::applied(target, at)`; every place that decides a hole asks the table first. Kernel: the instance's member states `Known::Instance { judgment, former }`, checked at admission; `Check::instance_at(judgment, former_block, former_member) -> Option<Value>`; the mention keyed by `Stating::Instance(judgment)`. `Judgment` is in `luminus_terms`: a unit that adds a judgment adds its variant there. `unit-25-instance-roles.py` rewrites `#[role(x_of_y), instance]` as `#[instance]` | elab `names.rs`, `operators.rs`; kernel `run.rs`, `known.rs`; `luminus_terms` | 25 | 19, 20, 26 (instances of judgments), 34, 47, 49 |
 | Moves of a token as calls through traits | elab `tokens/moves.rs`, `tokens/mod.rs` (`halved`, `joined`, `part_taken`), `tokens/mend.rs` (`emptied`), `tokens/frozen.rs` (`thawed`) | 26 | 34, 35, 47 |
 | The one meeting of a part with its type expected, which casts where the two are one function at arguments proved equal: `expression::checked` (`fit_or_cast` is gone); a value read as a function at its arguments, `Check::application`, and a path through applications, `Step` (`Unfold`, `Function`, `Argument`) for `Check::at_path` and `Check::replaced` | elab `expression.rs`, `casts.rs`; kernel `shape.rs` | 27 (done) | every unit that adds a form (`checked`), 16 (`cast_where_equal`, `replaced`) |
@@ -1294,7 +1301,7 @@ lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 
 1. **Copies and cells:** 39 → 36 [33] → 38 [32, 33] → 49 [25]
 2. **The search:** 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
-3. **Decisions:** 27 → 28 [23] → 30 → 31 → 32 → 50
+3. **Decisions:** 28 → 30 → 31 → 32 → 50
 4. **The count:** 11b → 19 [25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 25 → 29 → 43 → 44 [20, 40] → 46 [45]
 
@@ -1313,7 +1320,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 16b, 24 (a regression), 25, 27 and 39 run; 51a waits for 24.
+Today 16b, 24 (a regression), 25, 28 and 39 run; 51a waits for 24, and 27 has landed.
 
 ### Where to start the research, by unit
 
