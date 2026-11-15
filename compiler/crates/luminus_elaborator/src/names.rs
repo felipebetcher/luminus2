@@ -46,7 +46,7 @@ use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::Diagnostic;
-use luminus_kernel::{Part, Rule, Rules, Symbol};
+use luminus_kernel::{Part, Rules, Symbol};
 use luminus_structures::{PersistentMap, WordBuildHasher};
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Known, Member, Read as _, Stating, Target};
@@ -220,7 +220,7 @@ pub struct Elaborated {
     pub names_read: Vec<NameRead>,
     /// The rules of computation its lemmas state, each asked what
     /// LUS2051 asks: they are in force in the blocks after this one.
-    pub rules: Vec<Arc<Rule>>,
+    pub rules: Vec<luminus_kernel::Stood>,
     /// The roles its members play (`roles.rs`).
     pub roles: Vec<(Role, Member)>,
     /// The roles it read of other modules, each once: with `reads` and
@@ -509,8 +509,11 @@ impl Names {
             self.shapes
                 .insert(Arc::as_ptr(shape) as usize, Arc::clone(shape));
         }
-        for rule in &elaborated.rules {
-            self.rules = self.rules.with(Arc::clone(rule));
+        for stood in &elaborated.rules {
+            self.rules = self.rules.with(Arc::clone(&stood.rule));
+            if let Some(order) = &stood.order {
+                self.rules = self.rules.ordered(Arc::clone(order));
+            }
         }
         if let Some(block) = &elaborated.block {
             for symbol in &elaborated.symbols {

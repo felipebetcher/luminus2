@@ -377,8 +377,19 @@ The kernel checks nothing of what keeps conversion a decision: that a
 rule ends, that its critical pairs with the other rules join and that it
 joins the definitions are asked by the elaborator where the lemma is
 declared (`luminus_kernel`, `rule_stands.rs`), with the rules in scope
-and the order of the definitions, which no block holds. A set of rules
-that does not end reaches the bound of a check, which refuses.
+and the order of the definitions, which no block holds. The rules of a
+file keep, beside the trees, the statuses under which each of its rules
+ends, so a member has one status in every rule. A set of rules that does
+not end reaches the bound of a check, which refuses.
+
+A rule with a condition is in a tree of its own on its head, which
+conversion never reads, and no block states one. The two decided
+procedures read it (`luminus_elaborator`, `conditional.rs`): the tree
+proposes the values of the parameters its left side names
+(`Check::conditional_matches`), each condition is a part of the goal
+asked of the driver, and the instance is the lemma at those values and
+at the proofs, a hypothesis the kernel types as any call. A condition
+neither proved nor refuted is split on its decision (`cases.rs`).
 
 ## Numbers
 

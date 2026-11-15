@@ -1,0 +1,9 @@
+// The length laws of the prelude are rules of computation: conversion
+// reads the length of a list function as the arithmetic of its parts.
+appended = function (a: List(u64), b: List(u64)) -> Equal(length(append(a, b)), length(a) + length(b)) { .Reflexivity };
+replicated = function (n: Natural, x: u64) -> Equal(length(replicate(n, x)), n) { .Reflexivity };
+dropped = function (n: Natural, a: List(u64)) -> Equal(length(drop(n, a)), truncated_difference(length(a), n)) { .Reflexivity };
+updated = function (c: List(Content(u64)), i: Natural, v: Content(u64)) -> Equal(length(update(c, i, v)), length(c)) { .Reflexivity };
+contained = function (a: List(u64)) -> Equal(length(contents(a)), length(a)) { .Reflexivity };
+taken = function (n: Natural, a: List(u64), fits: n <= length(a)) -> Equal(length(take(n, a)), n) { _ };
+dropped_content = function (n: Natural, c: List(Content(u64)), i: Natural) -> Equal(content_at(drop(n, c), i), content_at(c, n + i)) { .Reflexivity };

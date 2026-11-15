@@ -1,0 +1,25 @@
+// theory.md, Rules of computation: a rule may take a condition. It is read
+// by the decided procedures, never by conversion.
+Count = type { Zero, More(less: Self) };
+external size: function (n: Natural) -> Natural;
+external size_big_proved: function (n: Natural, big: 10 <= n) -> Equal(size(n), n + 1);
+size_big = function (n: Natural, big: 10 <= n) -> Computes(size(n), n + 1) { size_big_proved(n, big) };
+used = function (n: Natural, big: 10 <= n) -> n < size(n) { _ };
+// An equation of it is decided equality's, which a cast asks
+// (proofs.md, Equal types): conversion alone does not read it.
+by_a_cast = function (n: Natural, big: 10 <= n) -> Equal(size(n), n + 1) { .Reflexivity };
+// The closure reads it too, its condition decided by the arithmetic.
+by_the_closure = function (n: Natural, m: Natural, big: 10 <= n, same: Equal(size(n), m)) -> Equal(m, n + 1) { _ };
+// Where the condition is refuted, the rule does not hold.
+small = function (n: Natural, little: n < 10) -> n < size(n) { _ }; //~ ERROR LUS3001
+// A condition that is no proposition is no condition.
+external pick: function (n: Natural) -> Natural;
+external pick_proved: function (n: Natural, m: Natural) -> Equal(pick(n), n);
+picked = function (n: Natural, m: Natural) -> Computes(pick(n), n) { pick_proved(n, m) }; //~ ERROR LUS2051
+// Where it is neither, the goal holds in each case.
+external level: function (n: Natural) -> Natural;
+external level_low_proved: function (n: Natural, low: n < 5) -> Equal(level(n), 0);
+external level_high_proved: function (n: Natural, high: 5 <= n) -> Equal(level(n), 1);
+level_low = function (n: Natural, low: n < 5) -> Computes(level(n), 0) { level_low_proved(n, low) };
+level_high = function (n: Natural, high: 5 <= n) -> Computes(level(n), 1) { level_high_proved(n, high) };
+at_most_one = function (n: Natural) -> level(n) <= 1 { _ };

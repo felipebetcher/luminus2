@@ -1,0 +1,30 @@
+// theory.md, Rules of computation: a member has one status in every rule,
+// multiset or lexicographic, which the rules of its file choose together.
+app = function (a: List(Natural), b: List(Natural)) -> List(Natural) {
+    match a {
+        .Nil { b }
+        .Prepend(h, t) { .Prepend(h, self(t, b)) }
+    }
+};
+// Both statuses orient it: `app` stays open.
+external empty_proved: function (a: List(Natural), b: List(Natural)) -> Equal(app(app(a, .Nil), b), app(a, b));
+empty = function (a: List(Natural), b: List(Natural)) -> Computes(app(app(a, .Nil), b), app(a, b)) { empty_proved(a, b) };
+// Only the lexicographic status orients associativity.
+external together_proved: function (a: List(Natural), b: List(Natural), c: List(Natural)) -> Equal(app(app(a, b), c), app(a, app(b, c)));
+together = function (a: List(Natural), b: List(Natural), c: List(Natural)) -> Computes(app(app(a, b), c), app(a, app(b, c))) {
+    together_proved(a, b, c)
+};
+read = function (a: List(Natural), b: List(Natural), c: List(Natural), d: List(Natural)) -> Equal(app(app(app(a, b), c), d), app(a, app(b, app(c, d)))) {
+    .Reflexivity
+};
+// Only the multiset status orients a rule that swaps its arguments with
+// one smaller.
+external swap: function (a: Natural, b: Natural) -> Natural;
+external swap_proved: function (a: Natural, b: Natural) -> Equal(swap(.Successor(a), b), swap(b, a));
+swapped = function (a: Natural, b: Natural) -> Computes(swap(.Successor(a), b), swap(b, a)) { swap_proved(a, b) };
+swaps = function () -> Equal(swap(2, 0), swap(0, 1)) { .Reflexivity };
+twice = function (a: Natural) -> Equal(swap(.Successor(a), .Successor(a)), swap(a, a)) { .Reflexivity };
+// A rule of the same file that only the other status orients does not
+// stand with it.
+external over_proved: function (a: Natural, b: Natural, c: Natural) -> Equal(swap(swap(a, b), c), swap(a, swap(b, c)));
+over = function (a: Natural, b: Natural, c: Natural) -> Computes(swap(swap(a, b), c), swap(a, swap(b, c))) { over_proved(a, b, c) }; //~ ERROR LUS2051

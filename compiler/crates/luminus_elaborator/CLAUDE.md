@@ -36,10 +36,13 @@ it is for, the rule it runs, its cost and what it does not read yet.
   scope, and a `match` on a proof written as a `cast` along an `ap`.
 - `cells`: a binder with an address, and a value in no place that is
   indexed, as a cell in the frame.
+- `conditional`: the rules of computation with a condition, read by the
+  two decided procedures: matched by the kernel's tree, each condition a
+  part of the goal, each instance a hypothesis.
 - `constructors`: a constructor applied to its fields, with or without
   its type before the dot, and a record from its fields.
 - `contents`: the deciders of `Full(content)`, which a read asks, and of
-  `Filled`, and the steps of the lengths of contents.
+  `Filled`, and the length of a list that is an array.
 - `context`: the parts in work around the walk (blocks, ends, loops,
   functions that call themselves, fuels, calls, fronts) as one stack of
   frames, each kind found in O(1).
@@ -137,7 +140,9 @@ the search (`tokens`), the table of instances (`operators`), a
 hypothesis, and the deciders of goals, which `deciders.rs` asks through
 one driver, each decider in the module of what it decides (`decided`,
 `equality`, `judgment`, `contents`, `valid`, `disjunction`), with a
-contradiction and cases (`cases`) asked after any of them. A stage
+contradiction and cases (`cases`) asked after any of them. The arithmetic
+and the closure read the rules with a condition through one matcher
+(`conditional`). A stage
 decides an unknown only in the scope it was made in. An attempt takes no step woken and no
 unknown left open below its mark (`unknowns.rs`, `Floor`). An attempt that is given up takes back the
 kernel's checkpoint, the unknowns and the logs together

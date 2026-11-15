@@ -8,10 +8,13 @@
 //! Decided equality, Inversion) is split whatever splits it comes from:
 //! every case but one gives the call another head than the value it is
 //! equal to, so disjointness refutes it, and the tree does not widen.
-//! Two numbers that would make two calls one and that neither the
+//! The condition of a rule of computation the decider neither proved nor
+//! refuted (`conditional.rs`) is split on its decision (`split_decision`):
+//! the rule, or the rule of the opposite condition, is read in each
+//! branch. Two numbers that would make two calls one and that neither the
 //! closure nor the arithmetic proves equal are split on the decision of
-//! their equation (`split_decision`), once on a path: theory combination
-//! for the integers, which are not convex.
+//! their equation, last: theory combination for the integers, which are
+//! not convex. A proposition is split on its decision once on a path.
 //!
 //! **Which `match`.** One walk over the goal and the types of the
 //! hypotheses, each part read at its weak head and each value once, not
@@ -151,7 +154,19 @@ pub(crate) fn split(
                 };
                 return split_variable(check, goal, when, goal.type_(), base, split).map(Some);
             }
-            // Split last, where nothing else is (`decided_split`).
+            deciders::Split::Condition(condition) => {
+                let base = Within {
+                    hypotheses: hypotheses.clone(),
+                    made: made.clone(),
+                    taken: taken.clone(),
+                    bounded,
+                    decided: decided.clone(),
+                };
+                if let Some(answer) = split_decision(check, goal, when, base, condition)? {
+                    return Ok(Some(answer));
+                }
+            }
+            // Split last, where nothing else is.
             deciders::Split::Equality { .. } => {}
         }
     }
@@ -243,18 +258,10 @@ pub(crate) fn split(
         let deciders::Split::Equality { of, left, right } = named else {
             continue;
         };
-        let mut seen = false;
-        for &(one, other) in &decided {
-            if check.converts_as_it_stands(one, left)?
-                && check.converts_as_it_stands(other, right)?
-            {
-                seen = true;
-                break;
-            }
-        }
-        if seen {
+        let Some(equation) = crate::casts::equation_goal(check, goal.at(), [of, left, right])?
+        else {
             continue;
-        }
+        };
         let base = Within {
             hypotheses: hypotheses.clone(),
             made: made.clone(),
@@ -262,7 +269,7 @@ pub(crate) fn split(
             bounded,
             decided: decided.clone(),
         };
-        if let Some(answer) = split_decision(check, goal, when, base, [of, left, right])? {
+        if let Some(answer) = split_decision(check, goal, when, base, equation)? {
             return Ok(Some(answer));
         }
     }
@@ -593,27 +600,31 @@ fn split_variable(
     }))
 }
 
-/// The goal decided by cases on the decision of an equation of two
-/// numbers (`language/proofs.md`, Two procedures): `.Yes(h)` with `h`
-/// among the hypotheses, `.No(n)` with `n`, each branch asked of the
-/// driver again; the term is the `match` on the decision, written as a
-/// function of it applied to it, as `disjunction.rs` writes one. Theory
-/// combination splits so a disjunction of equalities the integers imply
-/// with no one of them implied (Bozzano et al., "Efficient theory
-/// combination via boolean search", Information and Computation 204(10),
-/// 2006). None where the equation has no decision.
+/// The goal decided by cases on the decision of a proposition, an
+/// equation of two numbers (`language/proofs.md`, Two procedures) or the
+/// condition of a rule (`conditional.rs`): `.Yes(h)` with `h` among the
+/// hypotheses, `.No(n)` with `n`, each branch asked of the driver again;
+/// the term is the `match` on the decision, written as a function of it
+/// applied to it, as `disjunction.rs` writes one. Theory combination
+/// splits so a disjunction of equalities the integers imply with no one
+/// of them implied (Bozzano et al., "Efficient theory combination via
+/// boolean search", Information and Computation 204(10), 2006). None
+/// where the proposition was split on already on this path, or has no
+/// decision.
 fn split_decision(
     check: &mut Ck<'_>,
     goal: &Goal<'_>,
     when: When,
     base: Within,
-    [of, left, right]: [Value<Unknown>; 3],
+    proposition: Value<Unknown>,
 ) -> Elab<Option<Answer>> {
-    let Some(equation) = crate::casts::equation_goal(check, goal.at(), [of, left, right])? else {
-        return Ok(None);
-    };
+    for &before in &base.decided {
+        if check.converts_as_it_stands(before, proposition)? {
+            return Ok(None);
+        }
+    }
     let Some((decision, decision_type)) =
-        crate::decide::decision_value(check, goal.at(), equation)?
+        crate::decide::decision_value(check, goal.at(), proposition)?
     else {
         return Ok(None);
     };
@@ -644,7 +655,7 @@ fn split_decision(
         let mut hypotheses = base.hypotheses.clone();
         hypotheses.push((Value::Local(field), check.local_type(field)));
         let mut decided = base.decided.clone();
-        decided.push((left, right));
+        decided.push(proposition);
         let within = Within {
             hypotheses,
             made: base.made.clone(),

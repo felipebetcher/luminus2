@@ -1,0 +1,6 @@
+// proofs.md, Contents: where a condition of a rule is neither decided nor
+// refuted, the goal is checked under each case.
+split = function (c: List(Content(u64)), i: Natural, j: Natural, within: j < length(c), was: Equal(content_at(c, j), .Initialized(5)))
+    -> Equal(content_at(update(c, i, .Initialized(5)), j), .Initialized(5)) { _ };
+failing_side = function (c: List(Content(u64)), i: Natural, j: Natural, within: j < length(c))
+    -> Equal(content_at(update(c, i, .Initialized(5)), j), .Initialized(5)) { _ }; //~ ERROR LUS3002

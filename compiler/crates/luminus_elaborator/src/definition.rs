@@ -296,6 +296,9 @@ pub fn elaborate<'s>(
             // keeps conversion a decision, with the rules in force
             // where it is declared.
             if whole {
+                // The rules of the lemmas of the block before each, beside
+                // those of the file.
+                let mut in_block = names.rules.clone();
                 for member in block.members() {
                     if !Rule::is_stated(&block, member) {
                         continue;
@@ -332,16 +335,29 @@ pub fn elaborate<'s>(
                         )
                     };
                     let beyond = |head| program.rules(head);
-                    let stood =
-                        rule_stands(&block, member, &names.rules, &beyond, &precedence, limits);
+                    let own = |symbol: luminus_kernel::Symbol| {
+                        let at = symbol.block();
+                        at == 0 || at == Arc::as_ptr(&block) as usize || names.holds(at)
+                    };
+                    let stood = rule_stands(
+                        &block,
+                        member,
+                        &in_block,
+                        &beyond,
+                        &own,
+                        &precedence,
+                        limits,
+                    );
                     // A rule is stated in the file of the head of its
                     // left side.
-                    let at_home = |rule: &Arc<Rule>| {
-                        let head = rule.head().block();
-                        head == Arc::as_ptr(&block) as usize || names.holds(head)
-                    };
                     match stood {
-                        Ok(rule) if at_home(&rule) => rules.push(rule),
+                        Ok(stood) if own(stood.rule.head()) => {
+                            in_block = in_block.with(Arc::clone(&stood.rule));
+                            if let Some(order) = &stood.order {
+                                in_block = in_block.ordered(Arc::clone(order));
+                            }
+                            rules.push(stood);
+                        }
                         Ok(_) => {
                             whole = false;
                             diagnostics.push(Diagnostic::new(
@@ -487,8 +503,15 @@ pub(crate) fn shape_key(
 /// none (LUS2051).
 fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Place> {
     let why = match refused {
-        RuleRefused::NoPattern => "its left side is no call of a definition on patterns that \
-                                   name every parameter of the lemma"
+        RuleRefused::NoPattern => "its left side is no call of a definition on patterns".to_owned(),
+        RuleRefused::ConditionNoGoal(binder) => format!(
+            "binder {} of the lemma is not named by its left side, so it is a condition, and \
+             its type is no proposition",
+            binder + 1
+        ),
+        RuleRefused::StatusesDisagree => "its right side is below its left side only where a \
+                                          member is compared otherwise than another rule of \
+                                          its file compares it, so reading the two might not end"
             .to_owned(),
         RuleRefused::MayNotEnd => "its right side is not below its left side in the order of \
                                    the rules, so reading it might not end"
@@ -1467,12 +1490,6 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::Update
         | Role::Contents
         | Role::ContentAt
-        | Role::LengthOfAppend
-        | Role::LengthOfReplicate
-        | Role::LengthOfTake
-        | Role::LengthOfDrop
-        | Role::UpdateKeepsLength
-        | Role::ContentsKeepLength
         | Role::FrameCell
         | Role::Forget
         | Role::SplitPart
@@ -1500,14 +1517,6 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::TakeKeepsCellsFilled
         | Role::DropKeepsCellsFilled
         | Role::UpdateWithFilledKeepsCellsFilled
-        | Role::UpdateWritesItsIndex
-        | Role::UpdateKeepsOtherIndices
-        | Role::AppendKeepsLeftContents
-        | Role::AppendShiftsRightContents
-        | Role::EveryContentOfReplicateIsValue
-        | Role::TakeKeepsContentsBelowCount
-        | Role::DropShiftsContentsByCount
-        | Role::ContentsHoldInitializedElements
         | Role::Replicate
         | Role::Valid
         | Role::ToBytes

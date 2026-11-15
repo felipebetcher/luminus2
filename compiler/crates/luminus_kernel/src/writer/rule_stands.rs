@@ -11,15 +11,38 @@
 //! which a block does not hold.
 //!
 //! **It ends.** The right side is below the left side in the recursive
-//! path order with multiset status (Dershowitz, "Orderings for
-//! term-rewriting systems", 1982), where a definition is above every one
-//! whose body is written before its own, and a constructor, a former and
-//! a sort are below every definition. Both sides are read as first-order
-//! terms: a parameter, a member applied, or a number as written, which
-//! is above a lesser number of its sign and above nothing else. A right
-//! side that holds a function, a `match`, a binder or a parameter
-//! applied is not shown to end. O(the pairs of positions of the two sides), each pair asked
-//! once.
+//! path order with status (Dershowitz, "Orderings for term-rewriting
+//! systems", 1982; Kamin and Lévy, 1980, for the lexicographic status),
+//! where a definition is above every one whose body is written before its
+//! own, and a constructor, a former and a sort are below every
+//! definition. Both sides are read as first-order terms: a parameter, a
+//! member applied, a list as its constructors, or a number as written,
+//! which is above a lesser number of its sign and above nothing else. A
+//! right side that holds a function, a `match`, a binder or a parameter
+//! applied is not shown to end. O(the pairs of positions of the two
+//! sides), each pair asked once.
+//!
+//! **The status of a member.** Two calls of one member are compared by
+//! the multiset of their arguments or lexicographically, in the order of
+//! `argument_order`. Multiset alone refuses `content_at(drop(n, c), i) ->
+//! content_at(c, n + i)` and associativity; lexicographic alone refuses a
+//! rule that permutes arguments with one smaller. A status chosen at each
+//! comparison would be unsound (`f(a, b, b) >lex f(b, a, a) >mul f(a, b,
+//! b)`), so a member has one in every rule, and the order with any such
+//! choice is well founded. A member of another module has the status its
+//! file chose (`Rules::statuses`), multiset where none of its rules
+//! compared two of its calls. One of the file is open: each open one the
+//! order compares is tried each way (`ends`), and the rule stands where
+//! one of the ways it ends meets one way of each rule before it in the
+//! file (`Rules::statuses`, a search with backtracking). So the rules
+//! that stand do not depend on the order the lemmas are written in, but
+//! for which of two that cannot stand together is refused. As AProVE and
+//! CiME search a status for each symbol, here over the rules of one file:
+//! O(2^k) readings of the order for the k open members a rule compares.
+//!
+//! **A rule with a condition** is read by the decided procedures alone,
+//! as an equation (`luminus_elaborator`, `conditional.rs`): of it only
+//! that each condition is a proposition is asked.
 //!
 //! **Its critical pairs join** (Knuth and Bendix, 1970; with the order
 //! above, Newman's lemma gives confluence). A left side is unified with
@@ -61,7 +84,9 @@ use luminus_terms::{
 use luminus_structures::{GrowingStack, deeper, natural};
 
 use crate::rules::check::Check;
-use crate::rules::rules_in_force::{Key, Rule, Rules, Symbol, named};
+use crate::rules::rules_in_force::{
+    Assignment, Key, Rule, Rules, Status, Symbol, Written, list_constructors, named,
+};
 use crate::rules::run::{Conversion, Limits, Refusal, Run, Wrong};
 use crate::rules::value::{Environment, Instance, Local, Region, Value};
 use crate::writer::builder::Writer;
@@ -80,8 +105,22 @@ pub enum RuleRefused {
     /// Its left side computes, by the definitions, to a value that does
     /// not convert with its right side.
     DoesNotJoin,
+    /// A binder its left side does not name, which is a condition, and
+    /// whose type is no proposition: its number among the binders.
+    ConditionNoGoal(u32),
+    /// Under the statuses the other rules of its file end by, it does
+    /// not end.
+    StatusesDisagree,
     /// The check passed this budget.
     Bound(crate::Budget),
+}
+
+/// A lemma that is a rule: the rule, and the statuses under which it
+/// ends where its order compared two calls of a member of its file,
+/// which the rules of the file keep (`Rules::ordered`).
+pub struct Stood {
+    pub rule: Arc<Rule>,
+    pub order: Option<Arc<[Assignment]>>,
 }
 
 /// Where a definition stands in the order of the program: the place of
@@ -106,21 +145,12 @@ pub fn rule_stands<'a>(
     member: Member,
     scope: &Rules,
     beyond: &'a dyn Fn(Symbol) -> Option<&'a Rules>,
+    own: &dyn Fn(Symbol) -> bool,
     precedence: &dyn Fn(&Arc<Block>, Member) -> Rank,
     limits: Limits,
-) -> Result<Arc<Rule>, RuleRefused> {
-    let rule = Rule::read(block, member).ok_or(RuleRefused::NoPattern)?;
-    match ends(&rule, precedence, limits) {
-        Ok(true) => {}
-        Ok(false) => return Err(RuleRefused::MayNotEnd),
-        Err(Stopped) => return Err(RuleRefused::Bound(crate::Budget::Stack)),
-    }
-    let rule = Arc::new(rule);
+) -> Result<Stood, RuleRefused> {
+    let rule = Arc::new(Rule::read(block, member).ok_or(RuleRefused::NoPattern)?);
     let with = scope.with(Arc::clone(&rule));
-    let candidate = with
-        .head(rule.head())
-        .and_then(|head| head.rules.last())
-        .expect("the rule was added");
     let run = Proposal {
         writer: Writer::new(),
         imported: Vec::new(),
@@ -129,6 +159,58 @@ pub fn rule_stands<'a>(
         beyond: &|head| beyond(head),
     };
     let mut check = Check::new(run, Region::new(), limits);
+    // A rule with a condition is read by the decided procedures alone,
+    // as an equation: nothing of conversion is asked of it.
+    if !rule.conditions.is_empty() {
+        let opened = check.rule_opened(&rule);
+        return match opened.and_then(|opened| check.conditions_are_goals(&rule, &opened)) {
+            Ok(None) => Ok(Stood {
+                rule: Arc::clone(&rule),
+                order: None,
+            }),
+            Ok(Some(refused)) => Err(refused),
+            Err(Refusal::Wrong(Wrong::Bound(budget))) => Err(RuleRefused::Bound(budget)),
+            Err(_) => Err(RuleRefused::NoPattern),
+        };
+    }
+    // The statuses of the members of other modules are those their own
+    // files chose; of a member of the file, open.
+    let bound = limits.steps as usize;
+    let fixed = |symbol: Symbol| -> Option<Status> {
+        if own(symbol) {
+            return None;
+        }
+        let chosen = beyond(symbol).and_then(|rules| rules.statuses(None, bound));
+        Some(
+            chosen
+                .and_then(|chosen| {
+                    chosen
+                        .iter()
+                        .find(|(held, _)| *held == symbol)
+                        .map(|(_, status)| *status)
+                })
+                .unwrap_or(Status::Multiset),
+        )
+    };
+    let order = match ends(&rule, precedence, &fixed, limits) {
+        Ok(satisfying) if satisfying.is_empty() => return Err(RuleRefused::MayNotEnd),
+        Ok(satisfying) => satisfying,
+        Err(Stopped::Stack) => return Err(RuleRefused::Bound(crate::Budget::Stack)),
+        Err(Stopped::Open(_)) => unreachable!("`ends` answers every open status"),
+    };
+    // Where the order compared calls of a member of the file, the rules
+    // of the file and this one end under one choice of statuses.
+    let order = (order.iter().any(|assignment| !assignment.is_empty()))
+        .then(|| Arc::<[Assignment]>::from(order));
+    if let Some(order) = &order
+        && scope.statuses(Some(order), bound).is_none()
+    {
+        return Err(RuleRefused::StatusesDisagree);
+    }
+    let candidate = with
+        .head(rule.head())
+        .and_then(|head| head.rules.last())
+        .expect("the rule was added");
     let outcome = check
         .pairs_join(candidate, &with)
         .and_then(|refused| match refused {
@@ -136,7 +218,10 @@ pub fn rule_stands<'a>(
             None => check.definitions_join(candidate),
         });
     match outcome {
-        Ok(None) => Ok(rule),
+        Ok(None) => Ok(Stood {
+            rule: Arc::clone(&rule),
+            order,
+        }),
         Ok(Some(refused)) => Err(refused),
         Err(Refusal::Wrong(Wrong::Bound(budget))) => Err(RuleRefused::Bound(budget)),
         Err(_) => Err(RuleRefused::DoesNotJoin),
@@ -226,15 +311,27 @@ impl<'s> Run<'s> for Proposal<'s> {
 /// as the terms do, each level through `deeper`, so a side as deep as
 /// the stacks of the check may grow is read, and one deeper is refused
 /// as the check's bound.
-struct Shapes {
+struct Shapes<'f> {
+    /// Each node, its head and its children, these in the order the
+    /// lexicographic status reads them (`argument_order`).
     nodes: Vec<(Symbolic, Vec<u32>)>,
     greater: HashMap<(u32, u32), bool>,
     equal: HashMap<(u32, u32), bool>,
     stack: GrowingStack,
+    /// The status of a member another file chose; none for one of the
+    /// file, whose status is in `assigned` or open.
+    fixed: &'f dyn Fn(Symbol) -> Option<Status>,
+    assigned: Vec<(Symbol, Status)>,
 }
 
-/// The stacks of the walk may grow no more.
-struct Stopped;
+/// Why the walk stopped.
+enum Stopped {
+    /// The stacks of the walk may grow no more.
+    Stack,
+    /// It compared two calls of a member of the file whose status is
+    /// open.
+    Open(Symbol),
+}
 
 type Deep<T> = Result<T, Stopped>;
 
@@ -249,10 +346,22 @@ enum Symbolic {
     Sort,
 }
 
-impl Shapes {
+impl Shapes<'_> {
     /// One level deeper on the stacks of the walk.
     fn deeper<T>(&mut self, level: impl FnOnce(&mut Self) -> Deep<T>) -> Deep<T> {
-        deeper(self, |shapes| &mut shapes.stack, level).unwrap_or(Err(Stopped))
+        deeper(self, |shapes| &mut shapes.stack, level).unwrap_or(Err(Stopped::Stack))
+    }
+
+    /// The status two calls of a member are compared by.
+    fn status(&self, symbol: Symbol) -> Deep<Status> {
+        if let Some(status) = (self.fixed)(symbol) {
+            return Ok(status);
+        }
+        self.assigned
+            .iter()
+            .find(|(held, _)| *held == symbol)
+            .map(|(_, status)| *status)
+            .ok_or(Stopped::Open(symbol))
     }
 
     /// A side as a node of the shapes; none where it is no first-order
@@ -283,6 +392,39 @@ impl Shapes {
                 self.nodes.push((number, Vec::new()));
                 return Ok(Some(self.nodes.len() as u32 - 1));
             }
+            // A list is its constructors, from the last item out, as
+            // the same list written with them is.
+            Form::List { type_, items } => {
+                let (Some([nil, prepend]), Form::Application { arguments, .. }) =
+                    (list_constructors(block, type_), block.form(type_))
+                else {
+                    return Ok(None);
+                };
+                let element = arguments.get(0);
+                let Some(parameter) =
+                    self.deeper(|shapes| shapes.read(block, binders, element, precedence))?
+                else {
+                    return Ok(None);
+                };
+                self.nodes
+                    .push((Symbolic::Member(nil, None), vec![parameter]));
+                let mut rest = self.nodes.len() as u32 - 1;
+                let items: Vec<Term> = items.iter().collect();
+                for item in items.into_iter().rev() {
+                    let Some(item) =
+                        self.deeper(|shapes| shapes.read(block, binders, item, precedence))?
+                    else {
+                        return Ok(None);
+                    };
+                    // In the order `argument_order` gives `.Prepend(T,
+                    // head, tail)`: `T`, which the others' types read,
+                    // last.
+                    self.nodes
+                        .push((Symbolic::Member(prepend, None), vec![item, rest, parameter]));
+                    rest = self.nodes.len() as u32 - 1;
+                }
+                return Ok(Some(rest));
+            }
             Form::Mention(target, _) => (target, None),
             Form::Application {
                 function,
@@ -301,7 +443,8 @@ impl Shapes {
         .then(|| precedence(of, member));
         let mut children = Vec::new();
         if let Some(arguments) = arguments {
-            for argument in arguments.iter() {
+            for position in argument_order(of, member, arguments.len()) {
+                let argument = arguments.get(position);
                 let child =
                     self.deeper(|shapes| shapes.read(block, binders, argument, precedence))?;
                 let Some(child) = child else {
@@ -386,7 +529,34 @@ impl Shapes {
             }
             return Ok(true);
         }
-        Ok(same && self.multiset_greater(&arguments, &theirs)?)
+        if !same {
+            return Ok(false);
+        }
+        match self.status(symbol)? {
+            Status::Multiset => self.multiset_greater(&arguments, &theirs),
+            Status::Lexicographic => self.lexicographic_greater(left, &arguments, &theirs),
+        }
+    }
+
+    /// The lexicographic extension: at the first pair of arguments that
+    /// are not equal, the left one is above the right one, and the left
+    /// term is above each right argument after it.
+    fn lexicographic_greater(&mut self, left: u32, mine: &[u32], theirs: &[u32]) -> Deep<bool> {
+        for (at, (one, other)) in mine.iter().zip(theirs).enumerate() {
+            if self.equal(*one, *other)? {
+                continue;
+            }
+            if !self.greater(*one, *other)? {
+                return Ok(false);
+            }
+            for after in &theirs[at + 1..] {
+                if !self.greater(left, *after)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     /// The multiset extension: what is left of each side once the items
@@ -429,25 +599,94 @@ impl Shapes {
     }
 }
 
-/// Whether the right side of a rule is below its left side in the order;
-/// `Stopped` where the stacks of the walk may grow no more.
+/// The statuses of the members of the file under which the right side
+/// of a rule is below its left side in the order, each the statuses of
+/// those it compared, `Multiset` first: none where there are none, and
+/// one empty where it ends whatever they are. A status open where two
+/// calls of a member are compared is tried each way, with the order
+/// read again: O(2^k) readings for the k members of the file it
+/// compares, a handful. `Stopped::Stack` where the stacks of the walk
+/// may grow no more.
 fn ends(
     rule: &Rule,
     precedence: &dyn Fn(&Arc<Block>, Member) -> Rank,
+    fixed: &dyn Fn(Symbol) -> Option<Status>,
     limits: Limits,
-) -> Deep<bool> {
-    let mut shapes = Shapes {
-        nodes: Vec::new(),
-        greater: HashMap::new(),
-        equal: HashMap::new(),
-        stack: GrowingStack::new(limits.stack, limits.tuning.stacks),
-    };
-    let left = shapes.read(&rule.lemma, rule.binders, rule.lhs, precedence)?;
-    let right = shapes.read(&rule.lemma, rule.binders, rule.rhs, precedence)?;
-    match (left, right) {
-        (Some(left), Some(right)) => shapes.greater(left, right),
-        _ => Ok(false),
+) -> Deep<Vec<Assignment>> {
+    let mut satisfying = Vec::new();
+    let mut work: Vec<Vec<(Symbol, Status)>> = vec![Vec::new()];
+    while let Some(assigned) = work.pop() {
+        let mut shapes = Shapes {
+            nodes: Vec::new(),
+            greater: HashMap::new(),
+            equal: HashMap::new(),
+            stack: GrowingStack::new(limits.stack, limits.tuning.stacks),
+            fixed,
+            assigned,
+        };
+        let left = shapes.read(&rule.lemma, rule.binders, rule.lhs, precedence)?;
+        let right = shapes.read(&rule.lemma, rule.binders, rule.rhs, precedence)?;
+        let (Some(left), Some(right)) = (left, right) else {
+            return Ok(Vec::new());
+        };
+        match shapes.greater(left, right) {
+            Ok(true) => satisfying.push(shapes.assigned.into()),
+            Ok(false) => {}
+            Err(Stopped::Open(symbol)) => {
+                // Multiset is taken up first.
+                for status in [Status::Lexicographic, Status::Multiset] {
+                    let mut more = shapes.assigned.clone();
+                    more.push((symbol, status));
+                    work.push(more);
+                }
+            }
+            Err(Stopped::Stack) => return Err(Stopped::Stack),
+        }
     }
+    Ok(satisfying)
+}
+
+/// The order the lexicographic status reads the arguments of a member
+/// in: its binders as written, but a binder the type of another binder
+/// reads comes after those no type reads, since that other value fixes
+/// it (`T` and `n` of `at_offset(T, n, at, from, count)` come after
+/// `at`). As written for a member that is no function type of that many
+/// binders. O(the binders' types).
+fn argument_order(block: &Arc<Block>, member: Member, count: usize) -> Vec<usize> {
+    let written: Vec<usize> = (0..count).collect();
+    let Some(declaration) = block.declaration(member) else {
+        return written;
+    };
+    let type_ = declaration.type_();
+    let Form::FunctionType { binders, .. } = block.form(type_) else {
+        return written;
+    };
+    if binders.len() != count {
+        return written;
+    }
+    let mut read = vec![false; count];
+    for later in 1..count {
+        let type_ = binders.get(later).type_;
+        // The binders before it, as the variables of its type.
+        let mut work = vec![(type_, 0u32)];
+        while let Some((term, inside)) = work.pop() {
+            if block.free_range(term) <= inside {
+                continue;
+            }
+            let form = block.form(term);
+            if let Form::Variable(index) = form
+                && let Some(out) = index.checked_sub(inside)
+                && (out as usize) < later
+            {
+                read[later - 1 - out as usize] = true;
+            }
+            let mut part = |term: Term, more: u32| work.push((term, inside + more));
+            form.parts(|branch| block.branch_form(branch), &mut part);
+        }
+    }
+    let mut order: Vec<usize> = (0..count).filter(|at| !read[*at]).collect();
+    order.extend((0..count).filter(|at| read[*at]));
+    order
 }
 
 /// A position of the left side of one of the two rules of a pair: the
@@ -637,6 +876,51 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
+    /// A constructor of the `List` a type term writes, by its number,
+    /// as a value to apply.
+    fn list_constructor(
+        &mut self,
+        instance: Instance,
+        type_: Term,
+        environment: Environment,
+        number: usize,
+    ) -> Asked<'s, Value<R::Unknown>, R> {
+        let former = self
+            .state
+            .evaluate(&self.run, instance, type_, environment)?;
+        let Value::Rigid(former) = former else {
+            return Err(Wrong::Malformed.into());
+        };
+        let mention = self.state.region.rigids[former.0].mention;
+        let constructor = self
+            .state
+            .constructor_mention(&self.run, mention, number)
+            .ok_or(Wrong::Malformed)?;
+        Ok(self.state.region.rigid(crate::rules::value::RigidNode {
+            mention: constructor,
+            arguments: None,
+        }))
+    }
+
+    /// Whether the type of each condition of a rule is a proposition;
+    /// the first that is not otherwise.
+    fn conditions_are_goals(
+        &mut self,
+        rule: &'s Arc<Rule>,
+        opened: &Opened<R::Unknown>,
+    ) -> Asked<'s, Option<RuleRefused>, R> {
+        for &condition in &rule.conditions {
+            let Value::Local(local) = opened.variables[condition as usize] else {
+                return Err(Wrong::Malformed.into());
+            };
+            let type_ = self.state.region.locals[local.0].type_;
+            if !self.is_proposition(type_)? {
+                return Ok(Some(RuleRefused::ConditionNoGoal(condition)));
+            }
+        }
+        Ok(None)
+    }
+
     #[expect(clippy::too_many_arguments, reason = "the parts of one walk")]
     fn pattern_at(
         &mut self,
@@ -653,22 +937,38 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             return Ok((value, rule.end(position)));
         }
-        let term = rule.terms[position];
         let (instance, environment) = (opened.instance, opened.environment);
+        let mut value = match rule.terms[position] {
+            Written::Term(term) => {
+                let Key::Applied { .. } = rule.keys[position] else {
+                    let value = self
+                        .state
+                        .evaluate(&self.run, instance, term, environment)?;
+                    return Ok((value, position + 1));
+                };
+                let callee = match rule.lemma.form(term) {
+                    Form::Application { function, .. } => function,
+                    _ => term,
+                };
+                self.state
+                    .evaluate(&self.run, instance, callee, environment)?
+            }
+            // A constructor of the list: `.Prepend` of the item and the
+            // rest, or `.Nil`, read off the `List` the list is of.
+            Written::List { list, from } => {
+                let Form::List { type_, items } = rule.lemma.form(list) else {
+                    return Err(Wrong::Malformed.into());
+                };
+                let number = usize::from(items.len() > from as usize);
+                self.list_constructor(instance, type_, environment, number)?
+            }
+        };
         let Key::Applied { arity, call, .. } = rule.keys[position] else {
-            let value = self
-                .state
-                .evaluate(&self.run, instance, term, environment)?;
-            return Ok((value, position + 1));
+            return Err(Wrong::Malformed.into());
         };
-        let callee = match rule.lemma.form(term) {
-            Form::Application { function, .. } => function,
-            _ => term,
-        };
-        let mut value = self
-            .state
-            .evaluate(&self.run, instance, callee, environment)?;
         let mut next = position + 1;
+        // Whether a call inside an argument was opened.
+        let before = std::mem::replace(changed, false);
         if arity > 0 {
             let given = self.state.region.reserve(arity as usize);
             for argument in 0..arity {
@@ -680,13 +980,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             value = self.state.applied(&self.run, value, given)?;
         }
+        let inside = *changed;
+        *changed |= before;
         if let (Some(split), true, Value::Neutral(neutral)) = (opening, call, value)
             && splits.is_none()
             && let Some(unfolded) = self.state.unfolded(&self.run, neutral)?
         {
-            *changed = true;
-            value = unfolded;
-            // What it waits on, where that is a `match` on a parameter.
+            // What it waits on, where that is a `match` on a parameter:
+            // it is split. Where it waits on anything else and a call in
+            // an argument was opened, the call stays, at the arguments
+            // opened: a call that does not compute, which a rule may read,
+            // and which its opening would hide from the rule.
             let weak = self.weak_head(unfolded)?;
             if let Value::Neutral(waiting) = weak {
                 let node = self.state.region.neutrals[waiting.0];
@@ -699,8 +1003,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     && !split[parameter]
                 {
                     *splits = Some(local);
+                } else if inside {
+                    return Ok((value, next));
                 }
             }
+            *changed = true;
+            value = unfolded;
         }
         Ok((value, next))
     }
@@ -782,11 +1090,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let Value::Local(local) = sides[*side].variables[*parameter as usize] else {
                     return Err(Wrong::Malformed.into());
                 };
-                let value = self.state.evaluate(
-                    &self.run,
-                    sides[at.0].instance,
-                    rules[at.0].terms[at.1],
-                    sides[at.0].environment,
+                let (mut changed, mut splits) = (false, None);
+                let (value, _) = self.pattern_at(
+                    rules[at.0],
+                    &sides[at.0],
+                    at.1,
+                    None,
+                    None,
+                    &mut changed,
+                    &mut splits,
                 )?;
                 let value = self.state.less(&self.run, value, at.2)?;
                 self.state.region.refine(local, value);

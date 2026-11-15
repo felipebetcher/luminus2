@@ -2880,7 +2880,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Sort::Fraction(fraction) = sort {
             return self.read_fraction(reader, value, fraction);
         }
-        let met = self.state.force(&self.run, value)?;
+        let mut met = self.state.force(&self.run, value)?;
         let mut value = met;
         let (linear, opens) = match reader.extent {
             Extent::Whole => (false, true),
@@ -3104,12 +3104,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if !opens {
                 break;
             }
+            // A call that waits and that a rule of computation reads is
+            // what the rule gives: met there, an atom as the rule wrote it.
+            if let Value::Neutral(neutral) = value
+                && let Some(read) = self.rule_step_where_stuck(neutral)?
+            {
+                value = self.state.force(&self.run, read)?;
+                met = value;
+                continue;
+            }
             match self.opened_value(value)? {
                 Some(next) => value = self.state.force(&self.run, next)?,
                 None => break,
             }
         }
-        // An atom: the value as it was met.
+        // An atom: the value as it was met, or as a rule gave it.
         let mut found = None;
         for &(atom, of, unknown) in &reader.atoms {
             if of != sort {

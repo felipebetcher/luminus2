@@ -70,7 +70,7 @@ pub(crate) fn judged(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
         Ok(None) => {
             let values: Vec<Value<Unknown>> = used.iter().map(|(value, _)| *value).collect();
             let types: Vec<Value<Unknown>> = used.iter().map(|(_, type_)| *type_).collect();
-            let locals = crate::decided::read_locals(check, goal, &values, &types)?;
+            let locals = crate::decided::read_locals(check, goal, (&values, &types), &[])?;
             Ok(Answer::Proved(Proof::decided(
                 type_,
                 values,

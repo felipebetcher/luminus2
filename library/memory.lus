@@ -1061,10 +1061,11 @@ public external slice: function (
 
 // The laws of addresses. A range of a range is a range of the array, a cell of
 // a range is a cell of the array, and the range that is the whole array is the
-// array. The search states them where it cuts an access by range and by cell,
-// as it states the facts below, and with them it proves that two addresses are
-// the same (lang.md 3.2). They ask nothing of the numbers: an address is an
-// allocation and an offset in it, and the laws are the arithmetic of offsets.
+// array. The first and the last are rules of computation (`_computes`), and the
+// second follows from the first, since `at_cell` is a range of one: conversion
+// reads them, and with them the search proves that two addresses are the same
+// (lang.md 3.2). They ask nothing of the numbers: an address is an allocation
+// and an offset in it, and the laws are the arithmetic of offsets.
 // What keeps an address inside its array is what `index` and `slice` owe, and
 // what a cut owes.
 public external offset_of_offset: function (
@@ -1076,6 +1077,18 @@ public external offset_of_offset: function (
     j: Natural,
     k: Natural,
 ) -> Equal(at_offset(at_offset(at, i, count = m), j, count = k), at_offset(at, i + j));
+
+public offset_of_offset_computes = function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    i: Natural,
+    m: Natural,
+    j: Natural,
+    k: Natural,
+) -> Computes(at_offset(at_offset(at, i, count = m), j, count = k), at_offset(at, i + j)) {
+    offset_of_offset(at, i, m, j, k)
+};
 
 public cell_of_offset_range_is_shifted_cell = function (
     T: linear Type = _,
@@ -1090,6 +1103,11 @@ public cell_of_offset_range_is_shifted_cell = function (
 
 public external offset_whole: function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)) = _)
     -> Equal(at_offset(at, 0, count = n), at);
+
+public offset_whole_computes = function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)) = _)
+    -> Computes(at_offset(at, 0, count = n), at) {
+    offset_whole(at = at)
+};
 
 // The first `k` cells of an array are the array at the smaller count: one
 // address, at another type, as `offset_whole` is at the whole count. With

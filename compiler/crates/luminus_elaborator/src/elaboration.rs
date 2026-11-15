@@ -359,6 +359,10 @@ pub(crate) struct Elaboration<'s> {
     /// every goal asked while it is: one budget for the whole question
     /// (`deciders.rs`); none where no goal is asked.
     pub(crate) searching: Option<Searching>,
+    /// The calls whose rules' conditions are being decided
+    /// (`conditional.rs`): a condition asked again under itself, through
+    /// the hypotheses that read the same call, is not taken up.
+    pub(crate) conditions_asked: Vec<Value<Unknown>>,
 
     /// The cycles of calls of the block (`termination.rs`).
     pub(crate) cycles: crate::termination::Cycles,
@@ -511,6 +515,7 @@ impl<'s> Elaboration<'s> {
             closing: false,
             inversions: Vec::new(),
             searching: None,
+            conditions_asked: Vec::new(),
             cycles: crate::termination::Cycles::default(),
             places: Vec::new(),
             site_places: Vec::new(),

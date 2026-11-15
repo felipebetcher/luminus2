@@ -110,21 +110,36 @@ fn from_hypotheses(
     // of the list before it, so the steps end.
     let mut made = built_in(check, &reading)?;
     made.extend(crate::judgment::depth_bounds(check, goal.own(), &reading)?);
+    // The steps of the atoms: the length of a list seen as an array, and
+    // the rules with a condition (`conditional.rs`), whose right sides
+    // bring atoms of their own, read in turn.
     let mut stepped = Vec::new();
-    made.extend(crate::contents::length_steps(
-        check,
-        &reading,
-        &mut stepped,
-    )?);
+    let mut visited = crate::conditional::Visited::new();
+    let mut undecided = Vec::new();
+    let mut conditions = Vec::new();
     let mut reading = reading;
-    while !made.is_empty() {
-        hypotheses.extend(made);
+    loop {
+        made.extend(crate::contents::length_steps(
+            check,
+            &reading,
+            &mut stepped,
+        )?);
+        let rules = crate::conditional::steps(check, goal, &atoms_read(&reading), &mut visited)?;
+        if let Some(budget) = rules.stopped {
+            return Ok(Answer::Fails(Failure::Stopped(budget)));
+        }
+        made.extend(rules.made);
+        undecided.extend(rules.undecided);
+        conditions.extend(rules.proof);
+        if made.is_empty() {
+            break;
+        }
+        hypotheses.append(&mut made);
         let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
         reading = match check.read_hole(&types, type_)? {
             Some(reading) => reading,
             None => return Ok(Answer::NotMine),
         };
-        made = crate::contents::length_steps(check, &reading, &mut stepped)?;
     }
     let mut answer = searched(check, &reading.problem);
     let mut splits = Vec::new();
@@ -177,17 +192,23 @@ fn from_hypotheses(
                 },
                 None => return Err(fault(check, goal.at())),
             };
-            let locals = read_locals(check, goal, &values, &types)?;
-            Ok(Answer::Proved(Proof::decided(type_, values, words, locals)))
+            let named: Vec<luminus_kernel::Local<Unknown>> =
+                conditions.iter().filter_map(|step| step.names).collect();
+            let locals = read_locals(check, goal, (&values, &types), &named)?;
+            // The proofs of the conditions the hypotheses made rest on,
+            // each a step before it.
+            let mut steps = conditions;
+            let result = Proof::decided(type_, values, words, locals).placed(&mut steps);
+            Ok(Answer::Proved(Proof { steps, result }))
         }
         Searched::Holds(values) => {
-            let undecided = products_broken(&reading, &values);
-            let (code, template) = if reading.depth && !undecided {
+            let broken = products_broken(&reading, &values);
+            let (code, template) = if reading.depth && !broken {
                 (
                     Code::DepthNotBelowLevel,
                     "the type reaches a mask whose bound is not below the level, or one nothing in scope bounds: `{goal}`, asked for by {asked}, fails where {values}; the hypotheses read are {hypotheses}",
                 )
-            } else if undecided {
+            } else if broken {
                 (
                     Code::ArithmeticHoleNotDecided,
                     "a product of numbers that are not closed is in play: `{goal}`, asked for by {asked}, read with each product as a number of its own fails where {values}, even with the facts of products, but only where {product}; the hypotheses read are {hypotheses}",
@@ -207,29 +228,37 @@ fn from_hypotheses(
                 hypotheses,
             );
             let shown = shown(check, &reading, &values);
-            let read = reading
-                .unknowns
-                .iter()
-                .filter_map(|stands| match stands {
-                    StandsFor::Natural(atom)
-                    | StandsFor::Above(atom)
-                    | StandsFor::Below(atom)
-                    | StandsFor::Fraction(atom) => Some(*atom),
-                    _ => None,
-                })
-                .collect();
             Ok(Answer::Fails(Failure::Refuted {
                 code,
                 message,
                 values: shown,
-                read,
-                splits,
+                read: atoms_read(&reading),
+                splits: undecided
+                    .into_iter()
+                    .map(crate::deciders::Split::Condition)
+                    .chain(splits)
+                    .collect(),
             }))
         }
         Searched::Stopped => Ok(Answer::Fails(Failure::Stopped(
             luminus_kernel::Budget::Operations,
         ))),
     }
+}
+
+/// The atoms a reading read.
+fn atoms_read(reading: &Reading<Unknown>) -> Vec<Value<Unknown>> {
+    reading
+        .unknowns
+        .iter()
+        .filter_map(|stands| match stands {
+            StandsFor::Natural(atom)
+            | StandsFor::Above(atom)
+            | StandsFor::Below(atom)
+            | StandsFor::Fraction(atom) => Some(*atom),
+            _ => None,
+        })
+        .collect()
 }
 
 /// A problem searched within the operations the question in work has left,
@@ -393,8 +422,8 @@ fn constructor_of(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<u32>
 pub(crate) fn read_locals(
     check: &mut Ck<'_>,
     of: &Goal<'_>,
-    values: &[Value<Unknown>],
-    types: &[Value<Unknown>],
+    (values, types): (&[Value<Unknown>], &[Value<Unknown>]),
+    before: &[luminus_kernel::Local<Unknown>],
 ) -> Elab<Vec<luminus_kernel::Local<Unknown>>> {
     let goal = of.type_();
     // The locals of the scope, then the binders the goal opened, then
@@ -422,6 +451,12 @@ pub(crate) fn read_locals(
             if !scope.contains(&local) {
                 scope.push(local);
             }
+        }
+    }
+    // Then those the steps before the term name.
+    for &local in before {
+        if !scope.contains(&local) {
+            scope.push(local);
         }
     }
     // A proof is read by its type alone: it is a binder whatever its

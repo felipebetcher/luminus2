@@ -859,8 +859,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   record is the tuple of `rep` of its fields with bytes; a value of
   several constructors, where it is one, the side of its constructor.
 - `rules_in_force.rs` is the rules of computation in force somewhere: `Rule`,
-  read off the type of a lemma, and `Rules`, a persistent map from a
-  head to a discrimination tree of the left sides on it. `Run::rules`
+  read off the type of a lemma, a list in its left side read as its
+  constructors and a binder the left side does not name a condition, and
+  `Rules`, a persistent map from a head to a discrimination tree of the
+  left sides on it, with a tree of its own for the rules with a condition,
+  which no conversion reads, and the statuses each rule of the file ends
+  under (`Rules::statuses`). `Run::rules`
   gives those in force on a head for the block in work: whoever runs the
   rules for a file finds the rules of another module by the head, since
   a rule is stated in the file of its head, and the kernel's own run
@@ -871,10 +875,14 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   and is then the right side, both read under the mention of the lemma
   that the block in work states it read (`Check::stated_mention`). A
   match that meets an unsolved unknown waits, and the comparison is
-  stuck.
+  stuck. `Check::conditional_matches` is the same walk of the tree of the
+  rules with a condition, every leaf kept, for the decided procedures;
+  `Kernel::admit` refuses a block that states such a rule.
 - `rule_stands.rs` is what LUS2051 asks of a lemma that states a rule:
-  the recursive path order, the critical pairs with the rules in force,
-  and the join with the definitions. Whoever proposes a block runs it,
+  the recursive path order with a status for each member, the open ones
+  of the file tried each way, the critical pairs with the rules in force,
+  and the join with the definitions; of a rule with a condition, only
+  that each condition is a proposition. Whoever proposes a block runs it,
   with the order of the definitions and the rules in scope;
   `Kernel::admit` never does, and no answer of the kernel rests on it.
 - Evaluation is one machine with its stack in the heap (`evaluate.rs`,
@@ -1037,9 +1045,9 @@ of two and a `match` on one that gives data, and rule 4. Not there yet: a
 cast on a constructor of a `type` with an index whose indices do not
 convert, which waits; what an `Equal` stands for kept across its
 openings.
-The rules of computation are there, a number in a left side and a
-closed `Natural` read as a constructor included; a list written in a
-left side is no pattern yet. Numbers are there: a closed `Natural` in
+The rules of computation are there, a number in a left side, a list
+written in one and a closed `Natural` read as a constructor included, and
+rules with a condition, which conversion does not read. Numbers are there: a closed `Natural` in
 binary, the functions of the library computed on it, a number more
 than a value, integers of a fixed type and lists as values, the
 arithmetic of conversion and the row of `Equal` at an integer type.

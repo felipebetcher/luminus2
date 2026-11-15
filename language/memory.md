@@ -528,7 +528,8 @@ erased equations with no condition, rules of computation `memory.lus` states
 an offset is one offset, `at_offset(at_offset(at, i, count = m), j, count = k)`
 is `at_offset(at, natural_sum(i, j), count = k)`; the offset 0 of the whole
 count is the address, `at_offset(at, 0, count = n)` is `at`; and the cell of
-an offset range is the shifted cell.
+an offset range is the shifted cell, by the first, since `at_cell` is the
+offset of one cell.
 [Decided equality](proofs.md#decided-equality) reads them.
 `address_offset` gives the number of a range, `address(at) + i * size(T)`,
 under `within: i + k <= n`; only a program calls it.

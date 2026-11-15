@@ -2220,9 +2220,8 @@ public append_prepend_front = function (T: Type = _, head: T = _, front: List(T)
     .Reflexivity
 };
 
-#[role(length_of_append_is_sum_of_lengths)]
 public length_of_append_is_sum_of_lengths = function (T: Type = _, left: List(T), right: List(T))
-    -> length(append(left, right)) == natural_sum(length(left), length(right)) {
+    -> Computes(length(append(left, right)), natural_sum(length(left), length(right))) {
     match left {
         .Nil { .Reflexivity }
         .Prepend(_, tail) { congruence(function (n) { .Successor(n) }, self(tail, right)) }
@@ -2237,9 +2236,8 @@ public appending_one_adds_one_to_length = function (T: Type = _, items: List(T),
     }
 };
 
-#[role(length_of_replicate_is_count)]
 public length_of_replicate_is_count = function (T: Type = _, count: Natural = _, item: T)
-    -> length(replicate(count, item)) == count {
+    -> Computes(length(replicate(count, item)), count) {
     match count {
         .Zero { .Reflexivity }
         .Successor(count1) { congruence(function (n) { .Successor(n) }, self(item)) }
@@ -2251,7 +2249,7 @@ public length_of_take_is_count = function (
     items: List(T),
     count: Natural = _,
     fits: count <= length(items),
-) -> length(take(count, items)) == count {
+) -> Computes(length(take(count, items)), count) {
     match count {
         .Zero { .Reflexivity }
         .Successor(count1) {
@@ -2265,12 +2263,39 @@ public length_of_take_is_count = function (
     }
 };
 
+// A take past the end is the whole list. With the rule above, the length of
+// a `take` is read by the case its count falls in, which the arithmetic
+// decides or splits on. Neither is a rule with no condition: at a count of
+// zero, the one equation of both, `length(items) - (length(items) - 0)`,
+// is zero only by the arithmetic, which conversion does not do.
+public length_of_take_is_length = function (
+    T: Type = _,
+    items: List(T),
+    count: Natural,
+    past: length(items) <= count,
+) -> Computes(length(take(count, items)), length(items)) {
+    match items {
+        .Nil {
+            match count {
+                .Zero { .Reflexivity }
+                .Successor(count1) { .Reflexivity }
+            }
+        }
+        .Prepend(_, tail) {
+            match count {
+                .Zero { match past { } }
+                .Successor(count1) {
+                    congruence(function (n) { .Successor(n) }, self(tail, count1, past))
+                }
+            }
+        }
+    }
+};
+
 // The same with nothing owed: `count`, or the whole length where the list is
-// shorter. `truncated_difference` is truncated, so one equation says both, and the arithmetic
-// of the checker reads it. It is how the length of a `take` is read where a
-// list is given for the content of an array (lang.md 2.10). The two holes are
-// arithmetic: a number less itself, and one more on both sides.
-#[role(length_of_take_is_minimum)]
+// shorter. `truncated_difference` is truncated, so one equation says both.
+// The two holes are arithmetic: a number less itself, and one more on both
+// sides.
 public length_of_take_is_minimum = function (T: Type = _, items: List(T), count: Natural)
     -> length(take(count, items)) == truncated_difference(length(items), truncated_difference(length(items), count)) {
     match count {
@@ -2288,9 +2313,8 @@ public length_of_take_is_minimum = function (T: Type = _, items: List(T), count:
 };
 
 // Truncated: past the end, drop gives .Nil and the length is zero.
-#[role(length_of_drop_is_difference)]
 public length_of_drop_is_difference = function (T: Type = _, items: List(T), count: Natural)
-    -> length(drop(count, items)) == truncated_difference(length(items), count) {
+    -> Computes(length(drop(count, items)), truncated_difference(length(items), count)) {
     match count {
         .Zero { .Reflexivity }
         .Successor(count1) {
@@ -2762,7 +2786,6 @@ public update = function (T: Type = _, c: List(Content(T)), i: Natural, value: C
 };
 
 // A cell just written holds what was written.
-#[role(update_writes_its_index)]
 public update_writes_its_index = function (
     T: Type = _,
     c: List(Content(T)),
@@ -2781,8 +2804,24 @@ public update_writes_its_index = function (
     }
 };
 
+// The same as a rule of computation: the index read is the one written
+// where the two are equal, which the condition says (theory.md, Rules of
+// computation).
+public update_writes_its_index_computes = function (
+    T: Type = _,
+    c: List(Content(T)),
+    i: Natural,
+    j: Natural,
+    value: Content(T),
+    same: i == j,
+    in_range: i < length(c),
+) -> Computes(content_at(update(c, i, value), j), value) {
+    match same {
+        .Reflexivity { update_writes_its_index(c, i, in_range) }
+    }
+};
+
 // A write to another cell leaves this one as it was.
-#[role(update_keeps_other_indices)]
 public update_keeps_other_indices = function (
     T: Type = _,
     c: List(Content(T)),
@@ -2790,7 +2829,7 @@ public update_keeps_other_indices = function (
     j: Natural,
     value: Content(T),
     other: i != j,
-) -> content_at(update(c, i, value), j) == content_at(c, j) {
+) -> Computes(content_at(update(c, i, value), j), content_at(c, j)) {
     match c {
         .Nil { .Reflexivity }
         .Prepend(_, tail) {
@@ -2812,14 +2851,13 @@ public update_keeps_other_indices = function (
     }
 };
 
-#[role(append_keeps_left_contents)]
 public append_keeps_left_contents = function (
     T: Type = _,
     left: List(Content(T)),
     right: List(Content(T)),
     i: Natural,
     in_left: i < length(left),
-) -> content_at(append(left, right), i) == content_at(left, i) {
+) -> Computes(content_at(append(left, right), i), content_at(left, i)) {
     match left {
         .Nil { match in_left { } }
         .Prepend(_, tail) {
@@ -2831,14 +2869,13 @@ public append_keeps_left_contents = function (
     }
 };
 
-#[role(append_shifts_right_contents)]
 public append_shifts_right_contents = function (
     T: Type = _,
     left: List(Content(T)),
     right: List(Content(T)),
     i: Natural,
     past: length(left) <= i,
-) -> content_at(append(left, right), i) == content_at(right, truncated_difference(i, length(left))) {
+) -> Computes(content_at(append(left, right), i), content_at(right, truncated_difference(i, length(left)))) {
     match left {
         .Nil { .Reflexivity }
         .Prepend(_, tail) {
@@ -2850,9 +2887,8 @@ public append_shifts_right_contents = function (
     }
 };
 
-#[role(every_content_of_replicate_is_value)]
 public every_content_of_replicate_is_value = function (T: Type = _, n: Natural, value: Content(T) = _, i: Natural, in_range: i < n)
-    -> content_at(replicate(n, value), i) == value {
+    -> Computes(content_at(replicate(n, value), i), value) {
     match n {
         .Zero { match in_range { } }
         .Successor(n1) {
@@ -2865,9 +2901,8 @@ public every_content_of_replicate_is_value = function (T: Type = _, n: Natural, 
 };
 
 // A cell of a full array holds the element at its index.
-#[role(contents_hold_initialized_elements)]
 public contents_hold_initialized_elements = function (T: Type = _, items: List(T), i: Natural, in_bounds: i < length(items))
-    -> content_at(contents(items), i) == .Initialized(nth(items, i, in_bounds)) {
+    -> Computes(content_at(contents(items), i), .Initialized(nth(items, i, in_bounds))) {
     match items {
         .Nil { match in_bounds { } }
         .Prepend(_, tail) {
@@ -2880,9 +2915,8 @@ public contents_hold_initialized_elements = function (T: Type = _, items: List(T
 };
 
 // The two pieces of an array cut by range: `take` and `drop` of the content.
-#[role(take_keeps_contents_below_count)]
 public take_keeps_contents_below_count = function (T: Type = _, c: List(Content(T)), n: Natural, i: Natural, in_range: i < n)
-    -> content_at(take(n, c), i) == content_at(c, i) {
+    -> Computes(content_at(take(n, c), i), content_at(c, i)) {
     match n {
         .Zero { match in_range { } }
         .Successor(n1) {
@@ -2899,9 +2933,8 @@ public take_keeps_contents_below_count = function (T: Type = _, c: List(Content(
     }
 };
 
-#[role(drop_shifts_contents_by_count)]
 public drop_shifts_contents_by_count = function (T: Type = _, c: List(Content(T)), n: Natural, i: Natural)
-    -> content_at(drop(n, c), i) == content_at(c, n + i) {
+    -> Computes(content_at(drop(n, c), i), content_at(c, n + i)) {
     match n {
         .Zero { .Reflexivity }
         .Successor(n1) {
@@ -2913,9 +2946,8 @@ public drop_shifts_contents_by_count = function (T: Type = _, c: List(Content(T)
     }
 };
 
-#[role(update_keeps_length)]
 public update_keeps_length = function (T: Type = _, c: List(Content(T)), i: Natural, value: Content(T))
-    -> length(update(c, i, value)) == length(c) {
+    -> Computes(length(update(c, i, value)), length(c)) {
     match c {
         .Nil { .Reflexivity }
         .Prepend(_, tail) {
@@ -2927,8 +2959,7 @@ public update_keeps_length = function (T: Type = _, c: List(Content(T)), i: Natu
     }
 };
 
-#[role(contents_keep_length)]
-public contents_keep_length = function (T: Type = _, items: List(T)) -> length(contents(items)) == length(items) {
+public contents_keep_length = function (T: Type = _, items: List(T)) -> Computes(length(contents(items)), length(items)) {
     match items {
         .Nil { .Reflexivity }
         .Prepend(_, tail) { congruence(function (n) { .Successor(n) }, self(tail)) }

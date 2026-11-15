@@ -1,0 +1,14 @@
+// theory.md, Rules of computation: a list written in a left side is a
+// pattern of constructors.
+Count = type { Zero, More(less: Self) };
+external size: function (l: List(Count)) -> Count;
+external size_one_proved: function (a: Count) -> Equal(size([a]), Count.More(.Zero));
+size_one = function (a: Count) -> Computes(size([a]), Count.More(.Zero)) { size_one_proved(a) };
+read = function (b: Count) -> Equal(size([b]), Count.More(.Zero)) { .Reflexivity };
+// A list built with its constructors is the list written.
+built = function (b: Count) -> Equal(size(.Prepend(b, .Nil)), Count.More(.Zero)) { .Reflexivity };
+// Two items are no pattern of one.
+external size_two_proved: function (a: Count, b: Count) -> Equal(size([a, b]), Count.More(.More(.Zero)));
+size_two = function (a: Count, b: Count) -> Computes(size([a, b]), Count.More(.More(.Zero))) { size_two_proved(a, b) };
+two = function (b: Count) -> Equal(size([b, .Zero]), Count.More(.More(.Zero))) { .Reflexivity };
+other = function (b: Count) -> Equal(size([b, b, b]), Count.More(.More(.Zero))) { .Reflexivity }; //~ ERROR LUS2001

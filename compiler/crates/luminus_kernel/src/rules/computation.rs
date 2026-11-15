@@ -59,6 +59,18 @@ use crate::rules::value::{
     Arguments, Elimination, Environment, Global, Head, Instance, Mention, Neutral, Value,
 };
 
+/// A leaf of a tree a walk reached: its rules, and the value each
+/// parameter position met on the way.
+type Leaf<'s, U> = (&'s [Arc<Rule>], Vec<Value<U>>);
+
+/// A rule with a condition whose left side a value may be: the rule, and
+/// the value of each binder the left side names, none for a condition
+/// (`Check::conditional_matches`).
+pub struct Matched<'s, U> {
+    pub rule: &'s Arc<Rule>,
+    pub values: Vec<Option<Value<U>>>,
+}
+
 /// What a rule makes of a value.
 pub(crate) enum Reading<U> {
     /// No rule reads it.
@@ -97,14 +109,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// Whether the rules in force hold a left side on a member. O(1)
-    /// where no rule is in force.
+    /// Whether the rules in force hold a left side on a member that
+    /// conversion reads. O(1) where no rule is in force.
     fn has_rules(&self, global: Global) -> Option<&'s Node> {
+        self.tree_of(global, false)
+    }
+
+    /// The tree of the left sides on a member, of the rules with no
+    /// condition or of those with one.
+    fn tree_of(&self, global: Global, conditional: bool) -> Option<&'s Node> {
         if !self.run.any_rules() {
             return None;
         }
         let symbol = self.symbol(global);
-        self.run.rules(symbol)?.head(symbol)?.tree.as_deref()
+        let head = self.run.rules(symbol)?.head(symbol)?;
+        match conditional {
+            false => head.tree.as_deref(),
+            true => head.conditional.as_deref(),
+        }
     }
 
     /// Whether a value that does not open is a call that waits: a local,
@@ -121,10 +143,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The call at the head of a value, where the head has a rule.
-    fn head_call(&mut self, value: Value<R::Unknown>) -> Option<(Call<R::Unknown>, &'s Node)> {
+    fn head_call(
+        &mut self,
+        value: Value<R::Unknown>,
+        conditional: bool,
+    ) -> Option<(Call<R::Unknown>, &'s Node)> {
         let rigid_call = |check: &mut Self, rigid: crate::rules::value::Rigid, eliminations| {
             let node = check.state.region.rigids[rigid.0];
-            let tree = check.has_rules(node.global())?;
+            let tree = check.tree_of(node.global(), conditional)?;
             Some((
                 Call {
                     global: node.global(),
@@ -142,10 +168,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let head = self.state.region.neutrals[neutral.0].head;
         let tree = match head {
-            Head::Definition(mention) => self.has_rules(mention.global())?,
+            Head::Definition(mention) => self.tree_of(mention.global(), conditional)?,
             Head::Member(rigid) => {
                 let global = self.state.region.rigids[rigid.0].global();
-                self.has_rules(global)?
+                self.tree_of(global, conditional)?
             }
             _ => return None,
         };
@@ -256,15 +282,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The rules whose left side matches the values still to read, from
     /// a node of the tree, with the value each parameter position met.
     /// `todo` holds the values to read, the next one last.
+    /// With `every`, each leaf reached is kept there with what the
+    /// parameters met, and the walk goes on to the next.
     fn match_node(
         &mut self,
         node: &'s Node,
         todo: &[Value<R::Unknown>],
         bound: &mut Vec<Value<R::Unknown>>,
         waits: &mut Option<R::Unknown>,
+        every: &mut Option<Vec<Leaf<'s, R::Unknown>>>,
     ) -> Result<Option<&'s [Arc<Rule>]>, Wrong> {
         let Some((&value, rest)) = todo.split_last() else {
-            return Ok((!node.rules.is_empty()).then_some(&node.rules[..]));
+            if node.rules.is_empty() {
+                return Ok(None);
+            }
+            return Ok(match every {
+                Some(leaves) => {
+                    leaves.push((&node.rules[..], bound.clone()));
+                    None
+                }
+                None => Some(&node.rules[..]),
+            });
         };
         if !node.applied.is_empty() || !node.numbers.is_empty() {
             let mut at = value;
@@ -279,8 +317,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         Written::Number(negative, magnitude) => {
                             if let Some(child) = node.number(negative, &magnitude) {
                                 let kept = bound.len();
-                                let found = self
-                                    .nested(|check| check.match_node(child, rest, bound, waits))?;
+                                let found = self.nested(|check| {
+                                    check.match_node(child, rest, bound, waits, every)
+                                })?;
                                 if found.is_some() {
                                     return Ok(found);
                                 }
@@ -307,8 +346,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 below.push(argument);
                             }
                             let kept = bound.len();
-                            let found =
-                                self.nested(|check| check.match_node(child, &below, bound, waits))?;
+                            let found = self.nested(|check| {
+                                check.match_node(child, &below, bound, waits, every)
+                            })?;
                             if found.is_some() {
                                 return Ok(found);
                             }
@@ -326,7 +366,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some(child) = &node.parameter {
             let kept = bound.len();
             bound.push(value);
-            let found = self.nested(|check| check.match_node(child, rest, bound, waits))?;
+            let found = self.nested(|check| check.match_node(child, rest, bound, waits, every))?;
             if found.is_some() {
                 return Ok(found);
             }
@@ -341,7 +381,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         value: Value<R::Unknown>,
     ) -> Result<Reading<R::Unknown>, Wrong> {
-        let Some((call, tree)) = self.head_call(value) else {
+        let Some((call, tree)) = self.head_call(value, false) else {
             return Ok(Reading::None);
         };
         if let Some(block) = self.state.block_of(call.global) {
@@ -353,7 +393,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             todo.push(argument.ok_or(Wrong::Malformed)?);
         }
         let (mut bound, mut waits) = (Vec::new(), None);
-        let found = self.nested(|check| check.match_node(tree, &todo, &mut bound, &mut waits))?;
+        let found =
+            self.nested(|check| check.match_node(tree, &todo, &mut bound, &mut waits, &mut None))?;
         for rule in found.unwrap_or(&[]) {
             match self.rule_at(rule, &call, &bound)? {
                 Reading::None => {}
@@ -370,6 +411,51 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             None => Reading::None,
         })
+    }
+
+    /// The rules with a condition whose left side the call at the head of
+    /// a value may be, each with the values of the binders its left side
+    /// names, for the decided procedures (`language/theory.md`, Rules of
+    /// computation). The tree only proposes: whoever reads a rule
+    /// compares the call with the left side at those values. None where
+    /// a position waits on an unknown. O(1) for a head with no such rule;
+    /// otherwise one walk of its tree, every leaf kept.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn conditional_matches(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Vec<Matched<'s, R::Unknown>>, Wrong> {
+        let Some((call, tree)) = self.head_call(value, true) else {
+            return Ok(Vec::new());
+        };
+        if let Some(block) = self.state.block_of(call.global) {
+            self.run.read(block, call.global.member, Part::Rules);
+        }
+        let mut todo = Vec::with_capacity(call.arguments.count as usize);
+        for position in (0..call.arguments.count).rev() {
+            let argument = self.state.region.value(call.arguments.start + position);
+            todo.push(argument.ok_or(Wrong::Malformed)?);
+        }
+        let (mut bound, mut waits, mut every) = (Vec::new(), None, Some(Vec::new()));
+        self.nested(|check| check.match_node(tree, &todo, &mut bound, &mut waits, &mut every))?;
+        let mut matched = Vec::new();
+        for (rules, bound) in every.unwrap_or_default() {
+            for rule in rules {
+                let mut values = vec![None; rule.binders as usize];
+                let parameters = rule.keys.iter().filter_map(|key| match key {
+                    Key::Parameter(parameter) => Some(*parameter),
+                    Key::Applied { .. } | Key::Number => None,
+                });
+                for (parameter, value) in parameters.zip(&bound) {
+                    values[parameter as usize].get_or_insert(*value);
+                }
+                matched.push(Matched { rule, values });
+            }
+        }
+        Ok(matched)
     }
 
     /// The lemma of a rule as the block in work mentions it, whose

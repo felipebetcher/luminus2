@@ -748,10 +748,12 @@ a `cast` ([Equal types](proofs.md#equal-types)).
 **Rules of computation.** A definition whose type is a function to
 `Computes(lhs, rhs)` is a lemma and a rule: a call that is
 stuck and matches `lhs` is read as `rhs`. `lhs` is a call of a definition or
-of a declared member on patterns: parameters of the lemma, each appearing,
-constructors, types or calls on patterns, and literals, a `Natural` literal
-matching `.Zero` and `.Successor`. A parameter that appears twice matches
-where its two values convert. A rule does not fire in evaluation.
+of a declared member on patterns: parameters of the lemma, constructors,
+types or calls on patterns, and literals, a `Natural` literal matching
+`.Zero` and `.Successor` and a list matching `.Prepend` of each item and
+then `.Nil`. A parameter that appears twice matches where its two values
+convert. A parameter `lhs` does not name is a condition, and its type is a
+proposition. A rule does not fire in evaluation.
 
 A rule with no condition is read by conversion, by whoever reads the head of
 a value, as the rule of a call does of the type of what is called, and by the
@@ -764,7 +766,10 @@ A rule may have conditions: `function (..., condition: G) -> Computes(lhs,
 rhs)`, with `G` a goal of [Decided holes](proofs.md#decided-holes). Such a rule is read only by
 the two decided procedures, never by conversion. Its condition is a hole,
 decided where the rule is read; where it is neither decided nor refuted, the
-goal is checked under each case.
+goal is checked under each case. What the rule gives there is an equation the
+procedure adds to what it reads, the lemma at the values matched and at the
+proof of each condition, not a reading of the call, so a rule with a
+condition is asked neither to end nor to join.
 
 The lemma of a rule stands in the file that defines the head of `lhs`. The
 rule computes in the [blocks](#universes) of that file that stand after the
@@ -781,12 +786,19 @@ used by `cast` ([Equal types](proofs.md#equal-types)). A lemma that states a
 rule is refused, LUS2051, where the head of `lhs` is of another module. A
 rule with no condition is refused too unless it keeps conversion decidable:
 
-- it ends: `rhs` is below `lhs` in the recursive path order with multiset
-  status, where a definition is above every one whose body is written before
-  its own and every definition of a module its own reaches, and
-  constructors, types and literals are below every definition.
-  `rhs` is read as parameters and members applied: one that holds a
-  function, a `match` or a parameter applied is not shown to end;
+- it ends: `rhs` is below `lhs` in the recursive path order with a status
+  for each member, where a definition is above every one whose body is
+  written before its own and every definition of a module its own reaches,
+  and constructors, types and literals are below every definition.
+  `rhs` is read as parameters and members applied, a list as its
+  constructors: one that holds a function, a `match` or a parameter
+  applied is not shown to end. Two calls of one member are compared by the
+  multiset of their arguments or lexicographically, the arguments in the
+  order of the binders but those another binder's type reads, which come
+  last. A member has one status in every rule: those of the rules of its
+  file are one choice under which every rule of the file ends, multiset
+  first where both serve, and a member no rule of its file compares two
+  calls of is multiset;
 - its pairs with the rules join: where `lhs` and a call inside the left side
   of a rule in force, or that left side whole, match one term, the term read
   by each rule gives two values that convert. So does a call of the head of
@@ -796,7 +808,8 @@ rule with no condition is refused too unless it keeps conversion decidable:
   definition, what `lhs` comes to converts with `rhs`. Where a call computes
   to a `match` on a parameter, the parameter is split into its constructors,
   once, and the same is asked at each; a call that does not compute asks
-  nothing.
+  nothing, and one whose step waits on anything but a parameter, where a
+  call in its arguments computed, is the call at those arguments.
 
 The pairs are compared by conversion with every rule in force, the new one
 too.

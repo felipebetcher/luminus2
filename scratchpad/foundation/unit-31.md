@@ -76,22 +76,50 @@ laws of addresses as rules). Branch `unit/31-rxkea9`.
   content_at(c, n + i)` and the law of an offset of an offset. In both,
   an argument moves into a sum with a part of the inner call, which a
   multiset of arguments cannot dominate.
-- The status of a member must be one for every comparison. Choosing
-  multiset or lexicographic per comparison is unsound: with `a > b`,
-  `f(a, b, b) >lex f(b, a, a) >mul f(a, b, b)`.
-- So one status for every member: lexicographic (Kamin and Lévy, LPO).
-  The arguments are read in the order of the binders, except that a
-  binder another binder's type reads comes last. It is fixed by that
-  value: `T` and `n` of `at_offset` are fixed by `at`.
-- With that order, every rule the tests and the library state ends.
-- The weighed alternatives:
+- A status chosen at each comparison is unsound: with `a > b`,
+  `f(a, b, b) >lex f(b, a, a) >mul f(a, b, b)`. The path order with a
+  status fixed for each head, multiset or lexicographic, is well founded
+  for any such choice (Kamin and Lévy; Dershowitz). It is what AProVE and
+  CiME search.
+- What each status orients:
+  - Multiset alone refuses the `drop` law, the offset law and
+    associativity, `append(append(a, b), c) -> append(a, append(b, c))`.
+  - Lexicographic alone refuses a rule that permutes the arguments of a
+    head with one smaller, `f(s(x), y) -> f(y, x)`. No rule of the tests
+    or of the library is of that kind.
+  - A status for each head accepts both.
+- So the status is per head, found from the rules of the head's file:
+  - A head stays open while every rule so far ends under either status.
+  - Each rule's check tries every open head it compares both ways, which
+    takes O(2^k) readings of the order for k open heads, a handful. It
+    keeps the assignments under which the rule ends (`Rules::ordered`).
+  - The rule stands where one of its assignments meets one assignment of
+    each earlier rule of the file (`Rules::statuses`). This is a search
+    with backtracking, bounded by `Limits::steps`.
+  - So which rules stand does not depend on the order of the statements,
+    except which one of two that cannot stand together is refused. That
+    one is LUS2051 ("statuses disagree").
+  - A head of another module has the status its own file's search gives,
+    multiset first. Its file is whole before any module that reaches it,
+    so every module reads one status.
+  - The kernel is shown nothing new. The order is the proposer's
+    question (`rule_stands.rs`), as before.
+- The lexicographic status reads the arguments in the order of the
+  binders, but a binder another binder's type reads comes last, since it
+  is fixed by that value: `T` and `n` of `at_offset` are fixed by `at`.
+  In the order as written, `n` against `m` stops the comparison of the
+  offset law.
+- With this, every rule the tests and the library state ends, and the
+  heads that multiset oriented keep it.
+- Weighed and not taken:
   - KBO orients the offset law but not the length laws, since `T` is
     copied.
   - The subterm criterion of dependency pairs (Hirokawa and Middeldorp,
     2004) and size-change (Genestier, FSCD 2019, Dedukti's
     SizeChangeTool) need the definitions' calls in the same graph,
-    which the stated lists of `termination.rs` do not give here.
-- The cost is unchanged: one comparison for each pair of positions.
+    which the stated lists of `termination.rs` do not give.
+- The cost is one comparison for each pair of positions, as before, and
+  a lookup of the status of each head compared.
 
 ## The library
 

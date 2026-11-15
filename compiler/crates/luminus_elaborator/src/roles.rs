@@ -245,20 +245,14 @@ roles! {
     EveryNaturalIsAccessible = "every_natural_is_accessible": "function (n: Natural = _) -> Accessible(Less, n)",
     NaturalFirstPairsAreAccessible = "natural_first_pairs_are_accessible": "function (B: Type = _, less_b: function (small: B, big: B) -> ghost Type = _, all_b: function (b: B = _) -> Accessible(less_b, b), objective_b: Objective(B)) -> function (pair: (first: Natural, second: B) = _) -> Accessible(function (small, big) { Lexicographic(Less, less_b, small, big) }, pair)",
     Length = "length": "function (T: Type = _, items: List(T)) -> Natural",
-    // The lists of the cells of an array, and the steps of their
-    // lengths (`language/proofs.md`, Contents).
+    // The lists of the cells of an array (`language/proofs.md`,
+    // Contents).
     Append = "append": "function (T: Type = _, left: List(T), right: List(T)) -> List(T)",
     Take = "take": "function (T: Type = _, count: Natural, items: List(T)) -> List(T)",
     Drop = "drop": "function (T: Type = _, count: Natural, items: List(T)) -> List(T)",
     Update = "update": "function (T: Type = _, c: List(Content(T)), i: Natural, value: Content(T)) -> List(Content(T))",
     Contents = "contents": "function (T: Type = _, items: List(T)) -> List(Content(T))",
     ContentAt = "content_at": "function (T: Type = _, c: List(Content(T)), i: Natural) -> Content(T)",
-    LengthOfAppend = "length_of_append_is_sum_of_lengths": "function (T: Type = _, left: List(T), right: List(T)) -> length(append(left, right)) == natural_sum(length(left), length(right))",
-    LengthOfReplicate = "length_of_replicate_is_count": "function (T: Type = _, count: Natural = _, item: T) -> length(replicate(count, item)) == count",
-    LengthOfTake = "length_of_take_is_minimum": "function (T: Type = _, items: List(T), count: Natural) -> length(take(count, items)) == truncated_difference(length(items), truncated_difference(length(items), count))",
-    LengthOfDrop = "length_of_drop_is_difference": "function (T: Type = _, items: List(T), count: Natural) -> length(drop(count, items)) == truncated_difference(length(items), count)",
-    UpdateKeepsLength = "update_keeps_length": "function (T: Type = _, c: List(Content(T)), i: Natural, value: Content(T)) -> length(update(c, i, value)) == length(c)",
-    ContentsKeepLength = "contents_keep_length": "function (T: Type = _, items: List(T)) -> length(contents(items)) == length(items)",
     // What `Full` and `Filled` are shown by (`language/proofs.md`, `Filled`).
     FilledCells = "FilledCells": "function (T: Type = _, cells: List(Content(T))) -> ghost Type",
     Solid = "Solid": "function (T: Type) -> ghost Type",
@@ -270,15 +264,6 @@ roles! {
     TakeKeepsCellsFilled = "take_keeps_cells_filled": "function (T: Type = _, count: Natural, cells: List(Content(T)), all: FilledCells(cells)) -> FilledCells(take(count, cells))",
     DropKeepsCellsFilled = "drop_keeps_cells_filled": "function (T: Type = _, count: Natural, cells: List(Content(T)), all: FilledCells(cells)) -> FilledCells(drop(count, cells))",
     UpdateWithFilledKeepsCellsFilled = "update_with_filled_keeps_cells_filled": "function (T: Type = _, cells: List(Content(T)), at: Natural, value: T, all: FilledCells(cells), here: Filled(value)) -> FilledCells(update(cells, at, .Initialized(value)))",
-    // The steps of a content (`language/proofs.md`, Contents).
-    UpdateWritesItsIndex = "update_writes_its_index": "function (T: Type = _, c: List(Content(T)), i: Natural, value: Content(T) = _, in_range: i < length(c)) -> content_at(update(c, i, value), i) == value",
-    UpdateKeepsOtherIndices = "update_keeps_other_indices": "function (T: Type = _, c: List(Content(T)), i: Natural, j: Natural, value: Content(T), other: i != j) -> content_at(update(c, i, value), j) == content_at(c, j)",
-    AppendKeepsLeftContents = "append_keeps_left_contents": "function (T: Type = _, left: List(Content(T)), right: List(Content(T)), i: Natural, in_left: i < length(left)) -> content_at(append(left, right), i) == content_at(left, i)",
-    AppendShiftsRightContents = "append_shifts_right_contents": "function (T: Type = _, left: List(Content(T)), right: List(Content(T)), i: Natural, past: length(left) <= i) -> content_at(append(left, right), i) == content_at(right, truncated_difference(i, length(left)))",
-    EveryContentOfReplicateIsValue = "every_content_of_replicate_is_value": "function (T: Type = _, n: Natural, value: Content(T) = _, i: Natural, in_range: i < n) -> content_at(replicate(n, value), i) == value",
-    TakeKeepsContentsBelowCount = "take_keeps_contents_below_count": "function (T: Type = _, c: List(Content(T)), n: Natural, i: Natural, in_range: i < n) -> content_at(take(n, c), i) == content_at(c, i)",
-    DropShiftsContentsByCount = "drop_shifts_contents_by_count": "function (T: Type = _, c: List(Content(T)), n: Natural, i: Natural) -> content_at(drop(n, c), i) == content_at(c, n + i)",
-    ContentsHoldInitializedElements = "contents_hold_initialized_elements": "function (T: Type = _, items: List(T), i: Natural, in_bounds: i < length(items)) -> content_at(contents(items), i) == .Initialized(_)",
     Lexicographic = "Lexicographic": "ghost function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B)) -> ghost Type" { 0: "function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B), smaller: less_a(small.first, big.first)) -> Lexicographic(less_a, less_b, small, big)", 1: "function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B), same: small.first == big.first, smaller: less_b(small.second, big.second)) -> Lexicographic(less_a, less_b, small, big)" },
     Replicate = "replicate": "function (T: Type = _, count: Natural, item: T) -> List(T)",
     // The operations at each number (`operators.rs`).

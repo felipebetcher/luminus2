@@ -273,11 +273,27 @@ pub(crate) fn closure(check: &mut Ck<'_>, goal: &deciders::Goal<'_>) -> Elab<Ans
             sides.extend([left, right]);
         }
     }
-    let at = goal.at();
-    let steps = check.nested(|check| crate::contents::content_steps(check, &sides, at))?;
-    hypotheses.extend(steps);
+    let mut visited = crate::conditional::Visited::new();
+    let steps =
+        check.nested(|check| crate::conditional::steps(check, goal, &sides, &mut visited))?;
+    if let Some(budget) = steps.stopped {
+        return Ok(Answer::Fails(Failure::Stopped(budget)));
+    }
+    hypotheses.extend(steps.made);
+    let undecided = steps.undecided;
+    let conditions = steps.proof;
     Ok(match search(check, &lemmas, &opened, &hypotheses)? {
-        Searched::Found(steps, result) => Answer::Proved(Proof { steps, result }),
+        // The proofs of the conditions the hypotheses made rest on, each
+        // a step before it.
+        Searched::Found(found, result) => {
+            let mut steps = conditions;
+            let result = Proof {
+                steps: found,
+                result,
+            }
+            .placed(&mut steps);
+            Answer::Proved(Proof { steps, result })
+        }
         Searched::Stopped(budget) => Answer::Fails(Failure::Stopped(budget)),
         Searched::Unproved(place, read, splits) => {
             let message = match opened.goal {
@@ -298,7 +314,11 @@ pub(crate) fn closure(check: &mut Ck<'_>, goal: &deciders::Goal<'_>) -> Elab<Ans
                 message,
                 values: String::new(),
                 read,
-                splits,
+                splits: undecided
+                    .into_iter()
+                    .map(deciders::Split::Condition)
+                    .chain(splits)
+                    .collect(),
             })
         }
     })

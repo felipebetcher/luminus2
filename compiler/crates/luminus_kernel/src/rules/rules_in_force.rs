@@ -7,7 +7,12 @@
 //! in preorder, one key for each position. A position is a parameter of
 //! the lemma, a member applied to positions, or a number as written: a
 //! number is one position whatever it is, and is matched by a closed
-//! number equal to it, so a rule on `f(1000000)` costs one key.
+//! number equal to it, so a rule on `f(1000000)` costs one key. A list
+//! written there is `.Prepend` of each item and then `.Nil`, as a list
+//! value is read (`computation.rs`, `symbol_of`). A binder the left side
+//! does not name is a condition: a rule with one is put in a tree of its
+//! own on its head, which conversion never reads and the decided
+//! procedures do (`Check::conditional_matches`).
 //!
 //! `Rules` is the rules in force somewhere: a persistent map from a head
 //! to a discrimination tree of the left sides on it (first-order term
@@ -79,6 +84,16 @@ pub(crate) enum Key {
     Number,
 }
 
+/// The term a position of a left side is read from: a term of the
+/// lemma, or the items of a list written there from one of them on,
+/// which are `.Prepend` of that item and the rest, or `.Nil` past the
+/// last.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Written {
+    Term(Term),
+    List { list: Term, from: u32 },
+}
+
 /// A rule of computation, as its lemma states it.
 pub struct Rule {
     pub(crate) lemma: Arc<Block>,
@@ -87,9 +102,13 @@ pub struct Rule {
     /// The two sides, terms of the lemma's block under its binders.
     pub(crate) lhs: Term,
     pub(crate) rhs: Term,
-    /// The left side in preorder, and the term of each position.
+    /// The left side in preorder, and what each position is read from.
     pub(crate) keys: Box<[Key]>,
-    pub(crate) terms: Box<[Term]>,
+    pub(crate) terms: Box<[Written]>,
+    /// The binders the left side does not name, in order: its
+    /// conditions. A rule with one is read by the decided procedures
+    /// alone, never by conversion.
+    pub(crate) conditions: Box<[u32]>,
 }
 
 /// The block and the member a mention of a block names.
@@ -97,6 +116,25 @@ pub(crate) fn named(block: &Arc<Block>, target: Target) -> (&Arc<Block>, Member)
     match target {
         Target::Own(member) => (block, member),
         Target::Imported(import) => block.imported(import),
+    }
+}
+
+/// `.Nil` and `.Prepend` of the `List` a list term is of, its type
+/// written `List(T)`.
+pub(crate) fn list_constructors(block: &Arc<Block>, type_: Term) -> Option<[Symbol; 2]> {
+    let Form::Application { function, .. } = block.form(type_) else {
+        return None;
+    };
+    let Form::Mention(target, _) = block.form(function) else {
+        return None;
+    };
+    let (of, former) = named(block, target);
+    if of.known(former) != Some(Known::List) {
+        return None;
+    }
+    match of.constructors(former) {
+        [nil, prepend] => Some([Symbol::of(of, *nil), Symbol::of(of, *prepend)]),
+        _ => None,
     }
 }
 
@@ -163,8 +201,8 @@ impl Rule {
 
     /// The rule a member of a frozen block states. None where its type
     /// is no function to `Computes`, or where the left side is no call
-    /// of a definition or of a declared member on patterns that name
-    /// every parameter. O(the left side).
+    /// of a definition or of a declared member on patterns. A binder
+    /// the left side does not name is a condition. O(the left side).
     #[must_use]
     pub fn read(block: &Arc<Block>, member: Member) -> Option<Self> {
         let Some(Declaration::Definition { type_, .. }) = block.declaration(member) else {
@@ -173,9 +211,49 @@ impl Rule {
         let (binders, lhs, rhs) = stated(block, type_)?;
         let (mut keys, mut terms) = (Vec::new(), Vec::new());
         let mut named_parameters = vec![false; binders as usize];
-        let mut work = vec![lhs];
-        while let Some(term) = work.pop() {
-            terms.push(term);
+        let mut work = vec![Written::Term(lhs)];
+        while let Some(written) = work.pop() {
+            terms.push(written);
+            let term = match written {
+                Written::Term(term) => term,
+                Written::List { list, from } => {
+                    let Form::List { type_, items } = block.form(list) else {
+                        return None;
+                    };
+                    let [nil, prepend] = list_constructors(block, type_)?;
+                    let element = match block.form(type_) {
+                        Form::Application { arguments, .. } if arguments.len() == 1 => {
+                            arguments.get(0)
+                        }
+                        _ => return None,
+                    };
+                    match items.iter().nth(from as usize) {
+                        None => {
+                            keys.push(Key::Applied {
+                                symbol: nil,
+                                arity: 1,
+                                call: false,
+                            });
+                            work.push(Written::Term(element));
+                        }
+                        Some(item) => {
+                            keys.push(Key::Applied {
+                                symbol: prepend,
+                                arity: 3,
+                                call: false,
+                            });
+                            // Preorder: the parameter, the item, the rest.
+                            work.push(Written::List {
+                                list,
+                                from: from + 1,
+                            });
+                            work.push(Written::Term(item));
+                            work.push(Written::Term(element));
+                        }
+                    }
+                    continue;
+                }
+            };
             let (target, arguments) = match block.form(term) {
                 Form::Variable(index) if index < binders => {
                     let parameter = binders - 1 - index;
@@ -185,6 +263,14 @@ impl Rule {
                 }
                 Form::Number { .. } => {
                     keys.push(Key::Number);
+                    continue;
+                }
+                Form::List { .. } => {
+                    terms.pop();
+                    work.push(Written::List {
+                        list: term,
+                        from: 0,
+                    });
                     continue;
                 }
                 Form::Mention(target, _) => (target, None),
@@ -210,7 +296,11 @@ impl Rule {
             });
             if let Some(arguments) = arguments {
                 // Preorder: the first argument is taken up next.
-                work.extend((0..arity).rev().map(|position| arguments.get(position)));
+                work.extend(
+                    (0..arity)
+                        .rev()
+                        .map(|position| Written::Term(arguments.get(position))),
+                );
             }
         }
         let head_is_a_call = matches!(
@@ -221,9 +311,12 @@ impl Rule {
                 ..
             })
         );
-        if !head_is_a_call || named_parameters.contains(&false) {
+        if !head_is_a_call {
             return None;
         }
+        let conditions = (0..binders)
+            .filter(|parameter| !named_parameters[*parameter as usize])
+            .collect();
         Some(Self {
             lemma: Arc::clone(block),
             member,
@@ -232,7 +325,20 @@ impl Rule {
             rhs,
             keys: keys.into(),
             terms: terms.into(),
+            conditions,
         })
+    }
+
+    /// The binders the left side does not name: the conditions.
+    #[must_use]
+    pub fn conditions(&self) -> &[u32] {
+        &self.conditions
+    }
+
+    /// The number of the lemma's binders.
+    #[must_use]
+    pub fn binders(&self) -> u32 {
+        self.binders
     }
 
     /// The lemma: its block and its member there.
@@ -244,7 +350,10 @@ impl Rule {
     /// The number written at a position: whether it is below zero, and
     /// its magnitude.
     pub(crate) fn number(&self, position: usize) -> Option<(bool, &[u32])> {
-        match self.lemma.form(self.terms[position]) {
+        let Written::Term(term) = self.terms[position] else {
+            return None;
+        };
+        match self.lemma.form(term) {
             Form::Number {
                 negative,
                 magnitude,
@@ -258,7 +367,10 @@ impl Rule {
     /// is of, `.Zero` then `.Successor`: none for a number of another
     /// type, which no constructor writes.
     pub(crate) fn natural_constructors(&self, position: usize) -> Option<[Symbol; 2]> {
-        let Form::Number { type_, .. } = self.lemma.form(self.terms[position]) else {
+        let Written::Term(term) = self.terms[position] else {
+            return None;
+        };
+        let Form::Number { type_, .. } = self.lemma.form(term) else {
             return None;
         };
         let Form::Mention(target, _) = self.lemma.form(type_) else {
@@ -428,12 +540,34 @@ pub(crate) struct Head {
     pub(crate) rules: Vec<Arc<Rule>>,
     /// The rules whose left side holds a call of it below the head.
     pub(crate) inside: Vec<Arc<Rule>>,
+    /// The tree of the left sides of the rules with a condition whose
+    /// head it is, which only the decided procedures read.
+    pub(crate) conditional: Option<Arc<Node>>,
 }
+
+/// How two calls of one member are compared in the order a rule ends
+/// by (`rule_stands.rs`): by the multiset of their arguments, or
+/// lexicographically.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Status {
+    Multiset,
+    Lexicographic,
+}
+
+/// The statuses of some members of one file under which a rule ends.
+pub type Assignment = Box<[(Symbol, Status)]>;
 
 /// The rules of computation in force somewhere.
 #[derive(Clone, Default)]
 pub struct Rules {
     heads: PersistentMap<Symbol, Head>,
+    /// For each rule of the file whose order compared two calls of a
+    /// member of the file, the statuses under which it ends, any of
+    /// them: the statuses of the file are some choice that meets one of
+    /// each. A member none of them names is `Multiset`.
+    orders: PersistentMap<u32, Arc<[Assignment]>>,
+    /// How many `orders` there are.
+    ordered: u32,
 }
 
 impl Rules {
@@ -451,11 +585,26 @@ impl Rules {
         self.heads.get(&symbol)
     }
 
-    /// These rules and one more.
+    /// The statuses under which each rule ends that compared two calls
+    /// of a member of the file, in the order the rules were added.
+    pub fn orders(&self) -> impl Iterator<Item = &Arc<[Assignment]>> + '_ {
+        (0..self.ordered).filter_map(|at| self.orders.get(&at))
+    }
+
+    /// These rules and one more. A rule with a condition goes in the
+    /// tree of its head that only the decided procedures read, and is in
+    /// no critical pair.
     #[must_use]
     pub fn with(&self, rule: Arc<Rule>) -> Self {
         let head = rule.head();
         let mut entry = self.heads.get(&head).cloned().unwrap_or_default();
+        if !rule.conditions.is_empty() {
+            entry.conditional = Some(Node::with(entry.conditional.as_ref(), 1, &rule));
+            return Self {
+                heads: self.heads.with(head, entry),
+                ..self.clone()
+            };
+        }
         entry.tree = Some(Node::with(entry.tree.as_ref(), 1, &rule));
         entry.rules.push(Arc::clone(&rule));
         let mut heads = self.heads.with(head, entry);
@@ -464,6 +613,76 @@ impl Rules {
             entry.inside.push(Arc::clone(&rule));
             heads = heads.with(symbol, entry);
         }
-        Self { heads }
+        Self {
+            heads,
+            ..self.clone()
+        }
+    }
+
+    /// These rules and the statuses under which one more ends, where it
+    /// compared two calls of a member of the file.
+    #[must_use]
+    pub fn ordered(&self, order: Arc<[Assignment]>) -> Self {
+        Self {
+            orders: self.orders.with(self.ordered, order),
+            ordered: self.ordered + 1,
+            heads: self.heads.clone(),
+        }
+    }
+
+    /// A choice of the statuses of the file that meets one assignment of
+    /// each rule, `Multiset` before `Lexicographic` for each member in
+    /// the order the rules name them, and that meets `more` too where it
+    /// is given. None where there is none, or where the search takes
+    /// more than `bound` steps. A search with backtracking over the rules
+    /// (as a SAT solver's), each a few members: O(the steps).
+    #[must_use]
+    pub fn statuses(
+        &self,
+        more: Option<&[Assignment]>,
+        bound: usize,
+    ) -> Option<Vec<(Symbol, Status)>> {
+        let mut orders: Vec<&[Assignment]> = self.orders().map(|order| &order[..]).collect();
+        orders.extend(more);
+        // The choice, each with the assignment of its rule it came from;
+        // `tried[k]` is the next assignment of rule `k` to try.
+        let mut chosen: Vec<(Symbol, Status)> = Vec::new();
+        let mut marks: Vec<usize> = Vec::new();
+        let mut tried = vec![0usize; orders.len()];
+        let mut steps = 0usize;
+        let mut at = 0usize;
+        while at < orders.len() {
+            steps += 1;
+            if steps > bound {
+                return None;
+            }
+            let fits = |assignment: &Assignment| {
+                assignment.iter().all(|(symbol, status)| {
+                    chosen
+                        .iter()
+                        .all(|(held, its)| held != symbol || its == status)
+                })
+            };
+            let next = (tried[at]..orders[at].len()).find(|index| fits(&orders[at][*index]));
+            match next {
+                Some(index) => {
+                    tried[at] = index + 1;
+                    marks.push(chosen.len());
+                    for (symbol, status) in orders[at][index].iter() {
+                        if !chosen.iter().any(|(held, _)| held == symbol) {
+                            chosen.push((*symbol, *status));
+                        }
+                    }
+                    at += 1;
+                }
+                None => {
+                    tried[at] = 0;
+                    let mark = marks.pop()?;
+                    chosen.truncate(mark);
+                    at -= 1;
+                }
+            }
+        }
+        Some(chosen)
     }
 }

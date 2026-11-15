@@ -26,20 +26,17 @@
 //! runs. The parameter is read through its cell, so it is no name held in
 //! the program (`Check::in_hand`).
 //!
-//! **The steps of the lengths** (`language/proofs.md`, Contents). Each
-//! `length` of a content that decided arithmetic reads as an atom is
-//! brought one step nearer a number by an equation the checker states,
-//! a hypothesis whose proof is a lemma of the prelude at the arguments
-//! of the list: of `append`, `replicate`, `take`, `drop`, `update` and
-//! `contents`, each equation with no condition, and of a list whose type
-//! is an `Array(T, n)`, `array_length`, the one equation of an array
-//! taken on trust. The arithmetic reads the equations, and the atoms they
-//! bring in are stepped in turn, so each step is a part of the list
-//! before it and the steps end.
+//! **The length of an array** (`language/memory.md`, The length of a
+//! content). Each `length` that decided arithmetic reads as an atom, of
+//! a list whose type is an `Array(T, n)`, is `n` by `array_length`, a
+//! hypothesis the checker states. The length of a list a function of
+//! the library gives is read by the rules of computation the library
+//! states (`conditional.rs`, and conversion for those with no
+//! condition).
 //!
 //! Time: O(1) beside the weak heads of the type and of the content, and
 //! the value of `Filled`, O(its fields); a step of a length, O(1) beside
-//! the reading of its lemma.
+//! the reading of `array_length`.
 
 use luminus_kernel::{Reading, Shape, StandsFor, Value};
 use luminus_terms::Unknown;
@@ -501,8 +498,8 @@ pub(crate) fn length_steps(
     Ok(made)
 }
 
-/// The equation that steps `length(list)`: the lemma of the head of the
-/// list at its arguments, or `array_length` of a list that is an array.
+/// The equation that steps `length(list)` of a list that is an array,
+/// `array_length`.
 fn length_step(
     check: &mut Ck<'_>,
     atom: Value<Unknown>,
@@ -520,36 +517,13 @@ fn length_step(
     {
         return lemma(check, Role::ArrayLength, &[array.held, array.length, list]);
     }
-    let heads = [
-        Role::Append,
-        Role::Replicate,
-        Role::Take,
-        Role::Drop,
-        Role::Update,
-        Role::Contents,
-    ];
-    let Some(inner) = library_call(check, list, &heads)? else {
-        return Ok(None);
-    };
-    let given = &inner.arguments;
-    let (name, at): (Role, Vec<Value<Unknown>>) = match (inner.name, &given[..]) {
-        (Role::Append, [_, _, _]) => (Role::LengthOfAppend, given.clone()),
-        (Role::Replicate, [_, _, _]) => (Role::LengthOfReplicate, given.clone()),
-        (Role::Take, [held, count, items]) => (Role::LengthOfTake, vec![*held, *items, *count]),
-        (Role::Drop, [held, count, items]) => (Role::LengthOfDrop, vec![*held, *items, *count]),
-        (Role::Update, [_, _, _, _]) => (Role::UpdateKeepsLength, given.clone()),
-        (Role::Contents, [_, _]) => (Role::ContentsKeepLength, given.clone()),
-        _ => return Ok(None),
-    };
-    lemma(check, name, &at)
+    Ok(None)
 }
 
 /// A call of one of the members of the library named, as it stands.
 pub(crate) struct LibraryCall {
     pub(crate) name: Role,
     pub(crate) arguments: Vec<Value<Unknown>>,
-    /// The call, once bindings and lists seen as arrays are opened.
-    value: Value<Unknown>,
 }
 
 /// The member of the library among `names` a value is a call of, with
@@ -583,7 +557,6 @@ pub(crate) fn library_call(
         return Ok(Some(LibraryCall {
             name,
             arguments: values,
-            value,
         }));
     }
     Ok(None)
@@ -602,230 +575,6 @@ pub(crate) fn lemma(
     };
     let target = check.run_mut().import(block, member);
     Ok(check.member_applied(target, arguments).ok())
-}
-
-/// The equations that step each `content_at` among `values` to the
-/// content it reads (`language/proofs.md`, Contents), in turn while a
-/// step gives another: each a lemma of the prelude at the arguments of
-/// the list, its condition decided by the arithmetic, and where a step
-/// asks two indices equal, the proof that they are, for the closure to
-/// read. A step whose condition is not decided either way is not taken.
-pub(crate) fn content_steps(
-    check: &mut Ck<'_>,
-    values: &[Value<Unknown>],
-    at: At,
-) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
-    let mut made = Vec::new();
-    let mut work: Vec<Value<Unknown>> = values.to_vec();
-    // Each step reads a part of the list before it, so the work ends.
-    while let Some(value) = work.pop() {
-        let Some(read) = library_call(check, value, &[Role::ContentAt])? else {
-            continue;
-        };
-        let [held, list, index] = read.arguments[..] else {
-            continue;
-        };
-        let heads = [
-            Role::Update,
-            Role::Append,
-            Role::Replicate,
-            Role::Take,
-            Role::Drop,
-            Role::Contents,
-        ];
-        let Some(inner) = library_call(check, list, &heads)? else {
-            continue;
-        };
-        // The list as the goal reads it, a binding or an array, is the
-        // call the lemma names: an equation by conversion, for the
-        // closure.
-        if check.force(list)? != inner.value
-            && let Some(content) = library_value(check, Role::Content, &[held])?
-            && let Some(cells) = library_value(check, Role::List, &[content])?
-            && let Some(same) = reflexive(check, cells, list, inner.value)?
-        {
-            made.push(same);
-        }
-        let given = inner.arguments.clone();
-        let step = match (inner.name, &given[..]) {
-            (Role::Update, [_, cells, written, item]) => {
-                if let Some(same) = indices_equal(check, *written, index, at)? {
-                    let length = length_of(check, held, *cells)?;
-                    let Some(in_range) = below(check, *written, length, at)? else {
-                        continue;
-                    };
-                    made.push(same);
-                    lemma(
-                        check,
-                        Role::UpdateWritesItsIndex,
-                        &[held, *cells, *written, *item, in_range],
-                    )?
-                } else if let Some(other) = indices_differ(check, *written, index, at)? {
-                    let step = lemma(
-                        check,
-                        Role::UpdateKeepsOtherIndices,
-                        &[held, *cells, *written, index, *item, other],
-                    )?;
-                    if let Some(next) =
-                        library_value(check, Role::ContentAt, &[held, *cells, index])?
-                    {
-                        work.push(next);
-                    }
-                    step
-                } else {
-                    continue;
-                }
-            }
-            (Role::Append, [_, left, right]) => {
-                let length = length_of(check, held, *left)?;
-                if let Some(in_left) = below(check, index, length, at)? {
-                    if let Some(next) =
-                        library_value(check, Role::ContentAt, &[held, *left, index])?
-                    {
-                        work.push(next);
-                    }
-                    lemma(
-                        check,
-                        Role::AppendKeepsLeftContents,
-                        &[held, *left, *right, index, in_left],
-                    )?
-                } else {
-                    let Some(goal) =
-                        library_value(check, Role::NaturalLessOrEqual, &[length, index])?
-                    else {
-                        continue;
-                    };
-                    let Some(past) = proved(check, goal, at)? else {
-                        continue;
-                    };
-                    lemma(
-                        check,
-                        Role::AppendShiftsRightContents,
-                        &[held, *left, *right, index, past],
-                    )?
-                }
-            }
-            (Role::Replicate, [_, count, item]) => {
-                let Some(in_range) = below(check, index, *count, at)? else {
-                    continue;
-                };
-                lemma(
-                    check,
-                    Role::EveryContentOfReplicateIsValue,
-                    &[held, *count, *item, index, in_range],
-                )?
-            }
-            (Role::Take, [_, count, cells]) => {
-                let Some(in_range) = below(check, index, *count, at)? else {
-                    continue;
-                };
-                if let Some(next) = library_value(check, Role::ContentAt, &[held, *cells, index])? {
-                    work.push(next);
-                }
-                lemma(
-                    check,
-                    Role::TakeKeepsContentsBelowCount,
-                    &[held, *cells, *count, index, in_range],
-                )?
-            }
-            (Role::Drop, [_, count, cells]) => lemma(
-                check,
-                Role::DropShiftsContentsByCount,
-                &[held, *cells, *count, index],
-            )?,
-            (Role::Contents, [_, items]) => {
-                let Some(content) = library_value(check, Role::Content, &[held])? else {
-                    continue;
-                };
-                let _ = content;
-                let Some(length) = library_value(check, Role::Length, &[held, *items])? else {
-                    continue;
-                };
-                let Some(in_bounds) = below(check, index, length, at)? else {
-                    continue;
-                };
-                lemma(
-                    check,
-                    Role::ContentsHoldInitializedElements,
-                    &[held, *items, index, in_bounds],
-                )?
-            }
-            _ => continue,
-        };
-        made.extend(step);
-    }
-    Ok(made)
-}
-
-/// `length(cells)` of cells of `held`.
-fn length_of(
-    check: &mut Ck<'_>,
-    held: Value<Unknown>,
-    cells: Value<Unknown>,
-) -> Elab<Value<Unknown>> {
-    let content =
-        library_value(check, Role::Content, &[held])?.ok_or(luminus_kernel::Wrong::Malformed)?;
-    Ok(library_value(check, Role::Length, &[content, cells])?
-        .ok_or(luminus_kernel::Wrong::Malformed)?)
-}
-
-/// A proof of `NaturalLess(index, bound)`, decided; none where it is not.
-fn below(
-    check: &mut Ck<'_>,
-    index: Value<Unknown>,
-    bound: Value<Unknown>,
-    at: At,
-) -> Elab<Option<Value<Unknown>>> {
-    let Some(goal) = library_value(check, Role::NaturalLess, &[index, bound])? else {
-        return Ok(None);
-    };
-    proved(check, goal, at)
-}
-
-/// The proof that two indices are equal, decided, as a hypothesis; none
-/// where it is not.
-fn indices_equal(
-    check: &mut Ck<'_>,
-    one: Value<Unknown>,
-    other: Value<Unknown>,
-    at: At,
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
-    let Some(goal) = natural_equal(check, one, other)? else {
-        return Ok(None);
-    };
-    Ok(proved(check, goal, at)?.map(|proof| (proof, goal)))
-}
-
-/// A proof that two indices differ, decided; none where it is not.
-fn indices_differ(
-    check: &mut Ck<'_>,
-    one: Value<Unknown>,
-    other: Value<Unknown>,
-    at: At,
-) -> Elab<Option<Value<Unknown>>> {
-    let Some(equal) = natural_equal(check, one, other)? else {
-        return Ok(None);
-    };
-    let Some(goal) = library_value(check, Role::Not, &[equal])? else {
-        return Ok(None);
-    };
-    proved(check, goal, at)
-}
-
-/// `Equal(one, other)` at the `Natural`.
-fn natural_equal(
-    check: &mut Ck<'_>,
-    one: Value<Unknown>,
-    other: Value<Unknown>,
-) -> Elab<Option<Value<Unknown>>> {
-    let Some(natural) = library_value(check, Role::Natural, &[])? else {
-        return Ok(None);
-    };
-    let Some(equal) = crate::expression::role_mention(check, Role::Equal)? else {
-        return Ok(None);
-    };
-    let equal = check.value(&equal)?;
-    Ok(check.equal(equal, [natural, one, other])?)
 }
 
 /// `.Reflexivity` as a proof of `Equal(of, one, other)`, two values that

@@ -251,6 +251,11 @@ pub(crate) enum Split {
         left: Value<Unknown>,
         right: Value<Unknown>,
     },
+    /// The condition of a rule of computation the decider neither proved
+    /// nor refuted (`conditional.rs`), a goal: split on its decision, so
+    /// that the rule, or the rule of the opposite condition, is read in
+    /// each branch.
+    Condition(Value<Unknown>),
 }
 
 /// The hypotheses of a scope a hole that waited kept, each its proof and
@@ -315,8 +320,9 @@ pub(crate) struct Within {
     /// Whether the facts of the atoms read are found by cases on this
     /// path already (`cases.rs`, `bounded`).
     pub(crate) bounded: bool,
-    /// The equations of numbers split on, on this path (`Split::Equality`).
-    pub(crate) decided: Vec<(Value<Unknown>, Value<Unknown>)>,
+    /// The propositions split on by their decision, on this path
+    /// (`Split::Equality`, `Split::Condition`).
+    pub(crate) decided: Vec<Value<Unknown>>,
 }
 
 impl Goal<'_> {

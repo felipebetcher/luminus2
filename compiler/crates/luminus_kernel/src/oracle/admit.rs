@@ -599,6 +599,11 @@ impl Stated {
                 continue;
             }
             let rule = Rule::read(lemma, member).ok_or(Wrong::NoRule)?;
+            // A rule with a condition is read by no conversion, so no
+            // block states it.
+            if !rule.conditions().is_empty() {
+                return Err(Wrong::NoRule);
+            }
             stated.rules = stated.rules.with(Arc::new(rule));
             stated
                 .mentions

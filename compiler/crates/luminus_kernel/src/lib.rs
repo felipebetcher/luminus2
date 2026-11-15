@@ -13,6 +13,7 @@ pub use rules::cells::{FieldCell, Piece};
 pub use rules::certificate::{Unrefuted, refutes};
 pub use rules::check::Check;
 pub use rules::class::{Answer, Answered, Held, TypeClass};
+pub use rules::computation::Matched;
 pub use rules::copies::{
     Copied, Copies, CopiesWalked, Copy, CopyFails, Crossed, Cycles, Demanded, Stopped,
 };
@@ -33,7 +34,7 @@ pub use rules::matching::{
 pub use rules::numbers::Numeric;
 pub use rules::numbers::integer_spelling;
 pub use rules::reading::{FixedRelation, NumberRead, Reading, Relation, Source, StandsFor};
-pub use rules::rules_in_force::{Rule, Rules, Symbol};
+pub use rules::rules_in_force::{Assignment, Rule, Rules, Status, Symbol};
 pub use rules::run::{
     Budget, Collection, Conversion, Differ, KindQuestion, Limits, Part, Refusal, Run, Shortcuts,
     Tuning, Wrong,
@@ -60,6 +61,6 @@ pub use writer::quote::{
     Escape, Renaming, Target as QuoteTarget, quote, quote_abstracting, quote_naming, quote_renamed,
 };
 pub use writer::ranks::LeastRanks;
-pub use writer::rule_stands::{Rank, RuleRefused, rule_stands};
+pub use writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};
 pub use writer::search::Probe;
 pub use writer::writes::{ConstructorAt, Late, Reserved, Writes};
