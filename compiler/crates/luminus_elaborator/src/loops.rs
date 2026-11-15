@@ -2166,8 +2166,9 @@ pub(crate) fn body<'s>(
     walked
 }
 
-/// A block or a `match` that writes locals bound outside it, where its
-/// value is no end of a part in work: it gives its writes beside its
+/// A block or a `match` that writes locals bound outside it, or whose
+/// ends meet where code runs, where its value is no end of a part in
+/// work: it gives its writes and the tokens that leave it beside its
 /// value, opened in front of the statement in work.
 pub(crate) fn writing_part<'s>(
     check: &mut Ck<'s>,

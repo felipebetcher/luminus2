@@ -1328,9 +1328,7 @@ pub(crate) fn live_held(check: &mut Ck<'_>) -> Elab<Vec<(usize, crate::tokens::H
         }
         // A record opened into names that its value does not name is
         // read through those names.
-        if check.local_value(token.local).is_some()
-            || (!token.path.is_empty() && check.opened_into_names(token.local))
-        {
+        if !token.path.is_empty() && check.opened_into_names(token.local) {
             continue;
         }
         if spent_whole(check, token.local, &token.path, token.type_)?.is_some() {

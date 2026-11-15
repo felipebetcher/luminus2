@@ -69,8 +69,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   place.
 - `measure`: the measure the checker finds where a loop or a function
   calls itself and no list of its binders goes down.
-- `meetings`: where the paths of a `match` meet, and the tokens its ends
-  leave.
+- `meetings`: where the paths of a block, a `match` and a loop meet,
+  and the tokens their ends leave.
 - `names`: the names of a file, the module a file is once checked, and
   the modules of a run.
 - `operators`: the one table from an operation to a name of the library,

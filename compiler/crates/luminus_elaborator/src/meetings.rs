@@ -1,5 +1,8 @@
-//! Where the paths of a `match` meet: the tokens its ends leave
-//! (`language/syntax.md`, `match`, Tokens).
+//! Where paths meet: the tokens the ends of a block, of a `match` and
+//! the exits of a loop leave (`language/syntax.md`, Where paths meet;
+//! `match`, Tokens). A block is a meeting of one path, so a token a
+//! block gives back, by a call, a read through a cell or a binding,
+//! leaves it as the tokens of a branch leave a `match`.
 //!
 //! **What crosses.** The first end that falls through fixes the tokens
 //! that cross: every token live there, each at the type it has there. At
@@ -472,9 +475,9 @@ fn answered(
             answers.push(held);
             continue;
         }
-        let held = match request(check, node, type_, &opened)? {
+        let held = match request(check, node, (type_, &opened), given)? {
             Some(held) => held,
-            None => kept_most(check, node, type_, &opened, &answers)?,
+            None => kept_most(check, node, (type_, &opened), (&answers, given))?,
         };
         let differ = differing(check, type_, &opened, held.type_)?;
         if let Some(crossing) = check.run_mut().meetings[meeting].crossing.as_mut() {
@@ -524,17 +527,18 @@ fn live_as(
 
 /// The search asked for a token of `type_` with the arguments that hold
 /// an opened part open: the token, after its moves, or none where none
-/// answers, with nothing written.
+/// answers, with nothing written. The end's value holds what it gives,
+/// and answers nothing.
 fn request(
     check: &mut Ck<'_>,
     node: Node,
-    type_: Value<Unknown>,
-    opened: &[Vec<u32>],
+    (type_, opened): (Value<Unknown>, &[Vec<u32>]),
+    given: Option<luminus_kernel::Local<Unknown>>,
 ) -> Elab<Option<Held>> {
     let trial = crate::elaboration::attempt(check);
     let asked = open_arguments(check, node, type_, opened);
     let found = match asked {
-        Ok(asked) => crate::tokens::answer(check, node, asked),
+        Ok(asked) => crate::tokens::answer(check, node, asked, given),
         Err(stop) => Err(stop),
     };
     match found {
@@ -596,18 +600,18 @@ fn open_arguments(
 fn kept_most(
     check: &mut Ck<'_>,
     node: Node,
-    type_: Value<Unknown>,
-    opened: &[Vec<u32>],
-    answered: &[Held],
+    (type_, opened): (Value<Unknown>, &[Vec<u32>]),
+    (answered, given): (&[Held], Option<luminus_kernel::Local<Unknown>>),
 ) -> Elab<Held> {
     let Some(former) = crate::tokens::former_of(check, type_)? else {
         return Err(missing(check, node));
     };
     let mut candidates: Vec<(Held, Vec<Vec<u32>>)> = Vec::new();
     for (_, held) in crate::unify::live_held(check)? {
-        if answered
-            .iter()
-            .any(|answer| answer.local == held.local && answer.path == held.path)
+        if Some(held.local) == given
+            || answered
+                .iter()
+                .any(|answer| answer.local == held.local && answer.path == held.path)
             || crate::tokens::former_of(check, held.type_)? != Some(former)
         {
             continue;

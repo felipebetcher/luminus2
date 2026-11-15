@@ -62,6 +62,10 @@ pub(crate) struct Writing<'s> {
     pub(crate) serial: u32,
     /// How deep the scope was where it began.
     pub(crate) depth: usize,
+    /// Whether a block with no statement of its own stands in the
+    /// statement in work: its value is a part of that statement, and a
+    /// name given to it is bound in front of it, not after it.
+    pub(crate) lent: bool,
 }
 
 impl<'s> Writing<'s> {
@@ -82,6 +86,7 @@ impl<'s> Writing<'s> {
             statement: check.statement_depth(),
             serial,
             depth: check.run().scope.len(),
+            lent: false,
         }
     }
 
@@ -300,9 +305,11 @@ fn block_in<'s>(
         // around the block.
         let since = Since::begin(check);
         let depth = check.run().scope.len();
-        let written = leave(check, node, value, Leaves::Block(depth), expected)?;
+        let lent = lend(check, true);
+        let written = leave(check, node, value, Leaves::Block(depth), expected);
+        lend(check, lent);
         crate::unify::settle_hypotheses(check, since)?;
-        return Ok(written);
+        return written;
     }
     let run = check.run();
     let depth = run.scope.len();
@@ -370,6 +377,15 @@ fn block_in<'s>(
     writing.finish(check, depth, walked?)
 }
 
+/// Says whether the sequence in work is lent to a block with no
+/// statement of its own (`Writing::lent`), and gives what it said before.
+fn lend(check: &mut Ck<'_>, lent: bool) -> bool {
+    match check.run_mut().context.last_mut::<crate::front::Front>() {
+        Some(Front::Writing(writing)) => std::mem::replace(&mut writing.lent, lent),
+        _ => false,
+    }
+}
+
 /// The sequence of the block in work, taken to add a statement to it.
 pub(crate) fn writing<'s>(check: &mut Ck<'s>) -> Elab<Writing<'s>> {
     front::take(check).ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
@@ -397,7 +413,11 @@ pub(crate) fn takes_its_type(check: &Ck<'_>, value: Node) -> bool {
 /// constructor of a `type`, each field found as a binder left out is.
 /// Where nothing is expected it is the value of `Unit`. A value given
 /// where the `Unit` of a function with no `->` is expected, and that is
-/// no `Unit`, is LUS2027.
+/// no `Unit`, is LUS2027. A tuple where the type expected is an unknown
+/// gives its own type, which solves the unknown: the motive of a `match`
+/// or the value of a meeting is solved by an end (`language/syntax.md`,
+/// `match`, The motive), and a tuple, which waits for the type expected
+/// of it elsewhere, would wait on what only it fixes.
 pub(crate) fn block_value(
     check: &mut Ck<'_>,
     node: Node,
@@ -405,6 +425,15 @@ pub(crate) fn block_value(
     expected: Option<Expected<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
     match (value, expected) {
+        (Some(value), Some(expected))
+            if matches!(
+                check.run().statement.expression(value),
+                Expression::Tuple { .. }
+            ) && check.waits_on(expected.type_())?.is_some() =>
+        {
+            let typed = infer(check, value)?;
+            checked(check, value, typed, expected)
+        }
         (Some(value), Some(expected)) => {
             if !takes_its_type(check, value)
                 && matches!(check.is_the_unit(expected.type_()), Ok(true))
@@ -770,6 +799,8 @@ pub(crate) enum Declared {
 /// to no name, of a type: the value of an exit of a loop, which runs as a
 /// statement does whatever its type (`loops.rs`, `exit`). The answer is
 /// the name.
+/// In a sequence lent to a block with no statement of its own, the value
+/// is a part of the statement in work, and is bound in front of it.
 pub(crate) fn bind_unnamed(
     check: &mut Ck<'_>,
     value: Node,
@@ -777,6 +808,7 @@ pub(crate) fn bind_unnamed(
 ) -> Elab<Value<Unknown>> {
     let begun = check.statement_depth();
     if let Some(Front::Writing(writing)) = check.run_mut().context.last_mut::<crate::front::Front>()
+        && !writing.lent
     {
         writing.statement = begun;
     }

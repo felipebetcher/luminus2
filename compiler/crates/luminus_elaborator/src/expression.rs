@@ -366,7 +366,7 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             }
         }
         Expression::Block { items, has_value } => {
-            let writes = crate::loops::writing_part(check, node, (None, false), |check, asked| {
+            let writes = crate::loops::writing_part(check, node, (None, true), |check, asked| {
                 block(check, node, items, has_value, Some(asked))
             })?;
             match writes {
@@ -504,12 +504,10 @@ fn check_form<'s>(
         }
         Expression::Hole => hole(check, node, Some(expected)),
         Expression::Block { items, has_value } => {
-            let writes = crate::loops::writing_part(
-                check,
-                node,
-                (Some(expected), false),
-                |check, asked| block(check, node, items, has_value, Some(asked)),
-            )?;
+            let writes =
+                crate::loops::writing_part(check, node, (Some(expected), true), |check, asked| {
+                    block(check, node, items, has_value, Some(asked))
+                })?;
             match writes {
                 Some(typed) => Ok(typed),
                 None => block(check, node, items, has_value, Some(expected)),

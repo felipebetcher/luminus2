@@ -8,7 +8,7 @@
 use crate::rules::action::Leaned;
 use std::sync::Arc;
 
-use luminus_terms::{Block, Bound, Form, Member, Read as _, Target as Import, Term, Unknown};
+use luminus_terms::{Block, Bound, Member, Target as Import, Term, Unknown};
 
 use crate::rules::action::Verdict;
 use crate::rules::check::Check;
@@ -294,13 +294,12 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         written
     }
 
-    /// A function or a tuple that solves an unknown, with the type of the
-    /// unknown: written in its scope where the type can be, and as it is
-    /// otherwise. O(the type) for a function or a tuple, and nothing
-    /// otherwise.
+    /// A term the kernel's driver only checks (`Check::inferable`) that
+    /// solves an unknown, with the type of the unknown: written in its
+    /// scope where the type can be, and as it is otherwise. O(the type)
+    /// for such a term, and the results of its sequences otherwise.
     fn with_its_type(&mut self, unknown: Unknown, term: Term) -> Term {
-        let form = self.run.writing().builder.form(term);
-        if !matches!(form, Form::Function { .. } | Form::Tuple { .. }) {
+        if self.inferable_term(term) {
             return term;
         }
         let Some(type_) = self.run.unknown_type(unknown) else {
@@ -629,7 +628,8 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         if part.depth() != self.run.writing().builder.unknown_depth(unknown) {
             return Err(Wrong::Misplaced.into());
         }
-        self.solve_unknown(unknown, part.term());
+        let term = self.with_its_type(unknown, part.term());
+        self.solve_unknown(unknown, term);
         Ok(())
     }
 

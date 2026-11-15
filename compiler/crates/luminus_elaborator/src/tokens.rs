@@ -345,14 +345,20 @@ pub(crate) fn settled(
 /// The token that answers a request where paths meet, with the moves it
 /// takes written in front: none where no token answers, and nothing is
 /// built (`meetings.rs`).
-pub(crate) fn answer(check: &mut Ck<'_>, node: Node, type_: Value<Unknown>) -> Elab<Option<Held>> {
+pub(crate) fn answer(
+    check: &mut Ck<'_>,
+    node: Node,
+    type_: Value<Unknown>,
+    given: Option<luminus_kernel::Local<Unknown>>,
+) -> Elab<Option<Held>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };
     let found = match asked.roles.address {
-        Some(at) => by_address(check, node, &asked, at, true)?,
+        Some(at) => by_address(check, node, &asked, at, (true, given))?,
         None => {
-            let (live, spent) = candidates(check, asked.head)?;
+            let (mut live, spent) = candidates(check, asked.head)?;
+            live.retain(|held| Some(held.local) != given);
             by_arguments(check, node, &asked, live, &spent)?
         }
     };
@@ -377,7 +383,7 @@ fn find(check: &mut Ck<'_>, node: Node, type_: Value<Unknown>, moves: bool) -> E
         return Ok(Found::Waits);
     };
     let answer = |check: &mut Ck<'_>| match asked.roles.address {
-        Some(at) => by_address(check, node, &asked, at, moves),
+        Some(at) => by_address(check, node, &asked, at, (moves, None)),
         None => {
             let (live, spent) = candidates(check, asked.head)?;
             by_arguments(check, node, &asked, live, &spent)
@@ -642,9 +648,7 @@ fn sorted(check: &mut Ck<'_>, tokens: Vec<crate::unify::Token>) -> Elab<(Vec<Hel
         }
         // A record opened into names that its value does not name is
         // read through those names.
-        if check.local_value(token.local).is_some()
-            || (!token.path.is_empty() && check.opened_into_names(token.local))
-        {
+        if !token.path.is_empty() && check.opened_into_names(token.local) {
             continue;
         }
         let held = Held {
@@ -688,7 +692,7 @@ fn by_address(
     node: Node,
     asked: &Asked,
     at: usize,
-    moves: bool,
+    (moves, given): (bool, Option<luminus_kernel::Local<Unknown>>),
 ) -> Elab<Found> {
     let address = asked.arguments[at];
     if is_open(check, address)? {
@@ -697,7 +701,8 @@ fn by_address(
     // The tokens of the class of the address first; where none of them
     // answers, every other token of the former, which only decided
     // equality can prove the same.
-    let (live, mut spent) = at_class(check, asked.head, address)?;
+    let (mut live, mut spent) = at_class(check, asked.head, address)?;
+    live.retain(|held| Some(held.local) != given);
     let mut same = Vec::new();
     let mut below = Vec::new();
     let mut doubt = None;
@@ -729,7 +734,7 @@ fn by_address(
     }
     if same.is_empty() {
         let (live, others) = candidates(check, asked.head)?;
-        for held in live {
+        for held in live.into_iter().filter(|held| Some(held.local) != given) {
             if compared.contains(&(held.local, held.path.clone())) {
                 continue;
             }

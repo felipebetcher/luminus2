@@ -58,3 +58,39 @@ extra = function (choice: Choice, count: Count(0)) {
     done();
     done();
 };
+
+// The parts that differ are opened on any path, at any depth: `n + 1` on
+// one and `n + 2` on the other come out one erased count.
+plus = function (choice: Choice, n: ghost Natural, count: Count(n)) {
+    match choice {
+        .Left { step(); }
+        .Right { step(); step(); }
+    };
+    done();
+};
+
+// The end of a block is a meeting of one path: a token in scope there
+// leaves the block, whether a local named it or not (`language/syntax.md`,
+// Where paths meet).
+in_binding = function (count: Count(0)) -> Count(0) {
+    inner: u64 = { kept = count; 1 };
+    _
+};
+by_call = function (count: Count(0)) -> Count(1) {
+    inner: u64 = { step(); 1 };
+    _
+};
+in_branch = function (choice: Choice, count: Count(0)) -> Count(0) {
+    match choice {
+        .Left { kept = count; }
+        .Right { }
+    };
+    _
+};
+
+// A local bound to a token holds it: the search finds it by that local.
+renamed = function (count: Count(0)) -> Count(1) {
+    kept = count;
+    step();
+    _
+};

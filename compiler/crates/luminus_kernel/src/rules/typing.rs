@@ -3663,7 +3663,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// infers binds it with its type where it is not. A loop down the
     /// results of sequences: O(their statements).
     pub fn inferable(&self, part: &Typed<R::Unknown>) -> bool {
-        let mut term = part.term;
+        self.inferable_term(part.term)
+    }
+
+    /// As `inferable`, of a term of the block in work.
+    pub(crate) fn inferable_term(&self, mut term: Term) -> bool {
         loop {
             let form = self.run.root().form(term);
             if Self::checked_only(&form).is_some() {
