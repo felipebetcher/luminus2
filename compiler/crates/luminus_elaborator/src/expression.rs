@@ -2310,7 +2310,7 @@ fn constructing(
                 Message::new(""),
             ));
         }
-        _ => return Err(unknown_constructor(check, node, written, &[])),
+        _ => return Err(unknown_constructor(check, node, written, &[], expected)),
     };
     let Some(constructors) = check
         .run()
@@ -2321,7 +2321,9 @@ fn constructing(
         // entry left out.
         return Err(match which {
             Which::Only => no_value(check, node),
-            Which::Name(_) | Which::Numbered(_) => unknown_constructor(check, node, written, &[]),
+            Which::Name(_) | Which::Numbered(_) => {
+                unknown_constructor(check, node, written, &[], expected)
+            }
         });
     };
     let number = match which {
@@ -2336,7 +2338,7 @@ fn constructing(
     let Some(number) = number else {
         return Err(match which {
             Which::Name(_) | Which::Numbered(_) => {
-                unknown_constructor(check, node, written, &constructors)
+                unknown_constructor(check, node, written, &constructors, expected)
             }
             Which::Only => no_value(check, node),
         });
@@ -2368,15 +2370,33 @@ pub(crate) fn unknown_constructor(
     node: Node,
     written: Option<&str>,
     constructors: &[Constructor],
+    type_: Value<Unknown>,
 ) -> Stop {
-    let known = constructors
+    let type_text = crate::printer::printed(check, type_);
+    let known: Vec<Named> = constructors
         .iter()
-        .map(|constructor| text(constructor.name.as_deref().unwrap_or("")))
+        .map(|constructor| match &constructor.name {
+            Some(name) => text(&format!(".{name}")),
+            None => text(&format!("the constructor of `{type_text}`")),
+        })
         .collect();
+    let message = match (written, known.is_empty()) {
+        (_, true) => Message::new(
+            "the type expected here, `{type}`, has no constructor to build its value with: \
+             it is no `type` known here, or a `type` of no constructor",
+        ),
+        (Some(_), false) => Message::new(
+            "`{type}` has no constructor `.{name}`; its constructors are {constructors}",
+        ),
+        (None, false) => Message::new(
+            "`{type}` has no constructor with no name; its constructors are {constructors}",
+        ),
+    };
     check.run_mut().error(
         Code::UnknownConstructor,
         at_node(node),
-        Message::new("the type expected here has no constructor `.{name}`; it has: {constructors}")
+        message
+            .with("type", text(&type_text))
             .with("name", text(written.unwrap_or("")))
             .with("constructors", Named::List(known)),
     )

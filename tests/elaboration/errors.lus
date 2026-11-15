@@ -19,7 +19,7 @@ too_few: Natural = next(); //~ ERROR LUS2002 name="n"
 no_binder: Natural = next(m = two); //~ ERROR LUS2009
 twice: Natural = .Successor(predecessor = two, predecessor = two); //~ ERROR LUS2055
 not_a_function: Natural = two(two); //~ ERROR LUS2010
-no_constructor: Natural = .Maybe; //~ ERROR LUS2024
+no_constructor: Natural = .Maybe; //~ ERROR LUS2024 type="Natural" name="Maybe" constructors=".Zero, .Successor"
 no_type = .Zero; //~ ERROR LUS2025
 no_inference = _; //~ ERROR LUS2002
 

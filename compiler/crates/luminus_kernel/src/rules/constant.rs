@@ -131,10 +131,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             // A declared function that gives no type has no
                             // equation there: what it gives is not known.
                             Some(Declaration::External { .. }) if !self.gives_a_type(node)? => {
-                                return Ok(Some(StuckAt::Member {
-                                    own: self.state.block_of(node.global()).is_none(),
-                                    member: node.global().member,
-                                }));
+                                return Ok(Some(StuckAt::Call(value)));
                             }
                             // A type is compared by its arguments.
                             _ => (None, arguments.count),
@@ -182,19 +179,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 }));
                             }
                         }
-                        (Head::Definition(mention), Some(_)) => {
-                            let global = mention.global();
-                            return Ok(Some(StuckAt::Member {
-                                own: self.state.block_of(global).is_none(),
-                                member: global.member,
-                            }));
-                        }
-                        (Head::Member(rigid), _) => {
-                            let global = self.state.region.rigids[rigid.0].global();
-                            return Ok(Some(StuckAt::Member {
-                                own: self.state.block_of(global).is_none(),
-                                member: global.member,
-                            }));
+                        (Head::Definition(_) | Head::Member(_), _) => {
+                            return Ok(Some(StuckAt::Call(value)));
                         }
                         (Head::Cast(_), _) => {
                             return Ok(Some(StuckAt::Unknown));

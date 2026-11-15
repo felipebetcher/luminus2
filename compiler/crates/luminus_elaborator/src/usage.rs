@@ -199,9 +199,10 @@ fn stuck_at(check: &mut Ck<'_>, stuck: Option<luminus_kernel::StuckAt<Unknown>>)
                 .and_then(|binder| run.binders[*binder as usize].name);
             format!("`{}`, a variable that is no key", name.unwrap_or("_"))
         }
-        Some(luminus_kernel::StuckAt::Member { .. }) => {
-            "a call that does not unfold: a declared function with no equation, a definition that may not end, or an action".to_owned()
-        }
+        Some(luminus_kernel::StuckAt::Call(call)) => format!(
+            "`{}`, a call that does not unfold: a declared function with no equation, a definition that may not end, or an action",
+            crate::printer::printed(check, call)
+        ),
         Some(luminus_kernel::StuckAt::Path(_)) => "a branch on a value of the program".to_owned(),
         Some(luminus_kernel::StuckAt::Allocated) => "an address of the checker's memory".to_owned(),
         Some(luminus_kernel::StuckAt::Unknown) | None => "a value not found".to_owned(),
@@ -235,7 +236,11 @@ fn report(check: &mut Ck<'_>, faults: Vec<Fault<Unknown, Option<Place>>>, whole:
         stands &= fault.kind.is_warning();
         let name = named(check, &fault);
         let place = fault.place.unwrap_or(whole);
-        let message = Message::new(text(fault.kind)).with("name", Named::Text(name));
+        let mut message = Message::new(text(fault.kind)).with("name", Named::Text(name));
+        if let Some(luminus_kernel::StuckAt::Call(call)) = fault.stuck {
+            let call = crate::printer::printed(check, call);
+            message = message.with("call", Named::Text(call));
+        }
         let mut diagnostic = Diagnostic::new(code(fault.kind), place, message);
         if let Some(other) = fault.other.flatten() {
             diagnostic = diagnostic.with_note(other, Message::new(note(fault.kind)));

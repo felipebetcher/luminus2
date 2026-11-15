@@ -1,9 +1,9 @@
 // A number that is no value of the type expected of it.
 
-over_u8: u8 = 256; //~ ERROR LUS2015
+over_u8: u8 = 256; //~ ERROR LUS2015 literal="256" type="u8" lowest="0" highest="255"
 over_u16: u16 = 65536; //~ ERROR LUS2015
 over_u64: u64 = 18446744073709551616; //~ ERROR LUS2015
-under_i8: i8 = -129; //~ ERROR LUS2015
+under_i8: i8 = -129; //~ ERROR LUS2015 type="i8" lowest="-128" highest="127"
 over_i8: i8 = 128; //~ ERROR LUS2015
 under_i64: i64 = -9223372036854775809; //~ ERROR LUS2015
 over_i64: i64 = 9223372036854775808; //~ ERROR LUS2015

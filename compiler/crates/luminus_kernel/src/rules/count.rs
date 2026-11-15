@@ -237,10 +237,10 @@ pub struct Fault<U, P> {
 pub enum StuckAt<U> {
     /// A variable that is no key of the definition in work.
     Local(Local<U>),
-    /// A member that does not unfold there: a declared one with no
-    /// equation, one that may not end or is an action, or one whose
-    /// cycle is not whole. `own` says it is of the block in work.
-    Member { own: bool, member: Member },
+    /// A call of a member that does not unfold there: a declared one
+    /// with no equation, one that may not end or is an action, or one
+    /// whose cycle is not whole. It holds the call, for whoever names it.
+    Call(Value<U>),
     /// An unknown that is not solved.
     Unknown,
     /// A branch on a value of the program: the value of the constant
@@ -3291,7 +3291,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 StuckAt::Local(local) => (Some(local), FaultKind::Stuck),
                 StuckAt::Path(local) => (Some(local), FaultKind::UndecidedPath),
                 StuckAt::Allocated => (None, FaultKind::CheckerMemoryEscapes),
-                StuckAt::Member { .. } | StuckAt::Unknown => (None, FaultKind::Stuck),
+                StuckAt::Call(_) | StuckAt::Unknown => (None, FaultKind::Stuck),
             };
             self.count.faults.push(Fault {
                 kind,

@@ -856,11 +856,15 @@ impl Rows {
             },
         };
         match self.kind(check, place, pattern)? {
-            Kind::Record if rows.is_empty() => Err(check.run_mut().error(
-                Code::ConstructorHasNoBranch,
-                at_node(self.node),
-                Message::new("the constructor of the type has no branch"),
-            )),
+            Kind::Record if rows.is_empty() => {
+                let type_ = crate::printer::printed(check, self.places[place].type_);
+                Err(check.run_mut().error(
+                    Code::ConstructorHasNoBranch,
+                    at_node(self.node),
+                    Message::new("the constructor of `{type}` has no branch")
+                        .with("type", text(&type_)),
+                ))
+            }
             kind @ (Kind::Record | Kind::Through(_)) => {
                 let depth = check.run().scope.len();
                 let mut writing = Writing::new(check, 1, Some(expected));
@@ -878,8 +882,15 @@ impl Rows {
                 writing.finish(check, depth, body?)
             }
             Kind::Variant(constructors, of) => {
-                let (numbers, own, default) =
-                    Self::arms(check, &rows, place, None, of, &constructors)?;
+                let (numbers, own, default) = Self::arms(
+                    check,
+                    &rows,
+                    place,
+                    None,
+                    of,
+                    &constructors,
+                    self.places[place].type_,
+                )?;
                 let Place { type_, value, .. } = self.places[place];
                 let (typed, subject) = self.mention(check, place)?;
                 let depth = check.run().scope.len();
@@ -983,6 +994,7 @@ impl Rows {
         but: Option<u32>,
         of: Option<usize>,
         constructors: &[Constructor],
+        type_: Value<Unknown>,
     ) -> Elab<(Vec<Option<u32>>, Vec<u32>, bool)> {
         let statement = check.run().statement;
         let by_name: HashMap<Option<&str>, u32> = constructors
@@ -1011,7 +1023,13 @@ impl Rows {
                 }
             };
             let Some(&number) = by_name.get(&name) else {
-                return Err(unknown_constructor(check, pattern, name, constructors));
+                return Err(unknown_constructor(
+                    check,
+                    pattern,
+                    name,
+                    constructors,
+                    type_,
+                ));
             };
             check
                 .run_mut()
@@ -1544,8 +1562,15 @@ impl Rows {
                 check.nested(|check| self.reach(check, rows, reached))
             }
             Kind::Variant(constructors, of) => {
-                let (numbers, own, default) =
-                    Self::arms(check, &rows, place, None, of, &constructors)?;
+                let (numbers, own, default) = Self::arms(
+                    check,
+                    &rows,
+                    place,
+                    None,
+                    of,
+                    &constructors,
+                    self.places[place].type_,
+                )?;
                 let environment = check.run().writer.environment_now();
                 let places = self.places.len();
                 for &number in &own {
@@ -1913,13 +1938,28 @@ impl Rows {
                     rows = self.open(check, writing, &rows, place, pattern)?;
                 }
                 Kind::Variant(constructors, of) => {
-                    let (all, _, _) = Self::arms(check, &rows, place, None, of, &constructors)?;
+                    let (all, _, _) = Self::arms(
+                        check,
+                        &rows,
+                        place,
+                        None,
+                        of,
+                        &constructors,
+                        self.places[place].type_,
+                    )?;
                     let Some(taken) = all[0] else {
                         return Err(Wrong::Malformed.into());
                     };
                     let others = &rows[1..];
-                    let (numbers, own, default) =
-                        Self::arms(check, others, place, Some(taken), of, &constructors)?;
+                    let (numbers, own, default) = Self::arms(
+                        check,
+                        others,
+                        place,
+                        Some(taken),
+                        of,
+                        &constructors,
+                        self.places[place].type_,
+                    )?;
                     let Place { type_, .. } = self.places[place];
                     let (typed, subject) = self.mention(check, place)?;
                     let depth = check.run().scope.len();
@@ -2313,7 +2353,7 @@ fn opens(check: &mut Ck<'_>, type_: Value<Unknown>, pattern: Node, of_tuple: boo
     {
         return check.run_mut().may_write(of, constructor, at_node(pattern));
     }
-    Err(unknown_constructor(check, pattern, written, &known))
+    Err(unknown_constructor(check, pattern, written, &known, type_))
 }
 
 /// Refuses an or-pattern whose sides do not bind the same names.

@@ -104,6 +104,40 @@ pub(crate) fn read(check: &Ck<'_>, token: Token) -> (bool, Vec<u32>) {
     luminus_syntax::number_value(check.run().statement.token_text(token))
 }
 
+/// LUS2015: a literal at an integer type it does not fit, with the type
+/// and its range (`language/values.md`, Literals).
+fn does_not_fit(
+    check: &mut Ck<'_>,
+    node: Node,
+    token: Token,
+    expected: Expected<Unknown>,
+    signed: bool,
+    bits: u32,
+) -> Stop {
+    let power = |bits: u32| natural::shifted_left(&[1], u64::from(bits));
+    let below = |number: Vec<u32>| natural::difference(&number, &[1]).unwrap_or_default();
+    let (lowest, highest) = if signed {
+        let half = power(bits.saturating_sub(1));
+        (
+            format!("-{}", natural::to_decimal(&half)),
+            natural::to_decimal(&below(half)),
+        )
+    } else {
+        ("0".to_owned(), natural::to_decimal(&below(power(bits))))
+    };
+    let type_ = crate::printer::printed(check, expected.type_());
+    let literal = check.run().statement.token_text(token).to_owned();
+    check.run_mut().error(
+        Code::IntegerLiteralDoesNotFit,
+        at_node(node),
+        Message::new("`{literal}` is no value of `{type}`, whose values are {lowest} to {highest}")
+            .with("literal", Named::Text(literal))
+            .with("type", Named::Text(type_))
+            .with("lowest", Named::Text(lowest))
+            .with("highest", Named::Text(highest)),
+    )
+}
+
 /// A number against the type expected of it, or with a type to be
 /// found where none is. `forced` says its definition ends: a number
 /// whose type is still an unknown is decided.
@@ -157,11 +191,16 @@ pub(crate) fn number(
         fits(check, default, expected.type_(), at_node(node))?;
     }
     match check.numeric(expected.type_())? {
-        Numeric::Natural
-        | Numeric::Fixed {
-            signed: Some(_),
-            bits: Some(_),
-        } => Ok(check.number(Fresh::NEW, expected, negative, &words)?),
+        Numeric::Natural => Ok(check.number(Fresh::NEW, expected, negative, &words)?),
+        Numeric::Fixed {
+            signed: Some(signed),
+            bits: Some(bits),
+        } => match check.number(Fresh::NEW, expected, negative, &words) {
+            Err(luminus_kernel::Refusal::Wrong(luminus_kernel::Wrong::DoesNotFit)) => {
+                Err(does_not_fit(check, node, token, expected, signed, bits))
+            }
+            answer => Ok(answer?),
+        },
         Numeric::Integer => {
             let (constructor, field) = luminus_kernel::integer_spelling(negative, &words)
                 .ok_or(Stop::from(luminus_kernel::Wrong::Malformed))?;

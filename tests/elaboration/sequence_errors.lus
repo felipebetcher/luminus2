@@ -53,7 +53,7 @@ record_on_tuple = function (t: (a: Natural, b: Natural)) -> Natural {
     a
 };
 wrong_constructor = function (p: Point) -> Natural {
-    .Make(a, b) = p; //~ ERROR LUS2024
+    .Make(a, b) = p; //~ ERROR LUS2024 constructors="the constructor of `Point`"
     a
 };
 

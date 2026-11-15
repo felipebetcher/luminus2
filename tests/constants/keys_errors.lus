@@ -19,7 +19,7 @@ bound = function (flag: Flag) -> Flag {
 };
 
 // A key given a call the checker cannot compute.
-stuck = function (x: Flag) -> Flag { choose(flag = input(), a = x, b = x) }; //~ ERROR LUS2029
+stuck = function (x: Flag) -> Flag { choose(flag = input(), a = x, b = x) }; //~ ERROR LUS2029 call="input()"
 
 // A function with a key a block binds stands only as a callee.
 lambda = function () -> Flag {

@@ -1029,6 +1029,28 @@ fn binders_of<R: Read>(terms: &R, declaration: Option<Declaration>) -> Vec<(bool
     }
 }
 
+/// A value written as a term where the walk stands, to name it in a
+/// message: `_` where it does not write back in the scope.
+pub(crate) fn printed(check: &mut Ck<'_>, value: Value<Unknown>) -> String {
+    let Ok(term) = luminus_kernel::quote(check, value, luminus_kernel::QuoteTarget::Here) else {
+        return "_".to_owned();
+    };
+    let fields = local_fields(check, term);
+    let run = check.run_mut();
+    let operators = crate::operators::operator_members(run);
+    let mut spelling = Spelling::new(run, operators);
+    spelling.local_fields = fields;
+    let writer = &run.writer;
+    print(
+        writer,
+        &spelling,
+        writer.depth(),
+        &|unknown| writer.solution(unknown),
+        term,
+        Mode::Message,
+    )
+}
+
 /// LUS2001 where a part of the type `found` stands where `expected` is
 /// asked: the two types as written, and where they print the same, the
 /// first argument that differs, by name, on both sides (`language/

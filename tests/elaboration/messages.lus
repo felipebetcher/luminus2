@@ -21,3 +21,10 @@ fields = function (keys: Keys, n: Natural) -> Tagged(keys.at(n + 1)) {
     Tagged(keys.size).Make //~ ERROR LUS2001 expected="Tagged(keys.at(n + 1))" found="Tagged(keys.size)"
 };
 flags = function (t: Tagged(T = Flag, .Yes)) -> Tagged(T = Flag, .No) { t }; //~ ERROR LUS2001 expected="Tagged(.No)" found="Tagged(.Yes)"
+
+// A constructor where the type expected has none to give.
+Pick = function (flag: Flag) -> Type { match flag { .Yes { Keys } .No { Keys } } };
+picked = function (flag: Flag) -> Natural { p = Pick(flag).(at = function (n: Natural) -> Natural { n }, size = 1); 1 }; //~ ERROR LUS2024 type="Pick(flag)"
+
+// A `match` with no branch names the type of its one constructor.
+none = function (keys: Keys) -> Natural { match keys { } }; //~ ERROR LUS2014 type="Keys"
