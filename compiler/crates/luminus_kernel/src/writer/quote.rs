@@ -368,7 +368,11 @@ impl Quote {
                 // of the sort where it is of the block in work, its path
                 // where it is read under a mention. A sort at a `max`
                 // gets a new site, and the rule of its place says what
-                // the new level is above.
+                // the new level is above. A sort at the lowest level has
+                // no site.
+                if level == crate::rules::level::Found::LOWEST {
+                    return Ok(Self::builder(check).sort(class, None));
+                }
                 let written = check
                     .one_level(level)
                     .and_then(|level| check.level_sites(level));
@@ -380,7 +384,7 @@ impl Quote {
                     }
                     _ => check.new_site()?,
                 };
-                Ok(Self::builder(check).sort(class, site))
+                Ok(Self::builder(check).sort(class, Some(site)))
             }
             Shape::FunctionType => self.binders(check, value, Binders::FunctionType),
             Shape::Function => self.binders(check, value, Binders::Function),

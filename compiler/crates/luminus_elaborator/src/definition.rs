@@ -1855,7 +1855,7 @@ fn type_labelled(
     check.declaring(true);
     let all: Vec<Node> = parameters.into_iter().flatten().collect();
     let declared: Vec<Node> = declared.collect();
-    let sort = |check: &mut Ck<'_>| Ok(check.sort(Fresh::NEW, class)?);
+    let sort = |check: &mut Ck<'_>| Ok(check.sort(Fresh::NEW, class, false)?);
     let mut binders_of = closed.to_vec();
     binders_of.extend(as_written(&all));
     let former_type = if binders_of.is_empty() {

@@ -61,7 +61,7 @@ fn library(kernel: &mut Kernel) -> Library {
     let mut builder = TermBuilder::new();
     let (natural, zero, successor) = (builder.reserve(), builder.reserve(), builder.reserve());
     let site = builder.site();
-    let sort = builder.sort(None, site);
+    let sort = builder.sort(None, Some(site));
     builder.former(natural, sort, 0, None);
     let itself = builder.mention(Target::Own(natural), None);
     builder.constructor(zero, natural, itself);
@@ -77,7 +77,7 @@ fn library(kernel: &mut Kernel) -> Library {
         let mut builder = TermBuilder::new();
         let former = builder.reserve();
         let site = builder.site();
-        let sort = builder.sort(Some(Class::Proposition), site);
+        let sort = builder.sort(Some(Class::Proposition), Some(site));
         builder.former(former, sort, 0, None);
         for _ in 0..constructors {
             let constructor = builder.reserve();
@@ -96,7 +96,7 @@ fn library(kernel: &mut Kernel) -> Library {
     let (integer, non_negative, negative) =
         (builder.reserve(), builder.reserve(), builder.reserve());
     let site = builder.site();
-    let sort = builder.sort(None, site);
+    let sort = builder.sort(None, Some(site));
     builder.former(integer, sort, 0, None);
     for constructor in [non_negative, negative] {
         let itself = builder.mention(Target::Own(integer), None);
@@ -181,7 +181,7 @@ impl Writer<'_> {
                     Some(result) => result.mention(&mut self.builder),
                     None => {
                         let site = self.builder.site();
-                        self.builder.sort(Some(Class::Proposition), site)
+                        self.builder.sort(Some(Class::Proposition), Some(site))
                     }
                 };
                 let motive = self.builder.branch(&[(scrutinized, None)], result);
@@ -222,7 +222,7 @@ fn stated(
         Some(result) => result.mention(&mut builder),
         None => {
             let site = builder.site();
-            builder.sort(Some(Class::Proposition), site)
+            builder.sort(Some(Class::Proposition), Some(site))
         }
     };
     let type_ = builder.function_type(Kind::Erased, &binders, returned);

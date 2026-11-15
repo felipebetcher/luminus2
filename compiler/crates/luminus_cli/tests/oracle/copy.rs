@@ -796,7 +796,7 @@ impl<'b> Copy<'b> {
                 mention
             }
             Form::Sort(class, site) => {
-                let site = self.site(site);
+                let site = site.map(|site| self.site(site));
                 let class = match edit {
                     Some(Edit::SortClass(class)) => class,
                     _ => class,

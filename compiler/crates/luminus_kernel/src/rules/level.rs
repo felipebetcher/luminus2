@@ -8,7 +8,10 @@
 //!
 //! **A found level** is what a rule gives a sort: the level of a sort a
 //! term writes, one above for the type of a sort, the `max` of the parts
-//! of a function type or of a tuple type, the lowest level for none. The
+//! of a function type or of a tuple type, the lowest level for none and
+//! for a sort written `lowest`, which has no site since it names no
+//! level: a type that holds a type at any depth stands above it, so a
+//! value of it there asks `level + 1 <= lowest`, a cycle. The
 //! sort of a `type` is defined in its block as the `max` of the levels of
 //! its fields, and reads as that `max`. A sort that is expected comes
 //! from a term, and is one level; only the sort of a `type` is a `max`
@@ -481,9 +484,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What reading the path of the sort refuses.
-    pub fn type_of_sort(&mut self, site: Site) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn type_of_sort(&mut self, site: Option<Site>) -> Result<Value<R::Unknown>, Wrong> {
         let root = self.state.root;
-        let found = self.state.sort_level(&self.run, root, site)?;
+        let found = match site {
+            Some(site) => self.state.sort_level(&self.run, root, site)?,
+            None => Found::LOWEST,
+        };
         Ok(Value::Sort(None, self.state.region.raised(found, 1)))
     }
 
@@ -1141,7 +1147,8 @@ pub fn places(block: &Block) -> Vec<Place> {
                 }
             }
             Form::Variable(_) | Form::Unknown { .. } | Form::Mention(_, None) => {}
-            Form::Sort(_, site) => note(&mut places, site, standing, true),
+            Form::Sort(_, None) => {}
+            Form::Sort(_, Some(site)) => note(&mut places, site, standing, true),
             Form::Mention(_, Some(site)) => note(&mut places, site, standing, callee),
             Form::Application {
                 function,

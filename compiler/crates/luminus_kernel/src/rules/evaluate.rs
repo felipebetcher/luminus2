@@ -1240,7 +1240,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         let value = match self.form(run, instance, term) {
             Form::Variable(index) => self.lookup(environment, index)?,
             Form::Mention(target, site) => self.mention(run, instance, target, site)?,
-            Form::Sort(class, site) => Value::Sort(class, self.sort_level(run, instance, site)?),
+            Form::Sort(class, site) => Value::Sort(
+                class,
+                match site {
+                    Some(site) => self.sort_level(run, instance, site)?,
+                    None => crate::rules::level::Found::LOWEST,
+                },
+            ),
             Form::FunctionType { .. } => Value::FunctionType(self.region.closure(closure)),
             Form::Function { .. } => Value::Function(self.region.closure(closure)),
             Form::TupleType { .. } => Value::TupleType(self.region.closure(closure)),

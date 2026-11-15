@@ -166,6 +166,8 @@ pub(crate) mod flag {
     pub(crate) const VALUE: u8 = 1;
     /// The bits of a `Marked` that hold its mark, zero for none.
     pub(crate) const MARK: u8 = 7;
+    /// A `Marked` written `lowest`, before a mark and `Type`.
+    pub(crate) const LOWEST: u8 = 16;
 }
 
 /// What a `Token` indexes.

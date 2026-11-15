@@ -1,0 +1,2 @@
+// `lowest` stands before a mark and `Type` only (theory.md, The class).
+a = lowest ghost u64; //~ ERROR LUS0001

@@ -22,7 +22,7 @@ public Kind = ghost type {
 
 // The invariant `name` holds a content of type P. A fact: any number of
 // holders know the invariant. The search finds it by its name (lang.md 4.6).
-public external Invariant: function (name: Name, P: tracked Type, kind: Kind, level: Natural) -> ghost Type;
+public external Invariant: function (name: Name, P: lowest tracked Type, kind: Kind, level: Natural) -> ghost Type;
 
 // The bound of a Mask: .Top, above every level, or .At(level).
 public Bound = ghost type {

@@ -217,7 +217,7 @@ fn family_of(
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, local| check.run_mut().enter(None, local),
-        |check, _| sort(check, None),
+        |check, _| sort(check, None, false),
     );
     check.run_mut().leave(depth);
     let (family_type, _) = family_type?;

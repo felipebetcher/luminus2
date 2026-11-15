@@ -539,8 +539,14 @@ impl TermBuilder {
         self.small(node)
     }
 
-    pub fn sort(&mut self, class: Option<Class>, site: Site) -> Term {
-        let node = self.node(Tag::Sort, pack_class(class), site.0.word());
+    /// A sort of a class at the level of `site`, or at the lowest level
+    /// where it has none.
+    pub fn sort(&mut self, class: Option<Class>, site: Option<Site>) -> Term {
+        let node = self.node(
+            Tag::Sort,
+            pack_class(class),
+            site.map_or(0, |site| site.0.word()),
+        );
         self.small(node)
     }
 

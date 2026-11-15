@@ -1037,7 +1037,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The rule of a sort: a type of the class it states, one level
-    /// above its own (`level.rs`). A sort written has a site of its own.
+    /// above its own (`level.rs`). A sort written has a site of its own,
+    /// but one at the lowest level (`lowest`), which names no level.
     ///
     /// # Errors
     ///
@@ -1046,13 +1047,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         node: Over<'s, R>,
         class: Option<Class>,
+        lowest: bool,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
         let site = match <R::Writing as Writing>::existing(node) {
             Some((term, _)) => match self.run.root().form(term) {
                 Form::Sort(_, site) => site,
                 _ => return Err(Wrong::Malformed.into()),
             },
-            None => self.new_site()?,
+            None if lowest => None,
+            None => Some(self.new_site()?),
         };
         let type_ = self.type_of_sort(site)?;
         Ok(self.typed(node, type_, None, |builder| builder.sort(class, site)))
@@ -3675,7 +3678,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Form::Decided { .. } => self.infer_decided(term, environment),
             Form::Variable(index) => self.infer_variable(term, index, environment),
             Form::Mention(target, _) => self.mention(node, target),
-            Form::Sort(class, _) => self.sort(node, class),
+            Form::Sort(class, site) => self.sort(node, class, site.is_none()),
             // A finished term holds no unknown; one of the block in work
             // has the type whoever runs the rules gave it.
             Form::Unknown { unknown, .. } => {

@@ -15,3 +15,6 @@ n = lower + { upper - lower } / 2;
 o = f(-1, a - -2);
 p = 1.5 + 6.02e23 + -0.25 + 1e-3;
 q = "a\n\t\\\"\0\x1F é";
+r = lowest tracked Type;
+s = lowest + 1;
+t = f(lowest = lowest);

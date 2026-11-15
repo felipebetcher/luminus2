@@ -178,10 +178,14 @@ impl Printer<'_, '_> {
             }
             Expression::Marked {
                 mark,
+                lowest,
                 constant,
                 operand,
             } => {
                 self.out.push('(');
+                if lowest {
+                    self.out.push_str("lowest ");
+                }
                 if let Some(mark) = mark {
                     write!(self.out, "{mark:?} ").unwrap();
                 }

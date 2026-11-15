@@ -245,12 +245,12 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             crate::operators::Read::Value,
         ),
         Expression::Name(name) => mention(check, node, name),
-        Expression::Sort => sort(check, None),
+        Expression::Sort => sort(check, None, false),
         Expression::Marked { .. } if matches!(marking(statement, node), Marking::Sort(..)) => {
-            let Marking::Sort(class, _) = marking(statement, node) else {
+            let Marking::Sort(class, lowest, _) = marking(statement, node) else {
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
-            sort(check, class)
+            sort(check, class, lowest)
         }
         Expression::TupleType { binders } => {
             let binders: Vec<Node> = binders.collect();
@@ -1171,9 +1171,10 @@ fn expected_kind(check: &mut Ck<'_>, expected: Expected<Unknown>) -> Elab<Option
 }
 
 /// A sort written at a new site, with its type: the sort one level up,
-/// so that a type written back from it stands at the level it has.
-pub(crate) fn sort(check: &mut Ck<'_>, class: Option<Class>) -> Elab<Typed<Unknown>> {
-    Ok(check.sort(Fresh::NEW, class)?)
+/// so that a type written back from it stands at the level it has. A
+/// sort written `lowest` is at the lowest level, and has no site.
+pub(crate) fn sort(check: &mut Ck<'_>, class: Option<Class>, lowest: bool) -> Elab<Typed<Unknown>> {
+    Ok(check.sort(Fresh::NEW, class, lowest)?)
 }
 
 /// A mention of a member of the block in work.

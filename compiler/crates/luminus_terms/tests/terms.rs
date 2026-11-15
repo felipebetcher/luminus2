@@ -18,7 +18,7 @@ fn binder(type_: luminus_terms::Term) -> Binder {
 /// `function (T: Type, value: T) -> T`, with the site of its `Type`.
 fn identity_type(builder: &mut TermBuilder) -> luminus_terms::Term {
     let site = builder.site();
-    let type_ = builder.sort(None, site);
+    let type_ = builder.sort(None, Some(site));
     let t = builder.bind();
     let t_term = builder.variable(t);
     let value = builder.bind();
@@ -34,7 +34,7 @@ fn identity_type(builder: &mut TermBuilder) -> luminus_terms::Term {
 fn one_structure_is_one_term() {
     let mut builder = TermBuilder::new();
     let site = builder.site();
-    let type_ = builder.sort(None, site);
+    let type_ = builder.sort(None, Some(site));
     let build = |builder: &mut TermBuilder| {
         let t = builder.bind();
         let t_term = builder.variable(t);
@@ -52,7 +52,7 @@ fn one_structure_is_one_term() {
 
     // Another site is another term.
     let other_site = builder.site();
-    assert_ne!(builder.sort(None, other_site), type_);
+    assert_ne!(builder.sort(None, Some(other_site)), type_);
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn two_builders_that_write_one_block_freeze_to_the_same_reading() {
             builder.site();
             builder.name("unused");
             let site = builder.site();
-            builder.sort(None, site);
+            builder.sort(None, Some(site));
         }
         let member = builder.reserve();
         let type_ = identity_type(&mut builder);
@@ -140,7 +140,7 @@ fn a_definition_is_one_higher_than_what_its_body_mentions() {
     let mut builder = TermBuilder::new();
     let member = builder.reserve();
     let site = builder.site();
-    let type_ = builder.sort(None, site);
+    let type_ = builder.sort(None, Some(site));
     builder.define(member, type_, type_);
     let lower = std::sync::Arc::new(builder.freeze().unwrap());
     assert_eq!(lower.height(member), 1);
@@ -148,7 +148,7 @@ fn a_definition_is_one_higher_than_what_its_body_mentions() {
     let mut builder = TermBuilder::new();
     let higher = builder.reserve();
     let site = builder.site();
-    let type_ = builder.sort(None, site);
+    let type_ = builder.sort(None, Some(site));
     let target = builder.import(&lower, member);
     assert!(matches!(target, Target::Imported(_)));
     let mention = builder.mention(target, None);
@@ -163,7 +163,7 @@ fn an_unknown_freezes_as_its_solution_raised_by_the_binders_between() {
     let mut builder = TermBuilder::new();
     let member = builder.reserve();
     let site = builder.site();
-    let type_ = builder.sort(None, site);
+    let type_ = builder.sort(None, Some(site));
     let t = builder.bind();
     let (unknown, unknown_here) = builder.unknown();
     let value = builder.bind();
@@ -209,7 +209,7 @@ fn a_mention_of_an_unknown_under_more_binders_is_raised_by_them() {
     let mut builder = TermBuilder::new();
     let member = builder.reserve();
     let site = builder.site();
-    let type_ = builder.sort(None, site);
+    let type_ = builder.sort(None, Some(site));
     let t = builder.bind();
     let (unknown, _) = builder.unknown();
     let value = builder.bind();
@@ -247,7 +247,7 @@ fn a_solution_inside_a_raised_term_keeps_its_own_binders() {
     let mut builder = TermBuilder::new();
     let member = builder.reserve();
     let site = builder.site();
-    let type_ = builder.sort(None, site);
+    let type_ = builder.sort(None, Some(site));
     let t = builder.bind();
     let x = builder.bind();
     let (v, v_here) = builder.unknown();
@@ -289,7 +289,7 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
     use luminus_terms::{Bound, SequenceStatement};
     let mut builder = TermBuilder::new();
     let site = builder.site();
-    let sort = builder.sort(None, site);
+    let sort = builder.sort(None, Some(site));
     let outer = builder.bind();
     let outer_term = builder.variable(outer);
 
@@ -369,7 +369,10 @@ fn a_block_states_its_levels_by_its_sites() {
     let mut builder = TermBuilder::new();
     let kind = builder.reserve();
     let (above, below) = (builder.site(), builder.site());
-    let (type_, body) = (builder.sort(None, above), builder.sort(None, below));
+    let (type_, body) = (
+        builder.sort(None, Some(above)),
+        builder.sort(None, Some(below)),
+    );
     builder.define(kind, type_, body);
     let (mut block, sites) = builder.freeze_with_sites().expect("the block is closed");
     let (above, below) = (sites[0].unwrap(), sites[1].unwrap());
@@ -415,7 +418,7 @@ fn a_block_states_its_levels_by_its_sites() {
     let site = builder.site();
     let mention = builder.mention(target, Some(site));
     let sort = builder.site();
-    let sort = builder.sort(None, sort);
+    let sort = builder.sort(None, Some(sort));
     builder.define(member, sort, mention);
     let (mut block, sites) = builder.freeze_with_sites().expect("the block is closed");
     // The declared type is copied first, so its site is the first.
@@ -457,7 +460,7 @@ fn a_block_states_its_levels_by_its_sites() {
 /// fields.
 fn sort_sites(block: &luminus_terms::Block, term: luminus_terms::Term, sites: &mut Vec<usize>) {
     match block.form(term) {
-        Form::Sort(_, site) => sites.push(site.index()),
+        Form::Sort(_, site) => sites.extend(site.map(luminus_terms::Site::index)),
         Form::Tuple { fields } => {
             for field in fields.iter() {
                 sort_sites(block, field, sites);
@@ -475,7 +478,10 @@ fn a_block_holds_a_structure_once_and_its_sites_beside_it() {
         let mut builder = TermBuilder::new();
         let pair = |builder: &mut TermBuilder| {
             let (left, right) = (builder.site(), builder.site());
-            let fields = [builder.sort(None, left), builder.sort(None, right)];
+            let fields = [
+                builder.sort(None, Some(left)),
+                builder.sort(None, Some(right)),
+            ];
             builder.tuple(&fields)
         };
         let held_once = pair(&mut builder);
@@ -484,7 +490,7 @@ fn a_block_holds_a_structure_once_and_its_sites_beside_it() {
         fields.push(held_once);
         let body = builder.tuple(&fields);
         let site = builder.site();
-        let type_ = builder.sort(None, site);
+        let type_ = builder.sort(None, Some(site));
         let member = builder.reserve();
         builder.define(member, type_, body);
         let block = builder.freeze().unwrap();
@@ -516,7 +522,7 @@ fn a_term_under_more_binders_than_a_block_holds_is_refused_at_freeze() {
     let mut builder = TermBuilder::new();
     let member = builder.reserve();
     let site = builder.site();
-    let sort = builder.sort(None, site);
+    let sort = builder.sort(None, Some(site));
     let outer = builder.bind();
     for _ in 0..1 << 24 {
         builder.bind();

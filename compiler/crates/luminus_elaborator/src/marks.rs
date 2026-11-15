@@ -20,9 +20,10 @@ use luminus_terms::{Class, Kind};
 pub(crate) enum Marking {
     /// No prefix: the node itself.
     Plain,
-    /// `m Type`: the class of a sort; `constant Type` is `Type`, since
-    /// a binder whose type is a sort is a key without the word.
-    Sort(Option<Class>, Node),
+    /// `m Type`: the class of a sort, and whether it is written `lowest`;
+    /// `constant Type` is `Type`, since a binder whose type is a sort is a
+    /// key without the word.
+    Sort(Option<Class>, bool, Node),
     /// `ghost function` or `tracked function`: the kind the function or
     /// the function type states.
     Kind(Kind, Node),
@@ -46,7 +47,7 @@ impl Marking {
     pub(crate) fn operand(self, node: Node) -> Node {
         match self {
             Self::Plain => node,
-            Self::Sort(_, operand)
+            Self::Sort(_, _, operand)
             | Self::Kind(_, operand)
             | Self::Type(_, operand)
             | Self::Constant(operand)
@@ -60,8 +61,8 @@ impl Marking {
         match self {
             // The mark of a sort and the kind of a function are the
             // type's own, and mark no binder.
-            Self::Plain | Self::Sort(Some(_), _) | Self::Kind(..) => (None, false, node),
-            Self::Sort(None, operand) => (None, false, operand),
+            Self::Plain | Self::Sort(Some(_), ..) | Self::Kind(..) => (None, false, node),
+            Self::Sort(None, _, operand) => (None, false, operand),
             Self::Type(class, operand) => (Some(class), false, operand),
             Self::Constant(operand) => (None, true, operand),
             Self::Holding {
@@ -77,6 +78,7 @@ impl Marking {
 pub(crate) fn marking(statement: Statement<'_>, node: Node) -> Marking {
     let Expression::Marked {
         mark,
+        lowest,
         constant,
         operand,
     } = statement.expression(node)
@@ -85,8 +87,10 @@ pub(crate) fn marking(statement: Statement<'_>, node: Node) -> Marking {
     };
     let under = statement.expression(operand);
     match (mark, constant, under) {
-        (Some(mark), false, Expression::Sort) => Marking::Sort(Some(class_of(mark)), operand),
-        (None, true, Expression::Sort) => Marking::Sort(None, operand),
+        (Some(mark), false, Expression::Sort) => {
+            Marking::Sort(Some(class_of(mark)), lowest, operand)
+        }
+        (None, true, Expression::Sort) => Marking::Sort(None, false, operand),
         (Some(Mark::Ghost), false, Expression::Function { .. }) => {
             Marking::Kind(Kind::Erased, operand)
         }

@@ -51,7 +51,7 @@ fn arrow(builder: &mut TermBuilder, types: &[Term], result: Term) -> Term {
 
 fn plain_type(builder: &mut TermBuilder) -> Term {
     let site = builder.site();
-    builder.sort(None, site)
+    builder.sort(None, Some(site))
 }
 
 /// `Natural = type { Zero, Successor(predecessor: Self) }`.
@@ -597,19 +597,19 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
     let mut check = Check::new(trial, Region::new(), Limits::default());
 
     // Walked where its uses count, a part stands once.
-    let counted = check.sort(Fresh::NEW, None).unwrap();
+    let counted = check.sort(Fresh::NEW, None, false).unwrap();
     assert!(matches!(check.again(&counted), Err(Wrong::Misplaced)));
 
     // Walked apart, its events stand where it is taken, once.
     let apart = check
-        .walked_apart(|check| check.sort(Fresh::NEW, None))
+        .walked_apart(|check| check.sort(Fresh::NEW, None, false))
         .unwrap();
     assert!(matches!(check.again(&apart.part()), Err(Wrong::Misplaced)));
 
     // Walked where nothing is counted, it has no events, and stands again.
     let erased = check
         .declared_type(|check| {
-            let typed = check.sort(Fresh::NEW, None)?;
+            let typed = check.sort(Fresh::NEW, None, false)?;
             let sort = typed.type_();
             Ok::<_, Refusal<Unknown>>((typed, sort))
         })
@@ -786,7 +786,7 @@ fn the_count_of_uses_is_the_kernels_own() {
         let mut builder = TermBuilder::new();
         let (token, function) = (builder.reserve(), builder.reserve());
         let site = builder.site();
-        let tracked = builder.sort(Some(Class::Tracked), site);
+        let tracked = builder.sort(Some(Class::Tracked), Some(site));
         builder.external(token, tracked);
         let token = builder.mention(Target::Own(token), None);
         let type_ = {
@@ -883,10 +883,10 @@ fn what_a_block_states_of_its_actions_is_checked() {
             builder.reserve(),
         );
         let site = builder.site();
-        let free = builder.sort(Some(Class::Free), site);
+        let free = builder.sort(Some(Class::Free), Some(site));
         builder.external(word, free);
         let site = builder.site();
-        let linear = builder.sort(Some(Class::Linear), site);
+        let linear = builder.sort(Some(Class::Linear), Some(site));
         builder.external(resource, linear);
         let word_type = builder.mention(Target::Own(word), None);
         let resource_type = builder.mention(Target::Own(resource), None);
@@ -897,7 +897,7 @@ fn what_a_block_states_of_its_actions_is_checked() {
         let eat_type = builder.function_type(Kind::Runs, &binders, word_type);
         builder.external(eat, eat_type);
         let site = builder.site();
-        let free = builder.sort(Some(Class::Free), site);
+        let free = builder.sort(Some(Class::Free), Some(site));
         builder.former(fuel, free, 0, None);
         let fuel_type = builder.mention(Target::Own(fuel), None);
         let binders = [(builder.bind(), binder(fuel_type))];

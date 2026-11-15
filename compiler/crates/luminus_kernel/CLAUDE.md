@@ -382,6 +382,18 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   reads. A path not raised has the rank the block it reads gave it. The
   place of each site, which gives its variance, is found by one walk of
   the terms.
+  A sort written `lowest` is at the lowest level and has no site; what
+  holds a type stands above it, so one given there closes a cycle, and
+  "holds no type at any depth" is this rule and no walk.
+  The binders of a constructor that are the parameters of its former
+  are of their types at the same levels, so a field that reads one
+  puts the `type` at least at its level.
+  A sort written `lowest` is at the lowest level and has no site; what
+  holds a type stands above it, so one given there closes a cycle, and
+  "holds no type at any depth" is this rule and no walk.
+  The binders of a constructor that are the parameters of its former
+  are of their types at the same levels, so a field that reads one
+  puts the `type` at least at its level.
   A new form that is a type says the level it stands at in the sort it
   gives: one level, some steps up, or the `max` of its parts
   (`Region::highest`, `raised`). The type of a sort a walk writes is the

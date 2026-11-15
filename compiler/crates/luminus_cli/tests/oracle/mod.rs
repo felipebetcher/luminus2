@@ -329,7 +329,7 @@ pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
     let mut builder = TermBuilder::new();
     let (type_, value, once) = (builder.reserve(), builder.reserve(), builder.reserve());
     let site = builder.site();
-    let sort = builder.sort(Some(Class::Free), site);
+    let sort = builder.sort(Some(Class::Free), Some(site));
     builder.external(type_, sort);
     let mention = builder.mention(Target::Own(type_), None);
     // Held at `ghost`: a declared value in the program is an address.
@@ -341,7 +341,7 @@ pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
         luminus_terms::Polarities::MIXED,
     );
     let site = builder.site();
-    let sort = builder.sort(Some(Class::Linear), site);
+    let sort = builder.sort(Some(Class::Linear), Some(site));
     builder.external(once, sort);
     let shown = kernel.admit(
         builder.freeze().expect("poison freezes"),

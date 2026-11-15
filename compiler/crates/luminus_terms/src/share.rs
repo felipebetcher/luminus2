@@ -438,8 +438,7 @@ impl Sharer {
         let length = self.record_length(node);
         let mut key = vec![node.head];
         match node.tag() {
-            Tag::Mention => key.push(u32::from(node.payload != 0)),
-            Tag::Sort => key.push(0),
+            Tag::Mention | Tag::Sort => key.push(u32::from(node.payload != 0)),
             _ if length == 0 => key.push(node.payload),
             _ => {
                 let start = node.payload as usize;

@@ -1026,7 +1026,9 @@ pub enum Form<'t, U> {
     /// The binder that many binders out, counted from the innermost.
     Variable(u32),
     Mention(Target, Option<Site>),
-    Sort(Option<Class>, Site),
+    /// A sort of a class, at the level its site names; with none, at the
+    /// lowest level, below every level (`lowest`).
+    Sort(Option<Class>, Option<Site>),
     FunctionType {
         kind: Kinded<U>,
         binders: Binders<'t>,

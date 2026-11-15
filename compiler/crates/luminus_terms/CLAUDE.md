@@ -131,7 +131,8 @@ only way to make one, and the block a finished one is frozen into.
   A reader of a block sees no unknown, by type.
 - The place in the source is not in a term. A name is in a binder and in
   the table of names of its block. A site is a number of its block on a
-  mention and on a sort; one read under a mention of another block is a
+  mention and on a sort, but a sort at the lowest level (`lowest`), which
+  names no level; one read under a mention of another block is a
   path, a pair in a table of the block. A site also notes the import a
   mention there names, and so does a site of a value a proposer offers
   with no term written (`mention_read_at`). What a block states of a

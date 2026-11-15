@@ -86,8 +86,10 @@ pub enum Expression<'tree> {
     Constructor {
         name: Token,
     },
+    /// `lowest` stands only before a mark and `Type`.
     Marked {
         mark: Option<Mark>,
+        lowest: bool,
         constant: bool,
         operand: Node,
     },
@@ -391,6 +393,7 @@ impl<'tree> Statement<'tree> {
                     5 => Some(Mark::Proposition),
                     _ => None,
                 },
+                lowest: self.has(node, flag::LOWEST),
                 constant: self.has(node, flag::CONSTANT),
                 operand,
             }),

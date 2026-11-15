@@ -55,7 +55,7 @@ public external make: tracked function (
     Give: tracked Type,
     Get: tracked Type,
     bound: Natural = 0,
-    Kept: tracked Type = _,
+    Kept: lowest tracked Type = _,
     shallow: depth(Kept) < .Successor(bound) = _,
     plain: NoMask(Kept) = _,
     kept: Kept = _,

@@ -19,6 +19,7 @@ attr    ::= name [ ( arg, ... ) ]
 block   ::= { stmt* [ expr ] }                        the last expression has no ;
 expr    ::= prefix* operand | expr operation expr
 prefix  ::= mark | constant                              in this order, each at most once
+          | lowest mark                               before `Type` only
 mark    ::= free | linear | ghost | tracked | proposition
 operand ::= primary postfix*                          no postfix after a primary that ends in }
 postfix ::= ( arg, ... ) | step | . pointer | . break
@@ -149,7 +150,8 @@ separates tokens.
 - The reserved words are `Type`, `type`, `function`, `match`, `as`, `else`,
   `loop`, `break`, `unbounded`, `public`, `external`, `self`, `Self`,
   `constant`, `free`, `linear`, `ghost`, `tracked`, `proposition`, `pointer`,
-  `mutable` and `dereference`. None can be a name or a field. `pointer`,
+  `mutable` and `dereference`. None can be a name or a field. `lowest` is a
+  word only before a mark, where no name can stand, and a name elsewhere. `pointer`,
   `dereference` and `break` stand after a dot only, and `mutable` at the head
   of a write only.
 - A number is a literal of [Literals](values.md#literals): decimal,

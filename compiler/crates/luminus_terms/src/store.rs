@@ -11,7 +11,7 @@
 //! |---|---|---|---|
 //! | variable | free range | index | |
 //! | mention | target | in a builder its site, or zero; in a block whether it has one | |
-//! | sort | class | in a builder its site | |
+//! | sort | class | in a builder its site, or zero at the lowest level; in a block whether it has one | |
 //! | unknown | free range | the unknown | |
 //! | application | free range | start | function, count, arguments |
 //! | function, function type | free range | start | count and kind, body or result, then type, name, mark, whether it is `constant`, and default of each binder; in a builder, where the kind waits, then its unknown |
@@ -419,7 +419,7 @@ impl Store {
     fn site_word(&self, node: Node, base: u32) -> u32 {
         if !self.shared {
             node.payload
-        } else if node.tag() == Tag::Sort || node.payload != 0 {
+        } else if node.payload != 0 {
             self.site_words[base as usize]
         } else {
             0
@@ -440,7 +440,7 @@ impl Store {
             ),
             Tag::Sort => Form::Sort(
                 unpack_class(node.field()),
-                Site(Id::from_word(self.site_word(node, term.1)).expect("a sort has a site")),
+                Id::from_word(self.site_word(node, term.1)).map(Site),
             ),
             Tag::Unknown => Form::Unknown {
                 unknown: Unknown(node.payload),

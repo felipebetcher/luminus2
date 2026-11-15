@@ -339,6 +339,7 @@ const NAME: Expectations = Expectations::one(token(TokenKind::Name));
 const COLON: Expectations = Expectations::one(token(TokenKind::Colon));
 const EQUAL: Expectations = Expectations::one(token(TokenKind::Equal));
 const STRING: Expectations = Expectations::one(token(TokenKind::String));
+const SORT: Expectations = Expectations::one(token(TokenKind::Sort));
 const SEMICOLON: Expectations = Expectations::one(token(TokenKind::Semicolon));
 const LEFT_BRACE: Expectations = Expectations::one(token(TokenKind::LeftBrace));
 const LEFT_BRACKET: Expectations = Expectations::one(token(TokenKind::LeftBracket));
@@ -467,6 +468,12 @@ impl Parser {
     /// The kind of the token after the one the parser stands at.
     fn next(&self) -> TokenKind {
         self.kind_at(self.after(self.position))
+    }
+
+    /// The text of the token the parser stands at.
+    fn text_here(&self) -> &[u8] {
+        let range = self.tree.bytes_of_tokens(self.position, self.position + 1);
+        &self.tree.text().as_bytes()[range.start as usize..range.end as usize]
     }
 
     /// The kinds of the token the parser stands at and of the one after.
@@ -998,6 +1005,14 @@ impl Parser {
             }
             Frame::Operand { mode } => {
                 let mark = self.mark();
+                // `lowest` is a word of its own only before a mark: as a
+                // name nothing may follow it there.
+                let lowest = self.at() == TokenKind::Name
+                    && is_mark(self.next())
+                    && self.text_here() == b"lowest";
+                if lowest {
+                    self.advance();
+                }
                 let mut flags = match self.at() {
                     TokenKind::Free => 1,
                     TokenKind::Linear => 2,
@@ -1008,6 +1023,13 @@ impl Parser {
                 };
                 if flags != 0 {
                     self.advance();
+                }
+                if lowest {
+                    flags |= flag::LOWEST;
+                    if self.at() != TokenKind::Sort {
+                        self.fail(SORT);
+                        return;
+                    }
                 }
                 if self.at() == TokenKind::Constant {
                     flags |= flag::CONSTANT;
@@ -2050,4 +2072,16 @@ impl Parser {
         }
         self.body(mark, NodeKind::Loop, flags);
     }
+}
+
+/// Whether a token is a mark.
+fn is_mark(kind: TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::Free
+            | TokenKind::Linear
+            | TokenKind::Ghost
+            | TokenKind::Tracked
+            | TokenKind::Proposition
+    )
 }
