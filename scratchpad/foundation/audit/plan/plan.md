@@ -1814,9 +1814,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
     constructor.
   - LUS2018 says "the type cannot have this mark" and names no class. One
     LUS2008 in `arc.lus` has an empty message.
-  - LUS2001's row lists eleven sections, because the text writes the code
-    in each. The text form prints only the section where the error was
-    found.
+  - LUS2001's row lists the ten or eleven sections that write it, and a
+    diagnostic prints all of them. Whether a diagnostic names only the
+    section where its error was found is a point of the text (section 2).
+    This unit builds what the text decides.
 - **From unit 17.** The meetings rewrite `under-proof` writes `Equal` by
   name, since the test tool reads a role only by spelling. Once the tool
   asks the run which declaration plays a role, the rewrite reads the role,
@@ -2200,6 +2201,50 @@ may touch.
 
 Today 10, 15, 18, 21 and 23 run, one at the head of each lane.
 
+### Where to start the research, by unit
+
+`units.md` asks each plan to show, for each mechanism it adds, what
+established projects or papers do, what was weighed, and the cost. Most
+units start from the sources that `decisions.md` and the reviews (`s1`
+to `s3`) cite beside their mechanism. Below is a place to start for each
+unit not yet done. These are starting points, not answers.
+
+| Unit | Where to look |
+|---|---|
+| 9b | Zig's `comptime`: which branches compile-time evaluation may take. Rust's const evaluation (the Miri engine). |
+| 10 | rustc's monomorphization collector (`rustc_monomorphize::collector`). Zig's analysis per instance. |
+| 15 | Anti-unification (Plotkin 1970, Reynolds 1970), as `meetings.rs` cites. |
+| 16, 16b | VeriFast's matching of heap chunks and its auto-open. Viper and Silicon's heap chunks. Iris Proof Mode's framing. |
+| 17b | Agda's `BUILTIN`, checked against an expected type. Lean's builtin attributes. |
+| 18 | Lean's discrimination trees for dispatch by head. Agda's postponed problems, blocked on a meta (`s2 f3`). |
+| 19, 20 | rustc's `structural_traits.rs` and its search graph, coinductive for auto traits (`s1 f1`). |
+| 21 | `rustc_mir_dataflow`: one engine, an analysis each (`s1 f6`). |
+| 23 | Rocq's `Register` and `Primitive`. The linear forms of `lia` (`s1 f3`). |
+| 24 | Lean's `omega`, which refutes a negated disjunction whole. The `cases` and `split` tactics. |
+| 25 | Rust's orphan rule and coherence. Lean's instance resolution by head. |
+| 26 | Iris `Fractional` and `AsFractional` (`s3 f3`). |
+| 27 | Lean's `▸` and Agda's `subst`. Observational type theory (Pujet and Tabareau), which the kernel follows. |
+| 28 | Nelson–Oppen combination, as in Z3. Agda's injectivity analysis. |
+| 29 | Rocq's `zify`: `InjTyp`, an injection with its range. |
+| 30 | Rust's const generics with where-clauses, checked at the definition. |
+| 31, 32 | Lean's `simp` with conditional lemmas and a discharger. Isabelle's simplifier. Dafny's sequence axioms (`s3 f4`). |
+| 33, 34, 35 | VeriFast's array slices and auto-lemmas over offsets. Viper's quantified permissions (`s3 f2`). |
+| 36 | Rust's unsized types and fat pointers. Σ-types and existential packages (Agda; Cyclone's existential types). |
+| 38 | rustc MIR's `Downcast` projection and `SetDiscriminant`. RefinedC on tagged unions. |
+| 39 | rustc's layout of niches (`rustc_abi`, `Scalar` valid ranges). |
+| 40 | Closure conversion with an explicit environment. Rust's closure capture analysis and `FnOnce`. |
+| 41 | Liquid Types (Rondon, Kawaguchi and Jhala, PLDI 2008). Kildall's dataflow (`s3 f5`). |
+| 42 | Anti-unification modulo associativity and unit (Cerna and Kutsia 2020). |
+| 43 | Lean's `GuessLex`. Size-change termination (Lee, Jones and Ben-Amram). |
+| 44, 45 | Reinhard and Jacobs, *Ghost Signals* (CAV 2021). Jacobs, ISoLA 2020. `model/theories/waits/`. |
+| 46 | The global universe-constraint graphs of Rocq and Lean, checked by lookup. |
+| 47, 48 | CompCert's memory model (Leroy and Blazy). The validity invariants of RustBelt and Miri. RefinedC. |
+| 49 | Rust's `std::simd`. LLVM vector types. |
+| 50 | `rustfix` and `cargo fix`, which apply fixes in rounds. |
+| 52 | Grégoire and Leroy, *A compiled implementation of strong reduction* (ICFP 2002). The Krivine machine. Lean 4's kernel `whnf`. |
+| 54, 55 | salsa and rustc's red-green. *Build systems à la carte* (Mokhov, Mitchell and Peyton Jones). Hashing modulo alpha (Maziarz et al., PLDI 2021); `cache.md`. |
+| 56 to 61 | Cranelift and `rustc_codegen_llvm`. The LLVM LangRef. The System V AMD64 and AAPCS64 calling conventions. The mapping of C11 atomics to hardware (Batty et al.). |
+
 ## 2. Rows that fit no unit, or that need a word
 
 Every row of the maps is placed. Four groups need a word.
@@ -2295,6 +2340,10 @@ From unit 14: whether a path to an erased field of a record in a cell
 reads, where nothing runs, as a projection of the access's content
 (`memory.md` says it is one; the rule on erased paths refuses it)
 (unit 38).
+
+From unit 22: whether a code's row names every section that writes it,
+and a diagnostic prints them all, as today (ten for LUS2001), or a
+diagnostic names only the section where its error was found (unit 50).
 
 From unit 2: what code a limit of the block format gives
 (`FreezeError::TooLarge`, today LUS9002), since `errors.md`, Limits,
