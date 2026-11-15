@@ -183,47 +183,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 ### Stage 2: the checker whole
 
-#### 18. Deciders
-
-- **Subject.** `s2 f3` and the first rules of 1.9.
-  - One interface, `decide → Proved | Fails | NotMine | Waits`, and one
-    driver that does once, for every decider:
-    - the refinement;
-    - the wait;
-    - the pass at the end of the definition;
-    - the function type around a goal.
-  - Then the first rules of 1.9:
-    - one constructor, its index equations decided;
-    - any contradiction decides any hole;
-    - a branch that contradicts is a value of every type;
-    - `Solid` at a `linear` type.
-- **Compiler.**
-  - `unify.rs` `settle` (about 170 lines, to about 60).
-  - The entry of `decided.rs`.
-  - Adapters in `contents.rs`, `valid.rs`, `judgment.rs` and
-    `equality.rs`.
-  - The three result enums become one.
-- **Rows.**
-  - a6.1: `a6/p2/one_constructor.lus`.
-  - a6.2: `a6/p2/contradiction.lus`.
-  - a2.8: `a2/p2/match_contradiction.lus`.
-  - a6.13: `a6/p2/filled.lus`, `solid_array`. `solid_linear` is unit 24's.
-- **From the library (#965).** Two programs no row names: a decided hole's certificate
-  under a branch's hypothesis (arc 208, LUS9003), and `Objective` under a
-  refinement (arc 519): `library/programs/decided_hole_hypothesis_of_branch.lus`,
-  `library/programs/objective_under_refinement.lus`. LUS2053 no longer warns on a
-  binder a decider answers (`Full`, `Filled`, `NoMask`, `Plain`, `Valid`,
-  `Kept`, `Pads`): it warns only where no stage of What is left out
-  answers the binder (`syntax.md`, `7dfe977`).
-- **From unit 11.** `unsettled` restores only what an attempt appended.
-  A statement end inside an attempt that cuts below its mark would not be
-  restored. The suite never does it. The driver that owns the end of a
-  statement here makes the mark part of the type, so a cut below it
-  cannot be written.
-- **Library and model.** None.
-- **Needs.** Unit 17: deciders are chosen by the role of a goal's head.
-- **Size.** L, about 3,000 lines.
-
 #### 19. Declared judgments, part one: `Objective`, depth, capture
 
 - **Subject.** The leaves of 1.2 for the judgments of tokens. The leaf of
@@ -250,6 +209,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From units 4 and 21.** No mutant of the oracle produces the excuse of an
   ended path, nor the faults LUS4024 (twice) and LUS4029. They are
   operators over the count's analyses, which this unit extends.
+- **From #965, by way of unit 18.** `library/programs/objective_under_refinement.lus`:
+  against `library/`, its LUS2008 with an empty message comes from the
+  call rule of `at_objective`, not from a decider.
 - **Library and model.**
   - An instance of `Objective` at `Stake`, `At`, `Invariant`,
     `Permanent`, `Own`, `Allocation`, `Cell`, `SequentialCell`, `Wrote`
@@ -575,6 +537,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   fact `FilledCells(cells)` found. `found_in_scope` in the kernel's
   `equality.rs` takes only propositions and ghost externals, so
   `contents::fact` never sees it. Its line stands in `tests/meetings/waits.txt`.
+- **From unit 18.** `held` of an array parameter of a function that runs is
+  not found, because the parameter is read through its cell (header of
+  `contents.rs`).
 - **Library and model.** The `Full` and `Filled` lemmas as rules.
 - **Needs.** Unit 31.
 - **Size.** M, about 2,500 lines.
@@ -1415,7 +1380,7 @@ lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 
 1. **Copies and cells:** 10 → 9b → 39 → 36 [33] → 38 [32, 33] → 49 [25]
 2. **The search:** 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
-3. **Decisions:** 18 → 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
+3. **Decisions:** 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
 4. **The count:** 19 [18, 25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 25 → 29 → 43 → 44 [20, 40] → 46 [45]
 
@@ -1434,7 +1399,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 10, 18, 25 and 51a run.
+Today 10, 16, 24, 25 and 51a run.
 
 ### Where to start the research, by unit
 
