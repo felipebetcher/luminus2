@@ -1904,7 +1904,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let argument = self.state.region.value(given.start + position);
             self.give(&mut telescope, argument.ok_or(Wrong::Malformed)?)?;
         }
-        Ok(Some(self.result(&telescope)?))
+        match self.call_result(Value::Rigid(rigid), &telescope) {
+            Ok(result) => Ok(Some(result)),
+            Err(Refusal::Wrong(wrong)) => Err(wrong),
+            Err(Refusal::Stuck(_)) => Ok(None),
+        }
     }
 
     /// The type a `match` takes a value that waits at: its type, where
@@ -1960,7 +1964,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What applying it refuses.
-    pub fn applied_to(
+    pub(crate) fn applied_to(
         &mut self,
         function: Value<R::Unknown>,
         values: &[Value<R::Unknown>],
@@ -2094,7 +2098,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         let argument = self.state.region.value(arguments.start + position);
                         self.give(&mut telescope, argument.ok_or(Wrong::Malformed)?)?;
                     }
-                    self.result(&telescope)?
+                    match self.call_result(eliminated, &telescope) {
+                        Ok(result) => result,
+                        Err(Refusal::Wrong(wrong)) => return Err(wrong),
+                        Err(Refusal::Stuck(_)) => return Ok(None),
+                    }
                 }
                 Some(Elimination::Match(closure)) => {
                     let node = self.state.region.closures[closure.0];

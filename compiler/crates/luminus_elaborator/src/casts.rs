@@ -27,7 +27,7 @@
 //! where the arguments of a pair do not come out.
 
 use luminus_kernel::{
-    BinderPart, Binds, DefaultPart, Expected, Fresh, Step, Subject, Typed, Value,
+    BinderPart, Binds, DefaultPart, Expected, Fresh, Refusal, Step, Subject, Typed, Value, Wrong,
 };
 use luminus_syntax::{Node, Pattern};
 use luminus_terms::{Kind, Unknown};
@@ -312,7 +312,7 @@ fn decided_equation(
 ) -> Elab<Option<Equation>> {
     let of = match of {
         Some(of) => Some(of),
-        None => type_of(check, other)?,
+        None => check.type_of_value(other)?,
     };
     let Some(of) = of else {
         return Ok(None);
@@ -332,61 +332,31 @@ fn decided_equation(
 }
 
 /// The goal `Equal(of, one, other)`, where both sides are of the type
-/// `of`: none where the type found for a side is another. An `Equal` is
-/// stated only at a type both sides have; the kernel types a proof of
-/// one at its goal, so a side of another type makes a proof it refuses.
-/// O(two comparisons).
+/// `of`: none where the type of a side is another as it stands, levels
+/// aside, as the search reads an equation, or where the goal does not
+/// type (`Check::applied`). An `Equal` is stated only at a type both
+/// sides have; the kernel types a proof of one at its goal, so a side of
+/// another type makes a proof it refuses. O(two comparisons).
 pub(crate) fn equation_goal(
     check: &mut Ck<'_>,
     at: crate::names::At,
     [of, one, other]: [Value<Unknown>; 3],
 ) -> Elab<Option<Value<Unknown>>> {
-    if !of_type(check, one, of)? || !of_type(check, other, of)? {
-        return Ok(None);
+    for side in [one, other] {
+        if let Some(type_) = check.type_of_value(side)?
+            && !check.converts_levels_aside(type_, of)?
+        {
+            return Ok(None);
+        }
     }
-    Ok(Some(equal_of_role(check, at, [of, one, other])?))
-}
-
-/// Whether a value is of a type, levels aside, as an equation is read:
-/// false where the type found for it does not convert with it, true
-/// where none is found. O(one comparison).
-fn of_type(check: &mut Ck<'_>, value: Value<Unknown>, of: Value<Unknown>) -> Elab<bool> {
-    Ok(match type_of(check, value)? {
-        Some(type_) => check.converts_levels_aside(type_, of)?,
-        None => true,
-    })
-}
-
-/// The type of a value: of a variable or a value that waits, or of an
-/// application, the result of its function's type at its arguments, or
-/// of a member alone. None where it is not known. O(the arguments).
-fn type_of(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
-    let Some((function, arguments)) = check.application(value)? else {
-        return function_type(check, value);
-    };
-    let forced = check.force(value)?;
-    if let Some(type_) = check.type_of_waiting(forced)? {
-        return Ok(Some(type_));
+    match equal_of_role(check, at, [of, one, other]) {
+        Ok(goal) => Ok(Some(goal)),
+        Err(Stop::Refusal(Refusal::Wrong(Wrong::Unfitted | Wrong::Level))) => {
+            check.run_mut().differ = None;
+            Ok(None)
+        }
+        Err(stop) => Err(stop),
     }
-    let Some(type_) = function_type(check, function)? else {
-        return Ok(None);
-    };
-    let mut telescope = check.telescope(type_)?;
-    for argument in arguments {
-        check.give(&mut telescope, argument)?;
-    }
-    Ok(Some(check.result(&telescope)?))
-}
-
-/// The type of a function a value is applied by: of a variable or a
-/// value that waits, or of the member at its head. None where it is not
-/// known.
-fn function_type(check: &mut Ck<'_>, function: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
-    let forced = check.force(function)?;
-    if let Some(type_) = check.type_of_waiting(forced)? {
-        return Ok(Some(type_));
-    }
-    Ok(check.head_type(forced)?)
 }
 
 /// A pair of two values that differ, at its path, with the proof that
@@ -504,13 +474,15 @@ fn arguments(
     if given.len() != asked.len() {
         return Ok(false);
     }
-    let Some(type_) = function_type(check, asked_function)? else {
+    let Some(type_) = check.type_of_value(asked_function)? else {
         return Ok(false);
     };
     // Two functions of two types are no pair: no equation of them can be
     // stated, and the family over one of their arguments would be typed
     // by the other's binder.
-    if !of_type(check, function, type_)? {
+    if let Some(found_type) = check.type_of_value(function)?
+        && !check.converts_levels_aside(found_type, type_)?
+    {
         return Ok(false);
     }
     path.push(Step::Function);
@@ -532,7 +504,7 @@ fn arguments(
     let mut telescope = check.telescope(type_)?;
     for argument in &asked {
         types.push(check.parameter(&telescope)?);
-        check.give(&mut telescope, *argument)?;
+        check.give_fitted(&mut telescope, *argument)?;
     }
     let mut open = check.telescope(type_)?;
     let mut binders = Vec::with_capacity(asked.len());

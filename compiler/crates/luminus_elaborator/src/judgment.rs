@@ -139,7 +139,9 @@ fn judgment_head(
         return Ok(None);
     };
     let target = run.import(block, member);
-    let asked = check.member_at(target, &[part])?;
+    let asked = check
+        .applied(luminus_kernel::Callee::Member(target), &[part])?
+        .0;
     crate::unify::head_of(check, asked)
 }
 
@@ -170,7 +172,7 @@ fn instance(
             let binder = check.parameter(&telescope)?;
             let (hole, typed) = check.hole_of(binder)?;
             let hole_value = check.value(&typed)?;
-            check.give(&mut telescope, hole_value)?;
+            check.give_fitted(&mut telescope, hole_value)?;
             holes.push((hole, hole_value));
         }
         let result = check.result(&telescope)?;
@@ -327,7 +329,7 @@ fn bound_at(
             let binder = check.parameter(&telescope)?;
             let (hole, typed) = check.hole_of(binder)?;
             let hole_value = check.value(&typed)?;
-            check.give(&mut telescope, hole_value)?;
+            check.give_fitted(&mut telescope, hole_value)?;
             holes.push((hole, hole_value));
         }
         let result = check.result(&telescope)?;

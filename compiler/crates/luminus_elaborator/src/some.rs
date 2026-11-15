@@ -175,7 +175,7 @@ pub(crate) fn formed<'s>(
                 let local = check.run().scope[depth + forming.fields].local;
                 forming.fields += 1;
                 if let Value::Local(field) = local
-                    && check.give(&mut forming.telescope, local).is_ok()
+                    && check.give_fitted(&mut forming.telescope, local).is_ok()
                 {
                     forming.arguments.push(Argument::Field(field));
                     forming.next += 1;
@@ -199,7 +199,7 @@ pub(crate) fn formed<'s>(
                     },
                 };
                 let value = check.value(&typed)?;
-                check.give(&mut forming.telescope, value)?;
+                check.give_fitted(&mut forming.telescope, value)?;
                 let walked = typed
                     .walked()
                     .map_err(|_| luminus_kernel::Wrong::Misplaced)?;

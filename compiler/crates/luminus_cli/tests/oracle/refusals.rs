@@ -41,6 +41,10 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
         Wrong::Mismatch => (6, Mutant),
         Wrong::NotRefuted => (69, Mutant),
         Wrong::Unread => (87, Mutant),
+        Wrong::Unfitted => (
+            88,
+            Never("only a proposer applies a member to values; the kernel's driver reads terms"),
+        ),
         Wrong::NotAType => (7, Mutant),
         Wrong::NotAFunction => (8, Mutant),
         Wrong::ArgumentCount => (9, Mutant),
@@ -361,6 +365,7 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::Fault(F::CaptureOfFactNotObjective));
     reasons.push(Wrong::OfItsThreadStored);
     reasons.push(Wrong::Unread);
+    reasons.push(Wrong::Unfitted);
     reasons
 }
 

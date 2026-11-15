@@ -452,6 +452,10 @@ pub enum Wrong {
     Position,
     /// The type found is not the type expected.
     Mismatch,
+    /// A value a proposer applied a member or a function to is not of
+    /// the type of its binder (`writer/applied.rs`): a fault of whoever
+    /// proposed it, a goal or a value no rule types.
+    Unfitted,
     /// A decided hole whose goal is no goal form, or whose certificate
     /// does not refute what its goal and its hypotheses read
     /// (`decided.rs`).

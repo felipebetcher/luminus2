@@ -94,8 +94,12 @@ fn cells_type(check: &mut Ck<'_>, node: Node, held: Value<Unknown>) -> Elab<Valu
             "an array",
         ));
     };
-    let content = check.member_at(content, &[held])?;
-    Ok(check.member_at(list, &[content])?)
+    let content = check
+        .applied(luminus_kernel::Callee::Member(content), &[held])?
+        .0;
+    Ok(check
+        .applied(luminus_kernel::Callee::Member(list), &[content])?
+        .0)
 }
 
 /// The array type of `held` and a closed length, at the former of
@@ -123,7 +127,9 @@ fn array_of_length(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let array = check.run_mut().import(block, former.member);
-    Ok(check.member_at(array, &[like.held, length])?)
+    Ok(check
+        .applied(luminus_kernel::Callee::Member(array), &[like.held, length])?
+        .0)
 }
 
 /// A type a rule may ask a part at, from its value.

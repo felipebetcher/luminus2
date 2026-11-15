@@ -72,8 +72,8 @@ use std::rc::Rc;
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
-    Budget, DecidedPart, Escape, GoalHead, HeadShape, Local, ProofPart, ProofStep, Refusal, Shape,
-    Value,
+    Budget, DecidedPart, Escape, Expected, GoalHead, HeadShape, Local, ProofPart, ProofStep,
+    Refusal, Shape, Value,
 };
 use luminus_terms::Unknown;
 
@@ -311,7 +311,9 @@ enum Aside {
 /// its binders opened as hypotheses.
 pub(crate) struct Goal<'g> {
     own: &'g Own,
-    type_: Value<Unknown>,
+    /// A type a rule asked of a value (`Check::as_type`): a goal no rule
+    /// typed is no goal.
+    type_: Expected<Unknown>,
     /// The binders opened, one run for each function type in turn.
     parameters: Vec<Vec<luminus_kernel::ProofBinder>>,
     at: At,
@@ -438,13 +440,14 @@ impl Goal<'_> {
         for position in 0..telescope.count() as usize {
             let binder = check.parameter(&telescope)?;
             let local = check.proof_binder(binder);
-            check.give(&mut telescope, Value::Local(local))?;
+            check.give_fitted(&mut telescope, Value::Local(local))?;
             within.hypotheses.push((Value::Local(local), binder));
             let mark = signs.get(position).and_then(|sign| sign.mark);
             binders.push((local, ProofPart::Value(binder), mark));
         }
         let result = check.result(&telescope)?;
-        let part = self.branch(type_, within);
+        let whole = check.as_type(type_)?;
+        let part = self.branch(whole, within);
         Ok(match part.part(check, result, &[])? {
             Answer::Proved(proof) => Answer::Proved(Proof {
                 steps: Vec::new(),
@@ -462,7 +465,7 @@ impl Goal<'_> {
 
     /// What is to be proved.
     pub(crate) fn type_(&self) -> Value<Unknown> {
-        self.type_
+        self.type_.type_()
     }
 
     /// Where the hole stands in the source.
@@ -488,7 +491,7 @@ impl Goal<'_> {
 
     /// The goal of a branch of a proof by cases: `type_` under what
     /// `within` holds, a part of this goal's proof.
-    pub(crate) fn branch(&self, type_: Value<Unknown>, within: Within) -> Goal<'_> {
+    pub(crate) fn branch(&self, type_: Expected<Unknown>, within: Within) -> Goal<'_> {
         Goal {
             own: self.own,
             type_,
@@ -753,7 +756,7 @@ pub(crate) fn contradicted(
     in_own_scope(check, hole, |check, own| {
         let goal = Goal {
             own,
-            type_: goal,
+            type_: check.as_type(goal)?,
             parameters: Vec::new(),
             at,
             given: None,
@@ -812,7 +815,7 @@ fn asked_and_written(
                     // still decide the hole.
                     let goal = Goal {
                         own,
-                        type_: whole,
+                        type_: check.as_type(whole)?,
                         parameters: Vec::new(),
                         at,
                         given: given.clone(),
@@ -857,7 +860,7 @@ fn asked_and_written(
                 }
                 let scope = goal.scope(check)?;
                 if when == When::Statement
-                    && let Some(on) = waiting_on(check, own.unknown(), goal.type_, &scope)?
+                    && let Some(on) = waiting_on(check, own.unknown(), goal.type_(), &scope)?
                 {
                     return Ok(waits(check, own, at, when, Some(&scope), on));
                 }
@@ -910,7 +913,7 @@ pub(crate) fn proved(
     // again once it is solved (`run`). Cases are asked of an answer.
     if when == When::Statement {
         let scope = goal.scope(check)?;
-        if waiting_on(check, goal.hole(), goal.type_, &scope)?.is_some() {
+        if waiting_on(check, goal.hole(), goal.type_(), &scope)?.is_some() {
             return Ok(Asked {
                 answer,
                 of_head: None,
@@ -954,8 +957,16 @@ pub(crate) fn proved(
 /// The goal a type reaches at its head, read a step at a time, and the
 /// decider of that head: for a branch of a proof by cases, whose goal
 /// computes further under what the branch learned. A function type is
-/// no goal there.
+/// no goal there. The goal is asked to be a type (`Check::as_type`).
 pub(crate) fn at_head(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+) -> Elab<(Expected<Unknown>, Option<Played>)> {
+    let (goal, decider) = head_of_goal(check, type_)?;
+    Ok((check.as_type(goal)?, decider))
+}
+
+fn head_of_goal(
     check: &mut Ck<'_>,
     type_: Value<Unknown>,
 ) -> Elab<(Value<Unknown>, Option<Played>)> {
@@ -978,7 +989,7 @@ fn by_contradiction(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Option<Proof>> 
         steps: proof.steps,
         result: ProofPart::NoBranch {
             scrutinee: Box::new(proof.result),
-            motive: Box::new(ProofPart::Value(goal.type_)),
+            motive: Box::new(ProofPart::Value(goal.type_())),
         },
     }))
 }
@@ -1013,7 +1024,7 @@ fn opened<'g>(
             for position in 0..telescope.count() as usize {
                 let type_ = check.parameter(&telescope)?;
                 let local = check.proof_binder(type_);
-                check.give(&mut telescope, Value::Local(local))?;
+                check.give_fitted(&mut telescope, Value::Local(local))?;
                 let mark = signs.get(position).and_then(|sign| sign.mark);
                 binders.push((local, type_, mark));
             }
@@ -1038,7 +1049,7 @@ fn opened<'g>(
     Ok(Opened::Goal(
         Goal {
             own,
-            type_,
+            type_: check.as_type(type_)?,
             parameters,
             at,
             given,
@@ -1217,12 +1228,12 @@ fn one_constructor_built<'s>(
                 Ok(value) => values.push(value),
                 Err(answer) => return Ok(Err(not_proved(answer))),
             }
-            check.give(
+            check.give_fitted(
                 &mut telescope,
                 *values.last().ok_or(luminus_kernel::Wrong::Malformed)?,
             )?;
         }
-        return Ok(Ok(Proof::value(check.tuple_value(&values))));
+        return Ok(Ok(Proof::value(check.tuple_at(type_, &values)?)));
     };
     // The fields, each at the fields before it.
     let mut fields = Vec::new();
@@ -1241,7 +1252,7 @@ fn one_constructor_built<'s>(
     // The constructor at the parameters of the goal's former and the
     // fields: its type is the former at the indices it fixes.
     let target = check.run_mut().import(block, constructor);
-    let (_, declared) = check.member_applied(target, &[])?;
+    let (_, declared) = check.applied(luminus_kernel::Callee::Member(target), &[])?;
     let binders = match check.weak_head(declared)? {
         Value::FunctionType(_) => check.telescope(declared)?.count() as usize,
         _ => 0,
@@ -1257,7 +1268,7 @@ fn one_constructor_built<'s>(
         given.push(check.argument_at(arguments, position)?);
     }
     given.extend(fields);
-    let (value, built) = check.member_applied(target, &given)?;
+    let (value, built) = check.applied(luminus_kernel::Callee::Member(target), &given)?;
     if check.converts_as_it_stands(built, type_)? {
         return Ok(Ok(Proof::value(value)));
     }
@@ -1269,7 +1280,7 @@ fn one_constructor_built<'s>(
             at_goal.push(check.argument_at(arguments, position)?);
         }
     }
-    let (_, sort) = check.member_applied(former_target, &at_goal)?;
+    let (_, sort) = check.applied(luminus_kernel::Callee::Member(former_target), &at_goal)?;
     let Some(equation) = crate::contents::library_value(check, Role::Equal, &[sort, built, type_])?
     else {
         return Ok(Err(Answer::NotMine));
@@ -1312,7 +1323,7 @@ fn refuted(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     }
     let at_empty = Goal {
         own: goal.own,
-        type_: empty,
+        type_: check.as_type(empty)?,
         parameters: goal.parameters.clone(),
         at: goal.at,
         given: goal.given.clone(),

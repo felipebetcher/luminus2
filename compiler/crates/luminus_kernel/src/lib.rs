@@ -56,6 +56,7 @@ pub use rules::value::{
     Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, Refinement, Region, Rigid,
     Suspended, Tuple, Value,
 };
+pub use writer::applied::Callee;
 pub use writer::builder::{Fresh, Writer};
 pub use writer::proof::{DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep};
 pub use writer::quote::{

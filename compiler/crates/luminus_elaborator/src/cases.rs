@@ -879,11 +879,17 @@ fn generalized(
     let equal = check.run_mut().import(block, member);
     let variable = check.proof_binder(type_);
     let equation_type = check
-        .member_applied(equal, &[type_, scrutinee, Value::Local(variable)])?
+        .applied(
+            luminus_kernel::Callee::Member(equal),
+            &[type_, scrutinee, Value::Local(variable)],
+        )?
         .0;
     let equation = check.proof_binder(equation_type);
     let reflexive = check
-        .member_applied(equal, &[type_, scrutinee, scrutinee])?
+        .applied(
+            luminus_kernel::Callee::Member(equal),
+            &[type_, scrutinee, scrutinee],
+        )?
         .0;
     let reflexivity = check
         .constructor_fields(reflexive, 0, &[])?

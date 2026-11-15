@@ -135,7 +135,9 @@ fn applied<'s>(
     values: &[Value<Unknown>],
 ) -> Elab<Value<Unknown>> {
     let target = check.run_mut().import(block, member);
-    Ok(check.member_applied(target, values)?.0)
+    Ok(check
+        .applied(luminus_kernel::Callee::Member(target), values)?
+        .0)
 }
 
 fn converts(check: &mut Ck<'_>, left: Value<Unknown>, right: Value<Unknown>) -> Elab<bool> {

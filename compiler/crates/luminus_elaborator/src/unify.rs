@@ -1414,7 +1414,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                 let mark = signs.get(field).and_then(|sign| sign.mark);
                 let field_type = check.parameter(&telescope)?;
                 let field_value = check.field_of(value, field as u32)?;
-                check.give(&mut telescope, field_value)?;
+                check.give_fitted(&mut telescope, field_value)?;
                 let mut deeper = path.clone();
                 deeper.push(field as u32);
                 let field_held = check
@@ -1727,7 +1727,7 @@ pub(crate) fn spent_whole(
             }
         }
         let field_value = check.field_of(value, field)?;
-        check.give(&mut telescope, field_value)?;
+        check.give_fitted(&mut telescope, field_value)?;
     }
     Ok(last)
 }

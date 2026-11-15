@@ -93,7 +93,12 @@ pub(crate) fn full(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
         return Ok(Answer::NotMine);
     };
     let constructor = check.run_mut().import(full_block, constructor);
-    let proof = check.member_at(constructor, &[held, value, filled])?;
+    let proof = check
+        .applied(
+            luminus_kernel::Callee::Member(constructor),
+            &[held, value, filled],
+        )?
+        .0;
     Ok(proved(steps, proof))
 }
 
@@ -308,7 +313,7 @@ fn by_lemma(
         return Ok(Err(Answer::NotMine));
     };
     let target = check.run_mut().import(block, member);
-    let (lemma, type_) = check.member_applied(target, &[])?;
+    let (lemma, type_) = check.applied(luminus_kernel::Callee::Member(target), &[])?;
     let mut telescope = check.telescope(type_)?;
     let mut arguments = Vec::with_capacity(telescope.count() as usize);
     while telescope.given() < telescope.count() {
@@ -322,10 +327,12 @@ fn by_lemma(
                 }
             }
         };
-        check.give(&mut telescope, argument)?;
+        check.give_fitted(&mut telescope, argument)?;
         arguments.push(argument);
     }
-    Ok(Ok(check.value_applied(lemma, &arguments)?))
+    Ok(Ok(check
+        .applied(luminus_kernel::Callee::Value(lemma), &arguments)?
+        .0))
 }
 
 /// `held` of a value the program has in hand, where `Filled` of it at
@@ -430,7 +437,11 @@ pub(crate) fn library_value(
         return Ok(None);
     };
     let target = check.run_mut().import(block, member);
-    Ok(Some(check.member_at(target, arguments)?))
+    Ok(Some(
+        check
+            .applied(luminus_kernel::Callee::Member(target), arguments)?
+            .0,
+    ))
 }
 
 /// The equations that step each `length` read as an atom, one step each,
@@ -535,7 +546,9 @@ pub(crate) fn lemma(
         return Ok(None);
     };
     let target = check.run_mut().import(block, member);
-    Ok(check.member_applied(target, arguments).ok())
+    Ok(check
+        .applied(luminus_kernel::Callee::Member(target), arguments)
+        .ok())
 }
 
 /// `.Reflexivity` as a proof of `Equal(of, one, other)`, two values that
@@ -550,9 +563,9 @@ pub(crate) fn reflexive(
         return Ok(None);
     };
     let former = check.value(&equal)?;
-    let Some(type_) = check.equal(former, [of, one, other])? else {
-        return Ok(None);
-    };
+    let type_ = check
+        .applied(luminus_kernel::Callee::Value(former), &[of, one, other])?
+        .0;
     let (Shape::Rigid(mentioned, _), _) = check.shape(former)? else {
         return Ok(None);
     };
@@ -568,6 +581,8 @@ pub(crate) fn reflexive(
         None => luminus_terms::Target::Own(constructor),
         Some(block) => check.run_mut().import(block, constructor),
     };
-    let proof = check.member_at(target, &[of, one])?;
+    let proof = check
+        .applied(luminus_kernel::Callee::Member(target), &[of, one])?
+        .0;
     Ok(Some((proof, type_)))
 }

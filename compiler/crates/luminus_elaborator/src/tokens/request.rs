@@ -185,7 +185,7 @@ pub(super) fn read(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Ask
             roles.content = Some(position);
         }
         types.push(binder);
-        check.give(&mut telescope, value)?;
+        check.give_fitted(&mut telescope, value)?;
     }
     Ok(Some(Asked {
         head,

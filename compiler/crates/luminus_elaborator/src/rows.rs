@@ -2242,7 +2242,7 @@ fn respected(
                 fits = false;
                 break;
             }
-            check.give(&mut telescope, name)?;
+            check.give_fitted(&mut telescope, name)?;
         }
         if !fits {
             continue;
@@ -2357,7 +2357,7 @@ fn excluded(
                 let (fields, bound) = &mut *guard;
                 if let Some(fields) = fields {
                     // A field given its value is read by the rule again.
-                    let _ = check.give(fields, local);
+                    let _ = check.give_fitted(fields, local);
                 }
                 bound.push(local);
             }
@@ -2411,7 +2411,7 @@ fn indexed_sides(
                 && let Ok(mut guard) = state.lock()
             {
                 let (family, bound) = &mut *guard;
-                let _ = check.give(family, local);
+                let _ = check.give_fitted(family, local);
                 bound.push(local);
             }
             check.run_mut().enter(None, local);
@@ -2423,7 +2423,7 @@ fn indexed_sides(
     left.push(exclusion.scrutinee);
     let mut right = check.excluded_indices(exclusion, fields)?;
     right.push(value);
-    Ok([of, check.tuple_value(&left), check.tuple_value(&right)])
+    Ok([of, check.tuple_at(of, &left)?, check.tuple_at(of, &right)?])
 }
 
 /// Checks a pattern that opens a record against its type: a tuple
@@ -2597,13 +2597,13 @@ fn pattern_value(
                 let of = check.parameter(&telescope)?;
                 match check.nested(|check| pattern_value(check, entry.value, of))? {
                     Some(value) => {
-                        check.give(&mut telescope, value)?;
+                        check.give_fitted(&mut telescope, value)?;
                         values.push(value);
                     }
                     None => return Ok(None),
                 }
             }
-            Ok(Some(check.tuple_value(&values)))
+            Ok(Some(check.tuple_at(type_, &values)?))
         }
         _ => Ok(None),
     }

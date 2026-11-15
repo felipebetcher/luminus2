@@ -1234,22 +1234,33 @@ impl<'s> Run<'s> for Elaboration<'s> {
         check: &mut Ck<'s>,
         held: Value<Unknown>,
     ) -> Result<Option<Value<Unknown>>, Wrong> {
-        let Some((block, member)) = check.run_mut().role(crate::roles::Role::Content) else {
-            return Ok(None);
-        };
-        let content = check.run_mut().import(block, member);
-        check.member_at(content, &[held]).map(Some)
+        role_applied(check, crate::roles::Role::Content, &[held])
     }
 
     fn cells_of(check: &mut Ck<'s>, held: Value<Unknown>) -> Result<Option<Value<Unknown>>, Wrong> {
         let Some(content) = Self::content_of(check, held)? else {
             return Ok(None);
         };
-        let Some((block, member)) = check.run_mut().role(crate::roles::Role::List) else {
-            return Ok(None);
-        };
-        let list = check.run_mut().import(block, member);
-        check.member_at(list, &[content]).map(Some)
+        role_applied(check, crate::roles::Role::List, &[content])
+    }
+}
+
+/// The member that plays a role applied to values by the rule of a call,
+/// for a rule that asks the run for it; none where the run plays no such
+/// role. The binders these roles take are types, so nothing waits there.
+fn role_applied(
+    check: &mut Ck<'_>,
+    role: crate::roles::Role,
+    values: &[Value<Unknown>],
+) -> Result<Option<Value<Unknown>>, Wrong> {
+    let Some((block, member)) = check.run_mut().role(role) else {
+        return Ok(None);
+    };
+    let target = check.run_mut().import(block, member);
+    match check.applied(luminus_kernel::Callee::Member(target), values) {
+        Ok((value, _)) => Ok(Some(value)),
+        Err(Refusal::Wrong(wrong)) => Err(wrong),
+        Err(Refusal::Stuck(_)) => Err(Wrong::Malformed),
     }
 }
 
@@ -1429,6 +1440,23 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
                     return crate::printer::mismatch(check, differ.found, differ.expected, at);
                 }
                 (Code::TypeMismatch, "")
+            }
+            Wrong::Unfitted => {
+                let Some(differ) = check.run_mut().differ.take() else {
+                    return check.run_mut().error(
+                        Code::CompilerFault,
+                        at,
+                        Message::new("the checker built a value whose argument is not of the type of its binder"),
+                    );
+                };
+                let found = crate::printer::printed(check, differ.found);
+                let expected = crate::printer::printed(check, differ.expected);
+                let message = Message::new(
+                    "the checker built a value whose argument is not of the type of its binder: expected `{expected}`, found `{found}`",
+                )
+                .with("expected", luminus_diagnostics::Value::Text(expected))
+                .with("found", luminus_diagnostics::Value::Text(found));
+                return check.run_mut().error(Code::CompilerFault, at, message);
             }
             Wrong::NotRefuted => (
                 Code::CompilerFault,

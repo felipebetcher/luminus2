@@ -753,7 +753,7 @@ fn by_binders(
             waits => answer = waits,
         }
         let variable = check.bind(&mut declared)?;
-        check.give(&mut expected, variable)?;
+        check.give_fitted(&mut expected, variable)?;
     }
     let (one, other) = (check.result(&expected)?, check.result(&declared)?);
     Ok(match check.convert_at_last(one, other)? {

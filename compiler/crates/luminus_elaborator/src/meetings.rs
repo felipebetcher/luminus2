@@ -816,7 +816,7 @@ fn argument_types(
             break;
         }
         types.push(check.parameter(&telescope)?);
-        check.give(&mut telescope, value)?;
+        check.give_fitted(&mut telescope, value)?;
     }
     Ok(types)
 }

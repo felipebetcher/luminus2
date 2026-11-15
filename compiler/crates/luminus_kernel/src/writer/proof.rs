@@ -14,7 +14,7 @@ use luminus_terms::{Binder, Bound, Class, Default, Kind, Term, Unknown, Variable
 
 use crate::rules::check::Check;
 use crate::rules::run::{Refusal, Wrong};
-use crate::rules::value::{Local, Value};
+use crate::rules::value::{Environment, Local, Value};
 use crate::writer::quote::{Escape, Target, quote, quote_abstracting, quote_within};
 use crate::writer::writes::Writes;
 
@@ -137,8 +137,14 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// Decided equality, Cases). None where nothing in the type converts
     /// with the scrutinee. The type is written once with the scrutinee
     /// as a binder and read again with the variable for it, and the
-    /// binder is closed: nothing is left written. O(the type), and one
-    /// comparison for each value in it that waits.
+    /// binder is closed: nothing is left written. Where the variable is
+    /// of another type than the scrutinee, as the list of the cells of an
+    /// array is, that term is typed again with the variable for its
+    /// binder, and the answer is none where it does not type: an array
+    /// taken over by the list of its cells where an array is asked. So a
+    /// goal read over the variable is one a rule typed. O(the type), and
+    /// one comparison for each value in it that waits; the type again
+    /// where the two types differ.
     ///
     /// # Errors
     ///
@@ -159,11 +165,36 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         if written == abstracted {
             return Ok(None);
         }
-        Ok(Some(self.under(
-            abstracted,
-            environment,
-            Value::Local(variable),
-        )?))
+        let frame = self.state.region.frame(environment, 1);
+        let start = self.state.region.frames[frame.0].start;
+        self.state.region.give(start, Value::Local(variable));
+        let over_environment = Environment::of(environment, frame, 1);
+        let over = self.evaluate(abstracted, over_environment)?;
+        let variable_type = self.local_type(variable);
+        let same = match self.type_of_value(scrutinee) {
+            Ok(Some(scrutinee_type)) => {
+                self.converts_as_it_stands(variable_type, scrutinee_type)?
+            }
+            Ok(None) | Err(Refusal::Stuck(_)) => false,
+            Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
+        };
+        if same {
+            return Ok(Some(over));
+        }
+        let trial = R::attempt(self);
+        let typed = self
+            .read_back(abstracted, over_environment)
+            .and_then(|typed| self.is_sort(typed.type_()));
+        match typed {
+            Ok(_) => {
+                R::keep(self, trial);
+                Ok(Some(over))
+            }
+            Err(_) => {
+                R::give_up(self, trial);
+                Ok(None)
+            }
+        }
     }
 
     /// The declared type of the member at the head of a value, a member

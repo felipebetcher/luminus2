@@ -393,17 +393,20 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         Ok((unknown, self.written_here(term, expected.type_())))
     }
 
-    /// A new unknown of a type, in the scope where the writer stands: a
-    /// hole the checker fills itself. O(1).
+    /// A new unknown of a value that is a type, in the scope where the
+    /// writer stands: a hole the checker fills itself. The value is asked
+    /// to be a type (`as_type`), so a goal no rule typed is no hole.
+    /// O(reading its type).
     ///
     /// # Errors
     ///
-    /// None yet: making an unknown refuses nothing.
+    /// `NotAType` where the value is no type.
     pub fn hole_of(
         &mut self,
         type_: Value<Unknown>,
     ) -> Result<(Unknown, Typed<Unknown>), Refusal<Unknown>> {
-        self.hole(Expected(type_))
+        let expected = self.as_type(type_)?;
+        self.hole(expected)
     }
 
     /// The rule of a hole where a type is asked: a new unknown that is
@@ -417,49 +420,24 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.hole(any)
     }
 
-    /// A member of another block at values, as a proposer offers it for
-    /// the solution of an unknown: the table of instances offers an
-    /// instance so. Its levels are read at a site of its own where its
-    /// block has levels, as at a mention. O(the values).
-    ///
-    /// # Errors
-    ///
-    /// What reading the member refuses.
-    pub fn member_at(
+    /// The site a mention of a member of another block is read at, where
+    /// its block has levels: no term is written for the mention, so the
+    /// block is told what its site mentions, and a value read through it
+    /// is written back by the path of the site.
+    pub(crate) fn member_site(
         &mut self,
         target: Import,
-        values: &[Value<Unknown>],
-    ) -> Result<Value<Unknown>, Wrong> {
-        let site = match target {
-            Import::Own(_) => None,
-            Import::Imported(import) => {
-                let (block, _) = self.run.imported(import);
-                match block.has_levels() {
-                    // No term is written for the mention, so the block
-                    // is told what its site mentions: a value read
-                    // through it is written back by the path of the site.
-                    true => {
-                        let site = self.new_site()?;
-                        self.run.writing().builder.mention_read_at(site, import);
-                        Some(site)
-                    }
-                    false => None,
-                }
-            }
+    ) -> Result<Option<luminus_terms::Site>, Wrong> {
+        let Import::Imported(import) = target else {
+            return Ok(None);
         };
-        let root = self.state.root;
-        let member = self.state.mention(&self.run, root, target, site)?;
-        if values.is_empty() {
-            return Ok(member);
+        let (block, _) = self.run.imported(import);
+        if !block.has_levels() {
+            return Ok(None);
         }
-        let arguments = self.values(values);
-        self.state.applied(&self.run, member, arguments)
-    }
-
-    /// The tuple of values. O(the values).
-    pub fn tuple_value(&mut self, fields: &[Value<Unknown>]) -> Value<Unknown> {
-        let fields = self.values(fields);
-        self.state.region.tuple(fields)
+        let site = self.new_site()?;
+        self.run.writing().builder.mention_read_at(site, import);
+        Ok(Some(site))
     }
 
     /// The constructors of the `type` a value is of at its arguments, where
@@ -476,7 +454,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         of: Value<Unknown>,
         number: usize,
         fields: &[Value<Unknown>],
-    ) -> Result<Option<ConstructorAt>, Wrong> {
+    ) -> Result<Option<ConstructorAt>, Refusal<Unknown>> {
         let Value::Rigid(rigid) = self.weak_head(of)? else {
             return Ok(None);
         };
@@ -509,7 +487,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         for position in 0..count as usize {
             types.push(self.parameter(&telescope)?);
             match fields.get(position) {
-                Some(field) => self.give(&mut telescope, *field)?,
+                Some(field) => self.give_fitted(&mut telescope, *field)?,
                 None => break,
             }
         }
@@ -539,75 +517,6 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             fields: types,
             value,
         }))
-    }
-
-    /// A member of another block applied to values, and its type there:
-    /// the made hypotheses of a decided hole, a lemma at the arguments of
-    /// what it states a fact of. O(the binders of its type).
-    ///
-    /// # Errors
-    ///
-    /// `ArgumentCount` where the values are not one for each binder.
-    pub fn member_applied(
-        &mut self,
-        target: Import,
-        values: &[Value<Unknown>],
-    ) -> Result<(Value<Unknown>, Value<Unknown>), Wrong> {
-        let site = match target {
-            Import::Own(_) => None,
-            Import::Imported(import) => {
-                let (block, _) = self.run.imported(import);
-                match block.has_levels() {
-                    // No term is written for the mention, so the block
-                    // is told what its site mentions: a value read
-                    // through it is written back by the path of the site.
-                    true => {
-                        let site = self.new_site()?;
-                        self.run.writing().builder.mention_read_at(site, import);
-                        Some(site)
-                    }
-                    false => None,
-                }
-            }
-        };
-        let root = self.state.root;
-        let member = self.state.mention(&self.run, root, target, site)?;
-        // A made hypothesis stands where nothing runs.
-        self.enter_erased();
-        let type_ = self.mention_type(target, site);
-        self.leave();
-        let mut type_ = type_?;
-        let value = if values.is_empty() {
-            member
-        } else {
-            let Value::FunctionType(closure) = self.weak_head(type_)? else {
-                return Err(Wrong::ArgumentCount);
-            };
-            let mut telescope = self.telescope_of(closure)?;
-            for value in values {
-                self.give(&mut telescope, *value)?;
-            }
-            type_ = self.result(&telescope)?;
-            let arguments = self.values(values);
-            self.state.applied(&self.run, member, arguments)?
-        };
-        Ok((value, type_))
-    }
-
-    /// A function applied to values, as a proposer offers it for the
-    /// solution of an unknown: the fuel a call of a join point passes,
-    /// `fuel.below(y, smaller)`. O(the values).
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn value_applied(
-        &mut self,
-        function: Value<Unknown>,
-        values: &[Value<Unknown>],
-    ) -> Result<Value<Unknown>, Wrong> {
-        let arguments = self.values(values);
-        self.state.applied(&self.run, function, arguments)
     }
 
     /// Fills an unknown that stood for a part whose walk waited: the
@@ -701,7 +610,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// the calls of that body are read against. It is no position of the
     /// program: a call there of a member not decided yet leans on nothing
     /// (`Count::read_back`). O(the term).
-    fn read_back(
+    pub(crate) fn read_back(
         &mut self,
         term: Term,
         environment: Environment,
@@ -741,18 +650,21 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
 
     /// A value written back as the part a rule asked for at a type: a
     /// parameter a constructor takes from the type expected, a side of a
-    /// cast. The term is the value written, by quote; that the value has
-    /// the type is what the kernel's walk of the block checks. This is
-    /// the one door of the typed terms.
+    /// cast. The term is the value written, by quote, and the type read
+    /// off the value is fitted to the type asked (`fitted_by_its_type`),
+    /// so a value of another type is refused here and not at the
+    /// definition; a function, whose type is not on its head, is checked
+    /// where its term is walked. This is the one door of the typed terms.
     ///
     /// # Errors
     ///
-    /// What writing the value back refuses.
+    /// `Unfitted`, and what writing the value back refuses.
     pub fn written_back(
         &mut self,
         value: Value<Unknown>,
         expected: Expected<Unknown>,
     ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
+        self.fitted_by_its_type(value, expected.type_())?;
         let mentions = self.recursion.own_written;
         let term = self.stated_value(value, expected.type_(), &[])?;
         // Where nothing is counted, the kernel's driver reads the part

@@ -2254,7 +2254,11 @@ pub(crate) fn equal_of_role(
     let equal = match role_mention(check, Role::Equal)? {
         Some(former) => {
             let former = check.value(&former)?;
-            check.equal(former, sides)?
+            Some(
+                check
+                    .applied(luminus_kernel::Callee::Value(former), &sides)?
+                    .0,
+            )
         }
         None => None,
     };

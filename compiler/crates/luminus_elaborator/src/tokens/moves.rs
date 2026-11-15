@@ -170,7 +170,11 @@ pub(crate) fn memory_value(
         return Ok(None);
     };
     let target = check.run_mut().import(block, member);
-    Ok(Some(check.member_at(target, arguments)?))
+    Ok(Some(
+        check
+            .applied(luminus_kernel::Callee::Member(target), arguments)?
+            .0,
+    ))
 }
 
 /// The arguments of a value that is a call of a member of the module of

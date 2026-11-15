@@ -189,22 +189,32 @@ pub(crate) fn kept(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     let value = check.field_of(valid, 0)?;
     let whole = check.field_of(valid, 1)?;
     let filled = check.field_of(valid, 3)?;
-    let (lemma, declared) = check.member_applied(same_lemma, &[])?;
+    let (lemma, declared) = check.applied(luminus_kernel::Callee::Member(same_lemma), &[])?;
     // The last binder of the lemma, `pads`, by computation.
     let mut telescope = check
         .telescope(declared)
         .map_err(crate::elaboration::Stop::from)?;
     for value in [held, bytes, valid] {
-        check.give(&mut telescope, value)?;
+        check.give_fitted(&mut telescope, value)?;
     }
     let pads = check.parameter(&telescope)?;
     let Some(pads) = proved(check, own, &[], pads, at)? else {
         return Ok(fails("Kept", KEPT_PADS));
     };
-    let same = check.value_applied(lemma, &[held, bytes, valid, pads])?;
+    let same = check
+        .applied(
+            luminus_kernel::Callee::Value(lemma),
+            &[held, bytes, valid, pads],
+        )?
+        .0;
     let exact = check.run_mut().import(block, exact);
-    let (member, _) = check.member_applied(exact, &[])?;
-    let proof = check.value_applied(member, &[held, bytes, part, value, whole, filled, same])?;
+    let (member, _) = check.applied(luminus_kernel::Callee::Member(exact), &[])?;
+    let proof = check
+        .applied(
+            luminus_kernel::Callee::Value(member),
+            &[held, bytes, part, value, whole, filled, same],
+        )?
+        .0;
     Ok(parts.proof(proof))
 }
 
@@ -257,18 +267,18 @@ fn alone_proved(
     constructor: Target,
     first: &[Value<Unknown>],
 ) -> Elab<Option<Value<Unknown>>> {
-    let (member, declared) = check.member_applied(constructor, &[])?;
+    let (member, declared) = check.applied(luminus_kernel::Callee::Member(constructor), &[])?;
     let mut telescope = check
         .telescope(declared)
         .map_err(crate::elaboration::Stop::from)?;
     for value in first {
-        check.give(&mut telescope, *value)?;
+        check.give_fitted(&mut telescope, *value)?;
     }
     let goal = check.parameter(&telescope)?;
     let Some(whole) = proved(check, own, &[], goal, at)? else {
         return Ok(None);
     };
-    check.give(&mut telescope, whole)?;
+    check.give_fitted(&mut telescope, whole)?;
     let goal = check.parameter(&telescope)?;
     let Some([of, left, right]) = check.equal_sides(goal)? else {
         return Ok(None);
@@ -281,7 +291,11 @@ fn alone_proved(
     };
     let mut given = first.to_vec();
     given.extend([whole, alone]);
-    Ok(Some(check.value_applied(member, &given)?))
+    Ok(Some(
+        check
+            .applied(luminus_kernel::Callee::Value(member), &given)?
+            .0,
+    ))
 }
 
 /// The constructor of `Valid`, `T` and the bytes a hole asks.
@@ -319,24 +333,26 @@ fn hint(
     let Some(lemma) = bytes_member(check, name) else {
         return Ok(false);
     };
-    let (member, declared) = check.member_applied(lemma, &[])?;
+    let (member, declared) = check.applied(luminus_kernel::Callee::Member(lemma), &[])?;
     let mut telescope = check
         .telescope(declared)
         .map_err(crate::elaboration::Stop::from)?;
     let mut given = first.to_vec();
     for value in first {
-        check.give(&mut telescope, *value)?;
+        check.give_fitted(&mut telescope, *value)?;
     }
     while telescope.given() < telescope.count() {
         let goal = check.parameter(&telescope)?;
         let Some(proof) = proved(check, reading.own, reading.hints, goal, reading.at)? else {
             return Ok(false);
         };
-        check.give(&mut telescope, proof)?;
+        check.give_fitted(&mut telescope, proof)?;
         given.push(proof);
     }
     let type_ = check.result(&telescope)?;
-    let proof = check.value_applied(member, &given)?;
+    let proof = check
+        .applied(luminus_kernel::Callee::Value(member), &given)?
+        .0;
     reading.hints.push((proof, type_));
     Ok(true)
 }
@@ -415,20 +431,20 @@ fn of_value(
     (held, bytes): (Value<Unknown>, Value<Unknown>),
     item: Value<Unknown>,
 ) -> Elab<Found> {
-    let (member, declared) = check.member_applied(constructor, &[])?;
+    let (member, declared) = check.applied(luminus_kernel::Callee::Member(constructor), &[])?;
     let mut telescope = check
         .telescope(declared)
         .map_err(crate::elaboration::Stop::from)?;
     let mut given = vec![held, bytes, item];
     for value in &given {
-        check.give(&mut telescope, *value)?;
+        check.give_fitted(&mut telescope, *value)?;
     }
     // `whole` by computation.
     let goal = check.parameter(&telescope)?;
     let Some(whole) = proved(check, own, &[], goal, at)? else {
         return Ok(Err(NOT_WHOLE));
     };
-    check.give(&mut telescope, whole)?;
+    check.give_fitted(&mut telescope, whole)?;
     given.push(whole);
     // `long` and, last, `read` by the lemmas of `to_bytes`.
     let lemmas = [Role::LengthOfBytesIsSize, Role::ToBytesReadsBack];
@@ -438,8 +454,8 @@ fn of_value(
     ) else {
         return Ok(Err(NO_LIBRARY));
     };
-    let (long, _) = check.member_applied(long_lemma, &[held, item])?;
-    check.give(&mut telescope, long)?;
+    let (long, _) = check.applied(luminus_kernel::Callee::Member(long_lemma), &[held, item])?;
+    check.give_fitted(&mut telescope, long)?;
     given.push(long);
     // `filled` and `bounded` as any goal.
     for _ in 0..2 {
@@ -447,12 +463,17 @@ fn of_value(
         let Some(proof) = proved(check, own, &[], goal, at)? else {
             return Ok(Err(NOT_FILLED_OR_BOUNDED));
         };
-        check.give(&mut telescope, proof)?;
+        check.give_fitted(&mut telescope, proof)?;
         given.push(proof);
     }
-    let (read, _) = check.member_applied(read_lemma, &[held, item, whole])?;
+    let (read, _) = check.applied(
+        luminus_kernel::Callee::Member(read_lemma),
+        &[held, item, whole],
+    )?;
     given.push(read);
-    Ok(Ok(check.value_applied(member, &given)?))
+    Ok(Ok(check
+        .applied(luminus_kernel::Callee::Value(member), &given)?
+        .0))
 }
 
 const NOT_WHOLE: &str = "no bytes are a value of this type: its layout is not known, or not whole";
@@ -543,23 +564,25 @@ fn proved_call(
     target: Target,
     first: &[Value<Unknown>],
 ) -> Elab<Found> {
-    let (member, declared) = check.member_applied(target, &[])?;
+    let (member, declared) = check.applied(luminus_kernel::Callee::Member(target), &[])?;
     let mut telescope = check
         .telescope(declared)
         .map_err(crate::elaboration::Stop::from)?;
     let mut given = first.to_vec();
     for value in first {
-        check.give(&mut telescope, *value)?;
+        check.give_fitted(&mut telescope, *value)?;
     }
     while telescope.given() < telescope.count() {
         let goal = check.parameter(&telescope)?;
         let Some(proof) = proved(check, own, hints, goal, at)? else {
             return Ok(Err(reason(given.len() - first.len())));
         };
-        check.give(&mut telescope, proof)?;
+        check.give_fitted(&mut telescope, proof)?;
         given.push(proof);
     }
-    Ok(Ok(check.value_applied(member, &given)?))
+    Ok(Ok(check
+        .applied(luminus_kernel::Callee::Value(member), &given)?
+        .0))
 }
 
 /// What a field of `Valid` that is not shown says, by its place after
@@ -613,7 +636,8 @@ fn proved_here(
         && matches!(check.in_hand(local), Ok(true))
         && let Some(lemma) = bytes_member(check, Role::HeldBounded)
     {
-        let (proof, bounded) = check.member_applied(lemma, &[held, value])?;
+        let (proof, bounded) =
+            check.applied(luminus_kernel::Callee::Member(lemma), &[held, value])?;
         if check.converts_as_it_stands(bounded, goal)? {
             return Ok(Some(proof));
         }
@@ -636,10 +660,10 @@ fn proved_here(
             let Some(proof) = proved(check, own, hints, field, at)? else {
                 return Ok(None);
             };
-            check.give(&mut telescope, proof)?;
+            check.give_fitted(&mut telescope, proof)?;
             fields.push(proof);
         }
-        return Ok(Some(check.tuple_value(&fields)));
+        return Ok(Some(check.tuple_at(weak, &fields)?));
     }
     let _ = at;
     own.named(check, goal, hints)
@@ -721,7 +745,9 @@ fn is_whole(check: &mut Ck<'_>, held: Value<Unknown>) -> Elab<bool> {
     let Some(whole) = bytes_member(check, Role::Whole) else {
         return Ok(false);
     };
-    let whole = check.member_at(whole, &[layout])?;
+    let whole = check
+        .applied(luminus_kernel::Callee::Member(whole), &[layout])?
+        .0;
     Ok(constructor_number(check, whole)? == Some(0))
 }
 
@@ -1076,12 +1102,13 @@ fn integer(
         return Ok(None);
     };
     // The numbers are of the type `from_numbers` reads a list of.
-    let (from_numbers_member, declared) = check.member_applied(from_numbers, &[])?;
+    let (from_numbers_member, declared) =
+        check.applied(luminus_kernel::Callee::Member(from_numbers), &[])?;
     let mut telescope = check
         .telescope(declared)
         .map_err(crate::elaboration::Stop::from)?;
-    check.give(&mut telescope, sign)?;
-    check.give(&mut telescope, width)?;
+    check.give_fitted(&mut telescope, sign)?;
+    check.give_fitted(&mut telescope, width)?;
     let list = check.parameter(&telescope)?;
     let Some(word) = pointed_type(check, list)? else {
         return Ok(None);
@@ -1089,7 +1116,12 @@ fn integer(
     let Some(values) = list_value(check, word, &numbers)? else {
         return Ok(None);
     };
-    let value = check.value_applied(from_numbers_member, &[sign, width, values])?;
+    let value = check
+        .applied(
+            luminus_kernel::Callee::Value(from_numbers_member),
+            &[sign, width, values],
+        )?
+        .0;
     if !hint(
         check,
         reading,
@@ -1150,8 +1182,13 @@ fn numbered_integer(
     let Some(window) = contents::library_value(check, Role::Take, &[word, size, dropped])? else {
         return Ok(None);
     };
-    let (from_numbers, _) = check.member_applied(from_numbers, &[])?;
-    let value = check.value_applied(from_numbers, &[sign, width, window])?;
+    let (from_numbers, _) = check.applied(luminus_kernel::Callee::Member(from_numbers), &[])?;
+    let value = check
+        .applied(
+            luminus_kernel::Callee::Value(from_numbers),
+            &[sign, width, window],
+        )?
+        .0;
     if !hint(
         check,
         reading,
@@ -1174,7 +1211,9 @@ fn numbered_byte(
     let Some(number_at) = bytes_member(check, Role::NumberAt) else {
         return Ok(None);
     };
-    let value = check.member_at(number_at, &[values, at])?;
+    let value = check
+        .applied(luminus_kernel::Callee::Member(number_at), &[values, at])?
+        .0;
     if !hint(check, reading, Role::NumberAtReadsAsByte, &[values, at])? {
         return Ok(None);
     }
@@ -1221,7 +1260,12 @@ fn address(
     let Some(address_as) = bytes_member(check, Role::AddressAs) else {
         return Ok(None);
     };
-    let value = check.member_at(address_as, &[pointed, target, of])?;
+    let value = check
+        .applied(
+            luminus_kernel::Callee::Member(address_as),
+            &[pointed, target, of],
+        )?
+        .0;
     if !hint(
         check,
         reading,
@@ -1236,7 +1280,7 @@ fn address(
         && let Some(lemma) = bytes_member(check, Role::HeldBounded)
     {
         let of_type = check.local_type(local);
-        let held = check.member_applied(lemma, &[of_type, of])?;
+        let held = check.applied(luminus_kernel::Callee::Member(lemma), &[of_type, of])?;
         reading.hints.push(held);
     }
     // Its bound: kept where the address is no larger, asked otherwise.
@@ -1301,9 +1345,16 @@ fn list_value(
     };
     let nil = check.run_mut().import(list_block, nil);
     let prepend = check.run_mut().import(list_block, prepend);
-    let mut list = check.member_at(nil, &[held])?;
+    let mut list = check
+        .applied(luminus_kernel::Callee::Member(nil), &[held])?
+        .0;
     for item in items.iter().rev() {
-        list = check.member_at(prepend, &[held, *item, list])?;
+        list = check
+            .applied(
+                luminus_kernel::Callee::Member(prepend),
+                &[held, *item, list],
+            )?
+            .0;
     }
     Ok(Some(list))
 }
@@ -1338,11 +1389,22 @@ fn initialized_cells(
     let nil = check.run_mut().import(list_block, nil);
     let prepend = check.run_mut().import(list_block, prepend);
     let content_former = check.run_mut().import(content_block, content);
-    let cell_type = check.member_at(content_former, &[held])?;
-    let mut list = check.member_at(nil, &[cell_type])?;
+    let cell_type = check
+        .applied(luminus_kernel::Callee::Member(content_former), &[held])?
+        .0;
+    let mut list = check
+        .applied(luminus_kernel::Callee::Member(nil), &[cell_type])?
+        .0;
     for item in items.iter().rev() {
-        let cell = check.member_at(initialized, &[held, *item])?;
-        list = check.member_at(prepend, &[cell_type, cell, list])?;
+        let cell = check
+            .applied(luminus_kernel::Callee::Member(initialized), &[held, *item])?
+            .0;
+        list = check
+            .applied(
+                luminus_kernel::Callee::Member(prepend),
+                &[cell_type, cell, list],
+            )?
+            .0;
     }
     Ok(Some(list))
 }
@@ -1383,12 +1445,12 @@ fn record(
                     parameters.push(check.argument_at(arguments, position)?);
                 }
             }
-            let (member, declared) = check.member_applied(target, &[])?;
+            let (member, declared) = check.applied(luminus_kernel::Callee::Member(target), &[])?;
             let mut telescope = check
                 .telescope(declared)
                 .map_err(crate::elaboration::Stop::from)?;
             for parameter in &parameters {
-                check.give(&mut telescope, *parameter)?;
+                check.give_fitted(&mut telescope, *parameter)?;
             }
             (Some(member), telescope, parameters)
         }
@@ -1413,7 +1475,7 @@ fn record(
                 else {
                     return Ok(None);
                 };
-                check.give(&mut telescope, value)?;
+                check.give_fitted(&mut telescope, value)?;
                 fields.push(value);
                 chain = rest;
             }
@@ -1425,8 +1487,10 @@ fn record(
         Some(member) => {
             let mut given = parameters;
             given.extend(fields);
-            check.value_applied(member, &given)?
+            check
+                .applied(luminus_kernel::Callee::Value(member), &given)?
+                .0
         }
-        None => check.tuple_value(&fields),
+        None => check.tuple_at(weak, &fields)?,
     }))
 }

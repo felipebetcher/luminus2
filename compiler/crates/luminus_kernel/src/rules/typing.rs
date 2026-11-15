@@ -927,12 +927,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .evaluate(&self.run, instance, binder.type_, Self::inside(telescope))
     }
 
-    /// Gives the next binder its value.
+    /// Gives the next binder its value, which a rule found of its type: a
+    /// proposer gives a value it made by `give_fitted`
+    /// (`writer/applied.rs`).
     ///
     /// # Errors
     ///
     /// `ArgumentCount` where every binder has a value.
-    pub fn give(
+    pub(crate) fn give(
         &mut self,
         telescope: &mut Telescope,
         value: Value<R::Unknown>,
@@ -1397,10 +1399,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let runs = kind == Kind::Runs && !self.jumps_to(callee);
         self.called(kind, verdict, &members, (runs_action, runs), instruction);
         self.held_in_hand(function, &telescope).map_err(refusal)?;
-        let result = match self.outer_result(function, &telescope)? {
-            Some(result) => result,
-            None => self.result(&telescope).map_err(refusal)?,
-        };
+        let result = self.call_result(function, &telescope)?;
         // A call compiled here of a function with instance binders may
         // demand a copy, which the replay reads once its arguments are
         // known.
@@ -1467,6 +1466,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.give(&mut telescope, value)?;
         }
         Ok(instances.into())
+    }
+
+    /// The type of a call of `function` whose binders `telescope` was
+    /// given: its result, or the address of the record for `outer`. The
+    /// rule of a call and whoever reads the type of a call that waits
+    /// (`type_of_waiting`) read it here.
+    ///
+    /// # Errors
+    ///
+    /// `NotAFieldAddress` where `outer` is given no address of a field.
+    pub(crate) fn call_result(
+        &mut self,
+        function: Value<R::Unknown>,
+        telescope: &Telescope,
+    ) -> Rule<'s, Value<R::Unknown>, R> {
+        match self.outer_result(function, telescope)? {
+            Some(result) => Ok(result),
+            None => Ok(self.result(telescope)?),
+        }
     }
 
     /// The type of a call of the member stated `outer`

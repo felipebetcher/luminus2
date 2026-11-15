@@ -236,7 +236,11 @@ pub(crate) fn empty_type(check: &mut Ck<'_>) -> Elab<Option<Value<Unknown>>> {
         return Ok(None);
     };
     let import = check.run_mut().import(block, member);
-    Ok(Some(check.member_applied(import, &[])?.0))
+    Ok(Some(
+        check
+            .applied(luminus_kernel::Callee::Member(import), &[])?
+            .0,
+    ))
 }
 
 /// A goal `Equal(a, b)` or `Empty` decided by the closure of the
@@ -359,7 +363,11 @@ pub(crate) fn of_atoms(
     for (at, name) in [Role::Natural, Role::Integer].into_iter().enumerate() {
         if let Some((block, member)) = check.run_mut().role(name) {
             let import = check.run_mut().import(block, member);
-            types[at] = Some(check.member_applied(import, &[])?.0);
+            types[at] = Some(
+                check
+                    .applied(luminus_kernel::Callee::Member(import), &[])?
+                    .0,
+            );
         }
     }
     let mut reader = new_reader(check);
@@ -585,7 +593,9 @@ fn on_values(
     let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
         return Ok(None);
     };
-    let on_values = check.member_applied(import, &right_values)?.0;
+    let on_values = check
+        .applied(luminus_kernel::Callee::Member(import), &right_values)?
+        .0;
     let of = reader.nodes[node.0 as usize].type_;
     let (computed, right) = match computes {
         true => {
@@ -631,7 +641,12 @@ fn on_values(
         (&right_values, on_values),
         &proofs,
     )?;
-    let type_ = check.member_applied(lemmas.equal, &[of, atom, right])?.0;
+    let type_ = check
+        .applied(
+            luminus_kernel::Callee::Member(lemmas.equal),
+            &[of, atom, right],
+        )?
+        .0;
     Ok(solved_hole(check, type_, &writing, place)?
         .map(|(proof, type_)| (Given { proof, type_ }, computed)))
 }
@@ -717,7 +732,12 @@ fn lemmas(check: &mut Ck<'_>) -> Elab<Option<Lemmas>> {
             return Ok(None);
         };
         let import = check.run_mut().import(block, member);
-        Ok(Some((import, check.member_applied(import, &[])?.0)))
+        Ok(Some((
+            import,
+            check
+                .applied(luminus_kernel::Callee::Member(import), &[])?
+                .0,
+        )))
     };
     let (
         Some((equal, _)),
@@ -806,7 +826,12 @@ fn search(
             match opened.goal {
                 Goal::Empty => empty,
                 Goal::Equal { of, left, right } => {
-                    let motive = check.member_applied(lemmas.equal, &[of, left, right])?.0;
+                    let motive = check
+                        .applied(
+                            luminus_kernel::Callee::Member(lemmas.equal),
+                            &[of, left, right],
+                        )?
+                        .0;
                     Part::NoBranch {
                         scrutinee: Box::new(empty),
                         motive: Box::new(Part::Value(motive)),
@@ -1150,7 +1175,12 @@ fn reflexivity(check: &mut Ck<'_>, lemmas: &Lemmas, opened: &Opened) -> Elab<Val
     let Goal::Equal { of, left, .. } = opened.goal else {
         unreachable!("an equation");
     };
-    let type_ = check.member_applied(lemmas.equal, &[of, left, left])?.0;
+    let type_ = check
+        .applied(
+            luminus_kernel::Callee::Member(lemmas.equal),
+            &[of, left, left],
+        )?
+        .0;
     Ok(check
         .constructor_fields(type_, 0, &[])?
         .and_then(|at| at.value)
@@ -1218,7 +1248,7 @@ fn given(
         for field in 0..fields.count {
             let field_type = check.parameter(&telescope)?;
             let field_value = check.field_of(proof, field as u32)?;
-            check.give(&mut telescope, field_value)?;
+            check.give_fitted(&mut telescope, field_value)?;
             work.push((field_value, field_type, inside.clone()));
         }
     }
@@ -1291,7 +1321,7 @@ fn indexed_last(
     };
     for field in 0..last {
         let value = check.field_of(left, field as u32)?;
-        check.give(&mut telescope, value)?;
+        check.give_fitted(&mut telescope, value)?;
     }
     let type_ = check.parameter(&telescope)?;
     let last = last as u32;
@@ -1422,7 +1452,7 @@ fn intern_once<'s>(
                 for &argument in &values {
                     let argument_type = check.parameter(&telescope)?;
                     nodes.push(intern(check, reader, argument, argument_type)?);
-                    check.give(&mut telescope, argument)?;
+                    check.give_fitted(&mut telescope, argument)?;
                 }
             }
             let node = reader.closure.apply(head, &nodes);
@@ -1659,7 +1689,7 @@ fn eta<'s>(
             for &field in &values {
                 let field_type = check.parameter(&telescope)?;
                 nodes.push(intern(check, reader, field, field_type)?);
-                check.give(&mut telescope, field)?;
+                check.give_fitted(&mut telescope, field)?;
             }
         }
         let node = reader.closure.apply(head, &nodes);
@@ -1728,7 +1758,7 @@ fn tuple_node<'s>(
             let field = check.argument_at(arguments, position)?;
             let field_type = check.parameter(&telescope)?;
             nodes.push(intern(check, reader, field, field_type)?);
-            check.give(&mut telescope, field)?;
+            check.give_fitted(&mut telescope, field)?;
         }
     }
     let node = reader.closure.apply(head, &nodes);
@@ -2089,8 +2119,8 @@ fn arguments_cast(
             };
             casts.push((position as u32, intern(check, reader, value, to_type)?));
         }
-        check.give(&mut from, value_of(reader, one))?;
-        check.give(&mut to, value_of(reader, other))?;
+        check.give_fitted(&mut from, value_of(reader, one))?;
+        check.give_fitted(&mut to, value_of(reader, other))?;
     }
     Ok(Some(casts))
 }
@@ -2110,7 +2140,12 @@ fn numbers_equal(
         reader.nodes[left.0 as usize].value,
         reader.nodes[right.0 as usize].value,
     );
-    let goal = check.member_applied(lemmas.equal, &[of, one, other])?.0;
+    let goal = check
+        .applied(
+            luminus_kernel::Callee::Member(lemmas.equal),
+            &[of, one, other],
+        )?
+        .0;
     // The arithmetic alone: the closure in work asks it.
     let closing = std::mem::replace(&mut check.run_mut().closing, true);
     let decided = crate::decided::from_given(check, goal, hypotheses);
@@ -2136,7 +2171,12 @@ fn numbers_apart(
         reader.nodes[left.0 as usize].value,
         reader.nodes[right.0 as usize].value,
     );
-    let equation = check.member_applied(lemmas.equal, &[of, one, other])?.0;
+    let equation = check
+        .applied(
+            luminus_kernel::Callee::Member(lemmas.equal),
+            &[of, one, other],
+        )?
+        .0;
     let Some(goal) = crate::contents::library_value(check, Role::Not, &[equation])? else {
         return Ok(false);
     };
@@ -2194,7 +2234,12 @@ fn equation_of(
 ) -> Elab<Value<Unknown>> {
     let node = |at: Node| &reader.nodes[at.0 as usize];
     let (of, left, right) = (node(left).type_, node(left).value, node(right).value);
-    Ok(check.member_applied(lemmas.equal, &[of, left, right])?.0)
+    Ok(check
+        .applied(
+            luminus_kernel::Callee::Member(lemmas.equal),
+            &[of, left, right],
+        )?
+        .0)
 }
 
 /// Writes one step of an explanation, every step it names written.
@@ -2374,9 +2419,9 @@ fn congruence_of_tuple(
         if fields.contains(&position) {
             let variable = check.proof_binder(type_);
             binders.push((variable, Part::Value(type_), None));
-            check.give(&mut telescope, Value::Local(variable))?;
+            check.give_fitted(&mut telescope, Value::Local(variable))?;
         } else {
-            check.give(&mut telescope, argument)?;
+            check.give_fitted(&mut telescope, argument)?;
         }
     }
     let tuple_type = Part::TupleType {
@@ -2410,7 +2455,7 @@ fn congruence_of_tuple(
     let mut telescope = check.telescope(callee_type)?;
     for &argument in &right_values {
         right_types.push(check.parameter(&telescope)?);
-        check.give(&mut telescope, argument)?;
+        check.give_fitted(&mut telescope, argument)?;
     }
     let mut equalities = Vec::with_capacity(fields.len());
     for &position in &fields {
@@ -2418,7 +2463,12 @@ fn congruence_of_tuple(
             Some(&(_, proof)) => equalities.push(Part::Step(proof)),
             None => {
                 let (of, proof) = (right_types[position], right_values[position]);
-                let type_ = check.member_applied(lemmas.equal, &[of, proof, proof])?.0;
+                let type_ = check
+                    .applied(
+                        luminus_kernel::Callee::Member(lemmas.equal),
+                        &[of, proof, proof],
+                    )?
+                    .0;
                 let reflexivity = check
                     .constructor_fields(type_, 0, &[])?
                     .and_then(|at| at.value)
@@ -2440,8 +2490,8 @@ fn congruence_of_tuple(
             .collect(),
     );
     let type_ = check
-        .member_applied(
-            lemmas.equal,
+        .applied(
+            luminus_kernel::Callee::Member(lemmas.equal),
             &[result_type, value_of(left), value_of(right)],
         )?
         .0;
@@ -2484,7 +2534,12 @@ fn congruence_of_tuples(
                 // The same field, or two proofs of one proposition.
                 let read = &reader.nodes[if one == other { one } else { other }.0 as usize];
                 let (of, value) = (read.type_, read.value);
-                let type_ = check.member_applied(lemmas.equal, &[of, value, value])?.0;
+                let type_ = check
+                    .applied(
+                        luminus_kernel::Callee::Member(lemmas.equal),
+                        &[of, value, value],
+                    )?
+                    .0;
                 let reflexivity = check
                     .constructor_fields(type_, 0, &[])?
                     .and_then(|at| at.value)
@@ -2553,7 +2608,11 @@ fn head_alone(
             let shape = check.neutral(neutral);
             Ok(shape.of.map(Value::Neutral))
         }
-        Value::Rigid(_) => Ok(Some(check.member_applied(import, &[])?.0)),
+        Value::Rigid(_) => Ok(Some(
+            check
+                .applied(luminus_kernel::Callee::Member(import), &[])?
+                .0,
+        )),
         _ => Ok(None),
     }
 }
@@ -2587,22 +2646,29 @@ fn congruence_over(
         // The type of the argument, under the arguments before it.
         let mut telescope = check.telescope(callee_type)?;
         for argument in &current[..position] {
-            check.give(&mut telescope, *argument)?;
+            check.give_fitted(&mut telescope, *argument)?;
         }
         let argument_type = check.parameter(&telescope)?;
         let variable = check.proof_binder(argument_type);
         let mut over = current.clone();
         over[position] = Value::Local(variable);
-        let body = check.member_applied(import, &over)?.0;
+        let body = check
+            .applied(luminus_kernel::Callee::Member(import), &over)?
+            .0;
         let mut next = current.clone();
         next[position] = right_arguments[position];
         let next_value = if turn + 1 == proofs.len() {
             right_value
         } else {
-            check.member_applied(import, &next)?.0
+            check
+                .applied(luminus_kernel::Callee::Member(import), &next)?
+                .0
         };
         let type_ = check
-            .member_applied(lemmas.equal, &[result_type, current_value, next_value])?
+            .applied(
+                luminus_kernel::Callee::Member(lemmas.equal),
+                &[result_type, current_value, next_value],
+            )?
             .0;
         let value = Part::Apply(
             Box::new(Part::Value(lemmas.congruence)),
@@ -2624,7 +2690,10 @@ fn congruence_over(
             Some(before) => {
                 let start = left_value;
                 let type_ = check
-                    .member_applied(lemmas.equal, &[result_type, start, next_value])?
+                    .applied(
+                        luminus_kernel::Callee::Member(lemmas.equal),
+                        &[result_type, start, next_value],
+                    )?
                     .0;
                 let value = Part::Apply(
                     Box::new(Part::Value(lemmas.transitivity)),
@@ -2728,7 +2797,7 @@ fn refutation_at(
             for field in 0..fields.count as u32 {
                 let field_type = check.parameter(&telescope)?;
                 let field_value = check.field_of(value, field)?;
-                check.give(&mut telescope, field_value)?;
+                check.give_fitted(&mut telescope, field_value)?;
                 if never(check, field_type)? {
                     let field_part = Part::Field(Box::new(part), field);
                     return refutation(check, field_value, field_part, field_type, motive, path);
@@ -2884,7 +2953,7 @@ fn excluded_equality(
 ) -> Elab<Part> {
     let mut telescope = check.telescope(exclusion.type_)?;
     for &field in fields {
-        check.give(&mut telescope, field)?;
+        check.give_fitted(&mut telescope, field)?;
     }
     let equation = check.parameter(&telescope)?;
     let Some([of, left, right]) = check.equal_sides(equation)? else {
@@ -2901,7 +2970,7 @@ fn excluded_equality(
     for field in 0..signs.count.saturating_sub(1) as u32 {
         let type_ = check.parameter(&tuple)?;
         let (one, other) = (check.field_of(left, field)?, check.field_of(right, field)?);
-        check.give(&mut tuple, one)?;
+        check.give_fitted(&mut tuple, one)?;
         let (one_node, other_node) = (
             intern(check, reader, one, type_)?,
             intern(check, reader, other, type_)?,
@@ -2910,7 +2979,12 @@ fn excluded_equality(
             let step = proof_of(check, reader, lemmas, writing, one_node, other_node)?;
             equalities.push(Part::Step(step));
         } else {
-            let reflexive = check.member_applied(lemmas.equal, &[type_, one, one])?.0;
+            let reflexive = check
+                .applied(
+                    luminus_kernel::Callee::Member(lemmas.equal),
+                    &[type_, one, one],
+                )?
+                .0;
             let reflexivity = check
                 .constructor_fields(reflexive, 0, &[])?
                 .and_then(|at| at.value)
@@ -2936,7 +3010,12 @@ fn proof_of(
         // One node: `.Reflexivity`.
         let node = &reader.nodes[left.0 as usize];
         let (of, value) = (node.type_, node.value);
-        let type_ = check.member_applied(lemmas.equal, &[of, value, value])?.0;
+        let type_ = check
+            .applied(
+                luminus_kernel::Callee::Member(lemmas.equal),
+                &[of, value, value],
+            )?
+            .0;
         let proof = check
             .constructor_fields(type_, 0, &[])?
             .and_then(|at| at.value)
@@ -2979,9 +3058,13 @@ fn cycle_refuted(
         let mut values: Vec<Value<Unknown>> =
             arguments.iter().map(|&at| value_of(reader, at)).collect();
         values[position as usize] = over_x;
-        over_x = check.member_applied(import, &values)?.0;
+        over_x = check
+            .applied(luminus_kernel::Callee::Member(import), &values)?
+            .0;
         values[position as usize] = over_z;
-        over_z = check.member_applied(import, &values)?.0;
+        over_z = check
+            .applied(luminus_kernel::Callee::Member(import), &values)?
+            .0;
         terms.push(over_x);
     }
     terms.reverse();
@@ -3025,8 +3108,8 @@ fn cycle_refuted(
         let field_proof = match (to_constructor, inner) {
             (Some(one), Some(two)) => {
                 let type_ = check
-                    .member_applied(
-                        lemmas.equal,
+                    .applied(
+                        luminus_kernel::Callee::Member(lemmas.equal),
                         &[field_type, value_of(reader, field), next_term],
                     )?
                     .0;
@@ -3065,17 +3148,19 @@ fn cycle_refuted(
             .collect();
         let mut telescope = check.telescope(callee_type)?;
         for argument in &values[..position as usize] {
-            check.give(&mut telescope, *argument)?;
+            check.give_fitted(&mut telescope, *argument)?;
         }
         let argument_type = check.parameter(&telescope)?;
         let bound = check.proof_binder(argument_type);
         let mut over = values.clone();
         over[position as usize] = Value::Local(bound);
-        let body = check.member_applied(import, &over)?.0;
+        let body = check
+            .applied(luminus_kernel::Callee::Member(import), &over)?
+            .0;
         let result_type = reader.nodes[constructor.0 as usize].type_;
         let type_ = check
-            .member_applied(
-                lemmas.equal,
+            .applied(
+                luminus_kernel::Callee::Member(lemmas.equal),
                 &[result_type, value_of(reader, constructor), terms[at]],
             )?
             .0;
@@ -3100,7 +3185,10 @@ fn cycle_refuted(
     let to_term = match (proof.take(), inner) {
         (Some(one), Some(two)) => {
             let type_ = check
-                .member_applied(lemmas.equal, &[of, value_of(reader, x), t0])?
+                .applied(
+                    luminus_kernel::Callee::Member(lemmas.equal),
+                    &[of, value_of(reader, x), t0],
+                )?
                 .0;
             let value = Part::Apply(
                 Box::new(Part::Value(lemmas.transitivity)),
@@ -3121,7 +3209,10 @@ fn cycle_refuted(
     };
     // The refutation, over `z`.
     let same_type = check
-        .member_applied(lemmas.equal, &[of, Value::Local(variable), over_z])?
+        .applied(
+            luminus_kernel::Callee::Member(lemmas.equal),
+            &[of, Value::Local(variable), over_z],
+        )?
         .0;
     let same = check.proof_binder(same_type);
     let function = Part::Function {

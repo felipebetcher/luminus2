@@ -1160,30 +1160,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
-    /// `Equal(of, left, right)` where `former` is the known `Equal` with
-    /// no argument; none for any other value. A driver that writes the
-    /// type of a hypothesis asks it.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn equal(
-        &mut self,
-        former: Value<R::Unknown>,
-        [of, left, right]: [Value<R::Unknown>; 3],
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(former)? else {
-            return Ok(None);
-        };
-        let node = self.state.region.rigids[rigid.0];
-        if node.arguments.is_some()
-            || !self.is_known(node.global(), |known| matches!(known, Known::Equal { .. }))
-        {
-            return Ok(None);
-        }
-        Ok(Some(self.equal_at(node, of, left, right)))
-    }
-
     /// `Equal(of, left, right)`, of the former another equality is of.
     pub(crate) fn equal_at(
         &mut self,

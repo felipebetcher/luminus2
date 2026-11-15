@@ -498,7 +498,9 @@ fn field_member<'s>(
         luminus_kernel::GoalHead::Result(result) => result,
         luminus_kernel::GoalHead::Waits(_) => declared,
     };
-    let value = check.member_at(target, &arguments)?;
+    let value = check
+        .applied(luminus_kernel::Callee::Member(target), &arguments)?
+        .0;
     // The instance is opened to its record, and its field read as it is.
     let mut value = check.weak_head(value)?;
     while let (Shape::Neutral(neutral), _) = check.shape(value)? {
@@ -1059,7 +1061,7 @@ pub(crate) fn applied(
     target: luminus_terms::Target,
     at: crate::names::At,
 ) -> Elab<Applied> {
-    let (member, type_) = check.member_applied(target, &[])?;
+    let (member, type_) = check.applied(luminus_kernel::Callee::Member(target), &[])?;
     let mut arguments = Vec::new();
     let mut applied = member;
     // Each function type is one call, up to the judgment or the trait it
@@ -1080,12 +1082,14 @@ pub(crate) fn applied(
                 };
                 let (unknown, typed) = crate::expression::unknown_at(check, expected, at, role)?;
                 let value = check.value(&typed)?;
-                check.give(&mut telescope, value)?;
+                check.give_fitted(&mut telescope, value)?;
                 arguments.push((unknown, value, expected.type_()));
                 values.push(value);
             }
             if !values.is_empty() {
-                applied = check.value_applied(applied, &values)?;
+                applied = check
+                    .applied(luminus_kernel::Callee::Value(applied), &values)?
+                    .0;
             }
             Ok::<_, crate::elaboration::Stop>(Some(check.result(&telescope)?))
         },
