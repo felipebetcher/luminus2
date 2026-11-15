@@ -11,6 +11,11 @@ use luminus_terms::arithmetic::{Form, Guarded, Problem};
 
 const BUDGET: u64 = 10_000_000;
 
+/// The operations a search of a test may make.
+fn budget() -> u64 {
+    BUDGET
+}
+
 fn form(constant: i64, terms: &[(u32, i64)]) -> Form {
     Form::of(
         Integer::from(constant),
@@ -39,7 +44,7 @@ fn truncated(d: u32, a: u32, b: u32) -> [Guarded; 2] {
 }
 
 fn refuted(problem: &Problem) -> (usize, usize) {
-    match decide(problem, BUDGET) {
+    match decide(problem, &mut budget()) {
         Answer::Refuted(certificate) => {
             assert_eq!(
                 refutes(problem, &certificate),
@@ -53,7 +58,7 @@ fn refuted(problem: &Problem) -> (usize, usize) {
 }
 
 fn holds(problem: &Problem) {
-    match decide(problem, BUDGET) {
+    match decide(problem, &mut budget()) {
         Answer::Holds(values) => assert!(problem.holds(&values), "{problem:?} {values:?}"),
         other => panic!("expected a solution of {problem:?}, found {other:?}"),
     }
@@ -262,7 +267,7 @@ fn small_problems_agree_with_a_search_of_every_value() {
                 terms: vec![random_form(&mut numbers)],
             });
         }
-        match decide(&problem, BUDGET) {
+        match decide(&problem, &mut budget()) {
             Answer::Refuted(certificate) => {
                 assert_eq!(refutes(&problem, &certificate), Ok(()), "{problem:?}");
                 assert!(

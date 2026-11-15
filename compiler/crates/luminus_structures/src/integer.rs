@@ -81,6 +81,15 @@ impl Integer {
         self.parts().1
     }
 
+    /// How many words it is written in: one while it fits a word.
+    #[must_use]
+    pub fn words(&self) -> usize {
+        match self {
+            Self::Small(_) => 1,
+            Self::Large { magnitude, .. } => magnitude.len(),
+        }
+    }
+
     #[must_use]
     pub fn is_zero(&self) -> bool {
         matches!(self, Self::Small(0))
@@ -339,6 +348,12 @@ impl Rational {
             numerator: value,
             denominator: Integer::ONE,
         }
+    }
+
+    /// How many words its numerator and denominator are written in.
+    #[must_use]
+    pub fn words(&self) -> usize {
+        self.numerator.words() + self.denominator.words()
     }
 
     #[must_use]

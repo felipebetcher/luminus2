@@ -16,7 +16,7 @@ check   reports the errors and the warnings of the files; a PATH that is a
         directory names every .lus file under it, and a root names a
         directory whose files a path NAME.folder.file reaches; a budget
         of the run is set to N, NAME one of steps, stack, space,
-        unfoldings, pivots, merges and splits, and passing one is LUS9002
+        unfoldings, operations, merges and splits, and passing one is LUS9002
 dump core
         checks the files as `check` does, and writes each definition of
         the files the paths name as the core holds it: every call by its
@@ -111,7 +111,7 @@ fn checked(rest: &[String]) -> Result<Check, WrongUse> {
                     None => {
                         return wrong(
                             "`--budget` takes `NAME=N`, NAME one of steps, stack, space, \
-                             unfoldings, pivots, merges and splits"
+                             unfoldings, operations, merges and splits"
                                 .to_owned(),
                         );
                     }

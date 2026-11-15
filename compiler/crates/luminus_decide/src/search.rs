@@ -22,7 +22,7 @@
 //! Time: each node of the tree is a `check` of the simplex; the nodes are
 //! at most two for each difference and guard on a path, times the
 //! branches on directions that are not whole, finite since each is
-//! bounded. `budget` bounds the pivots,
+//! bounded. `budget` bounds the operations of the simplex,
 //! and passing it is `Stopped`, never an answer. Space: the tableau, the
 //! facts derived on the path and the certificate.
 
@@ -75,18 +75,24 @@ enum Whole {
     Stopped,
 }
 
-/// Searches a problem, with at most `budget` pivots of the simplex.
+/// Searches a problem, with at most `budget` operations of the simplex
+/// (`simplex.rs`, `Tableau::operations`), and takes from `budget` those
+/// it made: whoever asks several searches
+/// of one question gives each what the others left.
 /// Where the values found give a product another value than that of its
 /// factors, the facts of products are stated once and the problem is
 /// searched again (`products.rs`).
-#[must_use]
-pub fn decide(problem: &Problem, budget: u64) -> Answer {
-    match searched(problem, budget, &[]) {
+pub fn decide(problem: &Problem, budget: &mut u64) -> Answer {
+    let (answer, made) = searched(problem, *budget, &[]);
+    *budget = budget.saturating_sub(made);
+    match answer {
         Answer::Holds(values) if crate::products::broken(problem, &values) => {
             let Some(with) = crate::products::stated(problem) else {
                 return Answer::Holds(values);
             };
-            match searched(&with.problem, budget, &with.guards) {
+            let (again, made) = searched(&with.problem, *budget, &with.guards);
+            *budget = budget.saturating_sub(made);
+            match again {
                 Answer::Refuted(certificate) => {
                     Answer::Refuted(cut(problem, with.certificate(problem, certificate)))
                 }
@@ -104,8 +110,9 @@ pub fn decide(problem: &Problem, budget: u64) -> Answer {
 /// Searches a problem as it is. The guarded facts from
 /// `problem.guarded.len() - guards.len()` on are products of a guard and a
 /// divisor (`products.rs`), each with the unknown of its divisor: one is
-/// used by multiplying the fact in hand for its guard.
-fn searched(problem: &Problem, budget: u64, guards: &[u32]) -> Answer {
+/// used by multiplying the fact in hand for its guard. With the answer,
+/// the operations made.
+fn searched(problem: &Problem, budget: u64, guards: &[u32]) -> (Answer, u64) {
     let mut search = Search {
         guards,
         problem,
@@ -116,6 +123,13 @@ fn searched(problem: &Problem, budget: u64, guards: &[u32]) -> Answer {
         budget,
         spent: 0,
     };
+    let answer = run(&mut search, budget);
+    (answer, search.tableau.operations + search.spent)
+}
+
+/// The search from the facts of its problem asserted to its answer.
+fn run(search: &mut Search<'_>, budget: u64) -> Answer {
+    let problem = search.problem;
     let mut pending = None;
     for (index, fact) in problem.facts.iter().enumerate() {
         pending = search.tableau.assert(
@@ -148,7 +162,7 @@ fn searched(problem: &Problem, budget: u64, guards: &[u32]) -> Answer {
             return Answer::Refuted(cut(
                 problem,
                 Certificate {
-                    steps: search.steps,
+                    steps: std::mem::take(&mut search.steps),
                 },
             ));
         };
@@ -167,7 +181,7 @@ struct Search<'p> {
     derived: Vec<Form>,
     steps: Vec<Step>,
     open: Vec<Open>,
-    /// The pivots the search may make, and those the cone of
+    /// The operations the search may make, and those the cone of
     /// `bounded.rs` made.
     budget: u64,
     spent: u64,
@@ -291,7 +305,7 @@ impl Search<'_> {
                     .is_some_and(|(unknown, _)| self.problem.is_rational(*unknown))
             })
             .collect();
-        let budget = self.budget.saturating_sub(self.tableau.pivots);
+        let budget = self.budget.saturating_sub(self.tableau.operations);
         match reduced(
             unknowns,
             &self.problem.rational,

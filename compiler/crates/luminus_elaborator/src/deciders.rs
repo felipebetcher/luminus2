@@ -250,9 +250,6 @@ pub(crate) struct Goal<'g> {
     /// Where the goal is a branch of a proof by cases: what the branch
     /// holds (`cases.rs`).
     within: Option<Rc<Within>>,
-    /// The branches a proof by cases may still open, over the whole tree
-    /// of one goal: `Limits::splits`.
-    splits: Rc<std::cell::Cell<u32>>,
 }
 
 /// The formers of the splits a variable a split made comes from, each as
@@ -342,11 +339,6 @@ impl Goal<'_> {
         self.within.as_deref()
     }
 
-    /// The branches a proof by cases may still open.
-    pub(crate) fn splits(&self) -> &std::cell::Cell<u32> {
-        &self.splits
-    }
-
     /// The goal of a branch of a proof by cases: `type_` under what
     /// `within` holds, a part of this goal's proof.
     pub(crate) fn branch(&self, type_: Value<Unknown>, within: Within) -> Goal<'_> {
@@ -358,7 +350,6 @@ impl Goal<'_> {
             given: None,
             aside: self.aside,
             within: Some(Rc::new(within)),
-            splits: self.splits.clone(),
         }
     }
 
@@ -620,7 +611,6 @@ pub(crate) fn contradicted(
             given: None,
             aside: Aside::None,
             within: None,
-            splits: Rc::new(std::cell::Cell::new(0)),
         };
         Ok(match by_contradiction(check, &goal)? {
             Some(proof) => matches!(written(check, &goal, &proof, When::Quietly)?, Written::Done),
@@ -639,10 +629,33 @@ fn run(
     when: When,
     given: Option<Given>,
 ) -> Elab<Outcome> {
-    let splits = Rc::new(std::cell::Cell::new(check.limits().splits));
+    // What a search may spend is one budget for the outermost goal and
+    // every goal asked while it is.
+    let outer = check.run().searching;
+    if outer.is_none() {
+        let limits = check.limits();
+        check.run_mut().searching = Some(crate::elaboration::Searching {
+            splits: limits.splits,
+            operations: limits.operations,
+        });
+    }
+    let outcome = asked_and_written(check, own, whole, at, when, given);
+    check.run_mut().searching = outer;
+    outcome
+}
+
+/// `run`, within the budget of cases it set.
+fn asked_and_written(
+    check: &mut Ck<'_>,
+    own: &Own,
+    whole: Value<Unknown>,
+    at: At,
+    when: When,
+    given: Option<Given>,
+) -> Elab<Outcome> {
     let mut aside = Aside::None;
     loop {
-        let opened = opened(check, own, whole, at, given.clone(), aside, splits.clone())?;
+        let opened = opened(check, own, whole, at, given.clone(), aside)?;
         let (goal, decider) = match opened {
             Opened::Goal(goal, decider) => (goal, decider),
             Opened::Waits(on) => {
@@ -657,7 +670,6 @@ fn run(
                         given: given.clone(),
                         aside,
                         within: None,
-                        splits: splits.clone(),
                     };
                     if let Some(proof) = by_contradiction(check, &goal)?
                         && let Written::Done = written(check, &goal, &proof, when)?
@@ -744,6 +756,18 @@ pub(crate) fn proved(
             answer: Answer::Proved(proof),
             of_head: Some(answer),
         });
+    }
+    // A failure where the goal or a hypothesis reads an unknown not
+    // solved yet is no answer yet: the hole waits on it, and is asked
+    // again once it is solved (`run`). Cases are asked of an answer.
+    if when == When::Statement {
+        let scope = goal.scope(check)?;
+        if waiting_on(check, goal.hole(), goal.type_, &scope)?.is_some() {
+            return Ok(Asked {
+                answer,
+                of_head: None,
+            });
+        }
     }
     let read = match &answer {
         Answer::Fails(Failure::Refuted { read, .. }) => read.clone(),
@@ -834,7 +858,6 @@ fn opened<'g>(
     at: At,
     given: Option<Given>,
     aside: Aside,
-    splits: Rc<std::cell::Cell<u32>>,
 ) -> Elab<Opened<'g>> {
     let mut parameters = Vec::new();
     let mut result = whole;
@@ -895,7 +918,6 @@ fn opened<'g>(
             given,
             aside,
             within: None,
-            splits,
         },
         decider,
     ))
@@ -1140,7 +1162,6 @@ fn refuted(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
         given: goal.given.clone(),
         aside: goal.aside,
         within: goal.within.clone(),
-        splits: goal.splits.clone(),
     };
     let arithmetic = crate::decided::arithmetic(check, &at_empty)?;
     if matches!(arithmetic, Answer::Proved(_)) || check.run().closing {

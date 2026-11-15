@@ -1,0 +1,39 @@
+// A hole whose hypotheses read an unknown when its statement ends is no
+// failure yet: it waits, and cases are asked only of an answer
+// (`language/proofs.md`, Decided holes, When). Here `left` and `right`
+// read the type of `v` until the definition ends; `cross` is proved
+// then, with no split (`library/rationals.lus`,
+// `rational_product_by_nonnegative_keeps_less_or_equal`).
+(Rational, RationalLessOrEqual, rational_top, rational_bottom, rational_bottom_is_positive) = std.rationals;
+
+external magnitude_same: function (x: Integer = _, least: 0 <= x) -> Integer.NonNegative(magnitude(x)) == x;
+external integer_product_by_natural_keeps_less_or_equal: function (x: Integer, y: Integer, k: Natural, less_or_equal: x <= y) -> x * .NonNegative(k) <= y * .NonNegative(k);
+external integer_product_swaps_middle_factors: function (a: Integer, b: Integer, c: Integer, d: Integer) -> a * b * { c * d } == a * c * { b * d };
+
+crossed = function (x: Rational, y: Rational, z: Rational, less_or_equal: RationalLessOrEqual(x, y), at_least: RationalLessOrEqual(.Zero, z)) -> Natural {
+    tx = rational_top(x);
+    ty = rational_top(y);
+    tz = rational_top(z);
+    bx = rational_bottom(x);
+    by = rational_bottom(y);
+    bz = rational_bottom(z);
+    Dx = Integer.NonNegative(bx);
+    Dy = Integer.NonNegative(by);
+    Dz = Integer.NonNegative(bz);
+    px = rational_bottom_is_positive(x);
+    py = rational_bottom_is_positive(y);
+    pz = rational_bottom_is_positive(z);
+    // `at_least` as the cross products it is (lang.md 3.1).
+    at_least_crossed: rational_top(.Zero) * .NonNegative(rational_bottom(z)) <= rational_top(z) * .NonNegative(rational_bottom(.Zero)) = at_least;
+    above: 0 <= tz = _;
+    whole = magnitude_same(above);
+    K = magnitude(tz) * bz;
+    factor = congruence(function (u) { u * Dz }, whole);
+    scaled = integer_product_by_natural_keeps_less_or_equal(tx * Dy, ty * Dx, K, less_or_equal);
+    left = congruence(function (v) { tx * Dy * v }, factor);
+    right = congruence(function (v) { ty * Dx * v }, factor);
+    s1 = integer_product_swaps_middle_factors(tx, tz, Dy, Dz);
+    s2 = integer_product_swaps_middle_factors(ty, tz, Dx, Dz);
+    cross: tx * tz * .NonNegative(by * bz) <= ty * tz * .NonNegative(bx * bz) = _;
+    0
+};

@@ -138,7 +138,7 @@ pub(crate) enum Checked {
     /// They do not hold together: each reason with its multiplier, which
     /// sum to a fact with no unknown below zero.
     Conflict(Vec<(Reason, Rational)>),
-    /// The pivots passed what the search may spend.
+    /// The operations passed what the search may spend.
     Stopped,
 }
 
@@ -154,7 +154,12 @@ pub(crate) struct Tableau {
     row_of: Vec<Option<usize>>,
     rows: Vec<Row>,
     trail: Vec<Trail>,
-    pub(crate) pivots: u64,
+    /// The operations the pivots made, each term a pivot touches costing
+    /// the product of the words of its two numbers and the terms of the
+    /// row it is added to: what a pivot costs grows with the numbers and
+    /// the rows, so this, and not the count of pivots, is what a budget
+    /// bounds.
+    pub(crate) operations: u64,
 }
 
 impl Tableau {
@@ -173,7 +178,7 @@ impl Tableau {
             row_of: vec![None; count],
             rows: Vec::new(),
             trail: Vec::new(),
-            pivots: 0,
+            operations: 0,
         };
         for unknown in 0..unknowns {
             if rational.get(unknown as usize).copied().unwrap_or(false) {
@@ -477,7 +482,8 @@ impl Tableau {
     }
 
     /// Brings every basic variable within its bounds, or finds the
-    /// conflict that keeps one out. `budget` is the pivots it may make.
+    /// conflict that keeps one out. `budget` is the operations it may
+    /// make.
     pub(crate) fn check(&mut self, budget: u64) -> Checked {
         loop {
             // The basic variable of least number out of its bounds.
@@ -501,7 +507,7 @@ impl Tableau {
             let Some((basic, below)) = out else {
                 return Checked::Holds;
             };
-            if self.pivots >= budget {
+            if self.operations >= budget {
                 return Checked::Stopped;
             }
             let Some(at) = self.row_of[basic] else {
@@ -581,7 +587,7 @@ impl Tableau {
         entering: usize,
         coefficient: &Rational,
     ) {
-        self.pivots += 1;
+        self.operations += 1;
         let theta = value.minus(&self.values[basic]).divided(coefficient);
         self.values[basic] = value;
         self.values[entering] = self.values[entering].plus(&theta);
@@ -626,7 +632,9 @@ impl Tableau {
             };
             let (_, of) = self.rows[other].terms.swap_remove(place);
             for (variable, by) in &terms {
-                add_term(&mut self.rows[other].terms, *variable, &of.times(by));
+                let row = &mut self.rows[other].terms;
+                self.operations += (of.words() * by.words() + row.len()) as u64;
+                add_term(row, *variable, &of.times(by));
             }
         }
     }

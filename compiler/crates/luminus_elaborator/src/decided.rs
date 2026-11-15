@@ -124,7 +124,7 @@ fn from_hypotheses(
         };
         made = crate::contents::length_steps(check, &reading, &mut stepped)?;
     }
-    let mut answer = decide(&reading.problem, check.limits().pivots);
+    let mut answer = searched(check, &reading.problem);
     // What the closure of the equations proves of the atoms read, where
     // the problem is not refuted without it: it only adds facts, so it is
     // asked where it can change the answer (`equality.rs`, `of_atoms`).
@@ -143,7 +143,7 @@ fn from_hypotheses(
             hypotheses.extend(of_closure);
             let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
             if let Some(again) = check.read_hole(&types, type_)? {
-                answer = decide(&again.problem, check.limits().pivots);
+                answer = searched(check, &again.problem);
                 reading = again;
             }
         }
@@ -158,7 +158,7 @@ fn from_hypotheses(
                 used.iter().map(|&place| hypotheses[place].1).collect();
             // The hypotheses used, read alone, are what the term holds.
             let words = match check.read_hole(&types, type_)? {
-                Some(alone) => match decide(&alone.problem, check.limits().pivots) {
+                Some(alone) => match searched(check, &alone.problem) {
                     Searched::Refuted(certificate) => certificate.to_words(),
                     _ => return Err(fault(check, goal.at())),
                 },
@@ -213,8 +213,18 @@ fn from_hypotheses(
             }))
         }
         Searched::Stopped => Ok(Answer::Fails(Failure::Stopped(
-            luminus_kernel::Budget::Pivots,
+            luminus_kernel::Budget::Operations,
         ))),
+    }
+}
+
+/// A problem searched within the operations the question in work has left,
+/// which it spends (`elaboration.rs`, `Searching`); within those of the
+/// run where no question is in work.
+fn searched(check: &mut Ck<'_>, problem: &luminus_terms::arithmetic::Problem) -> Searched {
+    match &mut check.run_mut().searching {
+        Some(searching) => decide(problem, &mut searching.operations),
+        None => decide(problem, &mut check.limits().operations),
     }
 }
 

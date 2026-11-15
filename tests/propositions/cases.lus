@@ -9,6 +9,9 @@ arithmetic = function (c: Color) -> code(c) < 3 { _ };
 // Ten `match`es, each bounded by its cases: the sum of their cases is
 // searched, not the product.
 ten = function (c0: Color, c1: Color, c2: Color, c3: Color, c4: Color, c5: Color, c6: Color, c7: Color, c8: Color, c9: Color) -> code(c0) + code(c1) + code(c2) + code(c3) + code(c4) + code(c5) + code(c6) + code(c7) + code(c8) + code(c9) <= 20 { _ };
+// Where the bounds do not prove a goal, its cases multiply, and the
+// budget of the stage refuses before 3^10 of them are searched.
+ten_past = function (c0: Color, c1: Color, c2: Color, c3: Color, c4: Color, c5: Color, c6: Color, c7: Color, c8: Color, c9: Color) -> code(c0) + code(c1) + code(c2) + code(c3) + code(c4) + code(c5) + code(c6) + code(c7) + code(c8) + code(c9) <= 19 { _ }; //~ ERROR LUS9002
 // A case that does not hold is still refused.
 not_in_every_case = function (c: Color) -> code(c) < 2 { _ }; //~ ERROR LUS3001
 // A type with an index splits by the unification of `match`: only

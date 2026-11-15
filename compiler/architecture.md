@@ -789,10 +789,14 @@ changes with the number. The kernel's are the fields of `Limits`
 (`luminus_kernel`, `run.rs`): the steps of evaluation and of
 conversion, the bytes of stack its walks may grow to, the bytes of
 values it holds, and the definitions a quote may open one inside
-another. A search has its own, a constant of the module that spends it
-and counted for that search alone: the pivots of one simplex search
-(`luminus_elaborator`, `decided.rs`) and the merges of one closure
-(`equality.rs`), so what one goal spends is no part of what another may.
+another. A search has its own: the merges of one closure
+(`equality.rs`), and for one goal the driver of deciders asks and every
+goal asked while it is, the questions of proof by cases (`cases.rs`)
+and the operations of every search of the arithmetic (`decided.rs`),
+each operation a term of a pivot weighed by the words of its numbers
+(`luminus_decide`, `simplex.rs`). So what one goal spends is no part of
+what another may, and a goal that splits spends one budget for all its
+cases.
 The attribute `budget(n)` that raises them is read by no stage yet.
 
 ## The source

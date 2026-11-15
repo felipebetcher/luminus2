@@ -50,7 +50,9 @@ into the problem and checks the certificate (`luminus_terms`,
 
 The two sorts share no unknown, so one tableau holds both: branch and
 bound and the reduction read the integer sort alone, and a difference of
-rationals splits strictly. A budget of pivots only refuses:
+rationals splits strictly. A budget of operations only refuses, each
+term a pivot touches costing the words of its numbers and the terms of
+its row (`simplex.rs`, `Tableau::operations`):
 `Answer::Stopped` is no answer of the problem. The search is complete: every problem with no whole point
 is refuted, bounded or not, and every other has its point found.
 

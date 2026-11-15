@@ -51,8 +51,14 @@
 //! split is learned once, and the cases of different splits are not
 //! multiplied.
 //!
-//! **The budget.** `Limits::splits` counts the branches of the whole tree
-//! of one goal (`Goal::splits`); passed, the goal is LUS9002.
+//! **The budget.** The stage is bounded as a whole: the goal the driver
+//! asks and every goal asked while it is, its branches, its bounds and
+//! the searches of the arithmetic in them, spend one budget
+//! (`elaboration.rs`, `Searching`): `Limits::splits` counts the questions
+//! cases ask, and `Limits::operations` the operations of every search.
+//! Passed, the goal is LUS9002. Cases are asked of an answer only: a
+//! failure where the goal or a hypothesis reads an unknown not solved yet
+//! waits (`deciders.rs`, `proved`).
 //!
 //! Time: the bounds, a probe and a weak head for each case of each atom
 //! read, and a part of the goal for each fact; the walk, O(the values
@@ -214,6 +220,9 @@ fn by_bounds(check: &mut Ck<'_>, goal: &Goal<'_>, read: &[Value<Unknown>]) -> El
     let mut steps = Vec::new();
     let mut more = Vec::with_capacity(facts.len());
     for fact in facts {
+        if !spent(check) {
+            return Ok(Some(Answer::Fails(Failure::Stopped(Budget::Splits))));
+        }
         if let Answer::Proved(proof) = goal.part_bounded(check, fact, &[], true)? {
             let value = proof.placed(&mut steps);
             let named = check.proof_binder(fact);
@@ -307,6 +316,18 @@ fn below(left: &[u32], right: &[u32]) -> bool {
     match left.len().cmp(&right.len()) {
         std::cmp::Ordering::Equal => left.iter().rev().lt(right.iter().rev()),
         ordering => ordering.is_lt(),
+    }
+}
+
+/// One question of the budget of cases spent: whether one was left.
+fn spent(check: &mut Ck<'_>) -> bool {
+    match &mut check.run_mut().searching {
+        Some(searching) if searching.splits > 0 => {
+            searching.splits -= 1;
+            true
+        }
+        // Spent, or no driver set a budget: no question is asked.
+        _ => false,
     }
 }
 
@@ -430,11 +451,9 @@ fn split_variable(
     let environment = check.run().writer.environment_now();
     let mut branches = Vec::with_capacity(count);
     for number in 0..count as u32 {
-        let left = goal.splits().get();
-        if left == 0 {
+        if !spent(check) {
             return Ok(Answer::Fails(Failure::Stopped(Budget::Splits)));
         }
-        goal.splits().set(left - 1);
         let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {
             continue;
         };

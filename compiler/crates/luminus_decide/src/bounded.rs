@@ -98,7 +98,7 @@ fn dense_at(row: &[Integer], values: &[Rational]) -> Rational {
 
 /// Splits on a bounded direction whose value is not whole, or gives a
 /// whole point of the facts in force, `point` being values that meet
-/// them. `budget` is what the cone's tableau may pivot, and `spent` is
+/// them. `budget` is the operations the cone's tableau may make, and `spent` is
 /// told what it did.
 pub(crate) fn reduced(
     unknowns: u32,
@@ -194,7 +194,7 @@ fn cone(
             Some(_) => Checked::Conflict(Vec::new()),
             None => tableau.check(budget.saturating_sub(*spent)),
         };
-        *spent += std::mem::take(&mut tableau.pivots);
+        *spent += std::mem::take(&mut tableau.operations);
         match checked {
             Checked::Stopped => return None,
             // No direction: the rows left are equalities of the cone.

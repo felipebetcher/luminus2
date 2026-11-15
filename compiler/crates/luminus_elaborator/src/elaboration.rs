@@ -340,6 +340,10 @@ pub(crate) struct Elaboration<'s> {
     /// of two numbers (`equality.rs`): that hole does not ask the closure
     /// again.
     pub(crate) closing: bool,
+    /// What the outermost goal the driver asks may still spend, with
+    /// every goal asked while it is: one budget for the whole question
+    /// (`deciders.rs`); none where no goal is asked.
+    pub(crate) searching: Option<Searching>,
 
     /// The cycles of calls of the block (`termination.rs`).
     pub(crate) cycles: crate::termination::Cycles,
@@ -489,6 +493,7 @@ impl<'s> Elaboration<'s> {
             context: Context::default(),
             of_statement: OfStatement::default(),
             closing: false,
+            searching: None,
             cycles: crate::termination::Cycles::default(),
             places: Vec::new(),
             site_places: Vec::new(),
@@ -1445,4 +1450,14 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
         },
     };
     check.run_mut().error(code, at, Message::new(message))
+}
+
+/// The budgets of one question of the driver of deciders, spent by the
+/// goal asked and by every goal asked while it is: the questions proof
+/// by cases asks (`Limits::splits`, `cases.rs`) and the operations of
+/// every search of the arithmetic (`Limits::operations`, `decided.rs`).
+#[derive(Clone, Copy)]
+pub(crate) struct Searching {
+    pub(crate) splits: u32,
+    pub(crate) operations: u64,
 }

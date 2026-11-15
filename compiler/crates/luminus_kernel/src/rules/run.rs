@@ -564,8 +564,8 @@ pub enum Budget {
     Space,
     /// `Limits::unfoldings`.
     Unfoldings,
-    /// `Limits::pivots`.
-    Pivots,
+    /// `Limits::operations`.
+    Operations,
     /// `Limits::merges`.
     Merges,
     /// `Limits::splits`.
@@ -579,7 +579,7 @@ impl Budget {
         Self::Stack,
         Self::Space,
         Self::Unfoldings,
-        Self::Pivots,
+        Self::Operations,
         Self::Merges,
         Self::Splits,
     ];
@@ -592,7 +592,7 @@ impl Budget {
             Self::Stack => "stack",
             Self::Space => "space",
             Self::Unfoldings => "unfoldings",
-            Self::Pivots => "pivots",
+            Self::Operations => "operations",
             Self::Merges => "merges",
             Self::Splits => "splits",
         }
@@ -629,9 +629,12 @@ pub struct Limits {
     /// meet another such call, without end where a definition recurses
     /// on what stays out of the scope. A quote past it is refused.
     pub unfoldings: u32,
-    /// The pivots the search of one goal of decided arithmetic makes
-    /// (`luminus_decide`, `simplex.rs`), the branches and cuts included.
-    pub pivots: u64,
+    /// The operations on the words of its numbers the arithmetic makes
+    /// for one goal and every goal asked while it is, proof by cases
+    /// included (`luminus_decide`, `simplex.rs`, `Tableau::operations`):
+    /// what a pivot costs grows with its numbers and rows, so a count of
+    /// pivots bounds no time.
+    pub operations: u64,
     /// The merges the closure of decided equality makes for one goal
     /// (`luminus_decide`, `closure.rs`).
     pub merges: u64,
@@ -651,7 +654,7 @@ impl Limits {
             Budget::Stack => u64::try_from(self.stack).unwrap_or(u64::MAX),
             Budget::Space => u64::try_from(self.space).unwrap_or(u64::MAX),
             Budget::Unfoldings => u64::from(self.unfoldings),
-            Budget::Pivots => self.pivots,
+            Budget::Operations => self.operations,
             Budget::Merges => self.merges,
             Budget::Splits => u64::from(self.splits),
         }
@@ -668,7 +671,7 @@ impl Limits {
             Budget::Stack => self.stack = size(value),
             Budget::Space => self.space = size(value),
             Budget::Unfoldings => self.unfoldings = small(value),
-            Budget::Pivots => self.pivots = value,
+            Budget::Operations => self.operations = value,
             Budget::Merges => self.merges = value,
             Budget::Splits => self.splits = small(value),
         }
@@ -788,7 +791,7 @@ impl Default for Limits {
             stack: 2 << 30,
             space: 16 << 30,
             unfoldings: 1 << 10,
-            pivots: 1_000_000,
+            operations: 1 << 20,
             merges: 1_000_000,
             splits: 64,
             tuning: Tuning::default(),
