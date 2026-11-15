@@ -1,6 +1,6 @@
 # The work left on the compiler, cut into units
 
-This plan cuts what is left into 63 units, in the order they are built.
+This plan cuts what is left into 64 units, in the order they are built.
 When the last is done, the compiler builds every rule of `language/` and
 fast checking stands as `scratchpad/foundation/cache.md` asks. Every one
 of the 299 rows of the seven maps is closed by exactly one unit. Where a
@@ -8,8 +8,8 @@ row is cut in two, each half is named with the unit that closes it.
 
 **Numbers are names.** Sessions use the numbers of the units, so a
 unit keeps its number when the order changes. The order is the order of
-the sections: unit 22 comes third, unit 6b follows unit 6, and unit 16b follows
-unit 16.
+the sections: unit 22 comes third, unit 6b follows unit 6, unit 16b follows unit 16,
+and unit 17b follows unit 17.
 
 **How rows are cited.** `a3.17` is the 17th row of the table of
 `a3/map2.md`, counted from the top. A program is cited by its path under
@@ -782,9 +782,9 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Subject.** 1.1, the elaborator's half of `s2 f1`:
   - one attribute `#[role(name)]`, only under `std`;
   - one registry from role to member, filled as blocks are admitted;
-  - the role's shape checked where it is declared: the kernel's `Known`
-    as today, any other role against its expected type. A wrong shape
-    is an error there;
+  - the role's shape checked where it is declared, for a kernel `Known`
+    as today. A role that is no kernel `Known` gets its expected type in
+    unit 17b;
   - two declarations of a role are an error, and a missing role is
     LUS1004 naming the form;
   - every module that declares a role is in every run.
@@ -800,25 +800,40 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a5.39: `a5/m2/role_outside.lus`.
   - a5.40: `a5/m2/role_module_unread.lus`, which is `s2/probe/alias2.lus`.
   - a2.26: the declarations of `std`, with one program per form.
-  - a2.28: `a2/p2/modules_no_roles`.
+  - a2.28: `tests/modules/no_roles/`, which writes the forms where
+    nothing runs. A list literal cannot show a missing role, so the
+    audit's program was rewritten.
   - a2.9: `#[role]` on `Equal` and `Empty`, with a branch's hypotheses.
   - a2.22: `#[role]` on `Accessible`, with a written fuel.
   - a3.1: the roles of literals, read by `tests/literals`.
-  - Also two programs of `s2 f1`: a private helper named like a role
-    in a `std` file, and a lemma role of a wrong shape refused at its
-    line.
+  - Also the program of `s2 f1` with a private helper named like a role
+    in a `std` file.
 - **From unit 1.** `attributes::read` checks `role`'s place and arguments, then
   stops with LUS9004 (unit 2). This unit replaces that with the meaning,
   and checks the semantic half of the place: a declaration under `std` whose shape fits the role.
 - **Library and model.** About 295 `#[role]` attributes in `library/` and
   `tests/std`. No `external` is added.
 - **Needs.** Unit 1.
-- **Size.** L+, about 4,000 lines, about a quarter of them mechanical
-  (`s2 f1`: "medium-large, mostly mechanical").
-- **Risk.** If its plan finds it over one session, the cut is: (a) the
-  attribute, the registry, the checks and the forms' roles; (b) the
-  lemmas and functions the elaborator writes, each with its expected
-  type.
+- **Size.** L, about 3,000 lines, a third of them mechanical. Part (b)
+  of the cut became unit 17b.
+
+#### 17b. The expected type of each role
+
+- **Subject.** `s2 f1.4`. Each role that is no kernel `Known` (the
+  lemmas and functions the elaborator writes into terms: the contents
+  and `Valid` lemmas, `symmetry`, `transitivity`, `congruence`, `cell`,
+  `forget`, the instances) carries its expected type, written once
+  beside its variant as source text whose names are roles. The kernel
+  types the declaration against it. A wrong shape is LUS1015 at the
+  attribute, not an error far away at a use.
+- **Rows.** The program of `s2 f1` with a lemma role of a wrong shape,
+  refused at its line.
+- **Library and model.** Any role of the library whose declaration does
+  not fit its expected type is fixed in `library/` and `tests/std`.
+- **Needs.** Unit 17.
+- **Size.** M, about 2,500 lines: about 200 signatures, and the check.
+- **Meets.** 31, 47 and 48, which turn some of these lemmas into rules or
+  instances. The roles they keep need the expected type all the same.
 
 #### 18. Deciders
 
@@ -1527,12 +1542,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a2.20, a2.24, a3.33, a3.34, a5.32, a5.33, a5.34: programs over the
     new declarations: a lock, a join, a spin, a wait out of order.
 - **From the model (#964).** A signal is named by the address of its flag.
-  The make carries the allocation of the flag and returns its location.
-  Set, observe, wait and a call name a signal by that location. So the
-  unit emits the flag's allocation inside `make_signal`, and names a
-  signal by its flag pointer, with no counter and no extra word.
-  `model/README.md` states what each rule asks of the compiler, and will
-  say this once the machine has moved to locations.
+  The program allocates the flag, then makes the signal with that
+  pointer: the allocation is not inside the make. Set, observe, wait and
+  a call name a signal by that location, with no counter and no extra
+  word. `model/README.md` has one item per ghost operation, saying what
+  the emitted code must make true.
   `language/concurrency.md`, Waits, does not state how a signal is
   represented. It says only that a turn observes a signal unset in its
   atomic step, so the text does not change. The declarations of
@@ -1889,9 +1903,10 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | The C prototype and what does not cross | kernel `crossing.rs` (`Prototype::refusals`), elab `crossing.rs` (symbols) | 7 (done) | 10 (at each copy), 49 (LUS6015), 54 (symbols in the block), 59, 60 |
 | The walk of a type: decomposition, driver, memo, polarity | kernel `walk.rs` | 3 | 4 (can be built), 5 (holds a type), 19 and 20 (declared leaves), 39 (layout), 44 (`Obligations` of its thread) |
 | `needs_tag`, with its own memo | kernel `matching.rs` | 3 | 4, 38 |
+| What can be built: `Check::built(type)`, `Check::constructors_built(node)`, `Check::alone(type) -> Option<u32>` | kernel | 4 | 10, 37, 39 |
 | The one reader of entries | elab `call.rs` | 8 | 16 (binders the search fills), 25 (instance binders), 40 (lambdas) |
 | `Place { root, steps }` and its three consumers | elab `places.rs` | 13 | 14, 26 (forgetting at an index), 36, 37, 38, 46 (a static root), 47 (bytes) |
-| The registry of roles: `Role`, `Elaboration::role` | elab `library.rs`, `names.rs`, `definition.rs` (`state_known`) | 17 | every unit that reads a member of the library: 18 to 21, 23, 25, 26, 31, 32, 35, 42 to 47 |
+| The registry of roles: `Role`, `Elaboration::role`; the expected type of a role (17b) | elab `library.rs`, `names.rs`, `definition.rs` (`state_known`) | 17, 17b | every unit that reads a member of the library: 18 to 21, 23, 25, 26, 31, 32, 35, 42 to 47 |
 | The printer of core terms, and `data` a test reads | `luminus_diagnostics`, kernel `writer/quote.rs` | 22 | every unit after it writes its messages through it |
 | The driver of deciders: `decide → Proved, Fails, NotMine, Waits` | elab `unify.rs` (`settle`), `decided.rs` | 18 | 19, 20, 24, 27, 30, 32, 48 |
 | The one role of a number's operation, and the one reader of numbers | `luminus_terms/src/form.rs`, kernel `reading.rs`, `arithmetic.rs`, `known.rs` | 23 | 28, 29, 30, 43 |
@@ -1946,12 +1961,13 @@ that rename, so it lands alone and early.
 | 5 marks, lowest | the walk (3) | 3; 2 (`convert.rs`) |
 | 6b two faults | the table of shapes (6) | 17 (`definition.rs`) |
 | 9 constants | `not_built` (2) | 2, 8, 13 (`expression.rs`, `literals.rs`) |
-| 10 copies | constants (9), the C prototype (7) | 39 (`layout.rs`) |
+| 10 copies | constants (9), the C prototype (7), `Check::alone` (4) | 39 (`layout.rs`) |
 | 12 loops | `Context`, `Logs` (11), places (13) | 13, 15, 41 (`loops.rs`); 21 (`count.rs`) |
 | 14 rest of paths | places (13) | 36, 38, 46 (`places.rs`) |
 | 15 meetings | `Context` (11) | 12, 41 (`loops.rs`); 42 (`meetings.rs`) |
 | 16 the search | `Unknowns` (11), entries (8) | 8, 18 (`unify.rs`); 16b, 26, 33 (`tokens.rs`) |
 | 16b any head | the search (16) | 26, 33, 34 (`tokens.rs`) |
+| 17b roles' types | roles (17) | 31, 47, 48 (the lemmas that become rules or instances) |
 | 18 deciders | roles (17), entries (8) | 8, 16, 28, 30 (`unify.rs`); 27, 28 (`equality.rs`) |
 | 19 judgments I | the walk (3), roles, deciders (18), the engine (21) | 20 (`walk.rs`, `definition.rs`); 40 (`count.rs`) |
 | 20 judgments II | as 19 | 19, 44 |
@@ -1970,9 +1986,9 @@ that rename, so it lands alone and early.
 | 34 arrays | steps (33), instances (25) | 35, 47 (`tokens.rs`) |
 | 35 facts | arrays (34) | 34, 47 |
 | 36 some-types | places (13), steps (33), the layout decoder (39) | 14, 38 (`places.rs`) |
-| 37 records by branch | places (13), rule 5 (4) | 4, 38 (`rows.rs`) |
+| 37 records by branch | places (13), rule 5 (4): `Check::built` | 4, 38 (`rows.rs`) |
 | 38 a variant in a cell | places, steps, `needs_tag`, `Full` (32) | 36, 37 (`rows.rs`, `places.rs`) |
-| 39 niches | the walk (3), copies (10) | 4, 10, 36, 49 (`layout.rs`) |
+| 39 niches | the walk (3), copies (10), `Check::constructors_built` (4) | 4, 10, 36, 49 (`layout.rs`) |
 | 40 functions and lambdas | entries (8), the search (16b), judgments (19), the engine (21) | 27 (`expression.rs`); 19, 21 (`count.rs`) |
 | 41 loops carry types | meetings (15), the search, `Logs` (11) | 12, 15 (`loops.rs`); 42 |
 | 42 logs and the trace | meetings (15), the attribute table | 41 |
@@ -2000,7 +2016,7 @@ large file at the same time. Where they meet, it is in a few lines.
 2. **Keys and faults:** 2 → 6b → 9 → 10 [4] → 14 [13] → 36 [33, 39] → 38 [32, 37]
 3. **Decisions:** 8 → 18 [16, 17] → 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
 4. **Paths and loops:** 13 → 12 → 15 → 40 [16b, 19, 21] → 41 [28] → 42
-5. **Roles:** 17 → 23 [3] → 21 [12] → 19 [18] → 20 → 25 → 29 → 43 → 44 [40] → 45 [42] → 46
+5. **Roles:** 17 → 17b → 23 [3] → 21 [12] → 19 [18] → 20 → 25 → 29 → 43 → 44 [40] → 45 [42] → 46
 6. **Printer and search:** 22 → 16 [8, 12] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 
 Then 51 alone. Then the cache (54, 55), and then code (56 to 61), one
@@ -2166,10 +2182,10 @@ but none of these builds the compiler.
 | Stage | Units | Hours |
 |---|---|---|
 | 1. Defects | 19 (1 to 16, 6b, 16b, and 22) | about 48 |
-| 2. The checker whole | 34 (17 to 51, less 22) | about 94 |
+| 2. The checker whole | 35 (17 to 51 with 17b, less 22) | about 96 |
 | 3. The cache | 4 (52 to 55) | about 12 |
 | 4. Code generation | 6 (56 to 61) | about 18 |
-| **Total** | **63** | **about 172** |
+| **Total** | **64** | **about 174** |
 
 The hours are session time on the main line, a third of it in builds and
 tests. They do not count the coordinator's reading of plans and reports.
@@ -2201,7 +2217,7 @@ about 7 days around the clock.
 ## 5. For the user: the plan in a page
 
 The compiler checks about two thirds of the language today. What is left
-comes in 63 pieces of work. Each is about one session of two to three
+comes in 64 pieces of work. Each is about one session of two to three
 and a half hours, and has a fixed list of rules it must make true.
 
 **Stage 1: fix what is wrong (19 pieces, about 48 hours).**
@@ -2220,7 +2236,7 @@ and a half hours, and has a fixed list of rules it must make true.
   crashes. "Not built yet" gets its own code, LUS9004, so any LUS9003
   left is a real bug.
 
-**Stage 2: check the whole language (34 pieces, about 94 hours).**
+**Stage 2: check the whole language (35 pieces, about 96 hours).**
 - The library declares what the compiler reads, in place of the compiler
   knowing names:
   - roles;
@@ -2272,5 +2288,5 @@ estimate).**
 - **The text.** Settle the few small points it still leaves open, each
   before the piece that needs it.
 
-**Total:** about 172 hours of sessions, about a week around the clock
+**Total:** about 174 hours of sessions, about a week around the clock
 with one session at a time.
