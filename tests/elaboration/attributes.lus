@@ -25,7 +25,7 @@
 
 #[inline(always)] T = type { A, B }; //~ ERROR LUS1015
 #[inline(never)] v: u64 = 1; //~ ERROR LUS1015
-#[inline(always)] external e: function (x: u64) -> u64; //~ ERROR LUS1015
+#[inline(always)] external declared: function (x: u64) -> u64; //~ ERROR LUS1015
 #[budget(2)] external d: function (x: u64) -> u64; //~ ERROR LUS1015
 #[inline(always)] erased = ghost function (x: u64) -> u64 { x }; //~ ERROR LUS1015
 #[rarely_called] external Word: free Type; //~ ERROR LUS1015
