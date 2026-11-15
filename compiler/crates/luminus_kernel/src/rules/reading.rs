@@ -3081,7 +3081,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 met = value;
                 continue;
             }
-            match self.opened_value(value)? {
+            // What evaluation does not open, a rule that compares may: a
+            // declared function whose result names its value, a cast, a
+            // checked call (`convert.rs`, `compared_step`). So a closed
+            // number is read as what it computes to, as conversion has it.
+            let next = match self.opened_value(value)? {
+                Some(next) => Some(next),
+                None => match value {
+                    Value::Neutral(neutral) => self.compared_step(neutral)?,
+                    _ => None,
+                },
+            };
+            match next {
                 Some(next) => value = self.state.force(&self.run, next)?,
                 None => break,
             }
