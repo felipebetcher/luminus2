@@ -46,7 +46,7 @@ run them from the root of the repository with
 
 | # | Rule | Before | Now | Compiler | Argued | Decision |
 |---|---|---|---|---|---|---|
-| 17 | How the checker reads the library | By the names `Natural`, `Equal`, `Accessible`, `Pointer`, `List`, `cast`… of `std.prelude` and `std.memory`; `std.memory` reached only where a file writes a step of cells; a program that views a cell as bytes imports `std.bytes` (LUS4018 otherwise). | By a role, `#[role(name)]` in a file under `std`; every module that declares a role is in every run; no import for what a program never names. A program that rebinds `Natural` does not change a literal. | old | no | 1.1, 3.1 |
+| 17 | How the checker reads the library | By the names `Natural`, `Equal`, `Accessible`, `Pointer`, `List`, `cast`… of `std.prelude` and `std.memory`; `std.memory` reached only where a file writes a step of cells; a program that views a cell as bytes imports `std.bytes` (LUS4018 otherwise). | By a role, `#[role(name)]` in a file under `std`; every module that declares a role is in every run; no import for what a program never names. A program that rebinds `Natural` does not change a literal. | new (unit 17: `tests/modules/roles/main.lus`) | no | 1.1, 3.1 |
 | 18 | Instances and operators | The table of instances is fixed, and "a trait a program declares is never filled", "so an operator is never a hidden call". `a + b` or `minimum(a, b)` at a program's own type: LUS2001, the instance written by hand. | `#[instance]` beside a type or a trait fills the table (orphan rule; two are LUS1007): `minimum(a, b)` finds a program's instance. An operator stands where its operation is erased or one instruction, so `a + b` at a program's type stands where nothing runs and is LUS2016 where code runs; `==` outside the table where code runs is LUS2016. | old | **yes**: "an operator is never a hidden call", which the new rule keeps where code runs | 1.6, 3.1, 6, 7.5. Item 7.5 says `a + b` "stays limited to types where `+` is one instruction"; the text also lets it stand where nothing runs, which hides no call. |
 | 19 | A private constructor inside its module | Never built by the search, in any file: LUS4018. | Built inside its module, never outside. | new | no | 3.1 |
 
@@ -60,9 +60,9 @@ run them from the root of the repository with
 | 23 | Rule 5, a constructor never built | Never built only where a field's type has no constructor; one buildable constructor gives one value only of a value in the program: a `match` on `r: ghost Res` in code that runs is LUS4003. | Never built where a field's type has no buildable constructor, at any depth; one buildable constructor gives one value for every value, erased too: accepted. | new (unit 4: `tests/matching/one_buildable.lus`) | no | 1.12, 2.2 |
 | 24 | A path that has ended | Only where it gives an `Exited`, by name. | Where it holds a value of any type with no buildable constructor: `stop` giving a program's `Gone = tracked type { }` ends the path and excuses its tokens. | new (unit 4: `tests/matching/path_ended.lus`, `match_ended.lus`) | no | 1.12 |
 | 25 | A type with one value | Only `Unit` is left out of a call; a hole of type `Unit` is `.()`; LUS2053 warns on `= _` at `One = type { Only }`. | Any type of one value is left out, a hole of it is that value, and no warning. | new | no | 1.9, 3.1 |
-| 26 | The result fields of a tracked function | Two sentences disagree; `pass = tracked function (w: Word, t: Token) -> (t: Token, a: Word, b: Word)` read as using `w` twice. | Its `free` fields are erased: accepted. | old (LUS4001) | no | 2.2 |
+| 26 | The result fields of a tracked function | Two sentences disagree; `pass = tracked function (w: Word, t: Token) -> (t: Token, a: Word, b: Word)` read as using `w` twice. | Its `free` fields are erased: accepted. | new (unit 5) | no | 2.2 |
 | 27 | A field marked `tracked` over a `ghost type` | Not stated: the record is `ghost`, and the token is lost. | Used once, so the record is: `drop(h: Hold)` is LUS4001. | neither | no | 6 |
-| 28 | The lowest level | Only the content of `Invariant`, by name. | A sort marked `lowest`: any declaration may ask it (LUS2006). | old (the mark does not parse) | no | 1.16 |
+| 28 | The lowest level | Only the content of `Invariant`, by name. | A sort marked `lowest`: any declaration may ask it (LUS2006). | new (unit 5: `tests/levels/lowest.lus`) | no | 1.16 |
 | 29 | `NoSize` | A goal of the arithmetic: a fact `NoSize(T)` does not answer for `(a: T, b: Tok)`. | A judgment of the walk: it does; failure is LUS3003. | old (LUS3001) | no | 1.2, 2.2 |
 
 ## Holes and equality
@@ -94,7 +94,7 @@ run them from the root of the repository with
 | 48 | Which binder has a cell | A local whose `.pointer` is taken, or whose type holds an `Array`. | Any binder (parameter, pattern field, loop variable) whose address is taken or that is indexed; an `Array` alone gives none. | new (unit 13: `tests/memory/binders.lus`) | no | 1.11 |
 | 49 | Rebinding a local | `mutable x = e` "takes the type of the new value, whatever it is" (`memory.md`), against `syntax.md`. | The type of the local (LUS2001). | new | **yes**: "a local with no address is a value, with no cell to fit" | 2.2 |
 | 50 | Naming an access | "A call never names an access." | A call need not, and may. | new | no | 2.2 |
-| 51 | Which `match` makes a value a record | Any `match` that makes the type of `v` a record, one on its index too. | A `match` on `v` itself. | neither | no | 2.2 (medium) |
+| 51 | Which `match` makes a value a record | Any `match` that makes the type of `v` a record, one on its index too. | A `match` on `v` itself. | new (unit 37) | no | 2.2 (medium) |
 | 52 | A field of a variant in a cell | At the constructor of the innermost `match` on any value of the cell's type. | Of a `match` on `p`, or on what its access states. | neither | no | 2.2 (medium) |
 | 53 | The count of a local array | A closed term (a key: LUS6002). | A closed term or a key. | old (LUS2001) | no | 2.2, 3.1 |
 | 54 | Mending several pieces of an array | Rows for one cell, two cells and a range. | Any number, each by its row in order of address. | neither | no | 1.8 (`a4 r47`) |
@@ -169,7 +169,7 @@ budget larger than the one it began with, so the run never ends.
 | # | Rule | Before | Now | Compiler | Argued | Decision |
 |---|---|---|---|---|---|---|
 | 72 | Negation of a float | "The negation of `x` is `0 - x`", of any number. | Of a float it is `negation(x)`: `0.0 - 0.0` is `+0.0`. | neither | no | 2.2 |
-| 73 | A string literal | The address of bytes "ending in a zero byte"; erased, the bytes with the zero. | The bytes written, the zero added at lowering; erased, no zero. `Frozen` holds for any bytes. | old (the checker appends the zero) | no | 2.2 (`text_frozen`). `library/memory.lus` still states the old form. |
+| 73 | A string literal | The address of bytes "ending in a zero byte"; erased, the bytes with the zero. | The bytes written, the zero added at lowering; erased, no zero. `Frozen` holds for any bytes. | new (unit 9) | no | 2.2 (`text_frozen`). `library/memory.lus` still states the old form. |
 | 74 | Function values to C | A declared function is never a function value (LUS6014); a code address does not cross to C (LUS6011): `qsort` with a comparator refused. | Every function value follows the C convention; a declared function as a value is the lambda that calls it. | new (accepted; the codes are raised nowhere) | no | 3.1, 2.3, 7.12 |
 | 75 | Niches | Only from `NaturalLess` and `NaturalLessOrEqual` against a numeral, of a named `type`; "a tuple takes no niche from its proofs". | Any comparison with a closed number, a tuple too: `Option((value: u8, below: value < 200))` is 1 byte. | old (no backend) | no | 3.1, 7.13 |
 | 76 | A type with no layout behind a `Pointer` | Refused "behind a `Pointer` too". | `Pointer(T)` is one word; only what needs `size(T)` lays `T` out. | neither | no | 2.2 |
@@ -236,6 +236,15 @@ library itself.
 | 99 | A binding of a definition that may not end (`syntax.md`, Termination, May not end) | "A mention is enough, a call is not needed": not said whether `f = forever;` is a mention. | A binding of it to a local is one: the definition around may not end. `tests/loops/may_not_end.lus`. | new (unit 12) | no | unit 12 (`1267fdd`) |
 | 100 | A value no constructor builds, as a contradiction (`proofs.md`, Decided holes, Contradiction) | The contradictions listed: an `Empty`, refuted arithmetic, two constructors made equal, a cycle, a difference that meets. A value in scope of a type with no buildable constructor (rule 5) was none of them. | Also a value in scope of a type no constructor of which can be built, refuted by the `match` on it, or on its field of such a type, down to a type of no constructor. `tests/matching/path_ended.lus`. | new (unit 4) | no | unit 4 (`079cf4d`); 1.12, 1.9 |
 
+## Units 5, 9 and 17: the lowest sort, keys and roles
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 101 | The word `lowest` (`syntax.md`, Grammar and Tokens) | Not among the reserved words, and the grammar did not say where it stands. | A word only right before a mark, `lowest tracked Type`, where no name can stand, and a name anywhere else. `tests/levels/lowest.lus`. | new (unit 5) | no | unit 5 (`dfac9c2f`); 1.16 |
+| 102 | A role declared wrong, twice, or read early (`library.md`, Roles) | "A wrong shape is an error there"; "two declarations of one role are an error". No code, and nothing said which module reads which roles. | A wrong shape, or a name that is no role, is LUS1015 at the attribute. Two declarations are LUS1007 at the later one, and the first in the order of the names of the modules, then of the statements, plays the role. A file no module of roles reaches reads every role; a module of roles, and a file it reaches, reads the roles of the modules it reaches, its own from the statement after the declaration. `tests/elaboration/attribute_role.lus`, `tests/modules/roles/main.lus`. | new (unit 17) | no | unit 17 (`1232d800`); 1.1 |
+| 103 | A key given at a call of a tracked function (`values.md`, Keys) | Computed as `constant` computes at "a call of a counted callee", tracked functions included: a key argument there that is stuck is LUS2029. | Computed only at a call of a function that runs or a constructor; a tracked function emits no code, so a call of it is not compiled and its key argument is an erased argument as any. `tests/constants/key_at_erased_call.lus`. | new (unit 9) | no | unit 9 (`dfb4be1a`) |
+| 104 | `checked_convert` on literals (`values.md`, What the checker evaluates) | Gives `.Some` or `.None`. | Gives `.Ok` or `.Error` with the refutation, as every checked form does. `tests/constants/checked_convert_literal.lus`. | new (unit 9) | no | unit 9 (`11fd52da`) |
+
 ## Unit 2: limits and what is not built
 
 | # | Rule | Before | Now | Compiler | Argued | Decision |
@@ -266,6 +275,6 @@ run, which `errors.md`, Limits, already makes a setting of the run.
   narrower words than the text. The rule that an element of filled
   contents is filled, lost in the rewrite, is back in `proofs.md`,
   `Filled`, as a rule the library states.
-- Of the 99 rows, the compiler follows the old text in 37, the new in 34,
-  neither in 21, part of the new in 1, 4 could not be run, and 1 is not
+- Of the 103 rows, the compiler follows the old text in 33, the new in 43,
+  neither in 20, part of the new in 1, 4 could not be run, and 1 is not
   built; row 91 is of the library and the model.
