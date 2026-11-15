@@ -1336,11 +1336,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let node = self.state.region.neutrals[neutral.0];
         let arguments = self.state.run_of(&values);
-        let mut value = self.state.region.neutral(
-            node.head,
-            node.of,
-            Some(Elimination::Apply(arguments)),
-        );
+        let mut value =
+            self.state
+                .region
+                .neutral(node.head, node.of, Some(Elimination::Apply(arguments)));
         while let Some(elimination) = eliminations.pop() {
             value = self.state.eliminate_value(&self.run, value, elimination)?;
         }
@@ -1492,9 +1491,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Head::Cast(_) => Some((2, 0)),
             // A join point opens as a binding of its scope does.
             Head::Join(..) => Some((1, 0)),
-            Head::Unknown(_) | Head::Ap(_) | Head::Decided(_) | Head::Member(_) | Head::Unopened(_) => {
-                None
-            }
+            Head::Unknown(_)
+            | Head::Ap(_)
+            | Head::Decided(_)
+            | Head::Member(_)
+            | Head::Unopened(_) => None,
         }
     }
 

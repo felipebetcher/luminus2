@@ -139,14 +139,15 @@ fn converted(
     let word = check.read_type(|check| word_type(check, node, negative, form))?;
     let word = check.written_typed(word)?;
     let at_word = check.as_expected(&word)?;
-    let number = check.walked_apart(|check| {
-        match check.number(Fresh::NEW, at_word, negative, words) {
-            Err(luminus_kernel::Refusal::Wrong(luminus_kernel::Wrong::DoesNotFit)) => {
-                Err(fits_no_word(check, node, token))
-            }
-            answer => Ok(answer?),
-        }
-    })?;
+    let number =
+        check.walked_apart(
+            |check| match check.number(Fresh::NEW, at_word, negative, words) {
+                Err(luminus_kernel::Refusal::Wrong(luminus_kernel::Wrong::DoesNotFit)) => {
+                    Err(fits_no_word(check, node, token))
+                }
+                answer => Ok(answer?),
+            },
+        )?;
     let function = library(check, node, Role::Convert, form)?;
     let first = check.run().unknowns.len();
     let built = call_written(
@@ -412,17 +413,18 @@ fn float_at(
         let (single, double) = (bits(false)?, bits(true)?);
         let form = "a float at a precision that is a key";
         let function = crate::literals::library(check, node, Role::FloatLiteral, form)?;
-        let built = check.call(
-            Fresh::NEW,
-            function,
-            &subject,
-            3,
-            |check, parameter| match parameter.position {
-                0 => Ok::<_, Stop>(check.written_back(precision, parameter.expected)?),
-                1 => Ok(check.number(Fresh::NEW, parameter.expected, false, &single)?),
-                _ => Ok(check.number(Fresh::NEW, parameter.expected, false, &double)?),
-            },
-        )?;
+        let built =
+            check.call(
+                Fresh::NEW,
+                function,
+                &subject,
+                3,
+                |check, parameter| match parameter.position {
+                    0 => Ok::<_, Stop>(check.written_back(precision, parameter.expected)?),
+                    1 => Ok(check.number(Fresh::NEW, parameter.expected, false, &single)?),
+                    _ => Ok(check.number(Fresh::NEW, parameter.expected, false, &double)?),
+                },
+            )?;
         return crate::expression::checked(check, node, built, expected);
     };
     let words = bits(double)?;
