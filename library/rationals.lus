@@ -140,7 +140,7 @@ public multiplication_of_rational: Multiplication(Rational) = .(product = functi
 #[instance]
 public division_of_rational: Division(Rational) = .(
     Owes = function (a, b) { b != .Zero },
-    quotient = function (a, b, owes = nonzero) { a / b },
+    quotient = function (a, b, owes = nonzero) { rational_divided(a, b, nonzero = nonzero) },
 );
 
 // ---- The orders ------------------------------------------------------------
@@ -769,6 +769,51 @@ public rational_less_is_transitive = function (x: Rational, y: Rational, z: Rati
     after: tx * Dz * Dy < tz * Dx * Dy = _;
     integer_positive_factor_cancels_from_less(tx * Dz, tz * Dx, rational_bottom(y), rational_bottom_is_positive(y), after)
 };
+
+// The other laws of the order of rationals, each a claim on the cross
+// products, which a hole decides; and its trichotomy by the decisions of
+// those products. A rational has no decision of its own: the order of
+// rationals decides by its trichotomy.
+rational_less_is_irreflexive = function (x: Rational, less: RationalLess(x, x)) -> Empty {
+    absurd()
+};
+
+rational_not_below_gives_at_most = function (x: Rational, y: Rational, no_less: Not(RationalLess(y, x)))
+    -> RationalLessOrEqual(x, y) {
+    _
+};
+
+rational_at_most_gives_not_below = function (x: Rational, y: Rational, at_most: RationalLessOrEqual(x, y))
+    -> Not(RationalLess(y, x)) {
+    function (less: RationalLess(y, x)) -> Empty { absurd() }
+};
+
+decide_order_of_rational = ghost function (x: Rational, y: Rational)
+    -> Comparison(RationalLess(x, y), x == y, RationalLess(y, x)) {
+    match rational_top(x) * .NonNegative(rational_bottom(y)) < rational_top(y) * .NonNegative(rational_bottom(x)) {
+        .Yes(proof = below) { .Less(proof = below) }
+        .No(refutation = not_below) {
+            match rational_top(x) * .NonNegative(rational_bottom(y)) == rational_top(y) * .NonNegative(rational_bottom(x)) {
+                .Yes(proof = cross) { .Equal(proof = rationals_of_equal_cross_products_are_equal(cross = cross)) }
+                .No(refutation = differ) {
+                    above: rational_top(y) * .NonNegative(rational_bottom(x)) < rational_top(x) * .NonNegative(rational_bottom(y)) = _;
+                    .Greater(proof = above)
+                }
+            }
+        }
+    }
+};
+
+#[instance]
+public order_of_rational: Order(Rational) = .(
+    function (a, b) { RationalLess(a, b) },
+    LessOrEqual = function (a, b) { RationalLessOrEqual(a, b) },
+    function (a, less) { rational_less_is_irreflexive(a, less) },
+    function (a, b, c, ab, bc) { rational_less_is_transitive(a, b, c, ab, bc) },
+    decide_order_of_rational,
+    function (a, b, no_less) { rational_not_below_gives_at_most(a, b, no_less) },
+    function (a, b, at_most) { rational_at_most_gives_not_below(a, b, at_most) },
+);
 
 public rational_less_or_equal_then_less_gives_less = function (x: Rational, y: Rational, z: Rational, xy: RationalLessOrEqual(x, y), yz: RationalLess(y, z)) -> RationalLess(x, z) {
     tx = rational_top(x);

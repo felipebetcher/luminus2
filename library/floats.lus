@@ -922,20 +922,20 @@ public external to_precision: function (from: constant Precision = _, precision:
 
 #[instance]
 public addition_of_float = function (precision: constant Precision) -> Addition(Float(precision)) {
-    .(sum = function (a, b) { a + b })
+    .(sum = function (a, b) { float_sum(precision, a, b).sum })
 };
 
 #[instance]
 public subtraction_of_float = function (precision: constant Precision) -> Subtraction(Float(precision)) {
-    .(difference = function (a, b) { a - b })
+    .(difference = function (a, b) { float_difference(precision, a, b).difference })
 };
 
 #[instance]
 public multiplication_of_float = function (precision: constant Precision) -> Multiplication(Float(precision)) {
-    .(product = function (a, b) { a * b })
+    .(product = function (a, b) { float_product(precision, a, b).product })
 };
 
 #[instance]
 public division_of_float = function (precision: constant Precision) -> Division(Float(precision)) {
-    .(quotient = function (a, b) { a / b })
+    .(quotient = function (a, b) { float_quotient(precision, a, b).quotient })
 };

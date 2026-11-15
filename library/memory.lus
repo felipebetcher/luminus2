@@ -746,19 +746,19 @@ decide_part_equal = ghost function (a: Part = _, b: Part = _) -> Decision(a == b
 };
 
 #[role(decide_part_less)]
-decide_part_less = ghost function (a: Part, b: Part) -> Decision(a < b) {
+decide_part_less = ghost function (a: Part, b: Part) -> Decision(PartLess(a, b)) {
     part_top(a) * part_bottom(b) < part_top(b) * part_bottom(a)
 };
 
 #[role(decide_part_less_or_equal)]
-decide_part_less_or_equal = ghost function (a: Part, b: Part) -> Decision(a <= b) {
+decide_part_less_or_equal = ghost function (a: Part, b: Part) -> Decision(PartLessOrEqual(a, b)) {
     part_top(a) * part_bottom(b) <= part_top(b) * part_bottom(a)
 };
 
 // The laws of the order of parts. Each claim is one on the cross products,
 // whose products are the same unknowns on both sides, so a hole decides it;
 // transitivity is read on the parts as rationals (lang.md 3.1).
-part_less_is_irreflexive = function (a: Part, less: a < a) -> Empty {
+part_less_is_irreflexive = function (a: Part, less: PartLess(a, a)) -> Empty {
     cross: part_top(a) * part_bottom(a) < part_top(a) * part_bottom(a) = less;
     absurd()
 };
@@ -766,7 +766,7 @@ part_less_is_irreflexive = function (a: Part, less: a < a) -> Empty {
 // Each claim times the bottom of the third part, then the bottom of `b`
 // cancelled: a product of two unknowns is one unknown to a hole, so the
 // laws of the product say which products are one.
-part_less_is_transitive = function (a: Part, b: Part, c: Part, ab: a < b, bc: b < c) -> a < c {
+part_less_is_transitive = function (a: Part, b: Part, c: Part, ab: PartLess(a, b), bc: PartLess(b, c)) -> PartLess(a, c) {
     top_a = part_top(a);
     top_b = part_top(b);
     top_c = part_top(c);
@@ -797,14 +797,14 @@ part_less_is_transitive = function (a: Part, b: Part, c: Part, ab: a < b, bc: b 
     }
 };
 
-part_not_below_gives_at_most = function (a: Part, b: Part, no_less: Not(b < a)) -> a <= b {
+part_not_below_gives_at_most = function (a: Part, b: Part, no_less: Not(PartLess(b, a))) -> PartLessOrEqual(a, b) {
     cross: Not(part_top(b) * part_bottom(a) < part_top(a) * part_bottom(b)) = no_less;
     at_most: part_top(a) * part_bottom(b) <= part_top(b) * part_bottom(a) = _;
     at_most
 };
 
-part_at_most_gives_not_below = function (a: Part, b: Part, at_most: a <= b) -> Not(b < a) {
-    function (less: b < a) -> Empty {
+part_at_most_gives_not_below = function (a: Part, b: Part, at_most: PartLessOrEqual(a, b)) -> Not(PartLess(b, a)) {
+    function (less: PartLess(b, a)) -> Empty {
         cross_at_most: part_top(a) * part_bottom(b) <= part_top(b) * part_bottom(a) = at_most;
         cross_less: part_top(b) * part_bottom(a) < part_top(a) * part_bottom(b) = less;
         absurd()
@@ -815,7 +815,7 @@ part_at_most_gives_not_below = function (a: Part, b: Part, at_most: a <= b) -> N
 // reads a claim on parts as one on rationals (lang.md 3.1), so the case that
 // is neither below nor equal is stated on the cross products, as the other
 // two are.
-decide_order_of_part = ghost function (a: Part = _, b: Part = _) -> Comparison(a < b, a == b, b < a) {
+decide_order_of_part = ghost function (a: Part = _, b: Part = _) -> Comparison(PartLess(a, b), a == b, PartLess(b, a)) {
     match part_top(a) * part_bottom(b) < part_top(b) * part_bottom(a) {
         .Yes(proof = less) { .Less(proof = less) }
         .No(refutation = not_less) {
@@ -2100,10 +2100,13 @@ public order_of_part: Order(Part) = .(
     decide_order_of_part,
     function (a, b, no_less) { part_not_below_gives_at_most(a, b, no_less) },
     function (a, b, at_most) { part_at_most_gives_not_below(a, b, at_most) },
+    decide_less = decide_part_less,
+    decide_less_or_equal = decide_part_less_or_equal,
+    decide_equal = decide_part_equal,
 );
 #[instance]
-public addition_of_part: Addition(Part) = .(sum = function (p, q) { p + q });
+public addition_of_part: Addition(Part) = .(sum = function (p, q) { part_sum(p, q) });
 #[instance]
-public multiplication_of_part: Multiplication(Part) = .(product = function (p, q) { p * q });
+public multiplication_of_part: Multiplication(Part) = .(product = function (p, q) { part_product(p, q) });
 #[instance]
-public division_of_part: Division(Part) = .(quotient = function (p, q) { p / q });
+public division_of_part: Division(Part) = .(quotient = function (p, q) { part_quotient(p, q) });
