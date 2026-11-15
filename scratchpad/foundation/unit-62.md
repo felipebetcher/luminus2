@@ -20,7 +20,10 @@ program with the unknown given in time.
 | `casts.rs` `of_type` | LUS2019 before any goal | | withdrawn by #1011 |
 
 All three rows have the same shape: an answer that follows the order in
-which the unknowns are solved.
+which the unknowns are solved. After step 1, rows gets past the
+quotient's proof, which it leaves to the stages, and stops at the type
+of the literal in the copies of the branch, a second unknown the
+quotient's rule reads (step 2 traces it).
 
 ## What the code holds today
 
@@ -172,7 +175,12 @@ solution.
   - `casts.rs`: the cast is written with its proof a hole the stages
     decide. It reports LUS2001, with both types, where that fails.
   - `tokens/request.rs`: the request answers `Blocked`, and the token
-    is a stage that waits.
+    is a stage that waits. The moves program needs more than a wait: its
+    answer is a split of `h` written in front of the call, and at the end
+    of a statement only a token as it stands answers. So a request that
+    is blocked reserves its moves in front (`Check::reserve`, a statement
+    whose part is an unknown) and the stage writes them once it is
+    answered; no move is written twice and none is given up.
   - `measure.rs` and `contents.rs`: they wait the same way, with no
     program of their own (the measure program above shows nothing).
 
