@@ -33,7 +33,7 @@ use crate::rules::check::Check;
 use crate::rules::run::{Differ, Refusal, Wrong};
 use crate::rules::typed::Expected;
 use crate::rules::typing::Telescope;
-use crate::rules::value::{LiteralNode, Value};
+use crate::rules::value::{Elimination, Head, LiteralNode, Value};
 use crate::writer::writes::Writes;
 
 /// What a value is applied to: a member of a block, mentioned where the
@@ -321,6 +321,33 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             Value::Unknown(flexible) => {
                 let unknown = self.state.region.flexibles[flexible.0].unknown;
                 self.run.unknown_type(unknown)
+            }
+            // An unknown applied to values: the result of its type, a
+            // function type, at them.
+            Value::Neutral(neutral) => {
+                let node = self.state.region.neutrals[neutral.0];
+                let (Head::Unknown(flexible), None, Some(Elimination::Apply(given))) =
+                    (node.head, node.of, node.elimination)
+                else {
+                    return Ok(None);
+                };
+                let unknown = self.state.region.flexibles[flexible.0].unknown;
+                let Some(type_) = self.run.unknown_type(unknown) else {
+                    return Ok(None);
+                };
+                let Value::FunctionType(closure) = self.weak_head(type_)? else {
+                    return Ok(None);
+                };
+                let mut telescope = self.telescope_of(closure)?;
+                for position in 0..given.count {
+                    let argument = self
+                        .state
+                        .region
+                        .value(given.start + position)
+                        .ok_or(Wrong::Malformed)?;
+                    self.give(&mut telescope, argument)?;
+                }
+                Some(self.result(&telescope)?)
             }
             Value::Literal(literal) => Some(match self.state.region.literals[literal.0] {
                 LiteralNode::Natural { of, .. }
