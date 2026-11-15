@@ -28,5 +28,18 @@ count_sum = function (a: Count, b: Count) -> Count {
     }
 };
 
+// `+` at a count is the field of its instance of the trait that plays
+// `Addition`, which calls the sum.
+#[role(Addition)]
+public Plus = type (T: Type) {
+    public (
+        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Nothing },
+        sum: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
+    ),
+};
+
+#[instance]
+public plus_of_count: Plus(Count) = .(sum = function (a, b) { count_sum(a, b) });
+
 // A helper named like a role plays none.
 public length = function (n: Count) -> Count { n };

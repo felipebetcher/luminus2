@@ -257,6 +257,10 @@ pub(crate) struct Written {
     pub(crate) result: Option<Node>,
 }
 
+/// What the field of an instance holds, once read: the member, and
+/// whether it gives a tuple, an operation of the machine.
+pub(crate) type Held<'s> = (&'s Arc<Block>, Member, bool);
+
 /// The elaboration of one block (the module's header, Lifetimes).
 pub(crate) struct Elaboration<'s> {
     /// The block written, and the environment of the scope the next
@@ -292,10 +296,7 @@ pub(crate) struct Elaboration<'s> {
     /// What the field of the instance at a former holds, once read
     /// (`operators.rs`, `Elaboration::held`): a memo of the run, which
     /// changes no answer.
-    pub(crate) held: HashMap<
-        (crate::names::Key, crate::operators::Held),
-        Option<(&'s Arc<Block>, Member)>,
-    >,
+    pub(crate) held: HashMap<(crate::names::Key, crate::operators::Held), Option<Held<'s>>>,
     /// Each premise of an instance the table gave, an unknown, with the
     /// unknown the instance was given to and the slot and the type of
     /// that one's goal: the chain of goals (`operators.rs`, `from_table`).

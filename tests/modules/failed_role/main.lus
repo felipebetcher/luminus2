@@ -1,5 +1,6 @@
 // A form reads the declaration of its role without naming it: `+` reads
-// `natural_sum`, which failed, so its error is said with a note at
-// `three` (`language/errors.md`, What a run reports).
+// the field of the instance of `Addition`, which calls `natural_sum`.
+// That definition failed, and keeps its declared type: `three` rests on it,
+// so its error is said (`language/errors.md`, What a run reports).
 
-three: Natural = 1 + 2; //~ ERROR LUS1004
+three: Natural = 1 + 2;

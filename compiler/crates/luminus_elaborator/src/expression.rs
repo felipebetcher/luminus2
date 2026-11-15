@@ -654,11 +654,8 @@ pub(crate) fn unapplied<'s>(
             let step = Step::Check { node, expected };
             return postpone(check, step, Some(expected), on, at_node(node)).map(Some);
         }
-        if let Some((name, _)) = crate::operators::at_number(check, operation, first)? {
-            let library = check.run_mut().role(name);
-            callee = library.ok_or_else(|| {
-                crate::literals::missing(check, node, name, "the function of an operation")
-            })?;
+        if let Some(found) = crate::operators::at_number(check, operation, first)? {
+            callee = found;
             redirected = true;
         }
     }

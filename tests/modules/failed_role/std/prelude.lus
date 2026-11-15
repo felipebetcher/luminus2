@@ -23,3 +23,15 @@ natural_sum = function (a: Natural, b: Natural) -> Natural {
         .Successor(a1) { .Successor(self(a1, Unit.())) } //~ ERROR LUS2001
     }
 };
+
+// `+` reads the field of this instance, which calls `natural_sum`.
+#[role(Addition)]
+public Addition = type (T: Type) {
+    public (
+        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
+        sum: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
+    ),
+};
+
+#[instance]
+public addition_of_natural: Addition(Natural) = .(sum = function (a, b) { natural_sum(a, b) });

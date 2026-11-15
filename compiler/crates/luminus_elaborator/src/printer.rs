@@ -894,9 +894,13 @@ impl<'r, 's> Spelling<'r, 's> {
         }
     }
 
-    /// The operator a member stands for, by the role it plays
-    /// (`operators.rs`, `operator_of`).
+    /// The operator a member stands for: the operation the field of an
+    /// instance read in this run holds, or the role it plays
+    /// (`operators.rs`, `operator_of_member`, `operator_of`).
     fn operator(&self, block: &Arc<Block>, member: Member) -> Option<&'static str> {
+        if let Some(symbol) = crate::operators::operator_of_member(self.run, block, member) {
+            return Some(symbol);
+        }
         let module = self.run.home(Some(block))?;
         crate::operators::operator_of(module.names.role_of(block, member)?)
     }
@@ -1082,6 +1086,7 @@ pub(crate) fn printed(check: &mut Ck<'_>, value: Value<Unknown>) -> String {
         return "_".to_owned();
     };
     let fields = local_fields(check, term);
+    crate::operators::read_number_operations(check);
     let run = check.run_mut();
     let mut spelling = Spelling::new(run);
     spelling.local_fields = fields;
@@ -1151,6 +1156,7 @@ pub(crate) fn mismatch(
     for term in [found_term, expected_term].into_iter().flatten() {
         fields.extend(local_fields(check, term));
     }
+    crate::operators::read_number_operations(check);
     let run = check.run_mut();
     let mut spelling = Spelling::new(run);
     spelling.local_fields = fields;

@@ -4,37 +4,33 @@
 //! trait of the prelude at a number. This module is the one place that
 //! says which.
 //!
-//! **The tables.** An operator is an `Operation`, and so is the function
-//! of the prelude that reads an instance of its trait (`Less`,
-//! `minimum`, `sum`, …). `row` gives the definition an operation is at a
-//! `Domain`, a number of the language: what the instance of its trait
-//! holds there. `decision` gives the function that decides a comparison
-//! where it is no proposition. Each is matched on the domain with no
-//! catch-all, so a number added to the language is one row in each. A
-//! name is a `Role` (`roles.rs`), and LUS1004, naming the form, where the
-//! run has none. The call is then written as any call (`expression.rs`,
-//! `call_written`): what the function owes is a binder the call leaves
-//! out, which the end of the statement fills.
-//!
-//! Not read yet: the operation from the field of the instance the table
-//! gives (`language/tokens.md`, Operators), in place of `row` and
-//! `decision`. The library uses operators before the instances that
-//! would give them: an instance is in the table from the statement after
-//! it, and the prelude writes `x + 1 <= y` at the `Integer` long before
-//! `addition_of_integer`, and `order_of_natural` and
-//! `decide_order_of_natural` read each other. And a ghost decision, of
-//! the numbers the checker reasons with, cannot fill a field of
-//! `DecidableOrder` or `DecidableEquality` that runs. Both are decisions of
-//! the language and of the library before the tables can go.
+//! **An operation is the field of an instance** (`language/tokens.md`,
+//! Operators). An operator is an `Operation`, and so is the function of the
+//! prelude that reads an instance of its trait (`Less`, `minimum`, `sum`,
+//! …). At the former the operands' type is headed by, the operation is
+//! the member the field of the instance of its trait holds there (`held`):
+//! the instance the table gives, read at its binders as variables, its
+//! field opened through the functions the instance wrote as members of its
+//! own block, to the first member outside it, `natural_sum` for the `sum`
+//! of `addition_of_natural`. A comparison that decides is the field of the
+//! `DecidableOrder` or `DecidableEquality` the table gives, and where it
+//! gives none, the `ghost` decision of the `Order` (`decision_at`). What a
+//! field holds is read where it is asked, from the instance admitted, and
+//! kept for the run, which the printer reads to write an operator back
+//! (`operator_of_member`). The call is then written as any call
+//! (`expression.rs`, `call_written`): what the function owes is a binder
+//! the call leaves out, which the end of the statement fills. Where the
+//! run has no trait of the operation's role, the operator is LUS1004,
+//! naming the form.
 //!
 //! **A function of an operation.** A call of `Less`, `minimum` or another
 //! function of an operation whose entries are its two operands alone is
-//! read as its operator is, and is the row at the number of its operands
+//! read as its operator is, and is the operation at the number of its operands
 //! (`operation_called`): `Less(i, count)` is `i < count`, and
 //! `minimum(a, b)` at an integer type is the instruction, with its
 //! equation. At a type the table gives no instance, it is the call of the
 //! function, its instance given or filled at the end of its statement.
-//! Standing unapplied, the name is the row too (`expression.rs`,
+//! Standing unapplied, the name is the operation too (`expression.rs`,
 //! `unapplied`).
 //!
 //! **The table of instances** (`language/tokens.md`, The table of
@@ -81,29 +77,29 @@
 //! both fields.
 //!
 //! **Parts and rationals.** A `Part` (`Known::Part`) and a `Rational`
-//! (`Known::Rational`) are numbers of the table: `+`, `*` and the exact
-//! `/` at a part, and `+`, `-`, `*` and the exact `/` at a rational, which
-//! owes a divisor not zero, the orders, the decisions of parts, and the
-//! instances, each a role.
+//! (`Known::Rational`) are numbers whose instances give `+`, `*` and the
+//! exact `/` at a part, and `+`, `-`, `*` and the exact `/` at a
+//! rational, which owes a divisor not zero, and the orders.
 //!
-//! `!=` deciding two numbers is `decide_not` of the decision of `==`,
-//! whose `Objective` of the proposition is a hole the checker decides
-//! (`judgment.rs`).
+//! `!=` deciding where the type has no `differ` that runs is `decide_not`
+//! of the decision of `==`, whose `Objective` of the proposition is a
+//! hole the checker decides (`judgment.rs`).
 //!
-//! **Floats.** Two floats of one type (`Numeric::Float`) are a number of
-//! the table: `+`, `-`, `*` and `/` are externals of `floats.lus` that
+//! **Floats.** Two floats of one type (`Numeric::Float`) are a number
+//! whose instances' `+`, `-`, `*` and `/` are externals of `floats.lus` that
 //! give their result and its `Gives`, as an operator of the machine
 //! does, and `<`, `<=` and `==` are `Before`, `BeforeOrSame` and `Same`,
-//! IEEE 754's, decided by the externals of the module of `Float`.
-//! Floats have no order trait.
+//! IEEE 754's, decided by the externals of the module of `Float`: what no
+//! instance says (`language/values.md`, Floats). Floats have no order
+//! trait.
 //!
 //! **Addresses.** `==` and `!=` on two `Pointer(T)` compare their
 //! numbers: `Equal(address(at = a), address(at = b))` where a sort is
 //! expected and `decide_address_equal` elsewhere (`addresses`).
 //!
-//! Time: O(1) beside the walk of the operands and the rule of the call;
-//! a row and an instance are each one match and one lookup of a name,
-//! whatever the program holds.
+//! Time: O(1) beside the walk of the operands and the rule of the call:
+//! an operation is three lookups of the table and, the first time in a
+//! run, one read of the instance's field; whatever the program holds.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Expected, Numeric, Shape, Standing, Typed, Value};
@@ -162,9 +158,16 @@ impl Domain {
         self,
         check: &mut Ck<'s>,
         what: Held,
-    ) -> Option<(Option<&'s std::sync::Arc<luminus_terms::Block>>, luminus_terms::Member)> {
-        let former = role_key(check, self.former())?;
-        held(check, former, what).ok().flatten().map(|(block, member)| (Some(block), member))
+    ) -> Elab<
+        Option<(
+            &'s std::sync::Arc<luminus_terms::Block>,
+            luminus_terms::Member,
+        )>,
+    > {
+        let Some(former) = role_key(check, self.former()) else {
+            return Ok(None);
+        };
+        held(check, former, what)
     }
 
     /// The domain of a number of a type, where the type is one of the
@@ -308,119 +311,76 @@ impl Operation {
 }
 
 /// The operator a role is written as, where a call of it is one
-/// (`printer.rs`): the function of each operation over any instance of its
-/// trait, its row at each number, the comparisons of the machine, and the
-/// fractions that write a part and a rational. The arithmetic of the
-/// machine gives a tuple and is no operator. O(the rows).
+/// (`printer.rs`): the function of each operation over any instance of
+/// its trait, the orders of two floats, which no instance says, and the
+/// fractions that write a part and a rational. O(the rows).
 pub(crate) fn operator_of(name: Role) -> Option<&'static str> {
-    if matches!(name, Role::PartFraction | Role::RationalFraction) {
-        return Some("/");
+    match name {
+        Role::PartFraction | Role::RationalFraction => return Some("/"),
+        Role::Before => return Some("<"),
+        Role::BeforeOrSame => return Some("<="),
+        _ => {}
     }
-    FUNCTIONS.into_iter().find_map(|(operation, function)| {
-        let symbol = operation.symbol()?;
-        let domains = [
-            Domain::Natural,
-            Domain::Integer,
-            Domain::Part,
-            Domain::Rational,
-            Domain::Float,
-        ];
-        // A comparison of the machine is a proposition; its arithmetic
-        // gives a tuple, of which the operator is a field.
-        let machine = operation
-            .relation()
-            .and_then(|_| row(operation, Domain::Machine));
-        let found = name == function
-            || machine == Some(name)
-            || domains
-                .into_iter()
-                .any(|domain| row(operation, domain) == Some(name));
-        found.then_some(symbol)
+    FUNCTIONS
+        .into_iter()
+        .find_map(|(operation, function)| (name == function).then(|| operation.symbol())?)
+}
+
+/// The operator a member is written as, where a call of it is one
+/// (`printer.rs`): the operation the field of an instance read in this
+/// run holds (`held`), but the arithmetic of the machine, which gives a
+/// tuple and is no operator. O(the fields read).
+pub(crate) fn operator_of_member(
+    run: &crate::elaboration::Elaboration<'_>,
+    block: &std::sync::Arc<luminus_terms::Block>,
+    member: luminus_terms::Member,
+) -> Option<&'static str> {
+    run.held.iter().find_map(|((_, what), found)| {
+        let (its, at, tuple) = (*found)?;
+        if !std::sync::Arc::ptr_eq(its, block) || at != member || tuple {
+            return None;
+        }
+        let Held::Operation(operation) = what else {
+            return None;
+        };
+        operation.symbol()
     })
 }
 
-/// The definition an operation is at a number: what the instance of its
-/// trait that the table gives holds there (`language/tokens.md`, The
-/// table). None where the table gives that number no such instance.
-fn row(operation: Operation, domain: Domain) -> Option<Role> {
-    match domain {
-        Domain::Natural => match operation {
-            Operation::Sum => Some(Role::NaturalSum),
-            Operation::Difference => Some(Role::NaturalDifference),
-            Operation::Product => Some(Role::NaturalProduct),
-            Operation::Quotient => Some(Role::NaturalQuotient),
-            Operation::Remainder => Some(Role::NaturalRemainder),
-            Operation::Less => Some(Role::NaturalLess),
-            Operation::LessOrEqual => Some(Role::NaturalLessOrEqual),
-            Operation::Minimum | Operation::Maximum => None,
-        },
-        Domain::Integer => match operation {
-            Operation::Sum => Some(Role::IntegerSum),
-            Operation::Difference => Some(Role::IntegerDifference),
-            Operation::Product => Some(Role::IntegerProduct),
-            Operation::Quotient => Some(Role::IntegerQuotient),
-            Operation::Remainder => Some(Role::IntegerRemainder),
-            Operation::Less => Some(Role::IntegerLess),
-            Operation::LessOrEqual => Some(Role::IntegerLessOrEqual),
-            Operation::Minimum | Operation::Maximum => None,
-        },
-        Domain::Part => match operation {
-            Operation::Sum => Some(Role::PartSum),
-            Operation::Product => Some(Role::PartProduct),
-            Operation::Quotient => Some(Role::PartQuotient),
-            Operation::Less => Some(Role::PartLess),
-            Operation::LessOrEqual => Some(Role::PartLessOrEqual),
-            Operation::Difference
-            | Operation::Remainder
-            | Operation::Minimum
-            | Operation::Maximum => None,
-        },
-        Domain::Rational => match operation {
-            Operation::Sum => Some(Role::RationalSum),
-            Operation::Difference => Some(Role::RationalDifference),
-            Operation::Product => Some(Role::RationalProduct),
-            Operation::Quotient => Some(Role::RationalDivided),
-            Operation::Less => Some(Role::RationalLess),
-            Operation::LessOrEqual => Some(Role::RationalLessOrEqual),
-            Operation::Remainder | Operation::Minimum | Operation::Maximum => None,
-        },
-        Domain::Float => match operation {
-            Operation::Sum => Some(Role::FloatSum),
-            Operation::Difference => Some(Role::FloatDifference),
-            Operation::Product => Some(Role::FloatProduct),
-            Operation::Quotient => Some(Role::FloatQuotient),
-            Operation::Less => Some(Role::Before),
-            Operation::LessOrEqual => Some(Role::BeforeOrSame),
-            Operation::Remainder | Operation::Minimum | Operation::Maximum => None,
-        },
-        Domain::Machine => Some(match operation {
-            Operation::Sum => Role::FixedIntegerSum,
-            Operation::Difference => Role::FixedIntegerDifference,
-            Operation::Product => Role::FixedIntegerProduct,
-            Operation::Quotient => Role::FixedIntegerQuotient,
-            Operation::Remainder => Role::FixedIntegerRemainder,
-            Operation::Less => Role::FixedIntegerLess,
-            Operation::LessOrEqual => Role::FixedIntegerLessOrEqual,
-            Operation::Minimum => Role::FixedIntegerMinimum,
-            Operation::Maximum => Role::FixedIntegerMaximum,
-        }),
-    }
-}
-
-/// The definition an operation is where its operands are of a type,
-/// where the table gives that type the operation; none for any other
-/// type.
+/// The member an operation is where its operands are of a type: what
+/// the field of the instance of its trait holds at the head of that type;
+/// none where the table gives the type none.
 pub(crate) fn at_number<'s>(
     check: &mut Ck<'s>,
     operation: Operation,
     operand: Value<Unknown>,
-) -> Elab<Option<(Role, Domain)>> {
-    let numeric = check.numeric(operand)?;
-    let Some(domain) = Domain::of(numeric) else {
+) -> Elab<
+    Option<(
+        &'s std::sync::Arc<luminus_terms::Block>,
+        luminus_terms::Member,
+    )>,
+> {
+    let weak = check.weak_head(operand)?;
+    let (Shape::Rigid(former, _), _) = check.shape(weak)? else {
         return Ok(None);
     };
-    Ok(row(operation, domain).map(|name| (name, domain)))
+    if !is_former(check, &former) {
+        return Ok(None);
+    }
+    held(check, key_of(&former), Held::Operation(operation))
 }
+
+/// A member of a block admitted.
+type Admitted<'s> = (
+    &'s std::sync::Arc<luminus_terms::Block>,
+    luminus_terms::Member,
+);
+
+/// A member of a block, admitted or the block in work (none).
+type MemberOf<'s> = (
+    Option<&'s std::sync::Arc<luminus_terms::Block>>,
+    luminus_terms::Member,
+);
 
 /// What a field of an instance holds that the language reads: an
 /// operation, which an operator and the function of the operation are
@@ -438,21 +398,65 @@ pub enum Held {
 /// The trait whose field holds each: its role and the name of the field.
 const HELD: [(Role, &str, Held); 16] = [
     (Role::Addition, "sum", Held::Operation(Operation::Sum)),
-    (Role::Subtraction, "difference", Held::Operation(Operation::Difference)),
-    (Role::Multiplication, "product", Held::Operation(Operation::Product)),
-    (Role::Division, "quotient", Held::Operation(Operation::Quotient)),
-    (Role::Remainder, "remainder", Held::Operation(Operation::Remainder)),
+    (
+        Role::Subtraction,
+        "difference",
+        Held::Operation(Operation::Difference),
+    ),
+    (
+        Role::Multiplication,
+        "product",
+        Held::Operation(Operation::Product),
+    ),
+    (
+        Role::Division,
+        "quotient",
+        Held::Operation(Operation::Quotient),
+    ),
+    (
+        Role::Remainder,
+        "remainder",
+        Held::Operation(Operation::Remainder),
+    ),
     (Role::Order, "Less", Held::Operation(Operation::Less)),
-    (Role::Order, "LessOrEqual", Held::Operation(Operation::LessOrEqual)),
+    (
+        Role::Order,
+        "LessOrEqual",
+        Held::Operation(Operation::LessOrEqual),
+    ),
     (Role::Order, "decide_less", Held::Ghost(Relation::Less)),
-    (Role::Order, "decide_less_or_equal", Held::Ghost(Relation::LessOrEqual)),
+    (
+        Role::Order,
+        "decide_less_or_equal",
+        Held::Ghost(Relation::LessOrEqual),
+    ),
     (Role::Order, "decide_equal", Held::Ghost(Relation::Equal)),
     (Role::DecidableOrder, "less", Held::Decision(Relation::Less)),
-    (Role::DecidableOrder, "less_or_equal", Held::Decision(Relation::LessOrEqual)),
-    (Role::DecidableOrder, "minimum", Held::Operation(Operation::Minimum)),
-    (Role::DecidableOrder, "maximum", Held::Operation(Operation::Maximum)),
-    (Role::DecidableEquality, "decide", Held::Decision(Relation::Equal)),
-    (Role::DecidableEquality, "differ", Held::Decision(Relation::NotEqual)),
+    (
+        Role::DecidableOrder,
+        "less_or_equal",
+        Held::Decision(Relation::LessOrEqual),
+    ),
+    (
+        Role::DecidableOrder,
+        "minimum",
+        Held::Operation(Operation::Minimum),
+    ),
+    (
+        Role::DecidableOrder,
+        "maximum",
+        Held::Operation(Operation::Maximum),
+    ),
+    (
+        Role::DecidableEquality,
+        "decide",
+        Held::Decision(Relation::Equal),
+    ),
+    (
+        Role::DecidableEquality,
+        "differ",
+        Held::Decision(Relation::NotEqual),
+    ),
 ];
 
 /// The key of a role's member: of a block admitted, or of the block in
@@ -471,7 +475,7 @@ fn field_member<'s>(
     target: luminus_terms::Target,
     own: Option<&std::sync::Arc<luminus_terms::Block>>,
     field: &str,
-) -> Elab<Option<(Option<&'s std::sync::Arc<luminus_terms::Block>>, luminus_terms::Member)>> {
+) -> Elab<Option<MemberOf<'s>>> {
     let mut type_ = check.declared_type_of(target)?;
     let mut arguments = Vec::new();
     while let Value::FunctionType(_) = check.weak_head(type_)? {
@@ -493,7 +497,10 @@ fn field_member<'s>(
     let Some((_, signs)) = crate::expression::field_signs(check, type_)? else {
         return Ok(None);
     };
-    let Some(index) = signs.iter().position(|sign| sign.name.as_deref() == Some(field)) else {
+    let Some(index) = signs
+        .iter()
+        .position(|sign| sign.name.as_deref() == Some(field))
+    else {
         return Ok(None);
     };
     // The record is its constructor at the parameters of the trait, then
@@ -505,7 +512,7 @@ fn field_member<'s>(
     let (Shape::Rigid(_, Some(fields)), _) = check.shape(value)? else {
         return Ok(None);
     };
-    let held = check.argument_at(fields, parameters.count() as usize + index)?;
+    let held = check.argument_at(fields, parameters.count() + index)?;
     head_member(check, held, own)
 }
 
@@ -519,7 +526,7 @@ fn head_member<'s>(
     check: &mut Ck<'s>,
     value: Value<Unknown>,
     own: Option<&std::sync::Arc<luminus_terms::Block>>,
-) -> Elab<Option<(Option<&'s std::sync::Arc<luminus_terms::Block>>, luminus_terms::Member)>> {
+) -> Elab<Option<MemberOf<'s>>> {
     let is_own = |block: Option<&std::sync::Arc<luminus_terms::Block>>| match (block, own) {
         (Some(block), Some(own)) => std::sync::Arc::ptr_eq(block, own),
         _ => false,
@@ -570,9 +577,14 @@ pub(crate) fn held<'s>(
     check: &mut Ck<'s>,
     former: Key,
     held: Held,
-) -> Elab<Option<(&'s std::sync::Arc<luminus_terms::Block>, luminus_terms::Member)>> {
+) -> Elab<
+    Option<(
+        &'s std::sync::Arc<luminus_terms::Block>,
+        luminus_terms::Member,
+    )>,
+> {
     if let Some(found) = check.run().held.get(&(former, held)) {
-        return Ok(*found);
+        return Ok(found.map(|(block, member, _)| (block, member)));
     }
     let Some(&(role, field, _)) = HELD.iter().find(|(_, _, what)| *what == held) else {
         return Ok(None);
@@ -587,14 +599,59 @@ pub(crate) fn held<'s>(
             let found = field_member(check, target, Some(block), field);
             crate::elaboration::give_up(check, trial);
             match found? {
-                Some((Some(block), member)) => Some((block, member)),
+                Some((Some(block), member)) => {
+                    Some((block, member, gives_tuple(check, block, member)?))
+                }
                 _ => None,
             }
         }
         InTable::Declared(None, _) | InTable::RestsOn(..) | InTable::Absent => None,
     };
     check.run_mut().held.insert((former, held), found);
-    Ok(found)
+    Ok(found.map(|(block, member, _)| (block, member)))
+}
+
+/// Reads the operation each instance at a number of the language holds,
+/// into the run's memo (`held`), so that the printer writes an operator
+/// for a call of one that a term of another block holds. A few lookups,
+/// once in a run.
+pub(crate) fn read_number_operations(check: &mut Ck<'_>) {
+    const DOMAINS: [Domain; 6] = [
+        Domain::Natural,
+        Domain::Integer,
+        Domain::Machine,
+        Domain::Part,
+        Domain::Rational,
+        Domain::Float,
+    ];
+    for domain in DOMAINS {
+        for (_, _, what) in HELD {
+            if let Held::Operation(_) = what {
+                let _ = domain.held(check, what);
+            }
+        }
+    }
+}
+
+/// Whether a member gives a tuple: the result and its equation, as an
+/// operation of the machine does, which is no operator where it is
+/// printed.
+fn gives_tuple<'s>(
+    check: &mut Ck<'s>,
+    block: &'s std::sync::Arc<luminus_terms::Block>,
+    member: luminus_terms::Member,
+) -> Elab<bool> {
+    let target = check.run_mut().import(block, member);
+    let mut type_ = check.declared_type_of(target)?;
+    while let Value::FunctionType(_) = check.weak_head(type_)? {
+        let mut telescope = check.telescope(type_)?;
+        while telescope.given() < telescope.count() {
+            check.bind(&mut telescope)?;
+        }
+        type_ = check.result(&telescope)?;
+    }
+    let weak = check.weak_head(type_)?;
+    Ok(matches!(check.shape(weak)?.0, Shape::TupleType))
 }
 
 /// What a member is the field of, where it is one: the field and the
@@ -912,6 +969,37 @@ pub(crate) fn applied(
     Ok((arguments, type_))
 }
 
+/// Where the table gives the number of an operation no instance of its
+/// trait holding it: LUS1004 where the run has no trait of that role,
+/// naming the form, and LUS2001 where the number has no instance of it,
+/// as a part has no `-`.
+fn no_instance(
+    check: &mut Ck<'_>,
+    node: Node,
+    spelling: Spelling<'_>,
+    operation: Operation,
+    domain: Domain,
+) -> Stop {
+    let role = HELD
+        .iter()
+        .find(|(_, _, what)| *what == Held::Operation(operation))
+        .map(|(role, _, _)| *role);
+    if let Some(role) = role
+        && role_key(check, role).is_none()
+    {
+        return crate::literals::missing(check, node, role, spelling.form());
+    }
+    if role_key(check, domain.former()).is_none() {
+        return crate::literals::missing(check, node, domain.former(), spelling.form());
+    }
+    check.run_mut().error(
+        Code::TypeMismatch,
+        at_node(node),
+        Message::new("{operator} is no operation of this number: the table gives it no instance of the trait that holds it")
+            .with("operator", Named::Text(spelling.form().to_owned())),
+    )
+}
+
 /// LUS2016 at an operator where code runs, at a type that is no number
 /// of the table (`language/values.md`, Where an operator stands): its
 /// operation is neither erased nor an instruction, so the operator would
@@ -986,43 +1074,6 @@ fn instance_written(check: &mut Ck<'_>, trait_: Role, type_: Value<Unknown>) -> 
     }
 }
 
-/// The function that decides a comparison of two numbers where it is no
-/// proposition.
-fn decision(relation: Relation, domain: Domain) -> Option<Role> {
-    match domain {
-        Domain::Natural => match relation {
-            Relation::Less => Some(Role::DecideNaturalLess),
-            Relation::LessOrEqual => Some(Role::DecideNaturalLessOrEqual),
-            // `!=` deciding two numbers is `decide_not` of `==`.
-            Relation::Equal | Relation::NotEqual => Some(Role::DecideNaturalEqual),
-        },
-        Domain::Integer => match relation {
-            Relation::Less => Some(Role::DecideIntegerLess),
-            Relation::LessOrEqual => Some(Role::DecideIntegerLessOrEqual),
-            Relation::Equal | Relation::NotEqual => Some(Role::DecideIntegerEqual),
-        },
-        Domain::Part => match relation {
-            Relation::Less => Some(Role::DecidePartLess),
-            Relation::LessOrEqual => Some(Role::DecidePartLessOrEqual),
-            Relation::Equal | Relation::NotEqual => Some(Role::DecidePartEqual),
-        },
-        // A rational is decided nowhere: it is never in the program.
-        Domain::Rational => None,
-        Domain::Float => Some(match relation {
-            Relation::Less => Role::DecideBefore,
-            Relation::LessOrEqual => Role::DecideBeforeOrSame,
-            Relation::Equal => Role::DecideSame,
-            Relation::NotEqual => Role::DecideNotSame,
-        }),
-        Domain::Machine => Some(match relation {
-            Relation::Less => Role::DecideFixedIntegerLess,
-            Relation::LessOrEqual => Role::DecideFixedIntegerLessOrEqual,
-            Relation::Equal => Role::DecideFixedIntegerEqual,
-            Relation::NotEqual => Role::DecideFixedIntegerNotEqual,
-        }),
-    }
-}
-
 /// Whether a member is the one a role names.
 pub(crate) fn plays(
     check: &mut Ck<'_>,
@@ -1036,60 +1087,86 @@ pub(crate) fn plays(
         .is_some_and(|(played, its)| std::sync::Arc::ptr_eq(played, block) && its == member)
 }
 
+/// The decision of a comparison at a former: the field of its
+/// `DecidableOrder` or `DecidableEquality` that runs, and where it has
+/// none, the `ghost` one of its `Order` (`language/tokens.md`, Operators).
+/// `!=` with no decision of its own is the negation of `==`: the second
+/// says so. None where the former has neither.
+fn decision_at<'s>(
+    check: &mut Ck<'s>,
+    former: Key,
+    relation: Relation,
+) -> Elab<Option<(Admitted<'s>, bool)>> {
+    if let Some(found) = held(check, former, Held::Decision(relation))? {
+        return Ok(Some((found, false)));
+    }
+    let (relation, negated) = match relation {
+        Relation::NotEqual => (Relation::Equal, true),
+        other => (other, false),
+    };
+    Ok(held(check, former, Held::Ghost(relation))?.map(|found| (found, negated)))
+}
+
 /// The decision the table gives a proposition by the member at its head
-/// (`language/values.md`, Deciding a proposition): the order of a number
-/// is decided by the decision of that order at that number, and `Equal`
-/// at a number by the decision of its equality. None for any other head.
-/// O(the rows).
-pub(crate) fn decision_by_head(
-    check: &mut Ck<'_>,
-    block: &std::sync::Arc<luminus_terms::Block>,
+/// (`language/values.md`, Deciding a proposition): the order of a type is
+/// decided by the decision of that order, and `Equal` at a type by the
+/// decision of its equality. None for any other head, and where the
+/// decision is the negation of another.
+pub(crate) fn decision_by_head<'s>(
+    check: &mut Ck<'s>,
+    block: &'s std::sync::Arc<luminus_terms::Block>,
     member: luminus_terms::Member,
     arguments: Option<luminus_kernel::Arguments>,
-) -> Elab<Option<Role>> {
-    const DOMAINS: [Domain; 6] = [
-        Domain::Natural,
-        Domain::Integer,
-        Domain::Machine,
-        Domain::Part,
-        Domain::Rational,
-        Domain::Float,
-    ];
-    for (operation, relation) in [
-        (Operation::Less, Relation::Less),
-        (Operation::LessOrEqual, Relation::LessOrEqual),
-    ] {
-        for domain in DOMAINS {
-            if let Some(role) = row(operation, domain)
-                && plays(check, block, member, role)
-            {
-                return Ok(decision(relation, domain));
-            }
-        }
-    }
+) -> Elab<
+    Option<(
+        &'s std::sync::Arc<luminus_terms::Block>,
+        luminus_terms::Member,
+    )>,
+> {
     if let Some(arguments) = arguments
         && arguments.count() == 3
         && plays(check, block, member, Role::Equal)
     {
         let type_ = check.argument_at(arguments, 0)?;
-        let numeric = match check.numeric(type_) {
-            Ok(numeric) => numeric,
-            Err(luminus_kernel::Refusal::Stuck(_)) => return Ok(None),
-            Err(luminus_kernel::Refusal::Wrong(wrong)) => return Err(wrong.into()),
+        let weak = check.weak_head(type_)?;
+        let (Shape::Rigid(former, _), _) = check.shape(weak)? else {
+            return Ok(None);
         };
-        // IEEE 754's `==` is no `Equal`.
-        return Ok(Domain::of(numeric)
-            .filter(|domain| *domain != Domain::Float)
-            .and_then(|domain| decision(Relation::Equal, domain)));
+        if !is_former(check, &former) {
+            return Ok(None);
+        }
+        return Ok(
+            match decision_at(check, key_of(&former), Relation::Equal)? {
+                Some((found, false)) => Some(found),
+                _ => None,
+            },
+        );
     }
-    Ok(None)
+    let Some((Held::Operation(operation), former)) = held_by(check, block, member)? else {
+        return Ok(None);
+    };
+    let Some(relation) = operation.relation() else {
+        return Ok(None);
+    };
+    Ok(match decision_at(check, former, relation)? {
+        Some((found, false)) => Some(found),
+        _ => None,
+    })
 }
 
-/// The decision the table gives `Not(Equal(a, b))` at a number whose
-/// `!=` has one of its own, the machine's and the floats': `decide_not`
-/// of a decision that runs reads its proposition as a key, which an
-/// operand of the program is not. None elsewhere.
-pub(crate) fn negated_equality(check: &mut Ck<'_>, equal: Value<Unknown>) -> Elab<Option<Role>> {
+/// The decision of `Not(Equal(a, b))` at a type whose `!=` runs, a field
+/// of its `DecidableEquality`: `decide_not` of a decision that runs reads
+/// its proposition as a key, which an operand of the program is not.
+/// None elsewhere.
+pub(crate) fn negated_equality<'s>(
+    check: &mut Ck<'s>,
+    equal: Value<Unknown>,
+) -> Elab<
+    Option<(
+        &'s std::sync::Arc<luminus_terms::Block>,
+        luminus_terms::Member,
+    )>,
+> {
     let weak = check.weak_head(equal)?;
     let (Shape::Rigid(mentioned, Some(arguments)), _) = check.shape(weak)? else {
         return Ok(None);
@@ -1101,32 +1178,86 @@ pub(crate) fn negated_equality(check: &mut Ck<'_>, equal: Value<Unknown>) -> Ela
         return Ok(None);
     }
     let type_ = check.argument_at(arguments, 0)?;
-    let numeric = match check.numeric(type_) {
-        Ok(numeric) => numeric,
-        Err(luminus_kernel::Refusal::Stuck(_)) => return Ok(None),
-        Err(luminus_kernel::Refusal::Wrong(wrong)) => return Err(wrong.into()),
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(former, _), _) = check.shape(weak)? else {
+        return Ok(None);
     };
-    Ok(match Domain::of(numeric) {
-        Some(domain @ Domain::Machine) => decision(Relation::NotEqual, domain),
-        _ => None,
-    })
+    if !is_former(check, &former) {
+        return Ok(None);
+    }
+    held(check, key_of(&former), Held::Decision(Relation::NotEqual))
 }
 
-/// The name of the library a comparison stands for: the proposition
-/// where a sort is expected, and the function that decides it anywhere
-/// else. `Equal` is the equality of any type; an order is the operation
-/// of the table at that number.
-fn related(relation: Relation, domain: Option<Domain>, proposition: bool) -> Option<Role> {
-    match (proposition, relation) {
-        // IEEE 754's `==` of two floats, where `0.0 == -0.0`.
-        (true, Relation::Equal | Relation::NotEqual) if matches!(domain, Some(Domain::Float)) => {
-            Some(Role::Same)
+/// What an operation is written as: a role of the library, where no
+/// instance says it (`Equal`, the orders of two floats), or the member a
+/// field of an instance holds.
+#[derive(Clone, Copy)]
+enum Callee<'s> {
+    Role(Role),
+    Member(
+        &'s std::sync::Arc<luminus_terms::Block>,
+        luminus_terms::Member,
+    ),
+}
+
+impl<'s> Callee<'s> {
+    /// The callee, mentioned where the operation stands.
+    fn typed(self, check: &mut Ck<'s>, node: Node, form: &'static str) -> Elab<Typed<Unknown>> {
+        match self {
+            Self::Role(role) => library(check, node, role, form),
+            Self::Member(block, member) => crate::resolve::member(check, block, member),
         }
-        (true, Relation::Equal | Relation::NotEqual) => Some(Role::Equal),
-        (true, Relation::Less) => row(Operation::Less, domain?),
-        (true, Relation::LessOrEqual) => row(Operation::LessOrEqual, domain?),
-        (false, relation) => decision(relation, domain?),
     }
+}
+
+/// What a comparison stands for: the proposition where a sort is
+/// expected, and the function that decides it anywhere else, with
+/// whether that decides the negation, `!=` as `decide_not` of `==`.
+/// `Equal` is the equality of any type; an order and a decision are the
+/// fields of the instances at the former of the operands. Two floats are
+/// what no instance says: IEEE 754's orders and `Same`.
+fn related<'s>(
+    check: &mut Ck<'s>,
+    relation: Relation,
+    domain: Option<Domain>,
+    proposition: bool,
+) -> Elab<Option<(Callee<'s>, bool)>> {
+    let float = matches!(domain, Some(Domain::Float));
+    Ok(match (proposition, relation) {
+        // IEEE 754's `==` of two floats, where `0.0 == -0.0`.
+        (true, Relation::Equal | Relation::NotEqual) if float => {
+            Some((Callee::Role(Role::Same), false))
+        }
+        (true, Relation::Equal | Relation::NotEqual) => Some((Callee::Role(Role::Equal), false)),
+        (true, Relation::Less) if float => Some((Callee::Role(Role::Before), false)),
+        (true, Relation::LessOrEqual) if float => Some((Callee::Role(Role::BeforeOrSame), false)),
+        (false, relation) if float => Some((
+            Callee::Role(match relation {
+                Relation::Less => Role::DecideBefore,
+                Relation::LessOrEqual => Role::DecideBeforeOrSame,
+                Relation::Equal => Role::DecideSame,
+                Relation::NotEqual => Role::DecideNotSame,
+            }),
+            false,
+        )),
+        (true, Relation::Less) => domain
+            .map(|domain| domain.held(check, Held::Operation(Operation::Less)))
+            .transpose()?
+            .flatten()
+            .map(|(block, member)| (Callee::Member(block, member), false)),
+        (true, Relation::LessOrEqual) => domain
+            .map(|domain| domain.held(check, Held::Operation(Operation::LessOrEqual)))
+            .transpose()?
+            .flatten()
+            .map(|(block, member)| (Callee::Member(block, member), false)),
+        (false, relation) => {
+            let Some(former) = domain.and_then(|domain| role_key(check, domain.former())) else {
+                return Ok(None);
+            };
+            decision_at(check, former, relation)?
+                .map(|((block, member), negated)| (Callee::Member(block, member), negated))
+        }
+    })
 }
 
 /// How an operator is said in an error.
@@ -1427,25 +1558,18 @@ fn arithmetic<'s>(
             ));
         }
     };
-    let name = match (row(operation, domain), spelling) {
-        (Some(name), _) => name,
+    let name = match (domain.held(check, Held::Operation(operation))?, spelling) {
+        (Some((block, member)), _) => Callee::Member(block, member),
         // The table gives the number no instance of the trait: the
         // function over the instance its call is given.
         (None, Spelling::Function(block, member)) => {
             return function_called(check, node, block, member, left, right);
         }
         (None, Spelling::Operator(_)) => {
-            return Err(check.run_mut().error(
-                Code::TypeMismatch,
-                at_node(node),
-                Message::new(
-                    "{operator} is no operation of parts: a part has `+`, `*`, `/` and the orders",
-                )
-                .with("operator", Named::Text(spelling.form().to_owned())),
-            ));
+            return Err(no_instance(check, node, spelling, operation, domain));
         }
     };
-    let function = library(check, node, name, spelling.form())?;
+    let function = name.typed(check, node, spelling.form())?;
     let typed = call_written(
         check,
         node,
@@ -1732,7 +1856,7 @@ fn comparison<'s>(
     } else {
         None
     };
-    let Some(name) = related(relation, domain, proposition) else {
+    let Some((name, negated)) = related(check, relation, domain, proposition)? else {
         if let Spelling::Function(block, member) = spelling {
             // The table gives the operands no order: the function over
             // the instance its call is given.
@@ -1828,22 +1952,17 @@ fn comparison<'s>(
     let [left, right] = operands;
     // An operand that waits on the type the other fixes is taken up
     // once that one is read.
-    let given = if name == Role::Equal {
+    let given = if matches!(name, Callee::Role(Role::Equal)) {
         vec![(Some("left"), left), (Some("right"), right)]
     } else {
         vec![(Some("a"), left), (Some("b"), right)]
     };
     let form = spelling.form();
-    let called = |check: &mut Ck<'_>| {
-        let function = library(check, node, name, form)?;
+    let called = |check: &mut Ck<'s>| {
+        let function = name.typed(check, node, form)?;
         call_written(check, node, function, given)
     };
-    if relation == Relation::NotEqual
-        && matches!(
-            name,
-            Role::DecideNaturalEqual | Role::DecideIntegerEqual | Role::DecidePartEqual
-        )
-    {
+    if negated {
         // `a != b` deciding two numbers is `decide_not` of the decision
         // of `a == b`, its `Objective` a hole the checker decides.
         let part = check.walked_apart(called)?;
@@ -1851,7 +1970,7 @@ fn comparison<'s>(
         let decided = Operand::Walked { node, part };
         return call_written(check, node, function, vec![(Some("decided"), decided)]);
     }
-    if relation != Relation::NotEqual || !matches!(name, Role::Equal | Role::Same) {
+    if relation != Relation::NotEqual || !matches!(name, Callee::Role(Role::Equal | Role::Same)) {
         return called(check);
     }
     // The `Equal` is a part of the `Not`: its events stand there.

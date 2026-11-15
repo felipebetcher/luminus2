@@ -487,9 +487,12 @@ type. The table is the elaborator's (`luminus_elaborator`,
 `operators.rs`). Each module holds the instances it declares by slot, and
 only the module of the trait or of the former may declare one, so a slot
 is read in at most two modules and coherence needs no check across the
-run. The operators are rows of a table of the library's numbers in the
-same module, and so is a call of the function of an operation on its
-operands alone, `Less(a, b)` being `a < b`. An instance is given at the
+run. An operator is the member the field of the instance of its trait
+holds at the former of its operands, read from the instance admitted and
+kept for the run; so is a call of the function of an operation on its
+operands alone, `Less(a, b)` being `a < b`. An instance counts from its
+statement on, as a name does, so the blocks of a file are found from its
+syntax before any type. An instance is given at the
 end of the statement of the binder, after unification and before a
 default, and at the end of the definition where the head was open then;
 the block states it as the argument of the key, and the kernel checks it

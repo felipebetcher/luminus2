@@ -66,11 +66,16 @@ fn decision_of(
 }
 
 /// What the head of a proposition is, read a step at a time.
-pub(crate) enum Head {
+pub(crate) enum Head<'s> {
     /// `Not(Q)`, and `Q`.
     Not(Value<Unknown>),
-    /// A head the table decides: the decision, and the proposition as read.
-    Decided(Role, Value<Unknown>),
+    /// A head the table decides: the decision, a member of a block, and
+    /// the proposition as read.
+    Decided(
+        &'s std::sync::Arc<luminus_terms::Block>,
+        luminus_terms::Member,
+        Value<Unknown>,
+    ),
     /// None the table decides, and it computes no further.
     Undecided,
 }
@@ -78,7 +83,7 @@ pub(crate) enum Head {
 /// The head of a proposition, read before each step of computing it: a
 /// `Not`, or a head the table decides (`operators.rs`,
 /// `decision_by_head`). A loop over the steps. O(the steps).
-pub(crate) fn head(check: &mut Ck<'_>, proposition: Value<Unknown>) -> Elab<Head> {
+pub(crate) fn head<'s>(check: &mut Ck<'s>, proposition: Value<Unknown>) -> Elab<Head<'s>> {
     let mut value = proposition;
     loop {
         let (shape, _) = check.shape(value)?;
@@ -111,9 +116,10 @@ pub(crate) fn head(check: &mut Ck<'_>, proposition: Value<Unknown>) -> Elab<Head
             {
                 return Ok(Head::Not(check.argument_at(arguments, 0)?));
             }
-            if let Some(role) = crate::operators::decision_by_head(check, block, member, arguments)?
+            if let Some((decision, its)) =
+                crate::operators::decision_by_head(check, block, member, arguments)?
             {
-                return Ok(Head::Decided(role, value));
+                return Ok(Head::Decided(decision, its, value));
             }
         }
         let Some(neutral) = neutral else {
@@ -139,10 +145,10 @@ pub(crate) fn decision_value(
     _at: At,
     proposition: Value<Unknown>,
 ) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
-    let (role, read) = match head(check, proposition)? {
-        Head::Decided(role, read) => (role, read),
+    let ((block, member), read) = match head(check, proposition)? {
+        Head::Decided(block, member, read) => ((block, member), read),
         Head::Not(inner) => match crate::operators::negated_equality(check, inner)? {
-            Some(role) => (role, inner),
+            Some(found) => (found, inner),
             None => return Ok(None),
         },
         Head::Undecided => return Ok(None),
@@ -150,9 +156,8 @@ pub(crate) fn decision_value(
     let Some(arguments) = decided_at(check, read)? else {
         return Ok(None);
     };
-    let Some(value) = crate::contents::library_value(check, role, &arguments)? else {
-        return Ok(None);
-    };
+    let target = check.run_mut().import(block, member);
+    let value = check.member_at(target, &arguments)?;
     let Some(type_) = crate::contents::library_value(check, Role::Decision, &[proposition])? else {
         return Ok(None);
     };
