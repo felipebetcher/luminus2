@@ -41,7 +41,7 @@ use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Asked, Conversion, Environment, Typed, Value, Wrong};
-use luminus_syntax::{Expression, Node, Statement, StatementForm, SyntaxTree};
+use luminus_syntax::{BinderForm, Expression, Node, Statement, StatementForm, SyntaxTree};
 use luminus_terms::{Block, Member, Read, Stating, Term, Unknown};
 
 use crate::elaboration::{Ck, Elab, Elaboration, Stop, attempt, give_up, node as at_node};
@@ -540,6 +540,28 @@ fn texts() -> &'static Texts {
     })
 }
 
+/// The names of the binders of a role's expected type, in the order its
+/// text writes them: what a call the elaborator writes names, read at
+/// their places (`expression.rs`, `call_written`). None for a role with
+/// no text, or one whose type is no function type.
+pub(crate) fn binder_names(role: Role) -> Option<Vec<Option<&'static str>>> {
+    role.expected()?;
+    let (statement, node) = text(role, None);
+    let Expression::Function { binders, .. } = statement.expression(node) else {
+        return None;
+    };
+    Some(
+        binders
+            .map(|binder| match statement.binder(binder) {
+                BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
+                    Some(statement.token_text(name))
+                }
+                BinderForm::Variadic | BinderForm::Error => None,
+            })
+            .collect(),
+    )
+}
+
 /// The statement of a part of an expected type, and the node of its type.
 fn text(role: Role, part: Option<u32>) -> (Statement<'static>, Node) {
     let texts = texts();
@@ -560,9 +582,12 @@ fn text(role: Role, part: Option<u32>) -> (Statement<'static>, Node) {
 /// (Agda's `BUILTIN`, `Agda.TypeChecking.Rules.Builtin`, checked against
 /// the type its table writes): the walk reads the text by role, the
 /// kernel converts it with the declared type, which fills its holes,
-/// and the binders of both agree in name, in mark and in whether a call
-/// writes them, which is how a call places its entries (`expression.rs`,
-/// `call_written`). A `type` is checked so at its former and at each
+/// and the binders of both agree in mark and in whether a call writes
+/// them, which is how a call places its entries. Their names are not
+/// compared: a call the elaborator writes names the binders of the text,
+/// read at the place they have in it (`binder_names`, `expression.rs`,
+/// `call_written`), so a declaration names its binders as it likes. A
+/// `type` is checked so at its former and at each
 /// constructor the text lists, a constructor binder by binder. What does not fit is LUS1015 at the
 /// attribute, and a role the text reads that the run does not play is
 /// LUS1004 there. Nothing the walk did stays.
@@ -736,9 +761,8 @@ fn by_binders(
     })
 }
 
-/// Whether two function types have binders of one name and one mark
-/// each, written or left out alike; true of two types that are no
-/// function types.
+/// Whether two function types have binders of one mark each, written or
+/// left out alike; true of two types that are no function types.
 fn signatures_agree(
     check: &mut Ck<'_>,
     expected: Value<Unknown>,
@@ -755,9 +779,7 @@ fn signatures_agree(
     Ok(expected.len() == declared.len()
         && expected.iter().zip(&declared).all(|(expected, declared)| {
             let written = |sign: &luminus_kernel::Sign| sign.asked == Asked::Written;
-            (expected.name.is_none() || expected.name == declared.name)
-                && expected.mark == declared.mark
-                && written(expected) == written(declared)
+            expected.mark == declared.mark && written(expected) == written(declared)
         }))
 }
 
@@ -850,5 +872,23 @@ impl<'s> Elaboration<'s> {
             .iter()
             .find(|(played, _)| *played == role)
             .map(|(_, member)| *member)
+    }
+
+    /// The role a member plays, of the block in work where `block` is
+    /// none: from the roles of its module. O(1) expected, and the roles
+    /// of the block in work for one of it.
+    pub(crate) fn played_by(&self, block: Option<&Arc<Block>>, member: Member) -> Option<Role> {
+        let Some(block) = block else {
+            return self
+                .roles_in_work
+                .iter()
+                .find(|(_, its)| *its == member)
+                .map(|(role, _)| *role);
+        };
+        self.names.role_of(block, member).or_else(|| {
+            self.program
+                .home(Arc::as_ptr(block) as usize)
+                .and_then(|module| module.names.role_of(block, member))
+        })
     }
 }

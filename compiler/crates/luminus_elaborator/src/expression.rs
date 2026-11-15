@@ -1933,8 +1933,9 @@ pub(crate) fn walked(check: &mut Ck<'_>, node: Node) -> Elab<Operand> {
 
 /// The rule of a call of a function of the library, over operands the
 /// checker gives: each fills the binder of its name where it has one
-/// and the function a binder so named, and the next binder that writes
-/// no default otherwise. A binder none fills is left out, as in a call
+/// and the function a binder so named, the name of a role's binder being
+/// the one its expected text writes, and the next binder that writes no
+/// default otherwise. A binder none fills is left out, as in a call
 /// of the source.
 pub(crate) fn call_written(
     check: &mut Ck<'_>,
@@ -1944,13 +1945,26 @@ pub(crate) fn call_written(
 ) -> Elab<Typed<Unknown>> {
     let telescope = check.telescope(function.type_())?;
     let signs = check.signature(&telescope)?;
+    // A role's binders are named as its text names them, which the
+    // declaration fits by place (`roles.rs`, `fits_expected`); any other
+    // function's as it declares them.
+    let callee = check.value(&function)?;
+    let texts = match check.member_alone(callee)? {
+        Some(mentioned) => check
+            .run()
+            .played_by(mentioned.block, mentioned.member)
+            .and_then(crate::roles::binder_names)
+            .filter(|names| names.len() == signs.len()),
+        None => None,
+    };
     let mut filled: Vec<Option<Operand>> = (0..signs.len()).map(|_| None).collect();
     let mut by_position = Vec::new();
     for (name, operand) in operands {
-        let named = name.and_then(|name| {
-            signs
+        let named = name.and_then(|name| match &texts {
+            Some(texts) => texts.iter().position(|text| *text == Some(name)),
+            None => signs
                 .iter()
-                .position(|sign| sign.name.as_deref() == Some(name))
+                .position(|sign| sign.name.as_deref() == Some(name)),
         });
         match named.filter(|position| filled[*position].is_none()) {
             Some(position) => filled[position] = Some(operand),

@@ -316,6 +316,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// The member a value is, as it stands, nothing opened: a former, a
+    /// constructor or a declared member alone, or a definition alone.
+    /// None for any other value. O(1).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn member_alone(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<Mentioned<'s>>, Wrong> {
+        Ok(match self.state.force(&self.run, value)? {
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                node.arguments
+                    .is_none()
+                    .then(|| self.mentioned(node.mention))
+            }
+            Value::Neutral(neutral) => match self.state.region.neutrals[neutral.0] {
+                crate::rules::value::NeutralNode {
+                    head: crate::rules::value::Head::Definition(mention),
+                    of: None,
+                    elimination: None,
+                    ..
+                } => Some(self.mentioned(mention)),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
     fn flexible_shape(&self, flexible: Flexible<R::Unknown>) -> (R::Unknown, Environment) {
         let node = self.state.region.flexibles[flexible.0];
         (node.unknown, node.environment)

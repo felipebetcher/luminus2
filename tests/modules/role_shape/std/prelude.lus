@@ -19,8 +19,9 @@ public symmetry = function (T: Type = _, a: T = _, b: T = _, equal: a == b) -> a
     equal
 };
 
-// Its type is right, but the compiler names the hypotheses `ab` and `bc`.
-#[role(transitivity)] //~ ERROR LUS1015
+// Its type is right, and it names its hypotheses as it likes: a call the
+// compiler writes names them as the role's text does, by their places.
+#[role(transitivity)]
 public transitivity = function (T: Type = _, a: T = _, b: T = _, c: T = _, first: a == b, second: b == c) -> a == c {
     match second {
         .Reflexivity { first }

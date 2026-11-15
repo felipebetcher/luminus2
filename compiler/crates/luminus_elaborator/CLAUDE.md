@@ -169,7 +169,11 @@ a second declaration is LUS1007, a shape the rule does not read LUS1015
 LUS1004, naming the form. A role the elaborator writes into terms carries
 the type it is read at, as source text beside its variant, and a
 declaration of another type is LUS1015 at its attribute (`roles.rs`,
-`fits_expected`). A rule of the kernel that asks for a member
+`fits_expected`). A call the elaborator writes fills a written binder by
+its place and a binder with a default by its name
+(`expression.rs`, `call_with_defaults`), so the names of a role's
+binders with a default are compared there and those of its written
+binders are the declaration's. A rule of the kernel that asks for a member
 by the member its role names (`Run::stated`) is answered from the index
 of each module's roles by that member (`Names::stated`,
 `Elaboration::stating_role`).
