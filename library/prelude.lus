@@ -164,6 +164,7 @@ public Result = type (T: Type, E: Type) {
 // A decision that runs about an erased proposition. Both fields are erased,
 // and `free` before `type` says that the tag runs: in the program Dec(P) is a
 // boolean whose meaning the checker remembers.
+#[role(Decision)]
 public Decision = free type (P: ghost Type) {
     public Yes(proof: P = _),
     public No(refutation: Not(P) = _),

@@ -77,6 +77,7 @@ public Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
     Equal(from, to)
 };
 
+#[role(Decision)]
 public Decision = free type (P: ghost Type) {
     public Yes(proof: P = _),
     public No(refutation: Not(P) = _),

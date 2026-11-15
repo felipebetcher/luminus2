@@ -1204,6 +1204,10 @@ pub(crate) fn own(check: &mut Ck<'_>, member: Member) -> Elab<Typed<Unknown>> {
 /// `public` name of the prelude (`resolve.rs`).
 fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknown>> {
     let written = check.run().statement.token_text(name);
+    // A name of the expected type of a role is a role (`roles.rs`).
+    if check.run().reading_role.is_some() && check.run().find(written).is_none() {
+        return crate::roles::mention_in_text(check, written);
+    }
     if crate::loops::loop_named(check, written).is_some() {
         return Err(crate::loops::misplaced_name(check, node, &[]));
     }

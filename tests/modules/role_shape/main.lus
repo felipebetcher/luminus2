@@ -1,0 +1,5 @@
+// A declaration under `std` that plays a role at a type other than the
+// one the role is read at is refused at its attribute (library.md,
+// Roles); here, in the `std` of this test.
+
+one: Natural = .Successor(.Zero);

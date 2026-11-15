@@ -1,0 +1,71 @@
+// A prelude of the program's own whose lemmas play roles at the wrong
+// type: each is refused at its attribute, and plays nothing
+// (library.md, Roles).
+
+#[role(Unit)]
+public Unit = proposition type { public () };
+
+#[role(Empty)]
+public Empty = proposition type { };
+
+#[role(Equal)]
+public Equal = proposition type (T: Type = _, left: T, right: T) {
+    public Reflexivity: Self(left, left),
+};
+
+// Its result is its hypothesis, not the sides swapped.
+#[role(symmetry)] //~ ERROR LUS1015
+public symmetry = function (T: Type = _, a: T = _, b: T = _, equal: a == b) -> a == b {
+    equal
+};
+
+// Its type is right, but the compiler names the hypotheses `ab` and `bc`.
+#[role(transitivity)] //~ ERROR LUS1015
+public transitivity = function (T: Type = _, a: T = _, b: T = _, c: T = _, first: a == b, second: b == c) -> a == c {
+    match second {
+        .Reflexivity { first }
+    }
+};
+
+// `a` and `b` are written at each call, where the compiler leaves them out.
+#[role(congruence)] //~ ERROR LUS1015
+public congruence = function (
+    A: Type = _,
+    B: Type = _,
+    f: ghost function (x: A) -> B,
+    a: A,
+    b: A,
+    equal: a == b,
+) -> f(a) == f(b) {
+    match equal {
+        .Reflexivity { .Reflexivity }
+    }
+};
+
+#[role(Natural)]
+public Natural = type {
+    public Zero,
+    public Successor(predecessor: Self),
+};
+
+// Its first constructor holds a value: the compiler writes `.None` first.
+#[role(Option)] //~ ERROR LUS1015
+public Option = type (T: Type) {
+    public Some(value: T),
+    public None,
+};
+
+#[role(Addition)]
+public Addition = type (T: Type) {
+    public (sum: function (a: T, b: T) -> T),
+};
+
+// An instance the table gives at the `Natural`, here at `Unit`.
+#[role(addition_of_natural)] //~ ERROR LUS1015
+public addition_of_natural: Addition(Unit) = .(sum = function (a, b) { a });
+
+// `length` is read over the role `List`, which this `std` does not play.
+public Sequence = type (T: Type) { public Nil };
+
+#[role(length)] //~ ERROR LUS1004
+public length = function (T: Type = _, items: Sequence(T)) -> Natural { .Zero };

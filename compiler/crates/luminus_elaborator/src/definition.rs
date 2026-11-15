@@ -35,7 +35,9 @@
 //!
 //! A declaration that plays a role a rule of the kernel reads
 //! (`#[role(name)]`) is stated so in its block, and a shape the rule does
-//! not read is LUS1015 at the attribute (`state_role`). Each member whose
+//! not read is LUS1015 at the attribute (`state_role`); one of any other
+//! role is checked against the type the role is read at
+//! (`roles.rs`, `fits_expected`). Each member whose
 //! type has a proposition for its result is stated to give a proof at any
 //! arguments (`state_proofs`).
 //!
@@ -1034,7 +1036,8 @@ fn fraction_of(name: Role) -> Role {
 /// a rule of the kernel reads (`luminus_kernel`, `known.rs`), and checks
 /// the shape: a shape the rule does not read is LUS1015 at the attribute,
 /// and a role it names beside itself that the run does not have is
-/// LUS1004 there.
+/// LUS1004 there. A role no rule of the kernel reads is checked against
+/// its expected type (`roles.rs`, `fits_expected`).
 fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Member>) -> Elab<()> {
     let (Some((name, node)), Some(member)) = (role, member) else {
         return Ok(());
@@ -1311,6 +1314,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::Transitivity
         | Role::Congruence
         | Role::Not
+        | Role::Decision
         | Role::DecideNot
         | Role::NaturalFirstPairsAreAccessible
         | Role::Lexicographic
@@ -1503,6 +1507,8 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
                 .with("role", Named::Text(name.name().to_owned())),
             ));
         }
+    } else {
+        crate::roles::fits_expected(check, name, member, node)?;
     }
     check.run_mut().roles_in_work.push((name, member));
     Ok(())

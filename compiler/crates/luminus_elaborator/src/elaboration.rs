@@ -282,6 +282,9 @@ pub(crate) struct Elaboration<'s> {
     /// The roles the block in work plays, each once a statement declared
     /// it and it stood (`definition.rs`, `state_role`).
     pub(crate) roles_in_work: Vec<(crate::roles::Role, Member)>,
+    /// The role whose expected type the walk reads, where it reads one
+    /// (`roles.rs`, `fits_expected`): its names are roles.
+    pub(crate) reading_role: Option<crate::roles::Reading>,
     imported: Vec<(&'s Arc<Block>, Member)>,
     pub(crate) own: HashMap<&'s str, Own>,
     pub(crate) own_types: HashMap<Member, Vec<Constructor>>,
@@ -438,6 +441,7 @@ impl<'s> Elaboration<'s> {
             names_seen: HashSet::new(),
             roles_read: Vec::new(),
             roles_in_work: Vec::new(),
+            reading_role: None,
             writer: Writer::new(),
             statement,
             statement_index: 0,

@@ -51,8 +51,10 @@ definition plays it.
 - A role is declared once, on the declaration that plays it, by the attribute
   `#[role(name)]` ([Definitions](syntax.md#definitions)). Only a file under
   the root `std` may write it.
-- The checker checks the shape of a role where it is declared. A wrong shape
-  is LUS1015 at the attribute, and so is a name that is no role.
+- The checker checks the shape of a role where it is declared, against the
+  type the checker reads it at. A wrong shape is LUS1015 at the attribute,
+  and so is a name that is no role. That type names other roles, and one of
+  them that no declaration plays before it is LUS1004 there.
 - Two declarations of one role are LUS1007 at the later one, as two
   definitions of one name in one file are. The first in the order of the
   names of the modules, then of the statements, plays the role. A role the
@@ -83,7 +85,9 @@ file binds that name to. The roles are:
   `natural` and `integer`
   ([Conversion and equality](theory.md#conversion-and-equality),
   [Decided arithmetic](proofs.md#decided-arithmetic));
-- the traits of the operators ([Traits and instances](tokens.md#traits-and-instances));
+- the traits of the operators ([Traits and instances](tokens.md#traits-and-instances)),
+  and `Not` and `Decision`, which a comparison that decides gives
+  ([Operators](values.md#operators));
 - the traits of the moves of the search, and the five facts the checker
   states of the tokens it holds ([The search for tokens](tokens.md#the-search-for-tokens));
 - the forms of bytes: `Byte`, `Valid`, `Kept`, `Plain`, `to_bytes`,

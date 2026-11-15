@@ -501,7 +501,11 @@ role is a variant of one enum, `Role`, looked up in one place
 of a scope is searched, so a file that binds the role's name to
 something else changes no role. The run knows the one declaration of
 each role from the syntax before it checks anything, and loads every
-module of roles; each module keeps the roles its blocks play.
+module of roles; each module keeps the roles its blocks play. A
+declaration is checked where it plays its role: a kernel `Known` by its
+rule when the block states it, and every other role against the type
+the compiler reads it at, written once beside its variant as source
+text whose names are roles (`roles.rs`, `fits_expected`).
 
 ## Classes and the count of uses
 
