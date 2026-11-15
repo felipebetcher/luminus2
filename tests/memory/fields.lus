@@ -73,8 +73,9 @@ unlocked = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, 
 };
 
 // A path to a `tracked` field is a projection of the content: the token
-// the cut takes out, never a load. A new token goes back at the mend.
-by_path = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, value)) -> (held: Access(at, _)) {
+// the cut takes out, never a load. A new token goes back at the mend, and
+// since every `Key` is one, the content is as it was.
+by_path = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, value)) -> (held: Access(at, value)) {
     turned(key = at.key);
     (held = _)
 };
