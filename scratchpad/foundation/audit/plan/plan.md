@@ -190,7 +190,7 @@ of stages, `unify.rs`, `stages`). Step 3 is in
   _, ...)` gives `half_of(?n) <= p`, `?n` is `k` only when the
   definition ends, and `keep(at = at, p = 1/3)` needs `1/3 < p` from
   `big`. Accepted is right. Today the search stops with LUS2002 at the
-  call (`request.rs`, `prove`, `Quietly::Blocked`). Waiting needs two
+  call (`moves.rs`, `part_taken`, `Proved::Waits`). Waiting needs two
   things, and the search has neither. First, the request's moves
   reserved in front of the call (`Check::reserve`, a statement whose
   part is walked once answered): the call itself cannot wait as a walk,
