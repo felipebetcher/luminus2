@@ -221,6 +221,11 @@ pub fn elaborate<'s>(
     let mut diagnostics = run.logs.diagnostics.into_vec();
     let mut said = std::collections::HashSet::new();
     diagnostics.retain(|diagnostic| said.insert((diagnostic.code, diagnostic.place)));
+    // A block that said an error does not stand, whichever stage said it:
+    // what mentions it rests on that error.
+    whole &= !diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code.severity() == luminus_diagnostics::Severity::Error);
     let mut rules = Vec::new();
     // Each `type` that nothing binds, with its constructors, is set apart
     // in a block of its own where it mentions no other member, and is

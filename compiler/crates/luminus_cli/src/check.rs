@@ -933,7 +933,7 @@ fn check_file(
                 Gives::Alias(Stands::Failed(failure)) => (Vec::new(), vec![failure.clone()]),
                 _ => continue,
             };
-            let (name, at) = named(export.statement);
+            let (_, at) = named(export.statement);
             found.failed.push(Failed {
                 block: None,
                 statements: vec![export.statement],
@@ -941,7 +941,7 @@ fn check_file(
                 mentions,
                 untyped,
                 heads: Vec::new(),
-                name,
+                name: export.name.clone(),
                 at,
             });
         }
