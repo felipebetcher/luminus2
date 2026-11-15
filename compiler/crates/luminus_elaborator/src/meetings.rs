@@ -34,8 +34,14 @@
 //! erased field (Shared), as Plotkin's same pair of disagreeing terms is
 //! one variable.
 //!
-//! A part that a `match` on a variable leaves different is an erased
-//! field, and is not yet the `match` of the scrutinee over them.
+//! **Read back.** Where the `match` is on a variable, a part its ends
+//! leave different is the `match` of the variable over what each end
+//! leaves, written once the ends are walked (`read_back`): each end knows
+//! the constructor of the variable there, and a later `match` on it reads
+//! the part back, since the variable is that constructor in each branch.
+//! A part that names a field a branch binds, or two ends of one
+//! constructor that leave it different, or a branch of the default, keep
+//! it an erased field, as on any other scrutinee.
 //!
 //! **Waiting in place of walking twice.** What crosses and what opens is
 //! known once every end is walked, and the result of the `match` is what
@@ -108,6 +114,12 @@ pub(crate) struct Meeting<'s> {
     /// an unknown under its binders, with the locals they stand for and
     /// where they begin.
     inner: Vec<Inner>,
+    /// The node of the part whose ends meet.
+    node: Node,
+    /// Where it is a `match` on a variable, the variable, and for each
+    /// end, in the order walked, the number of the constructor the
+    /// variable is there, none where the end knows of none.
+    over: Option<(luminus_kernel::Local<Unknown>, Vec<Option<u32>>)>,
 }
 
 /// The result of a loop's join point, read under its binders.
@@ -130,6 +142,9 @@ struct Crossing {
     opened: Vec<Vec<u32>>,
 }
 
+/// An opened part: the crossings, and the path in each, it stands for.
+type Opened = Vec<(usize, Vec<u32>)>;
+
 /// What the meeting decided.
 struct Decided {
     /// The crossings that cross, by their places.
@@ -137,6 +152,9 @@ struct Decided {
     /// The opened parts, each one erased field of the tuple: for each,
     /// the crossings and paths it stands for.
     shared: Vec<Vec<(usize, Vec<u32>)>>,
+    /// The opened parts that are the `match` of the variable over what
+    /// each end leaves, with that value: no field of the tuple.
+    read: Vec<(Opened, Value<Unknown>)>,
     /// Whether the result is the tuple, or the value alone.
     tuple: bool,
 }
@@ -177,6 +195,8 @@ pub(crate) fn begin<'s>(
         ends: Vec::new(),
         decided: None,
         inner: Vec::new(),
+        node,
+        over: None,
     });
     Ok((run.meetings.len() - 1, result))
 }
@@ -343,9 +363,13 @@ fn met<'s>(
         (true, true) => Some(fixed(check, node, meeting, given)?),
         (true, false) => Some(answered(check, node, meeting, given)?),
     };
+    let on = constructor_here(check, meeting)?;
     let run = check.run_mut();
     let end = run.meetings[meeting].ends.len();
     run.meetings[meeting].ends.push(answers);
+    if let Some((_, ends)) = run.meetings[meeting].over.as_mut() {
+        ends.push(on);
+    }
     let Some(on) = check.waits_on(expected.type_())? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -932,12 +956,24 @@ pub(crate) fn decide(check: &mut Ck<'_>, node: Node, meeting: usize) -> Elab<boo
             }
         }
     }
+    // A part a `match` on a variable leaves different is the `match` of
+    // the variable over what each end leaves.
+    let mut read = Vec::new();
+    let mut erased = Vec::with_capacity(shared.len());
+    for members in shared {
+        match read_back(check, (node, meeting), &members[0])? {
+            Some(value) => read.push((members, value)),
+            None => erased.push(members),
+        }
+    }
+    let shared = erased;
     let tuple = !crosses.is_empty()
         || !check.run().meetings[meeting].written.is_empty()
         || !check.run().meetings[meeting].handed.is_empty();
     check.run_mut().meetings[meeting].decided = Some(Decided {
         crosses,
         shared,
+        read,
         tuple,
     });
     let result = check.run().meetings[meeting].result;
@@ -981,7 +1017,7 @@ pub(crate) fn decide(check: &mut Ck<'_>, node: Node, meeting: usize) -> Elab<boo
 /// value, the opened parts, erased, then the tokens that cross at their
 /// types over those parts.
 fn result_type(check: &mut Ck<'_>, meeting: usize) -> Elab<Typed<Unknown>> {
-    let (written, handed, value, shared, crosses) = {
+    let (written, handed, value, shared, crosses, read) = {
         let meeting = &check.run().meetings[meeting];
         let decided = meeting.decided.as_ref().unwrap();
         (
@@ -990,6 +1026,7 @@ fn result_type(check: &mut Ck<'_>, meeting: usize) -> Elab<Typed<Unknown>> {
             meeting.value.type_(),
             decided.shared.clone(),
             decided.crosses.clone(),
+            decided.read.clone(),
         )
     };
     let mut fields: Vec<(Option<&str>, Value<Unknown>, Option<luminus_terms::Class>)> = Vec::new();
@@ -1039,6 +1076,13 @@ fn result_type(check: &mut Ck<'_>, meeting: usize) -> Elab<Typed<Unknown>> {
                             if *of == at {
                                 let part = check.run().scope[opened_from + group].local;
                                 replacing.push((path.as_slice(), part));
+                            }
+                        }
+                    }
+                    for (members, value) in &read {
+                        for (of, path) in members {
+                            if *of == at {
+                                replacing.push((path.as_slice(), *value));
                             }
                         }
                     }
@@ -1289,8 +1333,161 @@ pub(crate) fn decided_if_read(
     }
 }
 
-/// Whether a decided meeting gives the tuple; a meeting not decided yet
-/// is taken to.
+/// Where the `match` at `node`, whose ends meet, is on a variable: the
+/// variable, by which a part its ends leave different is read back
+/// (`read_back`). A `match` that ends another part's ends tells nothing.
+pub(crate) fn over(check: &mut Ck<'_>, node: Node, variable: luminus_kernel::Local<Unknown>) {
+    let Some(ends) = crate::loops::ends_at(check, node) else {
+        return;
+    };
+    let Some(meeting) = check
+        .run()
+        .context
+        .get::<crate::loops::Ends>(ends)
+        .meeting()
+    else {
+        return;
+    };
+    let at = &mut check.run_mut().meetings[meeting];
+    if at.node == node && at.over.is_none() && at.ends.is_empty() {
+        at.over = Some((variable, Vec::new()));
+    }
+}
+
+/// The number of the constructor the variable a meeting is over is where
+/// the walk stands, where the branches around it say.
+fn constructor_here(check: &mut Ck<'_>, meeting: usize) -> Elab<Option<u32>> {
+    let Some((variable, _)) = check.run().meetings[meeting]
+        .over
+        .as_ref()
+        .map(|(v, e)| (*v, e.len()))
+    else {
+        return Ok(None);
+    };
+    let type_ = check.weak_head(check.local_type(variable))?;
+    let (Shape::Rigid(former, _), _) = check.shape(type_)? else {
+        return Ok(None);
+    };
+    let value = check.weak_head(Value::Local(variable))?;
+    let (Shape::Rigid(constructor, _), _) = check.shape(value)? else {
+        return Ok(None);
+    };
+    let run = check.run();
+    Ok(run
+        .constructors(former.block, former.member)
+        .and_then(|constructors| {
+            constructors
+                .iter()
+                .position(|one| one.member == constructor.member)
+        })
+        .map(|number| number as u32))
+}
+
+/// A part the ends of a `match` on a variable leave different, as the
+/// `match` of the variable over what each end leaves
+/// (`language/syntax.md`, `match`, Tokens): each end knows the
+/// constructor of the variable, the ends of one constructor leave one
+/// value, which names nothing the branch binds, and every constructor
+/// that fits has an end. A later `match` on the variable reads it back,
+/// since the variable is that constructor in each branch. None where
+/// any of this fails: the part is then an erased value with no name.
+/// Time: one comparison for each end, and the `match` written.
+fn read_back(
+    check: &mut Ck<'_>,
+    (node, meeting): (Node, usize),
+    (at, path): &(usize, Vec<u32>),
+) -> Elab<Option<Value<Unknown>>> {
+    let Some((variable, on)) = check.run().meetings[meeting].over.clone() else {
+        return Ok(None);
+    };
+    let depth = check.run().meetings[meeting].depth;
+    let mut values: Vec<(u32, Value<Unknown>)> = Vec::new();
+    for (end, number) in on.iter().enumerate() {
+        if check.run().meetings[meeting].ends[end].is_none() {
+            continue;
+        }
+        let Some(number) = *number else {
+            return Ok(None);
+        };
+        let value = opened_at(check, meeting, end, (*at, path))?;
+        if names_inside(check, value, depth)? {
+            return Ok(None);
+        }
+        match values.iter().find(|(one, _)| *one == number) {
+            Some(&(_, other)) => {
+                if !check.converts_as_it_stands(value, other)? {
+                    return Ok(None);
+                }
+            }
+            None => values.push((number, value)),
+        }
+    }
+    let fixed = check.run().meetings[meeting].crossing.as_ref().unwrap()[*at].type_;
+    let Some((_, type_)) = part_at(check, fixed, path)? else {
+        return Ok(None);
+    };
+    if names_inside(check, type_, depth)? {
+        return Ok(None);
+    }
+    let of = check.weak_head(check.local_type(variable))?;
+    let count = match check.shape(of)? {
+        (Shape::Rigid(former, _), _) => check
+            .run()
+            .constructors(former.block, former.member)
+            .map_or(0, <[_]>::len),
+        _ => return Ok(None),
+    };
+    let environment = check.run().writer.environment_now();
+    let mut branches = Vec::with_capacity(count);
+    for number in 0..count as u32 {
+        let Some(probe) = check.probe(of, Value::Local(variable), number, environment)? else {
+            continue;
+        };
+        let fields: Vec<luminus_kernel::Local<Unknown>> = probe
+            .fields
+            .iter()
+            .filter_map(|field| match field {
+                Value::Local(local) => Some(*local),
+                _ => None,
+            })
+            .collect();
+        let whole = fields.len() == probe.fields.len();
+        check.unprobe(probe);
+        let Some(&(_, value)) = values.iter().find(|(one, _)| *one == number) else {
+            return Ok(None);
+        };
+        if !whole {
+            return Ok(None);
+        }
+        branches.push(luminus_kernel::ProofCase {
+            number,
+            fields,
+            steps: Vec::new(),
+            result: luminus_kernel::ProofPart::Value(value),
+        });
+    }
+    let typed = check.written_typed(type_)?;
+    let expected = check.as_expected(&typed)?;
+    let (_, hole) =
+        crate::expression::unknown_at(check, expected, at_node(node), crate::unknowns::Role::Made)?;
+    let hole = check.value(&hole)?;
+    let Some(unknown) = check.waits_on(hole)? else {
+        return Ok(None);
+    };
+    let cases = luminus_kernel::ProofPart::Cases {
+        scrutinee: variable,
+        motive: Box::new(luminus_kernel::ProofPart::Value(type_)),
+        branches,
+    };
+    // The value, not the unknown: written in a branch where the variable
+    // is that constructor, it is written for it (`luminus_kernel`,
+    // `match_over_variable`).
+    match check.solve_proof(unknown, &[], &[], &cases)? {
+        Ok(()) => Ok(Some(check.force(hole)?)),
+        Err(_) => Ok(None),
+    }
+}
+
 /// Whether a decided meeting gives the tuple; a meeting not decided yet
 /// is taken to.
 pub(crate) fn gives_tuple(check: &Ck<'_>, meeting: usize) -> bool {

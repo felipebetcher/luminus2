@@ -234,7 +234,13 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
             ));
         }
     }
-    check.fill_unknown(walk.placeholder, typed)?;
+    // The part is written where the walk stood, under what its branches
+    // learned: a function or a tuple is bound with its type, written
+    // there (`luminus_kernel`, `fill_unknown`).
+    let under = crate::elaboration::stand_under(check, refined);
+    let filled = check.fill_unknown(walk.placeholder, typed);
+    crate::elaboration::stand_under(check, under);
+    filled?;
     match found {
         Some(found) => fits(check, found, walk.type_, at),
         None => crate::unify::drain(check),

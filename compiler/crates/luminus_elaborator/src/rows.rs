@@ -253,6 +253,13 @@ pub(crate) fn match_rows<'s>(
     subject: Subject,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
+    // A part the ends leave different is read back over a scrutinee that
+    // is a variable (`meetings.rs`, `read_back`).
+    if let Value::Local(variable) = value
+        && check.local_value(variable).is_none()
+    {
+        crate::meetings::over(check, node, variable);
+    }
     let mut rows = Rows {
         places: vec![Place {
             at: Stands::Root,

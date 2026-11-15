@@ -10,6 +10,7 @@ external made: function () -> (count: Count(7));
 external done: function (n: Natural = _, count: Count(n) = _);
 external peek: function (n: Natural = _, count: Count(n) = _) -> (value: u64, count: Count(n));
 Choice = free type { Left, Right };
+external pick: function () -> Choice;
 
 // Both branches give back the token at one type: it leaves the `match`
 // and the search finds it after.
@@ -31,13 +32,34 @@ opened = function (choice: Choice, count: Count(0)) {
     done();
 };
 
-// The opened part keeps nothing the branches do not agree on.
+// Over a variable, the part the branches leave different is the `match`
+// of the variable over what each leaves: after the `match` the count is
+// no `0`, and a later `match` on `choice` reads it back.
 lost = function (choice: Choice, count: Count(0)) -> Count(0) {
     match choice {
         .Left { step(); }
         .Right { }
     };
-    _ //~ ERROR LUS4018 request="Count(0)" candidates="`Count(_)`"
+    _ //~ ERROR LUS4018 request="Count(0)" candidates="`Count(match choice { .0() { 0 + 1 } .1() { 0 } })`"
+};
+read_back = function (choice: Choice, count: Count(0)) {
+    match choice {
+        .Left { step(); }
+        .Right { }
+    };
+    match choice {
+        .Left { known: Count(1) = _; done(); }
+        .Right { known: Count(0) = _; done(); }
+    };
+};
+
+// On any other scrutinee it is an erased value with no name.
+erased = function (count: Count(0)) {
+    match pick() {
+        .Left { step(); }
+        .Right { }
+    };
+    done();
 };
 
 // A cell written on both paths is full after, at a value with no name.
@@ -120,4 +142,20 @@ by_proof = function (same: Equal(Choice.Left, Choice.Left), count: Count(0)) -> 
 head_of_path = function (count: Count(0)) -> (value: u64, count: Count(0)) {
     value = peek().value;
     (value = value, count = _)
+};
+
+// A cell written apart on two paths holds, after, the `match` of the
+// variable over what each wrote, and a later `match` on it reads that
+// back. What a write gives back has no name, so the access is asked by
+// its type (`language/tokens.md`, The search for tokens).
+read_back_cell = function (choice: Choice, at: Pointer(u64), value: ghost u64, held: Access(at, value))
+    -> (got: u64, held: Access(at, _)) {
+    match choice {
+        .Left { mutable at.dereference = 1; }
+        .Right { mutable at.dereference = 2; }
+    };
+    match choice {
+        .Left { known: Access(at, 1) = _; (got = 1, held = known) }
+        .Right { known: Access(at, 2) = _; (got = 2, held = known) }
+    }
 };

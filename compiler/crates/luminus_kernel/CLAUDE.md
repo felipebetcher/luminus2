@@ -95,8 +95,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   value written back as a term, the statements a sequence binds in front
   of the one in work, and the solution of an unknown. A value is written
   as the term that was checked: a `match` on a variable that a
-  computation has since given a value is written as the function of that
-  variable called on the value (`match_over_variable`), since its
+  computation has since given a value, or that a refinement in force
+  makes a constructor, is written as the function of that variable
+  called on the value (`match_over_variable`), since its
   branches were typed under the variable refined, and so is the rest of
   a sequence from a statement that takes such a variable apart, at the
   type of the sequence the statement states (`take_over_variable`).

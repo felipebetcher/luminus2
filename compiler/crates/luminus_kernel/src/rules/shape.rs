@@ -987,9 +987,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The index of a term that is a variable, where the environment
-    /// gives it a value that is no variable and waits. Every binder the
-    /// rules open stands for a variable while they type a term, so such
-    /// a value is one a computation gave since.
+    /// gives it a value that is no variable and waits, or a variable that
+    /// a refinement in force, or a binding, makes a constructor. Every
+    /// binder the rules open stands for a variable while they type a
+    /// term, so such a value is one a computation, or a branch, gave
+    /// since: a `match` the rules typed with the variable free, written
+    /// where the variable is a constructor, would owe the hypotheses of
+    /// the branches that constructor leaves out.
     fn variable_replaced(
         &mut self,
         instance: Instance,
@@ -1000,7 +1004,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let value = match self.state.lookup(environment, index)? {
-            Value::Local(_) => return Ok(None),
+            Value::Local(local) => {
+                let head = self.weak_head(Value::Local(local))?;
+                return Ok(self
+                    .state
+                    .taken(&self.run, head)?
+                    .is_some()
+                    .then_some(index));
+            }
             value => value,
         };
         // A value of a constructor is taken apart as it stands.
