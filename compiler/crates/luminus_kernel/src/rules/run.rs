@@ -791,7 +791,7 @@ impl Default for Limits {
             stack: 2 << 30,
             space: 16 << 30,
             unfoldings: 1 << 10,
-            operations: 1 << 20,
+            operations: 1 << 26,
             merges: 1_000_000,
             splits: 64,
             tuning: Tuning::default(),
