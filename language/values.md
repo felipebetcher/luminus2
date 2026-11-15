@@ -168,9 +168,12 @@ fix writes the call: `addition.sum(a = a, b = b)`. An operator in a
 position that runs where no statement stands to bind it in front
 (**Hoisting**, below) is LUS2016 too: it can run nowhere as written. So `==` and `!=` where code
 runs, at a type outside these, are LUS2016, whose fix writes
-`instance.decide(a, b)` of an instance of `DecidableEquality`. An operator
-at a type to which the table gives no instance of its trait is LUS2001: an
-order of a type that has none is LUS2001.
+`instance.decide(a, b)` of an instance of `DecidableEquality`. Where code
+runs this comes first: the operator is LUS2016 whether or not the table
+gives the type an instance, and the fix is written where it gives one.
+Where nothing runs, an operator at a type to which the table gives no
+instance of its trait is LUS2001: an order of a type that has none is
+LUS2001.
 
 **What it owes.** What an operator owes is a hole, decided by
 [Decided arithmetic](proofs.md#decided-arithmetic). Operands run left to

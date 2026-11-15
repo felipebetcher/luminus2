@@ -1,0 +1,18 @@
+// An operator stands only where its operation is erased or an instruction
+// (`language/values.md`, Where an operator stands). Where code runs, at a
+// type that is no number, it would hide a call, and is LUS2016: its fix
+// writes the call through the instance the table gives, where it gives one.
+Fixed = free type { Of(raw: u32) };
+#[instance]
+addition_of_fixed: Addition(Fixed) = .(sum = function (a, b) { a });
+add = function (a: Fixed, b: Fixed) -> Fixed { a + b }; //~ ERROR LUS2016
+
+// With no instance, the error has no fix, and `==` is LUS2016 too.
+Colour = free type { Red, Green };
+mixed = function (a: Colour, b: Colour) -> Colour { a + b }; //~ ERROR LUS2016
+same = function (a: Colour, b: Colour) -> u8 {
+    match a == b { .Yes { 1 } .No { 0 } } //~ ERROR LUS2016
+};
+
+// Where nothing runs, a type the table gives no order has no `<`.
+Before = function (a: Colour, b: Colour) -> Type { a < b }; //~ ERROR LUS2001

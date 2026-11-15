@@ -230,6 +230,23 @@ impl Operation {
         }
     }
 
+    /// The trait of the table whose instance holds it, and the field
+    /// that is the operation: one of arithmetic, whose operator stands
+    /// for it at a type the table gives an instance (`language/tokens.md`,
+    /// Operators). A comparison is the trait's order.
+    fn trait_and_field(self) -> (Role, &'static str) {
+        match self {
+            Self::Sum => (Role::Addition, "sum"),
+            Self::Difference => (Role::Subtraction, "difference"),
+            Self::Product => (Role::Multiplication, "product"),
+            Self::Quotient => (Role::Division, "quotient"),
+            Self::Remainder => (Role::Remainder, "remainder"),
+            Self::Less | Self::LessOrEqual | Self::Minimum | Self::Maximum => {
+                (Role::DecidableOrder, "decide")
+            }
+        }
+    }
+
     /// The operator written for it, where it has one.
     fn symbol(self) -> Option<&'static str> {
         match self {
@@ -384,6 +401,21 @@ fn key_of(mentioned: &luminus_kernel::Mentioned<'_>) -> Key {
     )
 }
 
+/// Whether a rigid head is a declared former: a `type`, or an `external`
+/// that gives a sort. A constructor is none.
+fn is_former(check: &Ck<'_>, mentioned: &luminus_kernel::Mentioned<'_>) -> bool {
+    use luminus_terms::Read as _;
+    matches!(
+        match mentioned.block {
+            Some(block) => block.declaration(mentioned.member),
+            None => check.run().writer.declaration(mentioned.member),
+        },
+        Some(
+            luminus_terms::Declaration::Former { .. } | luminus_terms::Declaration::External { .. }
+        )
+    )
+}
+
 /// The slot of the table a type is at (`language/tokens.md`, The table
 /// of instances): its head, a declared former, which is the trait, and
 /// the former at the head of its first argument. None where the type is
@@ -401,7 +433,7 @@ pub(crate) fn slot_of(
     let (Shape::Rigid(trait_, Some(arguments)), _) = check.shape(weak)? else {
         return Ok(None);
     };
-    if arguments.count() == 0 {
+    if arguments.count() == 0 || !is_former(check, &trait_) {
         return Ok(None);
     }
     let trait_ = key_of(&trait_);
@@ -411,7 +443,9 @@ pub(crate) fn slot_of(
     }
     let weak = check.weak_head(argument)?;
     match check.shape(weak)? {
-        (Shape::Rigid(former, _), _) => Ok(Some((trait_, key_of(&former)))),
+        (Shape::Rigid(former, _), _) if is_former(check, &former) => {
+            Ok(Some((trait_, key_of(&former))))
+        }
         _ => Ok(None),
     }
 }
@@ -581,6 +615,80 @@ pub(crate) fn from_table(
     }
     crate::elaboration::keep(check, trial);
     Ok(true)
+}
+
+/// LUS2016 at an operator where code runs, at a type that is no number
+/// of the table (`language/values.md`, Where an operator stands): its
+/// operation is neither erased nor an instruction, so the operator would
+/// hide a call. Where the table gives the type an instance of the trait,
+/// the fix writes the call through that instance's field, `field`, with
+/// the operands as its entries; with no such field, or no instance, the
+/// error has no fix.
+fn beyond_numbers(
+    check: &mut Ck<'_>,
+    node: Node,
+    spelling: Spelling<'_>,
+    (trait_, field): (Role, Option<&'static str>),
+    type_: Value<Unknown>,
+    operands: [&Operand; 2],
+) -> Stop {
+    let mut fix = None;
+    if let Some(field) = field
+        && let Some(written) = instance_written(check, trait_, type_)
+    {
+        let statement = check.run().statement;
+        let texts: Option<Vec<&str>> = operands
+            .iter()
+            .map(|operand| match operand {
+                Operand::Node(node) | Operand::Walked { node, .. } => {
+                    Some(statement.node_text(*node))
+                }
+                Operand::LeftOut(_) => None,
+            })
+            .collect();
+        if let Some([a, b]) = texts.as_deref() {
+            fix = Some(format!("{written}.{field}(a = {a}, b = {b})"));
+        }
+    }
+    let run = check.run_mut();
+    let place = run.place(at_node(node));
+    let mut diagnostic = luminus_diagnostics::Diagnostic::new(
+        Code::OperatorCannotBeUsed,
+        place,
+        Message::new(
+            "{operator} at a type that is no number runs a call here, which an operator does not hide: write the call",
+        )
+        .with("operator", Named::Text(spelling.form().to_owned())),
+    );
+    if let Some(fix) = fix {
+        diagnostic = diagnostic.with_edit(place, fix);
+    }
+    run.logs.diagnostics.push(diagnostic);
+    Stop::Reported
+}
+
+/// The name the file writes the instance of a trait at the head of a
+/// type by, where the table holds one.
+fn instance_written(check: &mut Ck<'_>, trait_: Role, type_: Value<Unknown>) -> Option<String> {
+    let (block, member) = check.run_mut().role(trait_)?;
+    let trait_ = (std::sync::Arc::as_ptr(block) as usize, member);
+    let weak = check.weak_head(type_).ok()?;
+    let (Shape::Rigid(former, _), _) = check.shape(weak).ok()? else {
+        return None;
+    };
+    let run = check.run();
+    match run.instance((trait_, key_of(&former))) {
+        InTable::Declared(Some(block), member) => run
+            .names
+            .written(block, member)
+            .map(|(_, text)| text.to_owned()),
+        InTable::Declared(None, member) => run
+            .own
+            .iter()
+            .find(|(_, own)| own.member == Some(member))
+            .map(|(name, _)| (*name).to_owned()),
+        InTable::RestsOn(_) | InTable::Absent => None,
+    }
 }
 
 /// The function that decides a comparison of two numbers where it is no
@@ -866,24 +974,35 @@ fn arithmetic<'s>(
         // Else the operand that has a type of its own, read first.
         left = typed(check, left)?;
         right = typed(check, right)?;
-        let mut other = false;
+        let mut other = None;
         for operand in [&left, &right] {
             match numeric_of(check, operand)? {
                 Some(numeric) => {
-                    let Operand::Walked { .. } = operand else {
+                    let Operand::Walked { part, .. } = operand else {
                         continue;
                     };
                     domain = Domain::of(numeric);
-                    other = domain.is_none();
+                    other = domain.is_none().then(|| part.type_());
                     break;
                 }
                 None => continue,
             }
         }
-        if other {
+        if let Some(type_) = other {
             if let Spelling::Function(block, member) = spelling {
                 // The function over any instance of its trait.
                 return function_called(check, node, block, member, left, right);
+            }
+            if !matches!(check.standing(), Standing::Erased) {
+                let (trait_, field) = operation.trait_and_field();
+                return Err(beyond_numbers(
+                    check,
+                    node,
+                    spelling,
+                    (trait_, Some(field)),
+                    type_,
+                    [&left, &right],
+                ));
             }
             return Err(check.run_mut().error(
                 Code::TypeMismatch,
@@ -1235,6 +1354,31 @@ fn comparison<'s>(
             // the instance its call is given.
             let [left, right] = operands;
             return function_called(check, node, block, member, left, right);
+        }
+        // A comparison that decides where code runs, at a type that is
+        // no number: a call the operator would hide.
+        if !proposition
+            && domain.is_none()
+            && !matches!(check.standing(), Standing::Erased)
+            && let Some(type_) = operands.iter().find_map(|operand| match operand {
+                Operand::Walked { part, .. } => Some(part.type_()),
+                _ => None,
+            })
+        {
+            let trait_ = match relation {
+                Relation::Equal => (Role::DecidableEquality, Some("decide")),
+                Relation::NotEqual => (Role::DecidableEquality, None),
+                Relation::Less | Relation::LessOrEqual => (Role::DecidableOrder, None),
+            };
+            let [left, right] = &operands;
+            return Err(beyond_numbers(
+                check,
+                node,
+                spelling,
+                trait_,
+                type_,
+                [left, right],
+            ));
         }
         return Err(if untyped {
             check.run_mut().error(
