@@ -169,7 +169,10 @@ pub enum Operator {
     /// A function written with another kind than its type: the rule of a
     /// function asks the kind of its type.
     Kind,
-    /// A binder of a function written with a mark its type does not give.
+    /// A binder of a function written with a mark its type does not give,
+    /// which holds the value otherwise at some instance or which the type
+    /// cannot have (`other_holding`): two marks that hold it alike are one
+    /// binder.
     Mark,
     /// A binder of a function written a key where its type has none, or
     /// none where its type has one: the rule of a function asks that the
@@ -455,17 +458,17 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
             };
             term(found, block, Operator::Kind, seen, Edit::Kind(other));
             for binder in 0..binders.len() {
-                let mark = match binders.get(binder).mark {
-                    Some(Class::Ghost) => Some(Class::Linear),
-                    _ => Some(Class::Ghost),
-                };
-                term(
-                    found,
-                    block,
-                    Operator::Mark,
-                    seen,
-                    Edit::Mark { binder, mark },
-                );
+                let written = binders.get(binder);
+                if let Some(mark) = other_holding(block, written.mark, written.type_) {
+                    let mark = Some(mark);
+                    term(
+                        found,
+                        block,
+                        Operator::Mark,
+                        seen,
+                        Edit::Mark { binder, mark },
+                    );
+                }
                 term(found, block, Operator::Key, seen, Edit::Key { binder });
             }
             term(found, block, Operator::ExtraBinder, seen, Edit::ExtraBinder);
@@ -1065,6 +1068,25 @@ fn head(block: &Block, type_: Term) -> Option<(&Block, Member)> {
         return None;
     };
     resolve(block, target)
+}
+
+/// A mark that holds a value of `type_` otherwise than `mark` does at
+/// some instance, or that the type cannot have. `linear` holds a `free`
+/// value once and stands on no type out of the program; `ghost` holds
+/// any value used once or in the program otherwise. A binder with no mark
+/// takes `ghost` where its type is stated used once or in the program,
+/// and `linear` where it is stated `ghost` or a proposition. Where no
+/// class is stated, no one mark changes every class (`ghost` none on a
+/// `ghost` type, `linear` none on a `linear` one), so there is none.
+fn other_holding(block: &Block, mark: Option<Class>, type_: Term) -> Option<Class> {
+    match mark {
+        Some(Class::Ghost | Class::Tracked | Class::Proposition) => Some(Class::Linear),
+        Some(Class::Free | Class::Linear) => Some(Class::Ghost),
+        None => match head(block, type_).and_then(|(other, member)| sort_class(other, member))? {
+            Class::Free | Class::Linear | Class::Tracked => Some(Class::Ghost),
+            Class::Ghost | Class::Proposition => Some(Class::Linear),
+        },
+    }
 }
 
 /// The former a closed type is of, with its block, its parameters and

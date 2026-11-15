@@ -1,0 +1,13 @@
+// syntax.md, Tuple types, and theory.md, The class: two tuple types, and two
+// function types, are one binder for binder with the same marks; two marks
+// are one where they hold the value alike at every instance.
+Same = type (T: Type, U: Type) { Shown(equal: T == U) };
+names: Same((a: u64, b: u64), (x: u64, y: u64)) = .Shown(.Reflexivity);
+marks: Same((a: u64, b: u64), (a: u64, b: ghost u64)) = .Shown(.Reflexivity); //~ ERROR LUS2001
+no_change: Same((a: u64, b: u64), (a: u64, b: free u64)) = .Shown(.Reflexivity);
+apart = function (p: Equal((a: u64), (a: ghost u64))) -> Empty { p };
+
+as_free: function (a: free u64) -> u64 = function (a: u64) -> u64 { 0 };
+as_ghost: function (a: u64) -> u64 = function (a: ghost u64) -> u64 { 0 }; //~ ERROR LUS2001
+tracked_on_tracked = function (T: tracked Type, f: function (x: tracked T) -> u64) -> (g: function (x: T) -> u64) { (g = f) };
+not_known = function (T: Type, f: function (x: linear T) -> u64) -> (g: function (x: T) -> u64) { (g = f) }; //~ ERROR LUS2001

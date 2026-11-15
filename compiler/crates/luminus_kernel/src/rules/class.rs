@@ -125,6 +125,12 @@ impl TypeClass {
         }
     }
 
+    /// Whether both answers are known, whatever the type variables stand
+    /// for.
+    fn known(self) -> bool {
+        self.in_program != Answer::Maybe && self.used_once != Answer::Maybe
+    }
+
     /// Whether two values of the type convert whatever they are: it is a
     /// proposition or a token.
     #[must_use]
@@ -295,6 +301,29 @@ impl Held {
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
+/// Whether two marks hold a value of a type of this class alike at every
+/// instance, at each class an answer not known may come to, and the type
+/// can have both.
+fn held_alike(left: Option<Class>, right: Option<Class>, class: TypeClass) -> bool {
+    let fits = |mark: Option<Class>| {
+        mark.and_then(|mark| class.refuses(mark))
+            != Some(crate::rules::count::FaultKind::MarkDoesNotFit)
+    };
+    if !fits(left) || !fits(right) {
+        return false;
+    }
+    let either = |answer| match answer {
+        Answer::Maybe => [Answer::No, Answer::Yes],
+        known => [known, known],
+    };
+    either(class.in_program).into_iter().all(|in_program| {
+        either(class.used_once).into_iter().all(|used_once| {
+            let class = TypeClass::of(in_program, used_once);
+            Held::of(left, class) == Held::of(right, class)
+        })
+    })
+}
+
 /// An answer that read a class, and whether it is final: one that read a
 /// `type` of the block in work that lacks constructors, or a kind that is
 /// the least so far, may be another once the block is whole.
@@ -332,6 +361,61 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         } else {
             Answered::Final(value)
         }
+    }
+
+    /// Whether two binders of one type, marked `left` and `right`, are
+    /// one binder (`language/theory.md`, The class: a function type
+    /// carries the marks of its binders): the same mark, or two that hold
+    /// the value alike at every instance of the class. So `(b: free u64)`
+    /// is `(b: u64)`, `(x: tracked T)` with `T: tracked Type` is `(x: T)`,
+    /// and `(x: linear T)` with `T: Type` is not.
+    ///
+    /// # Errors
+    ///
+    /// What the class refuses but the unknown it waits on, which is the
+    /// answer.
+    pub(crate) fn marks_one(
+        &mut self,
+        left: Option<Class>,
+        right: Option<Class>,
+        type_: Value<R::Unknown>,
+    ) -> Result<Conversion<R::Unknown>, Wrong> {
+        if left == right {
+            return Ok(Conversion::Equal);
+        }
+        match self.class_of(type_) {
+            Ok(class) if held_alike(left, right, class) => Ok(Conversion::Equal),
+            Ok(_) => Ok(Conversion::Different),
+            Err(Refusal::Stuck(unknown)) => Ok(Conversion::Stuck(unknown)),
+            Err(Refusal::Wrong(wrong)) => Err(wrong),
+        }
+    }
+
+    /// Whether two binders, of two types that may differ, are apart by
+    /// their marks: both classes known, and the two marks hold the values
+    /// otherwise. None where a class is not known or waits.
+    ///
+    /// # Errors
+    ///
+    /// What the classes refuse but an unknown they wait on.
+    pub(crate) fn marks_apart(
+        &mut self,
+        left: (Option<Class>, Value<R::Unknown>),
+        right: (Option<Class>, Value<R::Unknown>),
+    ) -> Result<Option<bool>, Wrong> {
+        if left.0 == right.0 {
+            return Ok(Some(false));
+        }
+        let class = |check: &mut Self, type_| match check.class_of(type_) {
+            Ok(class) => Ok(Some(class)),
+            Err(Refusal::Stuck(_)) => Ok(None),
+            Err(Refusal::Wrong(wrong)) => Err(wrong),
+        };
+        let (Some(one), Some(other)) = (class(self, left.1)?, class(self, right.1)?) else {
+            return Ok(None);
+        };
+        Ok((one.known() && other.known())
+            .then(|| Held::of(left.0, one) != Held::of(right.0, other)))
     }
 
     /// The class of a type: the property of the walk of a type

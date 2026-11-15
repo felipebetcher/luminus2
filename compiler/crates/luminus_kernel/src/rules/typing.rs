@@ -3356,10 +3356,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             Default::Given(check.here(&given))
                         }
                     };
-                    if part.mark != mark {
-                        return Err(refusal(Wrong::Mark));
-                    }
                     check.fits(found, asked.type_())?;
+                    match check.marks_one(part.mark, mark, found).map_err(refusal)? {
+                        Conversion::Equal => {}
+                        Conversion::Different => return Err(refusal(Wrong::Mark)),
+                        Conversion::Stuck(unknown) => return Err(Refusal::Stuck(unknown).into()),
+                    }
                     Ok(Binder {
                         type_: check.here(&part.type_),
                         name: part.name,

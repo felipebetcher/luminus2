@@ -2328,9 +2328,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for position in 0..count {
             let left_binder = self.state.binder(&self.run, left, position)?;
             let right_binder = self.state.binder(&self.run, right, position)?;
-            if left_binder.mark != right_binder.mark {
-                return Ok(Conversion::Different);
-            }
             let left_type = self.state.evaluate(
                 &self.run,
                 left.instance,
@@ -2344,6 +2341,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 inside(right_frame, position),
             )?;
             answer = answer.and(self.compare(left_type, right_type, mode)?);
+            if answer == Conversion::Different {
+                return Ok(answer);
+            }
+            answer = answer.and(self.marks_one(left_binder.mark, right_binder.mark, left_type)?);
             if answer == Conversion::Different {
                 return Ok(answer);
             }

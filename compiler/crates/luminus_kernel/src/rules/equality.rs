@@ -23,6 +23,7 @@
 //! | a float type, two float literals | `Unit` where their bits are one, `Empty` otherwise (`floats.rs`) |
 //! | a quotient, both written as classes | `Equivalent` of the two values |
 //! | a sort, two types of two heads | `Empty` |
+//! | a sort, two function types or two tuple types whose binders hold their values otherwise, both classes known (`Check::marks_apart`) | `Empty` |
 //! | a sort, two function types of one kind and one count | a tuple: for each binder and for the result, the equality of the two types |
 //! | a sort, two tuple types of one length | a tuple: for each field, the equality of the two types |
 //! | a sort, one `type` at two runs of arguments | a tuple: for each field of each constructor, the equality of the two types |
@@ -302,7 +303,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     (Some(left), Some(right)) if left != right => {
                         Ok(Some(Row::Type(known(self, empty)?)))
                     }
-                    (Some(_), Some(_)) => self.row_of_one_shape(equality),
+                    (Some(_), Some(_)) => {
+                        match self.binders_apart(equality.left, equality.right)? {
+                            Some(true) => Ok(Some(Row::Type(known(self, empty)?))),
+                            Some(false) => self.row_of_one_shape(equality),
+                            None => Ok(None),
+                        }
+                    }
                     _ => Ok(None),
                 }
             }
@@ -366,6 +373,40 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => Ok(None),
         }
+    }
+
+    /// Whether two function types or two tuple types of one head are
+    /// apart by the marks of their binders (`Check::marks_apart`); none
+    /// where a class is not known, and no for any other two types.
+    fn binders_apart(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+    ) -> Answer<Option<bool>> {
+        let (mut left, mut right) = match (self.weak_head(left)?, self.weak_head(right)?) {
+            (Value::FunctionType(left), Value::FunctionType(right))
+            | (Value::TupleType(left), Value::TupleType(right)) => {
+                (self.telescope_of(left)?, self.telescope_of(right)?)
+            }
+            _ => return Ok(Some(false)),
+        };
+        let mut answer = Some(false);
+        while left.given() < left.count() && right.given() < right.count() {
+            let marks = (
+                self.next_binder(&left)?.mark,
+                self.next_binder(&right)?.mark,
+            );
+            let (one, other) = (self.parameter(&left)?, self.parameter(&right)?);
+            match self.marks_apart((marks.0, one), (marks.1, other))? {
+                Some(true) => return Ok(Some(true)),
+                Some(false) => {}
+                None => answer = None,
+            }
+            let (one, other) = (self.state.region.local(one), self.state.region.local(other));
+            self.give(&mut left, one)?;
+            self.give(&mut right, other)?;
+        }
+        Ok(answer)
     }
 
     /// The row of the equality of two types of one head: for each binder
@@ -832,11 +873,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         while left.given() < left.count() {
-            if self.next_binder(&left)?.mark != self.next_binder(&right)?.mark {
-                return Ok(Conversion::Different);
-            }
+            let marks = (
+                self.next_binder(&left)?.mark,
+                self.next_binder(&right)?.mark,
+            );
             let (one, other) = (self.parameter(&left)?, self.parameter(&right)?);
             answer = answer.and(compare(self, one, other)?);
+            if answer == Conversion::Different {
+                return Ok(answer);
+            }
+            answer = answer.and(self.marks_one(marks.0, marks.1, one)?);
             if answer == Conversion::Different {
                 return Ok(answer);
             }
