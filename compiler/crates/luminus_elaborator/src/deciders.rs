@@ -947,11 +947,7 @@ pub(crate) fn at_head(
     check: &mut Ck<'_>,
     type_: Value<Unknown>,
 ) -> Elab<(Value<Unknown>, Option<Played>)> {
-    let read = check.goal_head(
-        type_,
-        &mut |_, _| Ok::<_, Stop>(None),
-        &mut played_at,
-    )?;
+    let read = check.goal_head(type_, &mut |_, _| Ok::<_, Stop>(None), &mut played_at)?;
     Ok(match read {
         GoalHead::Stopped(decider, forced) => (forced, Some(decider)),
         GoalHead::Waits(_) | GoalHead::Result(_) => (type_, None),
