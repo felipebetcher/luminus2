@@ -25,10 +25,14 @@ use crate::operators::{InTable, is_former, key_of};
 use crate::roles::Role;
 
 /// The view of a type: the instance applied, a value of `View(T, N)`,
-/// and `T` and `N`.
+/// that instance opened to its fields, and `T` and `N`. A proof names the
+/// instance; the type of a hypothesis is written over its fields, so a
+/// message gives the number and the range as the view states them, as
+/// `natural(x) < power_of_two(bits(.Bits8))`.
 #[derive(Clone, Copy)]
 pub(crate) struct ViewOf {
     pub(crate) view: Value<Unknown>,
+    pub(crate) opened: Value<Unknown>,
     pub(crate) of: Value<Unknown>,
     pub(crate) system: Value<Unknown>,
 }
@@ -77,8 +81,10 @@ pub(crate) fn view_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<
     if !matches!(check.numeric(system)?, Numeric::Natural | Numeric::Integer) {
         return Ok(None);
     }
+    let opened = check.weak_head(view)?;
     Ok(Some(ViewOf {
         view,
+        opened,
         of: type_,
         system,
     }))
@@ -99,7 +105,14 @@ pub(crate) fn lemma(
     let target = check.run_mut().import(block, member);
     let mut given = vec![view.of, view.system, view.view];
     given.extend_from_slice(values);
-    Ok(check.member_applied(target, &given).ok())
+    let Ok((proof, _)) = check.member_applied(target, &given) else {
+        return Ok(None);
+    };
+    given[2] = view.opened;
+    let Ok((_, type_)) = check.member_applied(target, &given) else {
+        return Ok(None);
+    };
+    Ok(Some((proof, type_)))
 }
 
 /// The range of an atom a reading met, where it is the number of a view
@@ -123,7 +136,7 @@ pub(crate) fn range_of(
     let Some(view) = view_of(check, type_)? else {
         return Ok(None);
     };
-    let number = check.field_of(view.view, 0)?;
+    let number = check.field_of(view.opened, 0)?;
     let number = check.value_applied(number, &[value])?;
     if !check.converts_as_it_stands(number, weak)? {
         return Ok(None);
@@ -133,7 +146,7 @@ pub(crate) fn range_of(
     let Some((proof, _)) = lemma(check, Role::ViewInRange, view, &[value])? else {
         return Ok(None);
     };
-    let range = check.field_of(view.view, 2)?;
+    let range = check.field_of(view.opened, 2)?;
     Ok(Some((proof, check.value_applied(range, &[weak])?)))
 }
 
@@ -155,7 +168,7 @@ pub(crate) fn through_goal(
         return Ok(None);
     };
     // `number(a) == number(b)`, at the number system.
-    let number = check.field_of(view.view, 0)?;
+    let number = check.field_of(view.opened, 0)?;
     let left = check.value_applied(number, &[found.left])?;
     let right = check.value_applied(number, &[found.right])?;
     let Some((block, member)) = check.run_mut().role(Role::Equal) else {
