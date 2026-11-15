@@ -279,6 +279,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a6.37: `a6/p2/objective.lus`.
   - a6.32, a6.33: `a6/p2/depth.lus`.
   - a2.6, a defect, and a2.7: `a2/p2/fn_capture_fact.lus`.
+- **From units 4 and 21.** No mutant of the oracle produces the excuse of an
+  ended path, nor the faults LUS4024 (twice) and LUS4029. They are
+  operators over the count's analyses, which this unit extends.
 - **Library and model.**
   - An instance of `Objective` at `Stake`, `At`, `Invariant`,
     `Permanent`, `Own`, `Allocation`, `Cell`, `SequentialCell`, `Wrote`
@@ -304,6 +307,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a5.30, a defect: `a5/m2/masks.lus`.
   - a5.26: `library/memory.lus:1503`, the `NoMask` hole of `malloc`'s
     law `plain`.
+- **From unit 21.** `create` of `atomic.lus` needs `NoMask` decided.
 - **Library and model.**
   - An instance of `Plain` at the integer types and `Byte`.
   - "Of its thread" is `NoMask`, held only where an instance states it: an
@@ -312,35 +316,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - `Obligations` gets none in unit 44.
 - **Needs.** Unit 19.
 - **Size.** M, about 2,500 lines.
-
-#### 21. Atomic regions
-
-- **Subject.** `s1 f6` with what it was for:
-  - the replay of the log as one engine over the paths, with analyses
-    that each own their state;
-  - while an atomic `Opened` is held, one instruction and one count
-    (LUS4024);
-  - a sequential invariant's instructions (LUS4029);
-  - memory orders as a proposition on each instruction's type, so that
-    LUS4026 goes.
-- **Compiler.** `count.rs` `replay` (about 1,000 lines rearranged) and
-  one new analysis for the atomic region.
-- **Rows.**
-  - a5.28, a defect: `a5/m2/atomic_invariant.lus`.
-  - a5.29: a `.Sequential(cells)` invariant using the wrong
-    instruction.
-  - a5.35: `a5/m2/orders_hole.lus`.
-- **From unit 4.** No operator of the oracle's mutants targets the excuse of
-  an ended path in the count. The engine over the log is where such an
-  operator is written.
-- **Library and model.**
-  - The roles of the atomic and sequential instructions in `atomic.lus`.
-  - `LoadOrder` and the other order propositions.
-  - The model rows of the instructions whose types change.
-- **Needs.**
-  - Unit 17.
-  - From section 3, the text: which code a failed order is.
-- **Size.** L, about 3,000 lines.
 
 #### 24. Cases and disjunction
 
@@ -361,6 +336,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     (`proofs.md`, Decided holes, Cases). A split inside the `Filled`
     decider would be a second copy of the rule this unit builds over
     every decider.
+- **From unit 21.** The proofs on the order of views in `atomic.lus` need a
+  goal split on a `match`.
 - **Library and model.** None.
 - **Needs.** Unit 18.
 - **Size.** M, about 2,500 lines.
@@ -569,6 +546,10 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - `to_integer` of a float an `external` gave (examples/floating 148):
     `library/programs/float_result_is_literal.lus`. The unit judges first what the
     text says it computes to.
+- **From unit 21, to weigh.** An order passed through as a key cannot
+  settle its proposition, so a wrapper takes the proposition as a binder
+  of its own. The proof a keyed term owes, decided at the definition by
+  cases over the key's finite type (a3.47), may settle it instead.
 - **Library and model.** None.
 - **Needs.** Units 23 and 24.
 - **Size.** M, about 2,500 lines.
@@ -1088,6 +1069,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   name, since the test tool reads a role only by spelling. Once the tool
   asks the run which declaration plays a role, the rewrite reads the role,
   and `tests/modules/roles/` may play `Equal` under another name.
+- **From unit 21.** A call's fault stands at a part of the call, not at the
+  call.
 - **Library and model.** `std.target`, written per target.
 - **Needs.** Nothing structural.
 - **Size.** S to M, about 2,000 lines with the net.
@@ -1259,6 +1242,9 @@ each unit researches before it builds.
 - **From unit 7.** Declarations under `std` are left out of the table of LUS6006 by
   the root they are under. The backend's table of instructions decides
   instead, by its own entry for the declaration.
+- **From unit 21.** `and`, `or`, `xor`, the shifts and the float operations
+  with no role are refused in an atomic region until this table states
+  them as one instruction each.
 - **Rows.** a5.25, a1.13, each seen in the code `luminus build` makes.
 - **Needs.** Unit 59.
 - **Size.** M, about 2,500 lines.
@@ -1336,7 +1322,8 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | The one role of a number's operation: `Known::Operation { operation, of }`, in place of `Computed`, `Interpreted`, `FractionFunction` and `FractionOrder`; `Known::View` for the number of a fixed integer and `bits_of` | `luminus_terms/src/form.rs`, kernel `known.rs` | 23 (done) | 28, 29 (the views), 30, 43 |
 | The one reader of numbers, `Reading::Linear` or `Reading::Whole`; `arithmetic.rs` keeps only the layers of a number. The rules of numbers are in `numbers.rs`, those of lists and arrays in `cells.rs` | kernel `reading.rs`, `arithmetic.rs`, `numbers.rs`, `cells.rs` | 23 (done) | 28, 29, 30, 31, 32 |
 | What a block states it read: the one hook `Run::stated(Stating, block, member)` and `Check::stated_mention`, in place of six hooks and maps; `Stating::Packing` is unit 14's `packing` | kernel `run.rs`, `oracle/admit.rs` | 23 (done) | 10 (the named member made optional for `layout` and `replicate`), 17b, 29, 31, 47, 54 (what a block depended on) |
-| The engine over the count's log, one analysis each | kernel `count.rs` (`replay`) | 21 | 12 (what may not end), 19 (LUS4028), 40 (captures), 44 |
+| The engine over the count's log: one walk, an `Analysis` at fixed hooks (`uses.rs`, `closed.rs`, `runs.rs`, `region.rs`) | kernel `rules/replay.rs` | 21 (done) | 12 (what may not end), 19 (LUS4028), 40 (captures), 44 |
+| The atomic region: `Known::Opened`, `Known::Instruction`; `Check::called` with `(runs_action, runs)` and the instruction; `walk::Holds(Sought)`; `Check::jumps_to`; `Paths::never_returns` | kernel | 21 (done) | 19, 40, 44, 60 |
 | The table of instances, an operator as an instance's field | elab `operators.rs` | 25 | 26, 34, 47, 49 |
 | Moves of a token as calls through traits | elab `tokens.rs` (`halved`, `joined`, `emptied`, `thawed`) | 26 | 34, 35, 47 |
 | The search: candidates, fixed arguments, requests | elab `tokens.rs` (`read`) | 16, then 16b | 26, 33, 34, 35, 40, 41, 47 |
@@ -1446,7 +1433,7 @@ lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 1. **Copies and cells:** 10 → 9b → 39 → 36 [33] → 38 [32, 33] → 49 [25]
 2. **The search:** 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 18 → 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
-4. **The count:** 21 → 19 [18, 25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
+4. **The count:** 19 [18, 25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 17b → 25 [1b] → 29 → 43 → 44 [20, 40] → 46 [45]
 
 51a runs now. Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
