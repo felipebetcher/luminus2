@@ -244,7 +244,9 @@ fn fit_holes(check: &mut Ck<'_>, first: usize, names: &[&str], expected: Expecte
             && names.contains(&name.as_str())
         {
             let unknown = entry.unknown;
-            run.logs.literal_fits.insert(unknown, expected.type_());
+            run.logs
+                .hole_fails
+                .insert(unknown, crate::deciders::Failing::Literal(expected.type_()));
         }
     }
 }

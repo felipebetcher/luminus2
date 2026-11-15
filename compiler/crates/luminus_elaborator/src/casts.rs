@@ -299,17 +299,19 @@ fn equation_in_scope(
 
 /// A decided proof that two values are equal (`language/proofs.md`,
 /// Decided arithmetic and Decided equality), at the type `of`, or where
-/// none is given at the type of the second: the proof and that
-/// type. None where the hypotheses in scope do not decide it, which is no
-/// error here. The goal is written and decided apart: what that logs
-/// stands nowhere, and the proof is written again where the cast reads
-/// it, where nothing is counted.
+/// none is given at the type of the second: the proof and that type, the
+/// proof none where the deciders read an unknown not solved yet, and the
+/// cast then waits for them (`Proof::Waits`). None where the hypotheses
+/// in scope do not decide it, which is no error here. The goal is
+/// written and decided apart: what that logs stands nowhere, and the
+/// proof is written again where the cast reads it, where nothing is
+/// counted.
 fn decided_equation(
     check: &mut Ck<'_>,
     node: Node,
     (one, other): (Value<Unknown>, Value<Unknown>),
     of: Option<Value<Unknown>>,
-) -> Elab<Option<Equation>> {
+) -> Elab<Option<(Proof, Value<Unknown>)>> {
     let of = match of {
         Some(of) => Some(of),
         None => check.type_of_value(other)?,
@@ -326,9 +328,19 @@ fn decided_equation(
         })
         .0?;
     Ok(match decided {
-        crate::deciders::Quietly::Proved(proof) => Some([proof, of]),
-        _ => None,
+        crate::deciders::Quietly::Proved(proof) => Some((Proof::Found(proof), of)),
+        crate::deciders::Quietly::Blocked(_) => Some((Proof::Waits, of)),
+        crate::deciders::Quietly::Failed(_) | crate::deciders::Quietly::NoAnswer => None,
     })
+}
+
+/// The proof of a pair: found, or to be decided by the stages, as a hole
+/// where the cast stands, since the deciders read an unknown not solved
+/// yet when they were asked (`Quietly::Blocked`).
+#[derive(Clone, Copy)]
+enum Proof {
+    Found(Value<Unknown>),
+    Waits,
 }
 
 /// The goal `Equal(of, one, other)`, where both sides are of the type
@@ -360,8 +372,8 @@ pub(crate) fn equation_goal(
 }
 
 /// A pair of two values that differ, at its path, with the proof that
-/// they are equal.
-type Pair = (Vec<Step>, Equation);
+/// they are equal and the type they are equal at.
+type Pair = (Vec<Step>, Proof, Value<Unknown>);
 
 /// Where two values differ, the pairs that differ at their paths, each
 /// with a proof that the two are equal, in reading order; false where a
@@ -387,8 +399,8 @@ fn differing(
     if check.converts_as_it_stands(found, expected)? {
         return Ok(true);
     }
-    if let Some(equation) = equation_in_scope(check, (found, expected), of)? {
-        pairs.push((path.clone(), equation));
+    if let Some([proof, of]) = equation_in_scope(check, (found, expected), of)? {
+        pairs.push((path.clone(), Proof::Found(proof), of));
         return Ok(true);
     }
     let types = match of {
@@ -418,8 +430,8 @@ fn differing(
         (one, other) = opened;
     }
     path.truncate(depth);
-    if let Some(equation) = decided_equation(check, node, (found, expected), of)? {
-        pairs.push((path.clone(), equation));
+    if let Some((proof, of)) = decided_equation(check, node, (found, expected), of)? {
+        pairs.push((path.clone(), proof, of));
         return Ok(true);
     }
     Ok(false)
@@ -580,9 +592,9 @@ pub(crate) fn cast_where_equal(
     }
     // Each cast is planned before any is written: a pair that cannot be
     // cast leaves the term as it was.
-    let mut casts = Vec::with_capacity(pairs.len());
+    let mut planned = Vec::with_capacity(pairs.len());
     let mut current = found;
-    for (path, [proof, of]) in pairs {
+    for (path, proof, of) in pairs {
         let from_side = check.at_path(current, &path)?;
         let to_side = check.at_path(expected, &path)?;
         if check.converts_as_it_stands(from_side, to_side)? {
@@ -591,16 +603,53 @@ pub(crate) fn cast_where_equal(
         let next = check.replaced(current, &path, to_side)?;
         let place = Value::Local(check.proof_binder(of));
         let family = (check.replaced(current, &path, place)?, place);
-        casts.push((of, (from_side, to_side), family, proof, current));
+        planned.push((of, (from_side, to_side), family, proof, current));
         current = next;
     }
     if !check.converts_as_it_stands(current, expected)? {
         return Ok(Err(typed));
     }
+    let mut casts = Vec::with_capacity(planned.len());
+    for (of, sides, family, proof, has) in planned {
+        let proof = match proof {
+            Proof::Found(proof) => proof,
+            Proof::Waits => waiting_proof(check, node, of, sides, (found, expected))?,
+        };
+        casts.push((of, sides, family, proof, has));
+    }
     // The value stands in the innermost cast, which stands in the next:
     // a cast stands where its value does, so the value is kept to be
     // taken there.
     Ok(Ok(casts_over(check, node, &casts, typed.kept())?))
+}
+
+/// The proof of a pair the deciders could not decide yet: a hole where
+/// the cast stands, which the stages decide once what it read is solved
+/// (`unify.rs`, `stages`). Where it fails, the error is the mismatch the
+/// cast stood for, of the two types whole (`deciders::Failing`).
+fn waiting_proof(
+    check: &mut Ck<'_>,
+    node: Node,
+    of: Value<Unknown>,
+    (one, other): (Value<Unknown>, Value<Unknown>),
+    types: (Value<Unknown>, Value<Unknown>),
+) -> Elab<Value<Unknown>> {
+    let Some(goal) = equation_goal(check, at_node(node), [of, one, other])? else {
+        return Err(Wrong::Malformed.into());
+    };
+    let goal = check.as_type(goal)?;
+    let (hole, typed) = crate::expression::unknown_at(
+        check,
+        goal,
+        at_node(node),
+        crate::unknowns::Purpose::Hole { owed: None },
+    )?;
+    check
+        .run_mut()
+        .logs
+        .hole_fails
+        .insert(hole, crate::deciders::Failing::Cast(types.0, types.1));
+    Ok(check.value(&typed)?)
 }
 
 /// A cast planned by `cast_where_equal`: the type of its sides, the

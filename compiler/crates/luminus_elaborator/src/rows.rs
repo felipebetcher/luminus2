@@ -2261,23 +2261,27 @@ fn respected(
     }
     // A hole the checker decides, under the two values and the proof
     // that they are related (`language/proofs.md`, Decided equality).
-    let (hole, typed) = check.hole_of(goal)?;
-    match crate::deciders::hole_quietly(check, hole, goal, at_node(node))? {
-        crate::deciders::Quietly::Proved(()) => return Ok(typed),
-        // What it read waits on an unknown: the hole is left to the
-        // stages of the end of the statement, which decide it once the
-        // unknown is solved, or report it when the definition ends.
-        crate::deciders::Quietly::Blocked => return Ok(typed),
-        crate::deciders::Quietly::Failed(_) | crate::deciders::Quietly::NoAnswer => {}
-    }
-    check.run_mut().unknowns.entry_mut(hole).dead = true;
-    Err(check.run_mut().error(
-        Code::CannotInfer,
-        at_node(node),
+    let owed = || {
         Message::new(
             "a `match` on a class of a quotient that gives data owes a proof that related values give one value: bind one before it, a function of two values and the proof that they are related to the `Equal` of the branch at each, or one the checker decides",
-        ),
-    ))
+        )
+    };
+    let (answer, hole, typed) = crate::deciders::hole_quietly(check, goal, at_node(node))?;
+    match answer {
+        crate::deciders::Quietly::Proved(()) => return Ok(typed),
+        // What it read waits on an unknown: the hole is left to the
+        // stages, which decide it once the unknown is solved, and say
+        // what this says where it fails.
+        crate::deciders::Quietly::Blocked(_) => {
+            let failing = crate::deciders::Failing::Said(Code::CannotInfer, owed());
+            check.run_mut().logs.hole_fails.insert(hole, failing);
+            return Ok(typed);
+        }
+        crate::deciders::Quietly::Failed(_) | crate::deciders::Quietly::NoAnswer => {}
+    }
+    Err(check
+        .run_mut()
+        .error(Code::CannotInfer, at_node(node), owed()))
 }
 
 /// The type a branch states for a hypothesis the rule asks of: the

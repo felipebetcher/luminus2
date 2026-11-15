@@ -1,0 +1,29 @@
+// A cast whose proof the deciders read through a hypothesis that holds an
+// unknown not solved yet waits for it: `?n` of `one` is `k` only once the
+// definition ends, where `Sized(add(?n, 2))` is compared with
+// `Sized(add(k, 2))` by its arguments. Until then the proof is a hole the
+// stages decide, and where it fails, the cast's mismatch is the error.
+
+Sized = type (size: Natural) { Make };
+add = function (a: Natural, b: Natural) -> Natural {
+    match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
+};
+pick = function (n: Natural) -> Natural { match n { .Zero { 1 } .Successor(m) { 2 } } };
+Box = type (n: Natural) { Make };
+external one: function (n: Natural, sized: Sized(add(n, 2))) -> pick(n) == 1;
+external two: function (n: Natural, sized: Sized(add(n, 2))) -> pick(n) == 2;
+
+late = ghost function (k: Natural, sized: Sized(add(k, 2)), x: Box(pick(k))) -> Box(1) {
+    same = one(n = _, sized = sized);
+    x
+};
+
+given = ghost function (k: Natural, sized: Sized(add(k, 2)), x: Box(pick(k))) -> Box(1) {
+    same = one(n = k, sized = sized);
+    x
+};
+
+wrong = ghost function (k: Natural, sized: Sized(add(k, 2)), x: Box(pick(k))) -> Box(1) {
+    other = two(n = _, sized = sized);
+    x //~ ERROR LUS2001 expected="Box(1)" found="Box(pick(k))"
+};

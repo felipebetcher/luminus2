@@ -1071,14 +1071,14 @@ fn below(
     let mut binders = check.telescope(below_type)?;
     check.give_fitted(&mut binders, smaller_measure)?;
     let goal = check.parameter(&binders)?;
-    let (hole, typed) = check.hole_of(goal)?;
-    match crate::deciders::hole_quietly(check, hole, goal, call.at)? {
+    let (answer, hole, typed) = crate::deciders::hole_quietly(check, goal, call.at)?;
+    match answer {
         Quietly::Proved(()) => {}
         Quietly::Failed(Failure::Refuted(refutation)) => {
             return Ok(Err(Err(refutation.values().to_owned())));
         }
-        // Not read yet: a blocked answer is taken as none.
-        Quietly::Blocked | Quietly::NoAnswer => return Ok(Err(Err(String::new()))),
+        Quietly::Blocked(on) => return Err(blocked(check, hole, on)),
+        Quietly::NoAnswer => return Ok(Err(Err(String::new()))),
         Quietly::Failed(Failure::Stopped(budget)) => return Ok(Err(Ok(budget))),
     }
     let smaller = check.value(&typed)?;
@@ -1289,14 +1289,21 @@ fn step_at(
         return Ok(Step::Stays);
     }
     let goal = below_goal(check, binder, smaller_measure)?;
-    let (hole, _) = check.hole_of(goal)?;
-    Ok(
-        match crate::deciders::hole_quietly(check, hole, goal, call.at)? {
-            Quietly::Proved(()) => Step::Down,
-            // Not read yet: a blocked answer is taken as none.
-            Quietly::Failed(_) | Quietly::Blocked | Quietly::NoAnswer => Step::Other,
-        },
-    )
+    Ok(match crate::deciders::hole_quietly(check, goal, call.at)? {
+        (Quietly::Proved(()), _, _) => Step::Down,
+        (Quietly::Blocked(on), hole, _) => return Err(blocked(check, hole, on)),
+        (Quietly::Failed(_) | Quietly::NoAnswer, _, _) => Step::Other,
+    })
+}
+
+/// A goal of the measure whose deciders read an unknown not solved yet:
+/// no column is "not decided" there, so the search stops and says what
+/// it waited on (LUS2002), and the hole is given up. The measure is
+/// searched where the part it measures ends, and nothing that is solved
+/// later is read again.
+fn blocked(check: &mut Ck<'_>, hole: Unknown, on: Unknown) -> crate::elaboration::Stop {
+    check.run_mut().unknowns.entry_mut(hole).dead = true;
+    crate::elaboration::Stop::Refusal(luminus_kernel::Refusal::Stuck(on))
 }
 
 /// The goal of `fuel.below` at a smaller measure: `less(m', m)`.
@@ -1400,12 +1407,11 @@ fn nested_fuel(
             return Ok(None);
         };
         let goal = library_value(check, Role::Objective, &[rest_type])?;
-        let (hole, typed) = check.hole_of(goal)?;
-        if !matches!(
-            crate::deciders::hole_quietly(check, hole, goal, place.at)?,
-            Quietly::Proved(())
-        ) {
-            return Ok(None);
+        let (answer, hole, typed) = crate::deciders::hole_quietly(check, goal, place.at)?;
+        match answer {
+            Quietly::Proved(()) => {}
+            Quietly::Blocked(on) => return Err(blocked(check, hole, on)),
+            Quietly::Failed(_) | Quietly::NoAnswer => return Ok(None),
         }
         let objective = check.value(&typed)?;
         let (pairs, pairs_type) = library_applied(

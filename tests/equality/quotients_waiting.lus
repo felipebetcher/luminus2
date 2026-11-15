@@ -1,0 +1,17 @@
+// The proof a `match` on a class of a quotient owes, that its branch gives
+// one value for related values, is decided where it stands, and where what
+// it reads waits on an unknown not solved yet, by the stages once it is:
+// here the type of the literal, which the statement after fixes.
+
+Same = function (a: Natural, b: Natural) -> proposition Type { a == b };
+external tagged: function (T: free Type = _, n: Natural, x: T) -> T;
+
+later = ghost function (objective: Objective(Natural), class: Quotient(Same)) -> u16 {
+    x = match class { .Class(value) { tagged(n = value, x = 1) } };
+    x
+};
+
+given = ghost function (objective: Objective(Natural), class: Quotient(Same)) -> u16 {
+    x: u16 = match class { .Class(value) { tagged(n = value, x = 1) } };
+    x
+};

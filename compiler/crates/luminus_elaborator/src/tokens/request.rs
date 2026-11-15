@@ -702,8 +702,11 @@ pub(crate) fn prove(check: &mut Ck<'_>, node: Node, goal: Value<Unknown>) -> Ela
             Quietly::Failed(Failure::Refuted(refutation)) => {
                 Proved::No(refutation.values().to_owned())
             }
-            // Not read yet: a blocked answer is taken as none.
-            Quietly::Blocked | Quietly::NoAnswer => Proved::No(String::new()),
+            // What it read waits on an unknown not solved yet: the search
+            // writes its moves now and cannot wait, so it stops and says
+            // what it waited on (LUS2002), and takes no "no" of it.
+            Quietly::Blocked(on) => return Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))),
+            Quietly::NoAnswer => Proved::No(String::new()),
         },
     )
 }

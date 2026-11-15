@@ -292,9 +292,9 @@ logs! {
     /// Each decided hole that waits, with the hypotheses of its scope it
     /// is decided again from (`deciders.rs`, `Kept`).
     kept_decisions: Keyed<Unknown, crate::deciders::Kept>,
-    /// The holes of the fit of a literal (`literals.rs`, `converted`),
-    /// each with the type expected of the literal, which LUS2015 names.
-    literal_fits: Keyed<Unknown, Value<Unknown>>,
+    /// The holes a part left to the stages that say the part's own error
+    /// where they fail (`deciders.rs`, `Failing`).
+    hole_fails: Keyed<Unknown, crate::deciders::Failing>,
     /// What the part of each statement reserved in front gave once it
     /// was walked, for whatever leaned on the statement
     /// (`front::decided`).

@@ -707,32 +707,45 @@ pub(crate) enum Quietly<P = Value<Unknown>> {
     Proved(P),
     /// It fails, or the search spent its budget.
     Failed(Failure),
-    /// What it read waits on an unknown not solved yet: no answer yet,
-    /// which may be one once it is solved. Whoever asked says what
-    /// it does meanwhile, and never takes it for a failure.
-    Blocked,
+    /// What it read waits on that unknown, not solved yet: no answer yet,
+    /// which may be one once it is solved. Whoever asked says what it
+    /// does meanwhile, and never takes it for a failure.
+    Blocked(Unknown),
     /// No decider answers it.
     NoAnswer,
 }
 
-/// A hole the caller made, of the type `goal`, decided quietly where the
-/// walk stands: its proof is written to it, or why it is not. What
-/// deciding did is kept either way: the caller makes the attempt.
+/// A hole of the type `goal`, made where the walk stands and decided
+/// quietly there: its proof is written to it, or why it is not. A hole
+/// neither proved nor blocked is given up. One that is blocked is the
+/// caller's: it leaves it to the stages, which decide it once what it
+/// read is solved, as any hole (`unify.rs`, `stages`), or gives it up.
+/// What deciding did is kept either way: the caller makes the attempt.
 pub(crate) fn hole_quietly(
     check: &mut Ck<'_>,
-    hole: Unknown,
     goal: Value<Unknown>,
     at: At,
-) -> Elab<Quietly<()>> {
+) -> Elab<(Quietly<()>, Unknown, luminus_kernel::Typed<Unknown>)> {
+    let expected = check.as_type(goal)?;
+    let (hole, typed) = crate::expression::unknown_at(
+        check,
+        expected,
+        at,
+        crate::unknowns::Purpose::Hole { owed: None },
+    )?;
     let outcome = in_own_scope(check, hole, |check, own| {
         run(check, own, goal, at, When::Quietly, None)
     })?;
-    Ok(match outcome {
+    let answer = match outcome {
         Outcome::Solved => Quietly::Proved(()),
         Outcome::Failed(failure) => Quietly::Failed(failure),
-        Outcome::Open(Some(_)) => Quietly::Blocked,
+        Outcome::Open(Some(on)) => Quietly::Blocked(on),
         Outcome::Open(None) => Quietly::NoAnswer,
-    })
+    };
+    if matches!(answer, Quietly::Failed(_) | Quietly::NoAnswer) {
+        check.run_mut().unknowns.entry_mut(hole).dead = true;
+    }
+    Ok((answer, hole, typed))
 }
 
 /// A goal decided quietly where the walk stands, a hole of its own made
@@ -766,7 +779,7 @@ pub(crate) fn quietly(
         },
         // The attempt is given up below.
         Ok((Outcome::Failed(failure), _)) => Quietly::Failed(failure.given_up()),
-        Ok((Outcome::Open(Some(on)), _)) if on.index() < older => Quietly::Blocked,
+        Ok((Outcome::Open(Some(on)), _)) if on.index() < older => Quietly::Blocked(on),
         Ok((Outcome::Open(_), _)) | Err(crate::elaboration::Stop::Refusal(_)) => Quietly::NoAnswer,
         Err(stop) => return Err(crate::elaboration::stopped(check, trial, stop)),
     };
@@ -1591,14 +1604,21 @@ fn reported(
             | Code::DepthNotBelowLevel
             | Code::EqualityHoleFails
     );
-    // What a literal owes is that it fits its type (`literals.rs`,
-    // `converted`): LUS2015 at the literal, whether or not the checker
-    // computes it.
-    if let Some(&type_) = check.run().logs.literal_fits.get(&hole)
-        && let At::Node(node) = at
-        && let luminus_syntax::Expression::Number(token) = check.run().statement.expression(node)
-    {
-        return crate::literals::does_not_fit(check, node, token, type_, message);
+    // A hole a part left to the stages says the part's error.
+    match check.run().logs.hole_fails.get(&hole).cloned() {
+        Some(Failing::Cast(found, expected)) => {
+            return crate::printer::mismatch(check, found, expected, at);
+        }
+        Some(Failing::Literal(type_)) => {
+            if let At::Node(node) = at
+                && let luminus_syntax::Expression::Number(token) =
+                    check.run().statement.expression(node)
+            {
+                return crate::literals::does_not_fit(check, node, token, type_, message);
+            }
+        }
+        Some(Failing::Said(code, said)) => return check.run_mut().error(code, at, said),
+        None => {}
     }
     if computed && owed {
         let run = check.run_mut();
@@ -1617,6 +1637,22 @@ fn reported(
         return crate::elaboration::Stop::Reported;
     }
     check.run_mut().error(code, at, message)
+}
+
+/// What a hole that a part left to the stages says where its decider
+/// fails: the part's own error, in place of the decider's, since the
+/// part stood for it while the hole waited.
+#[derive(Clone)]
+pub(crate) enum Failing {
+    /// The fit of a literal at the type expected of it, whether or not
+    /// the checker computes it (`literals.rs`, `converted`): LUS2015.
+    Literal(Value<Unknown>),
+    /// The proof of a cast between two types, found and expected
+    /// (`casts.rs`, `waiting_proof`): LUS2001 of them.
+    Cast(Value<Unknown>, Value<Unknown>),
+    /// What the part says (`rows.rs`, the proof a `match` on a class of
+    /// a quotient owes).
+    Said(Code, Message),
 }
 
 /// What a proof is to the hole it would stand in.
