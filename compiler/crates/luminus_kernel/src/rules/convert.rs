@@ -2494,7 +2494,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for OneValue {
     fn unkept(&self, kept: Kept) -> Option<bool> {
         match kept {
             Kept::Holds(answer) => Some(answer),
-            Kept::Class(_) => None,
+            Kept::Class(_) | Kept::Built(_) => None,
         }
     }
 }

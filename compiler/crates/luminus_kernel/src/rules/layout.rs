@@ -24,8 +24,8 @@
 //!   held at `ghost` or `tracked`, or where its type is of such a class
 //!   under the parameters of the `type` as they are declared.
 //! - A `type` of several constructors is the record of the one built
-//!   alone, where the others are never built (a field of a `type` of no
-//!   constructor); with two built, the records with no tag where the
+//!   alone, where the others are never built (`built.rs`, at any depth);
+//!   with two built, the records with no tag where the
 //!   indices leave one constructor at each instance (`needs_tag`), the
 //!   niche shape where every constructor but one takes no byte and that
 //!   one's niche leaves out a value for each other and the `type`
@@ -53,6 +53,7 @@
 use luminus_structures::natural;
 use luminus_terms::{Class, Computed, Declaration, Kind, Known, Table};
 
+use crate::rules::built::Built;
 use crate::rules::check::Check;
 use crate::rules::class::Answer;
 use crate::rules::crossing::CType;
@@ -139,15 +140,6 @@ impl Niche {
         let held = (self.high + total - self.low) % total + 1;
         total - held
     }
-}
-
-/// Whether a constructor of several is built (`language/compilation.md`,
-/// Layout).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Built {
-    Yes,
-    Never,
-    Waits,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -588,10 +580,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             [_] => return self.laid_constructor_record(words, node, declared, 0, in_work),
             _ => {}
         }
-        let mut built = Vec::with_capacity(constructors.len());
-        for &constructor in &constructors {
-            built.push(self.built(node, constructor)?);
-        }
+        let built = match self.constructors_built(node) {
+            Ok(built) => built,
+            Err(Refusal::Stuck(unknown)) => {
+                self.rule_waits.get_or_insert(unknown);
+                return Ok(None);
+            }
+            Err(Refusal::Wrong(wrong)) => return Err(wrong),
+        };
         let count = |which: Built| built.iter().filter(|&&each| each == which).count();
         match (count(Built::Yes), count(Built::Waits)) {
             (0, 0) => return self.laid_empty(words, false).map(Some),
@@ -917,39 +913,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => None,
         };
         Ok(RigidNode { mention, arguments })
-    }
-
-    /// Whether a constructor of a `type` at its arguments is built: never
-    /// where a field is of a `type` of no constructor, and not known
-    /// where a field's type waits on a variable.
-    fn built(
-        &mut self,
-        node: RigidNode,
-        constructor: crate::rules::value::Mention,
-    ) -> Result<Built, Wrong> {
-        let (Some(mut telescope), _) = self.fields_of(node, constructor)? else {
-            return Ok(Built::Yes);
-        };
-        let mut waits = false;
-        while telescope.given() < telescope.count() {
-            let type_ = self.parameter(&telescope)?;
-            match self.weak_head(type_)? {
-                Value::Rigid(rigid) => {
-                    let field = self.state.region.rigids[rigid.0].global();
-                    if matches!(
-                        self.state.declaration(&self.run, field, Part::Kind),
-                        Some(Declaration::Former { .. })
-                    ) && self.state.constructors(&self.run, field).is_empty()
-                    {
-                        return Ok(Built::Never);
-                    }
-                }
-                Value::FunctionType(_) | Value::TupleType(_) | Value::Sort(..) => {}
-                _ => waits = true,
-            }
-            self.bind(&mut telescope)?;
-        }
-        Ok(if waits { Built::Waits } else { Built::Yes })
     }
 
     /// The record of constructor `number` of a `type` at its arguments,

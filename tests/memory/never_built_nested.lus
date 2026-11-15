@@ -1,0 +1,12 @@
+// compilation.md, Layout: which constructors can be built is rule 5, so a
+// field of a type none of whose constructors can be built is never built.
+(size) = std.memory;
+Never = type { };
+AllGone = type { A(n: Never), B(m: Never) };
+Choice = type { Gone(g: AllGone), Here(value: u64) };
+choice: Equal(size(Choice), 8) = .Reflexivity;
+nothing: Equal(size(AllGone), 0) = .Reflexivity;
+// A type that holds itself in every constructor builds no finite value.
+Loop = type { Again(next: Self) };
+Looping = type { Gone(l: Loop), Here(value: u64) };
+looping: Equal(size(Looping), 8) = .Reflexivity;

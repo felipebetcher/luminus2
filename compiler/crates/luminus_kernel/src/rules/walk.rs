@@ -23,8 +23,9 @@
 //!
 //! **The driver** (`walk`) reads a property through the parts, where the
 //! property says which it enters, what it answers at a leaf, and how the
-//! answers of the parts make the whole (`Property`). It owns what every
-//! property needs alike:
+//! answers of the parts make the whole (`Property`): the fields of a
+//! constructor by `join`, and the constructors of a `type` by `either`,
+//! a sum of products. It owns what every property needs alike:
 //!
 //! - **the memo**: one memo of the region by the property and the type
 //!   value (`Region::walked`), where the property is kept, forgotten at
@@ -147,6 +148,8 @@ pub(crate) enum Asked {
     Class,
     /// Whether every value of the type is one value (`convert.rs`).
     OneValue,
+    /// Whether a value of the type can be built (`built.rs`).
+    Built,
 }
 
 /// An answer the memo keeps.
@@ -154,6 +157,7 @@ pub(crate) enum Asked {
 pub(crate) enum Kept {
     Holds(bool),
     Class(TypeClass),
+    Built(crate::rules::built::Built),
 }
 
 /// What is being read, by every walk at once: a `type` with its
@@ -262,6 +266,14 @@ pub(crate) trait Property<'s, R: Run<'s>> {
     /// What two branches of a `match` that waits give together: by
     /// default, what the two parts of a whole would.
     fn across(&self, one: Self::Answer, other: Self::Answer) -> Self::Answer {
+        self.join(one, other)
+    }
+
+    /// What two constructors of a `type` give together, each the join of
+    /// its fields from `start`: by default, what the two parts of a whole
+    /// would, so that a property that does not tell constructors apart
+    /// reads the fields of all of them as one whole.
+    fn either(&self, one: Self::Answer, other: Self::Answer) -> Self::Answer {
         self.join(one, other)
     }
 
@@ -456,7 +468,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Each field a telescope has left, `Strict` with its mark, each under
     /// a new variable for those before it; of a constructor `of`, with
     /// its place.
-    fn each_field(
+    pub(crate) fn each_field(
         &mut self,
         mut telescope: crate::rules::typing::Telescope,
         of: Option<(Global, u32)>,
@@ -579,26 +591,60 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         property.of_former(self, node, fields?)
     }
 
-    /// The answer the parts of a shape give.
+    /// The answer the parts of a shape give. A `type` is read
+    /// constructor by constructor, a constructor of no field among them:
+    /// the fields of each joined from `start`, and the constructors
+    /// joined by `either`. A `type` of no constructor gives `start`.
     fn walk_parts<P: Property<'s, R>>(
         &mut self,
         property: &mut P,
         shape: Shape<R::Unknown>,
     ) -> Rule<'s, P::Answer, R> {
-        let mut whole = property.start(shape);
-        let records = property.records();
-        self.each_part(shape, &mut |check, part| {
-            if records && let Some(variable) = part.variable {
-                check.walking.made.push((variable, part.place));
+        let Shape::Former(node) = shape else {
+            let mut whole = property.start(shape);
+            self.each_part(shape, &mut |check, part| {
+                check.join_part(property, &mut whole, part)
+            })?;
+            return Ok(whole);
+        };
+        let constructors = self.state.constructor_mentions(&self.run, node.mention);
+        let mut sum: Option<P::Answer> = None;
+        for (number, constructor) in constructors.into_iter().enumerate() {
+            let mut product = property.start(shape);
+            if let (Some(telescope), _) = self.fields_of(node, constructor)? {
+                let of = Some((node.global(), number as u32));
+                self.each_field(telescope, of, &mut |check, part| {
+                    check.join_part(property, &mut product, part)
+                })?;
             }
-            if !property.enters(&part) {
-                return Ok(false);
+            let joined = sum.map_or(product, |sum| property.either(sum, product));
+            sum = Some(joined);
+            if property.settled(joined) {
+                break;
             }
-            let answer = property.part(check, &part)?;
-            whole = property.join(whole, answer);
-            Ok(property.settled(whole))
-        })?;
-        Ok(whole)
+        }
+        Ok(sum.unwrap_or_else(|| property.start(shape)))
+    }
+
+    /// Joins the answer of a part to a whole, where the property enters
+    /// the part: whether no later part can change the whole.
+    fn join_part<P: Property<'s, R>>(
+        &mut self,
+        property: &mut P,
+        whole: &mut P::Answer,
+        part: Part<R::Unknown>,
+    ) -> Rule<'s, bool, R> {
+        if property.records()
+            && let Some(variable) = part.variable
+        {
+            self.walking.made.push((variable, part.place));
+        }
+        if !property.enters(&part) {
+            return Ok(false);
+        }
+        let answer = property.part(self, &part)?;
+        *whole = property.join(*whole, answer);
+        Ok(property.settled(*whole))
     }
 
     /// The answer of a `match` that waits: what each branch gives, read
@@ -1003,7 +1049,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for HoldsCode {
     fn unkept(&self, kept: Kept) -> Option<bool> {
         match kept {
             Kept::Holds(answer) => Some(answer),
-            Kept::Class(_) => None,
+            Kept::Class(_) | Kept::Built(_) => None,
         }
     }
 }
@@ -1066,7 +1112,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for HoldsFrame {
     fn unkept(&self, kept: Kept) -> Option<bool> {
         match kept {
             Kept::Holds(answer) => Some(answer),
-            Kept::Class(_) => None,
+            Kept::Class(_) | Kept::Built(_) => None,
         }
     }
 }

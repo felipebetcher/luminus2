@@ -929,7 +929,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for ClassOf {
     fn unkept(&self, kept: Kept) -> Option<TypeClass> {
         match kept {
             Kept::Class(class) => Some(class),
-            Kept::Holds(_) => None,
+            Kept::Holds(_) | Kept::Built(_) => None,
         }
     }
 

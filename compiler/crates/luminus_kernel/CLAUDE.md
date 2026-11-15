@@ -158,8 +158,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   it enters, its answer at a leaf, and how parts join: the class
   (`ClassOf`), whether a type holds a code address (`HoldsCode`) or the
   mark of a cell (`HoldsFrame`), whether every value of a type is one
-  (`OneValue`, `convert.rs`), and the judgments with the reach of a mask
-  (`judgment.rs`). A new question about every part of a type is a new
+  (`OneValue`, `convert.rs`), whether a value of it can be built
+  (`CanBeBuilt`, `built.rs`), and the judgments with the reach of a mask
+  (`judgment.rs`). A `type` is read constructor by constructor: the
+  fields of each joined, and the constructors joined by `either`, which
+  is the join itself for a property that does not tell them apart. A new question about every part of a type is a new
   property, not a new walk. Two readings use the parts and not the
   driver: positivity reads a type as written, opening one definition at
   a time, so that it can tell a definition met inside its own opening
@@ -678,9 +681,15 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `size` and `align` are definitions of the library over it. A former of
   the backend's table states its row (`Known::Former`, `Table`); a
   record, a tuple type and a `type` of several constructors are laid out
-  by `language/compilation.md`, with the niche of each scalar. It is
+  by `language/compilation.md`, with the niche of each scalar, and only
+  the constructors that can be built (`built.rs`). It is
   stuck where a part is, and at a `type` that holds itself in a field
   not behind an address, read on the field as declared.
+- `built.rs` is rule 5 of Rules: whether a value of a type can be
+  built, yes, never or not known, as a property of the walk; a `type` met
+  again builds nothing. `Check::built` asks it of a type, and
+  `Check::constructors_built` of each constructor of a `type` at its
+  arguments.
 - `crossing.rs` is the C boundary: the prototype of a declared function
   that runs (`Check::crossing`), read by the walk of `layout.rs` as it
   lays each binder out (`Words::crossing`), so a C type is the layout
