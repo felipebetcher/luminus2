@@ -1546,6 +1546,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::PrependKeepsCellsFilled
         | Role::ValueWithoutArrayIsFilled
         | Role::Replicate
+        | Role::Convert
         | Role::Valid
         | Role::ToBytes
         | Role::LengthOfBytesIsSize

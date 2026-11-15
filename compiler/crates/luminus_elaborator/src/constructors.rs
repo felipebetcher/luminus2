@@ -141,6 +141,11 @@ pub(crate) fn construct_numbered(
         count,
         parameters,
     } = constructing(check, node, expected.type_(), Which::Numbered(number))?;
+    // A constructor of no binder is its mention.
+    let weak = check.weak_head(head.type_())?;
+    let (Shape::FunctionType, _) = check.shape(weak)? else {
+        return checked(check, node, head, expected);
+    };
     let telescope = check.telescope(head.type_())?;
     let signs = check.signature(&telescope)?;
     let subject = check.subject();

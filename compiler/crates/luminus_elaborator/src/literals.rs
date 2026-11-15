@@ -100,37 +100,78 @@ pub(crate) fn read(check: &Ck<'_>, token: Token) -> (bool, Vec<u32>) {
     luminus_syntax::number_value(check.run().statement.token_text(token))
 }
 
-/// LUS2015: a literal at an integer type it does not fit, with the type
-/// and its range (`language/values.md`, Literals).
-fn does_not_fit(
+/// A number at an integer type that computation does not show it fits:
+/// one whose sign or width is open, or closed and too narrow. It is
+/// `convert(x = n).to` of `fixed_integers.lus`, with `n` the literal at
+/// its word, `u64` or `i64` below zero, and the two holes `convert` owes
+/// decided as any hole is: by computation, decided arithmetic, a
+/// contradiction in scope, or cases on the sign and the width. A hole
+/// that fails is LUS2015 at the literal (`deciders.rs`, `reported`). In
+/// each copy the sign and the width are closed, and the call computes to
+/// the literal of the type (`luminus_kernel`, `equation.rs`).
+fn converted(
     check: &mut Ck<'_>,
     node: Node,
     token: Token,
     expected: Expected<Unknown>,
-    signed: bool,
-    bits: u32,
-) -> Stop {
-    let power = |bits: u32| natural::shifted_left(&[1], u64::from(bits));
-    let below = |number: Vec<u32>| natural::difference(&number, &[1]).unwrap_or_default();
-    let (lowest, highest) = if signed {
-        let half = power(bits.saturating_sub(1));
-        (
-            format!("-{}", natural::to_decimal(&half)),
-            natural::to_decimal(&below(half)),
-        )
-    } else {
-        ("0".to_owned(), natural::to_decimal(&below(power(bits))))
-    };
-    let type_ = crate::printer::printed(check, expected.type_());
+    negative: bool,
+    words: &[u32],
+) -> Elab<Typed<Unknown>> {
+    let form = "a number at an integer type";
+    // The type is read where nothing runs, and written back.
+    let word = check.read_type(|check| word_type(check, node, negative, form))?;
+    let word = check.written_typed(word)?;
+    let at_word = check.as_expected(&word)?;
+    let number = check.walked_apart(|check| {
+        match check.number(Fresh::NEW, at_word, negative, words) {
+            Err(luminus_kernel::Refusal::Wrong(luminus_kernel::Wrong::DoesNotFit)) => {
+                Err(fits_no_word(check, node, token))
+            }
+            answer => Ok(answer?),
+        }
+    })?;
+    let function = library(check, node, Role::Convert, form)?;
+    let built = call_written(
+        check,
+        node,
+        function,
+        vec![(Some("x"), Operand::Walked { node, part: number })],
+    )?;
+    let to = crate::expression::field_written(check, built, 0)?;
+    crate::expression::checked(check, node, to, expected)
+}
+
+/// The word a literal is converted from: `u64`, or `i64` below zero.
+fn word_type(
+    check: &mut Ck<'_>,
+    node: Node,
+    negative: bool,
+    form: &'static str,
+) -> Elab<Typed<Unknown>> {
+    let former = library(check, node, Role::FixedInteger, form)?;
+    let subject = check.subject();
+    // The constructors of `Sign` and `Width` by their number: `.Signed`
+    // is the second, `.Bits64` the fourth (`luminus_terms`, `Known`).
+    let built = check.call(Fresh::NEW, former, &subject, 2, |check, parameter| {
+        let number = match parameter.position {
+            0 => u32::from(negative),
+            _ => 3,
+        };
+        construct_numbered(check, node, parameter.expected, number, |_, _| {
+            Err(Stop::from(luminus_kernel::Wrong::Malformed))
+        })
+    })?;
+    Ok(built)
+}
+
+/// LUS2015: a literal that no word holds, so no integer type.
+fn fits_no_word(check: &mut Ck<'_>, node: Node, token: Token) -> Stop {
     let literal = check.run().statement.token_text(token).to_owned();
     check.run_mut().error(
         Code::IntegerLiteralDoesNotFit,
         at_node(node),
-        Message::new("`{literal}` is no value of `{type}`, whose values are {lowest} to {highest}")
-            .with("literal", Named::Text(literal))
-            .with("type", Named::Text(type_))
-            .with("lowest", Named::Text(lowest))
-            .with("highest", Named::Text(highest)),
+        Message::new("`{literal}` is no value of any integer type: no type has 128 bits")
+            .with("literal", Named::Text(literal)),
     )
 }
 
@@ -189,11 +230,11 @@ pub(crate) fn number(
     match check.numeric(expected.type_())? {
         Numeric::Natural => Ok(check.number(Fresh::NEW, expected, negative, &words)?),
         Numeric::Fixed {
-            signed: Some(signed),
-            bits: Some(bits),
+            signed: Some(_),
+            bits: Some(_),
         } => match check.number(Fresh::NEW, expected, negative, &words) {
             Err(luminus_kernel::Refusal::Wrong(luminus_kernel::Wrong::DoesNotFit)) => {
-                Err(does_not_fit(check, node, token, expected, signed, bits))
+                converted(check, node, token, expected, negative, &words)
             }
             answer => Ok(answer?),
         },
@@ -204,12 +245,7 @@ pub(crate) fn number(
                 Ok(check.number(Fresh::NEW, asked, false, &field)?)
             })
         }
-        Numeric::Fixed { .. } => Err(not_built(
-            check,
-            node,
-            "a number at an integer type whose sign or width is a key",
-            "values.md#literals",
-        )),
+        Numeric::Fixed { .. } => converted(check, node, token, expected, negative, &words),
         Numeric::Part => {
             if negative || words.is_empty() {
                 return Err(check.run_mut().error(

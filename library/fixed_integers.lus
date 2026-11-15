@@ -849,14 +849,15 @@ public external difference_with_borrow: function (
 // source, cut to the width of the target, or extended to it by the sign of the
 // source. Its value is that of the source modulo pow2 of the width.
 
+#[role(convert)]
 public external convert: function (
     from_sign: constant Sign = _,
     from_width: constant Width = _,
     sign: constant Sign = _,
     width: constant Width = _,
     x: FixedInteger(from_sign, from_width),
-    fits: range_low(sign, width) <= x = _,
-    under: x < range_high(sign, width) = _,
+    fits: range_low(sign, width) <= x,
+    under: x < range_high(sign, width),
 ) -> (to: FixedInteger(sign, width), same: integer(to) == integer(x));
 
 // That a number does not fit an integer type: what the `.Error` of
