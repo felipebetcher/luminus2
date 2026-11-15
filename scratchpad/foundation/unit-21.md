@@ -55,6 +55,35 @@ engine's resolution of a use; the `Framed` kinds in the engine's frames
 (`Loop` and `Label` keep the path of the function around, `Function`
 starts one).
 
+**What established checkers do, and what was weighed.**
+
+- rustc's borrow checker was three dataflow analyses (`Borrows`,
+  `MaybeUninitializedPlaces`, `EverInitializedPlaces`), each with its
+  own engine and its own fixpoint over the MIR, then one visit that read
+  the three results together. Since 2024 it runs them as one analysis
+  over a tuple of their states (`BorrowckDomain`), one walk that each
+  rule reads. Clang's `-Wuninitialized` and its dataflow framework run a
+  walk per analysis. Idris 2 checks linearity in a pass of its own
+  (`LinearCheck`), a second walk over the term.
+- A walk per rule pays the engine again for each: the positions, the
+  scope and how each binder is held, which costs a class query of its
+  type (`class.rs`). That is most of the work of the replay, and it is
+  the same for every rule. A fixpoint per analysis, as rustc's engine
+  runs, is not needed here: a loop is a join point whose binders the
+  rules state, so the log is one path tree, and a `match` joins its
+  branches once, at its end.
+- So one engine, walked once, and each analysis its own state and its
+  own join, called at hooks (`Analysis`): what rustc arrived at, and
+  what the old replay had in one struct with no owner per field. Against
+  it: a hook is a call through `dyn` for each analysis at each event,
+  four calls where there was one `match` arm, each O(1) beside the class
+  queries the engine makes once for all.
+- Cost: O(1) for each event in the engine and in each hook, beside what
+  an analysis states of its own (a class at a bind, the cells of a
+  sequential invariant at an instruction). Space: the positions open,
+  one binder for each local bound, and each analysis's own, which it
+  states at the top of its module.
+
 Unit 4 left an operator of the oracle's mutants that targets the excuse
 of an ended path: it is written on the engine's `never_returns`, the one
 place the excuse is read.
@@ -83,7 +112,10 @@ for shape as every `Known` is:
 
 **The log.** `Event::Call` is logged for every call whose callee runs,
 with the instruction it is and, for a sequential one, the value of its
-address.
+address. A call of a label whose entry is walked is a jump to the rest
+of its sequence, and no call that runs (`Check::jumps_to`). A cut and a
+mend of an access are logged as tracked: they give a new value and emit
+no code.
 
 **The analysis.** It keeps the `Opened`s held on the path, each with its
 kind read where it is bound (a kind not known is `.Atomic`), and one
@@ -105,12 +137,24 @@ At a `match` each branch starts from the state where the branches
 began; the instruction is spent after it where any returning branch
 spent it.
 
-**Only tracked functions pass one on.** A function type that runs, one
-of whose binders in the program or whose result holds an `Opened` by
-the walk of a type, is LUS4024: a property of the walk (`walk.rs`),
-asked as `HoldsChosen` is (`Obligation::Unchosen`). An `Opened` given
-where it runs, as to a binder `X` of a function that runs at
-`X = Opened(..)`, is LUS4024 at the use.
+**Only tracked functions pass one on.** The type of a declaration (a
+definition or an `external`) that is a function that runs, one of whose
+binders in the program or whose result holds an `Opened` by the walk of
+a type, is LUS4024 (`declared_class`, `Obligation::NoOpened`). The walk's
+property is the one that finds the mark of a cell in the frame, made
+general: `Holds(Sought::Frame | Sought::Opened)`. It is asked of
+declarations and not of every function type, since the function of a
+join point carries what is in scope, an `Opened` among it, and a label
+is no function passed anything. An `Opened` given where it runs, as to a
+binder `X` of a function that runs at `X = Opened(..)`, or to a lambda,
+is LUS4024 at the use.
+
+**What is left out of `Instruction::Value`.** The operations with no
+role yet (`and`, `or`, `xor`, the shifts, the float operations other
+than the four with roles) are refused under an atomic region until the
+table of instructions states them (unit 56). A key passed through to an
+instruction cannot fill its order's proposition: the function that
+passes it takes that proposition as a binder of its own.
 
 ## Step 3: the library, the orders, the model
 
@@ -132,6 +176,12 @@ at a time, until it is one"). A goal no procedure answers is the error
 of the procedure it asks (Failure), so LUS3001, as
 `concurrency.md`, Orders already says and the compiler already gives
 (`orders_hole.lus` is marked LUS3002 against both).
+
+## Where it stands
+
+- Step 1: `168c822`, `46ca8d9`, asked of the queue.
+- Step 2 and the library half of step 3: built, the three rows pass
+  (`tests/concurrency/`). The model's lemmas are owed.
 
 ## Rows
 
