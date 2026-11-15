@@ -1855,6 +1855,8 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 
 ### Stage 3: fast checking with the cache
 
+This stage and the next start only with the user's approval.
+
 These units close no row of the maps. `cache.md` is the user's ask, and
 phases 31 and 32 hold what was measured. The design stays a hypothesis
 each unit researches before it builds.
@@ -2197,8 +2199,9 @@ lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 4. **The count:** 21 → 19 [18] → 20 → 40 [16b] → 41 [15, 28] → 42 → 45 [44]
 5. **Numbers and roles:** 23 → 17b → 25 → 29 → 43 → 44 [20, 40] → 46 [45]
 
-Then 51 alone, and the language is whole. Only then the cache (52, 54,
-55), and then the code (56 to 61), one after the other.
+Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
+code (56 to 61) start only once the user approves them, and not before.
+Until then every unit of stages 1 and 2 that can run, runs.
 
 These must not run side by side, whatever the lanes say:
 - 16 and 18, both in `unify.rs`. 18 started first, so 16 waits for it.
