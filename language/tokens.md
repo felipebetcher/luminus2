@@ -135,8 +135,10 @@ with no part is taken whole.
   [Decided arithmetic](proofs.md#decided-arithmetic) proves `q <= p`. Where
   they are equal it leaves nothing; otherwise it leaves the part `r` with
   `r + q == p`, the one part that sums so, which the split of the former's
-  `Fractional` instance takes as `p` written `r + q`. A part has no `-`. A
-  write asks 1.
+  `Fractional` instance takes as `p` written `r + q`. That part is
+  `part_rest(p, q, below)` of `memory.lus`, given the proof `below` of
+  `q < p`, which conversion reads as `p` less `q`. A part has no `-`: there
+  is no rest without that proof. A write asks 1.
 - A request whose part is open, `part = _` or a binder only the token fixes,
   takes all that is held. Several open requests that one token answers in one
   call take a half of what is left each, in the order of the callee's binders,

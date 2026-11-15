@@ -25,9 +25,15 @@ pub(super) fn joined(
     held_local(check, made[0])
 }
 
-/// The part asked taken of a token: the token where it holds that part,
-/// and otherwise that part split off it by `split_part`, the rest staying
-/// in scope; LUS4019 where it holds less.
+/// The part asked taken of a token (`language/tokens.md`, What a request
+/// takes): the token where it holds that part; where decided arithmetic
+/// proves the part asked `q` below the part held `p`, `q` split off it by
+/// `split_part`, the rest `part_rest(p, q, below)` staying in scope,
+/// which conversion reads as `p` less `q`, so the split takes the token
+/// as it is; where it proves them equal, the token cast to the part
+/// asked; LUS4019 otherwise. VeriFast leaves the term `g - t` the same
+/// way, guarded by `0 < t < g` (`assertions.ml`, `match_coef`). Two
+/// decided goals at most.
 pub(super) fn part_taken(
     check: &mut Ck<'_>,
     node: Node,
@@ -42,12 +48,41 @@ pub(super) fn part_taken(
     if is_open(check, wanted)? || check.converts_as_it_stands(wanted, has)? {
         return Ok(held);
     }
-    let Some(rest) = rest_of(check, node, wanted, has)? else {
-        return Err(part_short(check, node, asked, address, &held, position));
+    let below = check
+        .apart(|check| {
+            let Some(goal) = memory_value(check, Role::PartLess, &[wanted, has])? else {
+                return Ok::<_, Stop>(None);
+            };
+            Ok(match prove(check, node, goal)? {
+                Proved::Yes(proof) => Some(proof),
+                Proved::Stopped(spent) => return Err(budget(check, node, spent)),
+                Proved::No(_) => None,
+            })
+        })
+        .0?;
+    let Some(below) = below else {
+        return match same_argument(check, node, asked.types[position], has, wanted, false)? {
+            Same::Converts => Ok(held),
+            Same::Proved(_) if moves => cast_to(check, node, held, asked, &[position]),
+            Same::Proved(_) => Err(no_room(check, node)),
+            Same::Stopped(spent) => Err(budget(check, node, spent)),
+            Same::Apart | Same::Doubt(_) => {
+                Err(part_short(check, node, asked, address, &held, position))
+            }
+        };
     };
     if !moves {
         return Err(no_room(check, node));
     }
+    let Some(rest) = memory_value(check, Role::PartRest, &[has, wanted, below])? else {
+        return Err(part_short(check, node, asked, address, &held, position));
+    };
+    // Of two closed parts the rest is written as the closed part it
+    // computes to, which converts with it.
+    let rest = match closed_rest(check, node, has, wanted)? {
+        Some(closed) => closed,
+        None => rest,
+    };
     let at = value_operand(check, node, address)?;
     let p = value_operand(check, node, wanted)?;
     let q = value_operand(check, node, rest)?;
@@ -62,33 +97,13 @@ pub(super) fn part_taken(
     held_local(check, made[0])
 }
 
-/// What is left of a part `has` once `wanted` is taken of it, where
-/// `wanted` is below it: the other side of a `part_sum` that holds
-/// `wanted`, the other half where `wanted` is `part_half(has)`, and the
-/// difference of two closed parts. None where none of these is known.
-pub(super) fn rest_of(
+/// `a / b` less `c / d`, where both are closed: `(a d - c b) / (b d)`.
+fn closed_rest(
     check: &mut Ck<'_>,
     node: Node,
-    wanted: Value<Unknown>,
     has: Value<Unknown>,
+    wanted: Value<Unknown>,
 ) -> Elab<Option<Value<Unknown>>> {
-    if let Some(sum) = memory_call(check, has, Role::PartSum)?
-        && let [one, other] = sum[..]
-    {
-        if check.converts_as_it_stands(one, wanted)? {
-            return Ok(Some(other));
-        }
-        if check.converts_as_it_stands(other, wanted)? {
-            return Ok(Some(one));
-        }
-    }
-    if let Some(half) = memory_call(check, wanted, Role::PartHalf)?
-        && let [of] = half[..]
-        && check.converts_as_it_stands(of, has)?
-    {
-        return Ok(Some(wanted));
-    }
-    // Two closed parts: `a / b` less `c / d` is `(a d - c b) / (b d)`.
     let (Some((a, b)), Some((c, d))) = (closed_part(check, has)?, closed_part(check, wanted)?)
     else {
         return Ok(None);
@@ -106,6 +121,41 @@ pub(super) fn rest_of(
         return Ok(None);
     };
     memory_value(check, Role::PartFraction, &[top, bottom])
+}
+
+/// The top and the bottom of a closed part, in lowest terms.
+pub(super) fn closed_part(
+    check: &mut Ck<'_>,
+    part: Value<Unknown>,
+) -> Elab<Option<(Vec<u32>, Vec<u32>)>> {
+    let (Some(top), Some(bottom)) = (
+        memory_value(check, Role::PartTop, &[part])?,
+        memory_value(check, Role::PartBottom, &[part])?,
+    ) else {
+        return Ok(None);
+    };
+    let top = check.weak_head(top)?;
+    let bottom = check.weak_head(bottom)?;
+    match (check.closed_natural(top)?, check.closed_natural(bottom)?) {
+        (Some(top), Some(bottom)) => Ok(Some((top, bottom))),
+        _ => Ok(None),
+    }
+}
+
+/// A closed `Natural` as a value.
+pub(super) fn natural(
+    check: &mut Ck<'_>,
+    node: Node,
+    words: &[u32],
+) -> Elab<Option<Value<Unknown>>> {
+    let Some(of) = crate::contents::library_value(check, Role::Natural, &[])? else {
+        return Ok(None);
+    };
+    let _ = node;
+    let typed = check.written_typed(of)?;
+    let expected = check.as_expected(&typed)?;
+    let typed = check.number(Fresh::NEW, expected, false, words)?;
+    Ok(Some(check.value(&typed)?))
 }
 
 /// A member of the module of memory at its arguments, as a value.
@@ -160,41 +210,6 @@ pub(super) fn memory_call(
         values.push(check.argument_at(arguments, position)?);
     }
     Ok(Some(values))
-}
-
-/// The top and the bottom of a closed part, in lowest terms.
-pub(super) fn closed_part(
-    check: &mut Ck<'_>,
-    part: Value<Unknown>,
-) -> Elab<Option<(Vec<u32>, Vec<u32>)>> {
-    let (Some(top), Some(bottom)) = (
-        memory_value(check, Role::PartTop, &[part])?,
-        memory_value(check, Role::PartBottom, &[part])?,
-    ) else {
-        return Ok(None);
-    };
-    let top = check.weak_head(top)?;
-    let bottom = check.weak_head(bottom)?;
-    match (check.closed_natural(top)?, check.closed_natural(bottom)?) {
-        (Some(top), Some(bottom)) => Ok(Some((top, bottom))),
-        _ => Ok(None),
-    }
-}
-
-/// A closed `Natural` as a value.
-pub(super) fn natural(
-    check: &mut Ck<'_>,
-    node: Node,
-    words: &[u32],
-) -> Elab<Option<Value<Unknown>>> {
-    let Some(of) = crate::contents::library_value(check, Role::Natural, &[])? else {
-        return Ok(None);
-    };
-    let _ = node;
-    let typed = check.written_typed(of)?;
-    let expected = check.as_expected(&typed)?;
-    let typed = check.number(Fresh::NEW, expected, false, words)?;
-    Ok(Some(check.value(&typed)?))
 }
 
 /// The content asked of a token: the token where its content is that one;

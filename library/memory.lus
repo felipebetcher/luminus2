@@ -245,6 +245,19 @@ PartLess = function (p: Part, q: Part) -> proposition Type {
     part_top(p) * part_bottom(q) < part_top(q) * part_bottom(p)
 };
 
+// What is left of `p` once `q` is taken of it, given that `q` is below
+// `p`: the one part that sums with `q` to `p`, which conversion and
+// decided arithmetic read as `p` less `q`. A part has no `-`: there is no
+// rest without the proof. The search for tokens leaves it where it takes
+// a fixed part of a larger one (lang.md, What a request takes).
+#[role(part_rest)]
+public part_rest = function (p: Part, q: Part, below: PartLess(q, p)) -> Part {
+    part_fraction(
+        truncated_difference(part_top(p) * part_bottom(q), part_top(q) * part_bottom(p)),
+        part_bottom(p) * part_bottom(q),
+    )
+};
+
 // ---- The laws of parts -----------------------------------------------------
 // The spelling of a part is that of the ratio of its top and its bottom: two
 // fractions of one ratio give one part, and the top and the bottom of a part

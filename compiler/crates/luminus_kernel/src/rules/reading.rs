@@ -75,7 +75,9 @@
 //! body), the half `x · 1/2`, a quotient by a number its inverse times the
 //! dividend and by another value a new unknown `d` with `d · y = x`, above
 //! zero where every top is, and of a type with a sign only where the call
-//! is given that its divisor is not zero; an inverse a new unknown above
+//! is given that its divisor is not zero; a difference of a type with no
+//! sign, as `part_rest`, only where the call is given that its second
+//! value is below its first, which its body is checked under; an inverse a new unknown above
 //! zero with `d · x = 1`, of a type whose every top is above zero, its
 //! statement checked at each constructor for a type with a sign; a
 //! negation, checked at
@@ -750,10 +752,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let operands = match (operation, self.known_name(of)) {
             (Operation::Sum | Operation::Product { .. }, Some(Known::Integer { .. })) => 2,
             (Operation::Negation, Some(Known::Integer { .. })) => 1,
-            (
-                Operation::Sum | Operation::Product { .. } | Operation::Difference,
-                Some(Known::Fraction { .. }),
-            ) => 2,
+            (Operation::Sum | Operation::Product { .. }, Some(Known::Fraction { .. })) => 2,
+            (Operation::Difference, Some(Known::Fraction { signed, .. })) => {
+                if signed {
+                    2
+                } else {
+                    3
+                }
+            }
             (Operation::Negation | Operation::Half, Some(Known::Fraction { .. })) => 1,
             _ => return Ok(None),
         };
@@ -2182,7 +2188,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         match function {
             Operation::Negation => return self.stated_negation(global, of),
-            Operation::Difference => return self.stated_difference(global, of),
+            Operation::Difference if signed => return self.stated_difference(global, of),
             Operation::Inverse if signed => return self.stated_signed_inverse(global, of),
             Operation::Quotient if signed => return self.stated_signed_quotient(global, of),
             _ => {}
@@ -2195,11 +2201,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let number = if signed { Sort::Integer } else { Sort::Natural };
         let mut reader = Reader::new(Some(global));
-        let count = count as u32;
-        let Some((_, parts, opened)) = self.fraction_variables(&mut reader, global, of, count)?
+        // The difference of a type with no sign is given the proof that
+        // its second value is below its first, a fact of the reading.
+        let guarded = function == Operation::Difference;
+        let count = if guarded { 2 } else { count as u32 };
+        let Some((values, parts, opened)) =
+            self.fraction_variables(&mut reader, global, of, count)?
         else {
             return Ok(false);
         };
+        if guarded && !self.guard_said(&mut reader, global, &values)? {
+            return Ok(false);
+        }
         let Value::Neutral(neutral) = opened else {
             return Ok(false);
         };
@@ -2219,6 +2232,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         };
         let (expected_top, expected_bottom) = match function {
+            Operation::Difference => {
+                let ((top_x, bottom_x), (top_y, bottom_y)) = (&parts[0], &parts[1]);
+                let mut top = multiplied(top_x, bottom_y);
+                add(&mut top, multiplied(top_y, bottom_x), &Integer::from(-1));
+                (top, multiplied(bottom_x, bottom_y))
+            }
             Operation::Sum => {
                 let ((top_x, bottom_x), (top_y, bottom_y)) = (&parts[0], &parts[1]);
                 let mut top = multiplied(top_x, bottom_y);
@@ -2247,6 +2266,36 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         Ok(reader.form(made_top) == reader.form(expected_top)
             && reader.form(made_bottom) == reader.form(expected_bottom))
+    }
+
+    /// Reads the binder after the values of a guarded function, at them,
+    /// as a fact the reading made: whether it says something.
+    fn guard_said(
+        &mut self,
+        reader: &mut Reader<R::Unknown>,
+        global: Global,
+        values: &[Value<R::Unknown>],
+    ) -> Result<bool, Wrong> {
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        for &value in values {
+            self.give(&mut telescope, value)?;
+        }
+        let guard = self.parameter(&telescope)?;
+        let source = std::mem::replace(&mut reader.source, Source::Made);
+        let said = self.proposition(reader, guard)?;
+        let read = match said {
+            Ok(said) => {
+                reader.say(said);
+                true
+            }
+            Err(Unread) => false,
+        };
+        reader.source = source;
+        Ok(read)
     }
 
     /// Whether a member is the negation of a fraction type: at each
@@ -3132,6 +3181,9 @@ fn arity(function: Operation, signed: bool) -> Option<usize> {
     Some(match function {
         Operation::Half | Operation::Negation | Operation::Inverse => 1,
         Operation::Quotient if signed => 3,
+        // The difference of a type with no sign is given the proof that
+        // its second value is below its first.
+        Operation::Difference if !signed => 3,
         Operation::Sum
         | Operation::Product { .. }
         | Operation::Quotient

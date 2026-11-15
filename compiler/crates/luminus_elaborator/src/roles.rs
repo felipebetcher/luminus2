@@ -329,6 +329,7 @@ roles! {
     PartTop = "part_top": "function (p: Part) -> Natural",
     PartBottom = "part_bottom": "function (p: Part) -> Natural",
     PartHalf = "part_half",
+    PartRest = "part_rest",
     PartTopIsPositive = "part_top_is_positive",
     PartBottomIsPositive = "part_bottom_is_positive",
     PartFractionKeepsRatio = "part_fraction_keeps_ratio",

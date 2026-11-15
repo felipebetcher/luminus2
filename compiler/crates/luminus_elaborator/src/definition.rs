@@ -1373,6 +1373,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
             operation(Operation::Sum, companion(fraction_of(name)))
         }
         Role::PartHalf => operation(Operation::Half, companion(fraction_of(name))),
+        Role::PartRest => operation(Operation::Difference, companion(fraction_of(name))),
         Role::PartQuotient | Role::RationalDivided => {
             operation(Operation::Quotient, companion(fraction_of(name)))
         }
