@@ -316,9 +316,21 @@ enum Outcome {
     Open(Option<Unknown>),
 }
 
+/// What the driver did with a hole asked at the end of a statement or of
+/// the definition.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Decision {
+    /// Its proof is written.
+    Solved,
+    /// It waits to be asked again: nothing else is to answer it.
+    Waits,
+    /// No decider answered it.
+    Open,
+}
+
 /// The hole of `own` decided where it stands, under the refinement it was
-/// made under, of its type `goal`: whether it is solved. A failure is
-/// reported where `when` says so.
+/// made under, of its type `goal`. A failure is reported where `when`
+/// says so.
 pub(crate) fn decide(
     check: &mut Ck<'_>,
     own: &Own,
@@ -326,7 +338,7 @@ pub(crate) fn decide(
     at: At,
     refined: Option<luminus_kernel::Refinement<Unknown>>,
     when: When,
-) -> Elab<bool> {
+) -> Elab<Decision> {
     let given = check
         .run()
         .logs
@@ -338,7 +350,11 @@ pub(crate) fn decide(
     stand_under(check, from);
     // What the rules refused on the way is said where the hole stands.
     let outcome = outcome.map_err(|stop| blame(check, stop, at))?;
-    Ok(matches!(outcome, Outcome::Solved))
+    Ok(match outcome {
+        Outcome::Solved => Decision::Solved,
+        Outcome::Open(Some(_)) if when == When::Statement => Decision::Waits,
+        Outcome::Failed(_) | Outcome::Open(_) => Decision::Open,
+    })
 }
 
 /// What a goal asked quietly gave.

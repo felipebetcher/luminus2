@@ -132,4 +132,6 @@ Left, each said to the coordinator:
   is in hand: refused, LUS4005. In a function that runs, `held` of an
   array parameter is not found either: `in_hand` is false of it, as the
   parameter is read through its cell.
-- `objective_under_refinement` needs `std.atomic` of `library/`.
+- `objective_under_refinement` needs `std.atomic` of `library/`. Read
+  against `library/`, its LUS2008 (empty message) is a refusal of the
+  rule of the call to `at_objective`, not of a decider.

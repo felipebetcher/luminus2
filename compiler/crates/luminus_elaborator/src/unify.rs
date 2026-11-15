@@ -82,7 +82,7 @@ use luminus_kernel::{Conversion, Environment, Held, Refusal, Shape, Value, Wrong
 use luminus_syntax::Expression;
 use luminus_terms::{Known, Unknown};
 
-use crate::deciders::{When, decide};
+use crate::deciders::{Decision, When, decide};
 use crate::elaboration::{Ck, Elab, Stop, attempt, blame, give_up, keep, stand_under};
 use crate::names::{At, Place};
 use crate::unknowns::{Purpose, Waiting, Waits};
@@ -568,7 +568,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         if decides(&role)
             && in_own_scope(check, unknown, |check, own| {
                 decide(check, own, type_, at, refined, When::Last)
-            })?
+            })? == Decision::Solved
         {
             return drain(check);
         }
@@ -579,12 +579,16 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     {
         return drain(check);
     }
-    if decides(&role)
-        && in_own_scope(check, unknown, |check, own| {
+    if decides(&role) {
+        match in_own_scope(check, unknown, |check, own| {
             decide(check, own, type_, at, refined, When::Statement)
-        })?
-    {
-        return drain(check);
+        })? {
+            Decision::Solved => return drain(check),
+            // Asked again when what it waits on is solved, and when the
+            // definition ends: no default answers it meanwhile.
+            Decision::Waits => return Ok(()),
+            Decision::Open => {}
+        }
     }
     let (owed, code) = match role {
         Purpose::Token { name, .. } => {
@@ -1686,7 +1690,7 @@ pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
         if decides(&role)
             && in_own_scope(check, unknown, |check, own| {
                 decide(check, own, type_, at, refined, When::Statement)
-            })?
+            })? == Decision::Solved
         {
             drain(check)?;
         }
