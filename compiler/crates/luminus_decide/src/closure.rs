@@ -55,6 +55,14 @@
 //! which pairs would make two calls one (`numbers_asked`), and the reader
 //! gives back those it decided as equations.
 //!
+//! **Casts.** At a cast position, whose binder's type reads an earlier
+//! compared binder, two calls are one where the argument of the one cast
+//! to the type of the other is equal to the other's. The closure says
+//! which pairs of calls agree but there (`casts_asked`), the reader gives
+//! the node of each cast (`cast_congruence`), and the two are made one
+//! where those nodes meet, explained as a congruence whose step at a cast
+//! position proves the cast equal to the other argument.
+//!
 //! Time: O(n log n) for the merges, n the nodes, beside the table; the
 //! explanation O(the steps it writes), each pair once; the cycle O(n).
 //! A budget of merges only refuses (`Closed::Stopped`). Space: O(n).
@@ -70,7 +78,7 @@ pub struct Node(pub u32);
 pub struct Head(pub u32);
 
 /// What congruence does at one argument of a head.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Position {
     /// Two calls are one where the arguments here are equal; `number`
     /// where its type is one the arithmetic decides.
@@ -79,6 +87,13 @@ pub enum Position {
     Skipped,
     /// A type reads it: two calls are one only where it is the same node.
     Fixed,
+    /// Its binder's type reads the earlier positions `reads`, which are
+    /// not fixed: where the arguments there are the same nodes in two
+    /// calls, the arguments here are of one type and compared; where they
+    /// are not, two calls are one where the argument of the one, cast to
+    /// the type of the other, is equal to the other's (`casts_asked`,
+    /// `cast_congruence`).
+    Cast { reads: Vec<u32> },
 }
 
 /// A head that is a constructor.
@@ -111,6 +126,11 @@ enum Edge {
     Congruence,
     /// The field at a position of two calls of one constructor.
     Field(Node, Node, u32),
+    /// Two calls of one head equal at their compared positions, and at
+    /// each cast position the argument of the first cast to the type of
+    /// the second is equal to the second's: the congruence given in that
+    /// place.
+    Cast(u32),
 }
 
 #[derive(Clone, Debug)]
@@ -136,6 +156,17 @@ pub enum Conflict {
     Cycle(Vec<(Node, u32)>),
 }
 
+/// A congruence of two calls whose cast positions differ: the two calls,
+/// each cast position with the node of the argument of `left` cast to the
+/// type of `right`'s, and whether it is made.
+#[derive(Clone, Debug)]
+struct CastCongruence {
+    left: Node,
+    right: Node,
+    casts: Vec<(u32, Node)>,
+    made: bool,
+}
+
 /// What closing found.
 #[derive(Clone, Debug)]
 pub enum Closed {
@@ -157,6 +188,8 @@ pub enum By {
     Transitivity(u32, u32),
     /// The two sides are one head applied; for each position where their
     /// arguments are two nodes, the step that proves them equal, in order.
+    /// At a cast position, the step proves the argument of the left side
+    /// cast to the type of the right equal to the right's.
     Congruence(Vec<(u32, u32)>),
     /// The two sides are the arguments at `position` of the two sides of
     /// the step, two calls of one constructor.
@@ -195,6 +228,9 @@ pub struct Closure {
     /// value of.
     exclusions: Vec<(Node, u32, u32)>,
     pending: Vec<(Node, Node, Edge)>,
+    /// The congruences of two calls whose cast positions differ, given
+    /// with the node of each argument cast.
+    casts: Vec<CastCongruence>,
     /// How many nodes have entered the table: those interned since enter
     /// it at the next close.
     closed: usize,
@@ -226,6 +262,7 @@ impl Closure {
             differences: Vec::new(),
             exclusions: Vec::new(),
             pending: Vec::new(),
+            casts: Vec::new(),
             closed: 0,
             conflict: None,
             merges: 0,
@@ -360,20 +397,25 @@ impl Closure {
             self.closed += 1;
             self.enter(node);
         }
-        while let Some((left, right, edge)) = self.pending.pop() {
-            if self.conflict.is_some() {
+        loop {
+            while let Some((left, right, edge)) = self.pending.pop() {
+                if self.conflict.is_some() {
+                    break;
+                }
+                if self.equal(left, right) {
+                    continue;
+                }
+                if self.merges >= budget {
+                    // The merge is not made: it is asked again.
+                    self.pending.push((left, right, edge));
+                    return Closed::Stopped;
+                }
+                self.merges += 1;
+                self.merge(left, right, edge);
+            }
+            if self.conflict.is_some() || !self.casts_hold() {
                 break;
             }
-            if self.equal(left, right) {
-                continue;
-            }
-            if self.merges >= budget {
-                // The merge is not made: it is asked again.
-                self.pending.push((left, right, edge));
-                return Closed::Stopped;
-            }
-            self.merges += 1;
-            self.merge(left, right, edge);
         }
         if let Some(conflict) = &self.conflict {
             return Closed::Contradiction(conflict.clone());
@@ -418,7 +460,7 @@ impl Closure {
         let form = &self.heads[head.0 as usize];
         let is_constructor = form.constructor.is_some();
         for (position, argument) in form.positions.iter().zip(&arguments) {
-            if matches!(position, Position::Compared { .. }) {
+            if matches!(position, Position::Compared { .. } | Position::Cast { .. }) {
                 let class = self.class[argument.0 as usize];
                 self.uses[class.0 as usize].push(node);
             }
@@ -443,6 +485,11 @@ impl Closure {
             match position {
                 Position::Compared { .. } => key.push(self.class[argument.0 as usize].0),
                 Position::Fixed => key.push(argument.0),
+                // Compared where what its type reads is the same.
+                Position::Cast { reads } => {
+                    key.push(self.class[argument.0 as usize].0);
+                    key.extend(reads.iter().map(|&at| arguments[at as usize].0));
+                }
                 Position::Skipped => {}
             }
         }
@@ -586,7 +633,10 @@ impl Closure {
                     let position = *next;
                     *next += 1;
                     if fields[position]
-                        && matches!(form.positions[position], Position::Compared { .. })
+                        && matches!(
+                            form.positions[position],
+                            Position::Compared { .. } | Position::Cast { .. }
+                        )
                     {
                         followed = Some((position, self.class[arguments[position].0 as usize]));
                         break;
@@ -657,6 +707,10 @@ impl Closure {
                         key.push(self.class[argument.0 as usize].0)
                     }
                     Position::Fixed => key.push(argument.0),
+                    Position::Cast { reads } => {
+                        key.push(self.class[argument.0 as usize].0);
+                        key.extend(reads.iter().map(|&at| arguments[at as usize].0));
+                    }
                     Position::Compared { number: true } | Position::Skipped => {}
                 }
             }
@@ -694,6 +748,132 @@ impl Closure {
             }
         }
         asked.sort_unstable();
+        asked
+    }
+
+    /// The pairs of calls of one head that are one at every position but
+    /// a cast position, where they are two nodes: what the reader casts
+    /// (`cast_congruence`). Each pair once, the first node lower. O(the
+    /// calls of heads with a cast position, and the pairs of them that
+    /// agree but at those positions).
+    #[must_use]
+    pub fn casts_asked(&self) -> Vec<(Node, Node)> {
+        let mut groups: HashMap<Vec<u32>, Vec<Node>> = HashMap::new();
+        for node in 0..self.closed {
+            let node = Node(node as u32);
+            let Some((head, arguments)) = self.applied(node) else {
+                continue;
+            };
+            let form = &self.heads[head.0 as usize];
+            if !form
+                .positions
+                .iter()
+                .any(|position| matches!(position, Position::Cast { .. }))
+            {
+                continue;
+            }
+            let mut key = vec![head.0];
+            for (position, argument) in form.positions.iter().zip(arguments) {
+                match position {
+                    Position::Compared { .. } => key.push(self.class[argument.0 as usize].0),
+                    Position::Fixed => key.push(argument.0),
+                    Position::Cast { .. } | Position::Skipped => {}
+                }
+            }
+            groups.entry(key).or_default().push(node);
+        }
+        let mut asked = Vec::new();
+        for calls in groups.values() {
+            for (at, &one) in calls.iter().enumerate() {
+                for &other in &calls[at + 1..] {
+                    if !self.equal(one, other) && self.reads_differ(one, other) {
+                        asked.push(if one < other {
+                            (one, other)
+                        } else {
+                            (other, one)
+                        });
+                    }
+                }
+            }
+        }
+        asked.sort_unstable();
+        asked
+    }
+
+    /// Whether two calls of one head differ at a position that the type
+    /// of a cast position reads: where none does, the table compares them.
+    fn reads_differ(&self, one: Node, other: Node) -> bool {
+        let (head, one) = self.applied(one).expect("a call");
+        let (_, other) = self.applied(other).expect("a call");
+        self.heads[head.0 as usize]
+            .positions
+            .iter()
+            .any(|position| match position {
+                Position::Cast { reads } => reads
+                    .iter()
+                    .any(|&at| one[at as usize] != other[at as usize]),
+                _ => false,
+            })
+    }
+
+    /// Gives the congruence of two calls of one head, `left` and `right`,
+    /// whose cast positions differ, with the node of the argument of
+    /// `left` at each cast position cast to the type of `right`'s: the
+    /// two are made one where they agree at the other positions and each
+    /// such node is equal to `right`'s argument.
+    pub fn cast_congruence(&mut self, left: Node, right: Node, casts: Vec<(u32, Node)>) {
+        self.casts.push(CastCongruence {
+            left,
+            right,
+            casts,
+            made: false,
+        });
+    }
+
+    /// Asks the merge of each congruence of `casts` that holds now:
+    /// whether one was asked. O(the congruences given and their
+    /// positions).
+    fn casts_hold(&mut self) -> bool {
+        let mut asked = false;
+        for place in 0..self.casts.len() {
+            let CastCongruence {
+                left,
+                right,
+                ref casts,
+                made,
+            } = self.casts[place];
+            if made {
+                continue;
+            }
+            let (head, one) = self.applied(left).expect("a call");
+            let (_, other) = self.applied(right).expect("a call");
+            let form = &self.heads[head.0 as usize];
+            let (one_all, other_all) = (one, other);
+            let holds = form.positions.iter().enumerate().all(|(position, kind)| {
+                let (one, other) = (one[position], other[position]);
+                match kind {
+                    Position::Compared { .. } => self.equal(one, other),
+                    Position::Fixed => one == other,
+                    Position::Skipped => true,
+                    Position::Cast { reads } => {
+                        let same_type = reads
+                            .iter()
+                            .all(|&at| one_all[at as usize] == other_all[at as usize]);
+                        (same_type && self.equal(one, other))
+                            || casts.iter().any(|&(at, cast)| {
+                                at as usize == position && self.equal(cast, other)
+                            })
+                    }
+                }
+            });
+            if holds {
+                self.casts[place].made = true;
+                if !self.equal(left, right) {
+                    self.pending.push((left, right, Edge::Cast(place as u32)));
+                    asked = true;
+                }
+            }
+        }
         asked
     }
 
@@ -833,7 +1013,57 @@ impl<'c> Explainer<'c> {
                     vec![(other, one)]
                 }
             }
+            Edge::Cast(place) => self
+                .cast_pairs(place)
+                .into_iter()
+                .map(|(_, left, right)| (left, right))
+                .collect(),
         }
+    }
+
+    /// The pairs a congruence of `casts` needs, each with its position:
+    /// the arguments of its two calls at compared positions that are two
+    /// nodes, and at each cast position where they are two, the node of
+    /// the first cast and the second.
+    fn cast_pairs(&self, place: u32) -> Vec<(u32, Node, Node)> {
+        let CastCongruence {
+            left,
+            right,
+            ref casts,
+            ..
+        } = self.closure.casts[place as usize];
+        let (head, one) = self.closure.applied(left).expect("a call");
+        let (_, other) = self.closure.applied(right).expect("a call");
+        let form = &self.closure.heads[head.0 as usize];
+        let mut pairs = Vec::new();
+        for (position, kind) in form.positions.iter().enumerate() {
+            let (first, second) = (one[position], other[position]);
+            if first == second {
+                continue;
+            }
+            match kind {
+                Position::Compared { .. } => pairs.push((position as u32, first, second)),
+                Position::Cast { reads }
+                    if reads
+                        .iter()
+                        .all(|&at| one[at as usize] == other[at as usize]) =>
+                {
+                    pairs.push((position as u32, first, second));
+                }
+                Position::Cast { .. } => {
+                    let cast = casts
+                        .iter()
+                        .find(|&&(at, _)| at as usize == position)
+                        .map(|&(_, cast)| cast)
+                        .expect("a cast for each cast position that differs");
+                    if cast != second {
+                        pairs.push((position as u32, cast, second));
+                    }
+                }
+                Position::Fixed | Position::Skipped => {}
+            }
+        }
+        pairs
     }
 
     /// The pairs of arguments of two calls of one head that are two
@@ -846,7 +1076,8 @@ impl<'c> Explainer<'c> {
             .iter()
             .enumerate()
             .filter(|(position, kind)| {
-                matches!(kind, Position::Compared { .. }) && one[*position] != other[*position]
+                matches!(kind, Position::Compared { .. } | Position::Cast { .. })
+                    && one[*position] != other[*position]
             })
             .map(|(position, _)| (one[position], other[position]))
             .collect()
@@ -879,7 +1110,7 @@ impl<'c> Explainer<'c> {
                     .iter()
                     .enumerate()
                     .filter(|(position, kind)| {
-                        matches!(kind, Position::Compared { .. })
+                        matches!(kind, Position::Compared { .. } | Position::Cast { .. })
                             && one[*position] != other[*position]
                     })
                     .map(|(position, _)| (position as u32, one[position], other[position]))
@@ -900,6 +1131,20 @@ impl<'c> Explainer<'c> {
                     };
                 let step = self.known(first, second).expect("the calls proved first");
                 self.push(from, to, By::Field { step, position })
+            }
+            Edge::Cast(place) => {
+                let CastCongruence { left, right, .. } = self.closure.casts[place as usize];
+                let mut proofs = Vec::new();
+                for (position, one, other) in self.cast_pairs(place) {
+                    let step = self.known(one, other).expect("an argument proved first");
+                    proofs.push((position, step));
+                }
+                let step = self.push(left, right, By::Congruence(proofs));
+                if (left, right) == (from, to) {
+                    step
+                } else {
+                    self.push(from, to, By::Symmetry(step))
+                }
             }
         }
     }

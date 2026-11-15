@@ -9,10 +9,13 @@
 //! brought to its normal form by computation, one level at a time, and
 //! interned as nodes of the closure: a call of a member, stuck, or a
 //! member that never unfolds at its arguments, is its head applied to the
-//! nodes of its arguments; any other value is a leaf, one leaf for values
-//! that convert. What congruence does at each argument of a head is read
-//! off its type once: a binder a later type or the result reads is fixed,
-//! a proposition is skipped, the others are compared, numbers among them.
+//! nodes of its arguments, a list literal read as its constructors; any
+//! other value is a leaf, one leaf for values that convert at types that
+//! convert, so a variable read at two types is two leaves. What congruence
+//! does at each argument of a head is read off its type once: a binder the
+//! result reads is fixed, a proposition is skipped, a binder whose type
+//! reads an earlier one is a cast position, the others are compared,
+//! numbers among them.
 //! A constructor states its type and its number, and takes apart each
 //! field whose type reads no other field; `.Class` of a quotient takes
 //! none apart. Only the searcher reads this way: the kernel types the
@@ -22,6 +25,19 @@
 //! arithmetic is asked of the two, quietly, with the hypotheses in scope
 //! (`decided.rs`), and an equation it decides is given back to the
 //! closure, until none is new.
+//!
+//! **Casts.** Where two calls would be one but at a cast position, the
+//! argument of the one is cast to the type the other's has there and read
+//! as a node (`language/theory.md`, a field whose type mentions earlier
+//! fields; observational type theory's dependent pair), and the closure
+//! makes the two one where that node meets the other's argument. Its
+//! proof is the congruence over the tuple of the position and the ones
+//! whose types read it (`congruence_of_tuple`). A cast that does not
+//! compute is no node: its term holds its proof, which the closure has
+//! not found when it reads it. Lean's congruence closure for dependent
+//! types (Selsam and de Moura, IJCAR 2016) lets a class hold values of
+//! two types under `HEq` instead; asking the cast keeps each class at one
+//! type, and the injectivity of constructors class by class.
 //!
 //! The hypotheses are the equations, the differences and the constructors
 //! a default branch excludes in scope, a record of them by its fields. A
@@ -149,7 +165,10 @@ struct Reader {
     nodes: Vec<Read>,
     heads: HashMap<(usize, Member), Option<Head>>,
     callees: Vec<Callee>,
-    locals: HashMap<Local<Unknown>, Node>,
+    /// The leaves of each variable, one for each type it is read at that
+    /// converts with no other: an equation at `List(Content(T))` says
+    /// nothing of an array read at `Array(T, n)`.
+    locals: HashMap<Local<Unknown>, Vec<Node>>,
     /// The leaves that are no variable, told apart by conversion.
     others: Vec<Node>,
     /// The heads of tuples and of fields made, each with the type it reads,
@@ -511,7 +530,10 @@ fn on_closed(
     let positions = reader.closure.head_form(head).positions.clone();
     let mut replaced = Vec::new();
     for (position, &argument) in arguments.iter().enumerate() {
-        if !matches!(positions[position], Position::Compared { .. }) {
+        if !matches!(
+            positions[position],
+            Position::Compared { .. } | Position::Cast { .. }
+        ) {
             continue;
         }
         if let Some(closed) = closed_in_class(check, reader, argument)?
@@ -656,9 +678,10 @@ fn search(
     for &(proof, type_) in hypotheses {
         given(check, &mut reader, proof, type_)?;
     }
-    // The closure, and the numbers asked of the arithmetic, until none is
-    // new.
+    // The closure, the numbers asked of the arithmetic and the arguments
+    // asked cast, until none is new.
     let mut tried: Vec<(Node, Node)> = Vec::new();
+    let mut cast: Vec<(Node, Node)> = Vec::new();
     loop {
         match reader.closure.close(check.limits().merges) {
             Closed::Stopped => return Ok(Searched::Stopped(Budget::Merges)),
@@ -676,9 +699,6 @@ fn search(
             .into_iter()
             .filter(|pair| !tried.contains(pair))
             .collect();
-        if asked.is_empty() {
-            break;
-        }
         let mut new = false;
         for (left, right) in asked {
             tried.push((left, right));
@@ -686,6 +706,21 @@ fn search(
                 let place = reader.closure.equation(left, right);
                 debug_assert_eq!(place as usize, reader.equations.len());
                 reader.equations.push(proof);
+                new = true;
+            }
+        }
+        // Two calls one but at a cast position: the argument of the one
+        // cast to the type of the other's, read as a node.
+        let asked: Vec<(Node, Node)> = reader
+            .closure
+            .casts_asked()
+            .into_iter()
+            .filter(|pair| !cast.contains(pair))
+            .collect();
+        for (left, right) in asked {
+            cast.push((left, right));
+            if let Some(casts) = arguments_cast(check, &mut reader, left, right)? {
+                reader.closure.cast_congruence(left, right, casts);
                 new = true;
             }
         }
@@ -941,7 +976,15 @@ fn intern_once<'s>(
     type_: Value<Unknown>,
     plain: bool,
 ) -> Elab<Node> {
-    let read = computed(check, value)?;
+    let mut read = computed(check, value)?;
+    // A list written as a literal is its constructors, as the kernel
+    // reads it: `[a]` is `.Prepend(a, .Nil)`. A number stays a leaf,
+    // which the arithmetic reads.
+    if let (Shape::Literal(literal), _) = check.shape(read)?
+        && let luminus_kernel::LiteralShape::List { .. } = check.literal(literal)
+    {
+        read = check.constructor_written(read)?;
+    }
     let (shape, forced) = check.shape(read)?;
     // A value of a record that is no constructor is read as the
     // constructor at its fields (`language/theory.md`, Eta).
@@ -1013,11 +1056,14 @@ fn intern_once<'s>(
         }
     }
     if let Shape::Local(local) = shape {
-        if let Some(&node) = reader.locals.get(&local) {
-            return Ok(node);
+        let read = reader.locals.get(&local).cloned().unwrap_or_default();
+        for node in read {
+            if check.converts_as_it_stands(reader.nodes[node.0 as usize].type_, type_)? {
+                return Ok(node);
+            }
         }
         let node = leaf(reader, forced, type_);
-        reader.locals.insert(local, node);
+        reader.locals.entry(local).or_default().push(node);
         return Ok(node);
     }
     // A leaf is one with a leaf of its type it converts with.
@@ -1496,28 +1542,38 @@ fn read_head<'s>(
         }
         result = check.result(&telescope)?;
     }
-    // A binder the result or a later binder that is no proposition reads
-    // is fixed; one only later propositions read is compared, and those
-    // are its dependents, which a congruence takes with it.
+    // A binder the result reads is fixed. One that later binders read is
+    // compared, and those are its dependents, which a congruence takes
+    // with it: a proposition is skipped, and a binder whose type reads
+    // earlier ones that are not fixed is a cast position, where the
+    // argument of one call is cast to the type of the other's
+    // (`language/theory.md`, the field whose type mentions earlier fields).
     let mut propositions = Vec::with_capacity(types.len());
-    for type_ in &types {
+    let mut fixed = Vec::with_capacity(types.len());
+    for (position, type_) in types.iter().enumerate() {
         propositions.push(check.is_proposition(*type_)?);
+        fixed.push(check.names_any_through(result, &[locals[position]], &[])?);
     }
     let mut positions = Vec::with_capacity(types.len());
     let mut dependents = vec![Vec::new(); types.len()];
+    let mut reads = vec![Vec::new(); types.len()];
     for position in 0..types.len() {
-        let mut fixed = check.names_any_through(result, &[locals[position]], &[])?;
         for later in position + 1..types.len() {
             if check.names_any_through(types[later], &[locals[position]], &[])? {
-                if propositions[later] {
-                    dependents[position].push(later);
-                } else {
-                    fixed = true;
+                dependents[position].push(later);
+                if !fixed[position] {
+                    reads[later].push(position as u32);
                 }
             }
         }
-        positions.push(if fixed {
+    }
+    for position in 0..types.len() {
+        positions.push(if fixed[position] {
             Position::Fixed
+        } else if !propositions[position] && !reads[position].is_empty() {
+            Position::Cast {
+                reads: std::mem::take(&mut reads[position]),
+            }
         } else if propositions[position] {
             Position::Skipped
         } else {
@@ -1574,6 +1630,45 @@ fn read_head<'s>(
         dependents,
     });
     Ok(Some(head))
+}
+
+/// The arguments of `left` at its cast positions where `right` has
+/// others, each cast to the type of `right`'s there and read as a node,
+/// with its position. None where a cast does not compute: a cast holds
+/// its proof as a term, and the node of one that waits would hold none.
+fn arguments_cast(
+    check: &mut Ck<'_>,
+    reader: &mut Reader,
+    left: Node,
+    right: Node,
+) -> Elab<Option<Vec<(u32, Node)>>> {
+    let (head, left_arguments) = reader.closure.applied(left).expect("a call");
+    let (_, right_arguments) = reader.closure.applied(right).expect("a call");
+    let (left_arguments, right_arguments) = (left_arguments.to_vec(), right_arguments.to_vec());
+    let positions = reader.closure.head_form(head).positions.clone();
+    let (Some(left_callee), Some(right_callee)) = (
+        reader.nodes[left.0 as usize].callee,
+        reader.nodes[right.0 as usize].callee,
+    ) else {
+        return Ok(None);
+    };
+    let value_of = |reader: &Reader, at: Node| reader.nodes[at.0 as usize].value;
+    let mut from = check.telescope(left_callee)?;
+    let mut to = check.telescope(right_callee)?;
+    let mut casts = Vec::new();
+    for (position, kind) in positions.iter().enumerate() {
+        let (one, other) = (left_arguments[position], right_arguments[position]);
+        let (from_type, to_type) = (check.parameter(&from)?, check.parameter(&to)?);
+        if matches!(kind, Position::Cast { .. }) && one != other {
+            let Some(value) = check.cast_opened(from_type, to_type, value_of(reader, one))? else {
+                return Ok(None);
+            };
+            casts.push((position as u32, intern(check, reader, value, to_type)?));
+        }
+        check.give(&mut from, value_of(reader, one))?;
+        check.give(&mut to, value_of(reader, other))?;
+    }
+    Ok(Some(casts))
 }
 
 /// A proof that two numbers are equal, which the arithmetic decides,

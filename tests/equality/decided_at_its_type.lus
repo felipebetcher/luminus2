@@ -1,0 +1,12 @@
+// An equation proves nothing at a type it is not at: two erased arrays
+// equal as lists of contents are not therefore equal as arrays, in
+// decided equality and in a cast.
+as_lists = function (n: Natural, a: ghost Array(u64, n), b: ghost Array(u64, n), same: Equal(T = List(Content(u64)), a, b)) -> Natural { 0 };
+
+at_arrays = function (n: Natural, a: ghost Array(u64, n), b: ghost Array(u64, n), same: Equal(T = List(Content(u64)), a, b)) -> Equal(a, b) { _ }; //~ ERROR LUS3002
+
+Of = type (n: Natural, cells: ghost Array(u64, n)) { public (count: u64) };
+
+cast_at_arrays = ghost function (n: Natural, a: ghost Array(u64, n), b: ghost Array(u64, n), same: Equal(T = List(Content(u64)), a, b), o: Of(n, a)) -> Of(n, b) {
+    o //~ ERROR LUS2001
+};

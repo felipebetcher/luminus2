@@ -1,0 +1,17 @@
+// Decided equality: where the type of a later argument reads one that
+// differs, the later one is cast along the equation and compared there
+// (`language/theory.md`, a field whose type mentions earlier fields).
+external Map: free Type;
+
+Sized = type (n: Natural) { public (value: Natural) };
+
+external sized: function (n: Natural, s: Sized(n)) -> Map;
+
+// Two constructors: the cast of the one is the other.
+written = function (n: Natural, k: Natural, v: Natural, same: Equal(n, k)) -> Equal(sized(n, s = Sized(n).(v)), sized(n = k, s = Sized(k).(v))) { _ };
+
+// Two variables of a record: the cast reads the one by its field.
+by_field = function (n: Natural, k: Natural, same: Equal(n, k), s: Sized(n), t: Sized(k), st: Equal(s.value, t.value)) -> Equal(sized(n, s), sized(n = k, s = t)) { _ };
+
+// The fields differ: not proved.
+apart = function (n: Natural, k: Natural, same: Equal(n, k), s: Sized(n), t: Sized(k)) -> Equal(sized(n, s), sized(n = k, s = t)) { _ }; //~ ERROR LUS3002

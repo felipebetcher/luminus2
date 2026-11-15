@@ -1,0 +1,19 @@
+// A cast where the type of a later argument reads the one that differs:
+// the family over that place alone is no type, so the two types are
+// proved equal whole, by decided equality, which casts the later
+// argument along the equation and compares it there.
+Sized = type (n: Natural) { public (value: Natural) };
+
+Holds = type (n: Natural, s: Sized(n)) { public (count: Natural) };
+
+along = ghost function (n: Natural, k: Natural, same: Equal(n, k), v: Natural, h: Holds(n, Sized(n).(v))) -> Holds(k, Sized(k).(v)) { h };
+
+// A record that is no constructor is cast field by field.
+by_field = ghost function (n: Natural, k: Natural, same: Equal(n, k), s: Sized(n), t: Sized(k), st: Equal(s.value, t.value), h: Holds(n, s)) -> Holds(k, t) { h };
+
+where_code_runs = function (n: Natural, k: Natural, same: Equal(n, k), v: Natural, h: Holds(n, Sized(n).(v))) -> Holds(k, Sized(k).(v)) { h };
+
+// The fields differ: the mismatch.
+apart = ghost function (n: Natural, k: Natural, same: Equal(n, k), s: Sized(n), t: Sized(k), h: Holds(n, s)) -> Holds(k, t) {
+    h //~ ERROR LUS2001
+};

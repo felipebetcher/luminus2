@@ -681,7 +681,8 @@ more of their values ([Decided equality](proofs.md#decided-equality)). Only a
 primitive value of `B` that computes on the types and the value: between
 function types, a lambda casting its argument back and its result forward;
 between tuple types, or between applications of one `type` on a value
-written with a constructor, field by field; on a quotient, the class of the
+written with a constructor, field by field, and on any value of a `type` of
+one constructor and no index, read by **Eta**; on a quotient, the class of the
 cast value; between propositions, the value. It compiles to its value. A
 `match` on a proof `e: Equal(a, b)` whose motive is a type, whose one branch
 refines a variable `b` to `a`, and where nothing else in scope names `b`, is

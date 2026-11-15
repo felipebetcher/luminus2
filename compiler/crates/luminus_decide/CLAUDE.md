@@ -44,7 +44,9 @@ into the problem and checks the certificate (`luminus_terms`,
   stack; it is no certificate, but what the elaborator writes a term
   from, which the kernel types. It names the pairs of numbers that would
   make two calls one, which the elaborator asks the arithmetic of and
-  gives back as equations. A budget of merges only refuses.
+  gives back as equations, and the pairs of calls that are one but at a
+  position whose argument's type reads another, whose argument the
+  elaborator casts and gives back as a node. A budget of merges only refuses.
 
 The two sorts share no unknown, so one tableau holds both: branch and
 bound and the reduction read the integer sort alone, and a difference of

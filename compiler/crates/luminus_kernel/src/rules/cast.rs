@@ -13,7 +13,8 @@
 //!   from its type under the fields before it to its type under those
 //!   fields cast. The value need not be written as a tuple;
 //! - two applications of one `type`, on a value written with a
-//!   constructor: the constructor at the parameters of the second type,
+//!   constructor, or on any value of a record (one constructor, no index)
+//!   read by eta, as a tuple is: the constructor at the parameters of the second type,
 //!   each field cast the same way. Where the type has an index, only
 //!   where the type the constructor then gives converts with the second
 //!   type: a constructor is never left at an index it is not at, since a
@@ -71,6 +72,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
+    /// A value of the type `from` cast to the type `to` and opened by
+    /// the rules of a cast, for a reader that needs no proof: none where
+    /// the cast waits, which holds its proof as a term and so cannot
+    /// stand with none.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn cast_opened(
+        &mut self,
+        from: Value<R::Unknown>,
+        to: Value<R::Unknown>,
+        value: Value<R::Unknown>,
+    ) -> Answer<Option<Value<R::Unknown>>> {
+        let cast = self.cast_value(from, to, value);
+        let opened = self.weak_head(cast)?;
+        if let Value::Neutral(neutral) = opened
+            && let Head::Cast(_) = self.state.region.neutrals[neutral.0].head
+        {
+            return Ok(None);
+        }
+        Ok(Some(opened))
+    }
+
     /// A neutral over a cast, opened by a rule of a cast; none where its
     /// head is no cast or the cast waits. O(1) where the head is no cast.
     pub(crate) fn cast_step(
@@ -125,7 +150,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.state.region.rigids[left.0],
                     self.state.region.rigids[right.0],
                 );
-                self.cast_constructor(left, right, to, node.value)?
+                self.cast_constructor(left, right, (from, to), node.value)?
             }
             _ => None,
         };
@@ -167,7 +192,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         from: RigidNode,
         to: RigidNode,
-        to_type: Value<R::Unknown>,
+        (from_type, to_type): Pair<R::Unknown>,
         value: Value<R::Unknown>,
     ) -> Answer<Option<Value<R::Unknown>>> {
         if !self.state.same_global(from.global(), to.global()) {
@@ -179,8 +204,42 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let value = self.weak_head(value)?;
-        let Some((written, number)) = self.state.constructor_of(&self.run, value)? else {
-            return Ok(None);
+        let (written, number) = match self.state.constructor_of(&self.run, value)? {
+            Some(found) => found,
+            // A record is read by eta, its constructor at its fields, as
+            // a tuple is: observational type theory takes a record as
+            // negative.
+            // Between two types that convert the cast is its value
+            // (Cast-Reflexivity), which `cast_alone` reads after this.
+            None if self.converts_as_it_stands(from_type, to_type)? => return Ok(None),
+            None => match self.record(from_type)? {
+                Some(record) if let Some(constructor) = record.constructor => {
+                    let (count, fields) = (record.parameters, record.fields());
+                    let given = constructor.arguments.unwrap_or(Arguments::NONE);
+                    let arguments = self.state.region.reserve((count + fields) as usize);
+                    for parameter in 0..count {
+                        let at = self.state.region.value(given.start + parameter);
+                        self.state
+                            .region
+                            .give(arguments.start + parameter, at.ok_or(Wrong::Malformed)?);
+                    }
+                    for field in 0..fields {
+                        let projected = self.state.project(&self.run, value, field)?;
+                        self.state
+                            .region
+                            .give(arguments.start + count + field, projected);
+                    }
+                    let arguments = (count + fields > 0).then_some(arguments);
+                    (
+                        RigidNode {
+                            mention: constructor.mention,
+                            arguments,
+                        },
+                        0,
+                    )
+                }
+                _ => return Ok(None),
+            },
         };
         let given = written.arguments.unwrap_or(Arguments::NONE);
         let seen_at = to.arguments.unwrap_or(Arguments::NONE);
