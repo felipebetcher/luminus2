@@ -177,7 +177,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`CanBeBuilt`, `built.rs`), and the judgments with the reach of a mask
   (`judgment.rs`). A `type` is read constructor by constructor: the
   fields of each joined, and the constructors joined by `either`, which
-  is the join itself for a property that does not tell them apart. A new question about every part of a type is a new
+  is the join itself for a property that does not tell them apart. A
+  `match` that waits joins its branches by `across`, as at an instance
+  that will pick one, but where its scrutinee is made of a field the walk
+  bound (`each_field`): whoever builds the value chooses it, so the
+  branches are joined by `either`, and one that is the same `match` again
+  is a further value, which the walk assumes. A new question about every part of a type is a new
   property, not a new walk. Two readings use the parts and not the
   driver: positivity reads a type as written, opening one definition at
   a time, so that it can tell a definition met inside its own opening
@@ -784,8 +789,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `size` and `align` are definitions of the library over it. A former of
   the backend's table states its row (`Known::Former`, `Table`); a
   record, a tuple type and a `type` of several constructors are laid out
-  by `language/compilation.md`, with the niche of each scalar, and only
-  the constructors that can be built (`built.rs`). It is
+  by `language/compilation.md`, with the niche of each scalar, an
+  unsigned field's read from the facts among its fields by decided
+  arithmetic (`Check::read_fact`), and only the constructors that can be
+  built (`built.rs`). It is
   stuck where a part is, and at a `type` that holds itself in a field
   not behind an address, read on the field as declared.
 - `layout_node.rs` is a node of a value of `Layout` and a kind of a

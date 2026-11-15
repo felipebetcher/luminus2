@@ -40,18 +40,29 @@
 //!
 //! The niche of a layout is the values one scalar in it cannot hold, at
 //! its offset: an address cannot be zero, a tag past the last
-//! constructor is none, and an unsigned field of a named `type` holds
-//! none past the bounds its fields held at `ghost` state of it,
-//! `natural(f) < c` and the like with `c` a numeral (`bound_of`). A record takes the niche of its field that
+//! constructor is none, and an unsigned field of a record, a constructor
+//! or a tuple holds only the values the facts among its fields leave.
+//! Each erased field is read once by decided arithmetic (`read_fact`),
+//! at the arguments of its type; a fact or a difference of one unknown,
+//! `natural` of an unsigned field, bounds that field or puts a value out,
+//! and an `Equal` or its negation at the field's own type with a literal
+//! is the same comparison through the view (`fixed_relation`). The values
+//! left are an interval less some points (`Values`), and the niche leaves
+//! out the longest run of the others, around the end where it must. A
+//! fact the reading cannot read, as one that holds an unknown of the run,
+//! leaves the layout stuck. A record takes the niche of its field that
 //! leaves out the most values, the first of equals.
 //!
 //! Time: O(the nodes of the layout), each a step of the check, and a
-//! `type` laid out again at each record that holds it. Space: one value
+//! `type` laid out again at each record that holds it; a record with an
+//! unsigned field reads each of its erased fields once, and the run left
+//! out is found in O(k log k) for `k` values put out. Space: one value
 //! for each node. The cell of the neutral of the call keeps the answer
 //! within a check.
 
-use luminus_structures::natural;
-use luminus_terms::{Class, Declaration, Kind, Known, Operation, Table};
+use luminus_structures::{Integer, natural};
+use luminus_terms::arithmetic::Form;
+use luminus_terms::{Class, Declaration, Kind, Known, Table};
 
 use crate::rules::built::Built;
 use crate::rules::check::Check;
@@ -59,12 +70,10 @@ use crate::rules::class::Answer;
 use crate::rules::crossing::CType;
 use crate::rules::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag};
 use crate::rules::numbers::Numeric;
+use crate::rules::reading::{Relation, StandsFor};
 use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::typing::Telescope;
-use crate::rules::value::{Arguments, Elimination, Global, Head, Rigid, RigidNode, Value};
-
-/// The two sides of a comparison.
-type Sides<U> = (Value<U>, Value<U>);
+use crate::rules::value::{Arguments, Elimination, Global, LiteralNode, Rigid, RigidNode, Value};
 
 /// The bytes of a word of the target.
 const WORD: u64 = 8;
@@ -98,6 +107,117 @@ impl<U> Default for Stuck<U> {
             holds_itself: false,
         }
     }
+}
+
+/// The values the facts among the fields of a record leave an unsigned
+/// field of `width` bytes: those from `lowest` to `highest`, but those
+/// in `out`.
+#[derive(Clone, Debug)]
+struct Values {
+    width: u32,
+    lowest: i128,
+    highest: i128,
+    out: Vec<i128>,
+}
+
+impl Values {
+    /// Every value of the width.
+    fn all(width: u32) -> Self {
+        Self {
+            width,
+            lowest: 0,
+            highest: (1i128 << (8 * width)) - 1,
+            out: Vec::new(),
+        }
+    }
+
+    fn at_least(&mut self, value: i128) {
+        self.lowest = self.lowest.max(value);
+    }
+
+    fn at_most(&mut self, value: i128) {
+        self.highest = self.highest.min(value);
+    }
+
+    fn not(&mut self, value: i128) {
+        self.out.push(value);
+    }
+
+    /// The least range, around the end where it must, that holds every
+    /// value left: it leaves out the longest run of values left out, the
+    /// one that starts lowest of equals. None where every value is left,
+    /// or none is. O(k log k) for the `k` values put out.
+    fn niche(mut self) -> Option<Niche> {
+        let total = 1i128 << (8 * self.width);
+        let (lowest, highest) = (self.lowest, self.highest);
+        if lowest > highest {
+            return None;
+        }
+        self.out.retain(|value| (lowest..=highest).contains(value));
+        self.out.sort_unstable();
+        self.out.dedup();
+        if self.out.len() as i128 == highest - lowest + 1 {
+            return None;
+        }
+        // The run around the end, from past `highest` to before `lowest`,
+        // taking the values put out next to either side.
+        let mut out = &self.out[..];
+        let mut start = highest + 1;
+        let mut end = lowest + total - 1;
+        while let [first, rest @ ..] = out
+            && *first == end + 1 - total
+        {
+            end += 1;
+            out = rest;
+        }
+        while let [rest @ .., last] = out
+            && *last == start - 1
+        {
+            start -= 1;
+            out = rest;
+        }
+        // Each run in between, (start, length).
+        let mut runs = Vec::new();
+        if end >= start {
+            runs.push((start.rem_euclid(total), end - start + 1));
+        }
+        let mut at = 0;
+        while at < out.len() {
+            let first = out[at];
+            let mut length = 1;
+            while at + (length as usize) < out.len() && out[at + length as usize] == first + length
+            {
+                length += 1;
+            }
+            runs.push((first, length));
+            at += length as usize;
+        }
+        let &(start, length) = runs
+            .iter()
+            .max_by(|one, other| one.1.cmp(&other.1).then(other.0.cmp(&one.0)))?;
+        Some(Niche {
+            offset: 0,
+            width: self.width,
+            low: (start + length).rem_euclid(total) as u128,
+            high: (start - 1).rem_euclid(total) as u128,
+        })
+    }
+}
+
+/// An integer as an `i128`, held at `±2^100` past it: wider than any
+/// fixed integer, so a bound past it bounds nothing.
+fn saturated(value: &Integer) -> i128 {
+    const HELD: i128 = 1 << 100;
+    let (negative, magnitude) = value.parts();
+    let mut number: i128 = 0;
+    for &word in magnitude.iter().rev() {
+        number = (number << 32) | i128::from(word);
+        if number >= HELD {
+            number = HELD;
+            break;
+        }
+    }
+    if negative { -number } else { number }
 }
 
 /// A layout found: its value, and what a record around it reads of it.
@@ -848,102 +968,110 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(false)
     }
 
-    /// The bound a proposition puts on one of `variables`, an unsigned
-    /// field: `NaturalLessOrEqual`, or a definition that is one step from
-    /// it as `NaturalLess` is, of `natural` of the field and a numeral,
-    /// either way round. The field and the lowest and highest values it
-    /// leaves; none for any other proposition.
-    fn bound_of(
+    /// Narrows the values of the unsigned fields by what a fact among
+    /// the fields says, read by decided arithmetic: each fact or
+    /// difference of one unknown, `natural` of an unsigned field, and an
+    /// `Equal` or its negation at the field's own type of the field and
+    /// a closed value, the same comparison through the view. False where
+    /// the fact meets an unknown of whoever runs the rules.
+    fn narrowed(
         &mut self,
-        proposition: Value<R::Unknown>,
+        fact: Value<R::Unknown>,
         variables: &[Value<R::Unknown>],
-    ) -> Result<Option<(usize, u128, u128)>, Wrong> {
-        let Some((left, right)) = self.natural_less_or_equal(proposition, true)? else {
-            return Ok(None);
+        values: &mut [Option<Values>],
+    ) -> Result<bool, Wrong> {
+        let field_of = |check: &mut Self, side: Value<R::Unknown>| -> Result<_, Wrong> {
+            let side = check.state.force(&check.run, side)?;
+            Ok(variables.iter().position(|&variable| variable == side))
         };
-        // The number of a field, with as many successors over it.
-        let read =
-            |check: &mut Self, side: Value<R::Unknown>| -> Result<Option<(usize, u128)>, Wrong> {
-                let mut side = check.state.force(&check.run, side)?;
-                let mut above = 0;
-                loop {
-                    for (field, &variable) in variables.iter().enumerate() {
-                        if check.reads_number_of(side, variable)? {
-                            return Ok(Some((field, above)));
+        if let Some(relation) = self.fixed_relation(fact)? {
+            let sides = [
+                (relation.left, relation.right),
+                (relation.right, relation.left),
+            ];
+            for (field, other) in sides {
+                let (Some(field), Some(number)) =
+                    (field_of(self, field)?, self.word_number(other)?)
+                else {
+                    continue;
+                };
+                if let Some(values) = values[field].as_mut() {
+                    match relation.relation {
+                        Relation::Differ => values.not(number),
+                        Relation::Equal | Relation::NotDiffer => {
+                            values.at_least(number);
+                            values.at_most(number);
                         }
                     }
-                    match check.state.taken(&check.run, side)? {
-                        Some((1, arguments)) if arguments.count == 1 && above == 0 => {
-                            let below = check.state.region.value(arguments.start);
-                            side = check
-                                .state
-                                .force(&check.run, below.ok_or(Wrong::Malformed)?)?;
-                            above = 1;
-                        }
-                        _ => return Ok(None),
+                }
+                return Ok(true);
+            }
+            return Ok(true);
+        }
+        let Some(reading) = self.read_fact(fact)? else {
+            return Ok(false);
+        };
+        // The field whose number each unknown is.
+        let mut fields = Vec::with_capacity(reading.unknowns.len());
+        for stands in &reading.unknowns {
+            let mut found = None;
+            if let StandsFor::Natural(atom) = stands {
+                for (field, &variable) in variables.iter().enumerate() {
+                    if values[field].is_some() && self.reads_number_of(*atom, variable)? {
+                        found = Some(field);
+                        break;
                     }
                 }
-            };
-        let closed = |check: &mut Self, side: Value<R::Unknown>| -> Result<Option<u128>, Wrong> {
-            Ok(match check.closed_integer(side)? {
-                Some((false, magnitude)) if natural::bits(&magnitude) <= 64 => {
-                    natural::to_word(&magnitude).map(u128::from)
-                }
-                _ => None,
-            })
+            }
+            fields.push(found);
+        }
+        let of_one = |form: &Form| match form.terms[..] {
+            [(unknown, ref coefficient)] => fields[unknown as usize]
+                .map(|field| (field, saturated(coefficient), saturated(&form.constant))),
+            _ => None,
         };
-        if let (Some((field, above)), Some(numeral)) = (read(self, left)?, closed(self, right)?) {
-            return Ok(numeral
-                .checked_sub(above)
-                .map(|highest| (field, 0, highest)));
+        for (at, form) in reading.problem.facts.iter().enumerate() {
+            if reading.problem.is_strict(at) {
+                continue;
+            }
+            // `a·x + b >= 0`.
+            if let Some((field, a, b)) = of_one(form)
+                && let Some(values) = values[field].as_mut()
+            {
+                if a > 0 {
+                    values.at_least((-b).div_euclid(a) + i128::from((-b).rem_euclid(a) != 0));
+                } else {
+                    values.at_most(b.div_euclid(-a));
+                }
+            }
         }
-        if let (Some(numeral), Some((field, 0))) = (closed(self, left)?, read(self, right)?) {
-            return Ok(Some((field, numeral, u128::MAX)));
+        for form in &reading.problem.differences {
+            // `a·x + b != 0`.
+            if let Some((field, a, b)) = of_one(form)
+                && let Some(values) = values[field].as_mut()
+                && (-b).rem_euclid(a) == 0
+            {
+                values.not((-b).div_euclid(a));
+            }
         }
-        Ok(None)
+        Ok(true)
     }
 
-    /// The two sides of a call of the `Natural`'s `LessOrEqual` that a
-    /// value is, or, where `again`, that a definition it calls is after
-    /// one step.
-    fn natural_less_or_equal(
-        &mut self,
-        value: Value<R::Unknown>,
-        again: bool,
-    ) -> Result<Option<Sides<R::Unknown>>, Wrong> {
-        let Value::Neutral(neutral) = self.state.force(&self.run, value)? else {
+    /// The number of a literal of a fixed integer type at or above zero.
+    fn word_number(&mut self, value: Value<R::Unknown>) -> Result<Option<i128>, Wrong> {
+        let Value::Literal(literal) = self.state.force(&self.run, value)? else {
             return Ok(None);
         };
-        let node = self.state.region.neutrals[neutral.0];
-        let (Head::Definition(mention), Some(of), Some(Elimination::Apply(arguments))) =
-            (node.head, node.of, node.elimination)
+        let LiteralNode::Word {
+            negative: false,
+            magnitude,
+            ..
+        } = self.state.region.literals[literal.0]
         else {
             return Ok(None);
         };
-        let below = self.state.region.neutrals[of.0];
-        if below.of.is_some() || below.elimination.is_some() || arguments.count != 2 {
-            return Ok(None);
-        }
-        if matches!(
-            self.operation_of(mention.global())?,
-            Some((Operation::LessOrEqual { .. }, Some(Known::Natural)))
-        ) {
-            let side = |check: &Self, at: u32| {
-                check
-                    .state
-                    .region
-                    .value(arguments.start + at)
-                    .ok_or(Wrong::Malformed)
-            };
-            return Ok(Some((side(self, 0)?, side(self, 1)?)));
-        }
-        if !again {
-            return Ok(None);
-        }
-        match self.state.unfolded(&self.run, neutral)? {
-            Some(opened) => self.natural_less_or_equal(opened, false),
-            None => Ok(None),
-        }
+        let words = self.state.region.words(magnitude).to_vec();
+        Ok(Some(saturated(&Integer::from_natural(&words))))
     }
 
     /// The `type` of a former with each binder of its type a variable:
@@ -996,10 +1124,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         in_work: &mut Vec<Global>,
     ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
         let mut fields: Vec<Option<Laid<R::Unknown>>> = Vec::new();
-        // The fields as declared, the types of those with no byte, and
-        // the width of each unsigned integer, for the niches of bounds.
+        // The variable of each field, the types of those with no byte,
+        // and the width of each unsigned integer, for the niches its
+        // facts leave.
         let mut variables = Vec::new();
-        let mut proofs = Vec::new();
+        let mut facts = Vec::new();
         let mut unsigned = Vec::new();
         while telescope.given() < telescope.count() {
             let binder = self.next_binder(&telescope)?;
@@ -1023,7 +1152,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 };
             if erased {
                 fields.push(None);
-                proofs.push(class_type);
+                facts.push(type_);
                 unsigned.push(None);
             } else {
                 match self.laid(words, type_, in_work)? {
@@ -1038,38 +1167,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     _ => None,
                 });
             }
-            self.bind(&mut telescope)?;
+            variables.push(self.bind(&mut telescope)?);
             if let Some(declared) = declared.as_mut() {
-                variables.push(self.bind(declared)?);
+                self.bind(declared)?;
             }
         }
-        // A field of a named `type` held at `ghost` that bounds an
-        // unsigned field by a numeral leaves out the values past it.
-        let mut ranges: Vec<Option<(u128, u128)>> = unsigned
-            .iter()
-            .map(|width| width.map(|width: u32| (0, (1u128 << (8 * width)) - 1)))
-            .collect();
-        if declared.is_some() {
-            for proof in proofs {
-                if let Some((field, low, high)) = self.bound_of(proof, &variables)?
-                    && let Some((lowest, highest)) = ranges[field].as_mut()
-                {
-                    *lowest = (*lowest).max(low);
-                    *highest = (*highest).min(high);
+        // The values of each unsigned field the facts among the fields
+        // leave, read by decided arithmetic.
+        if unsigned.iter().any(Option::is_some) {
+            let mut values: Vec<Option<Values>> = unsigned
+                .iter()
+                .map(|width| width.map(Values::all))
+                .collect();
+            for fact in facts {
+                if !self.narrowed(fact, &variables, &mut values)? {
+                    return Ok(self.stuck_on(fact));
                 }
             }
-        }
-        for ((field, range), width) in fields.iter_mut().zip(ranges).zip(&unsigned) {
-            if let (Some(field), Some((low, high)), Some(width)) = (field.as_mut(), range, width)
-                && low <= high
-                && (low, high) != (0, (1u128 << (8 * width)) - 1)
-            {
-                field.niche = Some(Niche {
-                    offset: 0,
-                    width: *width,
-                    low,
-                    high,
-                });
+            for (field, values) in fields.iter_mut().zip(values) {
+                if let (Some(field), Some(values)) = (field.as_mut(), values) {
+                    field.niche = values.niche();
+                }
             }
         }
         let mut offset = 0u64;

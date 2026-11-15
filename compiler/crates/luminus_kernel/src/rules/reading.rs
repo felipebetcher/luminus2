@@ -354,6 +354,19 @@ impl<U: Copy> Reader<U> {
 }
 
 impl<U: Copy> Reader<U> {
+    /// What it read.
+    fn reading(self) -> Reading<U> {
+        Reading {
+            problem: self.problem,
+            facts: self.facts,
+            differences: self.differences,
+            guarded: self.guarded,
+            unknowns: self.unknowns,
+            calls: self.calls,
+            depth: self.depth,
+        }
+    }
+
     fn new_unknown(&mut self, stands_for: StandsFor<U>) -> u32 {
         let unknown = self.problem.unknowns;
         self.problem.unknowns += 1;
@@ -953,15 +966,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(None);
             }
         }
-        Ok(Some(Reading {
-            problem: reader.problem,
-            facts: reader.facts,
-            differences: reader.differences,
-            guarded: reader.guarded,
-            unknowns: reader.unknowns,
-            calls: reader.calls,
-            depth: reader.depth,
-        }))
+        Ok(Some(reader.reading()))
+    }
+
+    /// What one proposition says as a hypothesis of a hole, read alone:
+    /// the problem of its facts, with no goal. None where it meets an
+    /// unknown of whoever runs the rules.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(crate) fn read_fact(
+        &mut self,
+        proposition: Value<R::Unknown>,
+    ) -> Result<Option<Reading<R::Unknown>>, Wrong> {
+        let mut reader = Reader::new(None);
+        reader.source = Source::Hypothesis(0);
+        match self.proposition(&mut reader, proposition)? {
+            Ok(said) => reader.say(said),
+            Err(Unread) => return Ok(None),
+        }
+        Ok(Some(reader.reading()))
     }
 
     /// What a hypothesis says of two values of a fixed integer type, for

@@ -225,7 +225,11 @@ an address: used as a value where code runs, either is LUS4002.
 5. **Matching with nothing to look at.** A constructor is **never built** when
    a field of it is of a type no constructor of which can be built; a type with
    no constructor has none that can be built. Only the declared constructors of
-   the head of the field's type are read, never its indices. A path that holds
+   the head of the field's type are read, never its indices. The fields before
+   a field are values whoever builds the constructor chooses: a field's type
+   that waits on them is read over every value of them, so a `match` on one
+   can be built where one of its branches can, and a type that waits on them
+   alone is not shown to have no value. A path that holds
    a value of a type with no constructor that can be built, or such a value in
    a field, has ended. A type with exactly one constructor that can be built
    has that one value, for every value of it, in the program or erased.

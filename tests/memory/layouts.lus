@@ -79,9 +79,33 @@ slot_low: Equal(
     ),
 ) = .Reflexivity;
 
-// A tuple takes no niche from its proofs.
+// A tuple takes the niche of its proofs as a record does.
 Loose = type { Missing, Held(small: (value: u8, below: natural(value) < 200)) };
-loose: Equal(size(Loose), 2) = .Reflexivity;
+loose: Equal(size(Loose), 1) = .Reflexivity;
+
+// The facts among the fields are read by decided arithmetic: `!=`, `==`,
+// a definition read to a comparison, and two bounds. The values left out
+// that the niche takes are the longest run of them, around the end where
+// it must: with 0 and 255 out, the run is 255 and 0, and `.Missing` is 0.
+Ends = type { (value: u8, low: value != 0, high: value != 255) };
+ends: Equal(
+    layout(Option(Ends)),
+    Layout.Niche(
+        .Choice(.Record(.End, 0, 1), .Last(.Record(.Field(0, .Record(.Field(0, .Scalar(.Number(.No), 1, 1), .Erased(.Erased(.End))), 1, 1), .End), 1, 1))),
+        1, 0, 1, 0, 1, 1,
+    ),
+) = .Reflexivity;
+Fixed = type { (value: u16, only: value == 7) };
+fixed: Equal(size(Option(Fixed)), 2) = .Reflexivity;
+Below = function (n: u8) -> ghost Type { natural(n) <= 9 };
+Digit = type { (value: u8, digit: Below(value)) };
+digits: Equal(size(Option(Option(Digit))), 1) = .Reflexivity;
+// A fact that relates two fields bounds neither.
+Ordered = type { (low: u8, high: u8, below: natural(low) < natural(high)) };
+ordered: Equal(size(Option(Ordered)), 3) = .Reflexivity;
+// Where the facts leave no value, the field takes no niche from them.
+Contradicted = type { (value: u8, low: 10 < natural(value), high: natural(value) < 5) };
+none: Equal(size(Option(Contradicted)), 2) = .Reflexivity;
 
 // A size that computes is a number to the arithmetic; one that does not is
 // an atom, and an array of an open type is its count times that atom.

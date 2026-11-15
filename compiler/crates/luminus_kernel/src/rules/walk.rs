@@ -19,7 +19,12 @@
 //!
 //! Each part after the first is read under a new variable for those
 //! before it. The branches of a `match` that waits are not parts: the
-//! driver reads each under the refinement of its scrutinee.
+//! driver reads each under the refinement of its scrutinee, and joins
+//! them by `across`, as an instance that picks one would. Where the
+//! scrutinee is made of a field a walk in work bound (`each_field`), it is
+//! a value whoever builds the type chooses: the branches are joined by
+//! `either`, as constructors are, and a branch that is the same `match`
+//! again is a further value, which the walk assumes.
 //!
 //! **The driver** (`walk`) reads a property through the parts, where the
 //! property says which it enters, what it answers at a leaf, and how the
@@ -69,6 +74,7 @@ use luminus_terms::{Class, Declaration, Polarities, Polarity};
 use crate::rules::check::Check;
 use crate::rules::class::TypeClass;
 use crate::rules::evaluate::Arm;
+use crate::rules::mentions::{Met, Walk as MentionsWalk};
 use crate::rules::run::{Conversion, Part as Read, Refusal, Run, Wrong};
 use crate::rules::value::{
     Arguments, Closure, ClosureNode, Elimination, Global, Local, Neutral, RigidNode, Value,
@@ -178,6 +184,10 @@ pub(crate) struct Walking<U> {
     /// What is being read, outermost first, each with the property that
     /// reads it.
     pub(crate) inside: Vec<(Asked, Inside)>,
+    /// The fields the walks in work bound, and the pieces a branch bound
+    /// of one: the values whoever builds the type read chooses
+    /// (`each_field`).
+    pub(crate) chosen: Vec<Value<U>>,
     /// The variables made for the binders and the fields a walk that
     /// records them entered, each field with its place (`Property::records`).
     pub(crate) made: Vec<(Value<U>, Option<FieldPlace>)>,
@@ -197,6 +207,7 @@ impl<U> Walking<U> {
     pub(crate) fn new() -> Self {
         Self {
             inside: Vec::new(),
+            chosen: Vec::new(),
             made: Vec::new(),
             leaned: usize::MAX,
             unwhole: false,
@@ -473,6 +484,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// its place.
     pub(crate) fn each_field(
         &mut self,
+        telescope: crate::rules::typing::Telescope,
+        of: Option<(Global, u32)>,
+        each: &mut EachPart<'_, 's, R>,
+    ) -> Rule<'s, bool, R> {
+        let chosen = self.walking.chosen.len();
+        let done = self.each_field_chosen(telescope, of, each);
+        self.walking.chosen.truncate(chosen);
+        done
+    }
+
+    /// `each_field`, each variable kept chosen as it is made.
+    fn each_field_chosen(
+        &mut self,
         mut telescope: crate::rules::typing::Telescope,
         of: Option<(Global, u32)>,
         each: &mut EachPart<'_, 's, R>,
@@ -482,6 +506,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let mark = self.next_binder(&telescope)?.mark;
             let type_ = self.parameter(&telescope)?;
             let variable = self.state.region.local(type_);
+            self.walking.chosen.push(variable);
             let part = Part {
                 type_,
                 polarity: Polarity::Contained,
@@ -506,6 +531,56 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The unknown the type waits on, `NotAType` for what is no type,
     /// what the property refuses, and the bound of the check.
     pub(crate) fn walk<P: Property<'s, R>>(
+        &mut self,
+        property: &mut P,
+        type_: Value<R::Unknown>,
+    ) -> Rule<'s, P::Answer, R> {
+        self.walk_from(property, type_)
+    }
+
+    /// Whether a value names a field a walk in work bound, or a piece of
+    /// one, and whether it names any other variable or an unknown.
+    fn names_of_walk(&mut self, value: Value<R::Unknown>) -> Result<(bool, bool), Wrong> {
+        let mut met = Vec::new();
+        let mut unknown = false;
+        let mut sought = |found: Met<R::Unknown>| {
+            match found {
+                Met::Local(local) => met.push(local),
+                Met::Unknown(_) => unknown = true,
+                Met::Global(_) => {}
+            }
+            false
+        };
+        let mut walk = MentionsWalk::new(&mut sought);
+        self.mentions(&mut walk, value, false)?;
+        // A local with a value is read through it.
+        let (mut chosen, mut other) = (false, unknown);
+        for local in met {
+            if self.state.region.locals[local.0].value.is_some() {
+                continue;
+            }
+            if self.walking.chosen.contains(&Value::Local(local)) {
+                chosen = true;
+            } else {
+                other = true;
+            }
+        }
+        Ok((chosen, other))
+    }
+
+    /// Whether a value names a field a walk in work bound, or a piece of
+    /// one.
+    fn names_chosen(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+        Ok(self.names_of_walk(value)?.0)
+    }
+
+    /// Whether a value names fields a walk in work bound, or pieces of
+    /// them, and no other variable and no unknown.
+    pub(crate) fn names_only_chosen(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+        Ok(self.names_of_walk(value)? == (true, false))
+    }
+
+    fn walk_from<P: Property<'s, R>>(
         &mut self,
         property: &mut P,
         type_: Value<R::Unknown>,
@@ -690,6 +765,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Local(local) if self.local_value(local).is_none() => Some(local),
             _ => None,
         };
+        // A scrutinee made of a field the walk bound is a value whoever
+        // builds the type chooses: the `match` is each branch, as the
+        // constructors of a `type` are.
+        let chosen = self.names_chosen(scrutinee)?;
         let constructors = self.state.constructor_mentions(&self.run, former.mention);
         let (written, default) = self.state.match_branches(&self.run, closure)?;
         type Branch<U> = (Arm, Vec<Value<U>>, Option<Value<U>>);
@@ -720,12 +799,28 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if let (Some(local), Some(value)) = (variable, value) {
                 self.state.region.refine(local, value);
             }
+            // The pieces of a value chosen are chosen.
+            let pieces = self.walking.chosen.len();
+            if chosen {
+                self.walking.chosen.extend(bound.iter().copied());
+            }
             let branch = self.branch_answer(property, closure, arm, &bound);
+            self.walking.chosen.truncate(pieces);
             self.state.region.restore(before);
+            // A branch that is the same `match` again is, over a value
+            // whoever builds the type chooses, a value further on, not the
+            // same: it is what the walk assumes until it knows.
+            let branch = match branch {
+                Ok(None) if chosen => Ok(Some(property.assumed())),
+                branch => branch,
+            };
             match branch {
                 Ok(None) => {}
                 Ok(Some(answer)) => {
-                    let joined = whole.map_or(answer, |whole| property.across(whole, answer));
+                    let joined = whole.map_or(answer, |whole| match chosen {
+                        true => property.either(whole, answer),
+                        false => property.across(whole, answer),
+                    });
                     whole = Some(joined);
                     if property.settled(joined) {
                         break;

@@ -62,10 +62,12 @@ taking apart a value of no byte ([No size](proofs.md#no-size)). What a
   `ghost` leave, each read by
   [Decided arithmetic](proofs.md#decided-arithmetic) as a comparison of the
   number of `f` with a closed number (`f != 0`, `natural(f) < 200`, `f == c`,
-  or a definition the arithmetic reads to one), and where they leave values
-  in more than one run, the least range that may wrap and holds them all,
-  which leaves out the longest run of values left out, the lowest of equals; of
-  any other scalar, every value. The niche of a layout is the niche of one
+  or a definition the arithmetic reads to one), read at the arguments of
+  its type; a fact that relates two fields bounds neither. Where they leave
+  values in more than one run, it is the least range that may wrap and
+  holds them all, which leaves out the longest run of values left out, the
+  lowest of equals; where they leave none, every value. Of any other
+  scalar, every value. The niche of a layout is the niche of one
   scalar in it, at its offset: of a record, that of the field that leaves out
   the most values, the first of equals; of `Unaligned(T)`, that of `T`; of the
   tag shape, its tag; of the niche shape, its scalar with the values it takes.
