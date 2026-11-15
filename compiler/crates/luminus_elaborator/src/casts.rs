@@ -403,14 +403,21 @@ fn differing(
     };
     let (mark, depth) = (pairs.len(), path.len());
     let (mut one, mut other) = (found, expected);
-    // Opened once at most: the weak head of a weak head is itself.
+    // Opened once at most: the weak head of a weak head is itself. Where
+    // the two heads differ and a side opens, it is opened before its
+    // function is compared, as Lean's lazy delta does: `Boxed(a)` against
+    // `Grid(b)` is `Grid(a)` against `Grid(b)`, and no equation of two
+    // functions is asked.
     for _ in 0..u8::from(types) * 2 {
-        if check.nested(|check| arguments(check, node, (one, other), path, pairs))? {
+        let opened = (check.weak_head(one)?, check.weak_head(other)?);
+        let opens = opened != (one, other);
+        if !(opens && heads_differ(check, (one, other))?)
+            && check.nested(|check| arguments(check, node, (one, other), path, pairs))?
+        {
             return Ok(true);
         }
         pairs.truncate(mark);
-        let opened = (check.weak_head(one)?, check.weak_head(other)?);
-        if opened == (one, other) {
+        if !opens {
             break;
         }
         path.push(Step::Unfold);
@@ -422,6 +429,17 @@ fn differing(
         return Ok(true);
     }
     Ok(false)
+}
+
+/// Whether two values are applications of functions that do not
+/// convert, or not both applications.
+fn heads_differ(check: &mut Ck<'_>, (one, other): (Value<Unknown>, Value<Unknown>)) -> Elab<bool> {
+    let (Some((function, _)), Some((asked, _))) =
+        (check.application(one)?, check.application(other)?)
+    else {
+        return Ok(true);
+    };
+    Ok(!check.converts_as_it_stands(function, asked)?)
 }
 
 /// Whether a type is a sort, or a function type to one at any depth:
