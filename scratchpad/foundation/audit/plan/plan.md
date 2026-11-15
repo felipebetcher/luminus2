@@ -1526,6 +1526,18 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Rows.**
   - a2.20, a2.24, a3.33, a3.34, a5.32, a5.33, a5.34: programs over the
     new declarations: a lock, a join, a spin, a wait out of order.
+- **From the model (#964).** A signal is named by the address of its flag.
+  The make carries the allocation of the flag and returns its location.
+  Set, observe, wait and a call name a signal by that location. So the
+  unit emits the flag's allocation inside `make_signal`, and names a
+  signal by its flag pointer, with no counter and no extra word.
+  `model/README.md` states what each rule asks of the compiler, and will
+  say this once the machine has moved to locations.
+  `language/concurrency.md`, Waits, does not state how a signal is
+  represented. It says only that a turn observes a signal unset in its
+  atomic step, so the text does not change. The declarations of
+  `threads.lus` (`Signal` over the flag's `Pointer`) and their rows in
+  `model/` carry it.
 - **Library and model.**
   - `threads.lus`:
     - `Signal`, `SignalState`, `make_signal`, `set_signal` and `Below`
