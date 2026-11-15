@@ -1137,6 +1137,32 @@ IntegerLess = function (x: Integer, y: Integer) -> proposition Type {
     x + 1 <= y
 };
 
+// Whether one integer is at most another, and below it: by the order of the
+// naturals each pair of constructors compares, a number below zero below
+// every other.
+#[role(decide_integer_less_or_equal)]
+decide_integer_less_or_equal = ghost function (a: Integer, b: Integer) -> Decision(a <= b) {
+    match a {
+        .NonNegative(m) {
+            match b {
+                .NonNegative(n) { decide_natural_less_or_equal(m, n) }
+                .Negative(q) { .No(refutation = function (at_most) { match at_most { } }) }
+            }
+        }
+        .Negative(p) {
+            match b {
+                .NonNegative(n) { .Yes }
+                .Negative(q) { decide_natural_less_or_equal(q, p) }
+            }
+        }
+    }
+};
+
+#[role(decide_integer_less)]
+decide_integer_less = ghost function (a: Integer, b: Integer) -> Decision(a < b) {
+    decide_integer_less_or_equal(a + 1, b)
+};
+
 // What `x / y` and `x % y` stand for where an `Integer` is expected: `integer_total_quotient`
 // and `integer_total_remainder` with the proof that `y` is not zero (lang.md 2.12).
 #[role(integer_quotient)]

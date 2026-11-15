@@ -575,29 +575,14 @@ pub(crate) fn from_table(
         None => luminus_terms::Target::Own(member),
     };
     let trial = crate::elaboration::attempt(check);
-    let mut instance_type = check.declared_type_of(target)?;
-    let mut arguments = Vec::new();
-    while let Value::FunctionType(_) = check.weak_head(instance_type)? {
-        let mut telescope = check.telescope(instance_type)?;
-        for _ in 0..telescope.count() {
-            let name = check.binder_shape(&telescope)?.name;
-            let expected = check.parameter_expected(&telescope)?;
-            let role = crate::unknowns::Purpose::Binder {
-                name,
-                default: None,
-                owed: None,
-            };
-            let (premise, typed) = crate::expression::unknown_at(check, expected, at, role)?;
-            let value = check.value(&typed)?;
-            check.give(&mut telescope, value)?;
-            arguments.push(value);
-            check
-                .run_mut()
-                .premises
-                .insert(premise, (unknown, slot, expected.type_()));
-        }
-        instance_type = check.result(&telescope)?;
+    let (arguments, instance_type) = applied(check, target, at)?;
+    for (premise, _, type_of) in &arguments {
+        check
+            .run_mut()
+            .premises
+            .insert(*premise, (unknown, slot, *type_of));
     }
+    let arguments: Vec<Value<Unknown>> = arguments.iter().map(|(_, value, _)| *value).collect();
     if crate::unify::fits_or_waits(check, instance_type, type_).is_err() {
         crate::elaboration::give_up(check, trial);
         let written = crate::printer::printed(check, type_);
@@ -615,6 +600,45 @@ pub(crate) fn from_table(
     }
     crate::elaboration::keep(check, trial);
     Ok(true)
+}
+
+/// The binders of a member applied, each an unknown with its value and
+/// its type, and the result type.
+pub(crate) type Applied = (
+    Vec<(Unknown, Value<Unknown>, Value<Unknown>)>,
+    Value<Unknown>,
+);
+
+/// A member applied with each binder left out, an unknown the end of the
+/// statement fills, made at `at`: each unknown with its value and its
+/// type, and the
+/// result type. Whoever applies it fixes what it can by unifying that
+/// result with the type it asks.
+pub(crate) fn applied(
+    check: &mut Ck<'_>,
+    target: luminus_terms::Target,
+    at: crate::names::At,
+) -> Elab<Applied> {
+    let mut type_ = check.declared_type_of(target)?;
+    let mut arguments = Vec::new();
+    while let Value::FunctionType(_) = check.weak_head(type_)? {
+        let mut telescope = check.telescope(type_)?;
+        for _ in 0..telescope.count() {
+            let name = check.binder_shape(&telescope)?.name;
+            let expected = check.parameter_expected(&telescope)?;
+            let role = crate::unknowns::Purpose::Binder {
+                name,
+                default: None,
+                owed: None,
+            };
+            let (unknown, typed) = crate::expression::unknown_at(check, expected, at, role)?;
+            let value = check.value(&typed)?;
+            check.give(&mut telescope, value)?;
+            arguments.push((unknown, value, expected.type_()));
+        }
+        type_ = check.result(&telescope)?;
+    }
+    Ok((arguments, type_))
 }
 
 /// LUS2016 at an operator where code runs, at a type that is no number
@@ -726,6 +750,95 @@ fn decision(relation: Relation, domain: Domain) -> Option<Role> {
             Relation::NotEqual => Role::DecideFixedIntegerNotEqual,
         }),
     }
+}
+
+/// Whether a member is the one a role names.
+pub(crate) fn plays(
+    check: &mut Ck<'_>,
+    block: &std::sync::Arc<luminus_terms::Block>,
+    member: luminus_terms::Member,
+    role: Role,
+) -> bool {
+    check
+        .run_mut()
+        .role(role)
+        .is_some_and(|(played, its)| std::sync::Arc::ptr_eq(played, block) && its == member)
+}
+
+/// The decision the table gives a proposition by the member at its head
+/// (`language/values.md`, Deciding a proposition): the order of a number
+/// is decided by the decision of that order at that number, and `Equal`
+/// at a number by the decision of its equality. None for any other head.
+/// O(the rows).
+pub(crate) fn decision_by_head(
+    check: &mut Ck<'_>,
+    block: &std::sync::Arc<luminus_terms::Block>,
+    member: luminus_terms::Member,
+    arguments: Option<luminus_kernel::Arguments>,
+) -> Elab<Option<Role>> {
+    const DOMAINS: [Domain; 6] = [
+        Domain::Natural,
+        Domain::Integer,
+        Domain::Machine,
+        Domain::Part,
+        Domain::Rational,
+        Domain::Float,
+    ];
+    for (operation, relation) in [
+        (Operation::Less, Relation::Less),
+        (Operation::LessOrEqual, Relation::LessOrEqual),
+    ] {
+        for domain in DOMAINS {
+            if let Some(role) = row(operation, domain)
+                && plays(check, block, member, role)
+            {
+                return Ok(decision(relation, domain));
+            }
+        }
+    }
+    if let Some(arguments) = arguments
+        && arguments.count() == 3
+        && plays(check, block, member, Role::Equal)
+    {
+        let type_ = check.argument_at(arguments, 0)?;
+        let numeric = match check.numeric(type_) {
+            Ok(numeric) => numeric,
+            Err(luminus_kernel::Refusal::Stuck(_)) => return Ok(None),
+            Err(luminus_kernel::Refusal::Wrong(wrong)) => return Err(wrong.into()),
+        };
+        // IEEE 754's `==` is no `Equal`.
+        return Ok(Domain::of(numeric)
+            .filter(|domain| *domain != Domain::Float)
+            .and_then(|domain| decision(Relation::Equal, domain)));
+    }
+    Ok(None)
+}
+
+/// The decision the table gives `Not(Equal(a, b))` at a number whose
+/// `!=` has one of its own, the machine's and the floats': `decide_not`
+/// of a decision that runs reads its proposition as a key, which an
+/// operand of the program is not. None elsewhere.
+pub(crate) fn negated_equality(check: &mut Ck<'_>, equal: Value<Unknown>) -> Elab<Option<Role>> {
+    let weak = check.weak_head(equal)?;
+    let (Shape::Rigid(mentioned, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    let Some(block) = mentioned.block else {
+        return Ok(None);
+    };
+    if arguments.count() != 3 || !plays(check, block, mentioned.member, Role::Equal) {
+        return Ok(None);
+    }
+    let type_ = check.argument_at(arguments, 0)?;
+    let numeric = match check.numeric(type_) {
+        Ok(numeric) => numeric,
+        Err(luminus_kernel::Refusal::Stuck(_)) => return Ok(None),
+        Err(luminus_kernel::Refusal::Wrong(wrong)) => return Err(wrong.into()),
+    };
+    Ok(match Domain::of(numeric) {
+        Some(domain @ Domain::Machine) => decision(Relation::NotEqual, domain),
+        _ => None,
+    })
 }
 
 /// The name of the library a comparison stands for: the proposition

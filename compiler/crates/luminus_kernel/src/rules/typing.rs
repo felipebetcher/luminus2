@@ -2243,6 +2243,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// The rule of a type a driver reads for its value alone, as
+    /// `decide(P)` reads `P` (`language/values.md`, Deciding a
+    /// proposition): walked in an erased position, so nothing of it runs,
+    /// and taken there. Its term stands nowhere in the block: the driver
+    /// writes what it finds from the value, and the kernel checks that.
+    ///
+    /// # Errors
+    ///
+    /// What the walk refuses, and `NotAType`.
+    pub fn read_type<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+    ) -> Result<Value<R::Unknown>, E> {
+        self.enter_erased();
+        let walked = walk(self).and_then(|typed| {
+            self.take(&typed).map_err(refusal)?;
+            Ok(typed)
+        });
+        self.leave();
+        let typed = walked?;
+        self.is_sort(typed.type_())?;
+        Ok(self.value(&typed).map_err(refusal)?)
+    }
+
     /// The rule of a statement that binds one name: its type, where it
     /// writes one, is a type, and its value has that type; the name is a
     /// binding of that type and value from the next statement on. The

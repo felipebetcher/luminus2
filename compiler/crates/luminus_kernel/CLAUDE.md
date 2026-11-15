@@ -466,6 +466,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - The rule of a statement that binds a name is `bind_type`, the walk of
   the value, then `bind_value`, so that a driver may bind other names of
   the sequence in front of it while it walks the value (`bind_in_front`).
+  A type a driver reads for its value alone, as `decide(P)` reads `P`, is
+  walked in an erased position by `read_type`, and its term stands
+  nowhere in the block.
 - A driver tells a rule three things beyond the types of the parts:
   where the part is in the source (`Check::at`), that a part it walks
   before the rule is a subject (`Check::subject`), and that declarations

@@ -1391,6 +1391,25 @@ pub(crate) fn operand<'s>(
         1 => read,
         _ => crate::operators::Read::Value,
     };
+    // `decide(P)` where no `decide` is in scope (`decide.rs`).
+    if let (None, Expression::Name(name), [Postfix::Call(entries)]) = (
+        callee,
+        statement.expression(primary),
+        postfixes.clone().collect::<Vec<_>>().as_slice(),
+    ) && statement.token_text(name) == "decide"
+        && matches!(
+            crate::resolve::resolve(check.run(), statement.token_text(name), false),
+            crate::resolve::Resolved::Outside
+        )
+        && crate::resolve::bare(check.run_mut(), statement.token_text(name)).is_none()
+    {
+        let entries: Vec<Node> = entries.collect();
+        if let [entry] = entries[..]
+            && statement.entry(entry).name.is_none()
+        {
+            return crate::decide::decided(check, node, statement.entry(entry).value);
+        }
+    }
     let operation = match (callee, postfixes.peek()) {
         (Some((block, member)), Some(Postfix::Call(entries))) => {
             crate::operators::operation_called(check, node, block, member, *entries, read)?

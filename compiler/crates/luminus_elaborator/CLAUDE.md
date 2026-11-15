@@ -46,8 +46,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   stops one said at the call that chose its values.
 - `crossing`: an `external` at the C boundary, what does not cross
   (LUS6010, LUS6013), and its symbol kept for the table of the run.
-- `decide`: the decision of a proposition by its head, which a
-  disjunction matches on.
+- `decide`: `decide(P)`, the decision the table gives for the head of
+  `P`, read a step at a time, which a disjunction matches on too.
 - `decided`: the decider of a goal of arithmetic.
 - `deciders`: the interface every decider answers through, the table of
   deciders by the role of a goal's head, and the one driver: the
