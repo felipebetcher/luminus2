@@ -32,8 +32,18 @@ what it is about (`tests/CLAUDE.md`), and the run that closes a phase
 passes. Where a row needs what a later unit builds, the cut of the plan
 is wrong: say so in your plan, before anything is built, and the
 coordinator moves the row. The size of the work is no reason to leave a
-row. What you meet that no row names, a defect or a rule the text leaves
-open, goes in your report with its program.
+row. A rule the text leaves open that no row names goes in your report
+with its program.
+
+A defect you meet is fixed at its cause, in the unit that met it,
+whichever part of the codebase the cause is in and whoever wrote it. A
+way around it is not written: a helper lemma, an entry spelled out, a
+test changed to avoid the case each hide the defect from the next
+program that reaches it, and you are the one who holds the program that
+shows it. Find the cause before you decide its size. Where it is another
+unit's subject and too large to carry, tell the coordinator the cause
+and the program before you go on, and the plan gives it a unit that
+yours then waits for where it needs it.
 
 Research the best known way to do each part before you design it, and
 design for every program that can be written, not for the library. The
