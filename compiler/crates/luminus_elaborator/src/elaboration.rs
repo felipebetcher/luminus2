@@ -400,6 +400,9 @@ pub(crate) struct OfStatement<'s> {
     /// The binders `Self` is applied to first, inside a `type` a block
     /// binds.
     pub(crate) self_closed: Option<Vec<crate::signatures::Item>>,
+    /// The binders `self` and the label are applied to first, inside a
+    /// function a block binds that is a member of its own (`local.rs`).
+    pub(crate) self_value_closed: Option<Vec<crate::signatures::Item>>,
     /// The name with no type that the definition in work mentions.
     pub(crate) mentions_untyped: Option<&'s str>,
     /// What the statement in work does with its locals (`blocks.rs`,

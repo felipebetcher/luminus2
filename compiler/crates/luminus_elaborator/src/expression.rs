@@ -273,6 +273,11 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             let join = crate::loops::self_join(check).ok_or(luminus_kernel::Wrong::Malformed)?;
             Ok(check.variable(Fresh::NEW, join)?)
         }
+        Expression::SelfValue if check.run().of_statement.self_value_closed.is_some() => {
+            let (member, closed) = self_with_closed(check)?;
+            let subject = check.subject();
+            crate::local::member_at(check, node, (member, &closed), None, subject)
+        }
         Expression::SelfValue if check.run().of_statement.self_value.is_some() => {
             let member = check
                 .run()
@@ -284,6 +289,15 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
         }
         _ => infer_other(check, node),
     }
+}
+
+/// The member `self` names inside a function a block binds that is a
+/// member of its own, with the binders it is applied to first.
+fn self_with_closed(check: &Ck<'_>) -> Elab<(Member, Vec<crate::signatures::Item>)> {
+    let of = &check.run().of_statement;
+    of.self_value
+        .zip(of.self_value_closed.clone())
+        .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
 
 /// A mark that changes a class, out of the head of the type of a binder
@@ -1203,13 +1217,18 @@ fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknow
         && check.run().find(written).is_none()
     {
         crate::root_module::named_inside(check, member, at_token(name));
+        if check.run().of_statement.self_value_closed.is_some() {
+            let (member, closed) = self_with_closed(check)?;
+            let subject = check.subject();
+            return crate::local::member_at(check, node, (member, &closed), None, subject);
+        }
         return own(check, member);
     }
     // The label of a `type` being written names it, as `Self` does.
     if let Some(label) = crate::local::label(check, written) {
         let subject = check.subject();
         let closed = label.closed.unwrap_or_default();
-        return crate::local::former_at(check, node, (label.former, &closed), None, subject);
+        return crate::local::member_at(check, node, (label.former, &closed), None, subject);
     }
     match crate::local::find(check, written).map(|local| local.former) {
         Some(true) => {
@@ -1385,6 +1404,23 @@ pub(crate) fn operand<'s>(
             .self_closed
             .clone()
             .zip(check.run().of_statement.self_type),
+        Expression::SelfValue => check
+            .run()
+            .of_statement
+            .self_value_closed
+            .clone()
+            .zip(check.run().of_statement.self_value),
+        Expression::Name(name)
+            if check.run().of_statement.self_value_closed.is_some()
+                && check
+                    .run()
+                    .of_statement
+                    .self_label
+                    .is_some_and(|(label, _)| label == statement.token_text(name))
+                && check.run().find(statement.token_text(name)).is_none() =>
+        {
+            Some(self_with_closed(check)?).map(|(member, closed)| (closed, member))
+        }
         Expression::Name(name) => crate::local::label(check, statement.token_text(name))
             .and_then(|label| label.closed.zip(Some(label.former))),
         _ => None,
@@ -1396,7 +1432,7 @@ pub(crate) fn operand<'s>(
         postfixes.next();
         let subject = subjects.pop().expect("one subject for each postfix");
         let typed =
-            crate::local::former_at(check, node, (former, &closed), Some(entries), subject)?;
+            crate::local::member_at(check, node, (former, &closed), Some(entries), subject)?;
         if postfixes.peek().is_none() {
             return Ok(typed);
         }

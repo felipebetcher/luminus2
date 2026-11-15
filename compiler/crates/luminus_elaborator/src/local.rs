@@ -270,31 +270,76 @@ pub(crate) fn function(check: &mut Ck<'_>, name: Token, node: Node) -> Elab<()> 
     }
     let member = crate::definition::reserve(check, at_node(node));
     let written = over_locals(check, (Some(name), node, false), |check, prefix| {
-        check.member_begins(member);
-        check.caller_begins(member, true);
-        check.signature_first();
-        // It is the whole value of a definition, where a function may
-        // have keys.
-        let written =
-            check.definition_walked(|check| crate::functions::function_over(check, node, prefix));
-        check.caller_ends();
-        check.member_ends();
-        match written {
-            Ok(written) => {
-                let signature = written.signature.ok_or(luminus_kernel::Wrong::Malformed)?;
-                let run = check.run_mut();
-                run.writer.declare(member, &signature);
-                run.logs.lifted.push((member, written.typed));
-                crate::definition::decide_by_type(check, member, written.type_);
-                Ok(member)
-            }
-            Err(stop) => {
-                check.run_mut().writer.failed(member);
-                Err(stop)
-            }
-        }
+        // `self` and its label name the member at the binders that stand
+        // for what it closes over: a function that calls itself is a
+        // cycle of one, and its keys are those of each call.
+        let label = match check.run().statement.expression(node) {
+            luminus_syntax::Expression::Function {
+                name: Some(label), ..
+            } => Some(check.run().statement.token_text(label)),
+            _ => None,
+        };
+        let run = check.run_mut();
+        let around = (
+            run.of_statement.self_value.replace(member),
+            run.of_statement.self_function.replace(node),
+            std::mem::replace(
+                &mut run.of_statement.self_label,
+                label.map(|label| (label, member)),
+            ),
+            run.of_statement.self_value_closed.replace(prefix.clone()),
+        );
+        let written = function_member(check, member, node, prefix);
+        let run = check.run_mut();
+        (
+            run.of_statement.self_value,
+            run.of_statement.self_function,
+            run.of_statement.self_label,
+            run.of_statement.self_value_closed,
+        ) = around;
+        written
     });
     written.map(|_| ())
+}
+
+/// The function of a member a block binds, over the binders of `prefix`.
+fn function_member<'s>(
+    check: &mut Ck<'s>,
+    member: Member,
+    node: Node,
+    prefix: Vec<crate::signatures::Item>,
+) -> Elab<Member> {
+    check.member_begins(member);
+    check.caller_begins(member, true);
+    check.signature_first();
+    // It is the whole value of a definition, where a function may
+    // have keys.
+    // The signature is the member's declared type before the body is
+    // read, so a call of `self` there is a call of the member.
+    let mut declare = |check: &mut Ck<'s>, signature: &Typed<Unknown>| {
+        check.run_mut().writer.declare(member, signature);
+        let type_ = check.value(signature)?;
+        crate::definition::decide_by_type(check, member, type_);
+        Ok(())
+    };
+    let written = check.definition_walked(|check| {
+        crate::functions::function_over(check, node, prefix, &mut declare)
+    });
+    check.caller_ends();
+    check.member_ends();
+    match written {
+        Ok(written) => {
+            if written.signature.is_none() {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            }
+            check.run_mut().logs.lifted.push((member, written.typed));
+            Ok(member)
+        }
+        Err(stop) => {
+            check.run_mut().writer.failed(member);
+            Err(stop)
+        }
+    }
 }
 
 /// A `type` a block binds by name (`language/syntax.md`, A `type` inside
@@ -613,13 +658,14 @@ pub(crate) fn self_called<'s>(
         .self_type
         .ok_or(luminus_kernel::Wrong::Malformed)?;
     let closed = run.of_statement.self_closed.clone().unwrap_or_default();
-    former_at(check, node, (former, &closed), entries, subject)
+    member_at(check, node, (former, &closed), entries, subject)
 }
 
-/// A `type` named in its body, by `Self` or by its label: the former at
+/// A member a block binds named in its body, a `type` by `Self` or by
+/// its label and a function by `self` or by its label: the member at
 /// the binders that stand for the locals it closes over, then at the
 /// entries written.
-pub(crate) fn former_at<'s>(
+pub(crate) fn member_at<'s>(
     check: &mut Ck<'s>,
     node: Node,
     (former, closed): (Member, &[crate::signatures::Item]),

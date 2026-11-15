@@ -206,8 +206,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 }));
                             }
                         }
+                        // A call that does not unfold here, but names
+                        // constants of the definition and nothing else
+                        // that varies, is computed in each copy, which
+                        // gives them values (`copies.rs`).
                         (Head::Definition(_) | Head::Member(_), _) => {
-                            return Ok(Some(StuckAt::Call(value)));
+                            if !self.stuck_only_at_constants(value)? {
+                                return Ok(Some(StuckAt::Call(value)));
+                            }
                         }
                         (Head::Cast(_), _) => {
                             return Ok(Some(StuckAt::Unknown));
@@ -395,6 +401,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let type_ = self.state.declared_type(&self.run, node.mention)?;
         Ok(self.chosen_at_compile_time(type_)?
             && matches!(self.weak_head(type_)?, Value::FunctionType(_)))
+    }
+
+    /// Whether a call that does not unfold waits only on constants of the
+    /// definition in work: it names at least one, and every local it
+    /// names is one (`is_constant`). Each copy gives them values and
+    /// computes it again (`language/values.md`, Keys). O(the value).
+    fn stuck_only_at_constants(&mut self, value: Value<R::Unknown>) -> Rule<'s, bool, R> {
+        let named = self.locals_named(value)?;
+        Ok(!named.is_empty() && named.into_iter().all(|local| self.is_constant(local)))
     }
 
     /// Whether a value that waits takes its head apart on its way: a

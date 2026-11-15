@@ -40,6 +40,10 @@ pub(crate) enum Before<'a, 's> {
     /// The member it is the whole value of, told its type, which ends
     /// the walk of the signature itself (`definition.rs`).
     Declare(Declare<'a, 's>),
+    /// The member it is the whole value of, told its type once what the
+    /// signature leaves open is filled as at the end of a statement: a
+    /// member a block binds (`local.rs`).
+    Settled(Declare<'a, 's>),
 }
 
 /// What a `function` of the source gives.
@@ -65,8 +69,13 @@ pub(crate) fn function<'s>(
 
 /// A function written in a body that is a member of its own, whose
 /// first binders stand for the locals it closes over (`local.rs`).
-pub(crate) fn function_over(check: &mut Ck<'_>, node: Node, closed: Vec<Item>) -> Elab<Written> {
-    function_with(check, node, None, Before::Nothing, closed)
+pub(crate) fn function_over<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    closed: Vec<Item>,
+    declare: Declare<'_, 's>,
+) -> Elab<Written> {
+    function_with(check, node, None, Before::Settled(declare), closed)
 }
 
 fn function_with<'s>(
@@ -149,9 +158,13 @@ fn function_with<'s>(
     // `self` inside a function written in a body is no name of the
     // definition around it, and names it again once the function ends.
     let outer_self = check.run().of_statement.self_value;
-    let declare_none = !matches!(before, Before::Declare(_));
+    let declare_none = !matches!(before, Before::Declare(_) | Before::Settled(_));
     match before {
         Before::Declare(declare) => declare(check, &signature)?,
+        Before::Settled(declare) => {
+            settle_statement(check, since)?;
+            declare(check, &signature)?;
+        }
         Before::Expected(expected) => {
             compared_ahead(check, type_, expected)?;
             settle_statement(check, since)?;
