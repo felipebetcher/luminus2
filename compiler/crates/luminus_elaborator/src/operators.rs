@@ -479,15 +479,25 @@ fn field_member<'s>(
     own: Option<&std::sync::Arc<luminus_terms::Block>>,
     field: &str,
 ) -> Elab<Option<MemberOf<'s>>> {
-    let mut type_ = check.declared_type_of(target)?;
+    let declared = check.declared_type_of(target)?;
     let mut arguments = Vec::new();
-    while let Value::FunctionType(_) = check.weak_head(type_)? {
-        let mut telescope = check.telescope(type_)?;
-        while telescope.given() < telescope.count() {
-            arguments.push(check.bind(&mut telescope)?);
-        }
-        type_ = check.result(&telescope)?;
-    }
+    // Past the binders of each function type to the trait it gives.
+    let read = check.goal_head(
+        declared,
+        &mut |check, function| {
+            let mut telescope = check.telescope(function)?;
+            while telescope.given() < telescope.count() {
+                arguments.push(check.bind(&mut telescope)?);
+            }
+            Ok::<_, crate::elaboration::Stop>(Some(check.result(&telescope)?))
+        },
+        &mut |check, head| Ok(check.judgment_at(head)?),
+    )?;
+    let type_ = match read {
+        luminus_kernel::GoalHead::Stopped(_, at_judgment) => at_judgment,
+        luminus_kernel::GoalHead::Result(result) => result,
+        luminus_kernel::GoalHead::Waits(_) => declared,
+    };
     let value = check.member_at(target, &arguments)?;
     // The instance is opened to its record, and its field read as it is.
     let mut value = check.weak_head(value)?;
