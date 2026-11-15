@@ -87,7 +87,9 @@ use crate::rules::check::Check;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed};
 use crate::rules::typing::Telescope;
-use crate::rules::value::{Arguments, Environment, Global, LiteralNode, RigidNode, RowNode, Value};
+use crate::rules::value::{
+    Arguments, Environment, Global, Head, LiteralNode, RigidNode, RowNode, Value,
+};
 
 type Answer<T> = Result<T, Wrong>;
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
@@ -368,7 +370,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 match closed {
                     Some(true) => Ok(Some(Row::Type(known(self, unit)?))),
                     Some(false) => Ok(Some(Row::Type(known(self, empty)?))),
-                    None => self.row_at_type(equality, node, &known, empty),
+                    None => match self.row_of_view(equality, of)? {
+                        Some(row) => Ok(Some(row)),
+                        None => self.row_at_type(equality, node, &known, empty),
+                    },
                 }
             }
             _ => Ok(None),
@@ -730,7 +735,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let to = match self.known_name(read) {
-            Some(Known::View { of, .. }) => of,
+            Some(Known::NumberOf { of, .. }) => of,
             _ => return Err(Wrong::NoRule),
         };
         let to = self.companion(read, to)?;
@@ -753,6 +758,102 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(Some(Row::Type(self.equal_at(
             equality.former,
             to,
+            left,
+            right,
+        ))))
+    }
+
+    /// The row of two values of any other declared former with a view:
+    /// the equality of their numbers, `Equal(N, number(a), number(b))`
+    /// (`language/theory.md`, Conversion and equality). The instance of
+    /// `View` is the one the block in work states it read of the former
+    /// (`Stating::View`), checked to be so when its block was admitted
+    /// (`Known::ViewOf`), and applied to the arguments of the former. A
+    /// `type` keeps its row by its constructors, which with injectivity
+    /// says the same: a row read off the table would change with where the
+    /// instance stands. None for a `type`, where the block states no
+    /// instance, and where the number system waits, as on a sign not
+    /// known.
+    fn row_of_view(
+        &mut self,
+        equality: Equality<R::Unknown>,
+        of: Value<R::Unknown>,
+    ) -> Answer<Option<Row<R::Unknown>>> {
+        let Value::Rigid(rigid) = of else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        if !matches!(
+            self.state.declaration(&self.run, node.global(), Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(None);
+        }
+        let Some(block) = self.state.block_of(node.global()) else {
+            return Ok(None);
+        };
+        let Some((read, instance)) =
+            self.stated_mention(Stating::View, Some((block, node.global().member)))?
+        else {
+            return Ok(None);
+        };
+        if !matches!(self.known_name(read), Some(Known::ViewOf { .. })) {
+            return Err(Wrong::NoRule);
+        }
+        let given = node
+            .arguments
+            .unwrap_or(crate::rules::value::Arguments::NONE);
+        // The instance at the arguments of the former, and its type,
+        // `View(T, N)`.
+        let mention = match instance {
+            Value::Rigid(rigid) => self.state.region.rigids[rigid.0].mention,
+            Value::Neutral(neutral) => match self.state.region.neutrals[neutral.0].head {
+                Head::Member(rigid) => self.state.region.rigids[rigid.0].mention,
+                Head::Definition(mention) => mention,
+                _ => return Err(Wrong::Malformed),
+            },
+            _ => return Err(Wrong::Malformed),
+        };
+        let mut type_ = self.state.declared_type(&self.run, mention)?;
+        let view = if given.count() > 0 {
+            let Value::FunctionType(closure) = self.weak_head(type_)? else {
+                return Err(Wrong::Malformed);
+            };
+            let mut telescope = self.telescope_of(closure)?;
+            for position in 0..given.count() {
+                let argument = self.argument_at(given, position)?;
+                self.give(&mut telescope, argument)?;
+            }
+            type_ = self.result(&telescope)?;
+            self.state.applied(&self.run, instance, given)?
+        } else {
+            instance
+        };
+        let Value::Rigid(trait_) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let Some(arguments) = self.state.region.rigids[trait_.0].arguments else {
+            return Ok(None);
+        };
+        let system = self.argument_at(arguments, 1)?;
+        if !matches!(
+            self.numeric(system),
+            Ok(crate::rules::numbers::Numeric::Natural | crate::rules::numbers::Numeric::Integer)
+        ) {
+            return Ok(None);
+        }
+        let number = self.state.project(&self.run, view, 0)?;
+        let of_side = |check: &mut Self, side| {
+            let arguments = check.values(&[side]);
+            check.state.applied(&check.run, number, arguments)
+        };
+        let (left, right) = (
+            of_side(self, equality.left)?,
+            of_side(self, equality.right)?,
+        );
+        Ok(Some(Row::Type(self.equal_at(
+            equality.former,
+            system,
             left,
             right,
         ))))

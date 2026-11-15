@@ -13,9 +13,9 @@ pub use builder::{Bound, Detached, JoinEnds, TermBuilder, Variable};
 pub use form::{
     Acts, Binder, Binders, Branch, BranchForm, BranchNames, Branches, Class, Declaration, Default,
     Ending, Ends, Form, FractionLaw, Holds, Import, Instruction, Judgment, Kind, Kinded, Known,
-    LawKind, Measure, Member, Memory, Never, OfSite, Operation, Polarities, Polarity, Read,
-    RepWord, SequenceStatement, Site, Stated, StatementCursor, Statements, Stating, Table, Target,
-    Term, Termination, Terms, Unknown, View, Written,
+    LawKind, Measure, Member, Memory, Never, NumberOf, OfSite, Operation, Polarities, Polarity,
+    Read, RepWord, SequenceStatement, Site, Stated, StatementCursor, Statements, Stating, Table,
+    Target, Term, Termination, Terms, Unknown, Written,
 };
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};
 pub use luminus_structures::Name;

@@ -57,8 +57,8 @@ use luminus_kernel::{
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
 use luminus_terms::{
-    Block, Declaration, FreezeError, Instruction, Kind, Known, Member, Operation, Read, Site,
-    Unknown, View,
+    Block, Declaration, FreezeError, Instruction, Kind, Known, Member, NumberOf, Operation, Read,
+    Site, Unknown,
 };
 
 use crate::blocks::BlockSource;
@@ -1158,32 +1158,42 @@ fn state_instance(
             Message::new("this module declares the instance of this trait at this former twice"),
         ));
     }
-    // An instance of a judgment the kernel reads is stated so, and the
-    // kernel checks it (`Known::Instance`): the walk of a type asks it by
-    // the former (`Check::instance_at`).
+    // An instance the kernel reads is stated so, and the kernel checks
+    // it: of a judgment (`Known::Instance`), which the walk of a type asks
+    // by the former (`Check::instance_at`), and of `View`
+    // (`Known::ViewOf`), which the row of `Equal` asks by the former.
     let ((trait_block, trait_member), (former_block, former_member)) = slot;
-    let judgment =
-        trait_known(check, trait_block, trait_member).and_then(luminus_terms::Judgment::of);
-    if let Some(judgment) = judgment
+    let trait_ = trait_known(check, trait_block, trait_member);
+    let judgment = trait_.and_then(luminus_terms::Judgment::of);
+    if (judgment.is_some() || trait_ == Some(Known::View))
         && check.run().writer.known(member).is_none()
     {
-        let former = match former_block {
-            0 => luminus_terms::Target::Own(former_member),
-            address => {
-                let run = check.run_mut();
-                let Some(block) = run.block_at(address) else {
-                    return Err(luminus_kernel::Wrong::Malformed.into());
-                };
-                run.import(block, former_member)
-            }
+        let mut target = |address: usize, member: Member| -> Elab<luminus_terms::Target> {
+            Ok(match address {
+                0 => luminus_terms::Target::Own(member),
+                address => {
+                    let run = check.run_mut();
+                    let Some(block) = run.block_at(address) else {
+                        return Err(luminus_kernel::Wrong::Malformed.into());
+                    };
+                    run.import(block, member)
+                }
+            })
         };
-        let known = luminus_terms::Known::Instance { judgment, former };
+        let former = target(former_block, former_member)?;
+        let known = match judgment {
+            Some(judgment) => Known::Instance { judgment, former },
+            None => Known::ViewOf {
+                view: target(trait_block, trait_member)?,
+                former,
+            },
+        };
         check.run_mut().writer.state_known(member, Some(known));
         if check.stated_known(member).is_err() {
             check.run_mut().writer.state_known(member, None);
             return Err(does_not_fit(
                 check,
-                "this instance of a judgment does not have the shape the kernel reads it by",
+                "this instance does not have the shape the kernel reads it by",
             ));
         }
     }
@@ -1233,6 +1243,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         Role::Equivalent => Some(Known::Equivalent),
         Role::Objective => Some(Known::Objective),
         Role::Splits => Some(Known::Splits),
+        Role::View => Some(Known::View),
         Role::Capturable => Some(Known::Capturable),
         Role::Depth => companion(Role::Natural).map(|natural| Known::Depth { natural }),
         Role::Nodes => companion(Role::Natural).map(|natural| Known::Nodes { natural }),
@@ -1292,8 +1303,8 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
             packs: name == Role::Pack,
             unaligned,
         }),
-        Role::BitsOf => companion(Role::Natural).map(|of| Known::View {
-            view: View::BitsOf,
+        Role::BitsOf => companion(Role::Natural).map(|of| Known::NumberOf {
+            number: NumberOf::Bits,
             of,
         }),
         Role::FromBits => companion(Role::BitsOf).map(|bits_of| Known::FromBits { bits_of }),
@@ -1436,11 +1447,11 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
             } else {
                 (companion(Role::Integer), companion(Role::FixedInteger))
             };
-            of.zip(fixed).map(|(of, fixed)| Known::View {
-                view: if name == Role::NaturalOf {
-                    View::NaturalOf { fixed }
+            of.zip(fixed).map(|(of, fixed)| Known::NumberOf {
+                number: if name == Role::NaturalOf {
+                    NumberOf::Natural { fixed }
                 } else {
-                    View::IntegerOf { fixed }
+                    NumberOf::Integer { fixed }
                 },
                 of,
             })
@@ -1456,8 +1467,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         Role::IntegerMinimum => operation(Operation::Minimum, companion(Role::Integer)),
         Role::IntegerMaximum => operation(Operation::Maximum, companion(Role::Integer)),
         // Names the compiler reads, that no rule of the kernel knows.
-        Role::View
-        | Role::ViewEqual
+        Role::ViewEqual
         | Role::ViewDiffer
         | Role::ViewNotDiffer
         | Role::ViewInRange

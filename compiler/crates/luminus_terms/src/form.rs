@@ -535,7 +535,7 @@ pub enum Known {
     Packing { packs: bool, unaligned: Target },
     /// `from_bits(precision, bits)` of `floats.lus`: a declared function
     /// of a precision and an unsigned word to the tuple of a float and a
-    /// proof, whose bits `bits_of` (`View::BitsOf`) reads. A call of it at a closed word, projected to
+    /// proof, whose bits `bits_of` (`NumberOf::Bits`) reads. A call of it at a closed word, projected to
     /// its float, is a float literal (`language/values.md`, Literals).
     FromBits { bits_of: Target },
     /// `layout(T)`, a declared function of one type to `Layout`, a `type`
@@ -624,10 +624,20 @@ pub enum Known {
     /// body (`luminus_kernel`, `reading.rs`), and the kernel checks the
     /// body computes it (`Operation`).
     Operation { operation: Operation, of: Target },
-    /// A view of a type into the number system `of`, the `Natural` or
-    /// the `Integer`: a declared function computed in binary on a
-    /// literal (`luminus_kernel`, `numbers.rs`).
-    View { view: View, of: Target },
+    /// The number of a literal in the number system `of`, the `Natural`
+    /// or the `Integer`: a declared function computed in binary on a
+    /// literal word or float (`luminus_kernel`, `numbers.rs`).
+    NumberOf { number: NumberOf, of: Target },
+    /// `View(T, N)`, the trait of a view of a type into a number system
+    /// (`language/proofs.md`, Decided arithmetic, Terms): a `type` of two
+    /// parameters and one constructor, whose first field is the number
+    /// of a value, `function (x: T) -> N`.
+    View,
+    /// The instance of `View` at the former `former`, from the table of
+    /// instances: its type, past the binders of the former in order, is
+    /// `View` at the former applied to them. The row of `Equal` at a
+    /// declared former reads it (`luminus_kernel`, `equality.rs`).
+    ViewOf { view: Target, former: Target },
     /// `Opened(name, kind, thread, bound)` of `invariant.lus`, the token of
     /// an invariant that is open: a declared former to a `tracked` sort
     /// whose binder at 1 is of a `type` of three constructors, `.Atomic`
@@ -730,8 +740,8 @@ impl Known {
                 operation: operation.renamed(&mut *target),
                 of: target(of),
             },
-            Self::View { view, of } => Self::View {
-                view: view.renamed(&mut *target),
+            Self::NumberOf { number, of } => Self::NumberOf {
+                number: number.renamed(&mut *target),
                 of: target(of),
             },
             Self::FromBits { bits_of } => Self::FromBits {
@@ -743,6 +753,10 @@ impl Known {
             },
             Self::Instance { judgment, former } => Self::Instance {
                 judgment,
+                former: target(former),
+            },
+            Self::ViewOf { view, former } => Self::ViewOf {
+                view: target(view),
                 former: target(former),
             },
             Self::Rep { layout } => Self::Rep {
@@ -776,6 +790,7 @@ impl Known {
             | Self::Part
             | Self::Rational
             | Self::Opened
+            | Self::View
             | Self::Instruction(_) => self,
             Self::Fraction {
                 of,
@@ -863,11 +878,13 @@ pub enum Stating {
     /// The instance of a judgment at the former it names, from the table
     /// of instances (`Known::Instance`).
     Instance(Judgment),
+    /// The instance of `View` at the former it names (`Known::ViewOf`).
+    View,
     /// What reads the number of an unsigned integer of the former it
-    /// names (`NaturalOf`).
+    /// names (`NumberOf::Natural`).
     NaturalOf,
     /// What reads the number of a signed integer of the former it names
-    /// (`IntegerOf`).
+    /// (`NumberOf::Integer`).
     IntegerOf,
     /// `from_bits` of the `bits_of` it names.
     FromBits,
@@ -914,12 +931,12 @@ impl Known {
     #[must_use]
     pub fn stating(self) -> Option<(Stating, Option<Target>)> {
         Some(match self {
-            Self::View {
-                view: View::NaturalOf { fixed },
+            Self::NumberOf {
+                number: NumberOf::Natural { fixed },
                 ..
             } => (Stating::NaturalOf, Some(fixed)),
-            Self::View {
-                view: View::IntegerOf { fixed },
+            Self::NumberOf {
+                number: NumberOf::Integer { fixed },
                 ..
             } => (Stating::IntegerOf, Some(fixed)),
             Self::FromBits { bits_of } => (Stating::FromBits, Some(bits_of)),
@@ -929,6 +946,7 @@ impl Known {
             Self::Packing { packs, unaligned } => (Stating::Packing { packs }, Some(unaligned)),
             Self::Layout => (Stating::Layout, None),
             Self::Instance { judgment, former } => (Stating::Instance(judgment), Some(former)),
+            Self::ViewOf { former, .. } => (Stating::View, Some(former)),
             _ => return None,
         })
     }
@@ -1032,31 +1050,31 @@ impl Operation {
     }
 }
 
-/// A view of a type into a number system (`Known::View`).
+/// The number of a literal (`Known::NumberOf`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum View {
+pub enum NumberOf {
     /// The number of an unsigned integer of the fixed former `fixed`.
-    NaturalOf { fixed: Target },
+    Natural { fixed: Target },
     /// The number of an integer of a fixed sign and width.
-    IntegerOf { fixed: Target },
+    Integer { fixed: Target },
     /// The number the bits of a float spell, `bits_of` of `floats.lus`, a
     /// declared function of a precision and a float: the bits of a float
     /// literal (`luminus_kernel`, `floats.rs`).
-    BitsOf,
+    Bits,
 }
 
-impl View {
-    /// The same view with each member it names renamed.
+impl NumberOf {
+    /// The same number with each member it names renamed.
     #[must_use]
     pub fn renamed(self, mut target: impl FnMut(Target) -> Target) -> Self {
         match self {
-            Self::NaturalOf { fixed } => Self::NaturalOf {
+            Self::Natural { fixed } => Self::Natural {
                 fixed: target(fixed),
             },
-            Self::IntegerOf { fixed } => Self::IntegerOf {
+            Self::Integer { fixed } => Self::Integer {
                 fixed: target(fixed),
             },
-            Self::BitsOf => self,
+            Self::Bits => self,
         }
     }
 }

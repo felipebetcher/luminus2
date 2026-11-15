@@ -152,12 +152,15 @@ sorts: the integer sort, of `Natural` and `Integer`, and the rational sort, of
 - A `Natural` is never below zero. A `Part` is above zero, and so is a product
   of parts. A `Rational` has either sign. Each rests on the laws of the type the
   library states.
-- A **view** reads a type in a number system: a function into `Natural` or
-  `Integer` that the library declares with its injectivity and its range, as
-  `natural` on the unsigned words and `integer` on the signed ones. An equation
-  or a difference of two values of the type is read as one of their numbers
-  through the view. Each atom of a view the procedure meets is stated in its
-  range.
+- A **view** reads a type in a number system: an instance of the trait `View`
+  of the prelude at the former of the type, which gives the number of a value,
+  into `Natural` or `Integer`, its injectivity and its range, as `natural` on
+  the unsigned words and `integer` on the signed ones. A program declares one
+  for a type of its own, and the type is read as the words are. An equation, a
+  difference or a negated difference of two values of the type is read as one
+  of their numbers, and a goal `a == b` is the goal of their numbers. Each atom
+  that is the number of a value through its view is stated in its range,
+  whatever it is written as where the procedure meets it first.
 
 Any other call is read through its definition where conversion reduces it, one
 step at a time, each result read again by its head. Where it is stuck it is an

@@ -634,7 +634,7 @@ injective ([Equal types](proofs.md#equal-types)).
 | a function type `function (x: A) -> B` | `function (x: A) -> Equal(a(x), b(x))` |
 | `proposition Type`, or any sort where `a` and `b` are propositions | `(to: function (p: a) -> b, back: function (q: b) -> a)` |
 | a proposition | `Unit` |
-| a type with a view `v` into a number system ([Decided arithmetic](proofs.md#decided-arithmetic)) | `Equal(v(a), v(b))` |
+| a declared former with a view `v` into a number system ([Decided arithmetic](proofs.md#decided-arithmetic)) | `Equal(v(a), v(b))` |
 | a tuple type | the tuple of the equalities of the fields, each under the earlier ones |
 | a `type`, `a` and `b` written with one constructor | the tuple of the equalities of its fields, each under the earlier ones |
 | a `type` of one constructor, `a` or `b` not written with it | the same, that side read by **Eta**, whatever indices the constructor refines |
@@ -655,8 +655,13 @@ fields, the equality stays as written, since reading both sides by **Eta**
 would never end. Two function types are
 of one kind where conversion makes them one, and where a computed class is not
 known yet their equality stays as written. A view is injective, so an `Equal`
-of two values of a type with a view and one of their numbers convert: two
-words at a fixed width are compared by their numbers. Floats, addresses and
+of two values of a declared former with a view and one of their numbers
+convert: two words at a fixed width are compared by their numbers. The view
+is the instance of `View` the table holds at the former. A `type` keeps its
+row by its constructors, which injectivity makes say the same, so its
+equality does not change with where an instance stands; decided arithmetic
+and decided equality read it through its view
+([Decided arithmetic](proofs.md#decided-arithmetic)). Floats, addresses and
 arrays are compared as the types they stand for ([Cells and paths](memory.md),
 [Literals](values.md#literals)). Any other two equalities are compared by
 their arguments.

@@ -704,9 +704,16 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   as its own binders (`quote_closed`), so an unknown of their scope in
   it waits to be solved first (`Escape::Waits`).
 - The row of `Equal` at two integers of a fixed type is the equality of
-  their numbers (`equality.rs`, `row_of_numbers`). The member that
-  reads the number is one the block in work states it read
-  (`Check::stated_mention`).
+  their numbers, `natural` unsigned and `integer` signed or of a sign not
+  known, the member the block in work states it read
+  (`equality.rs`, `row_of_numbers`): `integer` is a view of every fixed
+  integer, which the one view per former of the table cannot say. At any
+  other declared former with a view it is the equality of the numbers
+  through the view (`row_of_view`): the instance of `View` the block in
+  work states it read of the former (`Stating::View`), checked at
+  admission to be one (`Known::ViewOf`, the binders of the former in
+  order), applied to the arguments of the former. A `type` keeps its row
+  by its constructors.
 - Proofs and tokens (`convert.rs`, `class.rs`). The class of a type says
   whether it is a proposition, a function type to one and a tuple of
   them included, and whether it is a token of one value. Two values that

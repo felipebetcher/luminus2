@@ -78,7 +78,7 @@
 //! and O(1) for a list. Space: the result.
 
 use luminus_structures::natural;
-use luminus_terms::{Declaration, Form, Known, Operation, Read, Target, View};
+use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read, Target};
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
@@ -111,11 +111,11 @@ impl<U> Layer<U> {
 }
 
 /// What a function computed in binary is: an operation of the `Natural`
-/// or a view (`Known::Operation`, `Known::View`).
+/// or the number of a literal (`Known::Operation`, `Known::NumberOf`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Computed {
     Operation(Operation),
-    View(View),
+    NumberOf(NumberOf),
 }
 
 /// The operands of an operation of the `Natural` computed in binary: the
@@ -538,7 +538,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         };
         let (computed, system) = match self.known(run, global)? {
             Known::Operation { operation, of } => (Computed::Operation(operation), of),
-            Known::View { view, of } => (Computed::View(view), of),
+            Known::NumberOf { number, of } => (Computed::NumberOf(number), of),
             _ => return None,
         };
         let (first, operands) = match computed {
@@ -550,7 +550,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 }
                 computed_operands(operation)?
             }
-            Computed::View(_) => (arguments.count.checked_sub(1)?, 1),
+            Computed::NumberOf(_) => (arguments.count.checked_sub(1)?, 1),
         };
         (arguments.count == first + operands).then_some(Call {
             computed,
@@ -669,13 +669,13 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 .value(opened.start + position)
                 .ok_or(Wrong::Malformed)?;
             if let (
-                Computed::View(View::NaturalOf { .. } | View::IntegerOf { .. }),
+                Computed::NumberOf(NumberOf::Natural { .. } | NumberOf::Integer { .. }),
                 Value::Literal(word),
             ) = (call.computed, value)
             {
                 return self.number_of_word(run, call, word);
             }
-            if call.computed == Computed::View(View::BitsOf) {
+            if call.computed == Computed::NumberOf(NumberOf::Bits) {
                 // The bits of a float literal; any other float waits.
                 return Ok(match self.float_bits(run, value) {
                     Some(bits) => {
@@ -876,7 +876,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         };
         let words = self.region.words(magnitude).to_vec();
         match call.computed {
-            Computed::View(View::NaturalOf { .. }) => {
+            Computed::NumberOf(NumberOf::Natural { .. }) => {
                 if negative {
                     return Err(Wrong::Malformed);
                 }
@@ -884,7 +884,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 let of = self.bare(natural)?;
                 Ok(Some(self.number(of, &words)))
             }
-            Computed::View(View::IntegerOf { .. }) => {
+            Computed::NumberOf(NumberOf::Integer { .. }) => {
                 let integer = call.system;
                 let former = self.companion(run, call.global, integer)?;
                 let Some(Known::Integer { natural }) = self.known(run, former) else {

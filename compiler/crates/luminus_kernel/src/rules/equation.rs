@@ -42,7 +42,7 @@
 //! Time: the binders of the declared type, and the steps that read the
 //! equation. Space: the values those make.
 
-use luminus_terms::{Declaration, Known, Operation, View};
+use luminus_terms::{Declaration, Known, NumberOf, Operation};
 
 use crate::rules::check::Check;
 use crate::rules::numbers::Numeric;
@@ -801,8 +801,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let global = self.state.region.rigids[rigid.0].global();
         if !matches!(
             self.known_name(global),
-            Some(Known::View {
-                view: View::NaturalOf { .. } | View::IntegerOf { .. },
+            Some(Known::NumberOf {
+                number: NumberOf::Natural { .. } | NumberOf::Integer { .. },
                 ..
             })
         ) || arguments.count == 0

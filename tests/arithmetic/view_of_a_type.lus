@@ -23,3 +23,8 @@ apart = function (a: Wrapping(), b: Wrapping(), differ: a != b, at_most: count(w
 same = function (a: Wrapping(), b: Wrapping(), equal: count(w = a) == count(w = b)) -> a == b { _ };
 not_not = function (a: Wrapping(), b: Wrapping(), h: Not(a != b)) -> count(w = a) == count(w = b) { _ };
 not_past = function (w: Wrapping()) -> count(w = w) < 999 { _ }; //~ ERROR LUS3001
+
+// theory.md, Conversion and equality: at a declared former with a view, an
+// `Equal` of two values is the `Equal` of their numbers.
+row = function (a: Wrapping(), b: Wrapping(), same: count(w = a) == count(w = b)) -> Equal(a, b) { same };
+back = function (a: Wrapping(), b: Wrapping(), same: Equal(a, b)) -> count(w = a) == count(w = b) { same };

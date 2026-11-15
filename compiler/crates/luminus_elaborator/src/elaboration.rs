@@ -1181,6 +1181,21 @@ impl<'s> Run<'s> for Elaboration<'s> {
                 _ => None,
             };
         }
+        // The instance of `View` at a former, from the table at the slot
+        // of the role `View` and the former.
+        if let (luminus_terms::Stating::View, Some((block, former))) = (stating, named) {
+            let (trait_block, trait_member) = self.role(crate::roles::Role::View)?;
+            let slot = (
+                (Arc::as_ptr(trait_block) as usize, trait_member),
+                (Arc::as_ptr(block) as usize, former),
+            );
+            return match self.instance(slot) {
+                crate::operators::InTable::Declared(Some(block), member) => {
+                    Some(self.stated_read(block, member))
+                }
+                _ => None,
+            };
+        }
         let role = self.stating_role(stating, named)?;
         let (block, member) = self.role(role)?;
         Some(self.stated_read(block, member))

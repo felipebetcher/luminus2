@@ -19,8 +19,8 @@
 use std::sync::Arc;
 
 use luminus_terms::{
-    Block, Class, Declaration, Instruction, Judgment, Known, Member, Memory, Operation, Read,
-    Stating, Table, Target, View,
+    Block, Class, Declaration, Instruction, Judgment, Known, Member, Memory, NumberOf, Operation,
+    Read, Stating, Table, Target,
 };
 
 use crate::rules::check::Check;
@@ -145,6 +145,101 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => false,
         };
         if of != judgment || !same_block || head.member != former.member {
+            return Ok(false);
+        }
+        let arguments = node
+            .arguments
+            .unwrap_or(crate::rules::value::Arguments::NONE);
+        if arguments.count() != arity as usize {
+            return Ok(false);
+        }
+        for (position, parameter) in parameters.into_iter().enumerate() {
+            let argument = self.argument_at(arguments, position)?;
+            let (Value::Local(given), Value::Local(bound)) = (self.weak_head(argument)?, parameter)
+            else {
+                return Ok(false);
+            };
+            if given != bound {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether a member is `View(T, N)`: a `type` of two parameters and
+    /// one constructor, whose first field is `function (x: T) -> N`, the
+    /// number of a value, which the row of `Equal` at a declared former
+    /// reads (`equality.rs`, `row_of_view`). O(its binders).
+    fn is_view(&mut self, global: Global) -> Rule<'s, bool, R> {
+        let Some((_, 2)) = self.former_type(global)? else {
+            return Ok(false);
+        };
+        let [constructor] = self.constructor_types(global)?[..] else {
+            return Ok(false);
+        };
+        if !matches!(self.weak_head(constructor)?, Value::FunctionType(_)) {
+            return Ok(false);
+        }
+        let mut telescope = self.telescope(constructor)?;
+        if telescope.count() < 3 {
+            return Ok(false);
+        }
+        let of = self.bind(&mut telescope)?;
+        let system = self.bind(&mut telescope)?;
+        let number = self.parameter(&telescope)?;
+        let Some((types, _, result)) = self.opened_binders(number, 1)? else {
+            return Ok(false);
+        };
+        Ok(self.same(types[0], of)? && self.same(result, system)?)
+    }
+
+    /// Whether a member is the instance of `View` at `former`
+    /// (`Known::ViewOf`): its type, past the binders of the former in
+    /// order, is `View` at the former applied to them, and a number system
+    /// any. So the row of `Equal` applies it to the arguments of the former
+    /// as they stand. O(the binders).
+    fn is_view_instance(
+        &mut self,
+        global: Global,
+        view: Global,
+        former: Global,
+    ) -> Rule<'s, bool, R> {
+        let declared = self.state.type_by_rule(&self.run, former)?;
+        let arity = match self.weak_head(declared)? {
+            Value::FunctionType(_) => self.telescope(declared)?.count(),
+            _ => 0,
+        };
+        let mut type_ = self.state.type_by_rule(&self.run, global)?;
+        let mut parameters = Vec::with_capacity(arity as usize);
+        if let Value::FunctionType(_) = self.weak_head(type_)? {
+            let mut telescope = self.telescope(type_)?;
+            if telescope.count() != arity {
+                return Ok(false);
+            }
+            while telescope.given() < telescope.count() {
+                parameters.push(self.bind(&mut telescope)?);
+            }
+            type_ = self.result(&telescope)?;
+        }
+        if parameters.len() != arity as usize {
+            return Ok(false);
+        }
+        let Value::Rigid(trait_) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let trait_ = self.state.region.rigids[trait_.0];
+        let given = trait_
+            .arguments
+            .unwrap_or(crate::rules::value::Arguments::NONE);
+        if !self.state.same_global(trait_.global(), view) || given.count() != 2 {
+            return Ok(false);
+        }
+        let of = self.argument_at(given, 0)?;
+        let Value::Rigid(head) = self.weak_head(of)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.rigids[head.0];
+        if !self.state.same_global(node.global(), former) {
             return Ok(false);
         }
         let arguments = node
@@ -385,6 +480,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let former = self.companion(global, former)?;
                 self.is_instance(global, judgment, former)?
             }
+            Known::View => self.is_view(global)?,
+            Known::ViewOf { view, former } => {
+                let view = self.companion(global, view)?;
+                let former = self.companion(global, former)?;
+                self.is_known(view, |known| known == Known::View)
+                    && self.is_view_instance(global, view, former)?
+            }
             Known::Unit => self.is_unit(global)?,
             Known::Empty => self.is_empty(global)?,
             Known::Equal { unit, empty } => {
@@ -437,8 +539,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.is_known(bits_of, |known| {
                     matches!(
                         known,
-                        Known::View {
-                            view: View::BitsOf,
+                        Known::NumberOf {
+                            number: NumberOf::Bits,
                             ..
                         }
                     )
@@ -505,9 +607,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let of = self.companion(global, of)?;
                 self.stated_operation(global, operation, of)?
             }
-            Known::View { view, of } => {
+            Known::NumberOf { number, of } => {
                 let of = self.companion(global, of)?;
-                self.stated_view(global, view, of)?
+                self.stated_number(global, number, of)?
             }
         })
     }
@@ -551,17 +653,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a member stated to be a view of a type into the number
     /// system `result` is that view: declared, of the type its rule
     /// reads.
-    fn stated_view(&mut self, global: Global, view: View, result: Global) -> Rule<'s, bool, R> {
+    fn stated_number(
+        &mut self,
+        global: Global,
+        view: NumberOf,
+        result: Global,
+    ) -> Rule<'s, bool, R> {
         let fixed = match view {
-            View::BitsOf => {
+            NumberOf::Bits => {
                 // Declared, from a precision and a float to the `Natural`.
                 return Ok(self.is_known(result, |known| known == Known::Natural)
                     && self.is_bits_of(global)?);
             }
-            View::NaturalOf { fixed } | View::IntegerOf { fixed } => fixed,
+            NumberOf::Natural { fixed } | NumberOf::Integer { fixed } => fixed,
         };
         let type_ = self.state.type_by_rule(&self.run, global)?;
-        let signed = matches!(view, View::IntegerOf { .. });
+        let signed = matches!(view, NumberOf::Integer { .. });
         {
             // Declared, from an integer of a fixed type to its number.
             let of = if signed {
