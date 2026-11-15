@@ -457,6 +457,32 @@ pub(crate) struct Rebinding {
     locals: Vec<Option<luminus_kernel::Local<Unknown>>>,
 }
 
+/// A level of the writer: how many binders its builder had open, where a
+/// binder written next stands. It is the writer's, never the depth of the
+/// scope of the walk, which can stand a binder short of it, where a join
+/// point is bound in the writer and not entered in the scope yet. Only
+/// the writer gives one (`now`), so the one cannot be passed where the
+/// other is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WriterLevel(u32);
+
+impl WriterLevel {
+    /// The level of the binder the writer opens next.
+    pub(crate) fn now(check: &Ck<'_>) -> Self {
+        Self(check.run().writer.depth())
+    }
+
+    /// The level `binders` binders further in.
+    pub(crate) fn after(self, binders: usize) -> Self {
+        Self(self.0 + binders as u32)
+    }
+
+    /// The level as the writer reads it.
+    pub(crate) fn get(self) -> u32 {
+        self.0
+    }
+}
+
 impl Rebinding {
     /// The binders stand for these locals, in order, none where a binder
     /// stands for no local.
@@ -493,32 +519,32 @@ impl Rebinding {
     }
 
     /// A type of the scope outside, written where the first `open`
-    /// binders are open from the entry `depth` of the scope on.
+    /// binders are open, the first at `level` of the writer.
     pub(crate) fn written(
         &self,
         check: &mut Ck<'_>,
         type_: Value<Unknown>,
-        depth: usize,
+        level: WriterLevel,
         open: usize,
     ) -> Elab<Typed<Unknown>> {
         let naming: Vec<(luminus_kernel::Local<Unknown>, u32)> = self.locals
             [..open.min(self.locals.len())]
             .iter()
             .enumerate()
-            .filter_map(|(position, local)| local.map(|local| (local, (depth + position) as u32)))
+            .filter_map(|(position, local)| local.map(|local| (local, level.after(position).get())))
             .collect();
         Ok(check.written_typed_naming(type_, &naming)?)
     }
 
     /// A type of the scope outside as it reads where every binder is
-    /// open from the entry `depth` of the scope on.
+    /// open, the first at `level` of the writer.
     fn read(
         &self,
         check: &mut Ck<'_>,
         type_: Value<Unknown>,
-        depth: usize,
+        level: WriterLevel,
     ) -> Elab<Value<Unknown>> {
-        let typed = self.written(check, type_, depth, self.locals.len())?;
+        let typed = self.written(check, type_, level, self.locals.len())?;
         Ok(check.value(&typed)?)
     }
 }
@@ -570,6 +596,7 @@ fn result_type<'s>(
     fields.push((Some("value"), value, None));
     let rebinding = Rebinding::of(check, written, true, carried)?;
     let depth = check.run().scope.len();
+    let level = WriterLevel::now(check);
     let first = fields.len();
     let count = first + carried.len();
     let typed = check.tuple_type(
@@ -583,7 +610,7 @@ fn result_type<'s>(
                 }
                 None => fields[position],
             };
-            let type_ = rebinding.written(check, type_, depth, position)?;
+            let type_ = rebinding.written(check, type_, level, position)?;
             let name = name.map(|name| check.run_mut().writer.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
@@ -628,7 +655,7 @@ fn begin_ends<'s>(check: &mut Ck<'s>, node: Node, ends: Ends<'s>) -> usize {
 /// them while it is walked, as an end there gives it.
 pub(crate) fn under_binders<'s, T>(
     check: &mut Ck<'s>,
-    (rebinding, inside): (&Rebinding, usize),
+    (rebinding, inside): (&Rebinding, WriterLevel),
     walk: impl FnOnce(&mut Ck<'s>) -> Elab<T>,
 ) -> Elab<T> {
     let saved: Vec<(usize, Value<Unknown>)> = check
@@ -1236,6 +1263,7 @@ fn join_in<'s>(
     }
     check.run_mut().context.push(in_work);
     let inside = check.run().scope.len();
+    let level = WriterLevel::now(check);
     let source = SourceBinders::new(check, &invariants);
     let expected = binding.expected();
     let names: Vec<Option<&'s str>> = written
@@ -1277,7 +1305,7 @@ fn join_in<'s>(
         // the binders in place of the locals they stand for.
         |check, _, asked| {
             hand_on(check, body, ends);
-            under_binders(check, (&rebinding, inside), |check| {
+            under_binders(check, (&rebinding, level), |check| {
                 front::body(check, (asked, Some(ends)), |check| {
                     self::body(check, body, asked)
                 })
@@ -1347,6 +1375,7 @@ fn signature<'s>(
     }
     let rebinding = Rebinding::of(check, written, false, carried)?;
     let depth = check.run().scope.len();
+    let level = WriterLevel::now(check);
     for index in 0..carried.len() {
         let position = given.len();
         let (type_, mark) = handed_type(check, carried, index, (depth, position))?;
@@ -1366,7 +1395,7 @@ fn signature<'s>(
                     Some(index) => handed_type(check, carried, index, (depth, position))?.0,
                     None => type_,
                 };
-                let type_ = rebinding.written(check, type_, depth, position)?;
+                let type_ = rebinding.written(check, type_, level, position)?;
                 // A constant the loop writes is a binder of its join
                 // point, which the kernel refuses as written on a path it
                 // does not decide (LUS2034).
@@ -1442,11 +1471,11 @@ fn signature<'s>(
                     check,
                     meeting,
                     (inner, rebinding.clone()),
-                    (depth, given.len()),
+                    (level, given.len()),
                 );
                 Ok(typed)
             }
-            None => rebinding.written(check, result, depth, given.len()),
+            None => rebinding.written(check, result, level, given.len()),
         },
     );
     check.run_mut().leave(depth);
@@ -2161,6 +2190,7 @@ fn label_signature<'s>(
     }
     let rebinding = Rebinding::of(check, written, true, carried)?;
     let depth = check.run().scope.len();
+    let level = WriterLevel::now(check);
     let typed = check.function_type(
         Fresh::NEW,
         given.len(),
@@ -2168,7 +2198,7 @@ fn label_signature<'s>(
         None,
         |check, position, _| {
             let (name, type_) = given[position];
-            let type_ = rebinding.written(check, type_, depth, position)?;
+            let type_ = rebinding.written(check, type_, level, position)?;
             let name = name.map(|name| check.run_mut().writer.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,

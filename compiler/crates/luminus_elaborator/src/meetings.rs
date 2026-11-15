@@ -126,7 +126,7 @@ pub(crate) struct Meeting<'s> {
 struct Inner {
     unknown: Unknown,
     rebinding: crate::loops::Rebinding,
-    depth: usize,
+    level: crate::loops::WriterLevel,
     open: usize,
 }
 
@@ -995,7 +995,7 @@ pub(crate) fn decide(check: &mut Ck<'_>, node: Node, meeting: usize) -> Elab<boo
             parts: crate::elaboration::Parts::Kept,
         };
         crate::elaboration::elsewhere(check, there, |check| {
-            let typed = one.rebinding.written(check, decided, one.depth, one.open)?;
+            let typed = one.rebinding.written(check, decided, one.level, one.open)?;
             check.fill_unknown(one.unknown, typed)?;
             Ok::<_, Stop>(())
         })?;
@@ -1053,10 +1053,9 @@ fn result_type(check: &mut Ck<'_>, meeting: usize) -> Elab<Typed<Unknown>> {
     }
     let first = fields.len();
     let depth = check.run().scope.len();
-    // The fields are named by their levels in the writer, which stands a
-    // binder deeper than the scope where a loop's join point is bound and
-    // not entered yet (`loops.rs`, `join_in`).
-    let level = check.run().writer.depth() as usize;
+    // The fields are named by their levels in the writer
+    // (`loops::WriterLevel`).
+    let level = crate::loops::WriterLevel::now(check);
     let rebinding = crate::loops::Rebinding::of(check, &written, true, &handed)?;
     // The opened parts are binders of the tuple type, entered in the scope
     // after the written names, the value and what is handed.
@@ -1512,12 +1511,12 @@ pub(crate) fn read_under(
     check: &mut Ck<'_>,
     meeting: usize,
     (unknown, rebinding): (Unknown, crate::loops::Rebinding),
-    (depth, open): (usize, usize),
+    (level, open): (crate::loops::WriterLevel, usize),
 ) {
     check.run_mut().meetings[meeting].inner.push(Inner {
         unknown,
         rebinding,
-        depth,
+        level,
         open,
     });
 }

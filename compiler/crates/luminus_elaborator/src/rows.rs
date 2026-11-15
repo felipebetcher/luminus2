@@ -1400,6 +1400,7 @@ impl Rows {
         }
         check.run_mut().enter(None, binding.name());
         let inside = check.run().scope.len();
+        let level = crate::loops::WriterLevel::now(check);
         let rebinding =
             crate::loops::Rebinding::standing_for(Self::stood_for(check, names, carried)?);
         let function = check.function(
@@ -1433,7 +1434,7 @@ impl Rows {
             // for, as a loop's does.
             |check, _, asked| {
                 let ends = crate::loops::ends_at(check, body);
-                crate::loops::under_binders(check, (&rebinding, inside), |check| {
+                crate::loops::under_binders(check, (&rebinding, level), |check| {
                     front::body(check, (asked, ends), |check| {
                         check_against(check, body, asked)
                     })
@@ -1498,12 +1499,13 @@ impl Rows {
             given.push((handed.name, check.local_type(local), mark));
         }
         let depth = check.run().scope.len();
+        let level = crate::loops::WriterLevel::now(check);
         let naming = |open: usize| -> Vec<(luminus_kernel::Local<Unknown>, u32)> {
             stands_for[..open]
                 .iter()
                 .enumerate()
                 .filter_map(|(position, local)| {
-                    local.map(|local| (local, (depth + position) as u32))
+                    local.map(|local| (local, level.after(position).get()))
                 })
                 .collect()
         };
@@ -1565,7 +1567,7 @@ impl Rows {
                         check,
                         meeting,
                         (inner, rebinding),
-                        (depth, given.len()),
+                        (level, given.len()),
                     );
                     return Ok(typed);
                 }
