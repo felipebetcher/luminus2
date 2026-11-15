@@ -1,4 +1,4 @@
-#[inline]
+#[inline(always)]
 Nat = type { Zero, Succ(p: Self) };
-#[cold]
+#[rarely_called]
 lemma = ghost function (n: u64) -> u64 { n };

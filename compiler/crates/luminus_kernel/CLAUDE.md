@@ -153,7 +153,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   unknown: every term it reads states its kind.
 - `walk.rs` is the walk of a type: one decomposition of a type at its
   weak head into its parts, each at the polarity it stands at (a field
-  `Strict`, a binder of a function type `Negative` and its result
+  `Contained`, a binder of a function type `Negative` and its result
   `Positive`, an argument of a declared former what its declaration
   states), and one driver that reads a property through them, with one
   memo (`Region::walked`), one stack of what every walk is reading

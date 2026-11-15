@@ -337,7 +337,7 @@ stand in its own fields through the former, so a polarity stated wrong makes
 a type that proves `Empty`. Each one stated is part of the assumption of its
 external, and owes a lemma on the reading of the former:
 
-- `strict`: the reading, as a map from the reading of the argument, keeps
+- `contained`: the reading, as a map from the reading of the argument, keeps
   entailment and goes through the union of a rising chain: `F_mono` and
   `F_chain` of `recursive.v`, which `chain_fix_unfold` turns into the
   reading of a type that holds itself through the former;
@@ -359,7 +359,7 @@ file, its former and its binder, and every row to a polarity stated.
 | Former | Binder | Polarity | Lemma | File | Statement |
 |---|---|---|---|---|---|
 | `memory.Pointer` | `T` | unused | `ref_size` | `types.v` | same |
-| `prelude.Array` | `T` | strict | `array_reading_mono`, `array_reading_chain`, with `array_reading_rep` | `types.v` | same |
+| `prelude.Array` | `T` | contained | `array_reading_mono`, `array_reading_chain`, with `array_reading_rep` | `types.v` | same |
 | `trade.Trade` | `Give` | negative | | | |
 | `trade.Trade` | `Get` | positive | `trade_reading_mono`, `trade_reading_mono_inner`, with `trade_is_reading` | `std/trade.v` | less: keeps entailment, and does not go through the union of a rising chain (`trade_reading_not_chain`) |
 

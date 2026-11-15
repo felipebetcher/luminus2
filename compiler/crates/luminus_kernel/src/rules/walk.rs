@@ -10,7 +10,7 @@
 //! positions of a type:
 //!
 //! - a field of a tuple type, or of a constructor of a `type` at its
-//!   parameters, is `Strict`, with the mark of its binder;
+//!   parameters, is `Contained`, with the mark of its binder;
 //! - a binder of a function type is `Negative`, and its result
 //!   `Positive`;
 //! - an argument of a declared former is what its declaration states of
@@ -468,7 +468,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// Each field a telescope has left, `Strict` with its mark, each under
+    /// Each field a telescope has left, `Contained` with its mark, each under
     /// a new variable for those before it; of a constructor `of`, with
     /// its place.
     pub(crate) fn each_field(
@@ -484,7 +484,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let variable = self.state.region.local(type_);
             let part = Part {
                 type_,
-                polarity: Polarity::Strict,
+                polarity: Polarity::Contained,
                 mark,
                 of_a_sort: true,
                 variable: Some(variable),
@@ -995,7 +995,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
 /// Whether a value of a type may hold a code address
 /// (`language/compilation.md`, Declared functions): a function type that
-/// runs is one, and a field, or a `strict` argument of a declared former,
+/// runs is one, and a field, or a `contained` argument of a declared former,
 /// held other than `ghost` holds what its type holds. A type that waits
 /// holds none: the call that gives it a function is itself no term where
 /// the function is not known.
@@ -1034,7 +1034,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for HoldsCode {
     }
 
     fn enters(&self, part: &Part<R::Unknown>) -> bool {
-        part.polarity == Polarity::Strict && part.mark != Some(Class::Ghost)
+        part.polarity == Polarity::Contained && part.mark != Some(Class::Ghost)
     }
 
     fn join(&self, whole: bool, part: bool) -> bool {
@@ -1069,7 +1069,7 @@ pub(crate) enum Sought {
 }
 
 /// Whether a value of a type holds a declared former: the type is one,
-/// or a field, or a `strict` argument of a declared former, holds one.
+/// or a field, or a `contained` argument of a declared former, holds one.
 pub(crate) struct Holds(pub(crate) Sought);
 
 impl<'s, R: Run<'s>> Property<'s, R> for Holds {
@@ -1111,7 +1111,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for Holds {
     }
 
     fn enters(&self, part: &Part<R::Unknown>) -> bool {
-        part.polarity == Polarity::Strict
+        part.polarity == Polarity::Contained
     }
 
     fn join(&self, whole: bool, part: bool) -> bool {
@@ -1138,7 +1138,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for Holds {
 /// chosen at compile time, a key or a binder whose type is a sort or a
 /// family of types (`language/values.md`, What is chosen at compile
 /// time): such a function has no value in the program. A field, or a
-/// `strict` argument of a declared former, held other than `ghost` holds
+/// `contained` argument of a declared former, held other than `ghost` holds
 /// what its type holds. A type that waits holds none here; the kernel
 /// reads it again where its kind is stated.
 pub(crate) struct HoldsChosen;
@@ -1179,7 +1179,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for HoldsChosen {
     }
 
     fn enters(&self, part: &Part<R::Unknown>) -> bool {
-        part.polarity == Polarity::Strict && part.mark != Some(Class::Ghost)
+        part.polarity == Polarity::Contained && part.mark != Some(Class::Ghost)
     }
 
     fn join(&self, whole: bool, part: bool) -> bool {

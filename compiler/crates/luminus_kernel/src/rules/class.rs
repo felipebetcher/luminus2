@@ -977,7 +977,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for ClassOf {
     // The class reads the fields of a `type` and of a tuple type; a
     // declared former has the class its declaration states.
     fn enters(&self, part: &WalkPart<R::Unknown>) -> bool {
-        part.polarity == luminus_terms::Polarity::Strict && part.variable.is_some()
+        part.polarity == luminus_terms::Polarity::Contained && part.variable.is_some()
     }
 
     // A field held `tracked` reads a `ghost type` by its fields, as a

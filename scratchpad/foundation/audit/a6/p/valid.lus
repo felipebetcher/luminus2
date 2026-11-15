@@ -4,7 +4,7 @@ Choice = type { First(a: u8), Second(b: u8) };
 // A tag byte from a u8 of the scope: a match on t == i per constructor.
 tag_var = function (t: u8, small: t < 2, x: u8) -> Valid(Choice, [.Initialized(number(n = t)), .Initialized(number(n = x))]) { _ };
 // A tag of several bytes.
-#[tagged(u16)]
+#[tag(u16)]
 Wide = type { A(x: u8), B(y: u8) };
 tag_wide = function (low: u8, high: u8, top: high == 0, below: low < 2, x: u8) -> Valid(Wide, [.Initialized(number(n = low)), .Initialized(number(n = high)), .Initialized(number(n = x)), .Uninitialized]) { _ };
 // A scalar from a variable byte.

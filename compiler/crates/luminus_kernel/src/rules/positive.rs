@@ -21,7 +21,7 @@
 //!   the fields of that `type` use only positively is read on, and any
 //!   other argument holds no occurrence;
 //! - a declared former applied: an argument for a binder its declaration
-//!   states `strict` is read on, one it states `unused` holds anything,
+//!   states `contained` is read on, one it states `unused` holds anything,
 //!   since no value holds it, and any other holds no occurrence. A
 //!   `positive` one holds none either: the model reads the meaning of a
 //!   type by a fixed point through its fields, which a `positive`
@@ -353,7 +353,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 for position in 0..given.count {
                     let value = argument(self, position)?;
                     let stands = match polarities.of(position) {
-                        Polarity::Strict => self.strictly(reading, value)?,
+                        Polarity::Contained => self.strictly(reading, value)?,
                         Polarity::Unused => true,
                         Polarity::Positive | Polarity::Negative | Polarity::Mixed => {
                             !self.occurs(reading, value, false)?

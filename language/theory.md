@@ -340,15 +340,15 @@ properties are:
 - its class ([The class](#the-class));
 - whether it holds a code address
   ([Declared functions](compilation.md#declared-functions));
-- whether it has one value, or none (rule 5 of [Rules](#rules));
+- whether it has one value, `OneValue` of the prelude, or none (rule 5 of
+  [Rules](#rules));
 - whether a former is positive in an argument
   ([Inductive types](syntax.md#inductive-types));
 - the judgments [Depth](proofs.md#depth), [`Splits`](proofs.md#splits),
   [`Objective`](proofs.md#objective), `Capturable`
   ([`Objective`](proofs.md#objective)), [No size](proofs.md#no-size),
-  `Plain` ([`Valid`](proofs.md#valid)) and `NoMask`
-  ([Masks](concurrency.md#invariants));
-- whether it is of its thread, never stored
+  `Plain` ([`Valid`](proofs.md#valid)), and `NoMask`, which
+  holds where it is not of its thread, never stored
   ([Masks](concurrency.md#invariants)).
 
 Each property is read by one walk, and gives only its leaves and how the
@@ -377,8 +377,8 @@ answers of the parts combine.
 sort. `#[polarity(...)]` on it says, of each of its `Type` binders, how its
 values hold that argument, which is the polarity of Agda's `POLARITY`:
 
-- `strict`: as a field holds its type. The walk enters it as a field, as
-  the `T` of `Array(T, n)`;
+- `contained`: as a field holds its type, so the values contain values of
+  it. The walk enters it as a field, as the `T` of `Array(T, n)`;
 - `positive` and `negative`: as a function type holds its result and its
   binders. The walk reads it so, as the `Get` and the `Give` of a `Trade`.
   `positive` is strictly positive, as the result of a function type is: a
@@ -395,17 +395,26 @@ A binder not named is mixed: the walk does not enter it, and the former is
 positive in it for no property ([Inductive types](syntax.md#inductive-types)).
 
 A former of class `free` or `linear` gives data, which holds no token and
-no fact of a thread: `Objective` and `Splits` hold of it as of the arguments
-the walk enters. Any other property, and every property of a former of
-class `ghost` or `tracked`, holds only where the declaration states it:
-`#[property(objective, of_thread, one_value, plain)]` lists those that hold,
-`#[reaches(binder)]` gives its [Depth](proofs.md#depth), and `Splits` holds
-of a `tracked` former where it has a `Fractional` instance
-([`Splits`](proofs.md#splits)). What a declaration states is trusted as the
-`external` is: it is part of the assumption, and any module that may write an
-`external` may write it ([Attributes](syntax.md#definitions)). Each polarity
-the library states is paired with a lemma on the reading of its former in
-`model/README.md`, as each `external` is.
+no fact of a thread: `Objective`, `Splits` and `NoMask` hold of it as of the
+arguments the walk enters. Any other property, and every property of a
+former of class `ghost` or `tracked`, holds where the former has an instance
+of the judgment of the property ([Traits and instances](tokens.md#traits-and-instances)),
+with the arguments the walk enters: `Objective(F(...))`, `NoMask(F(...))`,
+`Plain(F(...))`, `OneValue(F(...))`, and for `Splits` an instance of
+`Fractional` ([`Splits`](proofs.md#splits)). `#[depth(binder)]` gives its
+[Depth](proofs.md#depth).
+
+An instance of a judgment is a value of it. An `external` assumes it, trusted
+as every `external` is, with its row and its lemma in `model/README.md`; a
+definition proves it, as the rules of `Valid` prove `Plain` of an integer
+type. A property that holds of a former where it holds of an argument is an
+instance with that premise, `function (T: Type, objective: Objective(T)) ->
+Objective(F(T))`. A former with no instance does not have the property, so a
+declaration that leaves one out is refused where the property is asked, and
+never accepted where it should not be: a `tracked` former with no instance of
+`NoMask` is of its thread, never stored ([Masks](concurrency.md#invariants)).
+Each polarity the library states is paired with a lemma on the reading of its
+former in `model/README.md`, as each `external` is.
 
 ### The class
 
@@ -569,9 +578,9 @@ The names of binders, their defaults, which are implicit and whether an entry
 is named are not compared; a mark is part of a type. A comparison works
 within the budgets of [Limits](errors.md#limits).
 
-A definition written `#[unfold_closed]` unfolds only where its arguments are
-closed, or where conversion compares it with a value of another head:
-`bitwise` and `to_bytes` of the library are such definitions.
+A definition written `#[unfolds_only_when_closed]` unfolds only where its
+arguments are closed, or where conversion compares it with a value of
+another head: `bitwise` and `to_bytes` of the library are such definitions.
 
 **Eta.** `f` converts with `function (x) { f(x) }`. A value of a tuple type,
 or of a `type` of one constructor and no index other than a quotient,

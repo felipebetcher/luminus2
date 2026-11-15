@@ -338,7 +338,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for Judging<'_, '_, 's, R> {
                 // none of an argument no value holds.
                 Judgment::Depth => part.polarity != Polarity::Unused,
                 Judgment::Objective | Judgment::Splits | Judgment::Capturable => {
-                    part.polarity == Polarity::Strict
+                    part.polarity == Polarity::Contained
                 }
             }
     }

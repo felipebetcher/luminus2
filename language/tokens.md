@@ -375,9 +375,17 @@ two values, and a call that names one runs that one. What each trait of the
 library is, is in its file ([System library](library.md#system-library)).
 
 **The table of instances.** A definition whose value is an instance of a trait
-at a former is declared `#[instance]`. The declaration stands in the module of
-the trait or in the module of the former. A binder whose type is that trait at
-a type whose head is that former, left out, takes that instance. Finding it is
+at a former is declared `#[instance]`, and so is a definition or an `external`
+whose type is a judgment at a former, `Objective(Stake(name, part))`: the
+property of a declared former is that instance, proved or assumed
+([What a type is made of](theory.md#what-a-type-is-made-of)). The type says
+that a value is an instance; the attribute says that it is the one the table
+gives, since `Order(u64)` from the least and from the greatest are two values a
+program may write, and a call that names one runs that one. The declaration
+stands in the module of the trait or in the module of the former. A binder
+whose type is that trait at a type whose head is that former, left out, takes
+that instance, and the walk of a type reads the instance of a judgment at the
+former it meets. Finding it is
 one lookup by the head of the type, with no search and no backtracking. The
 lookup runs after unification and before a default; where the head is still
 open, at the end of the definition. A binder given by the call takes what is

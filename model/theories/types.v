@@ -3100,7 +3100,7 @@ Section types.
     - iIntros "[($ & $ & $) (_ & $ & _)]".
   Qed.
 
-  (** [Array(T, n)] is [strict] in [T] ([language/theory.md], What a type is
+  (** [Array(T, n)] is [contained] in [T] ([language/theory.md], What a type is
       made of). Its reading, as a map from a reading [Φ] of [T], keeps
       entailment ([array_reading_mono]) and goes through the union of a
       rising chain ([array_reading_chain]): [F_mono] and [F_chain] of

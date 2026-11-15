@@ -38,8 +38,9 @@ instruction on memory there is LUS4029. A kind that is not written
 `.Sequential(cells)` follows the rule of `.Atomic`. The `Opened` of a `.Local`
 invariant asks nothing of what runs.
 
-**Masks.** A declared former may state that its values are **of their thread**,
-`#[property(of_thread)]`, as `Mask`, `Opened` and `Obligations` do
+**Masks.** The values of a declared former of class `tracked` are **of
+their thread** unless it has an instance of `NoMask`, as `Mask`, `Opened`
+and `Obligations` have none
 ([What a type is made of](theory.md#what-a-type-is-made-of)). A type
 **mentions** such a former where the walk of a type meets one, but not inside
 a function type or an argument its former's polarity reads as one, an

@@ -1,2 +1,2 @@
 // `reaches(binder)` stands before an `external` that gives a sort.
-#[reaches(T)] external Cell: function (T: Type) -> tracked Type;
+#[depth(T)] external Cell: function (T: Type) -> tracked Type;

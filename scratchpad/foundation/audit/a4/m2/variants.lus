@@ -50,7 +50,7 @@ record_started = function (h: Pointer(Header), held: Access(h, .Uninitialized)) 
     (held = _)
 };
 // The tag read through a shell where the fields are cut.
-#[tagged(u8)]
+#[tag(u8)]
 Slot = type { Free, Used(n: u64, m: u64) };
 tag_through_shell = function (p: Pointer(Slot), held: Access(p, Slot.Used(n = 1, m = 2))) -> (got: u64, held: Access(p, _)) {
     mutable p.n = 5;

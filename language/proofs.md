@@ -151,7 +151,7 @@ Any other call is read through its definition where conversion reduces it, one
 step at a time, each result read again by its head. Where it is stuck it is an
 **atom**, the call as written, whose arguments are not read:
 `natural(count)`, `length(items)`, a stuck `match`. A definition written
-`#[unfold_closed]` is read as conversion reads it
+`#[unfolds_only_when_closed]` is read as conversion reads it
 ([Conversion and equality](theory.md#conversion-and-equality)). Two atoms of one type are one unknown when they convert,
 and so are two calls of one operation on arguments that convert.
 
@@ -482,7 +482,7 @@ A tag is read from closed numbers, or from a byte `bytes.number(n = t)` with
 constructor `i`, and past the last [Decided arithmetic](#decided-arithmetic)
 shows that the facts keep `t` below the count of constructors. A tag of several
 bytes is read so one byte at a time from the lowest: the tag of
-`#[tagged(u16)] type { A(x: u8), B(y: u8) }` is read with `top: high == 0` and
+`#[tag(u16)] type { A(x: u8), B(y: u8) }` is read with `top: high == 0` and
 `below: low < 2` in scope. A niche is read from closed numbers only. At a
 function type no bytes are a value; at a type whose layout is not known only a
 fact in scope answers.
@@ -490,7 +490,7 @@ fact in scope answers.
 **The bytes of a value.** `to_bytes(item)` of `bytes.lus` places each scalar,
 tag and record of `item` where `Reads` reads them, `.Uninitialized` in every
 free byte and for an empty cell, and pads to `size(T)` with `.Uninitialized`.
-It is written `#[unfold_closed]`
+It is written `#[unfolds_only_when_closed]`
 ([Conversion and equality](theory.md#conversion-and-equality)).
 `layout_apart`, the one law of the reading, says that
 the parts of the layout of every whole type lie apart. So at the type of
@@ -605,7 +605,9 @@ checker reads it off `P` by the walk of
 [What a type is made of](theory.md#what-a-type-is-made-of), the bounds of the
 parts gathered:
 
-- a declared former reaches what its declaration states: a `Mask(thread,
+- a declared former reaches the level of the binder its `#[depth(binder)]`
+  names ([Attributes](syntax.md#definitions)), and what the arguments the walk
+  enters reach: a `Mask(thread,
   .At(b))` reaches `b`, a `Mask` at `.Top` is above every level, a
   `Trade(Give, Get, bound)` reaches what `Give` and `Get` reach and `bound`,
   and an `Invariant` reaches nothing. `trade.make` owes that the kept part

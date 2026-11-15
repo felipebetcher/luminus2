@@ -90,9 +90,9 @@ one_cell = function (T: linear Type) -> size(T) <= size(Array(T, 1)) { _ };
 twice = function (T: linear Type, n: Natural) -> size(Array(T, 2 * n)) == 2 * size(Array(T, n)) { _ };
 sized = function (T: Type) -> NoSize(T) { _ }; //~ ERROR LUS3001
 
-// `#[tagged(W)]` keeps the tag shape where the niche would apply, with a
+// `#[tag(W)]` keeps the tag shape where the niche would apply, with a
 // tag of `W`.
-#[tagged(u16)]
+#[tag(u16)]
 Kept = type { Empty, Held(at: Pointer(u8)) };
 kept: Equal(size(Kept), 16) = .Reflexivity;
 kept_tag: Equal(
@@ -102,9 +102,9 @@ kept_tag: Equal(
 
 // It stands before a `type` that needs a tag, and only there; a name that
 // is no attribute is refused.
-#[tagged(u8)] //~ ERROR LUS1015
+#[tag(u8)] //~ ERROR LUS1015
 Single = type { (at: Pointer(u8)) };
-#[tagged(u8)] //~ ERROR LUS1015
+#[tag(u8)] //~ ERROR LUS1015
 plain = function () -> u8 { 0 };
 #[fast] //~ ERROR LUS1014
 quick = function () -> u8 { 0 };

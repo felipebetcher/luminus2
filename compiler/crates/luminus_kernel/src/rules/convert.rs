@@ -2477,7 +2477,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for OneValue {
 
     // The fields of a record, and the result of a function type.
     fn enters(&self, part: &WalkPart<R::Unknown>) -> bool {
-        matches!(part.polarity, Polarity::Strict | Polarity::Positive)
+        matches!(part.polarity, Polarity::Contained | Polarity::Positive)
     }
 
     fn join(&self, whole: bool, part: bool) -> bool {

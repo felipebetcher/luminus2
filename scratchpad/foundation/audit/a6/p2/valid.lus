@@ -5,7 +5,7 @@ Choice = type { First(a: u8), Second(b: u8) };
 // A tag byte a `u8` of the scope.
 tag_of_scope = function (t: u8, small: t < 2, x: u8) -> Valid(Choice, [.Initialized(number(n = t)), .Initialized(number(n = x))]) { _ };
 // A tag of several bytes, one byte at a time.
-#[tagged(u16)]
+#[tag(u16)]
 Wide = type { A(x: u8), B(y: u8) };
 tag_of_bytes = function (low: u8, high: u8, top: high == 0, below: low < 2, x: u8) -> Valid(Wide, [.Initialized(number(n = low)), .Initialized(number(n = high)), .Initialized(number(n = x)), .Uninitialized]) { _ };
 // An array in hand at its own type.

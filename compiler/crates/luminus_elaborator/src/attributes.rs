@@ -2,12 +2,12 @@
 //! Attributes), read in one place against one table.
 //!
 //! Each attribute is a row of `TABLE`: its name, the shape of its
-//! arguments and the place it stands, as rustc holds its built-in
-//! attributes (`rustc_feature::builtin_attrs`, a template of the
+//! arguments, the place it stands and what reads it, as rustc holds its
+//! built-in attributes (`rustc_feature::builtin_attrs`, a template of the
 //! arguments of each, checked against the item it stands on by
 //! `rustc_passes::check_attr`). A name that is no row is LUS1014. An
-//! attribute with other arguments, out of its place, written twice, or
-//! `inline` beside `noinline`, is LUS1015.
+//! attribute with other arguments, out of its place, or written twice,
+//! is LUS1015.
 //!
 //! The place is checked in two halves, each where what it reads is
 //! known. `read` checks what the form of the statement shows: a
@@ -18,24 +18,23 @@
 //! that `polarity` names. That a `type` needs a tag is checked where its
 //! constructors are known (`definition.rs`, `type_definition`).
 //!
-//! What is read of each. `tagged(W)` gives a `type` the tag shape with a
+//! What is read of each. `tag(W)` gives a `type` the tag shape with a
 //! tag of the bytes of `W`: the former states it (`Declaration::Former`)
-//! and `layout` reads it (`luminus_kernel`, `layout.rs`). `inline`,
-//! `noinline` and `cold` say how code is made, and there is no backend;
+//! and `layout` reads it (`luminus_kernel`, `layout.rs`). `inline(...)`
+//! and `rarely_called` say how code is made, and there is no backend;
 //! `polarity` gives the polarity of each binder it names to the
 //! declaration of the former (`Declaration::External`), which the walk
 //! of a type reads; a binder named twice, or past `Polarities::BINDERS`,
 //! is LUS1015. `budget(n)` multiplies each budget of the run for the
 //! definition: the checker spends `n` times each from the attribute on,
 //! and the block states `n` on what the statement defines, which the
-//! kernel reads. The others are checked and change nothing else.
-//! `role(name)` names the role the declaration plays
+//! kernel reads. `role(name)` names the role the declaration plays
 //! (`language/library.md`, Roles), and a name that is no role is LUS1015;
 //! whether the declaration has the role's shape is checked once it is
-//! declared (`definition.rs`, `state_role`). `instance`, `unfold_closed`,
-//! `property`, `reaches` and `log` are checked by the form of the
-//! statement and their arguments, and are then not built yet (LUS9004,
-//! with the section of the rule of each).
+//! declared (`definition.rs`, `state_role`). `instance`,
+//! `unfolds_only_when_closed`, `depth` and `log` are checked by the form
+//! of the statement and their arguments, and are then not built yet
+//! (LUS9004, with the section of the rule of each).
 //!
 //! Time: O(the attributes and their arguments), and the binders of the
 //! type where `polarity` names some.
@@ -56,11 +55,28 @@ struct Entry {
     name: &'static str,
     arguments: Shape,
     place: Place,
-    /// The section of the rule of what the attribute says, where the
-    /// compiler does not build it yet (LUS9004); `None` where it does.
-    not_built: Option<&'static str>,
+    /// What reads the attribute once its arguments and place fit.
+    reading: Reading,
     /// The attribute as written and where it stands, for LUS1015.
     says: &'static str,
+}
+
+/// What reads an attribute.
+#[derive(Clone, Copy)]
+enum Reading {
+    /// How code is made: the definition must be a function that runs,
+    /// which `placed` checks.
+    Code,
+    /// The bytes of the tag of a `type`.
+    Tag,
+    /// The factor of each budget of the run.
+    Budget,
+    /// The role the declaration plays.
+    Role,
+    /// The polarity of each binder of a declared former.
+    Polarity,
+    /// Not built yet (LUS9004), with the section of the rule.
+    NotBuilt(&'static str),
 }
 
 /// The arguments an attribute takes.
@@ -73,13 +89,10 @@ enum Shape {
     AboveZero,
     /// One name.
     Name,
-    /// One name of these or more.
-    NamesOf(&'static [&'static str]),
     /// `name = value`, one or more, each value a name of these.
     ByName(&'static [&'static str]),
-    /// `log(binder, operation, grows, unit = lemma, associative = lemma)`,
-    /// `grows` one of `front` and `back`.
-    Log,
+    /// `name = value`, one or more, each value a name.
+    ByNameAny,
 }
 
 /// Where an attribute stands.
@@ -93,100 +106,88 @@ enum Place {
     Type,
     /// Any definition.
     Definition,
+    /// Any definition or `external`.
+    DefinitionOrExternal,
     /// A definition or an `external` in a file under the root `std`.
     Library,
     /// A definition of a `function`.
     Function,
     /// An `external` that gives a sort.
     Sort,
-    /// An `external` of a former of class `tracked`.
-    TrackedFormer,
+    /// A former: an `external` that gives a sort, or a `type`.
+    Former,
 }
 
 const TABLE: &[Entry] = &[
     Entry {
         name: "inline",
-        arguments: Shape::None,
+        arguments: Shape::OneOf(&["always", "never"]),
         place: Place::RunningFunction,
-        not_built: None,
-        says: "`inline` takes no arguments and stands before a definition of a `function` with a body that runs",
+        reading: Reading::Code,
+        says: "`inline(always)` and `inline(never)` stand before a definition of a `function` with a body that runs",
     },
     Entry {
-        name: "noinline",
-        arguments: Shape::None,
-        place: Place::RunningFunction,
-        not_built: None,
-        says: "`noinline` takes no arguments and stands before a definition of a `function` with a body that runs",
-    },
-    Entry {
-        name: "cold",
+        name: "rarely_called",
         arguments: Shape::None,
         place: Place::RunningFunctionOrExternal,
-        not_built: None,
-        says: "`cold` takes no arguments and stands before a definition of a `function` with a body that runs, or an `external` of a function that runs",
+        reading: Reading::Code,
+        says: "`rarely_called` takes no arguments and stands before a definition of a `function` with a body that runs, or an `external` of a function that runs",
     },
     Entry {
-        name: "tagged",
+        name: "tag",
         arguments: Shape::OneOf(&["u8", "u16", "u32", "u64"]),
         place: Place::Type,
-        not_built: None,
-        says: "`tagged(W)` stands before a `type` that needs a tag and is not `ghost` or `tracked`, with `W` one of `u8`, `u16`, `u32` and `u64` that holds the number of its last constructor",
+        reading: Reading::Tag,
+        says: "`tag(W)` stands before a `type` that needs a tag and is not `ghost` or `tracked`, with `W` one of `u8`, `u16`, `u32` and `u64` that holds the number of its last constructor",
     },
     Entry {
         name: "budget",
         arguments: Shape::AboveZero,
         place: Place::Definition,
-        not_built: None,
+        reading: Reading::Budget,
         says: "`budget(n)`, `n` a number above zero, stands before a definition",
     },
     Entry {
         name: "role",
         arguments: Shape::Name,
         place: Place::Library,
-        not_built: None,
+        reading: Reading::Role,
         says: "`role(name)` stands before a definition or an `external` in a file under the root `std`",
     },
     Entry {
         name: "instance",
         arguments: Shape::None,
-        place: Place::Definition,
-        not_built: Some("tokens.md#traits-and-instances"),
-        says: "`instance` takes no arguments and stands before a definition of an instance",
+        place: Place::DefinitionOrExternal,
+        reading: Reading::NotBuilt("tokens.md#traits-and-instances"),
+        says: "`instance` takes no arguments and stands before a definition or an `external` of an instance",
     },
     Entry {
-        name: "unfold_closed",
+        name: "unfolds_only_when_closed",
         arguments: Shape::None,
         place: Place::Function,
-        not_built: Some("theory.md#conversion-and-equality"),
-        says: "`unfold_closed` takes no arguments and stands before a definition of a `function`",
+        reading: Reading::NotBuilt("theory.md#conversion-and-equality"),
+        says: "`unfolds_only_when_closed` takes no arguments and stands before a definition of a `function`",
     },
     Entry {
         name: "polarity",
-        arguments: Shape::ByName(&["strict", "positive", "negative", "unused"]),
+        arguments: Shape::ByName(&["contained", "positive", "negative", "unused"]),
         place: Place::Sort,
-        not_built: None,
-        says: "`polarity(T = p, ...)`, each `p` one of `strict`, `positive`, `negative` and `unused`, stands before an `external` that gives a sort, and names binders of it whose type is a sort",
+        reading: Reading::Polarity,
+        says: "`polarity(T = p, ...)`, each `p` one of `contained`, `positive`, `negative` and `unused`, stands before an `external` that gives a sort, and names binders of it whose type is a sort",
     },
     Entry {
-        name: "property",
-        arguments: Shape::NamesOf(&["objective", "of_thread", "one_value", "plain"]),
-        place: Place::Sort,
-        not_built: Some("theory.md#what-a-type-is-made-of"),
-        says: "`property(p, ...)`, each `p` one of `objective`, `of_thread`, `one_value` and `plain`, stands before an `external` that gives a sort",
-    },
-    Entry {
-        name: "reaches",
+        name: "depth",
         arguments: Shape::Name,
         place: Place::Sort,
-        not_built: Some("proofs.md#depth"),
-        says: "`reaches(binder)` stands before an `external` that gives a sort",
+        reading: Reading::NotBuilt("proofs.md#depth"),
+        says: "`depth(binder)` stands before an `external` that gives a sort",
     },
     Entry {
         name: "log",
-        arguments: Shape::Log,
-        place: Place::TrackedFormer,
-        not_built: Some("syntax.md#where-paths-meet"),
-        says: "`log(binder, operation, grows, unit = lemma, associative = lemma)`, `grows` one of `front` and `back`, stands before an `external` of a former of class `tracked`",
+        arguments: Shape::ByNameAny,
+        place: Place::Former,
+        reading: Reading::NotBuilt("syntax.md#where-paths-meet"),
+        says: "`log(binder = monoid, ...)` stands before a former: an `external` that gives a sort, or a `type`",
     },
 ];
 
@@ -231,7 +232,7 @@ impl Target {
 /// What the attributes of a statement say, read against the table.
 #[derive(Default)]
 pub(crate) struct Attributes {
-    /// The bytes of the tag `tagged(W)` fixes, and where it is written.
+    /// The bytes of the tag `tag(W)` fixes, and where it is written.
     pub(crate) tag: Option<(u8, Node)>,
     /// The attribute that asks a function that runs.
     runs: Option<Node>,
@@ -259,18 +260,11 @@ pub(crate) fn read(
         let Some(entry) = TABLE.iter().find(|entry| entry.name == name) else {
             return Err(unknown(check, attribute.name));
         };
-        let other = match entry.name {
-            "inline" => Some("noinline"),
-            "noinline" => Some("inline"),
-            _ => None,
-        };
-        if seen.contains(&entry.name) || other.is_some_and(|other| seen.contains(&other)) {
+        if seen.contains(&entry.name) {
             return Err(check.run_mut().error(
                 Code::AttributeDoesNotFit,
                 at_node(node),
-                Message::new(
-                    "an attribute is written once, and `inline` and `noinline` are not written together",
-                ),
+                Message::new("an attribute is written once"),
             ));
         }
         seen.push(entry.name);
@@ -285,28 +279,31 @@ pub(crate) fn read(
             }
             (Place::RunningFunctionOrExternal, Target::Definition { function, .. }) => function,
             (
-                Place::RunningFunctionOrExternal | Place::Sort | Place::TrackedFormer,
+                Place::RunningFunctionOrExternal
+                | Place::DefinitionOrExternal
+                | Place::Sort
+                | Place::Former,
                 Target::External,
             ) => true,
-            (Place::Type, Target::Definition { type_, .. }) => type_,
-            (Place::Definition, Target::Definition { .. }) => true,
+            (Place::Type | Place::Former, Target::Definition { type_, .. }) => type_,
+            (Place::Definition | Place::DefinitionOrExternal, Target::Definition { .. }) => true,
             (Place::Library, _) => library,
             _ => false,
         };
         if !stands {
             return Err(misplaced(check, entry, node));
         }
-        if let Some(section) = entry.not_built {
-            return Err(crate::expression::not_built(
-                check,
-                node,
-                "what this attribute says",
-                section,
-            ));
-        }
-        match entry.place {
-            Place::RunningFunction | Place::RunningFunctionOrExternal => read.runs = Some(node),
-            Place::Type => {
+        match entry.reading {
+            Reading::NotBuilt(section) => {
+                return Err(crate::expression::not_built(
+                    check,
+                    node,
+                    "what this attribute says",
+                    section,
+                ));
+            }
+            Reading::Code => read.runs = Some(node),
+            Reading::Tag => {
                 let bytes = match argument {
                     Argument::Name("u8") => 1,
                     Argument::Name("u16") => 2,
@@ -315,7 +312,7 @@ pub(crate) fn read(
                 };
                 read.tag = Some((bytes, node));
             }
-            Place::Library => {
+            Reading::Role => {
                 let Argument::Name(text) = argument else {
                     unreachable!("the argument of `role` is a name")
                 };
@@ -348,7 +345,7 @@ pub(crate) fn read(
                 }
                 read.role = Some((role, node));
             }
-            Place::Sort => {
+            Reading::Polarity => {
                 let named = arguments
                     .iter()
                     .filter_map(|&argument| {
@@ -357,7 +354,7 @@ pub(crate) fn read(
                             return None;
                         };
                         let polarity = match statement.token_text(value) {
-                            "strict" => Polarity::Strict,
+                            "contained" => Polarity::Contained,
                             "positive" => Polarity::Positive,
                             "negative" => Polarity::Negative,
                             _ => Polarity::Unused,
@@ -367,15 +364,17 @@ pub(crate) fn read(
                     .collect();
                 read.polarity = Some((node, named));
             }
-            _ => {}
-        }
-        // `budget(n)`: the rest of the statement is checked within `n`
-        // times each budget of the run, and the block states `n` on
-        // what the statement defines (`definition.rs`, `elaborate`).
-        if let Argument::Number(factor) = argument {
-            check.run_mut().of_statement.budget = Some(factor);
-            let limits = check.run().kernel.limits().times(factor.get());
-            check.within(limits);
+            // `budget(n)`: the rest of the statement is checked within `n`
+            // times each budget of the run, and the block states `n` on
+            // what the statement defines (`definition.rs`, `elaborate`).
+            Reading::Budget => {
+                let Argument::Number(factor) = argument else {
+                    unreachable!("the argument of `budget` is a number")
+                };
+                check.run_mut().of_statement.budget = Some(factor);
+                let limits = check.run().kernel.limits().times(factor.get());
+                check.within(limits);
+            }
         }
     }
     Ok(read)
@@ -443,7 +442,6 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
         Expression::Name(token) => Some(statement.token_text(token)),
         _ => None,
     };
-    let unnamed = |index: usize| entries.get(index).filter(|entry| entry.name.is_none());
     let one_of = |node: Node, names: &[&str]| name(node).is_some_and(|text| names.contains(&text));
     match shape {
         Shape::None => entries.is_empty().then_some(Argument::Other),
@@ -470,31 +468,16 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
             [entry] if entry.name.is_none() => name(entry.value).map(Argument::Name),
             _ => None,
         },
-        Shape::NamesOf(names) => (!entries.is_empty()
-            && entries
-                .iter()
-                .all(|entry| entry.name.is_none() && one_of(entry.value, names)))
-        .then_some(Argument::Other),
         Shape::ByName(values) => (!entries.is_empty()
             && entries
                 .iter()
                 .all(|entry| entry.name.is_some() && one_of(entry.value, values)))
         .then_some(Argument::Other),
-        Shape::Log => {
-            let named = |index: usize, label: &str| {
-                entries
-                    .get(index)
-                    .and_then(|entry| entry.name)
-                    .is_some_and(|token| statement.token_text(token) == label)
-            };
-            (entries.len() == 5
-                && unnamed(0).is_some_and(|entry| name(entry.value).is_some())
-                && unnamed(1).is_some()
-                && unnamed(2).is_some_and(|entry| one_of(entry.value, &["front", "back"]))
-                && named(3, "unit")
-                && named(4, "associative"))
-            .then_some(Argument::Other)
-        }
+        Shape::ByNameAny => (!entries.is_empty()
+            && entries
+                .iter()
+                .all(|entry| entry.name.is_some() && name(entry.value).is_some()))
+        .then_some(Argument::Other),
     }
 }
 
@@ -531,7 +514,7 @@ fn misplaced(check: &mut Ck<'_>, entry: &Entry, node: Node) -> Stop {
     )
 }
 
-/// LUS1015 at a `tagged(W)` whose `type` needs no tag, is `ghost` or
+/// LUS1015 at a `tag(W)` whose `type` needs no tag, is `ghost` or
 /// `tracked`, or has a last constructor `W` does not hold.
 pub(crate) fn tag_does_not_fit(check: &mut Ck<'_>, node: Node) -> Stop {
     misplaced(check, entry_of(check, node), node)

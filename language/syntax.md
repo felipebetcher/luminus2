@@ -191,15 +191,15 @@ type ([Layout](compilation.md#layout)), and so may change which reads of memory
 are accepted, and nothing else. Each attribute stands only where its entry
 says:
 
-- `inline`, `noinline`, of compilation: every call of the function is
-  inlined, or none is. Each stands before a definition of a `function` with a
-  body that runs, and applies to the code of each instance
+- `inline(always)`, `inline(never)`, of compilation: every call of the
+  function is inlined, or none is. Each stands before a definition of a
+  `function` with a body that runs, and applies to the code of each instance
   ([Constants and keys](values.md#constants-and-keys)), not to the lambdas
   inside.
-- `cold`, of compilation: the function is called rarely, so its code is laid
-  out apart and its calls taken to be unlikely. It stands where `inline`
-  does, and before an `external` of a function that runs.
-- `tagged(W)`, of layout, `W` one of `u8`, `u16`, `u32` and `u64`: the type
+- `rarely_called`, of compilation: the function is called rarely, so its code
+  is laid out apart and its calls taken to be unlikely. It stands where
+  `inline` does, and before an `external` of a function that runs.
+- `tag(W)`, of layout, `W` one of `u8`, `u16`, `u32` and `u64`: the type
   has the tag shape with a tag of `W`, where the niche shape would apply
   ([Layout](compilation.md#layout)). It stands before a `type` that needs a tag
   ([No size](proofs.md#no-size)) and is not `ghost` or `tracked`, and `W` must
@@ -210,38 +210,40 @@ says:
 - `role(name)`: the definition or declaration plays the role `name`
   ([Roles](library.md#roles)). It stands before a definition or an `external` in a
   file under the root `std`.
-- `instance`: the definition is in the table of instances
+- `instance`: the definition or declaration is in the table of instances
   ([Traits and instances](tokens.md#traits-and-instances)). It stands before a
-  definition whose value is an instance of a trait at a former, in the module
-  of the trait or of the former.
-- `unfold_closed`: the function is unfolded only on closed arguments, or where
-  conversion compares it with another head
+  definition or an `external` whose type is a trait or a judgment at a
+  former, in the module of the one or of the other. Its type says that it is
+  an instance; the attribute says that it is the one the table gives, since
+  two values of one trait at one type are two instances a program may write.
+- `unfolds_only_when_closed`: a call of the function is unfolded only where
+  its arguments are closed, or where conversion compares it with another head
   ([Conversion and equality](theory.md#conversion-and-equality)). It stands
   before a definition of a `function`.
-- `polarity(T = p, ...)`, each `p` one of `strict`, `positive`, `negative`
-  and `unused`: how the values of the former hold each binder named, and so
-  how the walk of a type reads it
+- `polarity(T = p, ...)`, each `p` one of `contained`, `positive`,
+  `negative` and `unused`: how the values of the former hold each binder
+  named, and so how the walk of a type reads it
   ([What a type is made of](theory.md#what-a-type-is-made-of)). It stands
   before an `external` that gives a sort, and names binders of type `Type`
   of it.
-- `property(p, ...)`, each `p` one of `objective`, `of_thread`, `one_value`
-  and `plain`: each property named holds of the values of the former
-  ([What a type is made of](theory.md#what-a-type-is-made-of)). It stands
-  before an `external` that gives a sort.
-- `reaches(binder)`: the former reaches the level its argument `binder`
-  gives ([Depth](proofs.md#depth)). It stands before an `external` that
-  gives a sort.
-- `log(binder, operation, grows, unit = lemma, associative = lemma)`: the
-  index `binder` of the token former is a log that grows by `operation`, at
-  its `front` or at its `back` as `grows` says, with the two laws named
-  ([Where paths meet](#where-paths-meet)). It stands before the declaration
-  of a former of class `tracked`, and each lemma is checked by its type
-  there.
+- `depth(binder)`: the former reaches the level its argument `binder` gives
+  ([Depth](proofs.md#depth)). It stands before an `external` that gives a
+  sort.
+- `log(binder = monoid, ...)`: the index `binder` of the former is a log that
+  grows by the operation of `monoid`, a value of `Monoid` at the type of the
+  index ([Where paths meet](#where-paths-meet)). It stands before a former,
+  an `external` that gives a sort or a `type`, and each value is checked by its
+  type there.
 
-`inline`, `noinline`, `cold`, `instance` and `unfold_closed` take no
-arguments. A name that is no attribute is LUS1014. An attribute anywhere but
-where its entry says, with other arguments, or `inline` beside `noinline`, is
-LUS1015.
+Each says what the type of the declaration cannot. What a type can say, the
+language says by a type: a property of a declared former, as that its values
+do not depend on a thread, is an instance of its judgment at the former
+([What a type is made of](theory.md#what-a-type-is-made-of)), and the laws of
+a log are fields of its monoid.
+
+`rarely_called`, `instance` and `unfolds_only_when_closed` take no arguments.
+A name that is no attribute is LUS1014. An attribute anywhere but where its
+entry says, with other arguments, or written twice, is LUS1015.
 
 **Declarations.** `external name: T;` declares a name with a type and no
 body, which the checker assumes. `external name: T = "symbol";` names its C
@@ -462,7 +464,7 @@ is no tuple has no field to add, so `-> Frozen(at, _)` is LUS2002.
 **A written log where one is found.** A function value whose result writes
 a log ([Where paths meet](#where-paths-meet)) as known entries added to the
 index `t` it was given stands where its type is asked with the entries left
-to find, `F(operation(_, t))` of a log that grows at the front: the checker
+to find, `F(join(t, _))`, `join` the operation of its monoid: the checker
 wraps it in a lambda, and the entries are found as at a meeting. The reverse
 is LUS2001: the entries a body finds are no part of its type, so its
 signature must write them to stand where they are asked.
@@ -671,7 +673,7 @@ contradiction.
 whether its body uses the parameter only positively, so `List(Self)` is
 accepted; a declared former by its `#[polarity(...)]`
 ([What a type is made of](theory.md#what-a-type-is-made-of)): `Self` stands
-in a `strict` argument as in a field, and anywhere in an `unused` one, which
+in a `contained` argument as in a field, and anywhere in an `unused` one, which
 no value holds. In a `positive` argument it is refused (LUS5004), as in a
 `negative` or a mixed one: `model/` reads the meaning of a type by a fixed
 point that goes through fields and not through such an argument, so a type
@@ -1219,17 +1221,17 @@ entry of a loop, each call of its name and each exit are one
 - **What only a path has.** A token whose type names what only one path has,
   where no part opens it, a type that is no former called on arguments, does
   not leave: "give it in the value" (LUS4023).
-- **Logs.** A token former may declare that an index is a **log**
-  ([Definitions](#definitions), `log`): it grows only by a declared
-  operation, with its unit and its associativity laws, at its front, as the
-  `Effects` grows by `append` of what is done before what was, or at its
-  back, as an `ArrayList`'s items grow by `with_last`. At a meeting such an
-  index is carried as `F(operation(entry, t))` where it grows at the front,
-  and as `F(operation(t, entry))` where it grows at the back, with `t` the
-  index where the paths began and `entry` an opened part: on each path, what
-  the path added to `t`, found by taking `t` off the other end of the index
-  the path reaches, after reading the laws. A path whose index does not hold
-  `t` at that end is LUS2001.
+- **Logs.** A former may declare that an index is a **log**
+  ([Definitions](#definitions), `log`): it grows only by the operation `join`
+  of a monoid, a value of `Monoid` of the prelude with its unit and the laws
+  of the unit and of associativity, as an `ArrayList`'s items grow by
+  `with_last`. A log that grows at its front, as the `Effects` grows by
+  `append` of what is done before what was, gives the opposite monoid,
+  whose `join(a, b)` is `append(b, a)`. At a meeting such an index is
+  carried as `F(join(t, entry))`, with `t` the index where the paths began
+  and `entry` an opened part: on each path, what the path added to `t`,
+  found by taking `t` off the index the path reaches, after reading the
+  laws. A path whose index does not hold `t` so is LUS2001.
 - **The trace.** The `did` a result asks with `Effects(append(did, done))`
   ([The trace](library.md#the-trace)) is found by the same taking off. Nothing
   is inferred across functions.

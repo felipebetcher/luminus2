@@ -3,4 +3,4 @@ f = function () {
     x = 1;
 public g = 2;
 external h: T;
-#[inline] k = function () { }; //~ ERROR LUS0001
+#[inline(always)] k = function () { }; //~ ERROR LUS0001

@@ -86,7 +86,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for CanBeBuilt {
 
     // The fields of a tuple type and of each constructor, of any mark.
     fn enters(&self, part: &Part<R::Unknown>) -> bool {
-        part.polarity == Polarity::Strict
+        part.polarity == Polarity::Contained
     }
 
     fn join(&self, whole: Built, part: Built) -> Built {

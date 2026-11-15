@@ -58,5 +58,5 @@ record_started = function (h: Pointer(Header), held: Access(h, .Uninitialized)) 
     (held = _)
 };
 // The tag read by a match on the address through a shell, no access in scope.
-#[tagged(u8)]
+#[tag(u8)]
 Slot = type { Free, Used(n: u64) };

@@ -152,15 +152,15 @@ pub enum Class {
 /// How the values of a declared former hold the argument of one of its
 /// binders, and so how the walk of a type reads that argument
 /// (`language/theory.md`, What a type is made of). The polarity of
-/// Agda's `POLARITY`: `Strict` and `Positive` are its strictly positive
+/// Agda's `POLARITY`: `Contained` and `Positive` are its strictly positive
 /// `++`, and there is no non-strict `+`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Polarity {
     /// No reading is known: the binder of a declared former that its
     /// declaration does not name, and any other binder.
     Mixed,
-    /// As a field holds its type.
-    Strict,
+    /// As a field holds its type: the values contain values of it.
+    Contained,
     /// As a function type holds its result.
     Positive,
     /// As a function type holds a binder.
@@ -172,7 +172,7 @@ pub enum Polarity {
 impl Polarity {
     const ALL: [Self; 5] = [
         Self::Mixed,
-        Self::Strict,
+        Self::Contained,
         Self::Positive,
         Self::Negative,
         Self::Unused,
@@ -1050,7 +1050,7 @@ pub enum Declaration {
     /// A `type`. The first `parameters` binders of its type are its
     /// parameters, the same variables in the result of every
     /// constructor; the rest are its indices. `tag` is the bytes of the
-    /// tag `#[tagged(W)]` fixes (`language/syntax.md`, Attributes).
+    /// tag `#[tag(W)]` fixes (`language/syntax.md`, Attributes).
     Former {
         type_: Term,
         parameters: u32,

@@ -44,7 +44,7 @@ Listed = type (T: Type) { End, More(objective: Objective(T), rest: Self(T)) };
 // A declared former reads each binder as its `polarity` states: in a
 // `strict` one as a field, and in an `unused` one anything, since no value
 // holds it.
-#[polarity(T = strict)] external Strict: function (T: Type) -> free Type;
+#[polarity(T = contained)] external Strict: function (T: Type) -> free Type;
 Branching = type { Leaf, Node(children: Strict(Self)) };
 #[polarity(T = unused)] external Address: function (T: Type) -> free Type;
 external Sink: function (T: Type) -> ghost Type;
@@ -57,5 +57,5 @@ Holding = type { Holding(holder: Holder(Self)) };
 
 // A binder that is no sort holds nothing of the type, and the others are
 // read as stated.
-#[polarity(T = strict)] external Sized: function (T: Type, n: Natural) -> free Type;
+#[polarity(T = contained)] external Sized: function (T: Type, n: Natural) -> free Type;
 Counted = type { Counted(items: Sized(Self, .Zero)) };

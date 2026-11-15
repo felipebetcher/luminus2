@@ -464,12 +464,12 @@ fn the_statements_of_the_top_level() {
         "(public-declare g (function (n:Natural) -> Natural))",
     );
     shows(
-        "#[inline, budget(4)] public f = function () { };",
-        "(attributes inline budget(4)) (public-define f (lambda () { }))",
+        "#[inline(always), budget(4)] public f = function () { };",
+        "(attributes inline(always) budget(4)) (public-define f (lambda () { }))",
     );
     shows(
-        "#[cold] public external exit: function (status: i32) -> Exited = \"_exit\";",
-        "(attributes cold) (public-external exit (function (status:i32) -> Exited) \"_exit\")",
+        "#[rarely_called] public external exit: function (status: i32) -> Exited = \"_exit\";",
+        "(attributes rarely_called) (public-external exit (function (status:i32) -> Exited) \"_exit\")",
     );
     shows(
         "#[polarity(T = strict, U = negative)] external Box: function (T: Type, U: Type) -> free Type;",

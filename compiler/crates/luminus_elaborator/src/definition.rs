@@ -1822,7 +1822,7 @@ fn type_definition(
         (&[], false),
         bytes,
     )?;
-    // `tagged(W)` stands before a `type` that needs a tag, not `ghost` or
+    // `tag(W)` stands before a `type` that needs a tag, not `ghost` or
     // `tracked`, whose last constructor `W` holds.
     if let Some((bytes, at)) = tag {
         let Some(former) = check.run().of_statement.self_type else {

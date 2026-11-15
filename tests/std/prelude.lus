@@ -1290,7 +1290,7 @@ public product_of_differences_expands = function (a: Natural, b: Natural, c: Nat
 // are its values. In an erased position it is the list of the contents of its
 // cells.
 // It holds its T as a field does, so T is `strict`.
-#[role(Array), polarity(T = strict)]
+#[role(Array), polarity(T = contained)]
 public external Array: function (T: linear Type, n: Natural) -> linear Type;
 
 public Bool = ghost type { public Yes, public No };

@@ -514,7 +514,7 @@ impl<'b> Copy<'b> {
                 let type_ = self.root(member, type_);
                 let polarities = match self.change {
                     Change::Polarity(changed, position) if changed == member => polarities
-                        .with(position, luminus_terms::Polarity::Strict)
+                        .with(position, luminus_terms::Polarity::Contained)
                         .expect("the binder is one a polarity can be stated of"),
                     _ => polarities,
                 };

@@ -1,4 +1,4 @@
-#[tagged(u8)] f = function (x: u64) -> u64 { x };
-#[tagged(u8)] G = ghost type { A, B };
-#[tagged(u8)] H = tracked type { A, B };
-#[cold] external Word: free Type;
+#[tag(u8)] f = function (x: u64) -> u64 { x };
+#[tag(u8)] G = ghost type { A, B };
+#[tag(u8)] H = tracked type { A, B };
+#[rarely_called] external Word: free Type;

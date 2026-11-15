@@ -47,7 +47,7 @@ taking apart a value of no byte ([No size](proofs.md#no-size)). What a
   constructor is at offset 0, and the size is the largest of theirs, rounded up
   to the largest of their alignments.
 - Any other type of several constructors has a tag. It has the niche shape
-  where that applies and its definition does not say `#[tagged(W)]`
+  where that applies and its definition does not say `#[tag(W)]`
   ([Definitions](syntax.md#definitions)), and the tag shape otherwise.
 - The tag shape has the tag at offset 0: the place of the constructor in the
   declaration, from 0, as an unsigned integer of the smallest of 1, 2, 4 and

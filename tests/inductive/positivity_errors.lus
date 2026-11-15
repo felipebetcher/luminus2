@@ -66,7 +66,7 @@ external Token: tracked Type;
 Exchanged = tracked type {
     Exchanged(next: Trade(Token, Self)), //~ ERROR LUS5004
 };
-#[polarity(T = strict)] external Sized: function (T: Type, n: Natural) -> free Type;
+#[polarity(T = contained)] external Sized: function (T: Type, n: Natural) -> free Type;
 Measured = ghost type {
     Measured(items: Sized(Natural, count(Self))), //~ ERROR LUS5004
 };

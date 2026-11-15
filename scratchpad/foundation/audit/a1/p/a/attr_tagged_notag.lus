@@ -1,2 +1,2 @@
 // a type that needs no tag: one constructor
-#[tagged(u8)] R = free type { (v: u64) };
+#[tag(u8)] R = free type { (v: u64) };

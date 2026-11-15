@@ -29,7 +29,7 @@
 //!   indices leave one constructor at each instance (`needs_tag`), the
 //!   niche shape where every constructor but one takes no byte and that
 //!   one's niche leaves out a value for each other and the `type`
-//!   states no `#[tagged(W)]`, and the tag shape otherwise, its tag of
+//!   states no `#[tag(W)]`, and the tag shape otherwise, its tag of
 //!   the bytes `W` states where it states one. A field whose type waits on a variable leaves which are
 //!   built waiting, and the type stuck.
 //! - It is stuck at a type variable, a sign or width not closed, a
@@ -660,7 +660,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let with_bytes: Vec<usize> = (0..records.len())
             .filter(|&at| records[at].size > 0)
             .collect();
-        // `#[tagged(W)]` keeps the tag shape where the niche would apply.
+        // `#[tag(W)]` keeps the tag shape where the niche would apply.
         if stated.is_none()
             && let [held] = with_bytes[..]
             && let Some(niche) = records[held].niche
