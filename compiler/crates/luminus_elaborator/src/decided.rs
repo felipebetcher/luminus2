@@ -40,9 +40,8 @@
 //! no default (`unify.rs`, `decides`), whose type is a goal the kernel's
 //! reading decides. A `Lexicographic` goal is decided as its two cases,
 //! each field a new unknown the stage decides (`lexicographic`). The laws
-//! of a fraction type the reading asks for (`Run::fraction`,
-//! `Run::fraction_law`) are found in the module of the type and stated
-//! among what the block read. A goal whose type still waits on an unknown
+//! of a fraction type the reading asks for (`Run::stated`) are found by
+//! the member they name and stated among what the block read. A goal whose type still waits on an unknown
 //! is decided at the end of the definition. A hypothesis whose proof holds
 //! the hole itself, as the name a statement binds to it, is set aside.
 //!

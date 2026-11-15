@@ -48,6 +48,8 @@
 
 use std::sync::Arc;
 
+use luminus_terms::Stating;
+
 use crate::rules::check::Check;
 use crate::rules::convert::Mode;
 
@@ -374,25 +376,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// reading the two sides are read in. None where the block in work
     /// does not state the rule.
     pub(crate) fn rule_lemma(&mut self, rule: &'s Arc<Rule>) -> Result<Option<Mention>, Wrong> {
-        let Some(mention) = self.run.rule_read(rule) else {
+        let (lemma, member) = rule.lemma();
+        let Some((_, lemma)) = self.stated_mention(Stating::Rule, lemma, member)? else {
             return Ok(None);
         };
-        let lemma = self.evaluate(mention, Environment::EMPTY)?;
         let Value::Neutral(neutral) = lemma else {
             return Err(Wrong::NoRule);
         };
         let Head::Definition(lemma) = self.state.region.neutrals[neutral.0].head else {
             return Err(Wrong::NoRule);
         };
-        let global = lemma.global();
-        let same = self
-            .state
-            .block_of(global)
-            .is_some_and(|block| Arc::ptr_eq(block, &rule.lemma))
-            && global.member == rule.member;
-        if !same {
-            return Err(Wrong::NoRule);
-        }
         Ok(Some(lemma))
     }
 

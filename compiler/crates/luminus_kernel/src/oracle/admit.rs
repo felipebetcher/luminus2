@@ -48,8 +48,8 @@ use std::sync::{Arc, Mutex};
 
 use luminus_structures::WordBuildHasher;
 use luminus_terms::{
-    Block, Class, Computed, Declaration, Form, Import, Known, Member, Never, OneKind, Read, Shape,
-    Site, Target, Term,
+    Block, Class, Declaration, Form, Import, Known, Member, Never, OneKind, Read, Shape, Site,
+    Stating, Target, Term,
 };
 
 use crate::oracle::facts::{Facts, Ranks};
@@ -536,30 +536,12 @@ pub(crate) struct Admission<'s> {
 }
 
 /// What a block states it reads beside what its terms mention: the
-/// rules of computation, with the mention of the lemma of each, by the
-/// lemma; the members that read the number of an integer of a fixed
-/// type, by the former of that type and by whether the number has a
-/// sign; the members stated `Fraction` its holes read, by the former of
-/// their type; the laws of those, by the member and the kind; and the
-/// members stated `FromBits`, by the member `bits_of` they name.
+/// rules of computation, and the mention of each member stated, by the
+/// role it is stated in and the member it names (`Known::stating`), the
+/// lemma of a rule naming itself.
 pub(crate) struct Stated {
     rules: Rules,
-    mentions: HashMap<Symbol, Term>,
-    numbers: HashMap<(Symbol, bool), Term>,
-    /// The members stated `Fraction`, by the former of their type.
-    fractions: HashMap<Symbol, Term>,
-    /// The members stated `FromBits`, by the member stated `BitsOf` they
-    /// name.
-    floats: HashMap<Symbol, Term>,
-    /// The members stated `RepWord`, by the member stated `Rep` they name
-    /// and their word.
-    reps: HashMap<(Symbol, luminus_terms::RepWord), Term>,
-    /// The members stated `Packing`, by the former they name and whether
-    /// each packs.
-    packings: HashMap<(Symbol, bool), Term>,
-    /// The laws of fraction types, by the member stated `Fraction` and
-    /// the kind.
-    laws: HashMap<(Symbol, crate::rules::reading::LawKind), luminus_terms::FractionLaw>,
+    mentions: HashMap<(Stating, Symbol), Term>,
 }
 
 impl Stated {
@@ -571,65 +553,29 @@ impl Stated {
     /// # Errors
     ///
     /// `NoRule` where a mention stated is of a member of the block, or
-    /// of one that states no rule and is stated to read no number.
+    /// of one that states no rule and is stated no role a rule asks for.
     pub(crate) fn of(block: &Block) -> Result<Self, Wrong> {
         let mut stated = Self {
             rules: Rules::new(),
             mentions: HashMap::new(),
-            numbers: HashMap::new(),
-            fractions: HashMap::new(),
-            floats: HashMap::new(),
-            reps: HashMap::new(),
-            packings: HashMap::new(),
-            laws: HashMap::new(),
         };
         for &mention in block.rules() {
             let Form::Mention(Target::Imported(import), _) = block.form(mention) else {
                 return Err(Wrong::NoRule);
             };
             let (lemma, member) = block.imported(import);
-            if let Some(Known::Computed(
-                computed @ (Computed::NaturalOf { fixed, .. } | Computed::IntegerOf { fixed, .. }),
-            )) = lemma.known(member)
-            {
-                let (of, former) = crate::rules::rules_in_force::named(lemma, fixed);
-                let signed = matches!(computed, Computed::IntegerOf { .. });
+            if let Some((stating, named)) = lemma.known(member).and_then(Known::stating) {
+                let (of, named) = crate::rules::rules_in_force::named(lemma, named);
                 stated
-                    .numbers
-                    .insert((Symbol::of(of, former), signed), mention);
-                continue;
-            }
-            if let Some(Known::FromBits { bits_of }) = lemma.known(member) {
-                let (of, read) = crate::rules::rules_in_force::named(lemma, bits_of);
-                stated.floats.insert(Symbol::of(of, read), mention);
-                continue;
-            }
-            if let Some(Known::RepWord { word, rep }) = lemma.known(member) {
-                let (of, read) = crate::rules::rules_in_force::named(lemma, rep);
-                stated.reps.insert((Symbol::of(of, read), word), mention);
-                continue;
-            }
-            if let Some(Known::Packing { packs, unaligned }) = lemma.known(member) {
-                let (of, former) = crate::rules::rules_in_force::named(lemma, unaligned);
-                stated
-                    .packings
-                    .insert((Symbol::of(of, former), packs), mention);
-                continue;
-            }
-            if let Some(Known::Fraction { of, .. }) = lemma.known(member) {
-                let (of, former) = crate::rules::rules_in_force::named(lemma, of);
-                stated.fractions.insert(Symbol::of(of, former), mention);
-                continue;
-            }
-            if let Some(Known::FractionLaw { law, of }) = lemma.known(member) {
-                let (of, former) = crate::rules::rules_in_force::named(lemma, of);
-                let kind = crate::rules::reading::LawKind::of(law);
-                stated.laws.insert((Symbol::of(of, former), kind), law);
+                    .mentions
+                    .insert((stating, Symbol::of(of, named)), mention);
                 continue;
             }
             let rule = Rule::read(lemma, member).ok_or(Wrong::NoRule)?;
             stated.rules = stated.rules.with(Arc::new(rule));
-            stated.mentions.insert(Symbol::of(lemma, member), mention);
+            stated
+                .mentions
+                .insert((Stating::Rule, Symbol::of(lemma, member)), mention);
         }
         Ok(stated)
     }
@@ -715,54 +661,12 @@ impl<'s> Run<'s> for Admission<'s> {
         std::ptr::from_ref(self.block) as usize
     }
 
-    fn rule_read(&mut self, rule: &'s Arc<Rule>) -> Option<Term> {
-        let (lemma, member) = rule.lemma();
-        let stated = self.stated?;
-        stated.mentions.get(&Symbol::of(lemma, member)).copied()
-    }
-
-    fn number_read(&mut self, fixed: &'s Arc<Block>, former: Member, signed: bool) -> Option<Term> {
-        let stated = self.stated?;
-        let key = (Symbol::of(fixed, former), signed);
-        stated.numbers.get(&key).copied()
-    }
-
-    fn literal_of_bits(&mut self, of: &'s Arc<Block>, bits_of: Member) -> Option<Term> {
-        let stated = self.stated?;
-        stated.floats.get(&Symbol::of(of, bits_of)).copied()
-    }
-
-    fn rep_word(
-        &mut self,
-        of: &'s Arc<Block>,
-        rep: Member,
-        word: luminus_terms::RepWord,
-    ) -> Option<Term> {
-        let stated = self.stated?;
-        stated.reps.get(&(Symbol::of(of, rep), word)).copied()
-    }
-
-    fn packing(&mut self, of: &'s Arc<Block>, unaligned: Member, packs: bool) -> Option<Term> {
+    fn stated(&mut self, stating: Stating, block: &'s Arc<Block>, member: Member) -> Option<Term> {
         let stated = self.stated?;
         stated
-            .packings
-            .get(&(Symbol::of(of, unaligned), packs))
+            .mentions
+            .get(&(stating, Symbol::of(block, member)))
             .copied()
-    }
-
-    fn fraction(&mut self, of: Option<&'s Arc<Block>>, former: Member) -> Option<Term> {
-        let stated = self.stated?;
-        stated.fractions.get(&Symbol::of(of?, former)).copied()
-    }
-
-    fn fraction_law(
-        &mut self,
-        of: Option<&'s Arc<Block>>,
-        fraction: Member,
-        kind: crate::rules::reading::LawKind,
-    ) -> Option<luminus_terms::FractionLaw> {
-        let stated = self.stated?;
-        stated.laws.get(&(Symbol::of(of?, fraction), kind)).copied()
     }
 
     fn fact(

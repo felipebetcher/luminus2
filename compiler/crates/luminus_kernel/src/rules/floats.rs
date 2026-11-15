@@ -24,7 +24,7 @@
 //! Time: O(1) to read a literal, beside the steps that open it. Space: the
 //! values of the call and of the projection.
 
-use luminus_terms::{Computed, Declaration, Known};
+use luminus_terms::{Computed, Declaration, Known, Stating};
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
@@ -97,7 +97,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a value is `bits_of` of a variable: the member stated
     /// `BitsOf`, at the variable last. The member stated `FromBits` of it,
-    /// which the block in work states it read (`Run::literal_of_bits`).
+    /// which the block in work states it read (`Check::stated_mention`).
     pub(crate) fn reads_bits_of(
         &mut self,
         value: Value<R::Unknown>,
@@ -133,31 +133,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(of) = self.state.block_of(global) else {
             return Ok(None);
         };
-        let Some(mention) = self.run.literal_of_bits(of, global.member) else {
-            return Ok(None);
-        };
-        let from_bits = match self.evaluate(mention, crate::rules::value::Environment::EMPTY)? {
-            Value::Rigid(read) => self.state.region.rigids[read.0].global(),
-            Value::Neutral(read) => match self.state.region.neutrals[read.0] {
-                crate::rules::value::NeutralNode {
-                    head: Head::Member(read),
-                    elimination: None,
-                    ..
-                } => self.state.region.rigids[read.0].global(),
-                _ => return Err(Wrong::NoRule),
-            },
-            _ => return Err(Wrong::NoRule),
-        };
-        match self.known_name(from_bits) {
-            Some(Known::FromBits { bits_of }) => {
-                let named = self.companion(from_bits, bits_of)?;
-                if !self.state.same_global(named, global) {
-                    return Err(Wrong::NoRule);
-                }
-            }
-            _ => return Err(Wrong::NoRule),
-        }
-        Ok(Some(from_bits))
+        let from_bits = self.stated_mention(Stating::FromBits, of, global.member)?;
+        Ok(from_bits.map(|(from_bits, _)| from_bits))
     }
 
     /// The float literal of `from_bits` at a precision and the bits a

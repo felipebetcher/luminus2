@@ -80,7 +80,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
 use luminus_terms::{
-    Binder, Block, Computed, Declaration, Default, Kind, Known, Read, Term, TermBuilder,
+    Binder, Block, Computed, Declaration, Default, Kind, Known, Read, Stating, Term, TermBuilder,
 };
 
 use crate::rules::check::Check;
@@ -696,9 +696,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `integer` of each where it is signed or its sign is not known
     /// (`language/theory.md`, Conversion and equality). The member that
     /// reads the number is one the block in work states it reads
-    /// (`Run::number_read`), checked here to be stated so of this
-    /// former, where its block was admitted with that shape
-    /// (`known.rs`). None where the block states none.
+    /// (`Check::stated_mention`), stated so of this former, where its
+    /// block was admitted with that shape (`known.rs`). None where the
+    /// block states none.
     fn row_of_numbers(
         &mut self,
         equality: Equality<R::Unknown>,
@@ -719,35 +719,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Ok(_) | Err(Refusal::Stuck(_)) => true,
             Err(Refusal::Wrong(wrong)) => return Err(wrong),
         };
-        let Some(mention) = self.run.number_read(fixed, node.global().member, signed) else {
+        let stating = if signed {
+            Stating::IntegerOf
+        } else {
+            Stating::NaturalOf
+        };
+        let Some((read, reads)) = self.stated_mention(stating, fixed, node.global().member)? else {
             return Ok(None);
         };
-        let reads = self.evaluate(mention, Environment::EMPTY)?;
-        let read = match reads {
-            Value::Rigid(read) => self.state.region.rigids[read.0].global(),
-            Value::Neutral(read) => match self.state.region.neutrals[read.0] {
-                crate::rules::value::NeutralNode {
-                    head: crate::rules::value::Head::Member(read),
-                    elimination: None,
-                    ..
-                } => self.state.region.rigids[read.0].global(),
-                _ => return Err(Wrong::NoRule),
-            },
+        let to = match self.known_name(read) {
+            Some(Known::Computed(Computed::NaturalOf { natural, .. })) => natural,
+            Some(Known::Computed(Computed::IntegerOf { integer, .. })) => integer,
             _ => return Err(Wrong::NoRule),
         };
-        let (stated, to) = match self.known_name(read) {
-            Some(Known::Computed(Computed::NaturalOf { natural, fixed })) if !signed => {
-                (fixed, natural)
-            }
-            Some(Known::Computed(Computed::IntegerOf { integer, fixed })) if signed => {
-                (fixed, integer)
-            }
-            _ => return Err(Wrong::NoRule),
-        };
-        let stated = self.companion(read, stated)?;
-        if !self.state.same_global(stated, node.global()) {
-            return Err(Wrong::NoRule);
-        }
         let to = self.companion(read, to)?;
         let to = self.known_value(to, equality.former.mention.reading())?;
         // `natural(width, x)` and `integer(sign, width, x)`: the

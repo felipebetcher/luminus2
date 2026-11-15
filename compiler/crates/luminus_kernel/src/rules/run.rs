@@ -6,12 +6,12 @@ use std::hash::Hash;
 
 use std::sync::Arc;
 
-use luminus_terms::{Block, Declaration, Import, Member, OneKind, Read, Site, Term};
+use luminus_terms::{Block, Declaration, Import, Member, OneKind, Read, Site, Stating, Term};
 
 use crate::rules::check::Check;
 use crate::rules::count::FaultKind;
 use crate::rules::level::Level;
-use crate::rules::rules_in_force::{Rule, Rules, Symbol};
+use crate::rules::rules_in_force::{Rules, Symbol};
 use crate::rules::typed::Writing;
 use crate::rules::value::{Instance, Value};
 
@@ -217,80 +217,22 @@ pub trait Run<'s>: Sized {
         0
     }
 
-    /// Told that a rule is about to read a call, and asked for the
-    /// mention of its lemma in the block in work: the two sides of the
-    /// rule are read under that mention. None where the block states no
-    /// such mention, and the rule is then not read.
-    fn rule_read(&mut self, _rule: &'s Arc<Rule>) -> Option<Term> {
-        None
-    }
-
-    /// Asked for the mention, in the block in work, of the member that
-    /// reads the number of an integer of a fixed type: the one stated
-    /// `NaturalOf` of that former, or `IntegerOf` where `signed`. The
-    /// equality of two such integers is the equality of what it gives
-    /// of each (`equality.rs`). None where the block states no such
-    /// mention, and that equality then stays as it is written.
-    fn number_read(
+    /// Asked for the mention, in the block in work, of the member it
+    /// states it read beside its terms (`Block::rules`) in the role
+    /// `stating` of the member `member` of `block`: the lemma of a rule
+    /// of computation about to read a call, whose two sides are read
+    /// under that mention; what reads the number of an integer of a
+    /// fixed type (`equality.rs`); `from_bits` (`floats.rs`); a word of
+    /// `rep` (`rep.rs`); a fraction type and its laws (`reading.rs`).
+    /// The rule checks what it is given (`Check::stated`). None where the
+    /// block states no such mention, and the rule that asked then reads
+    /// less.
+    fn stated(
         &mut self,
-        _fixed: &'s Arc<Block>,
-        _former: Member,
-        _signed: bool,
+        _stating: Stating,
+        _block: &'s Arc<Block>,
+        _member: Member,
     ) -> Option<Term> {
-        None
-    }
-
-    /// Asked for the mention, in the block in work, of the member stated
-    /// `FromBits` of the member `bits_of` of the block `of`: what writes
-    /// the float literal of bits the checker computed (`floats.rs`).
-    /// None where the block states no such mention, and the call that
-    /// asked is then not computed.
-    fn literal_of_bits(&mut self, _of: &'s Arc<Block>, _bits_of: Member) -> Option<Term> {
-        None
-    }
-
-    /// Asked for the mention, in the block in work, of the member stated
-    /// `RepWord` of `word` and of the member `rep` of the block `of`:
-    /// what `rep` gives at that kind of layout (`rep.rs`). None where the
-    /// block states no such mention, and `rep` is then stuck there.
-    fn rep_word(
-        &mut self,
-        _of: &'s Arc<Block>,
-        _rep: Member,
-        _word: luminus_terms::RepWord,
-    ) -> Option<Term> {
-        None
-    }
-
-    /// Asked for the mention, in the block in work, of the member stated
-    /// `Packing` of `packs` and of the former `unaligned` of the block
-    /// `of`: `pack` or `unpack`, through which the frame of a cell of
-    /// `Unaligned` of a record reads its fields (`cells.rs`). None where
-    /// the block states none, and such a cell then has no frame.
-    fn packing(&mut self, _of: &'s Arc<Block>, _unaligned: Member, _packs: bool) -> Option<Term> {
-        None
-    }
-
-    /// Asked for the member stated `Fraction` of the former `former` of
-    /// the block `of`, none for the block in work, that a hole reads
-    /// (`reading.rs`): its mention, which the block in work states among
-    /// what it read. None where it states none, and a value of the type
-    /// is then no fraction to the reading.
-    fn fraction(&mut self, _of: Option<&'s Arc<Block>>, _former: Member) -> Option<Term> {
-        None
-    }
-
-    /// Asked for the law of a fraction type a hole reads (`reading.rs`):
-    /// the member the block in work states it read, stated that law of
-    /// the fraction member `fraction` of the block `of`, none for the
-    /// block in work. None where it states none, and the reading then
-    /// reads less.
-    fn fraction_law(
-        &mut self,
-        _of: Option<&'s Arc<Block>>,
-        _fraction: Member,
-        _kind: crate::rules::reading::LawKind,
-    ) -> Option<luminus_terms::FractionLaw> {
         None
     }
 

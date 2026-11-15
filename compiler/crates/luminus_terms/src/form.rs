@@ -835,6 +835,75 @@ impl Known {
     }
 }
 
+/// What a block states it read of a member that plays a role, beside
+/// its terms (`Block::rules`), as the rules that read it ask for it: the
+/// kind of the role, which with the member it names (`Known::stating`)
+/// is the one key the kernel looks a mention up by. A rule of
+/// computation names its own lemma.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Stating {
+    /// The lemma of a rule of computation, which names itself.
+    Rule,
+    /// What reads the number of an unsigned integer of the former it
+    /// names (`NaturalOf`).
+    NaturalOf,
+    /// What reads the number of a signed integer of the former it names
+    /// (`IntegerOf`).
+    IntegerOf,
+    /// `from_bits` of the `bits_of` it names.
+    FromBits,
+    /// A word of the `rep` it names.
+    RepWord(RepWord),
+    /// The member `fraction` of the fraction type it names.
+    Fraction,
+    /// A law of the fraction member it names.
+    Law(LawKind),
+    /// `pack` (`packs`) or `unpack` of the `Unaligned` former it names.
+    Packing { packs: bool },
+}
+
+/// What kind of law of a fraction type a law is: `KeepsRatio` says
+/// besides whether it asks the top above zero.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum LawKind {
+    BottomPositive,
+    TopPositive,
+    KeepsRatio,
+    OneSpelling,
+}
+
+impl FractionLaw {
+    /// The kind of the law.
+    #[must_use]
+    pub fn kind(self) -> LawKind {
+        match self {
+            Self::BottomPositive => LawKind::BottomPositive,
+            Self::TopPositive => LawKind::TopPositive,
+            Self::KeepsRatio { .. } => LawKind::KeepsRatio,
+            Self::OneSpelling => LawKind::OneSpelling,
+        }
+    }
+}
+
+impl Known {
+    /// What a block states it read of a member stated this name, and the
+    /// member the name names, where a rule asks for it by that member;
+    /// none for a name no rule asks for so.
+    #[must_use]
+    pub fn stating(self) -> Option<(Stating, Target)> {
+        Some(match self {
+            Self::Computed(Computed::NaturalOf { fixed, .. }) => (Stating::NaturalOf, fixed),
+            Self::Computed(Computed::IntegerOf { fixed, .. }) => (Stating::IntegerOf, fixed),
+            Self::FromBits { bits_of } => (Stating::FromBits, bits_of),
+            Self::RepWord { word, rep } => (Stating::RepWord(word), rep),
+            Self::Fraction { of, .. } => (Stating::Fraction, of),
+            Self::FractionLaw { law, of } => (Stating::Law(law.kind()), of),
+            Self::Packing { packs, unaligned } => (Stating::Packing { packs }, unaligned),
+            _ => return None,
+        })
+    }
+}
+
 /// A law of a fraction type, as its type states it of `top`, `bottom`
 /// and `fraction`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

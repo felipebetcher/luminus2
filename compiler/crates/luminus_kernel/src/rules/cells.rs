@@ -17,7 +17,7 @@
 //! `Unaligned` of its type and given `pack` of the record's field
 //! (`packed_frame`), so the address of a field, the cut and the mend are
 //! those of any record. `pack` and `unpack` are the members the block
-//! states it read (`Run::packing`), and each undoes the other by
+//! states it read (`Check::stated_mention`), and each undoes the other by
 //! computation (`equation.rs`). A packed record has no parameter left
 //! out and no field that mentions another.
 //!
@@ -37,7 +37,7 @@
 //! binders before it its type names), per address; O(the values) for a
 //! list or an array, in a loop.
 
-use luminus_terms::{Class, Form, Known, Memory, Read, Term};
+use luminus_terms::{Class, Form, Known, Memory, Read, Stating, Term};
 
 use crate::rules::check::Check;
 use crate::rules::count::{Given, Obligation};
@@ -390,7 +390,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// `pack(T, item)` (`packs`) or `unpack(T, item)` of the former of
     /// `former`, as a value: through the member the block states it read
-    /// (`Run::packing`), checked to be stated so. None where it states
+    /// (`Check::stated_mention`), checked to be stated so. None where it states
     /// none. O(1) beside evaluating the mention.
     pub(crate) fn packing(
         &mut self,
@@ -403,26 +403,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(of) = self.state.block_of(global) else {
             return Ok(None);
         };
-        let Some(mention) = self.run.packing(of, global.member, packs) else {
+        let Some((_, read)) = self.stated_mention(Stating::Packing { packs }, of, global.member)?
+        else {
             return Ok(None);
         };
-        let read = self.evaluate(mention, crate::rules::value::Environment::EMPTY)?;
-        let Value::Rigid(rigid) = read else {
-            return Err(Wrong::NoRule);
-        };
-        let read_global = self.state.region.rigids[rigid.0].global();
-        match self.known_name(read_global) {
-            Some(Known::Packing {
-                packs: stated,
-                unaligned,
-            }) if stated == packs => {
-                let named = self.companion(read_global, unaligned)?;
-                if !self.state.same_global(named, global) {
-                    return Err(Wrong::NoRule);
-                }
-            }
-            _ => return Err(Wrong::NoRule),
-        }
         let run = self.state.run_of(&[type_, item]);
         Ok(Some(self.state.eliminate_value(
             &self.run,

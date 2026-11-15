@@ -16,8 +16,11 @@
 //! Time: O(the binders and the constructors of the member) to check a
 //! shape, once for each block; O(1) to ask what a member is.
 
+use std::sync::Arc;
+
 use luminus_terms::{
-    Class, Computed, Declaration, Judged, Known, Member, Memory, Reach, Read, Table, Target,
+    Block, Class, Computed, Declaration, Judged, Known, Member, Memory, Reach, Read, Stating,
+    Table, Target,
 };
 
 use crate::rules::check::Check;
@@ -25,9 +28,15 @@ use crate::rules::check::Check;
 /// A known name applied: the name, and its arguments.
 pub type KnownApplied<U> = (Known, Vec<Value<U>>);
 use crate::rules::run::{Part, Refusal, Run, Wrong};
-use crate::rules::value::{Arguments, Global, Instance, RigidNode, Value};
+use crate::rules::value::{
+    Arguments, Environment, Global, Head, Instance, NeutralNode, RigidNode, Value,
+};
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+
+/// A member the block in work states it read, and its mention evaluated
+/// (`Check::stated_mention`).
+type StatedMention<U> = (Global, Value<U>);
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// The known name a member is stated to be. O(1).
@@ -81,6 +90,64 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// in the block of `of`.
     pub(crate) fn companion(&mut self, of: Global, target: Target) -> Result<Global, Wrong> {
         self.state.companion(&self.run, of, target)
+    }
+
+    /// The member the block in work states it read beside its terms in
+    /// the role `stating` of the member `member` of `block`, and its
+    /// mention evaluated: asked of the run (`Run::stated`), and checked
+    /// to be stated that role of that member, so whoever runs the rules
+    /// is taken on trust in nothing. None where the block states no such
+    /// mention. O(1) past evaluating the mention.
+    ///
+    /// # Errors
+    ///
+    /// `NoRule` where the mention is of a member of another role or that
+    /// names another member, and the bound of the check.
+    pub(crate) fn stated_mention(
+        &mut self,
+        stating: Stating,
+        block: &'s Arc<Block>,
+        member: Member,
+    ) -> Result<Option<StatedMention<R::Unknown>>, Wrong> {
+        let Some(mention) = self.run.stated(stating, block, member) else {
+            return Ok(None);
+        };
+        let value = self.evaluate(mention, Environment::EMPTY)?;
+        // A member alone: a definition waits as its head until opened.
+        let found = match value {
+            Value::Rigid(rigid) => self.state.region.rigids[rigid.0].global(),
+            Value::Neutral(neutral) => match self.state.region.neutrals[neutral.0] {
+                NeutralNode {
+                    head: Head::Member(rigid),
+                    elimination: None,
+                    ..
+                } => self.state.region.rigids[rigid.0].global(),
+                NeutralNode {
+                    head: Head::Definition(mention),
+                    elimination: None,
+                    of: None,
+                    ..
+                } => mention.global(),
+                _ => return Err(Wrong::NoRule),
+            },
+            _ => return Err(Wrong::NoRule),
+        };
+        let named = match stating {
+            Stating::Rule => found,
+            _ => match self.known_name(found).and_then(Known::stating) {
+                Some((stated, target)) if stated == stating => self.companion(found, target)?,
+                _ => return Err(Wrong::NoRule),
+            },
+        };
+        let same = self
+            .state
+            .block_of(named)
+            .is_some_and(|of| Arc::ptr_eq(of, block))
+            && named.member == member;
+        if !same {
+            return Err(Wrong::NoRule);
+        }
+        Ok(Some((found, value)))
     }
 
     /// A known former alone, as a value: the mention of it by a rule,

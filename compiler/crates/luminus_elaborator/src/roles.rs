@@ -29,7 +29,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use luminus_syntax::{Expression, Statement, StatementForm};
-use luminus_terms::{Block, Member};
+use luminus_terms::{Block, Member, Stating};
 
 use crate::elaboration::Elaboration;
 use crate::names::Stands;
@@ -439,6 +439,11 @@ impl Roles {
         self.declared.get(&role).copied()
     }
 
+    /// How many modules of roles the run has.
+    pub(crate) fn count(&self) -> u32 {
+        self.modules.len() as u32
+    }
+
     /// The file of a module of roles, by its number among them.
     pub(crate) fn file(&self, module: u32) -> u32 {
         self.modules[module as usize].0
@@ -510,6 +515,31 @@ impl<'s> Elaboration<'s> {
                 .map(|(block, member)| (block, *member)),
             _ => None,
         }
+    }
+
+    /// The role a member plays that a rule asks for by the member it
+    /// names (`Known::stating`, `Run::stated`): of the file's own blocks,
+    /// or of a module of roles below the file. O(the modules of roles).
+    pub(crate) fn stating_role(
+        &self,
+        stating: Stating,
+        block: &Arc<Block>,
+        member: Member,
+    ) -> Option<Role> {
+        let key = (stating, Arc::as_ptr(block) as usize, member);
+        if let Some(role) = self.names.stated.get(&key) {
+            return Some(*role);
+        }
+        let program: &crate::names::Program = self.program;
+        (0..program.roles.count()).find_map(|module| {
+            if !self.names.header.below.reaches_roles_of(module) {
+                return None;
+            }
+            match program.module(program.roles.file(module))? {
+                Stands::Module(found) => found.names.stated.get(&key).copied(),
+                _ => None,
+            }
+        })
     }
 
     /// The member of the block in work that plays a role, where a

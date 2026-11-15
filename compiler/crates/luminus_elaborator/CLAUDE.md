@@ -135,7 +135,10 @@ a role (`roles.rs`), a variant of `Role`, read by one lookup. A
 declaration under `std` plays one by `#[role(name)]` (`attributes.rs`):
 a second declaration is LUS1007, a shape the rule does not read LUS1015
 (`definition.rs`, `state_role`), and a form whose role the run lacks is
-LUS1004, naming the form.
+LUS1004, naming the form. A rule of the kernel that asks for a member
+by the member its role names (`Run::stated`) is answered from the index
+of each module's roles by that member (`Names::stated`,
+`Elaboration::stating_role`).
 
 ## Tests
 

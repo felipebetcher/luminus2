@@ -64,11 +64,11 @@ use std::sync::Arc;
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
     Budget, Check, Checkpoint, Conversion, Environment, KindQuestion, Local, Part, Refinement,
-    Refusal, Rule, Rules, Run, Symbol, Value, Writer, Writes, Writing, Wrong,
+    Refusal, Rules, Run, Symbol, Value, Writer, Writes, Writing, Wrong,
 };
 use luminus_structures::{PersistentMap, WordBuildHasher};
 use luminus_syntax::{Node, Statement, Token};
-use luminus_terms::{Block, Class, Import, Kind, Member, Read, Site, Target, Term, Unknown};
+use luminus_terms::{Block, Class, Import, Kind, Member, Site, Target, Term, Unknown};
 
 use crate::context::Context;
 use crate::logs::Logs;
@@ -1085,180 +1085,21 @@ impl<'s> Run<'s> for Elaboration<'s> {
         !self.names.rules.is_empty() || self.names.rules_below()
     }
 
-    fn rule_read(&mut self, rule: &'s Arc<Rule>) -> Option<Term> {
-        let (lemma, member) = rule.lemma();
-        let key = (Arc::as_ptr(lemma) as usize, member);
-        if let Some(mention) = self.rule_mentions.get(&key) {
-            return Some(*mention);
-        }
-        // The block mentions the lemma, at a site of its own where the
-        // lemma's block has levels, and states the mention: the kernel
-        // reads the rules stated and no other.
-        let target = self.import(lemma, member);
-        let (mention, site) = self.writer.state_read(target, lemma.has_levels());
-        if let Some(site) = site {
-            self.site_made(site);
-        }
-        self.rule_mentions.insert(key, mention);
-        Some(mention)
-    }
-
-    fn number_read(&mut self, fixed: &'s Arc<Block>, former: Member, signed: bool) -> Option<Term> {
-        // The role `natural` or `integer`.
-        let name = if signed {
-            crate::roles::Role::IntegerOf
-        } else {
-            crate::roles::Role::NaturalOf
-        };
-        let (block, member) = self.role(name)?;
-        // It is the member stated to read the number of this type.
-        let stated = match block.known(member)? {
-            luminus_terms::Known::Computed(luminus_terms::Computed::NaturalOf {
-                fixed, ..
-            }) if !signed => fixed,
-            luminus_terms::Known::Computed(luminus_terms::Computed::IntegerOf {
-                fixed, ..
-            }) if signed => fixed,
-            _ => return None,
-        };
-        let (of, stated) = match stated {
-            Target::Own(stated) => (block, stated),
-            Target::Imported(import) => block.imported(import),
-        };
-        if !Arc::ptr_eq(of, fixed) || stated != former {
-            return None;
-        }
-        Some(self.stated_read(block, member))
-    }
-
-    fn literal_of_bits(&mut self, of: &'s Arc<Block>, bits_of: Member) -> Option<Term> {
-        // The role `from_bits`.
-        let (block, member) = self.role(crate::roles::Role::FromBits)?;
-        let luminus_terms::Known::FromBits { bits_of: stated } = block.known(member)? else {
-            return None;
-        };
-        let (named, stated) = match stated {
-            Target::Own(stated) => (block, stated),
-            Target::Imported(import) => block.imported(import),
-        };
-        if !Arc::ptr_eq(named, of) || stated != bits_of {
-            return None;
-        }
-        Some(self.stated_read(block, member))
-    }
-
-    fn rep_word(
+    fn stated(
         &mut self,
-        of: &'s Arc<Block>,
-        rep: Member,
-        word: luminus_terms::RepWord,
+        stating: luminus_terms::Stating,
+        block: &'s Arc<Block>,
+        member: Member,
     ) -> Option<Term> {
-        use crate::roles::Role;
-        let name = match word {
-            luminus_terms::RepWord::Cells => Role::RepCells,
-            luminus_terms::RepWord::Integer => Role::FixedIntegerBytes,
-            luminus_terms::RepWord::Address => Role::AddressRep,
-        };
-        let (block, member) = self.role(name)?;
-        let luminus_terms::Known::RepWord {
-            word: stated,
-            rep: named,
-        } = block.known(member)?
-        else {
-            return None;
-        };
-        let (named_block, named) = match named {
-            Target::Own(named) => (block, named),
-            Target::Imported(import) => block.imported(import),
-        };
-        if stated != word || !Arc::ptr_eq(named_block, of) || named != rep {
-            return None;
+        // The lemma of a rule names itself; the block mentions it, at a
+        // site of its own where the lemma's block has levels, and states
+        // the mention: the kernel reads the rules stated and no other.
+        if stating == luminus_terms::Stating::Rule {
+            return Some(self.stated_read(block, member));
         }
-        Some(self.stated_read(block, member))
-    }
-
-    fn packing(&mut self, of: &'s Arc<Block>, unaligned: Member, packs: bool) -> Option<Term> {
-        let role = if packs {
-            crate::roles::Role::Pack
-        } else {
-            crate::roles::Role::Unpack
-        };
+        let role = self.stating_role(stating, block, member)?;
         let (block, member) = self.role(role)?;
-        let luminus_terms::Known::Packing {
-            packs: stated,
-            unaligned: named,
-        } = block.known(member)?
-        else {
-            return None;
-        };
-        let (named_block, named) = match named {
-            Target::Own(named) => (block, named),
-            Target::Imported(import) => block.imported(import),
-        };
-        (stated == packs && Arc::ptr_eq(named_block, of) && named == unaligned)
-            .then(|| self.stated_read(block, member))
-    }
-
-    fn fraction(&mut self, of: Option<&'s Arc<Block>>, former: Member) -> Option<Term> {
-        let of = of?;
-        let names = [
-            crate::roles::Role::PartFraction,
-            crate::roles::Role::RationalFraction,
-        ];
-        names.into_iter().find_map(|name| {
-            let (block, member) = self.role(name)?;
-            let luminus_terms::Known::Fraction { of: stated, .. } = block.known(member)? else {
-                return None;
-            };
-            let (stated_block, stated) = match stated {
-                Target::Own(stated) => (block, stated),
-                Target::Imported(import) => block.imported(import),
-            };
-            (Arc::ptr_eq(stated_block, of) && stated == former)
-                .then(|| self.stated_read(block, member))
-        })
-    }
-
-    fn fraction_law(
-        &mut self,
-        of: Option<&'s Arc<Block>>,
-        fraction: Member,
-        kind: luminus_kernel::LawKind,
-    ) -> Option<luminus_terms::FractionLaw> {
-        use crate::roles::Role;
-        let of = of?;
-        let names: &[Role] = match kind {
-            luminus_kernel::LawKind::BottomPositive => {
-                &[Role::PartBottomIsPositive, Role::RationalBottomIsPositive]
-            }
-            luminus_kernel::LawKind::TopPositive => &[Role::PartTopIsPositive],
-            luminus_kernel::LawKind::KeepsRatio => &[
-                Role::PartFractionKeepsRatio,
-                Role::RationalFractionKeepsRatio,
-            ],
-            luminus_kernel::LawKind::OneSpelling => &[
-                Role::PartsOfEqualCrossProductsAreEqual,
-                Role::RationalsOfEqualCrossProductsAreEqual,
-            ],
-        };
-        names.iter().find_map(|name| {
-            let (block, member) = self.role(*name)?;
-            let luminus_terms::Known::FractionLaw { law, of: stated } = block.known(member)? else {
-                return None;
-            };
-            let (stated_block, stated) = match stated {
-                Target::Own(stated) => (block, stated),
-                Target::Imported(import) => block.imported(import),
-            };
-            if !(Arc::ptr_eq(stated_block, of)
-                && stated == fraction
-                && luminus_kernel::LawKind::of(law) == kind)
-            {
-                return None;
-            }
-            self.stated_read(block, member);
-            Some(law)
-        })
+        Some(self.stated_read(block, member))
     }
 
     fn decided(&self, leaned: crate::front::Leaned) -> Option<bool> {

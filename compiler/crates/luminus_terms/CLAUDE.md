@@ -88,9 +88,12 @@ only way to make one, and the block a finished one is frozen into.
   structure and nests nothing.
 - A block states what its check reads that no term of it need mention
   (`state_rule`, `Block::rules`): the lemma of each rule of computation,
-  and the member that reads the number of an integer of a fixed type.
-  Each is a mention, copied by `freeze` as any term, so the member is
-  an import and has a site where its block has levels.
+  and each member of a role a rule asks for by the member the role
+  names (`Known::stating`, `Stating`): what reads the number of an
+  integer of a fixed type, `from_bits`, the words of `rep`, a fraction
+  type and its laws. Each is a mention, copied by `freeze` as any term,
+  so the member is an import and has a site where its block has
+  levels.
 - `arithmetic.rs` is the problem a decided hole is read into (unknowns
   of two sorts, facts strict or not, differences, guarded facts, which
   unknowns stand for products)

@@ -10,7 +10,7 @@
 //!   `address_rep(at)` and the cells of an array `rep_cells(cells)`,
 //!   whatever the value: each a definition of the library stated
 //!   `RepWord`, which the block in work states it read
-//!   (`Run::rep_word`), since the two of `bytes.lus` are of a module the
+//!   (`Run::stated`), since the two of `bytes.lus` are of a module the
 //!   prelude cannot name. What a word gives is compared with the type
 //!   `rep` states before it is given, so a word of another type is no
 //!   answer;
@@ -30,11 +30,11 @@
 //! Time: O(the links of the layout read), each field a call of `rep`
 //! that waits until it is opened. Space: a value for each link.
 
-use luminus_terms::{Known, RepWord, Table};
+use luminus_terms::{Known, RepWord, Stating, Table};
 
 use crate::rules::check::Check;
 use crate::rules::run::{Run, Wrong};
-use crate::rules::value::{Arguments, Elimination, Head, Mention, NeutralNode, RigidNode, Value};
+use crate::rules::value::{Arguments, Elimination, Mention, RigidNode, Value};
 
 /// The constructors of `Layout`, by number (`layout.rs`).
 mod shape {
@@ -541,31 +541,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(of) = self.state.block_of(global) else {
             return Ok(None);
         };
-        let Some(mention) = self.run.rep_word(of, global.member, word) else {
+        let Some((read_global, read)) =
+            self.stated_mention(Stating::RepWord(word), of, global.member)?
+        else {
             return Ok(None);
         };
-        let read = self.evaluate(mention, crate::rules::value::Environment::EMPTY)?;
-        // A definition, which waits as its head until it is opened.
-        let read_global = match read {
-            Value::Neutral(neutral) => match self.state.region.neutrals[neutral.0] {
-                NeutralNode {
-                    head: Head::Definition(definition),
-                    elimination: None,
-                    ..
-                } => definition.global(),
-                _ => return Err(Wrong::NoRule),
-            },
-            _ => return Err(Wrong::NoRule),
-        };
-        match self.known_name(read_global) {
-            Some(Known::RepWord { word: stated, rep }) if stated == word => {
-                let named = self.companion(read_global, rep)?;
-                if !self.state.same_global(named, global) {
-                    return Err(Wrong::NoRule);
-                }
-            }
-            _ => return Err(Wrong::NoRule),
-        }
         // Its type at these arguments is the type `rep` states, by shape.
         let declared = self.state.type_by_rule(&self.run, read_global)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {

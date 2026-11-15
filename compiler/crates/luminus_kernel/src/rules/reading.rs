@@ -51,7 +51,7 @@
 //! **A fraction type** (`Known::Fraction`, `Part` and `Rational`) is read
 //! at the rational sort: the value of `x` is `top(x) / bottom(x)`. What
 //! the reading reads of it rests on the laws the block in work states its
-//! holes read (`Run::fraction`, `Run::fraction_law`), each checked by
+//! holes read (`Check::stated_mention`), each checked by
 //! reading its type (`stated_law`), so a law not stated reads less. With
 //! the bottoms above zero an order of the type is the fact of the
 //! difference, strict for `<`, read also as what its definition says of
@@ -98,7 +98,9 @@ use std::collections::HashMap;
 
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
-use luminus_terms::{Computed, FractionFunction, FractionLaw, Interpreted, Known};
+use luminus_terms::{
+    Computed, FractionFunction, FractionLaw, Interpreted, Known, LawKind, Stating,
+};
 
 use crate::rules::check::Check;
 use crate::rules::judgment::Bound;
@@ -200,32 +202,8 @@ enum Sort {
     Fraction(u32),
 }
 
-/// What kind of law of a fraction type a hole reads: the laws are
-/// `luminus_terms::FractionLaw`, of which `KeepsRatio` says whether it
-/// asks the top above zero.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum LawKind {
-    BottomPositive,
-    TopPositive,
-    KeepsRatio,
-    OneSpelling,
-}
-
-impl LawKind {
-    /// The kind of a law.
-    #[must_use]
-    pub fn of(law: FractionLaw) -> Self {
-        match law {
-            FractionLaw::BottomPositive => Self::BottomPositive,
-            FractionLaw::TopPositive => Self::TopPositive,
-            FractionLaw::KeepsRatio { .. } => Self::KeepsRatio,
-            FractionLaw::OneSpelling => Self::OneSpelling,
-        }
-    }
-}
-
 /// A fraction type a reading met (`Known::Fraction`), and the laws the
-/// block in work states its holes read of it (`Run::fraction_law`).
+/// block in work states its holes read of it (`Check::stated_mention`).
 #[derive(Clone, Copy, Debug)]
 struct FractionSort {
     former: Global,
@@ -1143,7 +1121,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The fraction type a type is, as a sort of the reading: met once,
     /// with the laws the block in work states its holes read of it
-    /// (`Run::fraction_law`). None for another type. O(the fractions met).
+    /// (`Check::stated_mention`). None for another type. O(the fractions met).
     fn fraction_sort(
         &mut self,
         reader: &mut Reader<R::Unknown>,
@@ -1161,37 +1139,39 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         // The member stated `Fraction` of it that the block states it
         // read.
-        let Some(mention) = self
-            .run
-            .fraction(self.state.block_of(former), former.member)
+        let Some(block) = self.state.block_of(former) else {
+            return Ok(None);
+        };
+        let Some((fraction, _)) = self.stated_mention(Stating::Fraction, block, former.member)?
         else {
             return Ok(None);
         };
-        let Value::Neutral(neutral) =
-            self.evaluate(mention, crate::rules::value::Environment::EMPTY)?
-        else {
+        let Some((_, top, bottom, signed)) = self.fraction_parts(fraction)? else {
             return Ok(None);
         };
-        let Head::Definition(mention) = self.state.region.neutrals[neutral.0].head else {
-            return Ok(None);
-        };
-        let fraction = mention.global();
-        let Some((of, top, bottom, signed)) = self.fraction_parts(fraction)? else {
-            return Ok(None);
-        };
-        if !self.state.same_global(of, former) {
-            return Ok(None);
-        }
         let block = self.state.block_of(fraction);
-        let law = |check: &mut Self, kind| check.run.fraction_law(block, fraction.member, kind);
-        let bottom_positive = law(self, LawKind::BottomPositive).is_some();
-        let top_positive = bottom_positive && law(self, LawKind::TopPositive).is_some();
+        let law = |check: &mut Self, kind| -> Result<Option<FractionLaw>, Wrong> {
+            let Some(block) = block else {
+                return Ok(None);
+            };
+            Ok(
+                match check.stated_mention(Stating::Law(kind), block, fraction.member)? {
+                    Some((law, _)) => match check.known_name(law) {
+                        Some(Known::FractionLaw { law, .. }) => Some(law),
+                        _ => None,
+                    },
+                    None => None,
+                },
+            )
+        };
+        let bottom_positive = law(self, LawKind::BottomPositive)?.is_some();
+        let top_positive = bottom_positive && law(self, LawKind::TopPositive)?.is_some();
         let functions = bottom_positive
-            && match law(self, LawKind::KeepsRatio) {
+            && match law(self, LawKind::KeepsRatio)? {
                 Some(FractionLaw::KeepsRatio { above }) => !above || top_positive,
                 _ => false,
             };
-        let one_spelling = bottom_positive && law(self, LawKind::OneSpelling).is_some();
+        let one_spelling = bottom_positive && law(self, LawKind::OneSpelling)?.is_some();
         reader.fractions.push(FractionSort {
             former,
             fraction,

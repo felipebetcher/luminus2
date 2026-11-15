@@ -33,7 +33,7 @@
 //! block is frozen (`definition.rs`), LUS2051 where it is none or where
 //! the head of its left side is of another module, and a rule a comparison
 //! reads is stated in the block as a mention of its lemma
-//! (`elaboration.rs`, `rule_read`).
+//! (`elaboration.rs`, `stated`).
 //!
 //! Visibility is checked here and nowhere else: a name of another module
 //! is found through `Module::field`, which answers LUS1005 for one that
@@ -49,7 +49,7 @@ use luminus_diagnostics::Diagnostic;
 use luminus_kernel::{Part, Rule, Rules, Symbol};
 use luminus_structures::{PersistentMap, WordBuildHasher};
 use luminus_syntax::{Node, Statement, Token};
-use luminus_terms::{Block, Member};
+use luminus_terms::{Block, Known, Member, Read as _, Stating, Target};
 
 use crate::roles::{Role, Roles};
 
@@ -319,6 +319,11 @@ pub struct Names {
     /// The role each member that plays one plays, by the address of its
     /// block: the other way of `roles`, for what prints a member.
     played: HashMap<(usize, Member), Role, WordBuildHasher>,
+    /// The role of each member that plays one a rule asks for by the
+    /// member it names (`Known::stating`), by that kind and the address
+    /// of the block and the member named: how the run answers
+    /// `Run::stated` (`elaboration.rs`).
+    pub(crate) stated: HashMap<(Stating, usize, Member), Role>,
     /// The place of each block added among them, by its address: a
     /// definition is above those of the blocks before its own in the
     /// order of the rules.
@@ -369,6 +374,7 @@ impl Names {
             rules: Rules::new(),
             roles: HashMap::new(),
             played: HashMap::default(),
+            stated: HashMap::new(),
             order: HashMap::default(),
             blocks: Vec::new(),
             shapes: HashMap::default(),
@@ -463,6 +469,14 @@ impl Names {
                 self.roles.insert(*role, (Arc::clone(block), *member));
                 self.played
                     .insert((Arc::as_ptr(block) as usize, *member), *role);
+                if let Some((stating, named)) = block.known(*member).and_then(Known::stating) {
+                    let (of, named) = match named {
+                        Target::Own(named) => (block, named),
+                        Target::Imported(import) => block.imported(import),
+                    };
+                    self.stated
+                        .insert((stating, Arc::as_ptr(of) as usize, named), *role);
+                }
             }
         }
         for export in &elaborated.exports {

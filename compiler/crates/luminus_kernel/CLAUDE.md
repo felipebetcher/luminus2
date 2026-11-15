@@ -543,7 +543,14 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `List`, `Sign`, `Width` and `FixedInteger`, and the functions computed
   in binary (`Computed`), each with the members its rule produces, and
   `stated_known` checks the shape the rule reads: nothing is taken on
-  trust, and no table of the run holds them.
+  trust, and no table of the run holds them. A member of a role that a
+  rule asks for by the member the role names (`Known::stating`) is one
+  the block in work states it read beside its terms (`Block::rules`),
+  and so is the lemma of a rule of computation: one key, the kind of
+  the role (`Stating`) and the member it names, asked through one hook
+  (`Run::stated`) and checked to be stated so (`Check::stated_mention`).
+  A rule that writes a member of the library into a term adds a
+  variant of `Stating`, and no map and no hook.
 - `numbers.rs` is numbers in binary. A value has one more kind of node,
   the literal: a closed `Natural`, a closed number more than a value, an
   integer of a fixed type, a list. The magnitudes are in one table of
@@ -582,8 +589,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   rule; its statement is checked by the reading itself at each run of
   constructors of its operands, of the `Integer` or the `Natural`
   (`stated_interpreted`). A fraction type is read at the rational sort,
-  by the laws the block states its holes read (`Run::fraction`,
-  `Run::fraction_law`, from `Block::rules`), each checked by reading its
+  by the laws the block states its holes read (`Check::stated_mention`),
+  each checked by reading its
   type (`stated_law`), and its functions and orders by their bodies
   (`stated_fraction_function`, `stated_fraction_order`). `depth(P)`
   (`Known::Depth`) is the nested maximum of the bounds `P` reaches
@@ -618,9 +625,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   it waits to be solved first (`Escape::Waits`).
 - The row of `Equal` at two integers of a fixed type is the equality of
   their numbers (`equality.rs`, `row_of_numbers`). The member that
-  reads the number is asked of the run (`Run::number_read`): the block
-  in work states it among what it read (`Block::rules`), and the rule
-  checks it is stated to read the number of that former.
+  reads the number is one the block in work states it read
+  (`Check::stated_mention`).
 - Proofs and tokens (`convert.rs`, `class.rs`). The class of a type says
   whether it is a proposition, a function type to one and a tuple of
   them included, and whether it is a token of one value. Two values that
@@ -773,8 +779,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the first call opened on the way whose head has a rule. The tree only
   proposes; the call is compared with the left side at the values found
   and is then the right side, both read under the mention of the lemma
-  that `Run::rule_read` gives. The kernel's run reads the mentions the
-  block states (`Block::rules`), each of a member of another block. A
+  that the block in work states it read (`Check::stated_mention`). A
   match that meets an unsolved unknown waits, and the comparison is
   stuck.
 - `rule_stands.rs` is what LUS2051 asks of a lemma that states a rule:

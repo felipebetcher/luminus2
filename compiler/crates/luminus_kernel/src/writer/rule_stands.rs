@@ -55,7 +55,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use luminus_terms::{
-    Block, Declaration, Form, Import, Member, Read, Target, Term, TermBuilder, Unknown,
+    Block, Declaration, Form, Import, Member, Read, Stating, Target, Term, TermBuilder, Unknown,
 };
 
 use luminus_structures::{GrowingStack, deeper, natural};
@@ -189,8 +189,10 @@ impl<'s> Run<'s> for Proposal<'s> {
         true
     }
 
-    fn rule_read(&mut self, rule: &'s Arc<Rule>) -> Option<Term> {
-        let (lemma, member) = (&rule.lemma, rule.member);
+    fn stated(&mut self, stating: Stating, lemma: &'s Arc<Block>, member: Member) -> Option<Term> {
+        if stating != Stating::Rule {
+            return None;
+        }
         let key = Symbol::of(lemma, member);
         if let Some(mention) = self.mentions.get(&key) {
             return Some(*mention);
