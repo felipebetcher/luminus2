@@ -127,6 +127,7 @@ fn from_hypotheses(
         made = crate::contents::length_steps(check, &reading, &mut stepped)?;
     }
     let mut answer = searched(check, &reading.problem);
+    let mut splits = Vec::new();
     // What the closure of the equations proves of the atoms read, where
     // the problem is not refuted without it: it only adds facts, so it is
     // asked where it can change the answer (`equality.rs`, `of_atoms`).
@@ -148,8 +149,9 @@ fn from_hypotheses(
                 _ => None,
             })
             .collect();
-        let of_closure =
+        let (of_closure, named) =
             crate::equality::of_atoms(check, (&atoms, &fractions, &reading.calls), &hypotheses)?;
+        splits = named;
         if !of_closure.is_empty() {
             hypotheses.extend(of_closure);
             let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
@@ -221,6 +223,7 @@ fn from_hypotheses(
                 message,
                 values: shown,
                 read,
+                splits,
             }))
         }
         Searched::Stopped => Ok(Answer::Fails(Failure::Stopped(

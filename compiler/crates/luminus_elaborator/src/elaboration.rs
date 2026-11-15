@@ -236,6 +236,9 @@ pub(crate) struct Attempt {
     kernel: Checkpoint,
     unknowns: crate::unknowns::Mark,
     logs: crate::logs::Mark,
+    /// How many inversions were met: those met since name values the
+    /// attempt made.
+    inversions: usize,
 }
 
 /// A name of the block in work.
@@ -348,6 +351,10 @@ pub(crate) struct Elaboration<'s> {
     /// of two numbers (`equality.rs`): that hole does not ask the closure
     /// again.
     pub(crate) closing: bool,
+    /// Each `match` on an unknown a comparison met against a value written
+    /// with a constructor, with that value: what the comparison inverts
+    /// once the rules give it back (`unify.rs`, `inverted`).
+    pub(crate) inversions: Vec<(Unknown, Value<Unknown>, Value<Unknown>)>,
     /// What the outermost goal the driver asks may still spend, with
     /// every goal asked while it is: one budget for the whole question
     /// (`deciders.rs`); none where no goal is asked.
@@ -502,6 +509,7 @@ impl<'s> Elaboration<'s> {
             context: Context::default(),
             of_statement: OfStatement::default(),
             closing: false,
+            inversions: Vec::new(),
             searching: None,
             cycles: crate::termination::Cycles::default(),
             places: Vec::new(),
@@ -1082,8 +1090,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
         expected: Value<Unknown>,
         on: Unknown,
     ) -> Result<(), Refusal<Unknown>> {
-        crate::unify::comparison_waits(check, found, expected, on);
-        Ok(())
+        crate::unify::comparison_stuck(check, found, expected, on)
     }
 
     fn kind_unknown(&mut self) -> Option<Unknown> {
@@ -1260,10 +1267,12 @@ pub(crate) fn attempt<'s>(check: &mut Ck<'s>) -> Attempt {
     let run = check.run_mut();
     let unknowns = run.unknowns.mark();
     let logs = run.logs.mark();
+    let inversions = run.inversions.len();
     Attempt {
         kernel,
         unknowns,
         logs,
+        inversions,
     }
 }
 
@@ -1283,6 +1292,7 @@ pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt) {
     run.differ = None;
     run.unknowns.give_up(&mut run.writer, attempt.unknowns);
     run.logs.truncate(attempt.logs);
+    run.inversions.truncate(attempt.inversions);
     check.rollback(attempt.kernel);
 }
 

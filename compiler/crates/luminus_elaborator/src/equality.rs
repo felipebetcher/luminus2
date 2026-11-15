@@ -38,6 +38,18 @@
 //! given back to the closure. A member with no body, as `natural` of a
 //! fixed integer, is a head as a call that does not unfold is.
 //!
+//! **A call meets a constructor.** A call whose argument's class holds a
+//! constructor or a closed number is equal to what the call computes to
+//! at it (`reduced`), its proof a congruence the kernel reads by
+//! conversion: `x == [a, b]` gives `contents(x) == [.Initialized(a),
+//! .Initialized(b)]`.
+//!
+//! **What it names for cases.** Where the goal is not proved, the closure
+//! names the variable each inverted call in a class with a constructor
+//! waits on, and the pairs of numbers the arithmetic did not decide
+//! (`splits_named`), and the values it read, where cases look
+//! (`calls_read`).
+//!
 //! **Casts.** Where two calls would be one but at a cast position, the
 //! argument of the one is cast to the type the other's has there and read
 //! as a node (`language/theory.md`, a field whose type mentions earlier
@@ -105,7 +117,7 @@ use luminus_kernel::{
 };
 use luminus_terms::{Member, Read as _, Target as Import, Unknown};
 
-use crate::deciders::{self, Answer, Failure, Proof};
+use crate::deciders::{self, Answer, Failure, Proof, Split};
 use crate::elaboration::{Ck, Elab};
 use crate::roles::Role;
 
@@ -190,9 +202,13 @@ struct Reader {
     /// The records being read as their constructor, so that one which
     /// reaches itself through its fields is read once.
     expanding: Vec<(usize, Member)>,
+    /// How many times a reading met a record being expanded and read it
+    /// as a leaf, which it does not read as elsewhere.
+    cuts: u64,
     /// The node of each value read plain or not, with the type it was
-    /// read at, where no record was being expanded: a value two places
-    /// share, as both operands of `self(w1) + self(w1)`, is read once.
+    /// read at, where its reading met no record being expanded: a value
+    /// two places share, as both operands of `self(w1) + self(w1)`, is
+    /// read once, inside the expansion of a record as outside.
     interned: HashMap<(Value<Unknown>, bool), (Value<Unknown>, Node)>,
     /// Each former whose constructors were met, numbered.
     formers: HashMap<(usize, Member), u32>,
@@ -263,7 +279,7 @@ pub(crate) fn closure(check: &mut Ck<'_>, goal: &deciders::Goal<'_>) -> Elab<Ans
     Ok(match search(check, &lemmas, &opened, &hypotheses)? {
         Searched::Found(steps, result) => Answer::Proved(Proof { steps, result }),
         Searched::Stopped(budget) => Answer::Fails(Failure::Stopped(budget)),
-        Searched::Unproved(place) => {
+        Searched::Unproved(place, read, splits) => {
             let message = match opened.goal {
                 Goal::Equal { left, right, .. } => {
                     let left = crate::printer::printed(check, left);
@@ -277,7 +293,13 @@ pub(crate) fn closure(check: &mut Ck<'_>, goal: &deciders::Goal<'_>) -> Elab<Ans
                 }
                 Goal::Empty => Message::new("the hypotheses in scope do not contradict each other"),
             };
-            Answer::Fails(Failure::refuted(Code::EqualityHoleFails, message))
+            Answer::Fails(Failure::Refuted {
+                code: Code::EqualityHoleFails,
+                message,
+                values: String::new(),
+                read,
+                splits,
+            })
         }
     })
 }
@@ -298,9 +320,9 @@ pub(crate) fn of_atoms(
     check: &mut Ck<'_>,
     (atoms, fractions, calls): ReadAtoms<'_>,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
-) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+) -> Elab<Of> {
     if (atoms.is_empty() && fractions.is_empty() && calls.is_empty()) || check.run().closing {
-        return Ok(Vec::new());
+        return Ok(Of::default());
     }
     let mut equations = Vec::new();
     for &(proof, type_) in hypotheses {
@@ -309,10 +331,10 @@ pub(crate) fn of_atoms(
         }
     }
     if equations.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Of::default());
     }
     let Some(lemmas) = lemmas(check)? else {
-        return Ok(Vec::new());
+        return Ok(Of::default());
     };
     let mut types = [None, None];
     for (at, name) in [Role::Natural, Role::Integer].into_iter().enumerate() {
@@ -325,7 +347,7 @@ pub(crate) fn of_atoms(
     let mut nodes = Vec::with_capacity(atoms.len());
     for &(atom, integer) in atoms {
         let Some(type_) = types[usize::from(integer)] else {
-            return Ok(Vec::new());
+            return Ok(Of::default());
         };
         nodes.push(intern(check, &mut reader, atom, type_)?);
     }
@@ -352,29 +374,28 @@ pub(crate) fn of_atoms(
         exchanged(check, &mut reader, &lemmas, hypotheses, &mut exchange, None)?,
         Closed::Consistent
     ) {
-        return Ok(Vec::new());
+        return Ok(Of::default());
     }
+    let splits = splits_named(check, &reader, &exchange)?;
     let mut made = exchange.shared;
-    // A call whose arguments the closure proves equal to closed values,
-    // where the call on those computes to a number.
-    for &node in &nodes {
-        if closed_in_class(check, &reader, node)?.is_some() {
-            continue;
-        }
-        if let Some(proof) = on_closed(check, &mut reader, &lemmas, node, true)? {
-            made.push(proof);
-        }
-    }
     // Last, a product, a quotient or a remainder with an operand the
     // closure proves equal to a closed number: the call with that number
     // in its place, which the reading reads by a literal.
     for &node in &read_calls {
-        if let Some(proof) = on_closed(check, &mut reader, &lemmas, node, false)? {
-            made.push(proof);
+        let replaced = closed_arguments(check, &reader, node)?;
+        if replaced.is_empty() {
+            continue;
+        }
+        if let Some((given, _)) = on_values(check, &mut reader, &lemmas, node, &replaced, false)? {
+            made.push((given.proof, given.type_));
         }
     }
-    Ok(made)
+    Ok((made, splits))
 }
+
+/// What the closure makes of the atoms of a reading: the hypotheses, and
+/// the splits it names for cases.
+pub(crate) type Of = (Vec<(Value<Unknown>, Value<Unknown>)>, Vec<Split>);
 
 /// The atoms of a reading, each with whether it is of the `Integer`, its
 /// atoms of a fraction type, and the products, quotients and remainders
@@ -401,6 +422,7 @@ fn new_reader(check: &mut Ck<'_>) -> Reader {
         tuples: Vec::new(),
         fields: Vec::new(),
         expanding: Vec::new(),
+        cuts: 0,
         interned: HashMap::new(),
         formers: HashMap::new(),
         quotient,
@@ -485,19 +507,15 @@ fn solved_hole(
     }
 }
 
-/// Where a call has compared arguments the closure proves equal to
-/// closed values: the proof that it is the call on those, a congruence,
-/// and its type. Where `computes`, only where the call on those computes
-/// to a number, which the type of the hole reads by computation.
-fn on_closed(
+/// The compared arguments of a call that the closure proves equal to
+/// closed values, each with its position, its node and the closed node.
+fn closed_arguments(
     check: &mut Ck<'_>,
-    reader: &mut Reader,
-    lemmas: &Lemmas,
+    reader: &Reader,
     node: Node,
-    computes: bool,
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+) -> Elab<Vec<(usize, Node, Node)>> {
     let Some((head, arguments)) = reader.closure.applied(node) else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     let arguments = arguments.to_vec();
     let positions = reader.closure.head_form(head).positions.clone();
@@ -515,30 +533,56 @@ fn on_closed(
             replaced.push((position, argument, closed));
         }
     }
-    if replaced.is_empty() {
+    Ok(replaced)
+}
+
+/// A call with arguments replaced by nodes of their classes, each a
+/// position, the node and the node in its place: the proof that the call
+/// is the call on those, a congruence, its type, and where `computes`
+/// the node of what that call computes to, the right side of the
+/// equation, which conversion reads. None where it computes to nothing
+/// new, or where the rules refuse the proof.
+fn on_values(
+    check: &mut Ck<'_>,
+    reader: &mut Reader,
+    lemmas: &Lemmas,
+    node: Node,
+    replaced: &[(usize, Node, Node)],
+    computes: bool,
+) -> Elab<Option<(Given, Option<Node>)>> {
+    let Some((head, arguments)) = reader.closure.applied(node) else {
         return Ok(None);
-    }
+    };
+    let arguments = arguments.to_vec();
     let value_of = |reader: &Reader, at: Node| reader.nodes[at.0 as usize].value;
     let left_values: Vec<Value<Unknown>> =
         arguments.iter().map(|&at| value_of(reader, at)).collect();
     let mut right_values = left_values.clone();
-    for &(position, _, closed) in &replaced {
-        right_values[position] = value_of(reader, closed);
+    let mut right_nodes = arguments.clone();
+    for &(position, _, value) in replaced {
+        right_values[position] = value_of(reader, value);
+        right_nodes[position] = value;
     }
     let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
         return Ok(None);
     };
-    let on_closed = check.member_applied(import, &right_values)?.0;
+    let on_values = check.member_applied(import, &right_values)?.0;
     let of = reader.nodes[node.0 as usize].type_;
-    let number = match computes {
+    let (computed, right) = match computes {
         true => {
-            let computed_node = intern(check, reader, on_closed, of)?;
-            if !closed(check, reader, computed_node)? {
+            let computed = intern(check, reader, on_values, of)?;
+            // A call that computes to nothing new is the congruence the
+            // closure takes.
+            let same = reader
+                .closure
+                .applied(computed)
+                .is_some_and(|(at, nodes)| at == head && nodes == right_nodes.as_slice());
+            if same || reader.closure.equal(node, computed) {
                 return Ok(None);
             }
-            reader.nodes[computed_node.0 as usize].value
+            (Some(computed), reader.nodes[computed.0 as usize].value)
         }
-        false => on_closed,
+        false => (None, on_values),
     };
     let read = &reader.nodes[node.0 as usize];
     let (of, atom) = (read.type_, read.value);
@@ -550,8 +594,8 @@ fn on_closed(
         placed: HashMap::new(),
     };
     let mut proofs = Vec::with_capacity(replaced.len());
-    for &(position, argument, closed) in &replaced {
-        let place = proof_of(check, reader, lemmas, &mut writing, argument, closed)?;
+    for &(position, argument, value) in replaced {
+        let place = proof_of(check, reader, lemmas, &mut writing, argument, value)?;
         proofs.push((position as u32, place));
     }
     let called = Called {
@@ -565,11 +609,81 @@ fn on_closed(
         &mut writing,
         &called,
         (left_values, atom),
-        (&right_values, on_closed),
+        (&right_values, on_values),
         &proofs,
     )?;
-    let type_ = check.member_applied(lemmas.equal, &[of, atom, number])?.0;
-    solved_hole(check, type_, &writing, place)
+    let type_ = check.member_applied(lemmas.equal, &[of, atom, right])?.0;
+    Ok(solved_hole(check, type_, &writing, place)?
+        .map(|(proof, type_)| (Given { proof, type_ }, computed)))
+}
+
+/// Each call with a compared argument whose class holds a constructor or
+/// a closed number, made equal to what the call computes to there
+/// (`language/proofs.md`, Decided equality, Constructors): `x == [a, b]`
+/// gives `contents(x) == [.Initialized(a), .Initialized(b)]`. Each call
+/// with each choice of values once; whether one was made. O(the calls,
+/// each argument's class, and what a call made computes to).
+fn reduced(
+    check: &mut Ck<'_>,
+    reader: &mut Reader,
+    lemmas: &Lemmas,
+    exchange: &mut Exchange,
+) -> Elab<bool> {
+    let mut new = false;
+    let count = reader.nodes.len();
+    for at in 0..count {
+        let node = Node(at as u32);
+        let Some((head, arguments)) = reader.closure.applied(node) else {
+            continue;
+        };
+        let form = reader.closure.head_form(head);
+        if form.constructor.is_some()
+            || !matches!(reader.callees[head.0 as usize].kind, Calls::Member(_))
+        {
+            continue;
+        }
+        let arguments = arguments.to_vec();
+        let positions = form.positions.clone();
+        let mut replaced = Vec::new();
+        // A node of the class of an argument is of its type, so a cast
+        // position takes it as a compared one does.
+        for (position, &argument) in arguments.iter().enumerate() {
+            if !matches!(
+                positions[position],
+                Position::Compared { .. } | Position::Cast { .. }
+            ) {
+                continue;
+            }
+            // A closed value computes the call the furthest.
+            let value = match closed_in_class(check, reader, argument)? {
+                Some(closed) => Some(closed),
+                None => reader.closure.constructor_in(argument),
+            };
+            if let Some(value) = value
+                && value != argument
+            {
+                replaced.push((position, argument, value));
+            }
+        }
+        if replaced.is_empty() {
+            continue;
+        }
+        let key: Vec<u32> = std::iter::once(node.0)
+            .chain(replaced.iter().map(|&(_, _, value)| value.0))
+            .collect();
+        if !exchange.reduced.insert(key) {
+            continue;
+        }
+        if let Some((given, Some(computed))) =
+            on_values(check, reader, lemmas, node, &replaced, true)?
+        {
+            let place = reader.closure.equation(node, computed);
+            debug_assert_eq!(place as usize, reader.equations.len());
+            reader.equations.push(given);
+            new = true;
+        }
+    }
+    Ok(new)
 }
 
 /// The lemmas of the library a proof is written with; none where the
@@ -628,8 +742,10 @@ enum Searched {
     Found(Vec<ProofStep>, Part),
     /// This budget was spent: nothing is known.
     Stopped(Budget),
-    /// Not proved: where the two sides differ, as a message says it.
-    Unproved(String),
+    /// Not proved: where the two sides differ, as a message says it, the
+    /// values of the calls the closure read, where cases look, and the
+    /// splits it names.
+    Unproved(String, Vec<Value<Unknown>>, Vec<Split>),
 }
 
 /// The closure of the hypotheses and the goal, and the proof it finds.
@@ -684,9 +800,19 @@ fn search(
             Part::Step(place)
         }
         (None, Some((left, right))) => {
-            return Ok(Searched::Unproved(differ_at(&reader, left, right)));
+            let splits = splits_named(check, &reader, &exchange)?;
+            let read = calls_read(&reader);
+            return Ok(Searched::Unproved(
+                differ_at(&reader, left, right),
+                read,
+                splits,
+            ));
         }
-        (None, None) => return Ok(Searched::Unproved(String::new())),
+        (None, None) => {
+            let splits = splits_named(check, &reader, &exchange)?;
+            let read = calls_read(&reader);
+            return Ok(Searched::Unproved(String::new(), read, splits));
+        }
     };
     Ok(Searched::Found(writing.steps, result))
 }
@@ -702,14 +828,20 @@ struct Exchange {
     /// a forest whose trees are what it knows, by a hypothesis it reads,
     /// an equation stated or one it proved.
     known: Vec<u32>,
-    /// The equations given to the closure that were read into `known`.
-    given: u32,
+    /// Whether the equations of the hypotheses, given to the closure
+    /// before the exchange began, were read into `known`.
+    hypotheses_read: bool,
     /// Each pair of numbers asked of the arithmetic, with how many
     /// equations had been stated when it was asked: asked again only once
     /// more are.
     asked: HashMap<(Node, Node), usize>,
     /// The pairs of calls asked cast.
     cast: Vec<(Node, Node)>,
+    /// The pairs asked of the arithmetic that it did not prove equal.
+    undecided: Vec<(Node, Node)>,
+    /// Each call made equal to what it computes to, with the nodes put
+    /// in place of its arguments (`reduced`).
+    reduced: std::collections::HashSet<Vec<u32>>,
     /// Whether each node is of a number type the arithmetic reads.
     numbers: HashMap<Node, bool>,
 }
@@ -800,7 +932,7 @@ fn exchanged(
             return Ok(Closed::Consistent);
         }
         shared(check, reader, lemmas, exchange)?;
-        let mut new = false;
+        let mut new = reduced(check, reader, lemmas, exchange)?;
         let mut known: Option<Vec<(Value<Unknown>, Value<Unknown>)>> = None;
         for (left, right) in reader.closure.numbers_asked() {
             if exchange.asked.get(&(left, right)) == Some(&exchange.shared.len()) {
@@ -811,10 +943,13 @@ fn exchanged(
                 hypotheses.iter().chain(&exchange.shared).copied().collect()
             });
             if let Some(proof) = numbers_equal(check, reader, lemmas, known, left, right)? {
+                exchange.know(left, right);
                 let place = reader.closure.equation(left, right);
                 debug_assert_eq!(place as usize, reader.equations.len());
                 reader.equations.push(proof);
                 new = true;
+            } else if !exchange.undecided.contains(&(left, right)) {
+                exchange.undecided.push((left, right));
             }
         }
         // Two calls one but at a cast position: the argument of the one
@@ -835,10 +970,65 @@ fn exchanged(
     }
 }
 
+/// The values the closure read that are no constructor, each once: what
+/// a `match` may wait on, where cases look first (`Failure::Refuted`,
+/// `read`), so that they walk no term twice. O(the nodes).
+fn calls_read(reader: &Reader) -> Vec<Value<Unknown>> {
+    (0..reader.nodes.len())
+        .filter(|&at| {
+            reader
+                .closure
+                .applied(Node(at as u32))
+                .is_none_or(|(head, _)| reader.closure.head_form(head).constructor.is_none())
+        })
+        .map(|at| reader.nodes[at].value)
+        .collect()
+}
+
+/// The splits the closure names for cases where it does not prove its
+/// goal (`deciders::Split`): first the variable each inverted call waits
+/// on, where the call is in a class with a constructor; then each pair
+/// of numbers the arithmetic did not prove equal and the closure did not
+/// make one. O(the calls in a class with a constructor, each inverted
+/// once by `cases::inverse`, and the pairs).
+fn splits_named(check: &mut Ck<'_>, reader: &Reader, exchange: &Exchange) -> Elab<Vec<Split>> {
+    let mut splits = Vec::new();
+    let mut inverted: Vec<Local<Unknown>> = Vec::new();
+    for at in 0..reader.nodes.len() {
+        let node = Node(at as u32);
+        let Some((head, _)) = reader.closure.applied(node) else {
+            continue;
+        };
+        if reader.closure.head_form(head).constructor.is_some()
+            || reader.closure.constructor_in(node).is_none()
+        {
+            continue;
+        }
+        let call = reader.nodes[at].value;
+        if let Some((variable, _)) = crate::cases::inverse(check, call)?
+            && !inverted.contains(&variable)
+        {
+            inverted.push(variable);
+            splits.push(Split::Inverted(variable));
+        }
+    }
+    for &(left, right) in &exchange.undecided {
+        if reader.closure.equal(left, right) {
+            continue;
+        }
+        let (of, left, right) = (
+            reader.nodes[left.0 as usize].type_,
+            reader.nodes[left.0 as usize].value,
+            reader.nodes[right.0 as usize].value,
+        );
+        splits.push(Split::Equality { of, left, right });
+    }
+    Ok(splits)
+}
+
 /// States to the arithmetic, of each class, each node of a number type
-/// it does not know equal to the first of its class, and records what it
-/// knows: the equations of numbers given to the closure, which the
-/// arithmetic reads or proved. O(the nodes, and the explanation of each
+/// it does not know equal to the first of its class, having first
+/// recorded the equations of the hypotheses, which it reads. O(the nodes, and the explanation of each
 /// equation stated).
 fn shared(
     check: &mut Ck<'_>,
@@ -846,11 +1036,16 @@ fn shared(
     lemmas: &Lemmas,
     exchange: &mut Exchange,
 ) -> Elab<()> {
-    while exchange.given < reader.closure.given_count() {
-        let (left, right) = reader.closure.given(exchange.given);
-        exchange.given += 1;
-        if exchange.is_number(check, reader, left) {
-            exchange.know(left, right);
+    // The equations the closure was given before the exchange are of the
+    // hypotheses, which the arithmetic reads; those it gives itself since,
+    // of a call computed or of a cast, it does not.
+    if !exchange.hypotheses_read {
+        exchange.hypotheses_read = true;
+        for place in 0..reader.closure.given_count() {
+            let (left, right) = reader.closure.given(place);
+            if exchange.is_number(check, reader, left) {
+                exchange.know(left, right);
+            }
         }
     }
     let mut firsts: HashMap<Node, Node> = HashMap::new();
@@ -1052,9 +1247,10 @@ fn intern_plain<'s>(
     check.nested(|check| intern_level(check, reader, value, type_, true))
 }
 
-/// The node of a value, or the one it was read as before. Inside the
-/// expansion of a record a value may read as a leaf that it does not read
-/// as outside, so what is read there is not kept.
+/// The node of a value, or the one it was read as before. A reading that
+/// met a record being expanded read it as a leaf, which it does not read
+/// as elsewhere, so that reading is not kept; any other is, inside an
+/// expansion as outside.
 fn intern_level<'s>(
     check: &mut Ck<'s>,
     reader: &mut Reader,
@@ -1068,8 +1264,9 @@ fn intern_level<'s>(
     {
         return Ok(node);
     }
+    let cuts = reader.cuts;
     let node = intern_once(check, reader, value, type_, plain)?;
-    if reader.expanding.is_empty() {
+    if reader.cuts == cuts {
         reader.interned.insert(key, (type_, node));
     }
     Ok(node)
@@ -1409,6 +1606,7 @@ fn eta<'s>(
         former.member,
     );
     if reader.expanding.contains(&key) {
+        reader.cuts += 1;
         return Ok(None);
     }
     let Ok(Some(built)) = check

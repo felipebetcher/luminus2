@@ -824,7 +824,7 @@ pub(crate) fn checked(
         Ok(checked) => return Ok(checked),
         Err(luminus_kernel::Mismatched(typed)) => typed,
     };
-    let typed = match crate::arrays::cells_where_array(check, node, typed, wanted)? {
+    let typed = match crate::arrays::cells_where_array(check, node, typed, expected)? {
         Ok(sized) => return Ok(sized),
         Err(typed) => typed,
     };

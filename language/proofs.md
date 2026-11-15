@@ -71,7 +71,8 @@ prove it, and in each branch it is asked again, split again where it still
 waits. A field a split gives is split again only at a type of another
 former than the splits it comes from, so `power_of_two(x)` splits `x` and
 not the predecessor its second case computes to: a case deeper is written
-with a `match`. The branches are a budget, `splits`
+with a `match`. A split of an inversion ([Decided equality](#decided-equality),
+Inversion) is taken whatever splits it comes from, since one case of it lives. The branches are a budget, `splits`
 ([Limits](errors.md#limits)).
 
 **Disjunction.** A goal that is an erased `type` of two constructors or
@@ -303,7 +304,16 @@ hypothesis: the closure uses what a program calls, and instantiates none.
 they both see, to a fixpoint. A number inside a term the closure reads is
 named first, so `Equal(.Some(a), .Some(b + 1))` gives `a == b + 1`, and two
 `Natural`, `Integer` or `Part` arguments are equal where the arithmetic decides
-it. An equation or a difference of a type with a view is read through the view.
+it. A call of an operation of a number is one number to the closure, which it
+does not open. An equation or a difference of a type with a view is read
+through the view. The integers are not convex: `1 <= x`, `x <= 2`,
+`g(1) == a` and `g(2) == a` give `g(x) == a` with neither `x == 1` nor `x == 2`
+implied. Where the two procedures do not prove a goal, two numbers that would
+make two calls one, and that neither proves equal, are split on by cases: the
+`match` on the decision of their equation, each branch asked again with its
+side among the hypotheses ([Decided holes](#decided-holes), Cases).
+Within the budget of the splits this decides every goal the two theories
+together decide.
 
 **Constructors.** These hold of every `type`, one with an index too: they are
 how `Equal` computes
@@ -328,9 +338,12 @@ call is not injective, but for the inversion below.
   [Decided arithmetic](#decided-arithmetic) reads. A parameter of a goal of
   function type is read as it stands.
 
-**Inversion.** A definition whose body is a `match` on one parameter, each
-branch giving a value whose head is a constructor no other branch gives, is
-inverted, by unification and by decided equality alike. Where a call of it is
+**Inversion.** A call that waits on a `match` on a variable, each case of
+the variable computing it to a value whose head is a constructor no other case
+gives, is inverted, by unification and by decided equality alike: a definition
+whose body is a `match` on one parameter, each branch giving a distinct head,
+is one. Decided equality inverts by cases on the variable, every case but one
+refuted by disjointness, taken whatever splits it comes from. Where a call of it is
 equal to a value with one of those heads, its argument is the pattern of that
 branch, with new unknowns for its variables, and the value of the branch is
 equal to the value. So `contents(x)` equal to a list of cells all

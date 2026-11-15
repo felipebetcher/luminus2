@@ -383,6 +383,13 @@ impl Closure {
         self.class[node.0 as usize]
     }
 
+    /// A node of the class of a node that is a call of a constructor,
+    /// where the class holds one.
+    #[must_use]
+    pub fn constructor_in(&self, node: Node) -> Option<Node> {
+        self.constructor[self.class[node.0 as usize].0 as usize]
+    }
+
     /// The difference given in a place.
     #[must_use]
     pub fn difference_given(&self, place: u32) -> (Node, Node) {

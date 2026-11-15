@@ -54,3 +54,10 @@ Coin = linear type { Heads, Tails };
 copied = function (cells: Array(u64, 2)) -> (one: Array(u64, 2), other: Array(u64, 2)) { (one = cells, other = cells) };
 kept = function (coins: Array(Coin, 2)) -> (one: Array(Coin, 2), other: Array(Coin, 2)) { (one = coins, other = coins) }; //~ ERROR LUS4001
 none = function (coins: Array(Coin, 0)) -> (one: Array(Coin, 0), other: Array(Coin, 0)) { (one = coins, other = coins) };
+
+// A list of values where cells are expected is `contents(items)`, the
+// list of its full cells, its length that of the items.
+listed = function (items: List(u64), long: length(items) == 3) -> Unit {
+    cells: ghost Array(u64, 3) = items;
+    .()
+};

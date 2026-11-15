@@ -211,10 +211,7 @@ fn fields_proved(
             crate::elaboration::keep(check, trial);
             Ok(Ok(proof))
         }
-        Ok(Err(answer)) => {
-            crate::elaboration::give_up(check, trial);
-            Ok(Err(answer))
-        }
+        Ok(Err(answer)) => Ok(Err(crate::deciders::given_up(check, trial, answer))),
         Err(stop) => Err(crate::elaboration::stopped(check, trial, stop)),
     }
 }

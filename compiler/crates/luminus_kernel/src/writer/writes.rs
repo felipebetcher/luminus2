@@ -120,12 +120,42 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         value: Value<Unknown>,
         renaming: Option<Renaming>,
     ) -> Result<Result<(), Escape>, Wrong> {
+        self.solve_written(unknown, |check| match renaming {
+            Some(renaming) => quote_renamed(check, value, unknown, renaming),
+            None => quote(check, value, Target::ScopeOf(unknown)),
+        })
+    }
+
+    /// The rule of a solution of an unknown applied to distinct variables
+    /// out of its scope: it is the function of them whose body is the
+    /// value the comparison found (`quote_over_spine`), at its type, a
+    /// function type of as many binders.
+    ///
+    /// # Errors
+    ///
+    /// What writing the value back refuses.
+    pub fn solve_to_spine(
+        &mut self,
+        unknown: Unknown,
+        type_: Value<Unknown>,
+        spine: &[crate::rules::value::Local<Unknown>],
+        value: Value<Unknown>,
+    ) -> Result<Result<(), Escape>, Wrong> {
+        self.solve_written(unknown, |check| {
+            crate::writer::quote::quote_over_spine(check, value, unknown, type_, spine)
+        })
+    }
+
+    /// Solves an unknown to the term `write` writes in its scope, what
+    /// writing did given up where it cannot be written.
+    fn solve_written(
+        &mut self,
+        unknown: Unknown,
+        write: impl FnOnce(&mut Self) -> Result<Term, Escape>,
+    ) -> Result<Result<(), Escape>, Wrong> {
         let trial = R::attempt(self);
         let mentions = self.recursion.own_written;
-        let written = match renaming {
-            Some(renaming) => quote_renamed(self, value, unknown, renaming),
-            None => quote(self, value, Target::ScopeOf(unknown)),
-        };
+        let written = write(self);
         match written {
             Ok(term) => {
                 R::keep(self, trial);

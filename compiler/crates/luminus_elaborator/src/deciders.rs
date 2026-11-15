@@ -191,20 +191,66 @@ pub(crate) enum Failure {
         /// into, as the atoms of a reading: where a proof by cases looks
         /// first (`cases.rs`). Empty where it reports none.
         read: Vec<Value<Unknown>>,
+        /// The splits the decider names, which cases takes before any
+        /// other (`cases.rs`).
+        splits: Vec<Split>,
     },
     /// The search spent this budget: nothing is known of the goal.
     Stopped(Budget),
 }
 
 impl Failure {
+    /// The failure out of an attempt given up: the values it read and the
+    /// splits it named are dropped, since they may be values the attempt
+    /// made.
+    pub(crate) fn given_up(self) -> Self {
+        match self {
+            Self::Refuted {
+                code,
+                message,
+                values,
+                ..
+            } => Self::Refuted {
+                code,
+                message,
+                values,
+                read: Vec::new(),
+                splits: Vec::new(),
+            },
+            stopped @ Self::Stopped(_) => stopped,
+        }
+    }
+
     pub(crate) fn refuted(code: Code, message: Message) -> Self {
         Self::Refuted {
             code,
             message,
             values: String::new(),
             read: Vec::new(),
+            splits: Vec::new(),
         }
     }
+}
+
+/// A split a decider names for a proof by cases (`cases.rs`), which may
+/// prove where the decider did not.
+#[derive(Clone, Copy)]
+pub(crate) enum Split {
+    /// A variable a call waits on by a `match` whose every case computes
+    /// to another constructor head, the call being equal to a value of
+    /// one of those heads (`language/proofs.md`, Decided equality,
+    /// Inversion): every case but one is refuted by disjointness, so the
+    /// split is taken whatever splits it comes from.
+    Inverted(Local<Unknown>),
+    /// Two numbers that would make two calls one, which the arithmetic
+    /// neither proves equal nor apart (`language/proofs.md`, Two
+    /// procedures): split on the decision of their equation, as theory
+    /// combination splits a disjunction of equalities.
+    Equality {
+        of: Value<Unknown>,
+        left: Value<Unknown>,
+        right: Value<Unknown>,
+    },
 }
 
 /// The hypotheses of a scope a hole that waited kept, each its proof and
@@ -269,6 +315,8 @@ pub(crate) struct Within {
     /// Whether the facts of the atoms read are found by cases on this
     /// path already (`cases.rs`, `bounded`).
     pub(crate) bounded: bool,
+    /// The equations of numbers split on, on this path (`Split::Equality`).
+    pub(crate) decided: Vec<(Value<Unknown>, Value<Unknown>)>,
 }
 
 impl Goal<'_> {
@@ -296,15 +344,20 @@ impl Goal<'_> {
     ) -> Elab<Answer> {
         let mut hypotheses = self.hypotheses(check)?;
         hypotheses.extend_from_slice(more);
-        let (made, taken) = match self.within() {
-            Some(within) => (within.made.clone(), within.taken.clone()),
-            None => (Vec::new(), Vec::new()),
+        let (made, taken, decided) = match self.within() {
+            Some(within) => (
+                within.made.clone(),
+                within.taken.clone(),
+                within.decided.clone(),
+            ),
+            None => (Vec::new(), Vec::new(), Vec::new()),
         };
         let within = Within {
             hypotheses,
             made,
             taken,
             bounded,
+            decided,
         };
         check.nested(|check| {
             let (at_head, decider) = at_head(check, type_)?;
@@ -582,7 +635,8 @@ pub(crate) fn quietly(
             Ok(value) => Quietly::Proved(value),
             Err(_) => Quietly::Open,
         },
-        Ok((Outcome::Failed(failure), _)) => Quietly::Failed(failure),
+        // The attempt is given up below.
+        Ok((Outcome::Failed(failure), _)) => Quietly::Failed(failure.given_up()),
         Ok((Outcome::Open(_), _)) | Err(crate::elaboration::Stop::Refusal(_)) => Quietly::Open,
         Err(stop) => return Err(crate::elaboration::stopped(check, trial, stop)),
     };
@@ -769,24 +823,26 @@ pub(crate) fn proved(
             });
         }
     }
-    let read = match &answer {
-        Answer::Fails(Failure::Refuted { read, .. }) => read.clone(),
-        _ => Vec::new(),
+    let (read, splits) = match &answer {
+        Answer::Fails(Failure::Refuted { read, splits, .. }) => (read.clone(), splits.clone()),
+        _ => (Vec::new(), Vec::new()),
     };
-    Ok(match crate::cases::split(check, goal, when, &read)? {
-        Some(proved @ Answer::Proved(_)) => Asked {
-            answer: proved,
-            of_head: Some(answer),
+    Ok(
+        match crate::cases::split(check, goal, when, &read, &splits)? {
+            Some(proved @ Answer::Proved(_)) => Asked {
+                answer: proved,
+                of_head: Some(answer),
+            },
+            Some(stopped @ Answer::Fails(Failure::Stopped(_))) => Asked {
+                answer: stopped,
+                of_head: None,
+            },
+            _ => Asked {
+                answer,
+                of_head: None,
+            },
         },
-        Some(stopped @ Answer::Fails(Failure::Stopped(_))) => Asked {
-            answer: stopped,
-            of_head: None,
-        },
-        _ => Asked {
-            answer,
-            of_head: None,
-        },
-    })
+    )
 }
 
 /// The goal a type reaches at its head, read a step at a time, and the
@@ -1019,10 +1075,7 @@ fn one_constructor(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
             crate::elaboration::keep(check, trial);
             Ok(Answer::Proved(proof))
         }
-        Ok(Err(answer)) => {
-            crate::elaboration::give_up(check, trial);
-            Ok(answer)
-        }
+        Ok(Err(answer)) => Ok(given_up(check, trial, answer)),
         Err(stop) => Err(crate::elaboration::stopped(check, trial, stop)),
     }
 }
@@ -1173,13 +1226,49 @@ fn refuted(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     ))
 }
 
+/// Gives up an attempt and its answer: a failure leaves it with nothing it
+/// read, since what it read may be values the attempt made (`Failure::
+/// given_up`). Every decider that gives up an attempt and answers goes
+/// through here.
+pub(crate) fn given_up(
+    check: &mut Ck<'_>,
+    trial: crate::elaboration::Attempt,
+    answer: Answer,
+) -> Answer {
+    crate::elaboration::give_up(check, trial);
+    match answer {
+        Answer::Fails(failure) => Answer::Fails(failure.given_up()),
+        answer => answer,
+    }
+}
+
 /// The answer of two deciders asked in turn of one goal, the second where
 /// the first did not prove it: a proof, then a budget spent, then the
 /// failure of the first, which read the goal, then the second's answer.
+/// The splits the second names are kept with the first's failure.
 pub(crate) fn first_failure(first: Answer, second: Answer) -> Answer {
     match (first, second) {
         (_, proved @ Answer::Proved(_)) => proved,
         (_, stopped @ Answer::Fails(Failure::Stopped(_))) => stopped,
+        (
+            Answer::Fails(Failure::Refuted {
+                code,
+                message,
+                values,
+                read,
+                mut splits,
+            }),
+            Answer::Fails(Failure::Refuted { splits: more, .. }),
+        ) => {
+            splits.extend(more);
+            Answer::Fails(Failure::Refuted {
+                code,
+                message,
+                values,
+                read,
+                splits,
+            })
+        }
         (failed @ Answer::Fails(_), _) => failed,
         (_, second) => second,
     }

@@ -273,6 +273,50 @@ pub fn quote_renamed<'s, R: Writes<'s>>(
     .write(check, value)
 }
 
+/// Writes a value as a function of the variables of `spine`, in the scope
+/// of `unknown`, whose type is the function type `type_` of as many
+/// binders: each variable is written as the binder at its place, so the
+/// unknown applied to the variables is the value (Miller's pattern rule:
+/// an unknown applied to distinct variables out of its scope). A variable
+/// of the scope, or the unknown itself, escapes as it does in any
+/// solution. O(the binders and the value as a term).
+///
+/// # Errors
+///
+/// What writing the value refuses, and `OutOfScope` where the function
+/// type has another number of binders.
+pub fn quote_over_spine<'s, R: Writes<'s>>(
+    check: &mut Check<'s, R>,
+    value: Value<Unknown>,
+    unknown: Unknown,
+    type_: Value<Unknown>,
+    spine: &[Local<Unknown>],
+) -> Result<Term, Escape> {
+    let mut state = Quote {
+        target: Target::ScopeOf(unknown),
+        hidden: Vec::new(),
+        read: None,
+        bound: Vec::new(),
+        naming: 0,
+        named: Vec::new(),
+        abstracted: None,
+        defines: false,
+        in_place: false,
+        escaped: HashSet::default(),
+        unfolding: 0,
+    };
+    let builder = Quote::builder(check);
+    let depth = builder.unknown_depth(unknown);
+    let detached = builder.detach(depth);
+    let term = state.over_spine(check, value, type_, spine);
+    let builder = Quote::builder(check);
+    if term.is_err() {
+        builder.abandon(depth);
+    }
+    builder.attach(detached);
+    term
+}
+
 /// Writes a type as the motive of a `match`, in the scope as it is now:
 /// each value in it that converts with the scrutinee, which waits, is
 /// written as the binder of the motive, at `level`
@@ -542,6 +586,51 @@ impl Quote {
             (Binders::Function, Some(body)) => builder.function(kind, &binders, body),
             _ => builder.tuple_type(&binders),
         })
+    }
+
+    /// The function of the variables of `spine` whose body is `value`, its
+    /// binders those of the function type `type_` (`quote_over_spine`).
+    fn over_spine<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        value: Value<Unknown>,
+        type_: Value<Unknown>,
+        spine: &[Local<Unknown>],
+    ) -> Result<Term, Escape> {
+        let mut telescope = check.telescope(type_)?;
+        if telescope.count() as usize != spine.len() {
+            return Err(Escape::OutOfScope);
+        }
+        let mut binders = Vec::with_capacity(spine.len());
+        for &local in spine {
+            let shape = check.binder_shape(&telescope)?;
+            let binder_type = check.parameter(&telescope)?;
+            let binder_type = self.value(check, binder_type)?;
+            let default = match shape.default {
+                DefaultShape::Written => Default::Written,
+                DefaultShape::Found => Default::Found,
+                DefaultShape::Given(default) => Default::Given(self.value(check, default)?),
+            };
+            check.give(&mut telescope, Value::Local(local))?;
+            let builder = Self::builder(check);
+            let variable = builder.bind();
+            self.bound.push((local, builder.depth() - 1));
+            let name = shape.name.map(|name| builder.name(&name));
+            binders.push((
+                variable,
+                Binder {
+                    type_: binder_type,
+                    name,
+                    mark: shape.mark,
+                    constant: shape.constant,
+                    default,
+                },
+            ));
+        }
+        let body = self.value(check, value)?;
+        self.bound.clear();
+        let kind = check.kind_written(&telescope)?;
+        Ok(Self::builder(check).function(kind, &binders, body))
     }
 
     /// A body: its value, or where it is a sequence its statements in a

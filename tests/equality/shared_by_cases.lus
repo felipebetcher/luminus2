@@ -1,0 +1,12 @@
+// proofs.md, Two procedures: the integers are not convex. With x in 1..2
+// no equation of x is implied, yet g(x) == a holds: the closure names the
+// pair (x, 1), cases split on its decision, and in `.No` the arithmetic
+// implies x == 2.
+external g: function (n: Natural) -> Natural;
+two_values = function (x: Natural, a: Natural, low: 1 <= x, high: x <= 2, one: g(1) == a, two: g(2) == a) -> g(x) == a { _ };
+
+// A third value the hypotheses do not cover leaves the goal unproved: the
+// counterexample of the arithmetic, x = 3.
+three_values = function (x: Natural, a: Natural, low: 1 <= x, high: x <= 3, one: g(1) == a, two: g(2) == a) -> g(x) == a {
+    _ //~ ERROR LUS3001
+};

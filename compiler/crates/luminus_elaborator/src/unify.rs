@@ -25,6 +25,21 @@
 //! pattern: it waits on the unknown, and computes once another equation
 //! solves it.
 //!
+//! An unknown applied to distinct variables out of its scope, `?F(m)`
+//! against `t`, is solved to the function of them whose body is `t`
+//! (`spine`, `quote_over_spine` of the kernel): Miller's pattern rule for
+//! a spine, each variable written as the binder at its place.
+//!
+//! A `match` on an unknown, as `code(?b)` opens to, met against a value
+//! written with a constructor, is inverted where every constructor of the
+//! unknown's type makes the `match` compute to a value of another head
+//! (`inverted`, `language/proofs.md`, Decided equality, Inversion): the
+//! unknown is the constructor of the case whose head is the value's, at
+//! new unknowns for its fields, as Agda's injectivity analysis solves it.
+//! The rules record what they met (`Run::inversions`), and the comparison
+//! inverts it once they give it back, each constructor tried in an attempt
+//! given up.
+//!
 //! A comparison that waits is kept in a list threaded from the unknown it
 //! waits on, with the walks that wait on it (`walk.rs`); solving the
 //! unknown moves the list to a queue, which the driver empties after each
@@ -79,7 +94,9 @@
 //! ended so before what they type is read (`functions.rs`, `Before`).
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_kernel::{Conversion, Environment, Held, Refusal, Shape, Value, Wrong};
+use luminus_kernel::{
+    Conversion, EliminationShape, Environment, HeadShape, Held, Refusal, Shape, Value, Wrong,
+};
 use luminus_syntax::Expression;
 use luminus_terms::{Known, Unknown};
 
@@ -160,7 +177,29 @@ fn solved_with(
         }
     }
     let (Shape::Unknown { environment, .. }, flexible) = check.shape(flexible)? else {
-        // What eliminates the unknown computes once it is solved.
+        // The unknown applied to distinct variables out of its scope is
+        // the function of them (Miller's pattern rule).
+        if let Some(spine) = spine(check, unknown, flexible, home)?
+            && let Some(type_) = check.run().unknowns.entry(unknown).type_
+        {
+            return Ok(match check.solve_to_spine(unknown, type_, &spine, other)? {
+                Ok(()) => Conversion::Equal,
+                Err(Escape::Waits(on)) => Conversion::Stuck(on),
+                Err(_) => Conversion::Stuck(unknown),
+            });
+        }
+        // What eliminates the unknown computes once it is solved. A
+        // `match` on it may be inverted, by the comparison once the rules
+        // give it back (`inverted`).
+        if let (Shape::Neutral(neutral), _) = check.shape(flexible)? {
+            let shape = check.neutral(neutral);
+            if let (HeadShape::Unknown { unknown: met, .. }, Some(EliminationShape::Match(_)), None) =
+                (shape.head, shape.elimination, shape.of)
+                && met == unknown
+            {
+                check.run_mut().inversions.push((unknown, flexible, other));
+            }
+        }
         return Ok(Conversion::Stuck(unknown));
     };
     if environment != home {
@@ -195,6 +234,60 @@ fn solved_with(
             Ok(Conversion::Stuck(unknown))
         }
     }
+}
+
+/// The variables an unknown is applied to, where it is read in its own
+/// environment and each argument is a variable with no value, out of the
+/// unknown's scope and met once: the spine of Miller's pattern. None for
+/// any other value. O(the arguments, each looked for among those before
+/// it).
+fn spine(
+    check: &mut Ck<'_>,
+    unknown: Unknown,
+    flexible: Value<Unknown>,
+    home: Environment,
+) -> Result<Option<Vec<luminus_kernel::Local<Unknown>>>, Wrong> {
+    let (Shape::Neutral(mut at), _) = check.shape(flexible)? else {
+        return Ok(None);
+    };
+    let mut layers = Vec::new();
+    loop {
+        let shape = check.neutral(at);
+        let Some(EliminationShape::Apply(arguments)) = shape.elimination else {
+            return Ok(None);
+        };
+        layers.push(arguments);
+        match (shape.of, shape.head) {
+            (Some(of), _) => at = of,
+            (
+                None,
+                HeadShape::Unknown {
+                    unknown: met,
+                    environment,
+                },
+            ) if met == unknown && environment == home => break,
+            _ => return Ok(None),
+        }
+    }
+    let mut spine = Vec::new();
+    for arguments in layers.into_iter().rev() {
+        for position in 0..arguments.count() {
+            let argument = check.argument_at(arguments, position)?;
+            let Value::Local(local) = check.force(argument)? else {
+                return Ok(None);
+            };
+            let run = check.run();
+            let of_scope = run
+                .locals
+                .get(&local)
+                .is_some_and(|binder| run.sees(unknown, *binder));
+            if of_scope || check.local_value(local).is_some() || spine.contains(&local) {
+                return Ok(None);
+            }
+            spine.push(local);
+        }
+    }
+    Ok(Some(spine))
 }
 
 /// The renaming that inverts the reading of an unknown in an environment
@@ -269,6 +362,45 @@ pub(crate) fn fits_or_waits(
     }
 }
 
+/// What the rules do with a comparison that met an unknown: where a
+/// `match` it met inverts (`inverted_met`), the comparison is asked again;
+/// one that still waits is kept (`comparison_waits`).
+pub(crate) fn comparison_stuck(
+    check: &mut Ck<'_>,
+    found: Value<Unknown>,
+    expected: Value<Unknown>,
+    on: Unknown,
+) -> Result<(), Refusal<Unknown>> {
+    let mut on = on;
+    loop {
+        match inverted_met(check) {
+            Ok(true) => {}
+            Ok(false) | Err(crate::elaboration::Stop::Reported) => break,
+            Err(crate::elaboration::Stop::Refusal(refusal)) => return Err(refusal),
+        }
+        check.run_mut().inversions.clear();
+        match check.fits(found, expected) {
+            Ok(()) => return Ok(()),
+            Err(Refusal::Stuck(next)) => on = next,
+            Err(refusal) => return Err(refusal),
+        }
+    }
+    comparison_waits(check, found, expected, on);
+    Ok(())
+}
+
+/// Inverts the `match`es on unknowns the rules met since the list was
+/// last taken (`inverted`): whether one solved its unknown.
+fn inverted_met(check: &mut Ck<'_>) -> Elab<bool> {
+    let met = std::mem::take(&mut check.run_mut().inversions);
+    for (unknown, flexible, other) in met {
+        if inverted(check, unknown, flexible, other)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Keeps a comparison that waits on an unknown, where the walk stands,
 /// to ask it again once the unknown is solved.
 pub(crate) fn comparison_waits(
@@ -292,7 +424,18 @@ fn compare(
     place: Place,
     kept: Option<u32>,
 ) -> Elab<()> {
-    match check.fits(found, expected) {
+    let fitted = loop {
+        check.run_mut().inversions.clear();
+        let fitted = check.fits(found, expected);
+        if !matches!(fitted, Err(Refusal::Stuck(_))) {
+            break fitted;
+        }
+        // An unknown inverted is solved: the comparison is asked again.
+        if !inverted_met(check)? {
+            break fitted;
+        }
+    };
+    match fitted {
         Ok(()) => {
             if let Some(kept) = kept {
                 check.run_mut().unknowns.settle(kept);
@@ -318,6 +461,84 @@ fn compare(
         }
         Err(refusal) => Err(blame(check, Stop::Refusal(refusal), place.at)),
     }
+}
+
+/// Inverts a `match` on an unknown met by a value written with a
+/// constructor (`language/syntax.md`, Unification; `language/proofs.md`,
+/// Decided equality, Inversion): where each constructor of the unknown's
+/// type, at new unknowns for its fields, makes the `match` compute to a
+/// value written with a constructor no other gives, the unknown is the
+/// one whose head is that of the value. Agda's injectivity
+/// (`Agda.TypeChecking.Injectivity`): the solution is forced, so it is
+/// taken at once. Each constructor is tried in an attempt given up.
+/// Whether the unknown was solved. O(the constructors, each a solution
+/// and a weak head).
+fn inverted(
+    check: &mut Ck<'_>,
+    unknown: Unknown,
+    flexible: Value<Unknown>,
+    other: Value<Unknown>,
+) -> Elab<bool> {
+    if check.run().writer.solution(unknown).is_some() {
+        return Ok(false);
+    }
+    let Some(target) = crate::cases::constructor_head(check, other)? else {
+        return Ok(false);
+    };
+    let Some(type_) = check.run().unknowns.entry(unknown).type_ else {
+        return Ok(false);
+    };
+    let Some(count) = check.constructors_split(type_)? else {
+        return Ok(false);
+    };
+    let mut heads = Vec::with_capacity(count);
+    let mut chosen = None;
+    for number in 0..count {
+        let trial = attempt(check);
+        let head = solved_as(check, unknown, type_, number).and_then(|solved| match solved {
+            true => crate::cases::constructor_head(check, flexible),
+            false => Ok(None),
+        });
+        give_up(check, trial);
+        match head? {
+            Some(head) if !heads.contains(&head) => {
+                if head == target {
+                    chosen = Some(number);
+                }
+                heads.push(head);
+            }
+            _ => return Ok(false),
+        }
+    }
+    let Some(number) = chosen else {
+        return Ok(false);
+    };
+    solved_as(check, unknown, type_, number)
+}
+
+/// Solves an unknown to the constructor of that number of its type, at a
+/// new unknown for each field: whether it is solved.
+fn solved_as(
+    check: &mut Ck<'_>,
+    unknown: Unknown,
+    type_: Value<Unknown>,
+    number: usize,
+) -> Elab<bool> {
+    let mut fields = Vec::new();
+    let value = loop {
+        let Some(at) = check.constructor_fields(type_, number, &fields)? else {
+            return Ok(false);
+        };
+        if let Some(value) = at.value {
+            break value;
+        }
+        let Some(&field_type) = at.fields.get(fields.len()) else {
+            return Ok(false);
+        };
+        let (_, typed) = check.hole_of(field_type)?;
+        fields.push(check.value(&typed)?);
+    };
+    Ok(check.solve_to(unknown, value, None)?.is_ok())
 }
 
 /// Takes up what was woken, until nothing is: a comparison is asked

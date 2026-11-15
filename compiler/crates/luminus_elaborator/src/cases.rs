@@ -3,6 +3,16 @@
 //! goal's head nor a contradiction in scope proves it, and the goal or a
 //! hypothesis waits on a `match`.
 //!
+//! **What a decider names** (`deciders::Split`) is split first. A
+//! variable an inverted call waits on (`inverse`, `language/proofs.md`,
+//! Decided equality, Inversion) is split whatever splits it comes from:
+//! every case but one gives the call another head than the value it is
+//! equal to, so disjointness refutes it, and the tree does not widen.
+//! Two numbers that would make two calls one and that neither the
+//! closure nor the arithmetic proves equal are split on the decision of
+//! their equation (`split_decision`), once on a path: theory combination
+//! for the integers, which are not convex.
+//!
 //! **Which `match`.** One walk over the goal and the types of the
 //! hypotheses, each part read at its weak head and each value once, not
 //! under a binder (`waited`): the scrutinee of each `match` a value waits
@@ -71,7 +81,7 @@ use std::rc::Rc;
 use luminus_kernel::{
     Budget, EliminationShape, HeadShape, Local, ProofCase, ProofPart, ProofStep, Shape, Value,
 };
-use luminus_terms::Unknown;
+use luminus_terms::{Read as _, Unknown};
 
 use crate::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
 use crate::elaboration::{Ck, Elab};
@@ -96,8 +106,77 @@ pub(crate) fn split(
     goal: &Goal<'_>,
     when: When,
     read: &[Value<Unknown>],
+    named: &[deciders::Split],
 ) -> Elab<Option<Answer>> {
     let hypotheses = goal.hypotheses(check)?;
+    let (made, taken, decided): (Vec<_>, Vec<_>, Vec<_>) = match goal.within() {
+        Some(within) => (
+            within.made.clone(),
+            within.taken.clone(),
+            within.decided.clone(),
+        ),
+        None => (Vec::new(), Vec::new(), Vec::new()),
+    };
+    let bounded = goal.within().is_some_and(|within| within.bounded);
+    // The splits the decider names, first.
+    for &split in named {
+        match split {
+            deciders::Split::Inverted(variable) => {
+                if check.local_value(variable).is_some() {
+                    continue;
+                }
+                let type_ = check.local_type(variable);
+                let (Some(former), Some(count)) =
+                    (former_of(check, type_)?, check.constructors_split(type_)?)
+                else {
+                    continue;
+                };
+                let ancestry: Rc<[Former]> = made
+                    .iter()
+                    .find(|(local, _)| *local == variable)
+                    .map_or_else(|| Rc::from([]), |(_, ancestry)| ancestry.clone());
+                let base = Within {
+                    hypotheses,
+                    made,
+                    taken,
+                    bounded,
+                    decided,
+                };
+                let split = Split {
+                    variable,
+                    type_,
+                    count,
+                    former,
+                    ancestry,
+                };
+                return split_variable(check, goal, when, goal.type_(), base, split).map(Some);
+            }
+            deciders::Split::Equality { of, left, right } => {
+                let mut seen = false;
+                for &(one, other) in &decided {
+                    if check.converts_as_it_stands(one, left)?
+                        && check.converts_as_it_stands(other, right)?
+                    {
+                        seen = true;
+                        break;
+                    }
+                }
+                if seen {
+                    continue;
+                }
+                let base = Within {
+                    hypotheses: hypotheses.clone(),
+                    made: made.clone(),
+                    taken: taken.clone(),
+                    bounded,
+                    decided: decided.clone(),
+                };
+                if let Some(answer) = split_decision(check, goal, when, base, [of, left, right])? {
+                    return Ok(Some(answer));
+                }
+            }
+        }
+    }
     // What the decider read, where it says; else the goal and the
     // hypotheses whole.
     let roots: Vec<Value<Unknown>> = match read {
@@ -106,15 +185,10 @@ pub(crate) fn split(
             .collect(),
         read => read.to_vec(),
     };
-    let bounded = goal.within().is_some_and(|within| within.bounded);
     if !bounded && let Some(answer) = by_bounds(check, goal, read)? {
         return Ok(Some(answer));
     }
     let found = waited(check, &roots)?;
-    let (made, taken): (Vec<_>, Vec<_>) = match goal.within() {
-        Some(within) => (within.made.clone(), within.taken.clone()),
-        None => (Vec::new(), Vec::new()),
-    };
     for &waits in &found {
         let Waited::Variable(variable) = waits else {
             continue;
@@ -138,6 +212,7 @@ pub(crate) fn split(
             made,
             taken,
             bounded,
+            decided,
         };
         let split = Split {
             variable,
@@ -176,6 +251,7 @@ pub(crate) fn split(
             made: made.clone(),
             taken: taken.clone(),
             bounded,
+            decided: decided.clone(),
         };
         if let Some(answer) =
             generalized(check, goal, when, base, (scrutinee, type_, count, former))?
@@ -480,6 +556,7 @@ fn split_variable(
             made,
             taken: base.taken.clone(),
             bounded: base.bounded,
+            decided: base.decided.clone(),
         };
         let answer = check.nested(|check| {
             let (at_head, decider) = deciders::at_head(check, motive)?;
@@ -507,6 +584,188 @@ fn split_variable(
             branches,
         },
     }))
+}
+
+/// The goal decided by cases on the decision of an equation of two
+/// numbers (`language/proofs.md`, Two procedures): `.Yes(h)` with `h`
+/// among the hypotheses, `.No(n)` with `n`, each branch asked of the
+/// driver again; the term is the `match` on the decision, written as a
+/// function of it applied to it, as `disjunction.rs` writes one. Theory
+/// combination splits so a disjunction of equalities the integers imply
+/// with no one of them implied (Bozzano et al., "Efficient theory
+/// combination via boolean search", Information and Computation 204(10),
+/// 2006). None where the equation has no decision.
+fn split_decision(
+    check: &mut Ck<'_>,
+    goal: &Goal<'_>,
+    when: When,
+    base: Within,
+    [of, left, right]: [Value<Unknown>; 3],
+) -> Elab<Option<Answer>> {
+    let Some(equation) = crate::contents::library_value(check, Role::Equal, &[of, left, right])?
+    else {
+        return Ok(None);
+    };
+    let Some((decision, decision_type)) =
+        crate::decide::decision_value(check, goal.at(), equation)?
+    else {
+        return Ok(None);
+    };
+    let variable = check.proof_binder(decision_type);
+    let environment = check.run().writer.environment_now();
+    let mut branches = Vec::with_capacity(2);
+    for number in 0..2u32 {
+        if !spent(check) {
+            return Ok(Some(Answer::Fails(Failure::Stopped(Budget::Splits))));
+        }
+        let Some(probe) =
+            check.probe(decision_type, Value::Local(variable), number, environment)?
+        else {
+            continue;
+        };
+        let fields: Vec<Local<Unknown>> = probe
+            .fields
+            .iter()
+            .filter_map(|field| match field {
+                Value::Local(local) => Some(*local),
+                _ => None,
+            })
+            .collect();
+        let [field] = fields[..] else {
+            check.unprobe(probe);
+            return Ok(None);
+        };
+        let mut hypotheses = base.hypotheses.clone();
+        hypotheses.push((Value::Local(field), check.local_type(field)));
+        let mut decided = base.decided.clone();
+        decided.push((left, right));
+        let within = Within {
+            hypotheses,
+            made: base.made.clone(),
+            taken: base.taken.clone(),
+            bounded: base.bounded,
+            decided,
+        };
+        let answer = check.nested(|check| {
+            let (at_head, decider) = deciders::at_head(check, goal.type_())?;
+            let branch = goal.branch(at_head, within);
+            Ok::<_, crate::elaboration::Stop>(
+                deciders::proved(check, &branch, decider, when)?.answer,
+            )
+        });
+        check.unprobe(probe);
+        match answer? {
+            Answer::Proved(proof) => branches.push(ProofCase {
+                number,
+                fields,
+                steps: proof.steps,
+                result: proof.result,
+            }),
+            other => return Ok(Some(other)),
+        }
+    }
+    let cases = ProofPart::Cases {
+        scrutinee: variable,
+        motive: Box::new(ProofPart::Value(goal.type_())),
+        branches,
+    };
+    let binders = vec![(variable, ProofPart::Value(decision_type))];
+    Ok(Some(Answer::Proved(Proof {
+        steps: vec![ProofStep {
+            type_: ProofPart::FunctionType {
+                binders: binders.clone(),
+                result: Box::new(ProofPart::Value(goal.type_())),
+            },
+            value: ProofPart::Function {
+                binders,
+                body: Box::new(cases),
+            },
+            names: None,
+        }],
+        result: ProofPart::Apply(
+            Box::new(ProofPart::Step(0)),
+            vec![ProofPart::Value(decision)],
+        ),
+    })))
+}
+
+/// A constructor head: the block of its former, its former and its
+/// number.
+pub(crate) type ConstructorHead = (usize, luminus_terms::Member, u32);
+
+/// The constructor a value is written with at its weak head, a list
+/// literal read as its constructors; none for any other value.
+pub(crate) fn constructor_head(
+    check: &mut Ck<'_>,
+    value: Value<Unknown>,
+) -> Elab<Option<ConstructorHead>> {
+    let mut weak = check.weak_head(value)?;
+    if let (Shape::Literal(literal), _) = check.shape(weak)?
+        && let luminus_kernel::LiteralShape::List { .. } = check.literal(literal)
+    {
+        weak = check.constructor_written(weak)?;
+    }
+    let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    let declaration = match mentioned.block {
+        Some(block) => block.declaration(mentioned.member),
+        None => check.run().writer.declaration(mentioned.member),
+    };
+    let Some(luminus_terms::Declaration::Constructor { former, number, .. }) = declaration else {
+        return Ok(None);
+    };
+    let block = mentioned
+        .block
+        .map_or(0, |block| std::sync::Arc::as_ptr(block) as usize);
+    Ok(Some((block, former, number)))
+}
+
+/// Whether a call is inverted (`language/proofs.md`, Decided equality,
+/// Inversion): it waits on a `match` on a variable, and in every case
+/// the probe of `match` leaves, it computes to a value written with a
+/// constructor no other case gives. The variable and the head of each
+/// case; none otherwise. A definition by `match` on one parameter whose
+/// branches give distinct heads is one, and so is any call that reaches
+/// such a `match`, the syntax of no body read. Agda inverts by the
+/// clauses of a definition (`Agda.TypeChecking.Injectivity`); the probe
+/// reads the cases as the kernel computes them. O(the constructors, a
+/// probe and a weak head each).
+pub(crate) fn inverse(
+    check: &mut Ck<'_>,
+    call: Value<Unknown>,
+) -> Elab<Option<(Local<Unknown>, Vec<ConstructorHead>)>> {
+    let weak = check.weak_head(call)?;
+    let (Shape::Neutral(neutral), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    let shape = check.neutral(neutral);
+    let (Some(EliminationShape::Match(_)), None, HeadShape::Local(variable)) =
+        (shape.elimination, shape.of, shape.head)
+    else {
+        return Ok(None);
+    };
+    if check.local_value(variable).is_some() {
+        return Ok(None);
+    }
+    let type_ = check.local_type(variable);
+    let Some(count) = check.constructors_split(type_)? else {
+        return Ok(None);
+    };
+    let environment = check.run().writer.environment_now();
+    let mut heads: Vec<ConstructorHead> = Vec::with_capacity(count);
+    for number in 0..count as u32 {
+        let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {
+            continue;
+        };
+        let head = constructor_head(check, call);
+        check.unprobe(probe);
+        match head? {
+            Some(head) if !heads.contains(&head) => heads.push(head),
+            _ => return Ok(None),
+        }
+    }
+    Ok(Some((variable, heads)))
 }
 
 /// A goal that waits on a `match` on a value `e` that is no variable: `e`
@@ -572,6 +831,7 @@ fn generalized(
         made: base.made,
         taken,
         bounded: base.bounded,
+        decided: base.decided,
     };
     let split = Split {
         variable,

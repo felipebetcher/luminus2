@@ -280,19 +280,74 @@ pub(crate) fn sized(
 /// A list of cells where an array is expected: the list seen as the
 /// array, its length owed. The part back where the type expected is no
 /// array, or the part no list of its cells.
+///
+/// A `List(T)` of values where cells are expected, a `List(Content(T))`
+/// or an array, is `contents(items)`, the list of its full cells
+/// (`language/memory.md`, Arrays), which decided equality and
+/// unification invert.
 pub(crate) fn cells_where_array(
     check: &mut Ck<'_>,
     node: Node,
     typed: Typed<Unknown>,
-    expected: Value<Unknown>,
+    asked: Expected<Unknown>,
 ) -> Elab<Result<Typed<Unknown>, Typed<Unknown>>> {
-    let Some(array) = array_type(check, expected)? else {
+    let expected = asked.type_();
+    let found = typed.type_();
+    let Some((Known::List, found_arguments)) = check.known_applied(found)? else {
         return Ok(Err(typed));
     };
-    let found = typed.type_();
-    if !matches!(check.known_applied(found)?, Some((Known::List, _))) {
-        return Ok(Err(typed));
-    }
+    let array = array_type(check, expected)?;
+    let of_cells = |check: &mut Ck<'_>, list: Value<Unknown>| -> Elab<bool> {
+        let Some((Known::List, arguments)) = check.known_applied(list)? else {
+            return Ok(false);
+        };
+        Ok(match arguments.last() {
+            Some(&element) => matches!(check.known_applied(element)?, Some((Known::Content, _))),
+            None => false,
+        })
+    };
+    let cells_expected = array.is_some() || of_cells(check, expected)?;
+    let typed = match found_arguments.last() {
+        Some(&element)
+            if cells_expected
+                && !matches!(check.known_applied(element)?, Some((Known::Content, _))) =>
+        {
+            contents_of(check, node, typed)?
+        }
+        _ => typed,
+    };
+    let Some(array) = array else {
+        return Ok(match check.checked(typed, asked)? {
+            Ok(checked) => Ok(checked),
+            Err(luminus_kernel::Mismatched(typed)) => Err(typed),
+        });
+    };
     // The rule of `Sized` asks that the array fit the list's type.
     sized(check, node, typed.kept(), array).map(Ok)
+}
+
+/// `contents(items)`: a list of values as the list of their full cells.
+fn contents_of(check: &mut Ck<'_>, node: Node, items: Typed<Unknown>) -> Elab<Typed<Unknown>> {
+    let Some((block, member)) = check.run_mut().role(Role::Contents) else {
+        return Err(crate::literals::missing(
+            check,
+            node,
+            Role::Contents,
+            "a list of values where a list of cells is expected",
+        ));
+    };
+    let head = crate::resolve::member(check, block, member)?;
+    let subject = check.subject();
+    let at = at_node(node);
+    let mut items = Some(items.kept());
+    check.call(Fresh::NEW, head, &subject, 2, |check, parameter| {
+        match (parameter.position, items.take()) {
+            (1, Some(items)) => Ok::<_, Stop>(items.part()),
+            (_, kept) => {
+                items = kept;
+                let asked = parameter.expected;
+                Ok(unknown_at(check, asked, at, Purpose::Hole { owed: None })?.1)
+            }
+        }
+    })
 }
