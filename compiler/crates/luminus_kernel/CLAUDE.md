@@ -408,8 +408,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   member of the cycle in work holds when the cycle closes
   (`HoldsQuestion`).
 - A driver that binds a statement in front of the statement in work
-  marks where that statement began (`Check::statement_depth`) and
-  writes the one in front inside `Check::in_front`: the replay stands
+  marks where that statement began (`Check::statement_depth`), with the
+  erased positions around it, so that a part where nothing runs is bound
+  in front only of a statement where nothing runs and from no type of it
+  (`Check::erased_in_front_of`), and writes the one in front inside `Check::in_front`: the replay stands
   its events where the statement began, as the kernel walks it among
   the statements of its sequence (`Event::Front`).
   A statement reserved in front (`Check::reserve`, `writer/writes.rs`)
@@ -671,7 +673,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`Region::suspended`), so a shared term costs its one reading.
   `Check::is_number_operation` says whether a value is a call of an
   operation it reads by its role, which decided equality takes as one
-  number and does not open. A proposition is read by
+  number and does not open. A value that waits is opened a step at a
+  time, by evaluation and, where evaluation does not open it, by the
+  step a rule that compares takes (`compared_step`), so a closed number
+  a declared function computes is read as its value. A proposition is
+  read by
   its head as it stands and opened one step where that is none of the
   goal forms; a number into a polynomial over atoms, which are told apart
   by conversion as they stand. A value that meets an unknown of whoever
@@ -813,7 +819,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`Run::literal_of_bits`). The row of `Equal` at two literals is `Unit` or
   `Empty` by their bits. A call of a function the rules compute whose
   operand a rule that compares opens is opened there
-  (`convert.rs`, `operands_step`), and a decision on closed values
+  (`convert.rs`, `operands_step`, the call at the bottom of a spine
+  too), and a decision on closed values
   takes the side proved or refuted by rows, tuples and negations as
   well as by the reading (`equation.rs`, `proved_closed`).
 - An array is the list of its cells (`language/memory.md`, Arrays): a

@@ -711,8 +711,24 @@ after those it mentions. It finds the lists of a part one column at a
 time: a parameter of one definition, followed back along the calls, which
 fixes that of every other; the calls that pass a piece are done, and what
 is left is split again, with a rank to tell its parts apart
-(`luminus_elaborator`, `termination.rs`). A part with no lists is
-LUS5001, and its definitions are left assumed at their types.
+(`luminus_elaborator`, `termination.rs`).
+
+A part with no lists gets an inferred measure, one order for all of it
+(`luminus_elaborator`, `measure.rs`). The functions of its definitions are
+walked again from their source, in a statement made for the part, each
+as the body of a definition with a fuel, a last binder `fuel:
+Accessible(T, less, m)`; each call leaves the fuel out and is kept where
+it stands, and once the bodies are walked the measure is decided at each
+call, which passes `fuel.below(m', p)` with `p` a decided term. The
+definitions with a fuel close as a cycle that goes down by the fuel, and
+each definition becomes its function calling its definition with a fuel
+at the fuel of its measure. The kernel is shown those two ordinary
+members and checks them as any: the list by pieces, and the measure at
+each call by the certificate of its decided term. A loop and a function
+in a body are the same part of one, a join point with its fuel from the
+start. A part with no measure is LUS5005, a name of its own cycle used
+other than as a call LUS5001, and its definitions are left assumed at
+their types.
 
 ## Universe levels
 

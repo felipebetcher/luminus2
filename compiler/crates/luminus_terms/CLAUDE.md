@@ -44,7 +44,9 @@ only way to make one, and the block a finished one is frozen into.
   value is the level it reaches, which `depth` reads
   (`Declaration::External`).
 - A member is declared ahead of its body (`declare_ahead`): it has a type,
-  and gets its body with `define`.
+  and gets its body with `define`. A definition whose body its checker
+  rewrote before its cycle closed is given the new one, defined anew on
+  the clock (`rewrite_body`).
 - A definition states whether it is an action, with a rank (`Acts`):
   whoever writes the block says so (`set_acts`), and the kernel checks it.
 - A definition states how it ends (`Termination`): the position at which

@@ -97,3 +97,44 @@ up = function (n: Natural) -> Natural {
         }
     }
 };
+
+// The candidates of a test `a < b`: a literal bound, a side that leaves by
+// `name.break()`, and a written variable bound to an untyped literal.
+upto_literal = function () -> u64 {
+    j: u64 = 0;
+    loop walk {
+        .Yes = j < 10 else { .No { j } };
+        mutable j = j + 1;
+        walk()
+    }
+};
+leaves_by_break = function (n: u64) -> u64 {
+    i: u64 = 0;
+    loop walk {
+        .Yes = i < n else { .No { walk.break() } };
+        mutable i = i + 1;
+        walk()
+    };
+    i
+};
+literal_variable = function (n: u64) -> u64 {
+    i = 0;
+    loop walk {
+        .Yes = i < n else { .No { i } };
+        mutable i = i + 1;
+        walk()
+    }
+};
+
+// A loop with an inferred measure computes where nothing runs, at words
+// as at naturals: its fuel is made from a closed measure.
+upto_word = function (n: u64) -> u64 {
+    i: u64 = 0;
+    loop again {
+        .Yes = i < n else { .No { i } };
+        mutable i = i + 1;
+        again()
+    }
+};
+three_word: Equal(upto_word(n = 3), 3) = .Reflexivity;
+ten: u64 = upto_word(n = 10);

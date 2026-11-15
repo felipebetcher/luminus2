@@ -93,8 +93,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   itself, and the ends and labels of parts that write or jump.
 - `marks`: what the prefixes at the head of a node say, read in one
   place.
-- `measure`: the measure the checker finds where a loop or a function
-  calls itself and no list of its binders goes down.
+- `measure`: the measure the checker finds where a part calls itself
+  and no list of its binders goes down: a loop, a function in a body, or
+  the definitions of the block of a cycle, walked again with a fuel.
 - `meetings`: where the paths of a block, a `match` and a loop meet,
   and the tokens their ends leave.
 - `names`: the names of a file, the module a file is once checked, and

@@ -1,64 +1,79 @@
-//! The measure the checker finds where a `loop`, or a function written in
-//! a body, calls itself and no list of its binders goes down at every
-//! call (`language/values.md`, How it ends).
+//! The measure the checker finds where a part calls itself and no list
+//! of its binders goes down at every call (`language/values.md`, How it
+//! ends): a `loop` or a function written in a body, whose join point is
+//! a part of one, or the definitions of the block of a cycle, alone or
+//! several.
 //!
-//! **One walk.** The join point has one more binder, last, `fuel`, of the
-//! type `Accessible(T, less, m)` with three unknowns (below), `m` the
-//! measure, of the scope of its other binders. Whether its calls go down
-//! by a list is known only once its body is walked, and walking the body
-//! again with a fuel would bind and count each part twice (`walk.rs` says
-//! why no walk is done again). So a call of the join point in its body
-//! leaves the fuel out, and what it passes is an unknown that no stage of
-//! a statement fills, kept with where the call stands (`Call`).
+//! **One walk.** Each definition of the part has one more binder, last,
+//! `fuel`, of the type `Accessible(T, less, m)` with three unknowns
+//! (below), `m` the measure, of the scope of its other binders. Whether
+//! its calls go down by a list is known only once its body is walked, and
+//! walking a body again with a fuel would bind and count each part twice
+//! (`walk.rs` says why no walk is done again). So a call of a definition
+//! of the part leaves the fuel out and passes an unknown no comparison
+//! solves (`Purpose::Fuel`), kept with where the call stands (`Call`): a
+//! comparison that meets it waits for the measure.
 //!
-//! **When the body is walked.** Where a list of the other binders goes
-//! down, `m` is `0` and each call passes the fuel as it is: the list does
-//! not name the fuel, so how the join point unfolds and what it computes
-//! do not change. Otherwise each candidate is tried in order, under an
-//! attempt: `m` is the candidate, and at each call, back where the call
-//! stood and under its refinement, `m' < m` is decided as a hole from the
-//! hypotheses there, and the call passes `fuel.below(m', hole)`. The
-//! first candidate decided at every call is kept, and the list is the
-//! fuel, a piece of which each call passes. Where none is, the loop is
-//! LUS5005, with what was tried and the counterexample of the candidate
-//! decided at the most calls. The entry passes `every_natural_is_accessible(n
-//! = m)` at the values it calls with (`entry`). This is the well-founded
-//! recursion of Lean (`Lean.Elab.WF`): the body over a fuel, the
-//! decreasing proof at each call, the function called once with the fuel
-//! of its measure; Lean writes the fuel in after elaboration, where here
-//! the binder is there from the start and only its measure waits.
+//! **A definition of the block.** Its body is walked once with no fuel,
+//! as a structural definition is, and kept so where its lists go down.
+//! Where they do not (`termination.rs`, `close_part`), the part is walked
+//! again from its source, in a statement made for it (`again_part`): each
+//! definition `f` gets a definition with a fuel, its function walked under
+//! the fuel, a name of the part standing for its definition with a fuel
+//! there (`expression.rs`, `own`); then each `f` is its function calling
+//! its definition with a fuel at the fuel of its measure. The first body
+//! was never read, since a definition unfolds only once its cycle is
+//! whole (`Run::whole`), and the new one replaces it
+//! (`TermBuilder::rewrite_body`). The scopes of a statement end with it,
+//! so the walk of the source is the one that has the hypotheses of each
+//! call. What the second walk says but the measure's verdict the first
+//! said; any other error of it is a fault of the compiler. A part whose
+//! declared types name its definitions, or whose instance binder grows
+//! (LUS6004), is not walked again.
 //!
-//! **Inside the body.** A call of a join point from inside its own body,
-//! or from the body of an inner loop, is kept with the calls of the join
-//! point it names (`at_call`): under the refinement where it stands, it passes the
-//! `below` of that join point's fuel, so an inner loop that calls an
-//! outer one goes down by the outer measure.
+//! **The measure.** Once the bodies are walked, a column is tried at a
+//! time: one candidate for each definition, and for a cycle each rank
+//! (Lean's `MutualMeasure.func`: `1` for the definition ranked, `0` for
+//! the others). Each definition's fuel's type is fitted to the maker at
+//! its measure, and at each call, back where it stood and under its
+//! refinement, `m' < m` is decided as a hole from the hypotheses there,
+//! and the call passes `fuel.below(m', hole)`. The first column decided at
+//! every call is kept. Else an order of columns is chosen greedily from
+//! the table of what each call does (`order`, after Lean's `GuessLex`),
+//! and the fuel is nested pairs of the measures. Else LUS5005, with what
+//! was tried and the counterexample of the column decided at the most
+//! calls. A join point called from outside its body passes the maker of
+//! its fuel at the values it calls with (`entry`). This is the
+//! well-founded recursion of Lean (`Lean.Elab.WF`): the body over a fuel,
+//! the decreasing proof at each call, the function called once with the
+//! fuel of its measure.
 //!
-//! **The candidates** are read in the scope of the join point's type, in
+//! **The candidates** are read in the scope of each definition's type, in
 //! the order of `values.md`: for each test `a < b` that a `match` or a
-//! binding with `else` takes apart, with a side that does not call it,
+//! binding with `else` takes apart, with a side that does not call it (a
+//! side that leaves by `name.break()` does not),
 //! `truncated_difference(b, a)`, of their numbers at an unsigned type,
 //! where both operands walk where the fuel's type stands (a literal, a
 //! binder of the head, a value over them; one that reads a local of the
-//! body gives no candidate); then for each written variable or
-//! binder of an unsigned type, `natural(x)`; of the `Natural`, `x`; of a
-//! `List`, `length(x)`; of another inductive type, `nodes(x)`, which the
-//! reading reads on a value written with a constructor (`luminus_kernel`,
-//! `reading.rs`). Else an order of them, chosen greedily from the table of
-//! what each candidate does at each call (`order`, after Lean's
-//! `GuessLex`).
+//! body gives no candidate); then for each written variable or binder of
+//! an unsigned type, `natural(x)`; of the `Natural`, `x`; of a `List`,
+//! `length(x)`; of another inductive type, `nodes(x)`, which the reading
+//! reads on a value written with a constructor (`luminus_kernel`,
+//! `reading.rs`).
 //!
 //! **The fuel's type** is `Accessible(T, less, m)` with the three
-//! unknown while the body is walked: one measure is `Less` at the
-//! `Natural`, and an order the `Lexicographic` of it at nested pairs. Each
-//! is solved to what the entry passes, `every_natural_is_accessible` or
+//! unknown while the bodies are walked: one measure is `Less` at the
+//! `Natural`, and an order the `Lexicographic` of it at nested pairs, one
+//! `T` and one `less` for the whole part. Each is solved to what the entry
+//! passes, `every_natural_is_accessible` or
 //! `natural_first_pairs_are_accessible` over the rest, at the measure
 //! (`fitted`).
 //!
-//! Time: for a join point whose calls go down by a list, O(1) for each
-//! call. Otherwise, for C candidates and K calls, at most C · K decided
-//! holes, each the cost of a decision (`decided.rs`). Space: one entry
-//! for each call and each candidate.
+//! Time: where the lists go down, nothing more. Otherwise, for C
+//! columns and K calls, at most C · K decisions for the columns, and a
+//! decision for each call and each pair of choices it meets for the
+//! order; the columns at most `MOST_COLUMNS`. A definition of the block
+//! is walked twice. Space: one entry for each call, and the table.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{

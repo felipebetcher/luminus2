@@ -563,7 +563,10 @@ other is accepted by the first that holds:
 
 A definition with an inferred measure is the definition with a fuel. It is a
 function of its parameters and a fuel, structural on the fuel, and the
-definition calls it with the accessibility of its measure. The fuel is not
+definition calls it with the accessibility of its measure. In a cycle each
+definition has its own, of one order. A cycle in which a declared type calls
+a member of it goes down by its lists or not at all: a type is no body, and
+is given no fuel. The fuel is not
 part of the definition's type, so callers see the type as written. It unfolds
 as a definition with a written fuel does: where its measure is closed, and not
 where the measure is open. A definition that runs compiles to the same code
