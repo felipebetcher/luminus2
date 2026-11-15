@@ -230,6 +230,9 @@ pub struct Fault<U, P> {
     pub other: Option<P>,
     /// What a part the checker computes stopped at, for `Stuck`.
     pub stuck: Option<StuckAt<U>>,
+    /// The type of the value the fault is about, where the rule had it:
+    /// the scrutinee of a `match` that runs on a value out of the program.
+    pub type_: Option<Value<U>>,
 }
 
 /// What stops the computation of a part the checker computes.
@@ -1337,6 +1340,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             place,
             other,
             stuck: None,
+            type_: None,
         });
     }
 
@@ -3300,6 +3304,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 place,
                 other: None,
                 stuck: Some(stuck),
+                type_: None,
             });
         }
         Ok(())
@@ -3434,6 +3439,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 place,
                 other,
                 stuck: None,
+                type_: None,
             });
         };
         // A function closes over what is erased alone; the function of
@@ -3613,6 +3619,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if constructors > 1 && asked && !replay.decided.contains(&event) {
             self.count.place = place;
             self.fault(FaultKind::NothingToLookAt, None, None);
+            // A value out of the program: its type says why.
+            if !in_program && let Some(fault) = self.count.faults.last_mut() {
+                fault.type_ = Some(type_);
+            }
         }
         Ok(())
     }
@@ -3652,6 +3662,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 place: slot.place,
                 other: Some(place),
                 stuck: None,
+                type_: None,
             });
         }
         Ok(())
@@ -3725,6 +3736,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 place: used,
                 other,
                 stuck: None,
+                type_: None,
             });
         }
         Ok(())
@@ -3822,6 +3834,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     place,
                     other: Some(end),
                     stuck: None,
+                    type_: None,
                 });
             }
         }

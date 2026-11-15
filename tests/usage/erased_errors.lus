@@ -34,7 +34,7 @@ d = function (n: Natural, token: Token, word: Word) -> (word: Word, token: Token
     }
 };
 e = function (option: ghost Choice, token: Token) -> Token {
-    match option { //~ ERROR LUS4003
+    match option { //~ ERROR LUS4003 type="Choice"
         .Left { token }
         .Right { token }
     }

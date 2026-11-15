@@ -36,7 +36,7 @@ lost = function (choice: Choice, count: Count(0)) -> Count(0) {
         .Left { step(); }
         .Right { }
     };
-    _ //~ ERROR LUS4018
+    _ //~ ERROR LUS4018 request="Count(0)" candidates="`Count(_)`"
 };
 
 // A cell written on both paths is full after, at a value with no name.

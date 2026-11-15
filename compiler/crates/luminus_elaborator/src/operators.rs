@@ -306,43 +306,37 @@ impl Operation {
     }
 }
 
-/// The members of the library that an operator stands for a call of,
-/// each with its operator, by the address of its block: the function of
-/// each operation over any instance of its trait, and its row at the
-/// `Natural`, the `Integer`, a part and a rational where the file
-/// reaches them, and the comparisons of the machine (`printer.rs`). The
-/// arithmetic of the machine gives a tuple and is not among them. O(the rows), each a lookup.
-pub(crate) fn operator_members(
-    run: &mut crate::elaboration::Elaboration<'_>,
-) -> Vec<((usize, luminus_terms::Member), &'static str)> {
-    let mut found = Vec::new();
-    for (operation, function) in FUNCTIONS {
-        let Some(symbol) = operation.symbol() else {
-            continue;
-        };
-        let rows = [
+/// The operator a name of the library is written as, where a call of it
+/// is one (`printer.rs`): the function of each operation over any
+/// instance of its trait, its row at each number, the comparisons of the
+/// machine, and the fractions that write a part and a rational. The
+/// arithmetic of the machine gives a tuple and is no operator. O(the
+/// rows).
+pub(crate) fn operator_of(name: Name) -> Option<&'static str> {
+    if matches!(name, Name::PartFraction | Name::RationalFraction) {
+        return Some("/");
+    }
+    FUNCTIONS.into_iter().find_map(|(operation, function)| {
+        let symbol = operation.symbol()?;
+        let domains = [
             Domain::Natural,
             Domain::Integer,
             Domain::Part(None),
             Domain::Rational(None),
-        ]
-        .map(|domain| row(operation, domain));
+            Domain::Float(None),
+        ];
         // A comparison of the machine is a proposition; its arithmetic
         // gives a tuple, of which the operator is a field.
         let machine = operation
             .relation()
             .and_then(|_| row(operation, Domain::Machine));
-        for name in std::iter::once(Some(function))
-            .chain(rows)
-            .chain(std::iter::once(machine))
-            .flatten()
-        {
-            if let Some((block, member)) = run.library_member(name, None) {
-                found.push(((std::sync::Arc::as_ptr(block) as usize, member), symbol));
-            }
-        }
-    }
-    found
+        let found = name == function
+            || machine == Some(name)
+            || domains
+                .into_iter()
+                .any(|domain| row(operation, domain) == Some(name));
+        found.then_some(symbol)
+    })
 }
 
 /// The definition an operation is at a number: what the instance of its

@@ -36,7 +36,7 @@ of_the_other = function (a: Natural) -> Natural {
     match double(a) {
         .Zero { a }
         .Successor(predecessor = p) {
-            is_zero(a) //~ ERROR LUS3002
+            is_zero(a) //~ ERROR LUS3002 left="double(a)" right="Natural.Zero"
         }
     }
 };

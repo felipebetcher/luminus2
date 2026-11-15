@@ -296,10 +296,16 @@ fn decided_as(
         }
         Outcome::Unproved(place) if report => {
             let message = match opened.goal {
-                Goal::Equal { .. } => Message::new(
-                    "the two sides are not proved equal by the equations in scope: they differ {place}",
-                )
-                .with("place", luminus_diagnostics::Value::Text(place)),
+                Goal::Equal { left, right, .. } => {
+                    let left = crate::printer::printed(check, left);
+                    let right = crate::printer::printed(check, right);
+                    Message::new(
+                        "`{left}` and `{right}` are not proved equal by the equations in scope: they differ {place}",
+                    )
+                    .with("left", luminus_diagnostics::Value::Text(left))
+                    .with("right", luminus_diagnostics::Value::Text(right))
+                    .with("place", luminus_diagnostics::Value::Text(place))
+                }
                 Goal::Empty | Goal::Absurd(_) => {
                     Message::new("the hypotheses in scope do not contradict each other")
                 }

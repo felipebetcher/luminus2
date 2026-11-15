@@ -397,7 +397,22 @@ fn find(check: &mut Ck<'_>, node: Node, type_: Value<Unknown>, moves: bool) -> E
     match found {
         // None answers: a value the module may build is built.
         Found::Missing(_) if moves && buildable(check, type_)? => Ok(Found::Built),
-        Found::Missing(went) => Err(missing(check, node, went)),
+        Found::Missing(went) => {
+            let (live, _) = candidates(check, asked.head)?;
+            let request = crate::printer::printed(check, type_);
+            let read: Vec<Named> = live
+                .iter()
+                .map(|held| {
+                    let type_ = crate::printer::printed(check, held.type_);
+                    // A token a move made has no name: its type names it.
+                    match named(check, held) {
+                        unnamed if unnamed == "`_`" => Named::Text(format!("`{type_}`")),
+                        name => Named::Text(format!("{name}: `{type_}`")),
+                    }
+                })
+                .collect();
+            Err(missing(check, node, Some((request, read)), went))
+        }
         found => Ok(found),
     }
 }
@@ -958,7 +973,7 @@ fn mended_at(
                 let mut below = target.clone();
                 below.steps.push(crate::addresses::Step::Field(field));
                 let Some(held) = piece_at(check, node, &below)? else {
-                    return Err(missing(check, node, None));
+                    return Err(missing(check, node, None, None));
                 };
                 let Some([_, _, content, _]) = check.access_parts(held.type_)? else {
                     return Err(luminus_kernel::Wrong::Malformed.into());
@@ -1002,7 +1017,7 @@ fn mended_at(
                     named.next().flatten()
                 };
                 let Some(token) = token else {
-                    return Err(missing(check, node, None));
+                    return Err(missing(check, node, None, None));
                 };
                 found.push(token);
             }
@@ -1461,11 +1476,7 @@ fn part_taken(
         return Ok(held);
     }
     let Some(rest) = rest_of(check, node, wanted, has)? else {
-        return Err(check.run_mut().error(
-            Code::AccessNotWhole,
-            at_node(node),
-            Message::new("the part asked is more than the token in scope holds"),
-        ));
+        return Err(part_short(check, node, asked, address, &held, position));
     };
     if !moves {
         return Err(no_room(check, node));
@@ -1784,13 +1795,84 @@ fn moved(
     }
 }
 
-/// The error of a request no token answers: LUS4018, with where the token
-/// at that address went, where a use spent one.
-fn missing(check: &mut Ck<'_>, node: Node, went: Option<crate::names::Place>) -> Stop {
+/// LUS4019 where a token holds less than the part asked: the token, the
+/// part it holds and the part asked, with a note where each part of a
+/// token at the same address that a use spent went
+/// (`language/tokens.md`, What a request takes).
+fn part_short(
+    check: &mut Ck<'_>,
+    node: Node,
+    asked: &Asked,
+    address: Value<Unknown>,
+    held: &Held,
+    position: usize,
+) -> Stop {
+    let wanted = crate::printer::printed(check, asked.arguments[position]);
+    let has = match argument_of(check, held.type_, position) {
+        Ok(has) => crate::printer::printed(check, has),
+        Err(_) => "_".to_owned(),
+    };
+    // A token a move made has no name: its type names it.
+    let token = match named(check, held) {
+        unnamed if unnamed == "`_`" => {
+            format!("the token `{}`", crate::printer::printed(check, held.type_))
+        }
+        token => token,
+    };
+    let message = Message::new("part {asked} is asked, and {token} holds part {held}")
+        .with("asked", Named::Text(wanted))
+        .with("token", Named::Text(token))
+        .with("held", Named::Text(has));
+    let mut diagnostic = luminus_diagnostics::Diagnostic::new(
+        Code::AccessNotWhole,
+        check.run().place(at_node(node)),
+        message,
+    );
+    let spent =
+        at_class(check, asked.head, address).map_or_else(|_| Vec::new(), |(_, spent)| spent);
+    for (went, place) in spent {
+        let Some(place) = place else {
+            continue;
+        };
+        let part = match argument_of(check, went.type_, position) {
+            Ok(part) => crate::printer::printed(check, part),
+            Err(_) => continue,
+        };
+        diagnostic = diagnostic.with_note(
+            place,
+            Message::new("part {part} went here").with("part", Named::Text(part)),
+        );
+    }
+    check.run_mut().logs.diagnostics.push(diagnostic);
+    Stop::Reported
+}
+
+/// The error of a request no token answers: LUS4018, naming the request
+/// and the tokens of its former in scope, the candidates the search read,
+/// with where the token at that address went, where a use spent one.
+fn missing(
+    check: &mut Ck<'_>,
+    node: Node,
+    request: Option<(String, Vec<Named>)>,
+    went: Option<crate::names::Place>,
+) -> Stop {
+    let message = match request {
+        None => Message::new("no token in scope answers this: none of its type is here"),
+        Some((request, read)) if read.is_empty() => Message::new(
+            "no token in scope answers `{request}`: none of its former is in scope",
+        )
+        .with("request", Named::Text(request))
+        .with("candidates", Named::List(read)),
+        Some((request, read)) => Message::new(
+            "no token in scope answers `{request}`; the tokens of its former in scope are {candidates}",
+        )
+        .with("request", Named::Text(request))
+        .with("candidates", Named::List(read)),
+    };
     let mut diagnostic = luminus_diagnostics::Diagnostic::new(
         Code::NoAccessHere,
         check.run().place(at_node(node)),
-        Message::new("no token in scope answers this: none of its type is here"),
+        message,
     );
     if let Some(went) = went {
         diagnostic = diagnostic.with_note(went, Message::new("the token went here"));

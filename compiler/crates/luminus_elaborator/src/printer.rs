@@ -744,8 +744,6 @@ pub(crate) struct Spelling<'r, 's> {
     run: &'r crate::elaboration::Elaboration<'s>,
     /// The name of each binder open, by its level.
     levels: Vec<Option<String>>,
-    /// The members an operator stands for, by the address of the block.
-    operators: Vec<((usize, Member), &'static str)>,
     /// The names of the fields of the binders whose fields the term
     /// reads, by level (`local_fields`).
     local_fields: Vec<(u32, Vec<Option<String>>)>,
@@ -859,10 +857,7 @@ impl<'a> Reader<'a> {
 
 impl<'r, 's> Spelling<'r, 's> {
     /// The names where the walk stands now. O(the binders recorded).
-    fn new(
-        run: &'r crate::elaboration::Elaboration<'s>,
-        operators: Vec<((usize, Member), &'static str)>,
-    ) -> Self {
+    fn new(run: &'r crate::elaboration::Elaboration<'s>) -> Self {
         let mut levels = vec![None; run.writer.depth() as usize];
         for record in &run.binders {
             if record.closed.is_none()
@@ -874,9 +869,21 @@ impl<'r, 's> Spelling<'r, 's> {
         Self {
             run,
             levels,
-            operators,
             local_fields: Vec::new(),
         }
+    }
+
+    /// The operator a member of a module of `std` stands for, by its own
+    /// name in its module (`operators.rs`, `operator_of`).
+    fn operator(&self, block: &Arc<Block>, member: Member) -> Option<&'static str> {
+        let module = self.run.home(Some(block))?;
+        if !module.knows() {
+            return None;
+        }
+        let (crate::names::Reach::Own, name) = module.names.written(block, member)? else {
+            return None;
+        };
+        crate::operators::operator_of(crate::library::Name::of_spelling(name)?)
     }
 
     /// How a member that is no constructor is written where the walk
@@ -925,13 +932,7 @@ impl Naming for Spelling<'_, '_> {
                 (declaration, binders_of(&**block, declaration))
             }
         };
-        let address = block.map(|block| Arc::as_ptr(block) as usize);
-        let operator = address.and_then(|address| {
-            self.operators
-                .iter()
-                .find(|(key, _)| *key == (address, member))
-                .map(|(_, symbol)| *symbol)
-        });
+        let operator = block.and_then(|block| self.operator(block, member));
         if let Some(Declaration::Constructor { former, .. }) = declaration {
             let name = self
                 .run
@@ -1068,8 +1069,7 @@ pub(crate) fn printed(check: &mut Ck<'_>, value: Value<Unknown>) -> String {
     };
     let fields = local_fields(check, term);
     let run = check.run_mut();
-    let operators = crate::operators::operator_members(run);
-    let mut spelling = Spelling::new(run, operators);
+    let mut spelling = Spelling::new(run);
     spelling.local_fields = fields;
     let writer = &run.writer;
     print(
@@ -1101,8 +1101,7 @@ pub(crate) fn mismatch(
         fields.extend(local_fields(check, term));
     }
     let run = check.run_mut();
-    let operators = crate::operators::operator_members(run);
-    let mut spelling = Spelling::new(run, operators);
+    let mut spelling = Spelling::new(run);
     spelling.local_fields = fields;
     let writer = &run.writer;
     let written = |term: Option<Term>, mode| {

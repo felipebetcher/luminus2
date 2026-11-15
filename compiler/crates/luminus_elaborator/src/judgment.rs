@@ -89,9 +89,9 @@ pub(crate) fn decided(
                 Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
             }
         }
-        Ok(Some(_)) => match asked {
+        Ok(Some(failing)) => match asked {
             Asked::Quietly => Ok(Some(Decided::Fails(String::new()))),
-            Asked::Waiting | Asked::Last => Err(fails(check, judgment, at)),
+            Asked::Waiting | Asked::Last => Err(fails(check, judgment, (part, failing), at)),
         },
         Err(Refusal::Stuck(on)) => {
             if asked == Asked::Waiting && on != unknown {
@@ -194,27 +194,42 @@ fn instance(
     }
 }
 
-/// The error of a judgment that does not hold.
-fn fails(check: &mut Ck<'_>, judgment: Judgment, at: At) -> Stop {
+/// The error of a judgment that does not hold, naming the type judged
+/// and the part of it that fails (`language/proofs.md`, Objective,
+/// Splits, Depth).
+fn fails(
+    check: &mut Ck<'_>,
+    judgment: Judgment,
+    (judged, failing): (Value<Unknown>, Value<Unknown>),
+    at: At,
+) -> Stop {
     let (code, message) = match judgment {
         Judgment::Objective => (
             Code::ObjectiveFails,
-            "the type holds a part that depends on what a thread has seen, as an `Access`, or one nothing in scope says is objective: put it under `At`, or take a fact `Objective` of it",
+            "`{part}`, a part of `{type}`, depends on what a thread has seen, as an `Access`, or nothing in scope says it is objective: put it under `At`, or take a fact `Objective` of it",
         ),
         Judgment::Capturable => (
             Code::ObjectiveFails,
-            "a lambda captures a part that depends on what a thread has seen, as an `In`, or one nothing in scope says is capturable",
+            "a lambda captures `{part}`, a part of `{type}`, which depends on what a thread has seen, as an `In`, or which nothing in scope says is capturable",
         ),
         Judgment::Depth => (
             Code::DepthNotBelowLevel,
-            "the type reaches a mask whose bound is not below the level",
+            "`{type}` reaches a mask at `{part}` whose bound is not below the level",
         ),
         Judgment::Splits => (
             Code::AccessNotWhole,
-            "the content holds a token that has no part, as a `Prophecy`, or a part nothing in scope says splits",
+            "`{part}`, in the content `{type}`, is a token that has no part, as a `Prophecy`, or one nothing in scope says splits",
         ),
     };
-    check.run_mut().error(code, at, Message::new(message))
+    let type_ = crate::printer::printed(check, judged);
+    let part = crate::printer::printed(check, failing);
+    check.run_mut().error(
+        code,
+        at,
+        Message::new(message)
+            .with("type", luminus_diagnostics::Value::Text(type_))
+            .with("part", luminus_diagnostics::Value::Text(part)),
+    )
 }
 
 /// The facts of function type of the scope that bound the `depth` of a

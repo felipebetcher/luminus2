@@ -237,6 +237,13 @@ fn report(check: &mut Ck<'_>, faults: Vec<Fault<Unknown, Option<Place>>>, whole:
         let name = named(check, &fault);
         let place = fault.place.unwrap_or(whole);
         let mut message = Message::new(text(fault.kind)).with("name", Named::Text(name));
+        if let (FaultKind::NothingToLookAt, Some(type_)) = (fault.kind, fault.type_) {
+            let type_ = crate::printer::printed(check, type_);
+            message = Message::new(
+                "a value of `{type}` is not in the program, and its type has several constructors to tell apart: a `type` written with no mark is `ghost`, and its values have no bytes; `free type` or `linear type` puts them in the program",
+            )
+            .with("type", Named::Text(type_));
+        }
         if let Some(luminus_kernel::StuckAt::Call(call)) = fault.stuck {
             let call = crate::printer::printed(check, call);
             message = message.with("call", Named::Text(call));
