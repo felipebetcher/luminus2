@@ -465,10 +465,10 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
       fixed the instance (`read_back` in `writer/writes.rs` holds the
       awaited body). The awaited body becomes a value the rule is given,
       not a position, so a function written back cannot claim it.
-- **From unit 37.** A `Telescope` is `Copy` but writes its frame in the
-  region, so two copies given different values overwrite each other.
-  Unit 37 met it once and built a second telescope. A telescope that
-  cannot be copied rules it out.
+  - **From unit 37.** A `Telescope` is `Copy` but writes its frame in the
+    region, so two copies given different values overwrite each other.
+    Unit 37 met it once and built a second telescope. A telescope that
+    cannot be copied rules it out.
 - **Needs.** Nothing. Before 41, which builds on join points.
 - **Size.** S to M.
 
