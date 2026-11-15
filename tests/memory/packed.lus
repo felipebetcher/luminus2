@@ -1,0 +1,20 @@
+// A packed record, `Unaligned(R)`, is read and written by its fields at
+// alignment 1 (`language/memory.md`, Bytes): the cell of a field holds
+// `Unaligned` of its type, read through `unpack` and written through
+// `pack`, and the cut and the mend go through to the record's fields.
+
+(Pointer, Access) = std.memory;
+(Unaligned) = std.bytes;
+
+Pair = type { (a: u8, b: u32) };
+
+read_b = function (at: Pointer(Unaligned(Pair)), v: ghost Unaligned(Pair), held: Access(at, v, part = _)) -> (got: u32, held = _) {
+    (got = at.b)
+};
+write_b = function (at: Pointer(Unaligned(Pair)), v: ghost Unaligned(Pair), held: Access(at, v)) -> (held: Access(at, _)) {
+    mutable at.b = 7;
+    (held = _)
+};
+
+// The address of a field is of `Unaligned` of its type.
+address_of_b = function (at: Pointer(Unaligned(Pair))) -> Pointer(Unaligned(u32)) { at.b.pointer };

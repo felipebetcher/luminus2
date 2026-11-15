@@ -1102,6 +1102,10 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         Role::TextAddress | Role::ConstantAddress => Some(Known::StaticAddress),
         Role::AtOffset | Role::Retype => Some(Known::AddressAtOffset),
         Role::Outer => Some(Known::Outer),
+        Role::Pack | Role::Unpack => companion(Role::Unaligned).map(|unaligned| Known::Packing {
+            packs: name == Role::Pack,
+            unaligned,
+        }),
         Role::BitsOf => computed(&|natural| Computed::BitsOf { natural }),
         Role::FromBits => companion(Role::BitsOf).map(|bits_of| Known::FromBits { bits_of }),
         Role::Natural => Some(Known::Natural),

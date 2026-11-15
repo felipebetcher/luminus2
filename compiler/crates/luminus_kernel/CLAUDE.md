@@ -533,7 +533,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `layout` (`Layout`), `rep` (`Rep`) and the words of the library it
   gives (`RepWord`), a static address (`StaticAddress`, whose call at
   value forms is one), an address at a constant offset from another
-  (`AddressAtOffset`), `outer` (`Outer`), whose
+  (`AddressAtOffset`), `pack` and `unpack` (`Packing`), through which
+  the frame of a cell of `Unaligned` of a record reads its fields
+  (`cells.rs`), `outer` (`Outer`), whose
   call the rule of a call types as the address of the record whose
   field it is given and which converts to that address (`typing.rs`,
   `outer_result`; `equation.rs`), `from_bits` (`FromBits`), the types of numbers

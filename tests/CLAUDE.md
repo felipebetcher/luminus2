@@ -81,8 +81,8 @@ same way, and `tests/std/floats.lus` is `library/floats.lus` whole, and
 `library/effects.lus`, which the type of `main` names.
 `tests/std/bytes.lus` holds `library/bytes.lus` as it is written there
 but the moves over cells (`bytes_of` to `copy_bytes`, `freeze_bytes`),
-`array_of_plain_is_plain` and `Unaligned`, which the compiler does not
-read yet; its first line imports of `std.memory` only what it names. When the compiler reads the library
+and `array_of_plain_is_plain`, which the compiler does not read yet,
+and `packing_keeps_bytes` and `every_address_is_aligned_for_unaligned`; its first line imports of `std.memory` only what it names. When the compiler reads the library
 whole, the runner's root becomes `library/` and `tests/std` goes. No file under `tests/std` is
 a test. `tests/std` is checked once a run for each set of limits a
 program is checked under, and each program takes its modules from that

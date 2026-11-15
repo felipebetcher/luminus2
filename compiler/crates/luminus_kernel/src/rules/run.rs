@@ -262,6 +262,15 @@ pub trait Run<'s>: Sized {
         None
     }
 
+    /// Asked for the mention, in the block in work, of the member stated
+    /// `Packing` of `packs` and of the former `unaligned` of the block
+    /// `of`: `pack` or `unpack`, through which the frame of a cell of
+    /// `Unaligned` of a record reads its fields (`cells.rs`). None where
+    /// the block states none, and such a cell then has no frame.
+    fn packing(&mut self, _of: &'s Arc<Block>, _unaligned: Member, _packs: bool) -> Option<Term> {
+        None
+    }
+
     /// Asked for the member stated `Fraction` of the former `former` of
     /// the block `of`, none for the block in work, that a hole reads
     /// (`reading.rs`): its mention, which the block in work states among

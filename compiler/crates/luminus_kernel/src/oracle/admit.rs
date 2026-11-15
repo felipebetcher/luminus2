@@ -554,6 +554,9 @@ pub(crate) struct Stated {
     /// The members stated `RepWord`, by the member stated `Rep` they name
     /// and their word.
     reps: HashMap<(Symbol, luminus_terms::RepWord), Term>,
+    /// The members stated `Packing`, by the former they name and whether
+    /// each packs.
+    packings: HashMap<(Symbol, bool), Term>,
     /// The laws of fraction types, by the member stated `Fraction` and
     /// the kind.
     laws: HashMap<(Symbol, crate::rules::reading::LawKind), luminus_terms::FractionLaw>,
@@ -577,6 +580,7 @@ impl Stated {
             fractions: HashMap::new(),
             floats: HashMap::new(),
             reps: HashMap::new(),
+            packings: HashMap::new(),
             laws: HashMap::new(),
         };
         for &mention in block.rules() {
@@ -603,6 +607,13 @@ impl Stated {
             if let Some(Known::RepWord { word, rep }) = lemma.known(member) {
                 let (of, read) = crate::rules::rules_in_force::named(lemma, rep);
                 stated.reps.insert((Symbol::of(of, read), word), mention);
+                continue;
+            }
+            if let Some(Known::Packing { packs, unaligned }) = lemma.known(member) {
+                let (of, former) = crate::rules::rules_in_force::named(lemma, unaligned);
+                stated
+                    .packings
+                    .insert((Symbol::of(of, former), packs), mention);
                 continue;
             }
             if let Some(Known::Fraction { of, .. }) = lemma.known(member) {
@@ -729,6 +740,14 @@ impl<'s> Run<'s> for Admission<'s> {
     ) -> Option<Term> {
         let stated = self.stated?;
         stated.reps.get(&(Symbol::of(of, rep), word)).copied()
+    }
+
+    fn packing(&mut self, of: &'s Arc<Block>, unaligned: Member, packs: bool) -> Option<Term> {
+        let stated = self.stated?;
+        stated
+            .packings
+            .get(&(Symbol::of(of, unaligned), packs))
+            .copied()
     }
 
     fn fraction(&mut self, of: Option<&'s Arc<Block>>, former: Member) -> Option<Term> {

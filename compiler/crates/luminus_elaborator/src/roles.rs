@@ -137,6 +137,8 @@ roles! {
     Pointer = "Pointer",
     Byte = "Byte",
     Unaligned = "Unaligned",
+    Pack = "pack",
+    Unpack = "unpack",
     Float = "Float",
     LayoutOf = "layout",
     // A read and a write of a cell (`language/memory.md`).

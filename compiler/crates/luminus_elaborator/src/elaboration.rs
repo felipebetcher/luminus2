@@ -1177,6 +1177,28 @@ impl<'s> Run<'s> for Elaboration<'s> {
         Some(self.stated_read(block, member))
     }
 
+    fn packing(&mut self, of: &'s Arc<Block>, unaligned: Member, packs: bool) -> Option<Term> {
+        let role = if packs {
+            crate::roles::Role::Pack
+        } else {
+            crate::roles::Role::Unpack
+        };
+        let (block, member) = self.role(role)?;
+        let luminus_terms::Known::Packing {
+            packs: stated,
+            unaligned: named,
+        } = block.known(member)?
+        else {
+            return None;
+        };
+        let (named_block, named) = match named {
+            Target::Own(named) => (block, named),
+            Target::Imported(import) => block.imported(import),
+        };
+        (stated == packs && Arc::ptr_eq(named_block, of) && named == unaligned)
+            .then(|| self.stated_read(block, member))
+    }
+
     fn fraction(&mut self, of: Option<&'s Arc<Block>>, former: Member) -> Option<Term> {
         let of = of?;
         let names = [

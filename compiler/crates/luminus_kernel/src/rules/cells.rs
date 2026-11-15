@@ -12,6 +12,15 @@
 //! frame before it that its type names as written, directly or through a
 //! field it mentions (`mentions.rs`).
 //!
+//! **A packed record.** The frame of `Unaligned(R)`, `R` at alignment 1,
+//! is that of `R` read through `unpack`, each field in the program at
+//! `Unaligned` of its type and given `pack` of the record's field
+//! (`packed_frame`), so the address of a field, the cut and the mend are
+//! those of any record. `pack` and `unpack` are the members the block
+//! states it read (`Run::packing`), and each undoes the other by
+//! computation (`equation.rs`). A packed record has no parameter left
+//! out and no field that mentions another.
+//!
 //! **The cell of a field.** A field in the program has a cell; an erased
 //! or `tracked` field has none. Its cell type is its type where it
 //! mentions nothing, and otherwise the some-type of what it mentions, in
@@ -35,7 +44,7 @@ use crate::rules::count::{Given, Obligation};
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed};
 use crate::rules::typing::refusal;
-use crate::rules::value::Value;
+use crate::rules::value::{RigidNode, Value};
 
 /// A binder of the frame of a cell type, given a new variable: its type
 /// under the binders before it, its mark, and the variable.
@@ -73,6 +82,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// At the bound of the check, and the unknown the type waits on.
     pub fn cell_record(&mut self, of: Value<R::Unknown>) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        // A packed record's are the record's.
+        let of = match self.packed(of)? {
+            Some((_, inner)) => inner,
+            None => of,
+        };
         if let Value::TupleType(closure) = self.weak_head(of)? {
             let mut telescope = self.telescope_of(closure)?;
             let count = telescope.count();
@@ -208,6 +222,40 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Option<Value<R::Unknown>>,
         each: &[Value<R::Unknown>],
     ) -> Rule<'s, Option<Frame<R::Unknown>>, R> {
+        // A cell of `Unaligned(R)` is the frame of `R` read through
+        // `unpack`, each field in the program at alignment 1 (`packed_frame`).
+        let packed = self.packed(of)?;
+        let (of, packed_value, value) = match packed {
+            Some((former, inner)) => {
+                let unpacked = match value {
+                    Some(value) => match self.packing(former, false, inner, value)? {
+                        Some(unpacked) => Some(unpacked),
+                        None => return Ok(None),
+                    },
+                    None => None,
+                };
+                (inner, value, unpacked)
+            }
+            None => (of, None, value),
+        };
+        let frame = self.frame_of_record(of, value, each)?;
+        match (packed, frame) {
+            (Some((former, _)), Some(frame)) => {
+                self.packed_frame(former, frame, packed_value.is_some())
+            }
+            (_, frame) => Ok(frame),
+        }
+    }
+
+    /// The frame of a record or a some-type of one, each binder given the
+    /// field of `value`, or else the value at its place in `each`, or else
+    /// a new variable.
+    fn frame_of_record(
+        &mut self,
+        of: Value<R::Unknown>,
+        value: Option<Value<R::Unknown>>,
+        each: &[Value<R::Unknown>],
+    ) -> Rule<'s, Option<Frame<R::Unknown>>, R> {
         let mut binders = Vec::new();
         let mut record_type = of;
         let mut record_value = value;
@@ -277,6 +325,160 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         Ok(Some(Frame {
             parameters,
+            binders,
+        }))
+    }
+
+    /// `R` of a cell type that is `Unaligned(R)`, a packed cell; none for
+    /// any other type.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn unaligned_of(
+        &mut self,
+        of: Value<R::Unknown>,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        Ok(self.packed(of)?.map(|(_, inner)| inner))
+    }
+
+    /// The former `Unaligned` and the type of a cell type that is
+    /// `Unaligned(R)`, a packed cell; none for any other type.
+    fn packed(&mut self, of: Value<R::Unknown>) -> Result<Option<Packed<R::Unknown>>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(of)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        let Some(Known::Former {
+            table: Some(luminus_terms::Table::Unaligned),
+            ..
+        }) = self.known_name(node.global())
+        else {
+            return Ok(None);
+        };
+        let Some(given) = node.arguments.filter(|given| given.count == 1) else {
+            return Ok(None);
+        };
+        let inner = self
+            .state
+            .region
+            .value(given.start)
+            .ok_or(Wrong::Malformed)?;
+        Ok(Some((node, inner)))
+    }
+
+    /// `pack` (`packs`) or `unpack` at `T` of `item`, of the former of the
+    /// cell type `of`, which is `Unaligned` of a type: none where it is
+    /// none, or where the block states no such member.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and `NoRule` where the member stated is
+    /// no such member.
+    pub fn packed_value(
+        &mut self,
+        of: Value<R::Unknown>,
+        packs: bool,
+        type_: Value<R::Unknown>,
+        item: Value<R::Unknown>,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        match self.packed(of)? {
+            Some((former, _)) => self.packing(former, packs, type_, item),
+            None => Ok(None),
+        }
+    }
+
+    /// `pack(T, item)` (`packs`) or `unpack(T, item)` of the former of
+    /// `former`, as a value: through the member the block states it read
+    /// (`Run::packing`), checked to be stated so. None where it states
+    /// none. O(1) beside evaluating the mention.
+    pub(crate) fn packing(
+        &mut self,
+        former: RigidNode,
+        packs: bool,
+        type_: Value<R::Unknown>,
+        item: Value<R::Unknown>,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let global = former.global();
+        let Some(of) = self.state.block_of(global) else {
+            return Ok(None);
+        };
+        let Some(mention) = self.run.packing(of, global.member, packs) else {
+            return Ok(None);
+        };
+        let read = self.evaluate(mention, crate::rules::value::Environment::EMPTY)?;
+        let Value::Rigid(rigid) = read else {
+            return Err(Wrong::NoRule);
+        };
+        let read_global = self.state.region.rigids[rigid.0].global();
+        match self.known_name(read_global) {
+            Some(Known::Packing {
+                packs: stated,
+                unaligned,
+            }) if stated == packs => {
+                let named = self.companion(read_global, unaligned)?;
+                if !self.state.same_global(named, global) {
+                    return Err(Wrong::NoRule);
+                }
+            }
+            _ => return Err(Wrong::NoRule),
+        }
+        let run = self.state.run_of(&[type_, item]);
+        Ok(Some(self.state.eliminate_value(
+            &self.run,
+            read,
+            crate::rules::value::Elimination::Apply(run),
+        )?))
+    }
+
+    /// The frame of `Unaligned(R)` from that of `R`: each field in the
+    /// program at `Unaligned` of its type, given `pack` of the field of
+    /// the record where `valued`, a record read through `unpack`. A packed
+    /// record has no parameter left out and no field that mentions
+    /// another: none otherwise. O(the fields, squared, for what each
+    /// mentions).
+    fn packed_frame(
+        &mut self,
+        former: RigidNode,
+        frame: Frame<R::Unknown>,
+        valued: bool,
+    ) -> Rule<'s, Option<Frame<R::Unknown>>, R> {
+        if frame.parameters != 0 {
+            return Ok(None);
+        }
+        if !valued {
+            for position in 0..frame.binders.len() {
+                if !self.mentioned_before(&frame, position)?.is_empty() {
+                    return Ok(None);
+                }
+            }
+        }
+        let mut binders = Vec::with_capacity(frame.binders.len());
+        for binder in frame.binders {
+            if !self.has_cell(binder)? {
+                binders.push(binder);
+                continue;
+            }
+            let given = self.state.run_of(&[binder.type_]);
+            let type_ = self.state.region.rigid(RigidNode {
+                mention: former.mention,
+                arguments: Some(given),
+            });
+            let local = match valued {
+                true => match self.packing(former, true, binder.type_, binder.local)? {
+                    Some(packed) => packed,
+                    None => return Ok(None),
+                },
+                false => binder.local,
+            };
+            binders.push(FrameBinder {
+                type_,
+                mark: binder.mark,
+                local,
+            });
+        }
+        Ok(Some(Frame {
+            parameters: 0,
             binders,
         }))
     }
@@ -1096,6 +1298,9 @@ type Constructed<U> = (u32, Vec<Value<U>>);
 
 /// The address a field address is of, and the number of its field.
 type FieldOf<U> = (Value<U>, u32);
+
+/// The former `Unaligned` of a packed cell type, and the type it packs.
+type Packed<U> = (RigidNode, Value<U>);
 
 /// A token a shell names: its type, and the token.
 pub type Named<U> = (Value<U>, Value<U>);

@@ -2771,7 +2771,9 @@ public unaligned_alignment_is_one = function (T: free Type) -> align(Unaligned(T
 
 // A value as the same value at alignment 1, and back. Each runs, and is
 // nothing at runtime: the bits it is given.
+#[role(pack)]
 public external pack: function (T: free Type = _, item: T) -> Unaligned(T);
+#[role(unpack)]
 public external unpack: function (T: free Type = _, item: Unaligned(T)) -> T;
 
 public external unpack_pack: function (T: free Type, item: T = _) -> unpack(item = pack(item)) == item;

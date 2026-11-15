@@ -389,6 +389,53 @@ pub(crate) fn record_of(
     before: Option<Value<Unknown>>,
     fields: &[(u32, Value<Unknown>)],
 ) -> Elab<Option<Value<Unknown>>> {
+    // A packed record is the record read through `unpack`, its fields
+    // too, and the record built is packed again.
+    let Some(inner) = check.unaligned_of(of)? else {
+        return record_of_cell(check, node, of, before, fields);
+    };
+    let unpack = |check: &mut Ck<'_>, type_, item| -> Elab<Value<Unknown>> {
+        check
+            .packed_value(of, false, type_, item)?
+            .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+    };
+    let before = match before {
+        Some(before) => Some(unpack(check, inner, before)?),
+        None => None,
+    };
+    let Some((record, _)) = crate::expression::field_signs(check, inner)? else {
+        return Ok(None);
+    };
+    let Some(mut telescope) = record.telescope else {
+        return Ok(None);
+    };
+    let mut types = Vec::with_capacity(record.count);
+    for _ in 0..record.count {
+        types.push(check.parameter(&telescope)?);
+        check.bind(&mut telescope)?;
+    }
+    let mut unpacked = Vec::with_capacity(fields.len());
+    for &(field, value) in fields {
+        let Some(&type_) = types.get(field as usize) else {
+            return Ok(None);
+        };
+        unpacked.push((field, unpack(check, type_, value)?));
+    }
+    match record_of_cell(check, node, inner, before, &unpacked)? {
+        Some(built) => Ok(check.packed_value(of, true, inner, built)?),
+        None => Ok(None),
+    }
+}
+
+/// The record of the fields given, in a cell of type `of` that is not
+/// packed.
+fn record_of_cell(
+    check: &mut Ck<'_>,
+    node: Node,
+    of: Value<Unknown>,
+    before: Option<Value<Unknown>>,
+    fields: &[(u32, Value<Unknown>)],
+) -> Elab<Option<Value<Unknown>>> {
     // The record within the cell type: the type itself, or the value of
     // a some-type at the parameters `before` packs.
     let outer = crate::some::fields(check, of)?;

@@ -144,7 +144,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             // An address at a constant offset from one that is a
                             // value form is one: its arguments in the program are.
                             Some(Declaration::External { .. })
-                                if self.known_name(node.global()) == Some(Known::AddressAtOffset) =>
+                                if self.known_name(node.global())
+                                    == Some(Known::AddressAtOffset) =>
                             {
                                 let type_ = self.state.declared_type(&self.run, node.mention)?;
                                 (Some(self.telescope(type_)?), 0)

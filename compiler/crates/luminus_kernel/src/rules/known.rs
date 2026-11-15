@@ -162,6 +162,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Known::StaticAddress => self.is_static_address(global)?,
             Known::AddressAtOffset => self.is_address_at_offset(global)?,
             Known::Outer => self.is_outer(global)?,
+            Known::Packing { packs, unaligned } => {
+                let unaligned = self.companion(global, unaligned)?;
+                self.is_known(unaligned, |known| {
+                    matches!(
+                        known,
+                        Known::Former {
+                            table: Some(luminus_terms::Table::Unaligned),
+                            ..
+                        }
+                    )
+                }) && self.is_packing(global, unaligned, packs)?
+            }
             Known::FromBits { bits_of } => {
                 let bits_of = self.companion(global, bits_of)?;
                 self.is_known(bits_of, |known| {
@@ -1722,6 +1734,42 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             ) && check.same(pointed, variables[0])?)
         };
         Ok(pointer(self, types[1])? && pointer(self, types[2])? && pointer(self, result)?)
+    }
+
+    /// Whether a member stated `pack` (`packs`) or `unpack` of the former
+    /// `unaligned` is a declared function of a type `T` and a value of
+    /// `T` to `Unaligned(T)`, or of `Unaligned(T)` to `T`.
+    fn is_packing(&mut self, global: Global, unaligned: Global, packs: bool) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Some((types, variables, result)) = self.opened_binders(type_, 2)? else {
+            return Ok(false);
+        };
+        let (plain, aligned_one) = if packs {
+            (types[1], result)
+        } else {
+            (result, types[1])
+        };
+        let Value::Rigid(rigid) = self.weak_head(aligned_one)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        let Some(arguments) = node.arguments.filter(|arguments| arguments.count == 1) else {
+            return Ok(false);
+        };
+        let of = self
+            .state
+            .region
+            .value(arguments.start)
+            .ok_or(Wrong::Malformed)?;
+        Ok(self.state.same_global(node.global(), unaligned)
+            && self.same(of, variables[0])?
+            && self.same(plain, variables[0])?)
     }
 
     fn is_allocator(&mut self, global: Global) -> Rule<'s, bool, R> {

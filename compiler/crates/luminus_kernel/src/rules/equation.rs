@@ -153,6 +153,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             // Its result is the float literal itself.
             Some(Known::FromBits { .. }) => return Ok(None),
+            // `unpack(pack(x))` and `pack(unpack(x))` are `x`: the bits
+            // are the same.
+            Some(Known::Packing { packs, .. }) => {
+                let [run] = runs else {
+                    return Ok(None);
+                };
+                if run.count != 2 {
+                    return Ok(None);
+                }
+                let item = self
+                    .state
+                    .region
+                    .value(run.start + 1)
+                    .ok_or(Wrong::Malformed)?;
+                let Value::Rigid(rigid) = self.weak_head(item)? else {
+                    return Ok(None);
+                };
+                let inner = self.state.region.rigids[rigid.0];
+                let Some(given) = inner.arguments.filter(|given| given.count == 2) else {
+                    return Ok(None);
+                };
+                return Ok(match self.known_name(inner.global()) {
+                    Some(Known::Packing { packs: other, .. }) if other != packs => Some(
+                        self.state
+                            .region
+                            .value(given.start + 1)
+                            .ok_or(Wrong::Malformed)?,
+                    ),
+                    _ => None,
+                });
+            }
             // `outer` of the address of a field is the record's address.
             Some(Known::Outer) => {
                 let [run] = runs else {

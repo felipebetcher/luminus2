@@ -520,6 +520,13 @@ pub enum Known {
     /// type of `r` and converts to `r`; any other `field` is refused
     /// (`luminus_kernel`, `typing.rs`, `outer_result`).
     Outer,
+    /// `pack(T, item)` (`packs`) or `unpack(T, item)` of `bytes.lus`: a
+    /// declared function of a type and a value to the same value at
+    /// alignment 1, `Unaligned(T)` of the former `unaligned`, or back.
+    /// Each undoes the other by computation, and the frame of a cell of
+    /// `Unaligned` of a record reads its fields through them
+    /// (`luminus_kernel`, `cells.rs`).
+    Packing { packs: bool, unaligned: Target },
     /// `from_bits(precision, bits)` of `floats.lus`: a declared function
     /// of a precision and an unsigned word to the tuple of a float and a
     /// proof, whose bits `bits_of` (`Computed::BitsOf`) reads. A call of it at a closed word, projected to
@@ -762,6 +769,10 @@ impl Known {
             Self::Computed(computed) => Self::Computed(computed.renamed(target)),
             Self::FromBits { bits_of } => Self::FromBits {
                 bits_of: target(bits_of),
+            },
+            Self::Packing { packs, unaligned } => Self::Packing {
+                packs,
+                unaligned: target(unaligned),
             },
             Self::Rep { layout } => Self::Rep {
                 layout: target(layout),

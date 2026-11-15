@@ -7,7 +7,7 @@
 //! is in read-only static data (`language/values.md`, The address of a
 //! constant). The steps are fields, indices and `.dereference`, in the
 //! order written, untyped: the walk (`reach`) types each as it takes it,
-//! and stands at one of four:
+//! and stands at one of five:
 //!
 //! - `Value`: a value held in the program, in no cell; a field is a
 //!   projection, through the constructor of the value: of a record, the
@@ -17,6 +17,10 @@
 //!   the field (`cells::field_address`), a term;
 //! - `Element`: an element of the array at an address, not reached yet,
 //!   in a cell the program writes or in read-only static data;
+//! - `Packed`: the cell of a field of a packed record, `Unaligned(R)`,
+//!   which holds `Unaligned` of the field's type: its value is read
+//!   through `unpack` and written through `pack`, and any further step
+//!   takes it as a cell;
 //! - `Constant`: a value inside a constant; a field is a projection, and
 //!   its address, made only where it is asked, is `constant_address` of
 //!   the constant then the address of each field, a value form. An index
@@ -122,6 +126,10 @@ pub(crate) enum Use {
 enum At {
     Value(Typed<Unknown>),
     Cell(Typed<Unknown>),
+    /// The cell of a field of a packed record, which holds `Unaligned` of
+    /// the field's type: read through `unpack`, written through `pack`,
+    /// and a cell to any further step.
+    Packed(Typed<Unknown>),
     Element(Typed<Unknown>, Node, Data),
     /// A value inside a constant: the value, the name of the constant,
     /// and the fields from the constant to it, by which its address is
@@ -147,14 +155,31 @@ pub(crate) fn read(check: &mut Ck<'_>, node: Node, place: Place) -> Elab<Typed<U
     match reach(check, node, place, Use::Read)? {
         At::Value(value) | At::Constant { value, .. } => Ok(value),
         At::Cell(at) => read_cell(check, node, at),
+        At::Packed(at) => {
+            let packed = read_cell(check, node, at)?;
+            packing(check, node, Role::Unpack, packed)
+        }
         At::Element(at, index, _) => element_read(check, node, at, index),
     }
+}
+
+/// `pack` or `unpack` of a value, by the role.
+fn packing(
+    check: &mut Ck<'_>,
+    node: Node,
+    role: Role,
+    value: Typed<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let function = crate::cells::role(check, node, role)?.clone_walked(check)?;
+    let value = check.value(&value)?;
+    let item = crate::tokens::value_operand(check, node, value)?;
+    crate::expression::call_written(check, node, function, vec![(Some("item"), item)])
 }
 
 /// The address of a place, `.pointer` (LUS2038 where it is no place).
 pub(crate) fn address(check: &mut Ck<'_>, node: Node, place: Place) -> Elab<Typed<Unknown>> {
     match reach(check, node, place, Use::Address)? {
-        At::Cell(at) => Ok(at),
+        At::Cell(at) | At::Packed(at) => Ok(at),
         At::Element(at, index, data) => element_address(check, node, at, index, data),
         At::Constant { name, fields, .. } => constant_cell(check, node, name, &fields),
         At::Value(_) => Err(no_place(check, node)),
@@ -171,7 +196,8 @@ pub(crate) fn write(check: &mut Ck<'_>, item: Node, place: Place, value: Node) -
         return crate::records::path_written(check, item, local, &fields, value);
     }
     match reach(check, item, place, Use::Write)? {
-        At::Cell(at) => write_cell(check, item, at, value),
+        At::Cell(at) => write_cell(check, item, at, value, false),
+        At::Packed(at) => write_cell(check, item, at, value, true),
         At::Element(at, index, _) => element_written(check, item, at, index, value),
         At::Value(_) | At::Constant { .. } => Err(luminus_kernel::Wrong::Malformed.into()),
     }
@@ -258,6 +284,7 @@ fn taken(
     loop {
         at = match at {
             At::Element(array, index, data) => element(check, node, array, index, data, used)?,
+            At::Packed(address) => At::Cell(address),
             At::Constant {
                 value,
                 name,
@@ -353,6 +380,10 @@ fn taken(
                 }
                 return match step {
                     Step::Field(name) => match crate::cells::field(check, node, address, name)? {
+                        // A field of a packed record is at alignment 1.
+                        crate::cells::Field::Cell(at) if check.unaligned_of(held)?.is_some() => {
+                            Ok(At::Packed(at))
+                        }
                         crate::cells::Field::Cell(at) => Ok(At::Cell(at)),
                         // An erased or `tracked` field is read off the
                         // content; it has no cell to address or write.
@@ -632,8 +663,15 @@ fn element_written(
 }
 
 /// `write` of the cell at an address, its access found by the search, as
-/// a statement whose access comes back into scope.
-fn write_cell(check: &mut Ck<'_>, item: Node, at: Typed<Unknown>, value: Node) -> Elab<()> {
+/// a statement whose access comes back into scope; where `packed`, the
+/// value is walked at the field's type and written through `pack`.
+fn write_cell(
+    check: &mut Ck<'_>,
+    item: Node,
+    at: Typed<Unknown>,
+    value: Node,
+    packed: bool,
+) -> Elab<()> {
     pointer(check, item, &at)?;
     let write = crate::cells::role(check, item, Role::Write)?;
     let Some(held) = check.pointed(at.type_())? else {
@@ -643,7 +681,24 @@ fn write_cell(check: &mut Ck<'_>, item: Node, at: Typed<Unknown>, value: Node) -
     crate::cells::written_statement(check, item, move |check| {
         let write = write.clone_walked(check)?;
         let at = crate::tokens::value_operand(check, item, at)?;
-        let value = held_at(check, value, held)?;
+        let value = match packed {
+            false => held_at(check, value, held)?,
+            true => {
+                let part = check.walked_apart(|check| {
+                    let pack = crate::cells::role(check, value, Role::Pack)?.clone_walked(check)?;
+                    let typed = crate::expression::call_written(
+                        check,
+                        value,
+                        pack,
+                        vec![(Some("item"), Operand::Node(value))],
+                    )?;
+                    let type_ = check.written_typed(held)?;
+                    let expected = check.as_expected(&type_)?;
+                    crate::expression::checked(check, value, typed, expected)
+                })?;
+                Operand::Walked { node: value, part }
+            }
+        };
         crate::expression::call_written(
             check,
             item,

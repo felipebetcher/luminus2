@@ -87,7 +87,8 @@ file binds that name to. The roles are:
 - the traits of the moves of the search, and the five facts the checker
   states of the tokens it holds ([The search for tokens](tokens.md#the-search-for-tokens));
 - the forms of bytes: `Byte`, `Valid`, `Kept`, `Plain`, `to_bytes`,
-  `from_bytes`, `address_as`, `with_address`, `freeze_bytes`, and the laws
+  `from_bytes`, `address_as`, `with_address`, `freeze_bytes`, `Unaligned`,
+  `pack` and `unpack`, and the laws
   `layout_apart`, `held`, `held_bounded` and `value_piece`
   ([`Valid`](proofs.md#valid));
 - the addresses a value form names, `constant_address`, `text_address`,

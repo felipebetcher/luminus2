@@ -2562,3 +2562,26 @@ public read_cells_make_valid_array = function (
     r2: Reads(layout(Array(T, n)), rep(value), bytes, 0) = (transitivity(rep_cells_keeps_length(cells), long), read);
     .(value, keeps, bytes_long, f2, b2, r2)
 };
+
+// ---- Packed data -----------------------------------------------------------
+// Unaligned(T) is T at alignment 1: the same bytes, at any address. Bytes are
+// Valid at Unaligned(T) when they are at T (lang.md 3.5).
+
+#[role(Unaligned)]
+public external Unaligned: function (T: free Type) -> free Type;
+
+// Its layout is that of T at alignment 1 whatever T is (lang.md 2.10), so
+// each law is one computation.
+public unaligned_size_is_size = function (T: free Type) -> size(Unaligned(T)) == size(T) { .Reflexivity };
+public unaligned_alignment_is_one = function (T: free Type) -> align(Unaligned(T)) == 1 { .Reflexivity };
+
+// A value as the same value at alignment 1, and back. Each runs, and is
+// nothing at runtime: the bits it is given.
+#[role(pack)]
+public external pack: function (T: free Type = _, item: T) -> Unaligned(T);
+#[role(unpack)]
+public external unpack: function (T: free Type = _, item: Unaligned(T)) -> T;
+
+public external unpack_pack: function (T: free Type, item: T = _) -> unpack(item = pack(item)) == item;
+public external pack_unpack: function (T: free Type = _, item: Unaligned(T) = _)
+    -> pack(item = unpack(item)) == item;
