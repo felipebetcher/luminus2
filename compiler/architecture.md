@@ -297,8 +297,11 @@ proof, and it is its value between two types that convert. Those rules
 compare, so they stand with conversion and not with evaluation: reading
 the head of a value opens a cast, and evaluating a term does not. The
 elaborator writes one where a `match` on a proof of `Equal` gives data,
-and where a value of one former stands at arguments that a proof in
-scope shows equal to those expected.
+and wherever a part meets a type expected that it does not fit
+(`expression::checked`, the one place they meet): where the two types
+are one function, any function, at arguments that a proof in scope or a
+decider shows equal, the part is cast along each pair, with the family
+the type with a variable at the place of the pair.
 
 ## Modules
 
