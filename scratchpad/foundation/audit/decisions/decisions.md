@@ -1314,6 +1314,7 @@ text now.
 | Reading a term met twice (#965: `power_of_two(K + x)` costs `2^K`) | No rule of the language: no answer depends on it, so it is the cost of the reader, which the principle "the cost follows what is written" binds, a defect of `reading.rs` for the unit of decided arithmetic. | A cost is stated at the top of its module, not in `language/`. |
 | LUS2053 and the goals a hole decides (#965) | The warning stands only where no stage of What is left out answers the binder from its type: `full: Full(content) = _` does not warn. | The list named the stages one by one and missed the decided goals; the general form cannot miss one. |
 | A path on an action, `give().made` (#965) | It takes that field, and the other `tracked` and erased fields come into scope with no name, as from a pattern that leaves them out. | The same rule as a call used as a statement. |
+| `Self` under a `positive` argument (#964) | Refused (LUS5004); `Self` stands under `strict` and `unused` only, and `positive` is read as before by the other properties of the walk. | README, what comes first: what the theory allows is what is proved, and `model/` reads no type that holds itself through such an argument (`trade_reading_not_chain`). No library type needs it. #964 knows no reason it is false, and names what would lift it: a fixpoint code read by `bi_least_fixpoint`, which needs only monotonicity (`trade_reading_mono_inner`). |
 
 ## 3. Removals and widenings
 

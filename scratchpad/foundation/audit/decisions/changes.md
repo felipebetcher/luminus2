@@ -214,6 +214,12 @@ library itself.
 | 91 | A polarity the library states | An assumption with nothing beside it. | Each is paired with a lemma on the reading of its former in `model/README.md`, as each `external` is. | (the library and the model) | no | unit 3 (`790a07c`) |
 | 92 | A function type into a type of one value (`theory.md`, Eta) | Not said: one walk answered it has one value (for eta), another that it has none (to build the value) (`s1 f1`). | It has one value, by eta; "has one value" is one property, read the same wherever it is asked. | new (unit 3) | no | unit 3; 1.2, 1.9 |
 
+## A type that holds itself under a `positive` argument
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 94 | `Self` in an argument a former states `positive` (`syntax.md`, Positivity) | Accepted, "as in the result of a function type": a `type` that holds itself through the `Get` of a `Trade`, the shape the comment on `AtomicUpdate` in `library/trade.lus` describes, is a type of the program. | Refused, LUS5004, as in a `negative` or a mixed argument; `Self` stands in a `strict` argument and anywhere in an `unused` one. | old (unit 3 accepts it) | yes, for the new rule: the model reads a type's meaning by a fixed point through fields (`chain_fix_unfold`), and `trade_reading_not_chain` shows `Get` does not go through a rising chain, so such a type has no reading in `model/`; nothing in the library is of that shape | this list, with #964: the refusal is "unproved", not "unsound". It lifts when `model/` reads a type that names itself by Iris's least fixed point (`bi_least_fixpoint`), which needs only that the reading keep entailment, as `trade_reading_mono_inner` shows of `Get` |
+
 ## Unit 2: limits and what is not built
 
 | # | Rule | Before | Now | Compiler | Argued | Decision |
@@ -244,6 +250,6 @@ run, which `errors.md`, Limits, already makes a setting of the run.
   narrower words than the text. The rule that an element of filled
   contents is filled, lost in the rewrite, is back in `proofs.md`,
   `Filled`, as a rule the library states.
-- Of the 92 rows, the compiler follows the old text in 43, the new in 21,
+- Of the 93 rows, the compiler follows the old text in 44, the new in 21,
   neither in 21, part of the new in 1, 4 could not be run, and 1 is not
   built; row 91 is of the library and the model.

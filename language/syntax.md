@@ -661,10 +661,13 @@ contradiction.
 whether its body uses the parameter only positively, so `List(Self)` is
 accepted; a declared former by its `#[polarity(...)]`
 ([What a type is made of](theory.md#what-a-type-is-made-of)): `Self` stands
-in a `strict` argument as in a field, in a `positive` one as in the result
-of a function type, and anywhere in an `unused` one, which no value holds. A
-binder the declaration does not name is mixed, and `Self` there is refused,
-as in a `negative` one. In an argument the walk enters, the parameters of a
+in a `strict` argument as in a field, and anywhere in an `unused` one, which
+no value holds. In a `positive` argument it is refused (LUS5004), as in a
+`negative` or a mixed one: `model/` reads the meaning of a type by a fixed
+point that goes through fields and not through such an argument, so a type
+that holds itself through the `Get` of a `Trade` has no reading there
+([What is trusted](README.md#what-is-trusted)). A binder the declaration does
+not name is mixed. In an argument the walk enters, the parameters of a
 constructor are not read, but its fields are.
 
 **Under a `match` that does not reduce**, `Self` may stand in the branches
