@@ -262,15 +262,15 @@ const DECIDERS: &[Decider] = &[
     ),
     // What the walk of a judgment asks of the facts, a part or a premise
     // of an instance, is asked by the walk and answered by one reader of
-    // a list of fact types (`Check::facts_answering`); the elaborator's
+    // a list of fact types, the first that answers (`Check::first_answering`); the elaborator's
     // facts are the scope's, and a premise is a part of the goal.
     (
         "FactAsked::",
         "luminus_kernel/",
         &[
             (
-                "luminus_kernel/src/rules/judgment.rs method facts_answering",
-                "the one reader of facts, of whoever holds them as types",
+                "luminus_kernel/src/rules/judgment.rs method first_answering",
+                "the one reader of facts, of whoever holds them as types: the first that answers",
             ),
             (
                 "luminus_kernel/src/rules/judgment.rs method leaf",
