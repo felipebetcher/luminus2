@@ -219,32 +219,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Unit 19.
 - **Size.** M, about 2,500 lines.
 
-#### 24. Cases and disjunction
-
-- **Subject.** 1.9:
-  - a goal splits on a `match` stuck on a variable, an equality goal
-    too, and an indexed type by the unification of `match`;
-  - a goal whose constructors hold only goals is decided with every case
-    negated together.
-
-  The number of splits is a budget.
-- **Compiler.** Two deciders in the driver of unit 18.
-- **Rows.**
-  - a6.3: `a6/p2/cases.lus`.
-  - a6.4: `a6/p2/disjunction.lus`.
-  - a6.13, from unit 18: `a6/p2/filled.lus`, `solid_linear`. `Solid(Coin)`
-    opens to a function type whose result is stuck on a `match` over
-    `rep(value)` of a variable, so it needs a proof by cases
-    (`proofs.md`, Decided holes, Cases). A split inside the `Filled`
-    decider would be a second copy of the rule this unit builds over
-    every decider.
-- **From unit 21.** The proofs on the order of views in `atomic.lus` need a
-  goal split on a `match`.
-- **Library and model.** None.
-- **Needs.** Unit 18.
-- **Size.** M, about 2,500 lines.
-- **Risk.** The cost of a general `Or` needs measuring (1.9, medium).
-
 #### 25. Instances and operators
 
 - **Subject.** 1.6:
@@ -384,6 +358,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   is being expanded, so the cost can still double inside a record that
   reaches itself. The memo holds across the expansion, keyed as the
   closure keys its terms.
+- **From unit 24.** Where a decider reports no atoms (the closure,
+  `Filled`), cases walk the whole goal, and a term not shared could grow
+  exponentially. The closure reports its nodes in `Failure::Refuted.read`.
 - **Library and model.** None.
 - **Needs.** Units 18 and 23.
 - **Size.** L, about 3,000 lines.
@@ -456,6 +433,11 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From unit 10.** a4.37 line 4 of `a4/m2/arrays.lus`: `[0; n]` with `n`
   a key needs the value form of a repeated array whose count is no closed
   number. It gives LUS9004 until then.
+- **From unit 24.**
+  - A field of a case whose type reads an earlier proof field is refused
+    (OutOfScope).
+  - The default budget of 64 splits is tight: about 30 atoms of three
+    cases pass it. Measure it here, where keys split most.
 - **Library and model.** None.
 - **Needs.** Units 23 and 24.
 - **Size.** M, about 2,500 lines.
@@ -512,6 +494,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From unit 18.** `held` of an array parameter of a function that runs is
   not found, because the parameter is read through its cell (header of
   `contents.rs`).
+- **From unit 24.** `Goal::sub` still makes a hole, so `one_constructor`
+  refuses under binders or in a branch. It builds parts through
+  `Goal::part`.
 - **Library and model.** The `Full` and `Filled` lemmas as rules.
 - **Needs.** Unit 31.
 - **Size.** M, about 2,500 lines.
@@ -934,6 +919,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From the library (#965).** `rep(pack(x))` is `rep(x)` at every `T`,
   since `layout(Unaligned(T))` is `.Unaligned(layout(T))` (`memory.md`,
   `7dfe977`; bytes 2760): `library/programs/rep_of_pack.lus`.
+- **From unit 24, to weigh.** A variable given to a stuck primitive
+  scrutinee (`rep(value)`) counts as waited on. The kernel's rules could
+  say what they are stuck on.
 - **Library and model.** None.
 - **Needs.** Units 20, 32 and 47.
 - **Size.** M, about 2,500 lines.
@@ -1249,6 +1237,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | What a block states it read: the one hook `Run::stated(Stating, block, member)` and `Check::stated_mention`, in place of six hooks and maps; `Stating::Packing` is unit 14's `packing` | kernel `run.rs`, `oracle/admit.rs` | 23 (done) | 10 (the named member made optional for `layout` and `replicate`), 17b, 29, 31, 47, 54 (what a block depended on) |
 | The engine over the count's log: one walk, an `Analysis` at fixed hooks (`uses.rs`, `closed.rs`, `runs.rs`, `region.rs`) | kernel `rules/replay.rs` | 21 (done) | 12 (what may not end), 19 (LUS4028), 40 (captures), 44 |
 | The atomic region: `Known::Opened`, `Known::Instruction`; `Check::called` with `(runs_action, runs)` and the instruction; `walk::Holds(Sought)`; `Check::jumps_to`; `Paths::never_returns` | kernel | 21 (done) | 19, 40, 44, 60 |
+| A proof as parts, written once (`deciders::proved`, `Goal::part`, `ProofStep.names`); proof by cases, a stage after any decider that fails, with the bounds of each atom before the product (`cases.rs`); a disjunction (`disjunction.rs`); `Check::constructors_split`; `decide(P)` (`decide.rs`, `decision_value`) | elab `deciders.rs`, `cases.rs`, `disjunction.rs`, `decide.rs`; kernel | 24 (done) | 25, 27, 28, 30, 31, 32 |
 | The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted. `Elaboration::instance(slot) -> InTable::{Declared(block or none, member), RestsOn(name, Failure), Absent}`, with `operators::slot_of(type)` and `operators::applied(target, at)`; every place that decides a hole asks the table first. Kernel: the instance's member states `Known::Instance { judgment, former }`, checked at admission; `Check::instance_at(judgment, former_block, former_member) -> Option<Value>`; the mention keyed by `Stating::Instance(judgment)`. `Judgment` is in `luminus_terms`: a unit that adds a judgment adds its variant there. `unit-25-instance-roles.py` rewrites `#[role(x_of_y), instance]` as `#[instance]` | elab `names.rs`, `operators.rs`; kernel `run.rs`, `known.rs`; `luminus_terms` | 25 | 19, 20, 26 (instances of judgments), 34, 47, 49 |
 | Moves of a token as calls through traits | elab `tokens.rs` (`halved`, `joined`, `emptied`, `thawed`) | 26 | 34, 35, 47 |
 | The search: candidates, fixed arguments, requests | elab `tokens.rs` (`read`) | 16, then 16b | 26, 33, 34, 35, 40, 41, 47 |
@@ -1357,7 +1346,7 @@ lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 
 1. **Copies and cells:** 9b → 10b → 39 → 36 [33] → 38 [32, 33] → 49 [25]
 2. **The search:** 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
-3. **Decisions:** 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
+3. **Decisions:** 27 → 28 [23] → 30 → 31 → 32 → 50
 4. **The count:** 19 [18, 25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 25 → 29 → 43 → 44 [20, 40] → 46 [45]
 
@@ -1376,7 +1365,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 9b, 16, 24, 25 and 51a run.
+Today 9b, 16, 25, 27 and 51a run.
 
 ### Where to start the research, by unit
 
