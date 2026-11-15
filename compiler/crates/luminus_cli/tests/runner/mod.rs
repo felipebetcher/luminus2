@@ -592,6 +592,16 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
             }),
             "where what a solution wakes is taken up the first woken first",
         ),
+        // ... and only when the statement around it ends: a rule that
+        // meets an unknown waits for it, and none is spared by a wake
+        // taken up early.
+        (
+            tuned(Tuning {
+                woken: Woken::AtStatementEnd,
+                ..Tuning::default()
+            }),
+            "where what a solution wakes is held to the end of its statement",
+        ),
         // No shortcut, no collection, and the walks on the smallest
         // stacks, crossing to another often.
         (

@@ -568,6 +568,9 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
 /// that woke it and never under one that only stood beside it.
 pub(crate) fn drain_since(check: &mut Ck<'_>, mark: usize) -> Elab<()> {
     let woken = check.limits().tuning.woken;
+    if check.run().unknowns.holds_woken(woken) {
+        return Ok(());
+    }
     while let Some(kept) = check.run_mut().unknowns.next_ready(mark, woken) {
         let waiting = &check.run().unknowns.step(kept);
         match waiting.what {
@@ -612,6 +615,30 @@ pub(crate) fn drain_since(check: &mut Ck<'_>, mark: usize) -> Elab<()> {
 /// it: O(those the statement made) for each stage, beside what each
 /// solution wakes.
 pub(crate) fn settle_statement(check: &mut Ck<'_>, since: Since) -> Elab<()> {
+    at_an_end(check, |check| settled_statement(check, since))
+}
+
+/// Runs `end` where a statement, a scope inside it or the definition
+/// ends: what the run held to the end of the statement (`Woken`) is taken
+/// up there, so what a statement ends with, as a signature before its
+/// body, is whole before what it types is read, as Lean and Agda finish
+/// a header before its body.
+fn at_an_end<T>(check: &mut Ck<'_>, end: impl FnOnce(&mut Ck<'_>) -> Elab<T>) -> Elab<T> {
+    let was = check.run_mut().unknowns.ends();
+    let ended = end(check);
+    check.run_mut().unknowns.ended(was);
+    ended
+}
+
+/// A part ends where it meets its type (`expression.rs`, `checked`):
+/// what its meeting woke since `mark` is taken up, held or not, as at
+/// the end of a statement.
+pub(crate) fn part_ends(check: &mut Ck<'_>, mark: usize) -> Elab<()> {
+    at_an_end(check, |check| drain_since(check, mark))
+}
+
+/// `settle_statement`, where held wakes are taken up.
+fn settled_statement(check: &mut Ck<'_>, since: Since) -> Elab<()> {
     drain(check)?;
     stages(check, Over::Unsettled(since.unknowns), Ending::Statement)?;
     propositions_with_unknowns(check, since.unknowns)?;
@@ -2345,8 +2372,10 @@ pub(crate) fn hypotheses_in_scope(
 /// close before its statement ends, its hypotheses are found while they
 /// are in scope. The unknowns stay for the end of their statement.
 pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
-    drain(check)?;
-    stages(check, Over::Unsettled(since.unknowns), Ending::Scope)
+    at_an_end(check, |check| {
+        drain(check)?;
+        stages(check, Over::Unsettled(since.unknowns), Ending::Scope)
+    })
 }
 
 /// Asks at last the comparisons kept at these places that still wait:
@@ -2419,6 +2448,13 @@ fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
 /// is asked again, and the comparisons that still wait on an unknown the
 /// type holds are asked at last, as the end of the definition asks them.
 pub(crate) fn pattern_asks(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<()> {
+    at_an_end(check, |check| patterns_asked(check, type_))
+}
+
+/// `pattern_asks`, where held wakes are taken up: the value of a binding
+/// by a pattern ends there, as a statement does, since the rest of its
+/// block reads what it takes apart.
+fn patterns_asked(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<()> {
     drain(check)?;
     let mut kept = Vec::new();
     for unknown in check.unknowns_held(type_)? {
@@ -2442,6 +2478,11 @@ pub(crate) fn pattern_asks(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<()
 /// inferred.
 pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     check.run_mut().finishing = true;
+    at_an_end(check, |check| finished(check, first))
+}
+
+/// `finish`, where held wakes are taken up.
+fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     settle_statement(check, Since::WHOLE)?;
     // The literals are decided first: a number that still waits on its
     // type is of the numbers the checker reasons with, where nothing

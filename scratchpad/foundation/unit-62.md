@@ -297,6 +297,26 @@ Step 3 lands in five parts, each whole and passing, in this order:
    the lookups of hypotheses through the `&Goal`, and the items of row 6,
    each first shown by a program.
 
+**Part 2, as built.** `Woken::AtStatementEnd` holds what a solution
+wakes until the end of the statement around it, outside an attempt, and
+every program passes so. An end takes up what was held: a statement, a
+scope that closes inside it, the definition, a binding by a pattern
+(`pattern_asks`: the rest of its block reads what it takes apart), and
+a part that meets its type (`checked`, `part_ends`). The drain in
+`checked` keeps a reason of its own: without it 12 programs fail in the
+plain order, since a `match` that read an operand still open waits, and
+taken up after the loop around it went on it no longer stands in that
+loop (`loops/in_an_expression.lus`, `mutable c = c + match 0 < m { .No
+{ again.break(c) } .Yes { ...; 1 } }`). That a `match` with breaks and
+writes cannot wait inside its loop is a limit of the walk, open.
+`match_on` asks for the head of the scrutinee's value as well as its
+type, since the rows probe each constructor against the value.
+`blame` makes a `Stuck` before the definition ends LUS9003, so a step
+written later that does not ask first fails at the first program that
+reaches it; no program of the suite reaches it. The search for tokens,
+a mend and the measure, which cannot wait yet, say LUS9004 at the
+unknown they read (`unify::waits_not_yet`).
+
 **The walk: keep the step before its rule, not where it stopped.** A
 rule is a Rust function on the thread's stack. By the time it meets an
 unknown it cannot read, it has written terms in front, counted uses,

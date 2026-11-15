@@ -763,6 +763,10 @@ pub enum Woken {
     LastFirst,
     /// The first woken first.
     FirstFirst,
+    /// Held until the statement around it ends, outside an attempt, and
+    /// then the first woken first: a step that meets an unknown waits for
+    /// it, and none is taken up early to keep a rule from meeting one.
+    AtStatementEnd,
 }
 
 /// The shortcuts of the rules, each of which saves work and changes no

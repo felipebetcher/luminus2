@@ -216,6 +216,9 @@ pub(crate) struct Unknowns<'s> {
     floor: Floor,
     /// How many times an unknown was solved or its solution taken back.
     solved: u64,
+    /// A statement ends, so what is woken is taken up even where the run
+    /// holds it to the end (`Woken::AtStatementEnd`).
+    ending: bool,
 }
 
 impl<'s> Unknowns<'s> {
@@ -228,6 +231,26 @@ impl<'s> Unknowns<'s> {
         self.trail.clear();
         self.attempts = 0;
         self.floor = Floor::default();
+        self.ending = false;
+    }
+
+    /// Whether what is woken waits for the end of the statement around
+    /// it: where the run holds it so (`Woken::AtStatementEnd`), outside
+    /// every attempt, which keeps or gives up what it woke.
+    pub(crate) fn holds_woken(&self, woken: Woken) -> bool {
+        woken == Woken::AtStatementEnd && !self.ending && self.attempts == 0
+    }
+
+    /// A statement ends: what was held is taken up from here on. Whether
+    /// one was ending already, for `ended`.
+    pub(crate) fn ends(&mut self) -> bool {
+        std::mem::replace(&mut self.ending, true)
+    }
+
+    /// The end of a statement is over: what is woken is held again where
+    /// none was ending before.
+    pub(crate) fn ended(&mut self, was: bool) {
+        self.ending = was;
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -399,7 +422,7 @@ impl<'s> Unknowns<'s> {
         }
         match woken {
             Woken::LastFirst => self.ready.pop(),
-            Woken::FirstFirst => Some(self.ready.remove(from)),
+            Woken::FirstFirst | Woken::AtStatementEnd => Some(self.ready.remove(from)),
         }
     }
 

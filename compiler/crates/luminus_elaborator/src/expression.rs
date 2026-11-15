@@ -814,10 +814,13 @@ fn check_inferred(
 /// rule refused, so a part that fits pays nothing for it.
 ///
 /// What the meeting solved wakes the parts that waited on it, and they
-/// are taken up here, before the part is given back: whoever reads its
-/// value next, as a `match` its scrutinee, reads no part still open
-/// that could go on. Only what this meeting woke: what was woken before
-/// it is being taken up further out. O(1) where nothing woke.
+/// are taken up here, before the part is given back: the part ends where
+/// it meets its type, as a statement ends, so whoever reads its value
+/// next reads no part of it still open that could go on (`unify.rs`,
+/// `part_ends`). A `match` that read an operand still open would wait,
+/// and one taken up after the loop around it went on no longer stands
+/// in that loop. Only what this meeting woke: what was woken before it
+/// is being taken up further out. O(1) where nothing woke.
 pub(crate) fn checked(
     check: &mut Ck<'_>,
     node: Node,
@@ -826,7 +829,7 @@ pub(crate) fn checked(
 ) -> Elab<Typed<Unknown>> {
     let woken = check.run().unknowns.woken_so_far();
     let met = met(check, node, typed, expected)?;
-    crate::unify::drain_since(check, woken)?;
+    crate::unify::part_ends(check, woken)?;
     Ok(met)
 }
 
@@ -2406,8 +2409,8 @@ fn refined_path<'s>(
 }
 
 /// The rule of a `match` once its scrutinee is walked: its term, its type
-/// and its value. Where the type of the scrutinee waits on an unknown, so
-/// does the `match`.
+/// and its value. Where the type of the scrutinee, or the head of its
+/// value, waits on an unknown, so does the `match`.
 pub(crate) fn match_on<'s>(
     check: &mut Ck<'s>,
     node: Node,
@@ -2418,7 +2421,13 @@ pub(crate) fn match_on<'s>(
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let scrutinee_type = typed.type_();
-    if let Some(on) = check.waits_on(scrutinee_type)? {
+    // The rows read the type of the scrutinee, and ask each constructor
+    // whether it fits the value (`Check::probe`), which reads its head.
+    let waits = match check.waits_on(scrutinee_type)? {
+        Some(on) => Some(on),
+        None => check.waits_on(scrutinee_value)?,
+    };
+    if let Some(on) = waits {
         // Its ends are walked when the walk is taken up, after its
         // statement may have gone on.
         let ends = crate::loops::ends_at(check, node);
