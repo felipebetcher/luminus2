@@ -191,6 +191,7 @@ roles! {
     IndexOf = "index",
     AtCell = "at_cell",
     AtOffset = "at_offset",
+    Outer = "outer",
     Retype = "retype",
     Full = "Full",
     Filled = "Filled",

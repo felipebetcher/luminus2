@@ -564,12 +564,7 @@ fn closed(check: &mut Ck<'_>, index: &Operand) -> Elab<bool> {
 }
 
 /// `at_cell(at, natural(i))`, the address of an element in a type.
-fn at_cell(
-    check: &mut Ck<'_>,
-    node: Node,
-    array: Operand,
-    index: Operand,
-) -> Elab<Typed<Unknown>> {
+fn at_cell(check: &mut Ck<'_>, node: Node, array: Operand, index: Operand) -> Elab<Typed<Unknown>> {
     let at_cell = crate::cells::role(check, node, Role::AtCell)?;
     let natural = crate::cells::role(check, node, Role::NaturalOf)?;
     let at_cell = at_cell.clone_walked(check)?;
@@ -590,11 +585,7 @@ fn at_cell(
 
 /// The type an index is walked at: that of the binder `i` of `index` at
 /// the array, read off its declaration.
-fn index_type(
-    check: &mut Ck<'_>,
-    node: Node,
-    array: &Typed<Unknown>,
-) -> Elab<Value<Unknown>> {
+fn index_type(check: &mut Ck<'_>, node: Node, array: &Typed<Unknown>) -> Elab<Value<Unknown>> {
     let index = crate::cells::role(check, node, Role::IndexOf)?.clone_walked(check)?;
     let Some(held) = check.pointed(array.type_())? else {
         return Err(no_array(check, node));

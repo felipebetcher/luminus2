@@ -1115,6 +1115,7 @@ public external with_address: function (
 // is a Pointer of the record, it is the record's address by conversion, and
 // what runs is `at` less the offset of the field. The type below is what a
 // call that is not read so would say.
+#[role(outer)]
 public external outer: function (F: Type = _, at: Pointer(F), field: ghost Pointer(F), is: Equal(at, field) = _) -> Pointer(F);
 
 // The laws that bring an address back. An address at its own number is that

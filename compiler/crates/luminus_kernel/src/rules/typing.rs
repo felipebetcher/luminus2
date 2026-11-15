@@ -1393,6 +1393,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         self.called(kind, verdict, &members, runs_action);
         self.held_in_hand(function, &telescope).map_err(refusal)?;
+        let result = match self.outer_result(function, &telescope)? {
+            Some(result) => result,
+            None => self.result(&telescope).map_err(refusal)?,
+        };
         if let Some(mention) = in_cycle {
             let arguments = self.given(&telescope);
             self.called_in_cycle(mention, arguments).map_err(refusal)?;
@@ -1406,7 +1410,44 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             self.join_point_called(local);
         }
-        Ok((self.result(&telescope).map_err(refusal)?, parts, held))
+        Ok((result, parts, held))
+    }
+
+    /// The type of a call of the member stated `outer`
+    /// (`language/memory.md`, The record of a field): the type of the
+    /// address `r` whose field its `field` is, in normal form, a `Pointer`
+    /// of the record; none for a call of any other member. O(1) beside
+    /// reading `field` to its weak head.
+    ///
+    /// # Errors
+    ///
+    /// `NotAFieldAddress` where `field` is no address of a field.
+    fn outer_result(
+        &mut self,
+        function: Value<R::Unknown>,
+        telescope: &Telescope,
+    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
+            return Ok(None);
+        };
+        let global = self.state.region.rigids[rigid.0].global();
+        if self.known_name(global) != Some(Known::Outer) {
+            return Ok(None);
+        }
+        let given = self.given(telescope);
+        let field = self
+            .state
+            .region
+            .value(given.start + 2)
+            .ok_or(Wrong::Malformed)?;
+        let field = self.weak_head(field)?;
+        let Some((record, _)) = self.address_of_field(field)? else {
+            return Err(Wrong::NotAFieldAddress.into());
+        };
+        match self.type_of_waiting(record)? {
+            Some(type_) => Ok(Some(type_)),
+            None => Err(Wrong::NotAFieldAddress.into()),
+        }
     }
 
     /// Whether what is applied is a constructor or a former: its

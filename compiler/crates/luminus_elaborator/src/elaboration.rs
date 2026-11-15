@@ -1481,6 +1481,10 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
                 Code::NotAPlace,
                 "an erased or `tracked` field has no cell, and so no address",
             ),
+            Wrong::NotAFieldAddress => (
+                Code::NoSuchField,
+                "`field` of `outer` names the address of a field of a record, as `node.link.pointer`, and this is none",
+            ),
             Wrong::ArgumentCount | Wrong::BinderCount | Wrong::FieldCount => {
                 (Code::WrongNumberOfArguments, "")
             }

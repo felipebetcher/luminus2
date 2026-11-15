@@ -513,6 +513,13 @@ pub enum Known {
     /// element at a closed index inside a constant is one
     /// (`language/values.md`, Value forms; `luminus_kernel`, `constant.rs`).
     AddressAtOffset,
+    /// `outer(F, at, field, is)` of `memory.lus`, C's `container_of`: a
+    /// declared function of four binders, a type, two addresses of it and
+    /// a proof, to an address of it. A call whose `field` is in normal
+    /// form the address of a field of the record at `r` is typed as the
+    /// type of `r` and converts to `r`; any other `field` is refused
+    /// (`luminus_kernel`, `typing.rs`, `outer_result`).
+    Outer,
     /// `from_bits(precision, bits)` of `floats.lus`: a declared function
     /// of a precision and an unsigned word to the tuple of a float and a
     /// proof, whose bits `bits_of` (`Computed::BitsOf`) reads. A call of it at a closed word, projected to
@@ -778,6 +785,7 @@ impl Known {
             | Self::Allocates
             | Self::StaticAddress
             | Self::AddressAtOffset
+            | Self::Outer
             | Self::Natural
             | Self::List
             | Self::Content

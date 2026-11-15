@@ -523,6 +523,9 @@ pub enum Wrong {
     /// The address of a field that has no cell: one erased or
     /// `tracked` (`language/memory.md`, A record in a cell).
     NoCell,
+    /// The `field` of a call of `outer` is in normal form no address of
+    /// a field (`language/memory.md`, The record of a field).
+    NotAFieldAddress,
     /// The type an address of a field states is not the cell of the
     /// field (`cells.rs`).
     CellType,

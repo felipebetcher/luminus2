@@ -771,6 +771,16 @@ public external write_at: function (
 #[role(retype)]
 public external retype: function (T: Type = _, U: Type, at: Pointer(T), fits: size(U) <= size(T) = _) -> Pointer(U);
 
+// The record whose field is at `at`: C's `container_of`. `field` is the
+// address of that field of the record, `node.link.pointer`, read where
+// nothing runs, and `is` says that `at` is it, found where it is left out.
+// The checker writes the call as a form of its own (lang.md 2.10): its type
+// is a Pointer of the record, it is the record's address by conversion, and
+// what runs is `at` less the offset of the field. The type below is what a
+// call that is not read so would say.
+#[role(outer)]
+public external outer: function (F: Type = _, at: Pointer(F), field: ghost Pointer(F), is: Equal(at, field) = _) -> Pointer(F);
+
 // ---- Addresses inside an array ---------------------------------------------
 // There is no `+` on a Pointer. at_cell and at_offset name the address of one cell
 // and of a range of an array, in types. index makes the first: it is one

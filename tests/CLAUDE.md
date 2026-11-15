@@ -72,7 +72,7 @@ among them the externals behind the operators of the machine, with
 their keys and what each owes. `tests/std/memory.lus` holds the
 `Part` of `library/memory.lus`, its functions, orders, laws and instances,
 `Pointer`, `size` and `align`, the accesses, `Piece` and `Shell`, reads and writes,
-`retype`, the addresses inside an array (`at_offset`, `at_cell`, `index`), `Frozen`,
+`retype`, `outer`, the addresses inside an array (`at_offset`, `at_cell`, `index`), `Frozen`,
 the moves by part, `Text` and what the checker writes for read-only data, which a program imports as `(Part) =
 std.memory;`, and
 `tests/std/rationals.lus` the `Rational` of `library/rationals.lus` the

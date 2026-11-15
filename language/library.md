@@ -90,6 +90,9 @@ file binds that name to. The roles are:
   `from_bytes`, `address_as`, `with_address`, `freeze_bytes`, and the laws
   `layout_apart`, `held`, `held_bounded` and `value_piece`
   ([`Valid`](proofs.md#valid));
+- the addresses a value form names, `constant_address`, `text_address`,
+  `at_offset` and `retype` ([Constants and keys](values.md#constants-and-keys)),
+  and `outer` ([The record of a field](memory.md#the-record-of-a-field));
 - the judgments `depth`, `Splits`, `Objective`, `Capturable`, `NoSize` and
   `NoMask`, and the goals `Full` and `Filled` ([Proofs](proofs.md#proofs));
 - `Invariant`, its kinds `.Atomic`, `.Sequential` and `.Local`, `Opened`,

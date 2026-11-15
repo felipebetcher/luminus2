@@ -161,6 +161,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Known::Allocates => self.is_allocator(global)?,
             Known::StaticAddress => self.is_static_address(global)?,
             Known::AddressAtOffset => self.is_address_at_offset(global)?,
+            Known::Outer => self.is_outer(global)?,
             Known::FromBits { bits_of } => {
                 let bits_of = self.companion(global, bits_of)?;
                 self.is_known(bits_of, |known| {
@@ -1684,6 +1685,43 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 ..
             })
         ))
+    }
+
+    /// Whether a member stated `outer` is a declared function of a type
+    /// `F`, two `Pointer(F)` and one more binder, to a `Pointer(F)`.
+    fn is_outer(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Some((types, variables, result)) = self.opened_binders(type_, 4)? else {
+            return Ok(false);
+        };
+        let pointer = |check: &mut Self, type_| -> Rule<'s, bool, R> {
+            let Value::Rigid(rigid) = check.weak_head(type_)? else {
+                return Ok(false);
+            };
+            let node = check.state.region.rigids[rigid.0];
+            let Some(arguments) = node.arguments.filter(|arguments| arguments.count == 1) else {
+                return Ok(false);
+            };
+            let pointed = check
+                .state
+                .region
+                .value(arguments.start)
+                .ok_or(Wrong::Malformed)?;
+            Ok(matches!(
+                check.known_name(node.global()),
+                Some(Known::Former {
+                    memory: Some(luminus_terms::Memory::Pointer),
+                    ..
+                })
+            ) && check.same(pointed, variables[0])?)
+        };
+        Ok(pointer(self, types[1])? && pointer(self, types[2])? && pointer(self, result)?)
     }
 
     fn is_allocator(&mut self, global: Global) -> Rule<'s, bool, R> {

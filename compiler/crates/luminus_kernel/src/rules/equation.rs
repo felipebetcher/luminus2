@@ -153,6 +153,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             // Its result is the float literal itself.
             Some(Known::FromBits { .. }) => return Ok(None),
+            // `outer` of the address of a field is the record's address.
+            Some(Known::Outer) => {
+                let [run] = runs else {
+                    return Ok(None);
+                };
+                if run.count != 4 {
+                    return Ok(None);
+                }
+                let field = self
+                    .state
+                    .region
+                    .value(run.start + 2)
+                    .ok_or(Wrong::Malformed)?;
+                let field = self.weak_head(field)?;
+                return Ok(self.address_of_field(field)?.map(|(record, _)| record));
+            }
             _ => {}
         }
         let type_ = self.state.declared_type(&self.run, member.mention)?;

@@ -1,0 +1,16 @@
+// The record of a field (`language/memory.md`): `outer` is typed as a
+// `Pointer` of the record whose field address `field` is, is that address
+// by conversion, and a `field` that is no address of a field is LUS2011.
+
+(Pointer, outer) = std.memory;
+
+Node = type { (value: u64, link: u64) };
+
+container = function (node: ghost Pointer(Node), at: Pointer(u64), is: Equal(at, node.link.pointer)) -> Pointer(Node) {
+    outer(at = at, field = node.link.pointer)
+};
+back = function (node: ghost Pointer(Node), at: Pointer(u64), is: Equal(at, node.link.pointer))
+    -> Equal(outer(at = at, field = node.link.pointer), node) {
+    .Reflexivity
+};
+not_field = function (at: Pointer(u64)) -> Pointer(u64) { outer(at = at, field = at) }; //~ ERROR LUS2011

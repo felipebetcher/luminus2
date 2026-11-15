@@ -78,6 +78,13 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
             ),
         ),
         Wrong::Mend => (76, Mutant),
+        Wrong::NotAFieldAddress => (
+            78,
+            Owed(
+                "a call of `outer` whose `field` is the address `at` it is given in place of \
+                 the address of a field: no operator writes another address of the same type",
+            ),
+        ),
         Wrong::CellType => (
             74,
             Owed(
@@ -298,6 +305,7 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::Cut);
     reasons.push(Wrong::Mend);
     reasons.push(Wrong::Fault(F::ChosenInProgram));
+    reasons.push(Wrong::NotAFieldAddress);
     reasons
 }
 

@@ -533,7 +533,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `layout` (`Layout`), `rep` (`Rep`) and the words of the library it
   gives (`RepWord`), a static address (`StaticAddress`, whose call at
   value forms is one), an address at a constant offset from another
-  (`AddressAtOffset`), `from_bits` (`FromBits`), the types of numbers
+  (`AddressAtOffset`), `outer` (`Outer`), whose
+  call the rule of a call types as the address of the record whose
+  field it is given and which converts to that address (`typing.rs`,
+  `outer_result`; `equation.rs`), `from_bits` (`FromBits`), the types of numbers
   `Natural`, `Integer`,
   `List`, `Sign`, `Width` and `FixedInteger`, and the functions computed
   in binary (`Computed`), each with the members its rule produces, and
