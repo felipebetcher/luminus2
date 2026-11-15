@@ -102,7 +102,9 @@ branch as they are, and its end wakes you with what happened. It pushes
 the branch that is checked out; where the branch you were given to push
 has another name, give it (`BRANCH=unit/N-suffix sh ...`). It holds that
 branch on origin until it ends, so commit as you go and push nothing
-meanwhile: a push withdraws the request.
+meanwhile: a push withdraws the request. Where the end of a turn counts
+commits not pushed while it runs, they are the request's: that is
+expected, and asks for no push and no report.
 
 It works in a tree of its own (`~/land-test`), and every test there is
 `compiler/check.sh` and the closing run, with its logs in
