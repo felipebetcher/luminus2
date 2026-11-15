@@ -130,11 +130,11 @@ decide_part_less_or_equal = ghost function (a: Part, b: Part) -> Decision(a <= b
     part_top(a) * part_bottom(b) <= part_top(b) * part_bottom(a)
 };
 
-#[role(addition_of_part), instance]
+#[instance]
 public addition_of_part: Addition(Part) = .(sum = function (p, q) { p + q });
-#[role(multiplication_of_part), instance]
+#[instance]
 public multiplication_of_part: Multiplication(Part) = .(product = function (p, q) { p * q });
-#[role(division_of_part), instance]
+#[instance]
 public division_of_part: Division(Part) = .(quotient = function (p, q) { p / q });
 // ---- The laws of parts -----------------------------------------------------
 // The spelling of a part is that of the ratio of its top and its bottom: two

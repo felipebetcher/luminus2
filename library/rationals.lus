@@ -131,13 +131,13 @@ public rational = function (a: Integer) -> Rational {
 };
 
 // The instances the table gives a rational (lang.md 2.12).
-#[role(addition_of_rational), instance]
+#[instance]
 public addition_of_rational: Addition(Rational) = .(sum = function (a, b) { rational_sum(a, b) });
-#[role(subtraction_of_rational), instance]
+#[instance]
 public subtraction_of_rational: Subtraction(Rational) = .(difference = function (a, b) { rational_difference(a, b) });
-#[role(multiplication_of_rational), instance]
+#[instance]
 public multiplication_of_rational: Multiplication(Rational) = .(product = function (a, b) { rational_product(a, b) });
-#[role(division_of_rational), instance]
+#[instance]
 public division_of_rational: Division(Rational) = .(
     Owes = function (a, b) { b != .Zero },
     quotient = function (a, b, owes = nonzero) { a / b },

@@ -1460,14 +1460,6 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::DecidePartLess
         | Role::DecidePartLessOrEqual
         | Role::DecidePartEqual
-        | Role::OrderOfPart
-        | Role::AdditionOfPart
-        | Role::MultiplicationOfPart
-        | Role::DivisionOfPart
-        | Role::AdditionOfRational
-        | Role::SubtractionOfRational
-        | Role::MultiplicationOfRational
-        | Role::DivisionOfRational
         | Role::Accessible
         | Role::EveryNaturalIsAccessible
         | Role::Length
@@ -1570,10 +1562,6 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::DecideBeforeOrSame
         | Role::DecideSame
         | Role::DecideNotSame
-        | Role::AdditionOfFloat
-        | Role::SubtractionOfFloat
-        | Role::MultiplicationOfFloat
-        | Role::DivisionOfFloat
         | Role::Order
         | Role::DecidableOrder
         | Role::DecidableEquality
@@ -1582,26 +1570,6 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::Multiplication
         | Role::Division
         | Role::Remainder
-        | Role::OrderOfNatural
-        | Role::OrderOfInteger
-        | Role::AdditionOfNatural
-        | Role::SubtractionOfNatural
-        | Role::MultiplicationOfNatural
-        | Role::DivisionOfNatural
-        | Role::RemainderOfNatural
-        | Role::AdditionOfInteger
-        | Role::SubtractionOfInteger
-        | Role::MultiplicationOfInteger
-        | Role::DivisionOfInteger
-        | Role::RemainderOfInteger
-        | Role::OrderOfFixedInteger
-        | Role::DecidableOrderOfFixedInteger
-        | Role::DecidableEqualityOfFixedInteger
-        | Role::AdditionOfFixedInteger
-        | Role::SubtractionOfFixedInteger
-        | Role::MultiplicationOfFixedInteger
-        | Role::DivisionOfFixedInteger
-        | Role::RemainderOfFixedInteger
         | Role::Less
         | Role::LessOrEqual
         | Role::Minimum
