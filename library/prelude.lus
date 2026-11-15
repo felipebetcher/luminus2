@@ -306,7 +306,7 @@ public half = function (n: Natural) -> Natural {
 public power_of_two = function (w: Natural) -> Natural {
     match w {
         .Zero { 1 }
-        .Successor(w1) { self(w1) + self(w1) }
+        .Successor(w1) { natural_sum(self(w1), self(w1)) }
     }
 };
 
@@ -316,7 +316,7 @@ public power_of_two = function (w: Natural) -> Natural {
 natural_product = function (a: Natural, b: Natural) -> Natural {
     match a {
         .Zero { .Zero }
-        .Successor(a1) { b + self(a1, b) }
+        .Successor(a1) { natural_sum(b, self(a1, b)) }
     }
 };
 
@@ -404,7 +404,7 @@ public bitwise = function (operation: Bitwise, w: Natural, a: Natural, b: Natura
         .Zero { .Zero }
         .Successor(w1) {
             rest = self(operation, w1, half(a), half(b));
-            bit(operation, natural_total_remainder(a, 2), natural_total_remainder(b, 2)) + { rest + rest }
+            natural_sum(bit(operation, natural_total_remainder(a, 2), natural_total_remainder(b, 2)), natural_sum(rest, rest))
         }
     }
 };
@@ -416,7 +416,7 @@ public natural_minimum = function (a: Natural, b: Natural) -> Natural {
 };
 
 public natural_maximum = function (a: Natural, b: Natural) -> Natural {
-    b + truncated_difference(a, b)
+    natural_sum(b, truncated_difference(a, b))
 };
 
 // The functions on the bits of `n` below look at `n` before anything else.
@@ -430,7 +430,7 @@ public ones = function (w: Natural, n: Natural) -> Natural {
         .Successor(_) {
             match w {
                 .Zero { .Zero }
-                .Successor(w1) { natural_total_remainder(n, 2) + self(w1, half(n)) }
+                .Successor(w1) { natural_sum(natural_total_remainder(n, 2), self(w1, half(n))) }
             }
         }
     }
@@ -484,7 +484,7 @@ public reverse_digits = function (d: Natural, k: Natural, n: Natural) -> Natural
             match k {
                 .Zero { .Zero }
                 .Successor(k1) {
-                    natural_total_remainder(n, power_of_two(d)) * power_of_two(d * k1) + self(d, k1, natural_total_quotient(n, power_of_two(d)))
+                    natural_sum(natural_product(natural_total_remainder(n, power_of_two(d)), power_of_two(natural_product(d, k1))), self(d, k1, natural_total_quotient(n, power_of_two(d))))
                 }
             }
         }
@@ -496,7 +496,7 @@ public reverse_digits = function (d: Natural, k: Natural, n: Natural) -> Natural
 // `rotate_left` and `rotate_right`. It takes nothing apart, so a hole reads it
 // through its body: by a closed `s` it is sums of quotients by literals.
 public rotation = function (w: Natural, s: Natural, n: Natural) -> Natural {
-    natural_total_remainder(n, power_of_two(truncated_difference(w, s))) * power_of_two(s) + natural_total_quotient(n, power_of_two(truncated_difference(w, s)))
+    natural_sum(natural_product(natural_total_remainder(n, power_of_two(truncated_difference(w, s))), power_of_two(s)), natural_total_quotient(n, power_of_two(truncated_difference(w, s))))
 };
 
 // `m <= n`, by recursion on the two numbers: zero is at most any number, no
@@ -523,7 +523,7 @@ NaturalLessOrEqual = function (m: Natural, n: Natural) -> proposition Type {
 // `m < n`, which is `m + 1 <= n`.
 #[role(NaturalLess)]
 NaturalLess = function (m: Natural, n: Natural) -> proposition Type {
-    .Successor(m) <= n
+    NaturalLessOrEqual(.Successor(m), n)
 };
 
 // What `a - b`, `a / b` and `a % b` stand for where a `Natural` is expected
@@ -531,7 +531,7 @@ NaturalLess = function (m: Natural, n: Natural) -> proposition Type {
 // term: `b <= a`, and a divisor that is not zero. Each computes as `truncated_difference`,
 // `natural_total_quotient` and `natural_total_remainder`, which are total and are called by name.
 #[role(natural_difference)]
-natural_difference = function (a: Natural, b: Natural, fits: b <= a) -> Natural {
+natural_difference = function (a: Natural, b: Natural, fits: NaturalLessOrEqual(b, a)) -> Natural {
     truncated_difference(a, b)
 };
 
@@ -689,7 +689,7 @@ decide_natural_equal = ghost function (a: Natural = _, b: Natural = _) -> Decisi
 // Whether one number is at most another, and below it. Recursion is on both:
 // a step of one successor is conversion, as it is of `NaturalLessOrEqual`.
 #[role(decide_natural_less_or_equal)]
-decide_natural_less_or_equal = ghost function (a: Natural, b: Natural) -> Decision(a <= b) {
+decide_natural_less_or_equal = ghost function (a: Natural, b: Natural) -> Decision(NaturalLessOrEqual(a, b)) {
     match a {
         .Zero { .Yes }
         .Successor(a1) {
@@ -702,7 +702,7 @@ decide_natural_less_or_equal = ghost function (a: Natural, b: Natural) -> Decisi
 };
 
 #[role(decide_natural_less)]
-decide_natural_less = ghost function (a: Natural, b: Natural) -> Decision(a < b) {
+decide_natural_less = ghost function (a: Natural, b: Natural) -> Decision(NaturalLess(a, b)) {
     decide_natural_less_or_equal(.Successor(a), b)
 };
 
@@ -991,14 +991,14 @@ integer_sum = function (x: Integer, y: Integer) -> Integer {
     match x {
         .NonNegative(a) {
             match y {
-                .NonNegative(b) { .NonNegative(a + b) }
+                .NonNegative(b) { .NonNegative(natural_sum(a, b)) }
                 .Negative(q) { signed_difference(a, .Successor(q)) }
             }
         }
         .Negative(p) {
             match y {
                 .NonNegative(b) { signed_difference(b, .Successor(p)) }
-                .Negative(q) { .Negative(.Successor(p + q)) }
+                .Negative(q) { .Negative(.Successor(natural_sum(p, q))) }
             }
         }
     }
@@ -1006,7 +1006,7 @@ integer_sum = function (x: Integer, y: Integer) -> Integer {
 
 #[role(integer_difference)]
 integer_difference = function (x: Integer, y: Integer) -> Integer {
-    x + integer_negation(y)
+    integer_sum(x, integer_negation(y))
 };
 
 #[role(integer_product)]
@@ -1014,14 +1014,14 @@ integer_product = function (x: Integer, y: Integer) -> Integer {
     match x {
         .NonNegative(a) {
             match y {
-                .NonNegative(b) { .NonNegative(a * b) }
-                .Negative(q) { signed_difference(.Zero, a * .Successor(q)) }
+                .NonNegative(b) { .NonNegative(natural_product(a, b)) }
+                .Negative(q) { signed_difference(.Zero, natural_product(a, .Successor(q))) }
             }
         }
         .Negative(p) {
             match y {
-                .NonNegative(b) { signed_difference(.Zero, .Successor(p) * b) }
-                .Negative(q) { .NonNegative(.Successor(p) * .Successor(q)) }
+                .NonNegative(b) { signed_difference(.Zero, natural_product(.Successor(p), b)) }
+                .Negative(q) { .NonNegative(natural_product(.Successor(p), .Successor(q))) }
             }
         }
     }
@@ -1119,14 +1119,14 @@ IntegerLessOrEqual = function (x: Integer, y: Integer) -> proposition Type {
     match x {
         .NonNegative(a) {
             match y {
-                .NonNegative(b) { a <= b }
+                .NonNegative(b) { NaturalLessOrEqual(a, b) }
                 .Negative(q) { Empty }
             }
         }
         .Negative(p) {
             match y {
                 .NonNegative(b) { Unit }
-                .Negative(q) { q <= p }
+                .Negative(q) { NaturalLessOrEqual(q, p) }
             }
         }
     }
@@ -1134,7 +1134,7 @@ IntegerLessOrEqual = function (x: Integer, y: Integer) -> proposition Type {
 
 #[role(IntegerLess)]
 IntegerLess = function (x: Integer, y: Integer) -> proposition Type {
-    x + 1 <= y
+    IntegerLessOrEqual(integer_sum(x, .NonNegative(1)), y)
 };
 
 // What `x / y` and `x % y` stand for where an `Integer` is expected: `integer_total_quotient`
@@ -1466,16 +1466,16 @@ public integer_positive_factor_cancels_from_less = function (x: Integer, y: Inte
 
 // Whether one integer is at most another, and below it.
 #[role(decide_integer_less_or_equal)]
-decide_integer_less_or_equal = ghost function (a: Integer, b: Integer) -> Decision(a <= b) {
-    match b - a {
+decide_integer_less_or_equal = ghost function (a: Integer, b: Integer) -> Decision(IntegerLessOrEqual(a, b)) {
+    match integer_difference(b, a) {
         .NonNegative(k) { .Yes }
         .Negative(k) { .No(refutation = function (less_or_equal) { absurd() }) }
     }
 };
 
 #[role(decide_integer_less)]
-decide_integer_less = ghost function (a: Integer, b: Integer) -> Decision(a < b) {
-    decide_integer_less_or_equal(a + 1, b)
+decide_integer_less = ghost function (a: Integer, b: Integer) -> Decision(IntegerLess(a, b)) {
+    decide_integer_less_or_equal(integer_sum(a, .NonNegative(1)), b)
 };
 
 // ---- Orders and operations ------------------------------------------------
@@ -1615,15 +1615,15 @@ decide_order_of_natural = ghost function (a: Natural, b: Natural) -> Comparison(
 };
 
 // Which of two integers is below the other.
-decide_order_of_integer = ghost function (x: Integer, y: Integer) -> Comparison(x < y, x == y, y < x) {
-    match x == y {
-        .Yes(proof = same) { .Equal(proof = same) }
-        .No(refutation = differ) {
-            match x <= y {
-                .Yes(proof = at_most) { .Less }
-                .No(refutation = above) { .Greater }
+decide_order_of_integer = ghost function (x: Integer, y: Integer) -> Comparison(IntegerLess(x, y), x == y, IntegerLess(y, x)) {
+    match decide_integer_less_or_equal(x, y) {
+        .Yes(proof = at_most) {
+            match decide_integer_less_or_equal(y, x) {
+                .Yes(proof = back) { .Equal }
+                .No(refutation = above) { .Less }
             }
         }
+        .No(refutation = above) { .Greater }
     }
 };
 
@@ -1656,40 +1656,40 @@ public order_of_natural: Order(Natural) = .(NaturalLess, LessOrEqual = NaturalLe
 public order_of_integer: Order(Integer) = .(IntegerLess, LessOrEqual = IntegerLessOrEqual, _, _, decide_order_of_integer, _, _);
 
 #[instance]
-public addition_of_natural: Addition(Natural) = .(sum = function (a, b) { a + b });
+public addition_of_natural: Addition(Natural) = .(sum = function (a, b) { natural_sum(a, b) });
 #[instance]
 public subtraction_of_natural: Subtraction(Natural) = .(
-    Owes = function (a, b) { b <= a },
-    difference = function (a, b, owes = fits) { a - b },
+    Owes = function (a, b) { NaturalLessOrEqual(b, a) },
+    difference = function (a, b, owes = fits) { natural_difference(a, b, fits) },
 );
 #[instance]
-public multiplication_of_natural: Multiplication(Natural) = .(product = function (a, b) { a * b });
+public multiplication_of_natural: Multiplication(Natural) = .(product = function (a, b) { natural_product(a, b) });
 #[instance]
 public division_of_natural: Division(Natural) = .(
     Owes = function (a, b) { b != 0 },
-    quotient = function (a, b, owes = nonzero) { a / b },
+    quotient = function (a, b, owes = nonzero) { natural_quotient(a, b, nonzero) },
 );
 #[instance]
 public remainder_of_natural: Remainder(Natural) = .(
     Owes = function (a, b) { b != 0 },
-    remainder = function (a, b, nonzero) { a % b },
+    remainder = function (a, b, nonzero) { natural_remainder(a, b, nonzero) },
 );
 
 #[instance]
-public addition_of_integer: Addition(Integer) = .(sum = function (a, b) { a + b });
+public addition_of_integer: Addition(Integer) = .(sum = function (a, b) { integer_sum(a, b) });
 #[instance]
-public subtraction_of_integer: Subtraction(Integer) = .(difference = function (a, b) { a - b });
+public subtraction_of_integer: Subtraction(Integer) = .(difference = function (a, b) { integer_difference(a, b) });
 #[instance]
-public multiplication_of_integer: Multiplication(Integer) = .(product = function (a, b) { a * b });
+public multiplication_of_integer: Multiplication(Integer) = .(product = function (a, b) { integer_product(a, b) });
 #[instance]
 public division_of_integer: Division(Integer) = .(
     Owes = function (a, b) { b != 0 },
-    quotient = function (a, b, owes = nonzero) { a / b },
+    quotient = function (a, b, owes = nonzero) { integer_quotient(a, b, nonzero) },
 );
 #[instance]
 public remainder_of_integer: Remainder(Integer) = .(
     Owes = function (a, b) { b != 0 },
-    remainder = function (a, b, nonzero) { a % b },
+    remainder = function (a, b, nonzero) { integer_remainder(a, b, nonzero) },
 );
 
 // One function for each operation, which reads an instance of its trait.
@@ -2054,7 +2054,7 @@ public append_prepend_front = function (T: Type = _, head: T = _, front: List(T)
 
 #[role(length_of_append_is_sum_of_lengths)]
 public length_of_append_is_sum_of_lengths = function (T: Type = _, left: List(T), right: List(T))
-    -> length(append(left, right)) == length(left) + length(right) {
+    -> length(append(left, right)) == natural_sum(length(left), length(right)) {
     match left {
         .Nil { .Reflexivity }
         .Prepend(_, tail) { congruence(function (n) { .Successor(n) }, self(tail, right)) }
