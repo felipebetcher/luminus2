@@ -55,7 +55,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a3.50, a defect: `a3/p2/key_cycle.lus:5,10`.
   - a3.51, a wrong code: `a3/p2/key_cycle.lus:19`.
   - a7.24, a defect: `a7/m2/instance_erases.lus`.
-  - a7.22, a defect: `a7/m2/no_layout.lus`.
+  - a7.22, a defect: `a7/m2/no_layout.lus`, all but line 6, which is
+    unit 43's.
   - a4.37: `a4/m2/arrays.lus` (lines 4, 8).
 - **From the library (#965).** `library/programs/key_stuck_at_own_key.lus` (bytes 1851, 1855, and so
   `device.lus` and every importer of bytes), a second program of a3.48.
@@ -890,6 +891,13 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a3.31: `a3/p2/measure_candidates.lus`.
   - a3.32: `a3/p2/measure_cycle.lus`.
   - a3.36, a3.57: `a3/p2/measured_word_loop_computes.lus`.
+- **From unit 10.** a7.22, line 6 of `a7/m2/no_layout.lus` (`by_value`
+  with `Chain(u8)`): LUS6002 for a type that holds itself where code runs.
+  About 25 programs of `tests/` run values of such a type (loops, usage,
+  actions, matching, and `a3/p2/key_cycle.lus`), since a structural
+  measure over one is today the only way to end a recursion that runs.
+  With measures over words, this unit rewrites them to loops over words;
+  unit 10's report lists them.
 - **Library and model.** None.
 - **Needs.** Unit 29 (words read through their view).
 - **Size.** L, about 3,000 lines.
