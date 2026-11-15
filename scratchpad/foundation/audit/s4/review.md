@@ -218,9 +218,9 @@ elaborator's answers above it (`Failure::Refuted`, `Quietly`,
 - Unit 11b: the rollback left the count's stacks, the stacks of
   mentions, the refinements in force and `ran`; fixed at the mechanism,
   each struct now names every field. Rolling back level nodes then broke
-  the admission, which holds them by index. **[report]** In the kernel
-  this reached the mechanism: a field added does not compile until it
-  says how it comes back. The elaborator's `give_up` still clears
+  the admission, which holds them by index. **[report]** In the kernel a
+  type refuses it again: a field added does not compile until it is
+  named in the mark. The elaborator's `give_up` still clears
   `run.differ` and truncates `run.inversions` by hand (`elaboration.rs`,
   `1484d1e6`). **[code]**
 - Unit 39: a field added to `Walking` has to be restored by length in a
@@ -551,8 +551,9 @@ the stages around them were not made one.
   answers `GoalHead::{Stopped, Waits, Result}`; the loops of
   `judgment_goal`, `reading.rs` `goal_function`, the deciders' `opened`,
   `at_head` and `answers`, `decide::head`, `operators` `applied` and
-  `state_instance` call it (`ddf2121f`). **[code]** Reached the
-  mechanism: eight callers, no loop of their own to a goal's head. Four
+  `state_instance` call it (`ddf2121f`). **[code]** The copies are one
+  function, and nothing refuses a ninth: no line of `structure.rs`
+  lists the question (see "What refuses each kind"). Four
   loops over function types are left in `operators.rs` (`field_member`,
   `gives_tuple`, `held_by` and one in between); they open a member's own
   type to its result, not a goal, and are not this question.
@@ -586,8 +587,8 @@ the stages around them were not made one.
   `Array(T, n)` as `List(Content(T))`, so a `match` of `length`,
   `rep_cells` or `AllFull` stuck on an array was LUS9003. Now one
   reader, `Check::matched_type`, with `Known::Former` of `Array` stating
-  its companions. **[code]** Reached the mechanism in the kernel. One
-  reader of the same question is left in the elaborator: `cases.rs:233`
+  its companions. **[code]** The kernel's copies are one function, and
+  nothing refuses another: one is already left in the elaborator: `cases.rs:233`
   reads the type of what a `match` waits on by `type_of_waiting` and
   splits it by its constructors, so a split of an array as its cells is
   not made there. **[read]**, no program.
@@ -745,7 +746,7 @@ name or a copy of a handle, where the structure could hold it as a value.
   which for a key holding an address changes with the allocator; and
   the hypotheses in scope stood in the order of the addresses of the
   blocks their heads name, so a decided hole wrote `many` in one run and
-  `holds.0` in another. Fixed at the mechanism: every map and set is
+  `holds.0` in another. A lint refuses it again: every map and set is
   `luminus_structures::Map` or `Set`, which iterate in the order of
   insertion, `clippy.toml` refuses the standard ones, and the hypotheses
   stand in the order they were entered. **[code]** The kind is ruled out
@@ -767,11 +768,79 @@ telescope cannot be copied. A protocol value between the kernel and a
 driver is a variant of an enum, never a sentinel in the range of
 another.
 
+## What refuses each kind
+
+A fix is done when writing the defect again fails in the commit that
+writes it: a type, a lint (`compiler/clippy.toml`) or a line of
+`luminus_cli/tests/structure.rs` (`scratchpad/foundation/units.md`).
+Read so, the fixes this review called "at the mechanism":
+
+| Fix | What refuses the defect written again |
+|---|---|
+| Unit 11b, the kernel's rollback | A type: `Region::checkpoint`, `Count::mark`, `State::mark` and `Recursion::mark` take each struct apart with no `..`, so a field added does not compile until it is named. A field named `_` is not restored; that is in the diff, not refused. **[code]** |
+| Unit 11b, the order of maps | A lint: `clippy.toml` refuses `HashMap` and `HashSet`. **[code]** |
+| Unit 20, one reader of a goal's head (`goal_head`) | Nothing. No line of `DECIDERS`; a ninth loop to a goal's head compiles and passes. |
+| Unit 32, one reader of a scrutinee's type (`matched_type`) | Nothing, and a second reader is already there (`cases.rs:233`). |
+| Units 30 and 43, one walk in `operands_step` | Nothing; each step still walks the spine itself. |
+| Unit 24, one budget for a question (`Searching`) | Nothing: `decide` takes a bare `&mut u64`. |
+| Unit 20, an instance that narrows its former's binders | The kernel's rule refuses every such instance (LUS1015) and a program stands in `tests/`. A defect of a rule, refused by the rule; nothing to write again in the code. |
+| Unit 18, `stopped`; unit 28, `deciders::given_up` | Nothing: another site can give up an attempt by hand. |
+
+Each "nothing" above can be a line of `DECIDERS` today, in the commit
+that reads it, before the structure of the cause it belongs to lands:
+the pattern and the one function that may match it.
+
+| Question | Pattern | The one place |
+|---|---|---|
+| The head of a goal | `FunctionType(_) = check.weak_head(` in the deciders, `decide.rs`, `operators.rs`, `definition.rs`; `judgment_goal` | `Check::goal_head`, and the four readers of a member's own type in `operators.rs`, each with why |
+| The type a `match` takes its scrutinee at | `.type_of_waiting(` where constructors are read | `Check::matched_type`; `cases.rs:233` moves to it |
+| The bottom of a spine, for a step | `(node.of, node.elimination)` in `convert.rs`, `equation.rs`, `computation.rs`, `floats.rs` | the one walk of `compared_step` (cause 3) |
+| A question asked inside a decider | `quietly(` and `hole_quietly(` in a decider's module | none: a decider asks `Goal::part` (cause 1) |
+| Giving an attempt up | `give_up(` | `elaboration::stopped`, `deciders::given_up`, and the attempts that keep nothing, each listed |
+| A goal built by hand | `member_at(` in the elaborator | none once unit 63 lands (cause 2) |
+| Closed | `.is_closed(` and `quote_closed` | one function both ask (cause 3, `filled_slice_kernel`) |
+
+A pattern of text catches the next copy written the same way, not every
+copy: a type is stronger where one can be written (cause 1's private
+makers of "no", cause 2's `Typed` goal, cause 3's step of a call).
+
+### Each principle, and what fails when it is broken
+
+`CLAUDE.md`, How a design is judged. "Today" is what fails in the
+commit that breaks it, read in the code; a principle with nothing there
+is one whose defects will keep coming.
+
+| Principle | What fails today | What could |
+|---|---|---|
+| The right structure, not tuning | Nothing | Nothing mechanical: a review |
+| The least that is the most capable | Nothing | Nothing mechanical |
+| The general case, nothing by the name of the library | `DECIDERS`: one lookup of a role (`.roles.get(`); a role the elaborator writes is checked against its text at its attribute (unit 17b) | Nothing refuses a new role or a table by name; the count of roles (257) is in no test |
+| One place for each piece of information | Nothing in the elaborator; in the kernel, the region's memos are cut by its refinements and attempts | Cause 1's `Kept`: a memo of the elaborator that is not one fails the structure test; `run.refined` goes |
+| One implementation of each thing | `DECIDERS` (17 questions by pattern); the elaborator names no builder of terms; the oracle and the rules name nothing of the writer | The lines above; cause 3's one walk of the steps |
+| Equal by its shape is the same object | Nothing; terms are interned | A line refusing `Arc::as_ptr` as a key outside the places listed (`equality.rs`, `constructors::address`) |
+| The cost follows what is read | Programs at a size and at twice it (`tests/elaborator.rs`), for the cases written | Nothing general |
+| Only what was asked for exists | Nothing | Nothing mechanical |
+| Whoever searches leaves evidence | The oracle and the rules name nothing of the writer; the kernel's run has no unknown (`Never`) | Holds |
+| Wait in place of doing again | Nothing: `Conversion::Different` and `Failure::Refuted` are made anywhere | Cause 1: "no" made by one function, private constructors |
+| An answer keeps what it depended on | The region's cells are written only through `keep_step` and `keep_weak_head` (`write_cell` private); rollback by type; `Logs` by its macro; the nets of tunings and shortcuts, on verdicts | Cause 1: `Reads` and `Kept`; the nets on diagnostics |
+| A sequence is a loop over an array | `RECURSIONS`: every recursion passes a guard or is listed | Holds |
+| What is finished does not change | Blocks are frozen; `Typed` is not `Send` | `Telescope` not `Copy` (41b) |
+| The types carry what a test would guard | Nothing checks it | It is what this table asks of each of the others |
+| A defect that recurs is a defect of the structure | `units.md`: a report names what refuses each defect; this file | A process, not a check |
+| A limit only refuses | `CONSTANTS`: every integer constant said a bound or a tuning; the nets of tunings and shortcuts | The nets compare diagnostics, not only verdicts |
+
+The kinds that keep coming are those of the rows where nothing fails:
+one place for information, one implementation beyond the 17 listed
+questions, waiting, what an answer read, and equal by shape. They are
+the causes 1, 3 and 6 of this review.
+
 ## What was not one cause
 
 - **A budget or an order local where it should be of the whole.** The
-  budget instances were fixed at the mechanism: unit 24 made one budget
-  for a goal and every goal asked under it (`Searching`), and unit 18
+  budget instances were fixed where they were met: unit 24 made one
+  budget for a goal and every goal asked under it (`Searching`; nothing
+  refuses a search that makes a budget of its own, since
+  `luminus_decide::decide` takes a bare `&mut u64`), and unit 18
   limited splitting to a goal `Empty` of its own. What is left in 30b
   (64 splits tight, a runaway ending on `unfoldings`, `gcd` not counted)
   is what a step counts, a measure of its own, not a recurring defect.
@@ -919,6 +988,6 @@ first piece. 11c stays a unit of its own after 11b.
 ## Defects reported after this review
 
 The coordinator sends each closing report's defects. For each, this file
-says which cause it is an instance of and whether its fix reached the
-mechanism or one case, and a kind that has appeared twice with no
+says which cause it is an instance of and which of a type, a lint or a
+line of the structure test refuses it written again, or that none does, and a kind that has appeared twice with no
 structure ruling it out becomes a cause here.
