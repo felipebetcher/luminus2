@@ -39,3 +39,19 @@ twice = function (t: Token) -> Token {
         .Right { join(first = t, second = t) } //~ ERROR LUS4001
     }
 };
+
+// A body left empty in a branch no value reaches is a value of every
+// type: its hypotheses contradict (`language/syntax.md`, `match`, A
+// branch that contradicts).
+left_empty = function () -> Natural {
+    match Choice.Left {
+        .Left { 1 }
+        .Right { }
+    }
+};
+pair_empty = function () -> (a: Natural, b: Natural) {
+    match Choice.Left {
+        .Left { (a = 1, b = 2) }
+        .Right { }
+    }
+};

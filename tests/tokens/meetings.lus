@@ -159,3 +159,13 @@ read_back_cell = function (choice: Choice, at: Pointer(u64), value: ghost u64, h
         .Right { known: Access(at, 2) = _; (got = 2, held = known) }
     }
 };
+
+// A branch no value reaches gives nothing to the meeting: its end is the
+// refutation of the branch, tokens and all.
+unreached = function (count: Count(0)) {
+    match Choice.Left {
+        .Left { step(); }
+        .Right { }
+    };
+    done();
+};

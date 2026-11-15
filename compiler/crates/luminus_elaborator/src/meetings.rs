@@ -17,9 +17,9 @@
 //!
 //! An end no value reaches fixes nothing and is asked nothing: one in a
 //! branch of a constructor that does not fit, or where a value in scope
-//! is of a type no constructor of which can be built. A branch no
-//! value reaches in a `match` whose paths hand on tokens or written locals
-//! is not built yet (LUS9004).
+//! is of a type no constructor of which can be built. It gives the
+//! result as a body with no value gives it there: the refutation of what
+//! the branch cannot hold (`statements.rs`, `refuted_body`).
 //!
 //! **What opens.** Two types are compared from the top, each before any
 //! definition in it is unfolded: a part that converts is kept; where both
@@ -1147,6 +1147,16 @@ pub(crate) fn give<'s>(
             decided.tuple,
         )
     };
+    // An end no value reaches gives what a body with no value gives where
+    // the path has ended: the refutation of what can never be built, at
+    // the type of the tuple (`language/syntax.md`, `match`, A branch that
+    // contradicts).
+    if tuple && check.run().meetings[meeting].ends[end].is_none() {
+        return match crate::statements::refuted_body(check, node, expected, true)? {
+            Some(typed) => crate::expression::checked(check, node, typed, expected),
+            None => Err(crate::statements::no_value(check, node)),
+        };
+    }
     let value = match value {
         EndValue::Named(local) => local,
         EndValue::Part(part) if !tuple => {
@@ -1157,14 +1167,6 @@ pub(crate) fn give<'s>(
     if !tuple {
         let typed = check.variable(Fresh::NEW, value)?;
         return crate::expression::checked(check, node, typed, expected);
-    }
-    if check.run().meetings[meeting].ends[end].is_none() && !crosses.is_empty() {
-        return Err(crate::expression::not_built(
-            check,
-            node,
-            "a branch no value reaches in a `match` whose paths hand on tokens or written locals",
-            "syntax.md#where-paths-meet",
-        ));
     }
     let mut opened = Vec::with_capacity(shared.len());
     for members in &shared {

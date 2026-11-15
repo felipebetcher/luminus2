@@ -461,8 +461,18 @@ pub(crate) fn block_value(
             let weak = check.weak_head(expected.type_())?;
             match check.shape(weak)? {
                 // A body that ends with no value leaves every field of a
-                // result tuple out.
-                (Shape::TupleType, _) => tuple(check, node, std::iter::empty(), expected),
+                // result tuple out; in a branch no value reaches, it is
+                // the refutation of the branch.
+                (Shape::TupleType, _) => {
+                    let dead = check.run().unreached > 0;
+                    match dead
+                        .then(|| refuted_body(check, node, expected, true))
+                        .transpose()?
+                    {
+                        Some(Some(typed)) => Ok(typed),
+                        _ => tuple(check, node, std::iter::empty(), expected),
+                    }
+                }
                 (Shape::Rigid(..), _) if alone(check, weak)?.is_some() => {
                     construct(check, node, expected, Which::Only, None)
                 }
@@ -472,7 +482,7 @@ pub(crate) fn block_value(
                 }
                 // Where a value in scope can never be built, the path has
                 // ended, and the body is its refutation.
-                _ => match refuted_body(check, node, expected)? {
+                _ => match refuted_body(check, node, expected, check.run().unreached > 0)? {
                     Some(typed) => Ok(typed),
                     None => Err(no_value(check, node)),
                 },
@@ -494,15 +504,32 @@ pub(crate) fn alone(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<u3
 
 /// A body with no value where a value in scope can never be built: the
 /// refutation of that value (`equality.rs`, `refuted_by_scope`), written
-/// as the solution of a hole of the type expected. None where no value in
-/// scope is of such a type.
-fn refuted_body(
+/// as the solution of a hole of the type expected. In a branch for a
+/// constructor unification leaves out, whose hypotheses contradict, it is
+/// the `match` with no branch on a hole of `Empty`, which the
+/// contradiction decides, as it decides the binder of `absurd()`
+/// (`language/syntax.md`, `match`, A branch that contradicts): `dead`
+/// says the body is in such a branch. None elsewhere.
+pub(crate) fn refuted_body(
     check: &mut Ck<'_>,
     node: Node,
     expected: Expected<Unknown>,
+    dead: bool,
 ) -> Elab<Option<Typed<Unknown>>> {
-    let Some(refutation) = crate::equality::refuted_by_scope(check, expected.type_())? else {
-        return Ok(None);
+    let refutation = match crate::equality::refuted_by_scope(check, expected.type_())? {
+        Some(refutation) => refutation,
+        None if dead => {
+            let Some(empty) = known_name(check, Name::Empty)? else {
+                return Ok(None);
+            };
+            let empty = check.as_expected(&empty)?;
+            let (_, proof) = unknown_at(check, empty, at_node(node), Role::Hole { owed: None })?;
+            luminus_kernel::ProofPart::NoBranch {
+                scrutinee: Box::new(luminus_kernel::ProofPart::Value(check.value(&proof)?)),
+                motive: Box::new(luminus_kernel::ProofPart::Value(expected.type_())),
+            }
+        }
+        None => return Ok(None),
     };
     let role = Purpose::Hole { owed: None };
     let (unknown, typed) = unknown_at(check, expected, at_node(node), role)?;
