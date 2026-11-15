@@ -535,7 +535,9 @@ fn run(
 /// The contradiction asked of a goal: where it proves `Empty`, the hole
 /// is the `match` with no branch on that proof.
 fn by_contradiction(check: &mut Ck<'_>, goal: &Goal<'_>, when: When) -> Elab<Option<Outcome>> {
-    let Answer::Proved(proof) = contradiction(check, goal)? else {
+    // Asked of a goal of another form, the closure splits no case: a
+    // proof by cases is the decider's of a goal that waits on a `match`.
+    let Answer::Proved(proof) = refuted(check, goal, false)? else {
         return Ok(None);
     };
     let absurd = Proof {
@@ -842,6 +844,12 @@ fn one_constructor_built<'s>(
 /// the arithmetic, and the closure of the equations and differences in
 /// scope.
 fn contradiction(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+    refuted(check, goal, true)
+}
+
+/// A proof of `Empty` from the hypotheses of a goal, as `contradiction`
+/// says; the closure splits a refutation by cases where `cases`.
+fn refuted(check: &mut Ck<'_>, goal: &Goal<'_>, cases: bool) -> Elab<Answer> {
     let Some(empty) = crate::equality::empty_type(check)? else {
         return Ok(Answer::NotMine);
     };
@@ -865,7 +873,7 @@ fn contradiction(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     }
     Ok(first_failure(
         arithmetic,
-        crate::equality::closure(check, &at_empty)?,
+        crate::equality::closure(check, &at_empty, cases)?,
     ))
 }
 

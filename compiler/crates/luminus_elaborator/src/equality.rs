@@ -100,9 +100,11 @@ enum Goal {
     Empty,
 }
 
-/// What a search is to prove.
+/// What a search is to prove, and whether a refutation it does not find
+/// is split by cases.
 struct Opened {
     goal: Goal,
+    cases: bool,
 }
 
 /// A node with the value it was read from and its type, and for a call
@@ -188,7 +190,10 @@ pub(crate) fn equal(check: &mut Ck<'_>, goal: &deciders::Goal<'_>) -> Elab<Answe
     if matches!(arithmetic, Answer::Proved(_) | Answer::Waits(_)) || check.run().closing {
         return Ok(arithmetic);
     }
-    Ok(deciders::first_failure(arithmetic, closure(check, goal)?))
+    Ok(deciders::first_failure(
+        arithmetic,
+        closure(check, goal, true)?,
+    ))
 }
 
 /// The type `Empty`, where the run has its role.
@@ -202,8 +207,9 @@ pub(crate) fn empty_type(check: &mut Ck<'_>) -> Elab<Option<Value<Unknown>>> {
 
 /// A goal `Equal(a, b)` or `Empty` decided by the closure of the
 /// equations, the differences and the exclusions of the hypotheses
-/// (LUS3002 where it is not proved); not mine for any other goal.
-pub(crate) fn closure(check: &mut Ck<'_>, goal: &deciders::Goal<'_>) -> Elab<Answer> {
+/// (LUS3002 where it is not proved), a refutation split by cases where
+/// `cases`; not mine for any other goal.
+pub(crate) fn closure(check: &mut Ck<'_>, goal: &deciders::Goal<'_>, cases: bool) -> Elab<Answer> {
     let type_ = goal.type_();
     if let Some(on) = check.unknown_held(type_)? {
         return Ok(match on == goal.hole() {
@@ -214,8 +220,12 @@ pub(crate) fn closure(check: &mut Ck<'_>, goal: &deciders::Goal<'_>) -> Elab<Ans
     let opened = match check.equal_sides(type_)? {
         Some([of, left, right]) => Opened {
             goal: Goal::Equal { of, left, right },
+            cases,
         },
-        None if is_member(check, type_, Role::Empty)? => Opened { goal: Goal::Empty },
+        None if is_member(check, type_, Role::Empty)? => Opened {
+            goal: Goal::Empty,
+            cases,
+        },
         None => return Ok(Answer::NotMine),
     };
     let Some(lemmas) = lemmas(check)? else {
@@ -741,6 +751,7 @@ fn search(
         (None, Some((left, right))) => {
             return Ok(Searched::Unproved(differ_at(&reader, left, right)));
         }
+        (None, None) if !opened.cases => return Ok(Searched::Unproved(String::new())),
         (None, None) => {
             return Ok(
                 by_cases(check, lemmas, opened, hypotheses, &reader, splits)?
@@ -901,7 +912,10 @@ fn generalized(
         return Ok(Searched::Unproved(String::new()));
     }
     inside.push((Value::Local(equation), equation_type));
-    let within = Opened { goal: Goal::Empty };
+    let within = Opened {
+        goal: Goal::Empty,
+        cases: true,
+    };
     let split = Split {
         variable,
         type_,
