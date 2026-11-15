@@ -1257,13 +1257,15 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         Role::View => Some(Known::View),
         Role::Depth => companion(Role::Natural).map(|natural| Known::Depth { natural }),
         Role::Nodes => companion(Role::Natural).map(|natural| Known::Nodes { natural }),
-        Role::Array => companion(Role::List)
-            .zip(companion(Role::Content))
-            .map(|(list, content)| Known::Former {
-                table: Some(luminus_terms::Table::Array),
-                memory: None,
-                cells: Some([list, content]),
-            }),
+        Role::Array => {
+            companion(Role::List)
+                .zip(companion(Role::Content))
+                .map(|(list, content)| Known::Former {
+                    table: Some(luminus_terms::Table::Array),
+                    memory: None,
+                    cells: Some([list, content]),
+                })
+        }
         Role::Thread
         | Role::Shell
         | Role::Access

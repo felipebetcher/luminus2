@@ -44,9 +44,7 @@ pub enum ProofPart {
     /// A tuple of parts.
     Tuple(Vec<ProofPart>),
     /// A tuple type of the binders, as `Function`: the fields.
-    TupleType {
-        binders: Vec<PartBinder>,
-    },
+    TupleType { binders: Vec<PartBinder> },
     /// The `match` with no branch on a part, at the type `motive`: a part
     /// of `Empty`, or of an equation no constructor fits.
     NoBranch {
@@ -474,10 +472,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                     .match_(scrutinee, motive, &written, None))
             }
             // Its steps are its own.
-            ProofPart::Sequence {
-                steps: own,
-                result,
-            } => self.nested(|check| check.proof_body(unknown, own, result, naming)),
+            ProofPart::Sequence { steps: own, result } => {
+                self.nested(|check| check.proof_body(unknown, own, result, naming))
+            }
             ProofPart::Decided(decided) => self.closed_decided(unknown, decided, naming),
             ProofPart::Cast {
                 from,

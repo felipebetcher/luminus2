@@ -3125,14 +3125,20 @@ fn cycle_refuted(
         .0;
     let same = check.proof_binder(same_type);
     let function = Part::Function {
-        binders: vec![(variable, Part::Value(of), None), (same, Part::Value(same_type), None)],
+        binders: vec![
+            (variable, Part::Value(of), None),
+            (same, Part::Value(same_type), None),
+        ],
         body: Box::new(Part::NoBranch {
             scrutinee: Box::new(Part::Value(Value::Local(same))),
             motive: Box::new(Part::Value(lemmas.empty)),
         }),
     };
     let function_type = Part::FunctionType {
-        binders: vec![(variable, Part::Value(of), None), (same, Part::Value(same_type), None)],
+        binders: vec![
+            (variable, Part::Value(of), None),
+            (same, Part::Value(same_type), None),
+        ],
         result: Box::new(Part::Value(lemmas.empty)),
     };
     writing.steps.push(ProofStep {

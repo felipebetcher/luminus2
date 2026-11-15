@@ -1957,7 +1957,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let given = self.state.region.reserve(values.len());
         for (position, value) in values.iter().enumerate() {
-            self.state.region.give(given.start + position as u32, *value);
+            self.state
+                .region
+                .give(given.start + position as u32, *value);
         }
         self.state.applied(&self.run, function, given)
     }

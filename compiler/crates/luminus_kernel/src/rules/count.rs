@@ -1482,20 +1482,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         work.push(field.ok_or(Wrong::Malformed)?);
                     }
                 }
-                Value::Rigid(rigid) => {
-                    let node = self.state.region.rigids[rigid.0];
-                    let constructor = matches!(
-                        self.state.declaration(
-                            &self.run,
-                            node.global(),
-                            crate::rules::run::Part::Kind
-                        ),
-                        Some(luminus_terms::Declaration::Constructor { .. })
-                    );
+                Value::Rigid(_) => {
                     // A former applied is a type; a constructor holds
                     // the parameters of its former, types, then its
                     // fields.
-                    if constructor && let Some(arguments) = node.arguments {
+                    if let Some((node, _)) = self.state.constructor_of(&self.run, value)?
+                        && let Some(arguments) = node.arguments
+                    {
                         for position in 0..arguments.count {
                             let argument = self.state.region.value(arguments.start + position);
                             work.push(argument.ok_or(Wrong::Malformed)?);
@@ -1504,7 +1497,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 Value::Neutral(neutral) => {
                     let node = self.state.region.neutrals[neutral.0];
-                    let Some(crate::rules::value::Elimination::Project(_)) = node.elimination else {
+                    let Some(crate::rules::value::Elimination::Project(_)) = node.elimination
+                    else {
                         return Ok(false);
                     };
                     // A field in the program: of a type not erased.

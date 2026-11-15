@@ -1130,7 +1130,10 @@ fn asked(check: &mut Ck<'_>, goal: &Goal<'_>, decider: Option<(Role, Decider)>) 
             answer => answer,
         },
     };
-    if !matches!(answer, Answer::Fails(Failure::Refuted { .. }) | Answer::NotMine) {
+    if !matches!(
+        answer,
+        Answer::Fails(Failure::Refuted { .. }) | Answer::NotMine
+    ) {
         return Ok(answer);
     }
     // Where the head does not prove the goal, the rules the library

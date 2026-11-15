@@ -119,7 +119,9 @@ pub(crate) fn filled_goal(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     if let Some(solid) = library_value(check, Role::Solid, &[held])?
         && let Some(every) = fact(check, goal, solid)?
     {
-        return Ok(Answer::Proved(Proof::value(check.instance(every, &[value])?)));
+        return Ok(Answer::Proved(Proof::value(
+            check.instance(every, &[value])?,
+        )));
     }
     if let Ok(Some(found)) = check.one_value(asked) {
         return Ok(Answer::Proved(Proof::value(found)));
@@ -127,7 +129,13 @@ pub(crate) fn filled_goal(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     let mut steps = Vec::new();
     // By the type: a layout that holds no array, `has_array(layout(T))
     // == .No` a part.
-    if let Ok(proof) = by_lemma(check, goal, Role::ValueWithoutArrayIsFilled, &[held, value], &mut steps)? {
+    if let Ok(proof) = by_lemma(
+        check,
+        goal,
+        Role::ValueWithoutArrayIsFilled,
+        &[held, value],
+        &mut steps,
+    )? {
         return Ok(proved(steps, proof));
     }
     steps.clear();
@@ -335,9 +343,7 @@ fn held_value(
     let Some((proof, filled)) = lemma(check, Role::Held, &[type_, value])? else {
         return Ok(None);
     };
-    Ok(check
-        .converts_as_it_stands(filled, asked)?
-        .then_some(proof))
+    Ok(check.converts_as_it_stands(filled, asked)?.then_some(proof))
 }
 
 /// The value of a content written `.Initialized(v)`; none for any other.

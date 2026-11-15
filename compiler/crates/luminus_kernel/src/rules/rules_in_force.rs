@@ -359,7 +359,11 @@ impl Rule {
             _ => return false,
         };
         let (of, member) = named(&self.lemma, target);
-        self.of_a_goal() && of.known(member).and_then(luminus_terms::Judgment::of).is_some()
+        self.of_a_goal()
+            && of
+                .known(member)
+                .and_then(luminus_terms::Judgment::of)
+                .is_some()
     }
 
     /// The right side, of an equation.

@@ -58,7 +58,7 @@
 
 use std::cell::RefCell;
 
-use luminus_kernel::{LayoutNode, LiteralShape, ScalarKind, ProofPart, ProofStep, Shape, Value};
+use luminus_kernel::{LayoutNode, LiteralShape, ProofPart, ProofStep, ScalarKind, Shape, Value};
 use luminus_terms::{Declaration, Read, Target, Unknown};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
