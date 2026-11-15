@@ -15,8 +15,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 **Why this order.**
 - Defects first: wrong programs accepted, crashes.
 - A structure many units would pay for comes before them.
-- Programs run with `--root std=tests/std`; a unit copies what it needs
-  from `library/` there, until unit 51 makes `library/` the root.
+- The root of the tests is `library/` once unit 51a lands; until then a
+  unit copies what it adds to `library/` into `tests/std`.
 - Sizes follow phases 24, 24b and 24c, one session each, about 2,200 to
   3,500 lines: S about 2 hours, M 2.5, L 3, L+ 3.5.
 
@@ -249,7 +249,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Rows.** The program of `s2 f1` with a lemma role of a wrong shape,
   refused at its line.
 - **Library and model.** Any role of the library whose declaration does
-  not fit its expected type is fixed in `library/` and `tests/std`.
+  not fit its expected type is fixed in `library/`.
 - **Needs.** Unit 17.
 - **Size.** M, about 2,500 lines: about 200 signatures, and the check.
 - **Meets.** 31, 47 and 48, which turn some of these lemmas into rules or
@@ -513,8 +513,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     `library/programs/tracked_cast.lus`;
   - a constructor value is cast along a hypothesis as a variable is
     (linked_list 456): `library/programs/cast_of_a_constructor.lus`.
-- **Library and model.** `equal_contents_give_equal_arrays` in
-  `tests/std`.
+- **Library and model.** None.
 - **Needs.** Unit 18.
 - **Size.** L, about 3,000 lines.
 
@@ -582,7 +581,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Library and model.**
   - The views `natural` and `integer`, with `integer_injective` and the
     range laws, in `fixed_integers.lus`.
-  - The `not_differing_*` lemmas in `tests/std`.
   - `#[unfold_closed]` on `bitwise` and `to_bytes`.
 - **Needs.** Unit 23.
 - **Size.** M, about 2,500 lines.
@@ -686,8 +684,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     range, as rules, read by a program over two cells.
   - Also phases 24d: an equation of two addresses with no local links
     their roots.
-- **Library and model.** `at_cell` and `at_offset` and the range laws in
-  `tests/std/memory.lus`.
+- **Library and model.** The range laws in `memory.lus`, as rules.
 - **Needs.** Units 26 and 31.
 - **Size.** M, about 2,500 lines (`s3 f2`: `addresses.rs` doubles from
   200 lines, about 250 generalized in `tokens.rs`; `s1 f7` small to
@@ -708,8 +705,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a4.42: `a4/m2/array_cut.lus`.
   - a5.15: the range moves read by a program that cuts and mends.
   - a5.2: `a5/m2/candidates_deep_cell.lus`.
-- **Library and model.** The range moves as instances in `memory.lus`
-  and `tests/std`. A model row and lemma for each new `external`.
+- **Library and model.** The range moves as instances in `memory.lus`.
+  A model row and lemma for each new `external`.
 - **Needs.** Unit 33.
 - **Size.** L, about 3,500 lines (phases 24d).
 
@@ -909,8 +906,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   stops with LUS9004 (unit 2). This unit replaces that with the meaning,
   and checks the semantic half of the place: a former of class `tracked`.
   `Declared::Sort { class, .. }` already carries it.
-- **Library and model.** `effects.lus` readable and copied into
-  `tests/std`. `#[log]` on `Effects` and `ArrayList`.
+- **Library and model.** `#[log]` on `Effects` and `ArrayList`.
 - **Needs.** Unit 41.
 - **Size.** M, about 2,500 lines.
 
@@ -1033,8 +1029,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Rows.**
   - a3.55: `#[role(static)]`, with a program that writes a static cell.
   - a7.11: a static `List(Type)` cell read at two levels.
-- **Library and model.** `#[role(static)]` on `static` in `memory.lus`
-  and `tests/std`.
+- **Library and model.** `#[role(static)]` on `static` in `memory.lus`.
 - **Needs.** Units 13, 17 and 45.
 - **Size.** M, about 2,500 lines.
 
@@ -1050,9 +1045,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Compiler.** The bytes step of unit 33, with its moves as instances.
 - **Rows.**
   - a5.20, a4.47, a3.52, a6.28, a6.29: programs over the moves of
-    `bytes.lus` once `tests/std/bytes.lus` holds them.
-- **Library and model.** The moves over cells in `tests/std/bytes.lus`.
-  A model row and lemma for each new `external`.
+    `bytes.lus`.
+- **Library and model.** The moves over cells in `bytes.lus`. A model row and lemma for each new `external`.
 - **Needs.** Units 26, 31 and 33.
 - **Size.** L, about 3,000 lines.
 
@@ -1092,8 +1086,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a7.30, its LUS6015 half: a vector of another size given to C.
 - **From unit 7.** LUS6015 is one more case of `Prototype::refusals` in
   `luminus_kernel/src/rules/crossing.rs`, which unit 7 built.
-- **Library and model.** `simd.lus` readable, and copied into `tests/std`
-  with `Aligned`.
+- **Library and model.** `simd.lus` readable.
 - **Needs.** Units 25 and 39.
 - **Size.** M, about 2,000 lines.
 
@@ -1130,25 +1123,29 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Nothing structural.
 - **Size.** S to M, about 2,000 lines with the net.
 
-#### 51. The library is the root
+#### 51a. The library is the root of the tests
 
-- **Subject.** `library/` and `examples/` check, `tests/std` goes, and
-  the runner's root is `library/`. Block 8 of phases is done.
-- **Compiler.** What the library shows. Block 8 already names some:
+- **Subject.** `tests/std` goes, and the root of every test is
+  `library/`. A program is judged by what it reaches: a declaration of the
+  library the compiler refuses fails the tests that reach it, and no
+  other. How the compiler gets there is the unit's design.
+- **Needs.** Nothing. It runs now.
+
+#### 51. The library and the examples check whole
+
+- **Subject.** `library/` and `examples/` check with no error. What the
+  library shows; phases block 8 names some:
   - `lexicographic_accessible` at `prelude.lus:1766`;
   - a decimal numeral read in the square of its digits;
   - the class of a `type` that holds itself at other value arguments;
   - `read_after` off the syntax;
   - the brand of a value against a rollback.
-- **Rows.** a5.38: `luminus check --root std=library` on every file.
-- **From unit 23.** `rounding.lus` and `examples/error.lus` were said never
-  to end because a shared term was read once per occurrence. Unit 23 made
-  it read once, but could not confirm they end, since the library does
-  not check whole. The row: both end within the limit of a minute.
-- **Library and model.** Whatever the library is found to owe.
-- **Needs.** Every unit of stage 2.
-- **Size.** M to L, unknown, about 3 hours. Weak: it is what is left
-  when everything else passes.
+- **Rows.**
+  - a5.38: `luminus check` on every file of `library/` and `examples/`.
+  - `rounding.lus` and `examples/error.lus` end within a minute (from
+    unit 23, which made a shared term read once but could not confirm it).
+- **Needs.** 51a, and every unit of stage 2.
+- **Size.** Unknown: it is what is left when everything else passes.
 
 ### Stage 3: fast checking with the cache
 
@@ -1308,7 +1305,7 @@ each unit researches before it builds.
   - a7.28.
   - a5.46: `alloca` declared in `memory.lus`, and a program that uses
     it.
-- **Library and model.** `alloca` in `memory.lus` and `tests/std`, with
+- **Library and model.** `alloca` in `memory.lus`, with
   its model row and lemma.
 - **Needs.** Unit 60.
 - **Size.** L, about 3,000 lines.
@@ -1481,7 +1478,7 @@ lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 4. **The count:** 21 → 19 [18] → 20 → 40 [16b] → 41 [15, 28] → 42 → 45 [44]
 5. **Numbers and roles:** 23 → 17b → 25 → 29 → 43 → 44 [20, 40] → 46 [45]
 
-Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
+51a runs now. Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
 code (56 to 61) start only once the user approves them, and not before.
 Until then every unit of stages 1 and 2 that can run, runs.
 
@@ -1497,7 +1494,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 10, 15, 18, 21 and 23 run, one at the head of each lane.
+Today 10, 17b, 18, 21 and 51a run.
 
 ### Where to start the research, by unit
 
