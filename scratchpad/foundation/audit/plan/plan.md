@@ -938,17 +938,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Nothing structural.
 - **Size.** S to M, about 2,000 lines with the net.
 
-#### 51a. The library is the root of the tests
-
-- **Subject.** `tests/std` goes, and the root of every test is
-  `library/`. A program is judged by what it reaches: a declaration of the
-  library the compiler refuses fails the tests that reach it, and no
-  other. How the compiler gets there is the unit's design.
-- **From unit 17b.** About 40 roles are declared only in `library/`. Their
-  expected types were copied by hand, and no test reads them until the
-  library is the root.
-- **Needs.** Nothing. It runs now.
-
 #### 51. The library and the examples check whole
 
 - **Subject.** `library/` and `examples/` check with no error. What the
@@ -962,7 +951,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a5.38: `luminus check` on every file of `library/` and `examples/`.
   - `rounding.lus` and `examples/error.lus` end within a minute (from
     unit 23, which made a shared term read once but could not confirm it).
-- **Needs.** 51a, and every unit of stage 2.
+- **Needs.** Every unit of stage 2.
 - **Size.** Unknown: it is what is left when everything else passes.
 
 ### Stage 3: fast checking with the cache
@@ -1197,6 +1186,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | A proof as parts, written once (`deciders::proved`, `Goal::part`, `ProofStep.names`); proof by cases, a stage after any decider that fails, with the bounds of each atom before the product (`cases.rs`); a disjunction (`disjunction.rs`); `Check::constructors_split`; `decide(P)` (`decide.rs`, `decision_value`) | elab `deciders.rs`, `cases.rs`, `disjunction.rs`, `decide.rs`; kernel | 24 (done) | 25, 27, 28, 30, 31, 32 |
 | Where a part meets its expected type, one place (`expression::checked`); any value read as a function applied to its arguments (`Check::application`), with a path of `Step`s (`Unfold`, `Function`, `Argument`) for `at_path` and `replaced`; a decided equation decided once, apart, and written back where the cast reads it | elab `expression.rs`, `casts.rs`; kernel | 27 | every form; 28, 30, 38 |
 | One budget for a goal and every goal asked under it (`Searching`), spent by the questions of cases and every arithmetic search; `luminus_decide::decide(problem, &mut budget)`, measured in word operations (`Limits::operations`, `Integer::words`, `Rational::words`); a failure that reads an unsolved unknown waits and is not split | elab `elaboration.rs`; `luminus_decide`; kernel `run.rs` | 24 (done) | 28, 30, 31, 32, 43 |
+| What a run reports: an error of a file reached only through a root is reported where a definition of the paths that failed rests on it (a mention, a role a form reads, a lemma whose rule is on a head it mentions), once, at its place, with a note (`errors.md`, What a run reports) | `luminus_cli/src/check.rs` (`reached_failures`) | 51a (done) | 25 (a hole rests on the failed instances it searched), 51 |
 | The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted. `Elaboration::instance(slot) -> InTable::{Declared(block or none, member), RestsOn(name, Failure), Absent}`, with `operators::slot_of(type)` and `operators::applied(target, at)`; every place that decides a hole asks the table first. Kernel: the instance's member states `Known::Instance { judgment, former }`, checked at admission; `Check::instance_at(judgment, former_block, former_member) -> Option<Value>`; the mention keyed by `Stating::Instance(judgment)`. `Judgment` is in `luminus_terms`: a unit that adds a judgment adds its variant there. `unit-25-instance-roles.py` rewrites `#[role(x_of_y), instance]` as `#[instance]` | elab `names.rs`, `operators.rs`; kernel `run.rs`, `known.rs`; `luminus_terms` | 25 | 19, 20, 26 (instances of judgments), 34, 47, 49 |
 | Moves of a token as calls through traits | elab `tokens/moves.rs`, `tokens/mod.rs` (`halved`, `joined`, `part_taken`), `tokens/mend.rs` (`emptied`), `tokens/frozen.rs` (`thawed`) | 26 | 34, 35, 47 |
 | The one meeting of a part with its type expected, which casts where the two are one function at arguments proved equal: `expression::checked` (`fit_or_cast` is gone); a value read as a function at its arguments, `Check::application`, and a path through applications, `Step` (`Unfold`, `Function`, `Argument`) for `Check::at_path` and `Check::replaced` | elab `expression.rs`, `casts.rs`; kernel `shape.rs` | 27 (done) | every unit that adds a form (`checked`), 16 (`cast_where_equal`, `replaced`) |
@@ -1310,7 +1300,7 @@ lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 4. **The count:** 11b → 19 [25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 25 → 29 → 43 → 44 [20, 40] → 46 [45]
 
-51a runs now. Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
+Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
 code (56 to 61) start only once the user approves them, and not before.
 Until then every unit of stages 1 and 2 that can run, runs.
 
@@ -1325,7 +1315,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 16b, 25, 28, 39 and 51a run; 27 has landed.
+Today 11b, 16b, 25, 27, 28 and 39 run.
 
 ### Where to start the research, by unit
 
