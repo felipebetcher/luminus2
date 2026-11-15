@@ -1,4 +1,0 @@
-arithmetic/hypothesis_of_branch.lus under-or-pattern clone_keeps LUS3001 unit 15
-arithmetic/hypothesis_of_branch.lus through-loop clone_keeps LUS3001 unit 15
-arithmetic/hypothesis_of_branch.lus under-or-pattern clone_keeps LUS2029 unit 15
-arithmetic/hypothesis_of_branch.lus through-loop clone_keeps LUS2029 unit 15

@@ -699,7 +699,8 @@ fn decides(role: &Purpose) -> bool {
 /// one is first asked for, each binder of the scope once: `indexed` is
 /// the binders entered, outermost first, which is a prefix of the scope
 /// as long as each stands where it stood and the refinement it was entered
-/// under is in force. Each binder is entered under a
+/// under is in force; a binder whose type was stuck is entered again under
+/// another refinement, which may make it compute. Each binder is entered under a
 /// number of its own, and what it gives is kept with its place and that
 /// number: a binder that left the scope, or an entry an attempt given up
 /// dropped (`Log`), leaves its hypotheses behind, told by a number that
@@ -714,6 +715,10 @@ fn decides(role: &Purpose) -> bool {
 #[derive(Default)]
 pub(crate) struct Hypotheses {
     indexed: Vec<Indexed>,
+    /// The places in `indexed` of the binders entered with a type that
+    /// was stuck, in order: one entered under another refinement than the
+    /// one in force is entered again, with each binder after it.
+    stuck: Vec<u32>,
     /// How many binders were ever entered: each entry is numbered, so
     /// what was entered under a number that no longer stands at its
     /// place is never read again, though its binder is entered anew.
@@ -750,6 +755,9 @@ struct Indexed {
     binder: u32,
     entered: u32,
     refined: Option<luminus_kernel::Refinement<Unknown>>,
+    /// Whether its type was stuck where it was entered: a deeper
+    /// refinement may make it compute to a hypothesis.
+    stuck: bool,
 }
 
 /// Whether what was entered under a number at a place of the scope
@@ -775,6 +783,7 @@ impl Hypotheses {
             binder,
             entered: self.entered,
             refined,
+            stuck: false,
         });
         self.entered
     }
@@ -872,8 +881,23 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
     while kept > 0 && !check.in_force(check.run().logs.hypotheses.indexed[kept - 1].refined) {
         kept -= 1;
     }
-    check.run_mut().logs.hypotheses.left(kept);
+    // A binder whose type was stuck where it was entered may be a
+    // hypothesis under the refinement in force now.
     let refined = check.refinement();
+    let hypotheses = &mut check.run_mut().logs.hypotheses;
+    let indexed = &hypotheses.indexed;
+    hypotheses
+        .stuck
+        .retain(|&place| indexed.get(place as usize).is_some_and(|entry| entry.stuck));
+    if let Some(&place) = hypotheses
+        .stuck
+        .iter()
+        .find(|&&place| indexed[place as usize].refined != refined)
+    {
+        kept = kept.min(place as usize);
+    }
+    hypotheses.stuck.retain(|&place| (place as usize) < kept);
+    check.run_mut().logs.hypotheses.left(kept);
     for position in kept..check.run().scope.len() {
         let entry = &check.run().scope[position];
         let (value, binder) = (entry.local, entry.binder);
@@ -891,6 +915,12 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
             .held_local(local)
             .unwrap_or(luminus_kernel::Held::Ghost);
         let type_ = check.local_type(local);
+        if matches!(check.weak_head(type_)?, Value::Neutral(_)) {
+            let hypotheses = &mut check.run_mut().logs.hypotheses;
+            let place = hypotheses.indexed.len() - 1;
+            hypotheses.indexed[place].stuck = true;
+            hypotheses.stuck.push(place as u32);
+        }
         if matches!(check.built(type_), Ok(luminus_kernel::Built::Never)) {
             let found = Hypothesis {
                 position: position as u32,
