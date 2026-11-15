@@ -8,7 +8,9 @@ mod order;
 mod parallel;
 mod sources;
 
-pub use check::{Base, NotChecked, Report, check, check_syntax, check_with, check_within};
+pub use check::{
+    Base, NotChecked, Report, check, check_syntax, check_with, check_within, dump_core,
+};
 pub use command::run;
 pub use parallel::{available_threads, in_order, in_parallel};
 pub use sources::{ReadError, Sources};

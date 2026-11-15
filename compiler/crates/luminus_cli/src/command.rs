@@ -40,6 +40,26 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
             }
             PASSED
         }
+        Command::DumpCore(arguments) => {
+            let texts = std::collections::HashMap::new();
+            let threads = available_threads();
+            let loaded = Sources::load(&arguments.roots, &arguments.paths, &texts, threads);
+            let sources = match loaded {
+                Ok(sources) => sources,
+                Err(error) => {
+                    let _ = writeln!(errors, "luminus: {error}");
+                    return WRONG_USE;
+                }
+            };
+            let (report, dumped) = crate::check::dump_core(&sources, arguments.limits);
+            written.push_str(&dumped);
+            for diagnostic in report.diagnostics() {
+                let mut text = String::new();
+                write_text(diagnostic, &sources, &mut text);
+                let _ = write!(errors, "{text}");
+            }
+            if report.fails(false) { FAILED } else { PASSED }
+        }
         Command::Check(arguments) => {
             let texts = std::collections::HashMap::new();
             let threads = available_threads();

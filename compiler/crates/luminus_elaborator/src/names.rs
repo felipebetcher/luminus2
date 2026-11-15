@@ -298,7 +298,7 @@ pub struct Names {
     /// order of the rules.
     pub(crate) order: HashMap<usize, u32, WordBuildHasher>,
     /// The blocks added, which keeps each address one block's.
-    blocks: Vec<Arc<Block>>,
+    pub(crate) blocks: Vec<Arc<Block>>,
     /// The blocks of the shapes of the `type`s that nothing binds the file
     /// writes, which belong to no module: their constructors are read
     /// through any module that writes them (`Program::add`).

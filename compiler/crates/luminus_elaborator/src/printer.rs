@@ -786,10 +786,10 @@ impl<'a> Reader<'a> {
     }
 
     /// The block and the member a mention of these terms names.
-    fn target(self, writer: &'a luminus_kernel::Writer, target: Target) -> (Self, Member) {
+    fn target(self, target: Target) -> (Self, Member) {
         match (self, target) {
             (_, Target::Own(member)) => (self, member),
-            (Self::Work(_), Target::Imported(import)) => {
+            (Self::Work(writer), Target::Imported(import)) => {
                 let (block, member) = writer.imported(import);
                 (Self::Done(block), member)
             }
@@ -803,11 +803,7 @@ impl<'a> Reader<'a> {
     /// The names of the fields of a type these terms state: a tuple
     /// type's binders, or those of the one constructor of the `type` at
     /// its head past its parameters.
-    fn fields_of_type(
-        self,
-        writer: &'a luminus_kernel::Writer,
-        type_: Term,
-    ) -> Option<Vec<Option<String>>> {
+    fn fields_of_type(self, type_: Term) -> Option<Vec<Option<String>>> {
         let head = match self.form(type_) {
             Form::TupleType { binders } => {
                 return Some(
@@ -827,7 +823,7 @@ impl<'a> Reader<'a> {
         let Form::Mention(target, _) = self.form(head) else {
             return None;
         };
-        let (reader, former) = self.target(writer, target);
+        let (reader, former) = self.target(target);
         reader.fields_of_former(former)
     }
 
@@ -974,8 +970,7 @@ impl Naming for Spelling<'_, '_> {
     }
 
     fn fields(&self, of: FieldsOf) -> Option<Vec<Option<String>>> {
-        let writer = &self.run.writer;
-        let work = Reader::Work(writer);
+        let work = Reader::Work(&self.run.writer);
         match of {
             FieldsOf::Local(level) => self
                 .local_fields
@@ -983,17 +978,17 @@ impl Naming for Spelling<'_, '_> {
                 .find(|(at, _)| *at == level)
                 .map(|(_, fields)| fields.clone()),
             FieldsOf::Former(target) => {
-                let (reader, former) = work.target(writer, target);
+                let (reader, former) = work.target(target);
                 reader.fields_of_former(former)
             }
             FieldsOf::Result(target) => {
-                let (reader, member) = work.target(writer, target);
+                let (reader, member) = work.target(target);
                 let type_ = reader.declaration(member)?.type_();
                 let result = match reader.form(type_) {
                     Form::FunctionType { result, .. } => result,
                     _ => type_,
                 };
-                reader.fields_of_type(writer, result)
+                reader.fields_of_type(result)
             }
         }
     }
@@ -1187,4 +1182,179 @@ pub(crate) fn mismatch(
     check
         .run_mut()
         .error(luminus_diagnostics::Code::TypeMismatch, at, message)
+}
+
+/// `luminus dump core`: each member of each block of a module, in the
+/// order of its blocks, as the core holds it (`language/errors.md`,
+/// Terms): every call by its name and every constructor with its type
+/// before the dot, a name resolved as the module's file writes it. O(the
+/// terms of the module).
+#[must_use]
+pub fn dump_core(module: &crate::names::Module, program: &crate::names::Program) -> String {
+    let mut out = String::new();
+    for block in &module.names.blocks {
+        let naming = Dumped {
+            block,
+            names: &module.names,
+            program,
+        };
+        for member in block.members() {
+            let Some(declaration) = block.declaration(member) else {
+                continue;
+            };
+            let written = |term| {
+                print(
+                    &**block,
+                    &naming,
+                    0,
+                    &|never| match never {},
+                    term,
+                    Mode::Core,
+                )
+            };
+            let name = naming.member(Some(block), member);
+            match declaration {
+                Declaration::Constructor { .. } => continue,
+                Declaration::Declared { type_ } => {
+                    out.push_str(&format!("{name}: {};\n", written(type_)));
+                }
+                Declaration::Definition { type_, body } => {
+                    out.push_str(&format!(
+                        "{name}: {} = {};\n",
+                        written(type_),
+                        written(body)
+                    ));
+                }
+                Declaration::External { type_, .. } => {
+                    out.push_str(&format!("external {name}: {};\n", written(type_)));
+                }
+                Declaration::Former { type_, .. } => {
+                    let constructors: Vec<String> = block
+                        .constructors(member)
+                        .iter()
+                        .map(|constructor| {
+                            let type_ = block
+                                .declaration(*constructor)
+                                .map_or_else(|| "_".to_owned(), |it| written(it.type_()));
+                            let name = naming
+                                .constructor_name(Some(block), member, *constructor)
+                                .unwrap_or_default();
+                            format!("{name}: {type_}")
+                        })
+                        .collect();
+                    out.push_str(&format!(
+                        "{name}: {} = type {{ {} }};\n",
+                        written(type_),
+                        constructors.join(", ")
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The names a frozen block of a module is written with.
+struct Dumped<'a> {
+    block: &'a Arc<Block>,
+    names: &'a crate::names::Names,
+    program: &'a crate::names::Program,
+}
+
+impl Dumped<'_> {
+    fn resolve(&self, target: Target) -> (&Arc<Block>, Member) {
+        match target {
+            Target::Own(member) => (self.block, member),
+            Target::Imported(import) => self.block.imported(import),
+        }
+    }
+
+    /// A member as the module's file writes it, or behind its module's
+    /// path.
+    fn member(&self, block: Option<&Arc<Block>>, member: Member) -> String {
+        let block = block.unwrap_or(self.block);
+        if let Some((_, written)) = self.names.written(block, member) {
+            return written.to_owned();
+        }
+        if let Some(module) = self.program.home(Arc::as_ptr(block) as usize)
+            && let Some((crate::names::Reach::Own, name)) = module.names.written(block, member)
+        {
+            return format!("{}.{name}", module.name());
+        }
+        "_".to_owned()
+    }
+
+    fn constructor_name(
+        &self,
+        block: Option<&Arc<Block>>,
+        former: Member,
+        constructor: Member,
+    ) -> Option<String> {
+        let block = block.unwrap_or(self.block);
+        let address = Arc::as_ptr(block) as usize;
+        let names = self
+            .program
+            .home(address)
+            .map_or(self.names, |module| &module.names);
+        names
+            .types
+            .get(&(address, former))?
+            .iter()
+            .find(|known| known.member == constructor)?
+            .name
+            .clone()
+    }
+}
+
+impl Naming for Dumped<'_> {
+    fn mention(&self, target: Target) -> Mentioned {
+        let (block, member) = self.resolve(target);
+        let declaration = block.declaration(member);
+        let binders = binders_of(&**block, declaration);
+        if let Some(Declaration::Constructor { former, .. }) = declaration {
+            let parameters = match block.declaration(former) {
+                Some(Declaration::Former { parameters, .. }) => parameters as usize,
+                _ => 0,
+            };
+            return Mentioned {
+                name: self
+                    .constructor_name(Some(block), former, member)
+                    .unwrap_or_default(),
+                constructor_of: Some(self.member(Some(block), former)),
+                parameters,
+                binders,
+                operator: None,
+            };
+        }
+        Mentioned {
+            name: self.member(Some(block), member),
+            constructor_of: None,
+            parameters: 0,
+            binders,
+            operator: None,
+        }
+    }
+
+    fn local(&self, _level: u32) -> Option<String> {
+        None
+    }
+
+    fn fields(&self, of: FieldsOf) -> Option<Vec<Option<String>>> {
+        let (target, result) = match of {
+            FieldsOf::Local(_) => return None,
+            FieldsOf::Former(target) => (target, false),
+            FieldsOf::Result(target) => (target, true),
+        };
+        let (block, member) = self.resolve(target);
+        let reader = Reader::Done(block);
+        if !result {
+            return reader.fields_of_former(member);
+        }
+        let type_ = block.declaration(member)?.type_();
+        let result = match block.form(type_) {
+            Form::FunctionType { result, .. } => result,
+            _ => type_,
+        };
+        reader.fields_of_type(result)
+    }
 }

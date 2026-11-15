@@ -363,6 +363,7 @@ struct Run {
     order: Order,
     found: Vec<Found>,
     modules: Vec<Option<Arc<Module>>>,
+    program: Program,
     taken: usize,
 }
 
@@ -536,8 +537,30 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
         order,
         found: checking.found,
         modules: checking.modules,
+        program: checking.program,
         taken: checking.taken,
     }
+}
+
+/// `luminus dump core`: the report of a check, and each file a path of
+/// the run names written as the core holds it (`language/errors.md`,
+/// Terms), in the order of the run, each after a line with its module.
+#[must_use]
+pub fn dump_core(sources: &Sources, limits: Limits) -> (Report, String) {
+    let base = Base::none(limits);
+    let run = run(sources, &base.kernel(), &base);
+    let mut out = String::new();
+    for file in &run.order.files {
+        let Some(module) = &run.modules[file.index()] else {
+            continue;
+        };
+        if !sources.named(*file) {
+            continue;
+        }
+        out.push_str(&format!("// {}\n", sources.module(*file)));
+        out.push_str(&luminus_elaborator::dump_core(module, &run.program));
+    }
+    (run.report(sources), out)
 }
 
 /// What the graph of the modules refuses, and which files are checked:

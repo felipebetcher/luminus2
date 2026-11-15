@@ -1,0 +1,9 @@
+// What `luminus dump core` writes (luminus_cli/tests/command.rs): each call
+// by its name, each constructor with its type.
+Flag = free type { Yes, No };
+Pair = type (A: Type, B: Type) { Make(first: A, second: B) };
+flip = function (f: Flag) -> Flag { match f { .Yes { .No } .No { .Yes } } };
+both = function (n: Natural) -> Pair(Natural, Flag) {
+    m = n + 1;
+    .Make(first = m, second = flip(f = .Yes))
+};

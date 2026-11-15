@@ -25,7 +25,9 @@ The program `luminus`, and the library it is made of.
   `check_within` takes the bounds of each check. A `Base` is modules
   checked once; a run over it takes each that is the same (its name,
   its text, and each path reaching the same module) and checks the
-  rest. Once every module is checked, the run reads the externals each
+  rest. `dump_core` is a check that writes each file the paths name as
+  the core holds it, through the elaborator's printer
+  (`luminus_elaborator::dump_core`). Once every module is checked, the run reads the externals each
   kept, in the order it reports, and a symbol whose C type differs
   from its first declaration is LUS6006 (`symbols_agree`): a symbol is
   of the program, so no module's answer holds it.

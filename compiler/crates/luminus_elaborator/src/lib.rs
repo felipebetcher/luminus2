@@ -51,4 +51,5 @@ pub use names::{
     At, Below, Constructor, Elaborated, Export, ExternalSymbol, Found, Gives, Header,
     LibraryModule, Module, NameRead, Names, NotChecked, Place, Program, Reached, ReadOf, Stands,
 };
+pub use printer::dump_core;
 pub use root_module::MAIN;
