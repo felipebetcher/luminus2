@@ -70,6 +70,25 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Nothing.
 - **Size.** M, unknown until its plan.
 
+#### 11b. The oracle checks a mutant from the statement it changes
+
+- **Subject.** A mutant is checked again from the start of its member, so
+  the oracle costs the square of a member's size. With `library/` as the
+  root, a landing's oracle went from about 15 to 30 minutes, and unit 51a
+  shows only one mutant of each kind the programs lack. Here a member is
+  walked once, and each mutant is checked from the statement it changes,
+  under a mark that is rolled back, so it costs the distance from its
+  change to its refusal. The kernel's walk keeps its state in the
+  thread's frames today; that is what changes. Then the base is mutated
+  whole again; the full run had just found a kernel defect there.
+- **Where to look.** Mutation analysis that forks at the mutated point
+  (AccMut, Wang et al., ISSTA 2017; split-stream execution). The heap
+  machine of evaluation, whose stack is already off the thread.
+- **Rows.** The oracle over every block of the base, in about the time of
+  a landing before 51a.
+- **Needs.** 51a's step 2.
+- **Size.** L, unknown until its plan.
+
 #### 16. The search for tokens
 
 - **Subject.** What a request takes and which candidate answers:
@@ -1347,7 +1366,7 @@ lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 1. **Copies and cells:** 9b → 10b → 39 → 36 [33] → 38 [32, 33] → 49 [25]
 2. **The search:** 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 27 → 28 [23] → 30 → 31 → 32 → 50
-4. **The count:** 19 [18, 25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
+4. **The count:** 11b → 19 [25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 25 → 29 → 43 → 44 [20, 40] → 46 [45]
 
 51a runs now. Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
