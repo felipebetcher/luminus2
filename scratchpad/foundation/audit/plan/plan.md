@@ -861,8 +861,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a5.40: `a5/m2/role_module_unread.lus`, which is `s2/probe/alias2.lus`.
   - a2.26: the declarations of `std`, with one program per form.
   - a2.28: `tests/modules/no_roles/`, which writes the forms where
-    nothing runs. A list literal cannot show a missing role, so the
-    audit's program was rewritten.
+    nothing runs. In code that runs, a list literal or an operator with
+    nothing expected is LUS2002 whatever the run holds (`values.md`), and
+    without `std` no type can play `List`. So the audit's program could
+    not show a missing role, and it was rewritten.
   - a2.9: `#[role]` on `Equal` and `Empty`, with a branch's hypotheses.
   - a2.22: `#[role]` on `Accessible`, with a written fuel.
   - a3.1: the roles of literals, read by `tests/literals`.
@@ -886,6 +888,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   beside its variant as source text whose names are roles. The kernel
   types the declaration against it. A wrong shape is LUS1015 at the
   attribute, not an error far away at a use.
+- **Where it starts (unit 17).** `definition.rs`, `state_role`: today a
+  role that is no kernel `Known` is recorded with no check. Each role's
+  type is written once beside its variant in `roles.rs`, with a reader
+  that resolves names to roles, and a fit against the declared type. A
+  role that does not fit is LUS1015 at the attribute.
 - **Rows.** The program of `s2 f1` with a lemma role of a wrong shape,
   refused at its line.
 - **Library and model.** Any role of the library whose declaration does
@@ -1798,6 +1805,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - LUS2001's row lists eleven sections, because the text writes the code
     in each. The text form prints only the section where the error was
     found.
+- **From unit 17.** The meetings rewrite `under-proof` writes `Equal` by
+  name, since the test tool reads a role only by spelling. Once the tool
+  asks the run which declaration plays a role, the rewrite reads the role,
+  and `tests/modules/roles/` may play `Equal` under another name.
 - **Library and model.** `std.target`, written per target.
 - **Needs.** Nothing structural.
 - **Size.** S to M, about 2,000 lines with the net.
@@ -1873,6 +1884,9 @@ each unit researches before it builds.
   and no option raises it. Its code and wording wait on the text, which
   names only budgets (section 2). The format's limits are this unit's,
   since it writes blocks as their words.
+- **From unit 17.** `Elaborated::roles_read` is recorded and read by
+  nothing. The record of what a block depended on reads it beside
+  `names_read`.
 - **Rows.** A warm run of an unchanged program reads records and
   elaborates nothing. A change of one line redoes its block and its
   readers.
@@ -2039,7 +2053,8 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | Which binders get a cell: decided once for every kind (statement locals, pattern and branch fields, function and lambda parameters), from the scoped walk of `blocks.rs` and the binder's type | elab `blocks.rs`, `places.rs` | 13 (done) | 14, 36, 37, 38, 46 |
 | The walk over an expression, split by subject | elab `expression.rs` (operands), `statements.rs`, `functions.rs`, `signatures.rs`, `tuples.rs`, `constructors.rs`, `casts.rs` | 13 (done) | every unit that adds a form |
 | An array value keeps how it was written, so it writes back as an array | kernel `value.rs`, `writer/quote.rs` | 13 (done) | 34, 49 |
-| The registry of roles: `Role`, `Elaboration::role`; the expected type of a role (17b) | elab `library.rs`, `names.rs`, `definition.rs` (`state_known`) | 17, 17b | every unit that reads a member of the library: 18 to 21, 23, 25, 26, 31, 32, 35, 42 to 47 |
+| The registry of roles: `Role` (a closed enum with the name each role is written by), `Elaboration::role`, `role_in_work`, `Names::role_of`, `Roles` held by `Program`; the expected type of a role (17b) | elab `roles.rs`, `names.rs`, `definition.rs` (`state_role`) | 17 (done), 17b |
+| The renames of unit 17, for a branch cut before it: `Name` → `Role`; the unknowns' `Role` → `Purpose`; `known_name`, `knows`, `equal_in_file` → `role_mention`, `role_in_scope`, `equal_of_role`; `pointer_home` → `operators::is_pointer`; `cells::library_in(.., home)` → `cells::role`; `Header::knows` → `Header::library`, with `Header::role_module` new | `scratchpad/foundation/unit-17-rename.py` | 17 (done) | every branch cut before step 2 | every unit that reads a member of the library: 18 to 21, 23, 25, 26, 31, 32, 35, 42 to 47 |
 | The printer of core terms and `luminus dump core`; the `data` of a message and the test mark that reads it (`//~ ERROR LUS2001 expected="u32"`); `Run::fitted` and `Differ` (the two types a fit refused); `StuckAt::Call`; the test of one meaning per code | elab `printer.rs`, `luminus_diagnostics`, kernel `run.rs` | 22 (done) | every unit writes its messages through it |
 | The driver of deciders: `Decider`, `Answer { Proved, Fails, NotMine, Waits }`, the table `decider(Role)` | elab `deciders.rs`, `unify.rs` (`settle`) | 18 | 19, 20, 24, 27, 30, 32, 48 |
 | The one role of a number's operation, and the one reader of numbers: `Known::Operation`, `Known::View`; the one hook `Run::stated(Stating, block, member)` | `luminus_terms/src/form.rs`, kernel `reading.rs`, `arithmetic.rs`, `known.rs`, `run.rs` | 23 | 28, 29, 30, 43 |

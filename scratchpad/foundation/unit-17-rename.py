@@ -16,6 +16,20 @@ run twice: each substitution finds nothing the second time.
   `cells::role(..)`; the domains of parts, rationals and floats carry
   nothing.
 
+How to rebase a branch over unit 17 with it, from five landings:
+- Take `main`'s side of each conflicted file, run this script, then write
+  the hand edits again. Writing them before a second run lets the script
+  rename them too.
+- Which `Role` a file means is decided by its `use` line. A file that
+  imports `crate::unknowns::Role` cannot also import the library's `Role`
+  bare, so every bare `Role` in it is the unknowns' (`Purpose`). A whole
+  path such as `crate::unknowns::Role::Hole` is rewritten in place and
+  says nothing about the rest of the file. Code from a branch that already
+  renamed gets only the variants no library role shares; `Part` is in
+  both.
+- Code whose shape the script does not foresee stays by hand, as
+  `Choice<'a>` in `unify.rs` did.
+
 It ends with `cargo fmt`. What it leaves to the compiler: a `let now` or a
 `let home` it made unused.
 """
