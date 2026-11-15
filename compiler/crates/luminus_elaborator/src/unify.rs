@@ -694,7 +694,8 @@ fn decides(role: &Purpose) -> bool {
 /// (`language/syntax.md`, A proposition left out). They are entered when
 /// one is first asked for, each binder of the scope once: `indexed` is
 /// the binders entered, outermost first, which is a prefix of the scope
-/// as long as each stands where it stood. Each binder is entered under a
+/// as long as each stands where it stood and the refinement it was entered
+/// under is in force. Each binder is entered under a
 /// number of its own, and what it gives is kept with its place and that
 /// number: a binder that left the scope, or an entry an attempt given up
 /// dropped (`Log`), leaves its hypotheses behind, told by a number that
@@ -737,11 +738,14 @@ pub(crate) struct Hypotheses {
     defined_under: std::collections::HashMap<luminus_kernel::Local<Unknown>, Vec<Linked>>,
 }
 
-/// A binder of the scope entered, and the number it was entered under.
+/// A binder of the scope entered, the number it was entered under, and
+/// the refinement in force then, which the types of its fields were read
+/// under.
 #[derive(Clone, Copy)]
 struct Indexed {
     binder: u32,
     entered: u32,
+    refined: Option<luminus_kernel::Refinement<Unknown>>,
 }
 
 /// Whether what was entered under a number at a place of the scope
@@ -759,12 +763,14 @@ impl Hypotheses {
         self.lowest = self.lowest.min(kept);
     }
 
-    /// Enters a binder; the number it is entered under.
-    fn enter(&mut self, binder: u32) -> u32 {
+    /// Enters a binder under a refinement; the number it is entered
+    /// under.
+    fn enter(&mut self, binder: u32, refined: Option<luminus_kernel::Refinement<Unknown>>) -> u32 {
         self.entered += 1;
         self.indexed.push(Indexed {
             binder,
             entered: self.entered,
+            refined,
         });
         self.entered
     }
@@ -854,12 +860,20 @@ fn enter_hypotheses(check: &mut Ck<'_>, _: &Own) -> Elab<()> {
 /// where the walk stands that are not entered yet.
 fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
     let run = check.run_mut();
-    let kept = run.indexed_standing(&run.logs.hypotheses.indexed, |indexed| indexed.binder);
-    run.logs.hypotheses.left(kept);
+    let mut kept = run.indexed_standing(&run.logs.hypotheses.indexed, |indexed| indexed.binder);
+    // A binder entered under a refinement no longer in force was read
+    // under what a branch learned that does not hold here: entered again.
+    // One entered later was entered under the same refinement or a deeper
+    // one, so those that still hold are a prefix.
+    while kept > 0 && !check.in_force(check.run().logs.hypotheses.indexed[kept - 1].refined) {
+        kept -= 1;
+    }
+    check.run_mut().logs.hypotheses.left(kept);
+    let refined = check.refinement();
     for position in kept..check.run().scope.len() {
         let entry = &check.run().scope[position];
         let (value, binder) = (entry.local, entry.binder);
-        let entered = check.run_mut().logs.hypotheses.enter(binder);
+        let entered = check.run_mut().logs.hypotheses.enter(binder, refined);
         let Value::Local(local) = value else {
             continue;
         };

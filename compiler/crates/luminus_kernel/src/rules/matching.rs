@@ -2138,6 +2138,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.refined()
     }
 
+    /// Whether what was learned under a refinement still holds: it is
+    /// among those in force, or is none. O(the refinements in force).
+    #[must_use]
+    pub fn in_force(&self, refinement: Option<Refinement<R::Unknown>>) -> bool {
+        self.state.region.in_force(refinement)
+    }
+
     /// Makes the refinements in force those a `refinement` named.
     pub fn refine_to(&mut self, to: Option<Refinement<R::Unknown>>) {
         self.state.region.restore(to);

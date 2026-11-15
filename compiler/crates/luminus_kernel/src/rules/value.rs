@@ -1278,6 +1278,16 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.in_force.last().map(|in_force| in_force.refinement)
     }
 
+    /// Whether a refinement is in force: none is always. O(the refinements
+    /// in force).
+    pub(crate) fn in_force(&self, refinement: Option<Refinement<U>>) -> bool {
+        refinement.is_none_or(|refinement| {
+            self.in_force
+                .iter()
+                .any(|in_force| in_force.refinement == refinement)
+        })
+    }
+
     /// The variables defined by the refinements in force that were made
     /// under `since` and after it, the innermost first.
     pub(crate) fn refined_under(&self, since: Option<Refinement<U>>) -> Vec<Local<U>> {

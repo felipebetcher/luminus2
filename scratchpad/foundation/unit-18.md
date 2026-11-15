@@ -115,10 +115,21 @@ statement cuts to `max(since, floor)`. A statement that began outside an
 attempt leaves what the attempt made to the end outside it, which looks
 at it again. So no cut below a mark can be made, whoever calls it.
 
-## Landing steps
+## Where it stands
 
-1. The interface, the table, the driver, every stage moved behind it,
-   the floor of the mark. The suite unchanged.
-2. Contradiction and empty bodies (a6.2, a2.8).
-3. `Filled`, `Solid`, one constructor (a6.13, a6.1), LUS2053.
-4. The two programs of #965.
+Built in one step on `unit/18-9vu93r`: the driver, the floor of the
+mark, a6.1, a6.2, a2.8, a6.13 but `solid_linear`, LUS2053, and
+`decided_hole_hypothesis_of_branch` (`tests/arithmetic/hypothesis_of_branch.lus`). Programs:
+`tests/propositions/contradiction.lus`, `tests/propositions/one_constructor.lus`,
+`tests/matching/contradiction.lus`, `tests/memory/filled.lus`.
+
+Left, each said to the coordinator:
+
+- `solid_linear` needs proof by cases (unit 24): `Filled(value)` at a
+  variable of a `type` of two constructors computes to `FilledRep` stuck
+  on a `match` over `rep(value)`.
+- `in_hand` as the audit wrote it is an erased function, where nothing
+  is in hand: refused, LUS4005. In a function that runs, `held` of an
+  array parameter is not found either: `in_hand` is false of it, as the
+  parameter is read through its cell.
+- `objective_under_refinement` needs `std.atomic` of `library/`.
