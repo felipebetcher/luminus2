@@ -1649,3 +1649,106 @@ fn integer_constants(text: &str) -> Vec<String> {
     }
     found
 }
+
+/// The tables the elaborator keeps across steps of the walk that hold a
+/// value of the region, each with why what it holds is read where it
+/// still holds: an answer read again carries a `Stamp` of what its
+/// reading read (`luminus_elaborator`, `kept.rs`), and a table that is
+/// no answer says what it is. A table added fails here until it says
+/// which (`scratchpad/foundation/unit-62.md`, row 2). The test reads the
+/// type as written: a value inside a struct the field names is not seen.
+const TABLES: &[(&str, &str)] = &[(
+    "luminus_elaborator/src/elaboration.rs Elaboration premises",
+    "no answer: the chain of goals the table of instances gave, by the unknown of each \
+     premise, which a goal that repeats an ancestor reads (`operators.rs`, `from_table`); \
+     an unknown is made once in a block, and one an attempt gave up is dead and never \
+     asked again",
+)];
+
+/// The fields of a struct, or of the list of the `logs!` macro, whose
+/// type is a table (`Map`, `Set`, `Keyed`) that names `Value`: each as
+/// `file struct field`. Field types are read at depth zero of their
+/// brackets, so one written over several lines is one.
+fn tables_of_values(name: &str, owner: &str, body: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut depth = 0_i32;
+    let mut field = String::new();
+    let mut flush = |field: &mut String| {
+        let declared = field.trim();
+        if let Some((field_name, type_)) = declared.split_once(':') {
+            let field_name = field_name
+                .trim()
+                .trim_start_matches("pub(crate)")
+                .trim_start_matches("pub")
+                .trim();
+            if ["Map<", "Set<", "Keyed<"]
+                .iter()
+                .any(|table| type_.contains(table))
+                && type_.contains("Value")
+            {
+                found.push(format!("{name} {owner} {field_name}"));
+            }
+        }
+        field.clear();
+    };
+    for character in body.chars() {
+        match character {
+            '<' | '(' | '[' | '{' => depth += 1,
+            '>' | ')' | ']' | '}' => depth -= 1,
+            _ => {}
+        }
+        if character == ',' && depth == 0 {
+            flush(&mut field);
+        } else {
+            field.push(character);
+        }
+    }
+    flush(&mut field);
+    found
+}
+
+/// The body of `struct NAME` in `text`, or of the `logs!` list: what
+/// stands between its braces.
+fn body_of<'t>(text: &'t str, opening: &str) -> Option<&'t str> {
+    let start = text.find(opening)? + opening.len();
+    let open = start + text[start..].find('{')?;
+    let close = closing(text.as_bytes(), open);
+    Some(&text[open + 1..close])
+}
+
+#[test]
+fn every_table_of_values_of_the_elaborator_is_listed() {
+    let mut found = Vec::new();
+    for file in sources() {
+        let name = name_of(&file);
+        if !name.starts_with("luminus_elaborator/src/") {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        for (owner, opening) in [
+            ("Elaboration", "pub(crate) struct Elaboration<'s>"),
+            ("OfStatement", "pub(crate) struct OfStatement<'s>"),
+            ("Logs", "logs! "),
+        ] {
+            if let Some(body) = body_of(&text, opening) {
+                found.extend(tables_of_values(&name, owner, body));
+            }
+        }
+    }
+    let listed: Vec<String> = TABLES
+        .iter()
+        .map(|(place, _)| (*place).to_owned())
+        .collect();
+    let unlisted: Vec<&String> = found
+        .iter()
+        .filter(|place| !listed.contains(place))
+        .collect();
+    let gone: Vec<&String> = listed
+        .iter()
+        .filter(|place| !found.contains(place))
+        .collect();
+    assert!(
+        unlisted.is_empty() && gone.is_empty(),
+        "a table of values not listed: {unlisted:#?}\nlisted and not found: {gone:#?}"
+    );
+}

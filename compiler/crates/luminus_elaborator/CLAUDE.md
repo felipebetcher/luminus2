@@ -88,6 +88,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `front`: a part that gives a new value, bound in front of its
   statement.
 - `functions`: a function and a lambda.
+- `kept`: what an answer kept across steps of the walk read, the
+  deepest refinement its reading read (`Stamp`), and where it still
+  holds; nothing kept is read again where the run takes no shortcut.
 - `judgment`: the decider of the judgments read off a type, `Objective`,
   `Splits`, `Capturable`, `NoSize`, `Plain` and `NoMask`, from the facts
   of the scope, a premise of an instance that is no judgment a part of

@@ -680,7 +680,9 @@ pub(crate) fn held<'s>(
         luminus_terms::Member,
     )>,
 > {
-    if let Some(found) = check.run().held.get(&(former, held)) {
+    if crate::kept::reads_kept(check)
+        && let Some(found) = check.run().held.get(&(former, held))
+    {
         return Ok(found.map(|(block, member, _)| (block, member)));
     }
     let Some(&(role, field, _)) = HELD.iter().find(|(_, _, what)| *what == held) else {

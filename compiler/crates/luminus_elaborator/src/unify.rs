@@ -1237,9 +1237,9 @@ struct Indexed {
     entered: u32,
     /// The refinement in force where it was entered.
     refined: Option<luminus_kernel::Refinement<Unknown>>,
-    /// The deepest refinement its reading read: what it gave holds
-    /// wherever that one is in force (`Check::read_under`).
-    read: luminus_kernel::ReadUnder<Unknown>,
+    /// What its reading read: what it gave holds wherever that holds
+    /// (`kept.rs`).
+    read: crate::kept::Stamp,
     /// Whether its type was stuck where it was entered: a deeper
     /// refinement may make it compute to a hypothesis.
     stuck: bool,
@@ -1268,16 +1268,16 @@ impl Hypotheses {
             binder,
             entered: self.entered,
             refined,
-            read: luminus_kernel::ReadUnder::Nothing,
+            read: crate::kept::Stamp::NOTHING,
             stuck: false,
         });
         self.entered
     }
 
     /// The binder at `place` read under `read`.
-    fn read(&mut self, place: usize, read: luminus_kernel::ReadUnder<Unknown>) {
+    fn read(&mut self, place: usize, read: crate::kept::Stamp) {
         self.indexed[place].read = read;
-        if read != luminus_kernel::ReadUnder::Nothing {
+        if read.read_refined() {
             self.read_refined.push(place as u32);
         }
     }
@@ -1383,6 +1383,9 @@ fn enter_hypotheses(check: &mut Ck<'_>, _: &Own) -> Elab<()> {
 fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
     let run = check.run_mut();
     let mut kept = run.indexed_standing(&run.logs.hypotheses.indexed, |indexed| indexed.binder);
+    if !crate::kept::reads_kept(check) {
+        kept = 0;
+    }
     // A binder whose reading read what a refinement no longer in force
     // gave read what a branch learned that does not hold here: entered
     // again, with each binder after it. One that read none holds in
@@ -1394,12 +1397,10 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
         .retain(|&place| (place as usize) < kept.min(indexed.len()));
     let read_refined = hypotheses.read_refined.clone();
     for place in read_refined {
-        let holds = match check.run().logs.hypotheses.indexed[place as usize].read {
-            luminus_kernel::ReadUnder::Nothing => true,
-            luminus_kernel::ReadUnder::Refinement(refinement) => check.in_force(Some(refinement)),
-            luminus_kernel::ReadUnder::Ended => false,
-        };
-        if !holds {
+        if !check.run().logs.hypotheses.indexed[place as usize]
+            .read
+            .holds(check)
+        {
             kept = kept.min(place as usize);
             break;
         }
@@ -1650,7 +1651,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                 ));
             }
         }
-        let read = check.read_under(start);
+        let read = crate::kept::Stamp::read_since(check, start);
         check.run_mut().logs.hypotheses.read(place, read);
     }
     Ok(())
