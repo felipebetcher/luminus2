@@ -1,0 +1,159 @@
+// What a block states it read beside its terms (`language/theory.md`,
+// Universes, with `compiler/architecture.md`, Universe levels): the lemma
+// of a rule of computation, `pack` and `unpack`, a word of `rep`,
+// `layout`. Each is read at its levels in the block that reads it, and no
+// term of a member writes them, so no mention of the block reads them.
+// Each block below reads one in its first member, the middle of the
+// block, or in its last, the end; a block after it calls the other
+// member twice where the two calls must be one.
+
+(Pointer, Access) = std.memory;
+(Unaligned) = std.bytes;
+
+Sized = type (size: Natural) { Make };
+
+plus = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(p) { .Successor(self(p, b)) }
+    }
+};
+external plus_zero_proved: function (n: Natural) -> Equal(plus(n, .Zero), n);
+plus_zero = function (n: Natural) -> Computes(plus(n, .Zero), n) { plus_zero_proved(n) };
+
+// A rule of computation, read in the middle of its block.
+rule_reads: function (a: Natural, s: Sized(plus(a, .Zero))) -> Sized(a);
+rule_calls: function (a: Natural) -> Natural;
+rule_reads = function (a, s) {
+    n = rule_calls(a);
+    s
+};
+rule_calls = function (a) {
+    match a {
+        .Zero { .Zero }
+        .Successor(p) { rule_calls(p) }
+    }
+};
+rule_one = function (a: Natural, s: Sized(rule_calls(a))) -> Sized(rule_calls(a)) { s };
+
+// The same, read at the end of its block.
+rule_called: function (a: Natural) -> Natural;
+rule_read: function (a: Natural, s: Sized(plus(a, .Zero))) -> Sized(a);
+rule_called = function (a) {
+    match a {
+        .Zero { .Zero }
+        .Successor(p) { rule_called(p) }
+    }
+};
+rule_read = function (a, s) {
+    n = rule_called(a);
+    s
+};
+rule_one_at_end = function (a: Natural, s: Sized(rule_called(a))) -> Sized(rule_called(a)) { s };
+
+// `unpack` and `pack`, through the cell of a field of a packed record.
+Pair = type { (a: u8, b: u32) };
+
+pack_reads: function (at: Pointer(Unaligned(Pair)), v: ghost Unaligned(Pair), held: Access(at, v)) -> (held: Access(at, _));
+pack_calls: function (a: Natural) -> Natural;
+pack_reads = function (at, v, held) {
+    n = pack_calls(.Zero);
+    mutable at.b = at.b;
+    (held = _)
+};
+pack_calls = function (a) {
+    match a {
+        .Zero { .Zero }
+        .Successor(p) { pack_calls(p) }
+    }
+};
+pack_one = function (a: Natural, s: Sized(pack_calls(a))) -> Sized(pack_calls(a)) { s };
+
+pack_called: function (a: Natural) -> Natural;
+pack_read: function (at: Pointer(Unaligned(Pair)), v: ghost Unaligned(Pair), held: Access(at, v)) -> (held: Access(at, _));
+pack_called = function (a) {
+    match a {
+        .Zero { .Zero }
+        .Successor(p) { pack_called(p) }
+    }
+};
+pack_read = function (at, v, held) {
+    n = pack_called(.Zero);
+    mutable at.b = at.b;
+    (held = _)
+};
+pack_one_at_end = function (a: Natural, s: Sized(pack_called(a))) -> Sized(pack_called(a)) { s };
+
+// A word of `rep`, which reads an integer.
+rep_reads: function (x: u32) -> Equal(rep(x), rep(x));
+rep_calls: function (a: Natural) -> Natural;
+rep_reads = function (x) {
+    n = rep_calls(.Zero);
+    .Reflexivity
+};
+rep_calls = function (a) {
+    match a {
+        .Zero { .Zero }
+        .Successor(p) { rep_calls(p) }
+    }
+};
+rep_one = function (a: Natural, s: Sized(rep_calls(a))) -> Sized(rep_calls(a)) { s };
+
+rep_called: function (a: Natural) -> Natural;
+rep_read: function (x: u32) -> Equal(rep(x), rep(x));
+rep_called = function (a) {
+    match a {
+        .Zero { .Zero }
+        .Successor(p) { rep_called(p) }
+    }
+};
+rep_read = function (x) {
+    n = rep_called(.Zero);
+    .Reflexivity
+};
+rep_one_at_end = function (a: Natural, s: Sized(rep_called(a))) -> Sized(rep_called(a)) { s };
+
+// `layout`, which each binder that runs asks.
+layout_reads: function (x: u64) -> u64;
+layout_calls: function (a: Natural) -> Natural;
+layout_reads = function (x) {
+    n = layout_calls(.Zero);
+    x
+};
+layout_calls = function (a) {
+    match a {
+        .Zero { .Zero }
+        .Successor(p) { layout_calls(p) }
+    }
+};
+layout_one = function (a: Natural, s: Sized(layout_calls(a))) -> Sized(layout_calls(a)) { s };
+
+layout_called: function (a: Natural) -> Natural;
+layout_read: function (x: u64) -> u64;
+layout_called = function (a) {
+    match a {
+        .Zero { .Zero }
+        .Successor(p) { layout_called(p) }
+    }
+};
+layout_read = function (x) {
+    n = layout_called(.Zero);
+    x
+};
+layout_one_at_end = function (a: Natural, s: Sized(layout_called(a))) -> Sized(layout_called(a)) { s };
+
+// A block with a level only one member writes: two calls of the other are
+// shown one, the level tied under both.
+level_calls: function (a: Natural) -> Natural;
+level_writes: function (a: Natural) -> Natural;
+level_calls = function (a) {
+    match a {
+        .Zero { .Zero }
+        .Successor(p) { level_writes(p) }
+    }
+};
+level_writes = function (a) {
+    T: Type = List(Natural);
+    level_calls(a)
+};
+level_one = function (a: Natural, s: Sized(level_calls(a))) -> Sized(level_calls(a)) { s };

@@ -23,6 +23,15 @@ the scheme of levels the compiler holds, and why.
 - A block is polymorphic in its levels. A mention of a member of another
   block writes one thing, its **site**; it writes no level. A mention of a
   block with no level writes no site.
+- The levels of a block, for its mentions, are the sites the terms of its
+  members write. A site only its check writes beside the terms, a member
+  it states it read (a rule lemma, `pack`, a word of `rep`, `layout`) or a
+  value offered and not written, is the block's own, as the universes
+  only an opaque proof names are in Rocq: no mention reads it but through
+  a fact that ties it to a site a term writes. Inside a block, a mention
+  of a member stands at the block's levels, as in Lean and Rocq; a
+  mention from outside costs the levels it reads, since a path is made
+  only where a rule reads it, whatever the size of the block.
 - Reading a declaration at a site `u` reads each of its sorts `l` at the
   **path** `u.l`. A path is the level a full instance (Harper and Pollack;
   Rocq) would write at the use, named by where it is and made only where
@@ -104,12 +113,21 @@ with the size:
 
 | Family | Sites | Facts | Ranks | Pairs | Mentions apart by site only |
 |---|---|---|---|---|---|
-| A climb of universes in one body | 330, 650, 1290 | 132, 260, 516 | 98, 194, 386 | 100, 196, 388 | 88% to 97% |
-| The same climb, one definition a step | 325, 645, 1285 | 17, 33, 65 | 113, 225, 449 | 34, 66, 130 | 0% |
-| A tower of structures on one carrier | 96, 192, 384 | 16, 32, 64 | 0 | 32, 64, 128 | 0% |
-| Packs of types in one body | 198, 390, 774 | 82, 162, 322 | 96, 192, 384 | 84, 164, 324 | 91% to 98% |
-| Independent uses of the library | 792, 1584, 3168 | 168, 336, 672 | 272, 544, 1088 | 240, 480, 960 | 16% |
+| A climb of universes in one body | 418, 834, 1666 | 132, 260, 516 | 245, 501, 1013 | 100, 196, 388 | 88% to 97% |
+| The same climb, one definition a step | 413, 821, 1637 | 17, 33, 65 | 169, 337, 673 | 34, 66, 130 | 0% |
+| A tower of structures on one carrier | 96, 192, 384 | 24, 48, 96 | 0 | 32, 64, 128 | 0% |
+| Packs of types in one body | 246, 486, 966 | 82, 162, 322 | 152, 304, 608 | 84, 164, 324 | 91% to 98% |
+| Independent uses of the library | 984, 1968, 3936 | 168, 336, 672 | 400, 800, 1600 | 240, 480, 960 | 16% |
+| A block of n members, each with a level, and two calls of each made one | 56, 112, 224 | 8, 16, 32 | 0 | 32, 64, 128 | 26% to 28% |
+| Two calls of a block whose only site is a read, in each of n uses | 9, 17, 33 | 0 | 0 | 0 | 0% |
 
+- In a block of n members, a use that calls one member twice costs 7
+  sites and 4 links whatever n is. With one list of levels for the whole
+  block, as Lean keeps for a `mutual` block, each mention would write n.
+- When a site only the check of a block writes was a level of its
+  mentions, the last family was 25, 49 and 97 sites, with 22% to 24% of
+  the mentions apart by their site only: each call of the block wrote a
+  site no rule reads.
 - A body that writes one mention many times holds a node for each, since
   each is an instance: there the share of mention nodes that differ only
   by their site is 88% to 98%. Across definitions it is 0% to 16%. A key
