@@ -1,0 +1,8 @@
+// `checked_convert` on literals reduces to `.Ok` or `.Error`, with the
+// refutation, by the rule that reads its type.
+too_large: u8 = match checked_convert(from_sign = .Unsigned, from_width = .Bits16, sign = .Unsigned, width = .Bits8, x = 300) { .Ok(value) { 1 } .Error { 0 } };
+too_large_is: Equal(too_large, 0) = .Reflexivity;
+fits: u8 = match checked_convert(from_sign = .Unsigned, from_width = .Bits16, sign = .Unsigned, width = .Bits8, x = 200) { .Ok(value = (to)) { to } .Error { 0 } };
+fits_is: Equal(fits, 200) = .Reflexivity;
+below: u8 = match checked_convert(from_sign = .Signed, from_width = .Bits8, sign = .Unsigned, width = .Bits8, x = -1) { .Ok(value) { 1 } .Error { 0 } };
+below_is: Equal(below, 0) = .Reflexivity;

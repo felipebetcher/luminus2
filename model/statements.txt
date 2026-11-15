@@ -265,7 +265,7 @@ widths.v bitreverse_spec e587ea323eb73a24
 widths.v bswap_spec 4de9cc86d832e3a2
 widths.v bytes_from_numbers 2dbce8d5b8a1e558
 widths.v clz_spec 414b8d07fa10c7de
-widths.v convert_checked_spec cb51fb8e83d233c1
+widths.v convert_checked_spec 7b61a7076fb76a16
 widths.v convert_spec efbad2d576d88a2e
 widths.v convert_wrap_spec 48f0090fa4ca8969
 widths.v ctz_spec 1496a9fa17bbff28

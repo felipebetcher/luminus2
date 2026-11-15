@@ -872,8 +872,8 @@ scope ([Definitions](syntax.md#definitions)).
   computation. The rule reads the type and nothing else, so a declared
   function of a program of that shape reduces the same way. A decision of the
   fixed integers on literals is decided the same way: `3 < 4` is `.Yes`. So
-  is a checked form, `.Ok` or `.Error` with the refutation, and
-  `checked_convert`, `.Some` or `.None`.
+  is a checked form, `checked_convert` among them, `.Ok` or `.Error` with
+  the refutation.
 - The externals of `floats.lus` on float literals, and `from_integer` on an
   integer literal, reduce the same way. A float they give is the float literal
   of its bits, and `bits_of` of a float literal is its bits. A test of floats

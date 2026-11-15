@@ -468,11 +468,11 @@ public read_bytes = function (
     (got, fresh = fresh, told = told) = read(descriptor = file.number, at = buffer, size);
     prefix = fresh_bytes_are_the_prefix(fresh, drop(length(fresh), before));
     match checked_convert(sign = .Unsigned, width = .Bits64, x = got) {
-        .Some(value = (to, same = same)) {
+        .Ok(value = (to, same = same)) {
             came: Came(fresh) = .(count = to, long = told(to, same));
             (fresh, prefix, result = .Ok(value = came))
         }
-        .None {
+        .Error {
             (error) = last_os_error();
             (fresh, prefix, result = .Error(reason = error))
         }
@@ -508,11 +508,11 @@ public read_into = function (
 ) {
     (got, fresh = fresh, told = told) = read(descriptor = file.number, at = buffer, size);
     match checked_convert(sign = .Unsigned, width = .Bits64, x = got) {
-        .Some(value = (to, same = same)) {
+        .Ok(value = (to, same = same)) {
             came: Came(fresh) = .(count = to, long = told(to, same));
             (fresh, result = .Ok(value = came))
         }
-        .None {
+        .Error {
             (error) = last_os_error();
             (fresh, result = .Error(reason = error))
         }
@@ -539,10 +539,10 @@ public write_bytes = function (
 ) -> (effects: Effects(append(_, done)) = _, open = _, may = _, access = _, result: Result(Wrote(count), Error)) {
     (got, told = told) = write(descriptor = file.number, at = buffer, count, full);
     match checked_convert(sign = .Unsigned, width = .Bits64, x = got) {
-        .Some(value = (to, same = same)) {
+        .Ok(value = (to, same = same)) {
             (result = .Ok(value = .(written = to, below = told(to, same))))
         }
-        .None {
+        .Error {
             (error) = last_os_error();
             (result = .Error(reason = error))
         }
@@ -668,8 +668,8 @@ public file_status = function (done: List(Event) = _, effects: Effects(done) = _
             };
             // A size is never below zero; one that is reads as zero.
             size: u64 = match checked_convert(sign = .Unsigned, width = .Bits64, x = status.size) {
-                .Some(value = (to)) { to }
-                .None { 0 }
+                .Ok(value = (to)) { to }
+                .Error { 0 }
             };
             (result = .Ok(value = .(size, kind)))
         }
@@ -1525,11 +1525,11 @@ public receive_bytes = function (
         recv(descriptor = file.number, at = buffer, size, flags = 0);
     prefix = fresh_bytes_are_the_prefix(fresh, drop(length(fresh), before));
     match checked_convert(sign = .Unsigned, width = .Bits64, x = got) {
-        .Some(value = (to, same = same)) {
+        .Ok(value = (to, same = same)) {
             came: Came(fresh) = .(count = to, long = told(to, same));
             (fresh, prefix, result = .Ok(value = came))
         }
-        .None {
+        .Error {
             (error) = last_os_error();
             (fresh, prefix, result = .Error(reason = error))
         }
@@ -1556,10 +1556,10 @@ public send_bytes = function (
     (got, told = told) =
         send(descriptor = file.number, at = buffer, count, full, flags = send_flags);
     match checked_convert(sign = .Unsigned, width = .Bits64, x = got) {
-        .Some(value = (to, same = same)) {
+        .Ok(value = (to, same = same)) {
             (result = .Ok(value = .(written = to, below = told(to, same))))
         }
-        .None {
+        .Error {
             (error) = last_os_error();
             (result = .Error(reason = error))
         }

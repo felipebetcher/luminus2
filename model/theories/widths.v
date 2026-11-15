@@ -112,6 +112,12 @@ Definition in_range (s : sign) (w : width) (z : Z) : Prop :=
 Global Instance in_range_dec s w z : Decision (in_range s w z).
 Proof. rewrite /in_range. apply _. Defined.
 
+(** [ConvertMisses(sign, width, x)] of [fixed_integers.lus]: what the
+    [.Error] of [checked_convert] carries, that a number not below the
+    lowest value is too high. *)
+Definition ConvertMisses (s : sign) (w : width) (z : Z) : Prop :=
+  range_low s w ≤ z → ¬ z < range_high s w.
+
 Lemma range_bounds s w :
   range_low s w ≤ 0 < range_high s w ∧
   range_high s w - range_low s w = pow2_bits w.
@@ -1768,12 +1774,13 @@ Section widths.
       tid E Φ :
     (∀ t : integer s w, ⌜int_of t = int_of x⌝ -∗
         vlwp tid E (App (of_val ok) [ #(int_of t)]) Φ) ∧
-    vlwp tid E (App (of_val err) []) Φ ⊢
+    (⌜ConvertMisses s w (int_of x)⌝ -∗ vlwp tid E (App (of_val err) []) Φ) ⊢
     vlwp tid E (convert_checked s w #(int_of x) ok err) Φ.
   Proof.
     iIntros "H". iApply checked_spec. iSplit.
     - by iDestruct "H" as "[H _]".
-    - iDestruct "H" as "[_ H]". by iIntros (_).
+    - iDestruct "H" as "[_ H]". iIntros (Hn). iApply "H". iPureIntro.
+      intros Hl Hh. apply Hn. rewrite /in_range. lia.
   Qed.
 
   Lemma convert_wrap_spec {s0 w0} s w (x : integer s0 w0) tid E Φ :
