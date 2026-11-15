@@ -824,7 +824,10 @@ kernel's walk kept of its levels. The kernels of the threads of a run
 admit into one set of blocks. A
 frozen block is final in every part and a cycle of forward declarations is
 one block, so nothing that may still change is shown. A refusal of
-the kernel is LUS7001 at the member refused. No thread of a run is sized: a walk that nests
+the kernel is LUS7001 at the member refused. A run reports what the files
+of its paths say, and of a file it reaches only through a root, the errors
+a definition of those files rests on, found by a walk through the blocks
+that did not stand. No thread of a run is sized: a walk that nests
 grows its own stack (Depth). The stages to come enter
 inside `check`, and what builds a program takes a report with no error.
 The command line is one function, `run`, from the arguments to what is

@@ -43,9 +43,23 @@ syntax error is not checked further, and neither is a module that reaches it.
 Each top-level definition gives at most one error. A definition that failed
 keeps its declared type, so what mentions it is still checked, and a `type`
 that failed after its parameters keeps the type they give, with no
-constructor. What cannot be checked is listed: a definition as `not checked:
-MODULE.NAME (mentions NAME)`, with the first name it mentions that has no
-type, and a module that reaches a file with a syntax error, a module not
+constructor; one that failed with no type binds its name to nothing.
+
+The errors of the files the paths name are all reported. Of a file the run
+reaches only through a root, an error is reported where a definition of those
+files rests on it: the definition mentions one that failed, directly or
+through definitions that failed with it. The first error it rests on is
+reported once, at its own place, with a note at the definition that reached
+it. A failure of a root that nothing of the paths rests on is no error of the
+run, of a check or of a build: what a build compiles, and what its proofs
+rest on, is what its paths reach, since a definition stands only over
+definitions that stood. A module is checked whole wherever a path reaches
+it, so the cost of a run follows the modules it reaches; to check every
+definition of a root, name its files as paths.
+
+What cannot be checked is listed, of the files the paths name: a definition
+as `not checked: MODULE.NAME (mentions NAME)`, with the first name it
+mentions that has no type, and a module that reaches a file with a syntax error, a module not
 found or a module on a cycle as `not checked: NAME (imports NAME)`. An entry
 of a pattern on a module that is refused still binds its name, to nothing, so
 what mentions it is not checked. A cycle of modules (LUS1003) is said once,

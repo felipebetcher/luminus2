@@ -35,6 +35,13 @@
 //! mentions one the kernel refused is refused in turn, and only the
 //! first refusal is reported.
 //!
+//! A run reports what the files of its paths say. A file it reaches only
+//! through a root says an error only where a file of the paths rests on
+//! it (`reached_failures`): each file keeps the blocks of it that did not
+//! stand, and the report walks from a block of the paths that failed and
+//! said nothing, through the blocks that failed with it, to the errors
+//! they rest on (`language/errors.md`, What a run reports).
+//!
 //! A block is given the names and the rules of every block before it in
 //! its file, so the blocks of a file are elaborated in their order. A
 //! record taken in place of an elaboration enters at the call of
@@ -46,13 +53,17 @@
 //!
 //! Time: the order of the modules, the elaboration of the blocks over
 //! the threads, the kernel's check of each, O(the text and the paths) of
-//! a module taken from the base, and the sort of what is reported.
+//! a module taken from the base, O(the blocks that failed and what they
+//! mention) for what a root says, and the sort of what is reported.
 //! Space: the blocks of the run, and one region for each thread.
 
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
-use luminus_elaborator::{Below, Header, Module, Names, Program, blocks, elaborate};
+use luminus_elaborator::{
+    Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, elaborate, written,
+};
 use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Prototype, Region};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::Arc;
 
 use crate::order::{Order, order};
@@ -119,6 +130,28 @@ struct Found {
     not_checked: Vec<NotChecked>,
     /// Its externals that cross to C, in the order they are written.
     symbols: Vec<Symbol>,
+    /// Its blocks that did not stand, in the order of the file.
+    failed: Vec<Failed>,
+}
+
+/// A block of a file that did not stand, or a name it binds to what a
+/// path ends in: what it said, and what it mentions that may not have
+/// stood either, so that a definition that rests on it is led to its
+/// cause (`reached_failures`).
+#[derive(Clone)]
+struct Failed {
+    /// The address of the block, where a member kept a type.
+    block: Option<usize>,
+    statements: Vec<u32>,
+    /// What it said, as a range of the diagnostics of its file.
+    said: Range<usize>,
+    /// The blocks it mentions, by their addresses.
+    mentions: Vec<usize>,
+    /// Where each definition with no type that it mentions failed.
+    untyped: Vec<Failure>,
+    /// Its first name, and where it is written.
+    name: String,
+    at: Location,
 }
 
 /// An `external` that crosses to C, where it is written.
@@ -350,6 +383,15 @@ impl Base {
                     ..symbol.clone()
                 })
                 .collect(),
+            failed: kept
+                .found
+                .failed
+                .iter()
+                .map(|failed| Failed {
+                    at: Location { file, ..failed.at },
+                    ..failed.clone()
+                })
+                .collect(),
         };
         Some((found, Arc::clone(&kept.module)))
     }
@@ -371,16 +413,98 @@ impl Run {
     fn report(self, sources: &Sources) -> Report {
         let mut diagnostics = self.diagnostics;
         let mut not_checked = self.not_checked;
-        for file in &self.order.files {
+        // A file reached only through a root says only what a file of
+        // the paths rests on.
+        for file in self.order.files.iter().filter(|file| sources.named(**file)) {
             let found = &self.found[file.index()];
             diagnostics.extend(found.diagnostics.iter().cloned());
             not_checked.extend(found.not_checked.iter().cloned());
         }
+        not_checked.retain(|left| sources.named(left.file));
+        diagnostics.extend(reached_failures(sources, &self.found));
         symbols_agree(sources, &self.order, &self.found, &mut diagnostics);
         let mut report = sorted(sources, &self.order, diagnostics, not_checked);
         report.taken = self.taken;
         report
     }
+}
+
+/// The errors of the files reached only through a root that a file of
+/// the paths rests on (`language/errors.md`, What a run reports): from
+/// each block of such a file that did not stand and said no error, the
+/// blocks it mentions that did not stand and the definitions with no
+/// type it mentions, through each that said no error either, to those
+/// that did. Each of those says its errors once, with a note at the
+/// definition of the paths that reached it first. A block that stood
+/// rests on no failure, since the kernel admits a block only over
+/// blocks it admitted, so the walk enters only blocks that failed.
+/// O(the blocks that failed and their mentions).
+fn reached_failures(sources: &Sources, found: &[Found]) -> Vec<Diagnostic<Location>> {
+    let said_error = |file: File, failed: &Failed| {
+        found[file.index()].diagnostics[failed.said.clone()]
+            .iter()
+            .any(|diagnostic| diagnostic.code.severity() == Severity::Error)
+    };
+    let mut by_address = HashMap::new();
+    let mut by_module = HashMap::new();
+    for file in sources.files() {
+        by_module.insert(sources.module(file), file);
+        for (index, failed) in found[file.index()].failed.iter().enumerate() {
+            if let Some(address) = failed.block {
+                by_address.insert(address, (file, index));
+            }
+        }
+    }
+    let of_failure = |failure: &Failure| {
+        let file = *by_module.get(&*failure.module)?;
+        let index = found[file.index()]
+            .failed
+            .iter()
+            .position(|failed| failed.statements.contains(&failure.statement))?;
+        Some((file, index))
+    };
+    let next = |file: File, index: usize| -> Vec<(File, usize)> {
+        let failed = &found[file.index()].failed[index];
+        let mentioned = failed
+            .mentions
+            .iter()
+            .filter_map(|address| by_address.get(address));
+        let untyped = failed.untyped.iter().filter_map(&of_failure);
+        mentioned.copied().chain(untyped).collect()
+    };
+    let mut reported = Vec::new();
+    let mut seen: HashSet<(File, usize)> = HashSet::new();
+    for file in sources.files().filter(|file| sources.named(*file)) {
+        for (index, from) in found[file.index()].failed.iter().enumerate() {
+            if said_error(file, from) {
+                continue;
+            }
+            let mut work = next(file, index);
+            while let Some((file, index)) = work.pop() {
+                if sources.named(file) || !seen.insert((file, index)) {
+                    continue;
+                }
+                let failed = &found[file.index()].failed[index];
+                if !said_error(file, failed) {
+                    work.extend(next(file, index));
+                    continue;
+                }
+                let errors = found[file.index()].diagnostics[failed.said.clone()]
+                    .iter()
+                    .filter(|diagnostic| diagnostic.code.severity() == Severity::Error);
+                for diagnostic in errors {
+                    reported.push(
+                        diagnostic.clone().with_note(
+                            from.at,
+                            Message::new("`{name}` rests on this definition, which did not stand")
+                                .with("name", Value::Text(from.name.clone())),
+                        ),
+                    );
+                }
+            }
+        }
+    }
+    reported
 }
 
 /// What a run shares while its modules are checked.
@@ -724,8 +848,68 @@ fn check_file(
         let place = |place: luminus_elaborator::Place| {
             at(place.bytes(statements[place.statement as usize]))
         };
+        let said = found.diagnostics.len();
         for diagnostic in &elaborated.diagnostics {
             found.diagnostics.push(diagnostic.clone().map_places(place));
+        }
+        // The first name a statement writes, and where.
+        let named = |index: u32| {
+            let statement = statements[index as usize];
+            match written(statement).first() {
+                Some(name) => (
+                    statement.token_text(*name).to_owned(),
+                    at(statement.token_bytes(*name)),
+                ),
+                None => {
+                    let bytes = statement.node_bytes(statement.root());
+                    (String::new(), at(bytes.start..bytes.start))
+                }
+            }
+        };
+        if !elaborated.whole {
+            let (name, at) = named(block.statements[0]);
+            found.failed.push(Failed {
+                block: elaborated
+                    .block
+                    .as_ref()
+                    .map(|block| Arc::as_ptr(block) as usize),
+                statements: block.statements.clone(),
+                said: said..found.diagnostics.len(),
+                mentions: elaborated
+                    .block
+                    .iter()
+                    .flat_map(|block| block.imports())
+                    .map(|block| Arc::as_ptr(block) as usize)
+                    .collect(),
+                untyped: elaborated
+                    .not_checked
+                    .iter()
+                    .filter_map(|left| left.failure.clone())
+                    .collect(),
+                name,
+                at,
+            });
+        }
+        // A name bound to what a path ends in rests on it as a mention
+        // does.
+        for export in &elaborated.exports {
+            let (mentions, untyped) = match &export.gives {
+                Gives::Alias(Stands::Member(block, _)) => {
+                    (vec![Arc::as_ptr(block) as usize], Vec::new())
+                }
+                Gives::Alias(Stands::Failed(failure)) => (Vec::new(), vec![failure.clone()]),
+                _ => continue,
+            };
+            let (name, at) = named(export.statement);
+            found.failed.push(Failed {
+                block: None,
+                statements: vec![export.statement],
+                said: found.diagnostics.len()..found.diagnostics.len(),
+                mentions,
+                untyped,
+                name,
+                at,
+            });
         }
         for symbol in &elaborated.symbols {
             found.symbols.push(Symbol {

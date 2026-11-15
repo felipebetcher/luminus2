@@ -1257,13 +1257,13 @@ fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknow
             return crate::records::used_whole(check, node, written, local);
         }
         Resolved::Own(Some(member)) => return own(check, member),
-        Resolved::Own(None) => return Err(untyped(run, written)),
+        Resolved::Own(None) => return Err(untyped(run, written, None)),
         Resolved::Stands(stands) => Some(stands),
         Resolved::Root | Resolved::Outside => bare(run, written),
     };
     match stands {
         Some(Stands::Member(block, member)) => crate::resolve::member(check, block, *member),
-        Some(Stands::Failed) => Err(untyped(run, written)),
+        Some(Stands::Failed(failure)) => Err(untyped(run, written, Some(failure))),
         Some(Stands::Module(_)) => Err(run.error(
             Code::ModuleWhereValueIsAsked,
             at_token(name),
@@ -1362,10 +1362,10 @@ pub(crate) fn operand<'s>(
             reached = Some(match stands {
                 Stands::Member(block, member) => (block, *member),
                 Stands::Module(_) => return Err(crate::resolve::no_value(check, node)),
-                Stands::Failed => {
+                Stands::Failed(failure) => {
                     let run = check.run_mut();
                     let written = run.statement.token_text(head);
-                    return Err(untyped(run, written));
+                    return Err(untyped(run, written, Some(failure)));
                 }
             });
         }

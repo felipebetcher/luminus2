@@ -31,3 +31,7 @@ of_a_call = function (a: Count) -> Count {
 
 // `length` of this `std` is a helper, not the role.
 two: Count = length(2);
+
+// `std.twice.Again` declares a role twice, and this rests on it, so its
+// error is said (`language/errors.md`, What a run reports).
+again: std.twice.Again = .Zero;

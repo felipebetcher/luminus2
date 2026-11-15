@@ -97,8 +97,16 @@ pub enum Stands {
     Member(Arc<Block>, Member),
     /// A module.
     Module(Arc<Module>),
-    /// A definition that failed and left no type.
-    Failed,
+    /// A definition that failed and left no type, and where.
+    Failed(Failure),
+}
+
+/// Where a definition failed and left no type: its module and its
+/// statement. A mention of it leads to the error of that statement.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Failure {
+    pub module: Arc<str>,
+    pub statement: u32,
 }
 
 /// What a statement of the top level gives a name.
@@ -140,6 +148,9 @@ pub struct NotChecked {
     pub name: String,
     pub mentions: String,
     pub statement: u32,
+    /// Where the name it mentions failed; none where it is of the same
+    /// block, whose error is its own.
+    pub failure: Option<Failure>,
 }
 
 /// A part of a member of another block that the rules read.
@@ -484,7 +495,10 @@ impl Names {
                 (Gives::Own(Some(member)), Some(block)) => {
                     Stands::Member(Arc::clone(block), *member)
                 }
-                (Gives::Own(_), _) => Stands::Failed,
+                (Gives::Own(_), _) => Stands::Failed(Failure {
+                    module: Arc::from(self.header.name.as_str()),
+                    statement: export.statement,
+                }),
                 (Gives::Alias(stands), _) => stands.clone(),
             };
             self.entries
@@ -548,8 +562,13 @@ impl Drop for Module {
             let mut held = std::mem::take(&mut names.header.bare);
             for named in names.entries.values_mut() {
                 if matches!(named.stands, Stands::Module(_))
-                    && let Stands::Module(module) =
-                        std::mem::replace(&mut named.stands, Stands::Failed)
+                    && let Stands::Module(module) = std::mem::replace(
+                        &mut named.stands,
+                        Stands::Failed(Failure {
+                            module: Arc::from(""),
+                            statement: 0,
+                        }),
+                    )
                 {
                     held.push(module);
                 }

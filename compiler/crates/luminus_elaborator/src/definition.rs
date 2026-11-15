@@ -69,8 +69,8 @@ use crate::expression::{check_against, infer, not_built, own};
 use crate::functions::function;
 use crate::marks::{Marking, marking};
 use crate::names::{
-    At, Constructor, Elaborated, Export, Found, Gives, Names, NotChecked, Place, Program, ReadOf,
-    Stands,
+    At, Constructor, Elaborated, Export, Failure, Found, Gives, Names, NotChecked, Place, Program,
+    ReadOf, Stands,
 };
 use crate::resolve::{no_field, stands_for};
 use crate::roles::Role;
@@ -678,8 +678,13 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             symbol,
         } => {
             let attributes =
-                crate::attributes::read(check, attributes, crate::attributes::Target::External)?;
+                crate::attributes::read(check, attributes, crate::attributes::Target::External);
             let written = new_name(check, name)?;
+            let Ok(attributes) = attributes else {
+                // It failed and left no type: its name is bound to nothing.
+                exports.push(export(written, public, None));
+                return attributes.map(|_| ());
+            };
             // A mark before the type says how the name holds the value.
             let (mark, constant, unmarked) = crate::constructors::marked_type(check, declared_type);
             if constant {
@@ -731,7 +736,25 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             };
             let is_type = matches!(statement.expression(form), Expression::Type { .. });
             let target = crate::attributes::Target::definition(statement, value);
-            let attributes = crate::attributes::read(check, attributes, target)?;
+            let attributes = match crate::attributes::read(check, attributes, target) {
+                Ok(attributes) => attributes,
+                Err(stop) if ahead.is_some() => return Err(stop),
+                Err(stop) => {
+                    // It failed and left no type: its name is bound to
+                    // nothing.
+                    let written = new_name(check, name)?;
+                    check.run_mut().own.insert(
+                        written,
+                        Own {
+                            statement: index,
+                            member: None,
+                            defined: true,
+                        },
+                    );
+                    exports.push(export(written, public, None));
+                    return Err(stop);
+                }
+            };
             let tag = attributes.tag;
             if let Some(ahead) = ahead {
                 // The export is that of the declaration, and the name is
@@ -908,7 +931,10 @@ fn module_pattern<'s>(
             (Found::Public, Some(stands)) => stands.clone(),
             (found, _) => {
                 outcome = Err(no_field(run, module, field, found));
-                Stands::Failed
+                Stands::Failed(Failure {
+                    module: Arc::from(run.names.header.name.as_str()),
+                    statement: index,
+                })
             }
         };
         exports.push(Export {
@@ -1520,11 +1546,12 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
 /// Lists a definition that failed for a name with no type as not checked.
 fn untyped(check: &mut Ck<'_>, name: &str, outcome: Elab<()>) -> Elab<()> {
     let run = check.run_mut();
-    if let (Err(_), Some(mentions)) = (&outcome, run.of_statement.mentions_untyped) {
+    if let (Err(_), Some((mentions, failure))) = (&outcome, &run.of_statement.mentions_untyped) {
         run.logs.not_checked.push(NotChecked {
             name: name.to_owned(),
-            mentions: mentions.to_owned(),
+            mentions: (*mentions).to_owned(),
             statement: run.statement_index,
+            failure: failure.clone(),
         });
     }
     outcome

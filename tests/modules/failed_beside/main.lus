@@ -1,0 +1,6 @@
+// A program reaches a file of a root whose declarations fail, and rests on
+// none of them: nothing is said (`language/errors.md`, What a run
+// reports). Beside it, `failed_reached` rests on them.
+
+(right) = lib.shapes;
+uses: Natural = right;

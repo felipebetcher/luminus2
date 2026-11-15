@@ -782,7 +782,8 @@ pub fn exported(statement: Statement<'_>) -> Vec<Token> {
 /// definition or of a declaration, and each name of a pattern on a
 /// module. Each is in scope from the statement after, and hides a root
 /// from there on.
-pub(crate) fn written(statement: Statement<'_>) -> Vec<Token> {
+#[must_use]
+pub fn written(statement: Statement<'_>) -> Vec<Token> {
     match statement.statement(statement.root()) {
         StatementForm::Definition { name, .. }
         | StatementForm::Declaration { name, .. }

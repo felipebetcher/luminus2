@@ -24,7 +24,8 @@ The program `luminus`, and the library it is made of.
   for the module it imports), then a queue of the modules whose imports
   are done, each file into its blocks, each block elaborated and shown
   to the kernel where it was elaborated, and a root module with no
-  `main` (LUS6005). A stage of the compiler enters
+  `main` (LUS6005). A file reached only through a root says an error only
+  where a file of the paths rests on it (`reached_failures`). A stage of the compiler enters
   here. `check_syntax` reads the files and goes no further, and
   `check_within` takes the bounds of each check. A `Base` is modules
   checked once; a run over it takes each that is the same (its name,

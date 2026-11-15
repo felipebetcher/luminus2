@@ -52,11 +52,11 @@ mod usage;
 mod valid;
 mod walk;
 
-pub use blocks::{BlockSource, PathWritten, blocks, exported, reaches};
+pub use blocks::{BlockSource, PathWritten, blocks, exported, reaches, written};
 pub use definition::elaborate;
 pub use names::{
-    At, Below, Constructor, Elaborated, Export, ExternalSymbol, Found, Gives, Header, Module,
-    NameRead, Names, NotChecked, Place, Program, Reached, ReadOf, Stands,
+    At, Below, Constructor, Elaborated, Export, ExternalSymbol, Failure, Found, Gives, Header,
+    Module, NameRead, Names, NotChecked, Place, Program, Reached, ReadOf, Stands,
 };
 pub use printer::dump_core;
 pub use roles::{Role, Roles, declared as roles_declared};

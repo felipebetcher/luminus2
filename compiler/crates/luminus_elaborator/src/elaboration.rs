@@ -72,7 +72,9 @@ use luminus_terms::{Block, Class, Import, Kind, Member, Site, Target, Term, Unkn
 
 use crate::context::Context;
 use crate::logs::Logs;
-use crate::names::{At, Constructor, Found, Module, NameRead, Names, Place, Program, Stands};
+use crate::names::{
+    At, Constructor, Failure, Found, Module, NameRead, Names, Place, Program, Stands,
+};
 use crate::unknowns::{Purpose, UnknownEntry, Unknowns, Waiting, Waits};
 
 pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
@@ -406,8 +408,9 @@ pub(crate) struct OfStatement<'s> {
     /// The binders `self` and the label are applied to first, inside a
     /// function a block binds that is a member of its own (`local.rs`).
     pub(crate) self_value_closed: Option<Vec<crate::signatures::Item>>,
-    /// The name with no type that the definition in work mentions.
-    pub(crate) mentions_untyped: Option<&'s str>,
+    /// The name with no type that the definition in work mentions, and
+    /// where it failed where that is another block.
+    pub(crate) mentions_untyped: Option<(&'s str, Option<Failure>)>,
     /// What the statement in work does with its locals (`blocks.rs`,
     /// `uses`), read when first asked.
     pub(crate) uses: Option<crate::blocks::Uses<'s>>,

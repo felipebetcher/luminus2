@@ -1,0 +1,8 @@
+// An error of a file reached only through a root is said where a
+// definition of the paths rests on it, at its own place, once
+// (`language/errors.md`, What a run reports): `uses` rests on `wrong`
+// through `through`, and `other` mentions `lost`, which has no type.
+
+(through, lost) = lib.shapes;
+uses: Natural = through(1);
+other: Natural = lost(1);

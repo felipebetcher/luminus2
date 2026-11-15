@@ -35,7 +35,7 @@ use luminus_syntax::{Expression, Node, Postfix, Token};
 use luminus_terms::{Block, Member, Unknown};
 
 use crate::elaboration::{Ck, Elab, Elaboration, Stop, node as at_node, token as at_token};
-use crate::names::{Found, Module, Names, Program, Reached, Stands};
+use crate::names::{Failure, Found, Module, Names, Program, Reached, Stands};
 
 /// What a name stands for where it is written.
 pub(crate) enum Resolved<'s> {
@@ -104,7 +104,7 @@ pub(crate) fn member_named<'s>(
     };
     match stands {
         Stands::Member(block, member) => Some((block, *member)),
-        Stands::Module(_) | Stands::Failed => None,
+        Stands::Module(_) | Stands::Failed(_) => None,
     }
 }
 
@@ -130,8 +130,14 @@ pub(crate) fn no_value(check: &mut Ck<'_>, at: Node) -> Stop {
 
 /// The name of the file a definition failed in is mentioned: what
 /// mentions it is listed as not checked.
-pub(crate) fn untyped<'s>(run: &mut Elaboration<'s>, written: &'s str) -> Stop {
-    run.of_statement.mentions_untyped.get_or_insert(written);
+pub(crate) fn untyped<'s>(
+    run: &mut Elaboration<'s>,
+    written: &'s str,
+    failure: Option<&Failure>,
+) -> Stop {
+    run.of_statement
+        .mentions_untyped
+        .get_or_insert_with(|| (written, failure.cloned()));
     Stop::Reported
 }
 
@@ -205,7 +211,8 @@ fn through<'s>(
                         reached = Some(stands);
                         standing = Standing::Module(inner);
                     }
-                    (Found::Public, Some(Stands::Failed)) => return Err(untyped(run, written)),
+                    // A member, or a definition that failed, which whoever
+                    // reads it says.
                     (Found::Public, Some(stands)) => return Ok((stands, taken)),
                     (found, _) => return Err(no_field(run, module, step, found)),
                 }
@@ -321,7 +328,7 @@ pub(crate) fn stands_for<'s>(check: &mut Ck<'s>, value: Node) -> Elab<Option<&'s
     let of_another = |run: &Elaboration<'s>, stands: &Stands| match stands {
         Stands::Member(block, _) => run.home(Some(block)).is_some(),
         Stands::Module(_) => true,
-        Stands::Failed => false,
+        Stands::Failed(_) => false,
     };
     if steps.is_empty() {
         let stands = match resolve(run, written, false) {

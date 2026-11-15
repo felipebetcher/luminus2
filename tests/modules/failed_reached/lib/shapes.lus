@@ -1,0 +1,7 @@
+// A declaration that fails keeps its declared type; one that fails with no
+// type binds its name to nothing.
+
+public wrong: Natural = Unit.(); //~ ERROR LUS2001
+public right: Natural = 1;
+public through = function (n: Natural) -> Natural { wrong };
+public lost = function (n) { n }; //~ ERROR LUS2002

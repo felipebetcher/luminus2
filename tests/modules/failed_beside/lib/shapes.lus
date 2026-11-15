@@ -1,0 +1,4 @@
+public wrong: Natural = Unit.();
+public right: Natural = 1;
+public through = function (n: Natural) -> Natural { wrong };
+public lost = function (n) { n };

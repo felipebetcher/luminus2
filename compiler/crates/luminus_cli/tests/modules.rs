@@ -110,8 +110,9 @@ fn a_file_reads_one_name_of_a_module_of_thousands() {
 #[test]
 fn a_report_is_in_the_order_of_the_modules() {
     let folder = folder("order");
-    // `b` reaches `a`, `c` reaches nothing, and the file named reaches
-    // both: `a` and `c` stand first, by path, then `b`, then the file.
+    // `b` reaches `a`, `c` reaches nothing, and the file named rests on
+    // the error of each: `a` and `c` stand first, by path, then `b`, then
+    // the file.
     write(
         &folder.join("lib/a.lus"),
         "public wrong: Missing = wrong;\n",
@@ -126,7 +127,7 @@ fn a_report_is_in_the_order_of_the_modules() {
     );
     write(
         &folder.join("main.lus"),
-        "first = lib.c.third;\nsecond = lib.b.other;\nlast: Unknown = last;\n",
+        "first = lib.c.third;\nsecond = lib.b.other;\nthird = lib.a.wrong;\nlast: Unknown = last;\n",
     );
     let sources = load(&folder, "main.lus");
     let report = check(&sources);
