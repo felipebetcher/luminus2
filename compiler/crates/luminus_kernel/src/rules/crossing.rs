@@ -161,8 +161,10 @@ pub struct Crossing {
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// How a declared function of type `type_` crosses to C, with `...`
     /// after `variadic` of its binders where it writes one; `layout` is
-    /// the member `layout`. None where the type is no function type that
-    /// runs, or where the layout of a part is stuck.
+    /// the member `layout`. With `given`, its binders take those values,
+    /// as at a copy of a call (`copies.rs`); without, each is a variable.
+    /// None where the type is no function type that runs, or where the
+    /// layout of a part is stuck.
     ///
     /// # Errors
     ///
@@ -172,6 +174,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         layout: Value<R::Unknown>,
         type_: Value<R::Unknown>,
         variadic: Option<u32>,
+        given: Option<&[Value<R::Unknown>]>,
     ) -> Result<Option<Crossing>, Wrong> {
         let Value::Rigid(layout) = self.weak_head(layout)? else {
             return Ok(None);
@@ -213,7 +216,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     binders.push(position);
                 }
             }
-            self.bind(&mut telescope)?;
+            match given.and_then(|given| given.get(position as usize)) {
+                Some(value) => self.give(&mut telescope, *value)?,
+                None => {
+                    self.bind(&mut telescope)?;
+                }
+            }
             position += 1;
         }
         if variadic == Some(position) {

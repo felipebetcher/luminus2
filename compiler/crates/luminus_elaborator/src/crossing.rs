@@ -33,7 +33,7 @@ pub(crate) fn declared(
     let Some(layout) = library_value(check, Role::LayoutOf, &[])? else {
         return Ok(());
     };
-    let Some(crossing) = check.crossing(layout, type_, variadic)? else {
+    let Some(crossing) = check.crossing(layout, type_, variadic, None)? else {
         return Ok(());
     };
     let statement = check.run().statement;

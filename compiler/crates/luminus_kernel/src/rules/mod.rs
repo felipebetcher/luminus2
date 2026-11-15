@@ -14,6 +14,7 @@ pub(crate) mod collect;
 pub(crate) mod computation;
 pub(crate) mod constant;
 pub(crate) mod convert;
+pub(crate) mod copies;
 pub(crate) mod count;
 pub(crate) mod crossing;
 pub(crate) mod decided;
