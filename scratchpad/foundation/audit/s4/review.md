@@ -265,13 +265,27 @@ elaborator's answers above it (`Failure::Refuted`, `Quietly`,
   a copy of the kernel's refinement, kept equal by `sync_refinement` at
   each place that moves it (`elaboration.rs`). **[read]**
 
-*The state of a memo, read as if it were the answer.*
+*The state of a memo, or the spelling of a producer, read as if it
+were the answer.*
 - Unit 28: a message named a value according to what an earlier step
   had opened, since the quote read the cells the openings left. Fixed in
   one place (`quote_settled`). The rule "a memo may save work, never
   change an answer" has a net for verdicts (`Shortcuts`, the runner with
   each off) and none for messages, since tests read no message.
   **[report]**
+- Unit 29 (`903384ee`): a range the checker makes through a view printed
+  as `view_of_fixed_integer().Range(natural(x))`, the type as its
+  producer wrote it, a field of the instance as named, where the value
+  computes to `natural(x) < power_of_two(bits(.Bits8))`. Fixed at that
+  producer: `views.rs` now writes the type of each hypothesis over the
+  instance opened to its fields (`ViewOf::opened`). **[code]** One case:
+  `quote_settled` writes a value as it computes but leaves a field of a
+  closed value as written, so the next producer that writes over a
+  named instance or record shows the same. With unit 28 this is the
+  second time a message followed something other than the value; the
+  mechanism is `quote_settled`, which opens a projection of a value
+  whose weak head is a constructor, as it already writes a closed sum
+  as its literal.
 - Unit 43 (`unit/43-76wwcx`, `858bdcd`): a word computed by a declared
   function was accepted by the checker and refused by the kernel
   (LUS7001): the elaborator's value held the literal its run had
@@ -364,9 +378,14 @@ from a record that holds no open unknown.
   given up, passes a check that it holds no young value. A failure
   writes its message before the attempt ends, as `Failure::given_up`
   does by hand today.
-- **A message is a function of the value.** The runner's net that
-  checks each shortcut off compares the diagnostics, code, place and
-  data, not only the verdict.
+- **A message is a function of the value.** `quote_settled` opens a
+  projection of a value with a constructor at its weak head, so how a
+  producer spelled a value does not reach a message. The runner's net
+  that checks each shortcut off compares the diagnostics, code, place
+  and data, not only the verdict; and the test of meetings compares the
+  data of each diagnostic of a rewrite with the program's, where a
+  rewrite (behind a name, through a tuple) changes the spelling and not
+  the value.
 
 **Size and what it touches.** Large, about 2,500 lines touched and fewer
 standing after. The kernel: `value.rs` (`Since` becomes `Reads`, the
