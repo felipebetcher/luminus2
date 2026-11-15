@@ -203,13 +203,7 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
                      binder in the program: no operator writes `constant` on a binder",
                 ),
             ),
-            FaultKind::NoLayout => (
-                83,
-                Owed(
-                    "the type of a parameter that runs written again as `Text`: no operator \
-                     writes a declared type in place of a type",
-                ),
-            ),
+            FaultKind::NoLayout => (83, Mutant),
             FaultKind::NotInHand => (
                 72,
                 Owed(

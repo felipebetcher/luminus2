@@ -54,6 +54,8 @@ pub enum Edit {
     Key { binder: usize },
     /// A binder of a function type given the default the checker finds.
     Default { binder: usize },
+    /// A binder of a function or a function type of type `Poison`.
+    BinderType { binder: usize },
     /// A function with one binder more than it has, of type `Poison`.
     ExtraBinder,
     /// The branch of a `match` for one constructor given to another.
@@ -154,6 +156,9 @@ pub enum Change {
     },
     /// A definition of another kind, in its type and in its body alike.
     KindMember { member: Member, kind: Kind },
+    /// A binder of a definition of type `Poison`, in its type and in its
+    /// body alike.
+    BinderTypeMember { member: Member, binder: usize },
 }
 
 /// Members of other blocks the edits write.
@@ -484,6 +489,10 @@ impl<'b> Copy<'b> {
                 member: changed,
                 kind,
             } if changed == member => Some(Edit::Kind(kind)),
+            Change::BinderTypeMember {
+                member: changed,
+                binder,
+            } if changed == member => Some(Edit::BinderType { binder }),
             _ => None,
         }
     }
@@ -1246,7 +1255,12 @@ impl<'b> Copy<'b> {
         for (index, binder) in binders.enumerate() {
             self.in_binder += 1;
             self.binder_type = true;
-            let type_ = self.term(binder.type_);
+            let type_ = match (self.term(binder.type_), edit) {
+                (_, Some(Edit::BinderType { binder })) if *binder == index => {
+                    self.other(Other::PoisonType)
+                }
+                (type_, _) => type_,
+            };
             self.in_binder -= 1;
             let default = match (binder.default, edit) {
                 (_, Some(Edit::Default { binder })) if *binder == index => Default::Found,

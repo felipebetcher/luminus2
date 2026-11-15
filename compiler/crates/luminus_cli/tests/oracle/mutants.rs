@@ -112,7 +112,8 @@ impl Part {
         match *edit {
             Edit::Mark { binder: at, .. }
             | Edit::Key { binder: at }
-            | Edit::Default { binder: at } => binder(at),
+            | Edit::Default { binder: at }
+            | Edit::BinderType { binder: at } => binder(at),
             Edit::BranchNumber { from: number, .. }
             | Edit::ExtraField { number }
             | Edit::Hypothesis { number }
@@ -264,6 +265,13 @@ pub enum Operator {
     /// with no mark, no key and of a type whose values exist where code
     /// runs, is given the default the checker finds.
     Default,
+    /// A binder of a definition that runs, of no mark and no key, of a
+    /// type whose values exist where code runs, that its body never reads
+    /// and that no member of its block calls, is of `Poison` in its type
+    /// and in its function alike: a declared type of class `free` the
+    /// backend's table does not hold, so a binder that runs has no
+    /// layout (`language/compilation.md`, Layout).
+    Unlaid,
     /// A binder of a definition, of a type whose values exist where code
     /// runs, that its body counts and that is no key and not held `ghost`
     /// already, is held `ghost`, in its type and in its body alike.
@@ -397,6 +405,16 @@ pub fn mutants(block: &Block, others: &Others) -> Vec<Mutant> {
             },
         });
     }
+    for (member, binder) in members.unlaid {
+        if members.read.contains(&(member, binder)) || members.mentioned.contains(&member) {
+            continue;
+        }
+        found.push(Mutant {
+            operator: Operator::Unlaid,
+            kind: None,
+            change: Change::BinderTypeMember { member, binder },
+        });
+    }
     for member in members.erased {
         found.push(Mutant {
             operator: Operator::Erased,
@@ -421,6 +439,13 @@ struct Members {
     /// Binders of definitions their bodies give to a counted binder of
     /// no mark, with the class that binder's type is stated with.
     given: BTreeSet<(Member, usize, Class)>,
+    /// Binders of definitions that run, of no mark and no key, of a type
+    /// whose values exist where code runs.
+    unlaid: BTreeSet<(Member, usize)>,
+    /// Binders of definitions their bodies read.
+    read: BTreeSet<(Member, usize)>,
+    /// Members of the block a term mentions.
+    mentioned: BTreeSet<Member>,
 }
 
 fn term(found: &mut Vec<Mutant>, block: &Block, operator: Operator, seen: &Seen<'_>, edit: Edit) {
@@ -434,10 +459,18 @@ fn term(found: &mut Vec<Mutant>, block: &Block, operator: Operator, seen: &Seen<
 /// The mutants at one occurrence.
 fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &mut Members) {
     term(found, block, Operator::Poison, seen, Edit::Poison);
+    if let Form::Mention(Target::Own(mentioned), _) = seen.form {
+        members.mentioned.insert(mentioned);
+    }
+    if let Some(variable) = &seen.variable
+        && let Some(origin) = variable.entry.origin
+    {
+        members.read.insert(origin);
+    }
     if seen.root
         && let Some(member) = seen.member
     {
-        roots(block, seen, member, found);
+        roots(block, seen, member, found, members);
     }
     match seen.form {
         Form::Mend { pieces, .. } if !pieces.is_empty() => {
@@ -769,7 +802,13 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
 }
 
 /// The mutants at the declared type of a member.
-fn roots(block: &Block, seen: &Seen<'_>, member: Member, found: &mut Vec<Mutant>) {
+fn roots(
+    block: &Block,
+    seen: &Seen<'_>,
+    member: Member,
+    found: &mut Vec<Mutant>,
+    members: &mut Members,
+) {
     if member.index() == 0
         && let Some(last) = block.members().last()
         && last != member
@@ -820,6 +859,13 @@ fn roots(block: &Block, seen: &Seen<'_>, member: Member, found: &mut Vec<Mutant>
                         seen,
                         Edit::Default { binder },
                     );
+                }
+                if written.mark.is_none()
+                    && !written.constant
+                    && block.free_range(written.type_) == 0
+                    && holds_at_run(block, written.type_)
+                {
+                    members.unlaid.insert((member, binder));
                 }
             }
         }
