@@ -77,6 +77,9 @@ pub(crate) struct Cycles {
     /// What those bodies held of definitions whose places were not
     /// stated yet, by the definition that held it.
     pub(crate) asked: HashMap<Member, Vec<HoldsQuestion<Option<Place>>>, WordBuildHasher>,
+    /// Whether an instance binder grows around a cycle (LUS6004): the
+    /// copies of the block are then not walked, since they have no end.
+    pub(crate) copies_without_end: bool,
 }
 
 impl Cycles {
@@ -190,12 +193,21 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
         .collect();
     let mut calls = Vec::new();
     let mut failed = false;
+    let mut instances = luminus_kernel::Cycles::default();
     for (at, member) in members.iter().enumerate() {
         for mention in run.cycles.mentions.remove(member).unwrap_or_default() {
             let Some(&to) = index.get(&mention.callee) else {
                 continue;
             };
             let place = mention.place.unwrap_or(run.places[member.index()]);
+            for handed in &mention.handed {
+                instances.hands(
+                    (mention.caller, handed.from),
+                    (mention.callee, handed.to),
+                    handed.grows,
+                    place,
+                );
+            }
             match mention.call {
                 Some(passed) => calls.push(Call {
                     caller: at,
@@ -216,6 +228,18 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
                 }
             }
         }
+    }
+    // An instance binder that grows around the cycle makes copies
+    // without end (`language/values.md`, Keys).
+    for place in instances.growing() {
+        run.cycles.copies_without_end = true;
+        run.logs.diagnostics.push(Diagnostic::new(
+            Code::InstanceGrows,
+            place,
+            Message::new(
+                "this argument grows from a binder that reaches it again around the cycle: each turn would need a copy of its own",
+            ),
+        ));
     }
     // In the order of the source: the call blamed is the first.
     calls.sort_by_key(|call| call.place.statement);

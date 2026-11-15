@@ -1129,6 +1129,7 @@ impl Kernel {
         }
         // A declared type runs nothing.
         check.take_reasons();
+        let mut instances = crate::rules::copies::Cycles::default();
         for (member, mut mentions) in block.members().zip(mentioned) {
             within(check, member);
             check.run_mut().position = position(member)?.defined;
@@ -1147,6 +1148,16 @@ impl Kernel {
                     member: Some(member),
                     reason,
                 })?;
+            for mention in &mentions {
+                for handed in &mention.handed {
+                    instances.hands(
+                        (mention.caller, handed.from),
+                        (mention.callee, handed.to),
+                        handed.grows,
+                        mention.caller,
+                    );
+                }
+            }
             // What its body holds that may not end is stated.
             let not_ending = check.take_not_ending();
             check
@@ -1167,6 +1178,13 @@ impl Kernel {
                     member: Some(member),
                     reason,
                 })?;
+        }
+        // No instance binder grows around a cycle of the block.
+        if let Some(&member) = instances.growing().first() {
+            return Err(Refused {
+                member: Some(member),
+                reason: Wrong::InstanceGrows,
+            });
         }
         Ok(())
     }

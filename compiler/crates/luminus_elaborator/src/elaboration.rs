@@ -1352,6 +1352,10 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
                 Code::MarkDoesNotFit,
                 "a key stands among the binders of a definition at the top level or of a declared function, and its type names no binder before it that runs",
             ),
+            Wrong::InstanceGrows => (
+                Code::InstanceGrows,
+                "an argument of a key or a `Type` binder grows around its cycle of calls",
+            ),
             Wrong::TupleUnexpected => (
                 Code::TypeMismatch,
                 "a tuple stands where no tuple type is expected",

@@ -113,6 +113,14 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
         Wrong::NewValueInsideExpression => (35, Mutant),
         Wrong::Level => (36, Mutant),
         Wrong::KeyOutOfPlace => (61, Mutant),
+        Wrong::InstanceGrows => (
+            82,
+            Owed(
+                "an argument of a key at a call of the block's own cycle written again as a \
+                 call of a function of that key: no operator writes an argument from its \
+                 parameter",
+            ),
+        ),
         Wrong::MayNotEnd => (66, Mutant),
         Wrong::Fault(fault) => match fault {
             FaultKind::UsedTwice => (37, Mutant),
@@ -332,6 +340,7 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::Fault(F::StepWhereOpened));
     reasons.push(Wrong::Fault(F::OpenedPassed));
     reasons.push(Wrong::Fault(F::InstructionNotAdmitted));
+    reasons.push(Wrong::InstanceGrows);
     reasons
 }
 

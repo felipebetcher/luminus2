@@ -1402,7 +1402,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         if let Some(mention) = in_cycle {
             let arguments = self.given(&telescope);
-            self.called_in_cycle(mention, arguments).map_err(refusal)?;
+            let instances = match kind == Kind::Runs && self.compiled_here() {
+                true => self
+                    .instance_arguments(function_type, arguments)
+                    .map_err(refusal)?,
+                false => Box::default(),
+            };
+            self.called_in_cycle(mention, arguments, instances)
+                .map_err(refusal)?;
         }
         let callee = self.state.force(&self.run, function).map_err(refusal)?;
         let arguments = self.given(&telescope);
@@ -1414,6 +1421,39 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.join_point_called(local);
         }
         Ok((result, parts, held))
+    }
+
+    /// The argument of each instance binder of a function type, by its
+    /// position: a key, or a binder whose type is a sort or a family of
+    /// types (`language/values.md`, Keys). O(the binders).
+    fn instance_arguments(
+        &mut self,
+        function_type: Value<R::Unknown>,
+        arguments: crate::rules::value::Arguments,
+    ) -> Result<Box<[(u32, Value<R::Unknown>)]>, Wrong> {
+        let mut telescope = match self.telescope(function_type) {
+            Ok(telescope) => telescope,
+            Err(Refusal::Wrong(wrong)) => return Err(wrong),
+            Err(Refusal::Stuck(_)) => return Ok(Box::default()),
+        };
+        let mut instances = Vec::new();
+        for position in 0..arguments.count {
+            if telescope.given() >= telescope.count() {
+                break;
+            }
+            let value = self
+                .state
+                .region
+                .value(arguments.start + position)
+                .ok_or(Wrong::Malformed)?;
+            let constant = self.next_binder(&telescope)?.constant;
+            let type_ = self.parameter(&telescope)?;
+            if constant || self.chosen_at_compile_time(type_)? {
+                instances.push((position, value));
+            }
+            self.give(&mut telescope, value)?;
+        }
+        Ok(instances.into())
     }
 
     /// The type of a call of the member stated `outer`

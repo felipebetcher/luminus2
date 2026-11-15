@@ -446,6 +446,10 @@ pub enum Wrong {
     /// binder before it that runs. Or a binder that is not one where the
     /// function type has one, or one where it has none.
     KeyOutOfPlace,
+    /// An instance binder of a cycle of the block is given an argument
+    /// that grows from a binder it reaches again (`copies.rs`,
+    /// `Cycles`): the cycle would make copies without end.
+    InstanceGrows,
     /// The scrutinee of a `match` is not of a `type`.
     NotAnInductive,
     /// The branches of a `match` are not in the order of the

@@ -88,6 +88,20 @@ pub struct CycleMention<P> {
     /// Where the mention is the function of a call: what each argument
     /// is, read when the mentions are taken.
     pub call: Option<Box<[Passed]>>,
+    /// Where the call is compiled: each instance binder of the caller
+    /// that the argument of an instance binder of the callee names
+    /// (`copies.rs`, `Cycles`).
+    pub handed: Box<[Handed]>,
+}
+
+/// An instance binder of the caller, by its position, named in the
+/// argument of the callee's instance binder at `to`: the argument is
+/// that binder itself, or grows from it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Handed {
+    pub from: u32,
+    pub to: u32,
+    pub grows: bool,
 }
 
 /// What an argument of a call is: read where the call stands, or, for
@@ -99,9 +113,10 @@ enum Argument<U> {
 }
 
 /// A mention that is the function of a call: the mention, where the
-/// parameters it is read against are in `Recursion::parameters`, and the
-/// arguments.
-type MentionCall<U> = (usize, usize, Box<[Argument<U>]>);
+/// parameters it is read against are in `Recursion::parameters`, the
+/// arguments, and where the call is compiled each argument of an
+/// instance binder of the callee, by its position.
+type MentionCall<U> = (usize, usize, Box<[Argument<U>]>, Box<[(u32, Value<U>)]>);
 
 /// What a body in work is the body of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -305,10 +320,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // What an argument is of the parameters is read now, when what
         // the statement left open is filled: an argument a call leaves
         // out is an unknown where the call is typed.
-        for (mention, parameters, arguments) in std::mem::take(&mut self.recursion.calls) {
+        for (mention, parameters, arguments, instances) in std::mem::take(&mut self.recursion.calls)
+        {
             let parameters = self.recursion.parameters[parameters].clone();
             let passed = self.read_later(&arguments, &parameters)?;
             self.recursion.mentions[mention].call = Some(passed);
+            self.recursion.mentions[mention].handed = self.handed(&instances, &parameters)?;
         }
         self.recursion.parameters.clear();
         self.recursion.stands_for.clear();
@@ -450,6 +467,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             callee: global.member,
             place: self.count.place,
             call: None,
+            handed: Box::default(),
         });
     }
 
@@ -482,6 +500,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         mention: usize,
         arguments: Arguments,
+        instances: Box<[(u32, Value<R::Unknown>)]>,
     ) -> Result<(), Wrong> {
         let (_, parameters) = self.member_in_work().ok_or(Wrong::Malformed)?;
         let mut read = self.arguments_of(arguments, parameters)?;
@@ -507,7 +526,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         let arguments = read;
-        self.recursion.calls.push((mention, parameters, arguments));
+        self.recursion
+            .calls
+            .push((mention, parameters, arguments, instances));
         Ok(())
     }
 
@@ -635,6 +656,40 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 })
             })
             .collect()
+    }
+
+    /// Each instance binder among `parameters` that the argument of an
+    /// instance binder names, read when the mentions are taken: the
+    /// argument is that binder itself, a binding opening to its value,
+    /// or grows from it (`language/values.md`, Keys). O(each argument).
+    fn handed(
+        &mut self,
+        instances: &[(u32, Value<R::Unknown>)],
+        parameters: &[Local<R::Unknown>],
+    ) -> Result<Box<[Handed]>, Wrong> {
+        let mut handed = Vec::new();
+        for &(to, value) in instances {
+            let mut itself = self.state.force(&self.run, value)?;
+            while let Value::Local(local) = itself
+                && let Some(bound) = self.state.opened_local(local)
+            {
+                itself = self.state.force(&self.run, bound)?;
+            }
+            for local in self.locals_named(value)? {
+                let Some(from) = parameters.iter().position(|parameter| *parameter == local) else {
+                    continue;
+                };
+                if !self.is_constant(local) {
+                    continue;
+                }
+                handed.push(Handed {
+                    from: from as u32,
+                    to,
+                    grows: !matches!(itself, Value::Local(named) if named == local),
+                });
+            }
+        }
+        Ok(handed.into())
     }
 
     /// What a value is of `parameters`. O(the depth of the piece).

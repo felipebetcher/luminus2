@@ -156,6 +156,9 @@ pub fn elaborate<'s>(
             }));
             // Each cycle of calls that is whole now is closed.
             crate::termination::bodies_written(&mut check, &bodies, mentions);
+            // A cycle that would make copies without end is said, and the
+            // kernel is not shown it.
+            whole &= !check.run().cycles.copies_without_end;
             // A definition the rules know is checked by its body, which
             // unfolds once its cycle is closed.
             for (role, member) in check.run_mut().logs.known_owed.take() {
