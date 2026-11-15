@@ -41,8 +41,12 @@
 //! LUS4020. Every argument a request fixes is compared so, and a token
 //! proved the same that does not convert is cast to the request. A
 //! content the address chose that is not proved the same is LUS3002. In
-//! one call the requests one candidate answers are taken first
-//! (`search_call`). A content
+//! one call the requests one candidate answers are taken first; then the
+//! requests at an address that fix their part take it, and those that
+//! leave it open share the token that covers their addresses, a half
+//! each, before any move is written (`search_call`, `shared`). Where no
+//! token answers and the scope contradicts, the contradiction answers
+//! (`Found::Refuted`). A content
 //! `.Uninitialized` asked of one of class `free` is forgotten first, and
 //! of one used once is LUS4006. Where no access answers a request that
 //! leaves its part open, a `Frozen` at the address does: `thaw` gives an
