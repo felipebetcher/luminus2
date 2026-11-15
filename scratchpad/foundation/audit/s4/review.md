@@ -278,6 +278,12 @@ were the answer.*
   and under its refinement (`unify.rs`, `in_own_scope`, `stand_under`),
   since six deciders read the scope where the walk stood. **[code]**
 
+*"Absent" said of what failed.*
+- Unit 20 (`c1995a56`): the walk took an instance whose declaration in
+  the library had failed as absent, where the table answers that the
+  program rests on a failure (`InTable::RestsOn`). **[report]** A
+  three-valued answer read as two.
+
 *The table it read, or a key that leaves out what the answer read.*
 - Unit 25: a lookup that finds no instance is not recorded as something
   the block depended on (open; unit 54). **[report]**
@@ -424,10 +430,11 @@ it was made.
 - Unit 24: `Goal::sub` still makes a hole, so a part of a goal under
   binders or in a branch is refused (open, unit 32). **[code]**, the
   header of `deciders.rs`.
-- Open, unit 32: a `Filled` hole of a slice of a local array that the
-  checker accepts and the kernel refuses (LUS7001,
-  `library/programs/filled_slice_kernel.lus`). **[report]**, by its
-  symptom; its cause is not traced.
+- Unit 20 (`c1995a56`): an instance could narrow its former's binders
+  (`T: free Type` at `Array`, whose `T` is `linear`) and was then
+  applied to any argument of the former, unchecked. Now refused at the
+  instance's admission (LUS1015): the check of an instance's shape
+  reaches it, for instances. **[report]**
 
 **What is wrong.** The kernel is the only judge of these values, and it
 sees them only as part of a finished proof. Every new decider and every
@@ -453,8 +460,7 @@ is one conversion per argument of a goal, against a decider's search.
 
 **How to know it is done.** `member_at` is not public; the structure
 test lists its callers, the writer alone. The programs of units 19, 25b
-and 27 above, and `filled_slice_kernel.lus`, fail where the goal is
-made, with its two sides, or pass.
+and 27 above fail where the goal is made, with its two sides, or pass.
 
 ## 3. One decision written twice
 
@@ -492,6 +498,22 @@ the stages around them were not made one.
 - Open, unit 40: a local function's signature is read twice, for the
   lifted path and for the closure (`functions.rs`, `local.rs`).
   **[report]**
+- Unit 20 (`c1995a56`): the table of instances read the head of a goal
+  by its own walk, and unfolded a judgment defined as a function type
+  (`Plain`), filing the instance under the wrong slot and writing it as
+  one call with too many arguments. Fixed in that walk
+  (`operators.rs`, a judgment read by `judgment_goal` before its
+  definition unfolds, one call for each function type). **[code]** One
+  case: the head of a goal is read a step at a time by the driver of
+  deciders (`deciders.rs`, `at_head`), and one function type is one
+  function in `solve_proof` (unit 18's fix); the table holds a third
+  copy of each.
+- Open, unit 32 (`library/programs/filled_slice_kernel.lus`, traced by
+  unit 63): `Check::is_closed` counts a local that has a value as a
+  variable, and `quote_closed` writes it as its value, so the search
+  reads `length(take(4, drop(natural(i), cells)))` as an atom, the
+  kernel reads it closed, and the certificate does not fit (LUS7001).
+  Two definitions of closed. **[report]**
 - Open, unit 32: the kernel's `found_in_scope` (`rules/equality.rs`)
   takes only propositions and ghost externals, where the elaborator's
   index of hypotheses takes facts too: two readers of the hypotheses of
@@ -671,7 +693,12 @@ another.
 - **Of their own:** unit 23's doubling cost (sharing, fixed at the
   mechanism); unit 10's growing copies (LUS6004); unit 39's audit row
   and first marker; unit 31's rules never checked against each other
-  (fixed); unit 21's oracle mutants owed.
+  (fixed); unit 21's oracle mutants owed; unit 20's `bytes.lus`
+  lemma, refused by unit 19's rule of captures on `main` too, since no
+  test loads that module (unit 51 checks the library whole); unit 20's
+  `Plain(Unaligned(T))`, which waits for `rep` at `Unaligned`; a lambda
+  that captures a premise that is no judgment, judged failed, which only
+  refuses.
 
 ## Every open item of the plan, by cause
 
@@ -698,7 +725,7 @@ another.
 | 32, from 31: the `cells_filled` table | 4 |
 | 32, from 31: `.Nil` at `u8` never matched | Its own (a key of the tree) |
 | 32, from 31: a lemma stated as `Computes` infers its binders less well | Its own |
-| 32, `filled_slice_kernel.lus` | 2, by its symptom; not traced |
+| 32, `filled_slice_kernel.lus` | 3: two definitions of closed (traced by unit 63) |
 | 33, from 16b: heads compared by their key only (`F(x).Owned`, `F(y).Owned`) | 1: a key that omits what the answer depends on |
 | 38, from 37: the mend's index equation | Its own |
 | 38, from 14: an erased field in a cell | Its own (the text decides) |
@@ -739,8 +766,8 @@ of stage 2.
    (`roles_read`, the absent instance). 30b's OutOfScope is checked
    against it.
 2. **Goals by the rule of a call** (cause 2). M, about 800 lines. Before
-   32 and 26, whose deciders build goals. It takes `Goal::sub` and, by
-   its symptom, `filled_slice_kernel` out of 32.
+   32 and 26, whose deciders build goals. It takes `Goal::sub` out of
+   32.
 3. **Every part of evidence read** (cause 5). S to M, about 500 lines,
    after unit 20 lands. It answers 11b's item from 25 and is what 11c's
    mutants are measured by.
