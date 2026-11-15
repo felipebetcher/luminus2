@@ -192,29 +192,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 ### Stage 2: the checker whole
 
-#### 17b. The expected type of each role
-
-- **Subject.** `s2 f1.4`. Each role that is no kernel `Known` (the
-  lemmas and functions the elaborator writes into terms: the contents
-  and `Valid` lemmas, `symmetry`, `transitivity`, `congruence`, `cell`,
-  `forget`, the instances) carries its expected type, written once
-  beside its variant as source text whose names are roles. The kernel
-  types the declaration against it. A wrong shape is LUS1015 at the
-  attribute, not an error far away at a use.
-- **Where it starts (unit 17).** `definition.rs`, `state_role`: today a
-  role that is no kernel `Known` is recorded with no check. Each role's
-  type is written once beside its variant in `roles.rs`, with a reader
-  that resolves names to roles, and a fit against the declared type. A
-  role that does not fit is LUS1015 at the attribute.
-- **Rows.** The program of `s2 f1` with a lemma role of a wrong shape,
-  refused at its line.
-- **Library and model.** Any role of the library whose declaration does
-  not fit its expected type is fixed in `library/`.
-- **Needs.** Unit 17.
-- **Size.** M, about 2,500 lines: about 200 signatures, and the check.
-- **Meets.** 31, 47 and 48, which turn some of these lemmas into rules or
-  instances. The roles they keep need the expected type all the same.
-
 #### 18. Deciders
 
 - **Subject.** `s2 f3` and the first rules of 1.9.
@@ -1086,6 +1063,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   `library/`. A program is judged by what it reaches: a declaration of the
   library the compiler refuses fails the tests that reach it, and no
   other. How the compiler gets there is the unit's design.
+- **From unit 17b.** About 40 roles are declared only in `library/`. Their
+  expected types were copied by hand, and no test reads them until the
+  library is the root.
 - **Needs.** Nothing. It runs now.
 
 #### 51. The library and the examples check whole
@@ -1320,7 +1300,8 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | Which binders get a cell: decided once for every kind (statement locals, pattern and branch fields, function and lambda parameters), from the scoped walk of `blocks.rs` and the binder's type | elab `blocks.rs`, `places.rs` | 13 (done) | 14, 36, 37, 38, 46 |
 | The walk over an expression, split by subject | elab `expression.rs` (operands), `statements.rs`, `functions.rs`, `signatures.rs`, `tuples.rs`, `constructors.rs`, `casts.rs` | 13 (done) | every unit that adds a form |
 | An array value keeps how it was written, so it writes back as an array | kernel `value.rs`, `writer/quote.rs` | 13 (done) | 34, 49 |
-| The registry of roles: `Role` (a closed enum with the name each role is written by), `Elaboration::role`, `role_in_work`, `Names::role_of`, `Roles` held by `Program`; the expected type of a role (17b) | elab `roles.rs`, `names.rs`, `definition.rs` (`state_role`) | 17 (done), 17b |
+| The registry of roles: `Role` (a closed enum with the name each role is written by), `Elaboration::role`, `role_in_work`, `Names::role_of`, `Roles` held by `Program`; the expected type of a role (17b) | elab `roles.rs`, `names.rs`, `definition.rs` (`state_role`) | 17 (done), 17b (done) |
+| The expected type of a role: a line of `roles!`, `Variant = "name": "expected type"` (a type role with `{ n: "constructor type" }`), fitted at the attribute (`fits_expected`, LUS1015 with the expected type). A role is checked by each reader it has: the kernel's rule where it is a `Known`, its text where it has one | elab `roles.rs`, `definition.rs` (`state_role`) | 17b (done) | 31, 47, 48, and any unit that adds a role writes its line |
 | The renames of unit 17, for a branch cut before it: `Name` → `Role`; the unknowns' `Role` → `Purpose`; `known_name`, `knows`, `equal_in_file` → `role_mention`, `role_in_scope`, `equal_of_role`; `pointer_home` → `operators::is_pointer`; `cells::library_in(.., home)` → `cells::role`; `Header::knows` → `Header::library`, with `Header::role_module` new | `scratchpad/foundation/unit-17-rename.py` | 17 (done) | every branch cut before step 2 | every unit that reads a member of the library: 18 to 21, 23, 25, 26, 31, 32, 35, 42 to 47 |
 | The printer of core terms and `luminus dump core`; the `data` of a message and the test mark that reads it (`//~ ERROR LUS2001 expected="u32"`); `Run::fitted` and `Differ` (the two types a fit refused); `StuckAt::Call`; the test of one meaning per code | elab `printer.rs`, `luminus_diagnostics`, kernel `run.rs` | 22 (done) | every unit writes its messages through it |
 | The driver of deciders: `Decider = fn(&mut Ck, &Goal) -> Elab<Answer>`, `Answer::{Proved(Proof), Fails(Failure), NotMine, Waits}`, the table by role (`TABLE`), `Goal::sub` for a part, `quietly` and `hole_quietly` for a search; a proof is a `ProofPart` (`Decided`, `Cast`) | elab `deciders.rs`; kernel `writer/proof.rs` | 18 | 19, 20, 24, 27, 30, 32, 48 |
@@ -1439,7 +1420,7 @@ lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 2. **The search:** 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 18 → 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
 4. **The count:** 19 [18, 25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
-5. **Numbers and roles:** 17b → 25 [1b] → 29 → 43 → 44 [20, 40] → 46 [45]
+5. **Numbers and roles:** 25 [1b] → 29 → 43 → 44 [20, 40] → 46 [45]
 
 51a runs now. Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
 code (56 to 61) start only once the user approves them, and not before.
