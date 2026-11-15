@@ -1,0 +1,25 @@
+#[role(Unit)]
+public Unit = proposition type { public () };
+
+#[role(Empty)]
+public Empty = proposition type { };
+
+#[role(Equal)]
+public Equal = proposition type (T: Type = _, left: T, right: T) {
+    public Reflexivity: Self(left, left),
+};
+
+#[role(Natural)]
+public Natural = type {
+    public Zero,
+    public Successor(predecessor: Self),
+};
+
+// It fails, so it plays no role.
+#[role(natural_sum)]
+natural_sum = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(a1) { .Successor(self(a1, Unit.())) } //~ ERROR LUS2001
+    }
+};

@@ -137,6 +137,30 @@ impl Rule {
         )
     }
 
+    /// The block of the head of the left side a member's type states,
+    /// whatever the member is: of a lemma that failed and kept its type,
+    /// the head its rule would be on. O(1).
+    #[must_use]
+    pub fn head_stated(block: &Arc<Block>, member: Member) -> Option<usize> {
+        let type_ = match block.declaration(member)? {
+            Declaration::Declared { type_ }
+            | Declaration::Definition { type_, .. }
+            | Declaration::External { type_, .. } => type_,
+            _ => return None,
+        };
+        let (_, lhs, _) = stated(block, type_)?;
+        let target = match block.form(lhs) {
+            Form::Mention(target, _) => target,
+            Form::Application { function, .. } => match block.form(function) {
+                Form::Mention(target, _) => target,
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let (of, _) = named(block, target);
+        Some(Arc::as_ptr(of) as usize)
+    }
+
     /// The rule a member of a frozen block states. None where its type
     /// is no function to `Computes`, or where the left side is no call
     /// of a definition or of a declared member on patterns that name

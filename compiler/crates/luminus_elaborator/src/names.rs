@@ -665,6 +665,14 @@ impl Program {
         Self::default()
     }
 
+    /// The module and the statement of the one declaration of a role,
+    /// read from the syntax: there whether or not it stood.
+    #[must_use]
+    pub fn role_declared_at(&self, role: Role) -> Option<(&str, u32)> {
+        let (module, statement) = self.roles.declaration(role)?;
+        Some((self.roles.name(module), statement))
+    }
+
     /// The roots, by their names, what each path from a root reaches,
     /// the root first and a dot between the steps, and the declarations
     /// of the roles: what the run knows before any file is checked.

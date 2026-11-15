@@ -47,13 +47,16 @@ constructor; one that failed with no type binds its name to nothing.
 
 The errors of the files the paths name are all reported. Of a file the run
 reaches only through a root, an error is reported where a definition of those
-files rests on it: the definition mentions one that failed, directly or
-through definitions that failed with it. The first error it rests on is
-reported once, at its own place, with a note at the definition that reached
-it. A failure of a root that nothing of the paths rests on is no error of the
+files that failed rests on it. A definition rests on what it mentions, on
+the declaration of each role a form of it reads, and on a lemma whose rule
+of computation is on a head it mentions, since it may have converted by
+that rule; and through each of those that failed in turn, on what they rest
+on. The first error on each such path is reported once, at its own place,
+with a note at the definition that reached it. A definition that stood
+rests on no failure, since a definition stands only over definitions that
+stood. A failure of a root that nothing of the paths rests on is no error of the
 run, of a check or of a build: what a build compiles, and what its proofs
-rest on, is what its paths reach, since a definition stands only over
-definitions that stood. A module is checked whole wherever a path reaches
+rest on, is what its paths reach. A module is checked whole wherever a path reaches
 it, so the cost of a run follows the modules it reaches; to check every
 definition of a root, name its files as paths.
 

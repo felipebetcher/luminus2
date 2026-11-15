@@ -38,9 +38,9 @@
 //! A run reports what the files of its paths say. A file it reaches only
 //! through a root says an error only where a file of the paths rests on
 //! it (`reached_failures`): each file keeps the blocks of it that did not
-//! stand, and the report walks from a block of the paths that failed and
-//! said nothing, through the blocks that failed with it, to the errors
-//! they rest on (`language/errors.md`, What a run reports).
+//! stand, and the report walks from each block of the paths that failed,
+//! through the blocks that failed with it, to the errors they rest on
+//! (`language/errors.md`, What a run reports).
 //!
 //! A block is given the names and the rules of every block before it in
 //! its file, so the blocks of a file are elaborated in their order. A
@@ -61,7 +61,7 @@ use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, V
 use luminus_elaborator::{
     Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, elaborate, written,
 };
-use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Prototype, Region};
+use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Prototype, Region, Rule};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -147,8 +147,12 @@ struct Failed {
     said: Range<usize>,
     /// The blocks it mentions, by their addresses.
     mentions: Vec<usize>,
-    /// Where each definition with no type that it mentions failed.
+    /// Where each definition with no type that it mentions failed, and
+    /// the declaration of each role it read.
     untyped: Vec<Failure>,
+    /// The blocks of the heads of the rules its lemmas would state,
+    /// which a block that mentions one may have read.
+    heads: Vec<usize>,
     /// Its first name, and where it is written.
     name: String,
     at: Location,
@@ -431,14 +435,15 @@ impl Run {
 
 /// The errors of the files reached only through a root that a file of
 /// the paths rests on (`language/errors.md`, What a run reports): from
-/// each block of such a file that did not stand and said no error, the
-/// blocks it mentions that did not stand and the definitions with no
-/// type it mentions, through each that said no error either, to those
-/// that did. Each of those says its errors once, with a note at the
-/// definition of the paths that reached it first. A block that stood
-/// rests on no failure, since the kernel admits a block only over
-/// blocks it admitted, so the walk enters only blocks that failed.
-/// O(the blocks that failed and their mentions).
+/// each block of such a file that did not stand, to what it rests on
+/// that did not stand either: the blocks it mentions, the definitions
+/// with no type it mentions, the declarations of the roles it read, and
+/// the lemmas whose rules are on a head it mentions; through each that
+/// said no error, to those that did. Each of those says its errors once,
+/// with a note at the definition of the paths that reached it first. A
+/// block that stood rests on no failure, since the kernel admits a block
+/// only over blocks it admitted, so the walk enters only blocks that
+/// failed. O(the blocks that failed and their mentions).
 fn reached_failures(sources: &Sources, found: &[Found]) -> Vec<Diagnostic<Location>> {
     let said_error = |file: File, failed: &Failed| {
         found[file.index()].diagnostics[failed.said.clone()]
@@ -446,12 +451,16 @@ fn reached_failures(sources: &Sources, found: &[Found]) -> Vec<Diagnostic<Locati
             .any(|diagnostic| diagnostic.code.severity() == Severity::Error)
     };
     let mut by_address = HashMap::new();
+    let mut by_head: HashMap<usize, Vec<(File, usize)>> = HashMap::new();
     let mut by_module = HashMap::new();
     for file in sources.files() {
         by_module.insert(sources.module(file), file);
         for (index, failed) in found[file.index()].failed.iter().enumerate() {
             if let Some(address) = failed.block {
                 by_address.insert(address, (file, index));
+            }
+            for head in &failed.heads {
+                by_head.entry(*head).or_default().push((file, index));
             }
         }
     }
@@ -469,16 +478,24 @@ fn reached_failures(sources: &Sources, found: &[Found]) -> Vec<Diagnostic<Locati
             .mentions
             .iter()
             .filter_map(|address| by_address.get(address));
+        // A block reads the rules on the heads it mentions; a name bound
+        // to what a path ends in reads none.
+        let ruled = failed
+            .mentions
+            .iter()
+            .filter(|_| failed.block.is_some())
+            .filter_map(|address| by_head.get(address));
         let untyped = failed.untyped.iter().filter_map(&of_failure);
-        mentioned.copied().chain(untyped).collect()
+        mentioned
+            .copied()
+            .chain(ruled.flatten().copied())
+            .chain(untyped)
+            .collect()
     };
     let mut reported = Vec::new();
     let mut seen: HashSet<(File, usize)> = HashSet::new();
     for file in sources.files().filter(|file| sources.named(*file)) {
         for (index, from) in found[file.index()].failed.iter().enumerate() {
-            if said_error(file, from) {
-                continue;
-            }
             let mut work = next(file, index);
             while let Some((file, index)) = work.pop() {
                 if sources.named(file) || !seen.insert((file, index)) {
@@ -885,6 +902,22 @@ fn check_file(
                     .not_checked
                     .iter()
                     .filter_map(|left| left.failure.clone())
+                    .chain(elaborated.roles_read.iter().filter_map(|role| {
+                        let (module, statement) = program.role_declared_at(*role)?;
+                        Some(Failure {
+                            module: Arc::from(module),
+                            statement,
+                        })
+                    }))
+                    .collect(),
+                heads: elaborated
+                    .block
+                    .iter()
+                    .flat_map(|block| {
+                        block
+                            .members()
+                            .filter_map(|member| Rule::head_stated(block, member))
+                    })
                     .collect(),
                 name,
                 at,
@@ -907,6 +940,7 @@ fn check_file(
                 said: found.diagnostics.len()..found.diagnostics.len(),
                 mentions,
                 untyped,
+                heads: Vec::new(),
                 name,
                 at,
             });

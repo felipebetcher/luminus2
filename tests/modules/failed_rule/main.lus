@@ -1,0 +1,9 @@
+// A program reads the rules on the heads it mentions without naming
+// their lemmas: `read` converts only by the rule `add_zero` would state,
+// which failed, so its error is said with a note at `read`
+// (`language/errors.md`, What a run reports).
+
+(Natural, add) = lib.numbers;
+read = function (n: Natural) -> Equal(add(n, .Zero), n) {
+    .Reflexivity //~ ERROR LUS2001
+};

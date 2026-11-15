@@ -1,0 +1,5 @@
+// A form reads the declaration of its role without naming it: `+` reads
+// `natural_sum`, which failed, so its error is said with a note at
+// `three` (`language/errors.md`, What a run reports).
+
+three: Natural = 1 + 2; //~ ERROR LUS1004
