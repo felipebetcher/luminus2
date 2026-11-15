@@ -112,23 +112,24 @@ meanwhile: a push withdraws the request. Where the end of a turn counts
 commits not pushed while it runs, they are the request's: that is
 expected, and asks for no push and no report.
 
-It works in a tree of its own (`~/land-test`), and every test there is
-`compiler/check.sh` and the closing run, with its logs in
+It works in a tree of its own (`~/land-test`), with its logs in
 `~/land-check.log` and `~/land-closing.log`:
 
-1. It rebases your commit on `origin/main` and tests it. Where it does not
-   rebase or does not pass, it ends there, `refused here`: nothing was
-   asked, and no other session waited on it.
-2. It asks, with that test. With no request ahead of yours, the work
-   lands on it.
-3. With requests ahead, the queue stacks yours on them and gives `ask.sh`
-   the commit of its place to test: `main` with their work and yours. A
-   place that passes lands, with every place under it. A place that fails
-   over one that passed is refused, and what was above it is stacked and
-   tested again without it.
+1. It rebases your commit on `origin/main` and runs `compiler/check.sh`
+   on it, which takes minutes. Where it does not rebase or does not
+   pass, it ends there, `refused here`: nothing was asked, and no other
+   session waited on it.
+2. It asks.
+3. The queue gives `ask.sh` the commit of its place to test: `main`
+   with the work of the requests ahead of yours and yours. The test of
+   a place is the closing run, after `check.sh` where the place holds
+   more than step 1 checked. A place that passes lands, with every place
+   under it. A place that fails over one that passed is refused, and
+   what was above it is stacked and tested again without it.
 
-So the closing run is `ask.sh`'s: run it yourself only to find a failure
-it reported.
+So the closing run, which is most of a landing, runs once, and it is
+`ask.sh`'s: run it yourself only to find a failure it reported, and do
+not run `check.sh` before you ask, since step 1 is that.
 
 `landed` gives the commit `main` is at: rebase on it and go on. `refused`
 says why, a conflict in the rebase on `main` with its files, or the test

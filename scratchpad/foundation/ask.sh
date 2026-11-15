@@ -8,18 +8,20 @@
 # Run it in the background: its end wakes you. It leaves your tree and your
 # branch as they are, so you go on working and committing while it runs.
 # Every test runs on this machine, in a tree of its own ($HOME/land-test,
-# built in $HOME/land-target), with `compiler/check.sh` and the closing
-# run. The logs of the last test are $HOME/land-check.log and
-# $HOME/land-closing.log.
+# built in $HOME/land-target). The logs of the last test are
+# $HOME/land-check.log and $HOME/land-closing.log.
 #
-# 1. It rebases the commit on `origin/main` in that tree and tests it.
+# 1. It rebases the commit on `origin/main` in that tree and runs
+#    `compiler/check.sh` on it, the cheap check, which takes minutes.
 #    Where it does not rebase or does not pass, it ends there: nothing was
 #    asked, and no other session waited on it.
-# 2. It pushes the request with what the test gave. With no request ahead
-#    of it, the work lands on that test.
-# 3. With requests ahead of it, the queue gives it the commit of its place,
-#    `main` with their work and this one. It tests that and tells the
-#    queue, again where the queue stacks the requests anew.
+# 2. It pushes the request.
+# 3. The queue gives it the commit of its place: `main` with the work of
+#    the requests ahead of it and this one. It tests that and tells the
+#    queue, again where the queue stacks the requests anew. The test of a
+#    place is the closing run, after `check.sh` where the place holds
+#    more than what step 1 checked. So the closing run, which is most of
+#    a landing, runs once and not twice.
 #
 # A branch the queue refused for a conflict asks before it tests: it
 # skips step 1, and its place in the stack is held while its test runs.
@@ -32,17 +34,18 @@
 set -u
 
 if [ "${1:-}" = --test ]; then
-    # The test of what the tree $2 holds. It leaves its process in
-    # land-test.pid, and in land-test.status what it gave: 0 where it
-    # passes, 1 where `check.sh` fails, 2 where the closing run does.
+    # The test of what the tree $2 holds: $5 says which part, `check`,
+    # `closing` or `both`. It leaves its process in land-test.pid, and in
+    # land-test.status what it gave: 0 where it passes, 1 where `check.sh`
+    # fails, 2 where the closing run does.
     echo $$ >"$4/land-test.pid"
     cd "$2" || exit 3
     PATH="$HOME/.cargo/bin:$PATH"
     CARGO_TARGET_DIR=$3
     export CARGO_TARGET_DIR
-    if ! compiler/check.sh >"$4/land-check.log" 2>&1; then
+    if [ "$5" != closing ] && ! compiler/check.sh >"$4/land-check.log" 2>&1; then
         echo 1 >"$4/land-test.status"
-    elif ! (cd compiler && cargo test -q -p luminus_cli --test programs -- \
+    elif [ "$5" != check ] && ! (cd compiler && cargo test -q -p luminus_cli --test programs -- \
         tunings=all pairs=all) >"$4/land-closing.log" 2>&1; then
         echo 2 >"$4/land-test.status"
     else
@@ -83,13 +86,14 @@ hold() {
     fi
 }
 
-# try COMMIT [LINE]: tests what the tree holds, which is COMMIT, and leaves
-# in `said` what the test gave, as the queue reads it. With LINE, it stops
-# and fails as soon as the queue's answer is no longer LINE.
+# try COMMIT [LINE]: runs the part `part` names of the test of what the
+# tree holds, which is COMMIT, and leaves in `said` what it gave, as the
+# queue reads it. With LINE, it stops and fails as soon as the queue's
+# answer is no longer LINE.
 try() {
-    echo "testing $1"
+    echo "testing $1 ($part)"
     rm -f "$logs/land-test.status" "$logs/land-test.pid"
-    $group sh "$0" --test "$tree" "$target" "$logs" &
+    $group sh "$0" --test "$tree" "$target" "$logs" "$part" &
     test=$!
     while [ ! -e "$logs/land-test.status" ] && kill -0 "$test" 2>/dev/null; do
         sleep "$pause"
@@ -150,29 +154,30 @@ fi
 mine=$(git -C "$tree" rev-parse HEAD)
 asked=$(git commit-tree "$mine^{tree}" -p "$mine" -m "land: $*") || exit 2
 git fetch -q origin "+refs/heads/landing:refs/remotes/origin/landing" 2>/dev/null
+# The tree `check.sh` passed on, where it ran.
+checked=""
 case $(git show "origin/landing:$file" 2>/dev/null | sed -n 2p) in
 "refused: it does not rebase"*)
-    # 2, with no test yet: the place is held.
-    top=$asked
-    tested=""
     echo "the queue refused $branch for a conflict: it asks first, and its place is held while it tests"
     ;;
 *)
+    part=check
     try "$mine"
     case "$said" in
     *" passed") ;;
     *)
-        echo "refused here, nothing was asked: the test of $work on origin/main fails"
+        echo "refused here, nothing was asked: compiler/check.sh fails on $work over origin/main"
         echo "$said" | sed 1,2d
-        echo "the logs: $logs/land-check.log $logs/land-closing.log"
+        echo "the log: $logs/land-check.log"
         exit 1
         ;;
     esac
-    # 2. The request, with that test.
-    top=$(echo "$said" | git commit-tree "$asked^{tree}" -p "$asked" -F -) || exit 2
-    tested=$mine
+    checked=$(git rev-parse "$mine^{tree}")
     ;;
 esac
+# 2. The request.
+top=$asked
+tested=""
 git push -q -f origin "$top:refs/heads/$branch" || exit 2
 echo "asked: $asked asks for $mine on $branch"
 
@@ -189,7 +194,16 @@ while :; do
         "test: "*)
             place=${now#test: }
             if git fetch -q origin "+refs/heads/round:refs/remotes/origin/round" &&
-                hold "$place" && try "$place" "$now"; then
+                hold "$place"; then
+                # `check.sh` again only where the place holds more than
+                # what it passed on.
+                part=both
+                [ "$(git rev-parse "$place^{tree}")" = "$checked" ] && part=closing
+            else
+                sleep "$pause"
+                continue
+            fi
+            if try "$place" "$now"; then
                 tell
                 tested=$place
             fi
