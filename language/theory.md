@@ -825,6 +825,23 @@ rule with no condition is refused too unless it keeps conversion decidable:
 The pairs are compared by conversion with every rule in force, the new one
 too.
 
+**Rules of a goal.** A definition whose type is a function to `Gives(G)` of
+the prelude, `public Gives = function (P: Type) -> Type { P }`, is a lemma
+and a rule of the goal `G`: a goal ([Decided holes](proofs.md#decided-holes))
+that matches `G`, where the decider of its head does not prove it, is proved
+by the lemma. `G` is a member applied to patterns, as `lhs` is, a former
+among them: `Full(content_at(cells, at))`. A binder `G` does not name is a
+condition, a goal of class `ghost` or a proposition, decided where the rule
+is read; where it is neither decided nor refuted, the goal is checked under
+each case. Such a rule is read by the driver of goals alone, never by
+conversion, and is asked neither to end nor to join. It stands in the file of
+the head of `G` and computes where a rule of computation would. A goal is
+stated one way: a judgment the rules read off a type by its walk
+([What a type is made of](#what-a-type-is-made-of)), as `Objective`, is
+stated at a former by an instance, and a rule of it is refused (LUS2051); an
+equation of two values is a rule of computation; any other goal, as
+`Filled(v)`, is a rule of a goal.
+
 ## References
 
 - Atkey, *The Syntax and Semantics of Quantitative Type Theory*, LICS 2018.

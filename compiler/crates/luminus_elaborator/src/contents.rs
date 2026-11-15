@@ -167,6 +167,7 @@ pub(crate) fn filled_cells(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> 
     }
     // An array the program has in hand: `held` of it is `Filled` at the
     // array, which is `FilledCells` of its cells by `rep`.
+    let cells = check.force(cells)?;
     if let Some(type_) = check.type_of_waiting(cells)?
         && let Some(proof) = held_value(check, type_, cells, asked)?
     {
