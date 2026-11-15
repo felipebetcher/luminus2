@@ -563,11 +563,13 @@ the stages around them were not made one.
   `main`: `to_integer` of a float a declared function gave; unit 43,
   `858bdcd` on `unit/43-76wwcx`: a word `fixed_integer_sum` gave). Both
   fixes walk the spine down to the call, open its operands and eliminate
-  again; 43's computes the call to its weak head before it eliminates
-  again, 30's leaves that to the next reading. Unit 43 also made the
-  reading of numbers (`reading.rs`), which opened a waiting value by
-  evaluation alone, ask the compared step: a reader of steps outside the
-  one list. **[code]**
+  again; unit 43 kept `main`'s, so there is one walk. **[code]** Unit 43
+  also makes the reading of numbers (`reading.rs`, `read_number`), which
+  opened a waiting value by evaluation alone, ask `compared_step` where
+  evaluation does not open it (`837d7be`, landing with unit 43): a
+  closed word a declared function computes, `(3 + 1).sum`, was an atom
+  to the kernel and a literal to the checker (LUS7001). A reader of
+  steps outside the one list. **[report]**
 
   What let it be written: `compared_step` is one list of six steps
   (`cast_step`, `held_step`, `match_step`, `equation_step`,
