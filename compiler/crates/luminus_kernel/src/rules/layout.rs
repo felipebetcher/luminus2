@@ -57,36 +57,11 @@ use crate::rules::built::Built;
 use crate::rules::check::Check;
 use crate::rules::class::Answer;
 use crate::rules::crossing::CType;
+use crate::rules::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag};
 use crate::rules::numbers::Numeric;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::typing::Telescope;
 use crate::rules::value::{Arguments, Elimination, Global, Head, Rigid, RigidNode, Value};
-
-/// The constructors of `Layout`, by number.
-mod shape {
-    pub(super) const SCALAR: usize = 0;
-    pub(super) const ARRAY: usize = 1;
-    pub(super) const UNALIGNED: usize = 2;
-    pub(super) const RECORD: usize = 3;
-    pub(super) const FIELD: usize = 4;
-    pub(super) const ERASED: usize = 5;
-    pub(super) const END: usize = 6;
-    pub(super) const TAGGED: usize = 7;
-    pub(super) const UNTAGGED: usize = 8;
-    pub(super) const CHOICE: usize = 9;
-    pub(super) const LAST: usize = 10;
-    pub(super) const NICHE: usize = 11;
-}
-
-/// The kinds of a scalar, by number, and the flag of a number.
-mod scalar {
-    pub(super) const NUMBER: usize = 0;
-    pub(super) const BYTE: usize = 1;
-    pub(super) const ADDRESS: usize = 2;
-    pub(super) const CODE: usize = 3;
-    pub(super) const SIGNED: usize = 0;
-    pub(super) const UNSIGNED: usize = 1;
-}
 
 /// The two sides of a comparison.
 type Sides<U> = (Value<U>, Value<U>);
@@ -202,13 +177,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let element = self.layout_at(words, argument(self, 0)?)?;
                     let count = argument(self, 1)?;
                     return self
-                        .laid_constructor(words, shape::ARRAY, &[element, count])
+                        .laid_node(words, LayoutNode::Array { element, count })
                         .map(Some);
                 }
                 (Some(Table::Unaligned), 1) if !self.erased(type_)? => {
                     let inner = self.layout_at(words, argument(self, 0)?)?;
                     return self
-                        .laid_constructor(words, shape::UNALIGNED, &[inner])
+                        .laid_node(words, LayoutNode::Unaligned { inner })
                         .map(Some);
                 }
                 _ => {}
@@ -267,12 +242,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Value::Rigid(layout) = self.weak_head(result)? else {
             return Ok(None);
         };
-        let [kind, natural] = self.field_formers(layout, shape::SCALAR, [0, 1])?;
+        let shapes = LayoutNode::<Value<R::Unknown>>::SHAPES;
+        let kind = self.field_former(layout, shaped(shapes, LayoutField::Scalar))?;
+        let natural = self.field_former(layout, shaped(shapes, LayoutField::Number))?;
         let (Some(kind), Some(natural)) = (kind, natural) else {
             return Ok(None);
         };
-        let [flag, _] = self.field_formers(kind, scalar::NUMBER, [0, 0])?;
-        let Some(flag) = flag else {
+        let shapes = ScalarKind::<Value<R::Unknown>>::SHAPES;
+        let Some(flag) = self.field_former(kind, shaped(shapes, ScalarField::Flag))? else {
             return Ok(None);
         };
         Ok(Some(Words {
@@ -285,47 +262,44 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }))
     }
 
-    /// The formers at the head of two fields of a constructor of a
-    /// `type` of no binder.
-    fn field_formers(
+    /// The former at the head of a field of a constructor of a `type`
+    /// of no binder, the constructor and the field by their places.
+    fn field_former(
         &mut self,
         former: Rigid,
-        constructor: usize,
-        positions: [u32; 2],
-    ) -> Result<[Option<Rigid>; 2], Wrong> {
+        place: Option<(usize, u32)>,
+    ) -> Result<Option<Rigid>, Wrong> {
+        let Some((constructor, field)) = place else {
+            return Ok(None);
+        };
         let node = self.state.region.rigids[former.0];
         let mentions = self.state.constructor_mentions(&self.run, node.mention);
         let mention = *mentions.get(constructor).ok_or(Wrong::Malformed)?;
         let (Some(mut telescope), _) = self.fields_of(node, mention)? else {
-            return Ok([None, None]);
+            return Ok(None);
         };
-        let mut found = [None, None];
         let mut position = 0;
         while telescope.given() < telescope.count() {
-            let type_ = self.parameter(&telescope)?;
-            for (at, wanted) in positions.iter().enumerate() {
-                if *wanted == position
-                    && let Value::Rigid(rigid) = self.weak_head(type_)?
-                {
-                    found[at] = Some(rigid);
-                }
+            if position == field {
+                let type_ = self.parameter(&telescope)?;
+                return Ok(match self.weak_head(type_)? {
+                    Value::Rigid(rigid) => Some(rigid),
+                    _ => None,
+                });
             }
             self.bind(&mut telescope)?;
             position += 1;
         }
-        Ok(found)
+        Ok(None)
     }
 
-    /// A constructor of `Layout` at these fields.
-    fn laid_constructor(
+    /// A node of `Layout`.
+    fn laid_node(
         &mut self,
         words: Words,
-        number: usize,
-        fields: &[Value<R::Unknown>],
+        node: LayoutNode<Value<R::Unknown>>,
     ) -> Result<Value<R::Unknown>, Wrong> {
-        let arguments = self.state.run_of(fields);
-        self.state
-            .constructed(&self.run, words.layout, number, arguments)
+        self.layout_value(words.layout, node)
     }
 
     /// A closed `Natural` of this value.
@@ -342,36 +316,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.number(words.natural, &digits)
     }
 
-    /// `.Scalar(kind, size, size)`.
+    /// `.Scalar(kind, size, size)`, the kind with whether a number is
+    /// signed.
     fn laid_scalar(
         &mut self,
         words: Words,
-        kind: usize,
-        signed: Option<bool>,
+        kind: ScalarKind<bool>,
         size: u64,
         niche: Option<Niche>,
         c: CType,
     ) -> Result<Laid<R::Unknown>, Wrong> {
-        let kind = match signed {
-            Some(signed) => {
-                let flag = if signed {
-                    scalar::SIGNED
-                } else {
-                    scalar::UNSIGNED
-                };
-                let flag = self
-                    .state
-                    .constructed(&self.run, words.flag, flag, Arguments::NONE)?;
-                let fields = self.state.run_of(&[flag]);
-                self.state
-                    .constructed(&self.run, words.kind, kind, fields)?
+        let kind = match kind {
+            ScalarKind::Number { signed } => {
+                let signed =
+                    self.state
+                        .constructed(&self.run, words.flag, flag(signed), Arguments::NONE)?;
+                ScalarKind::Number { signed }
             }
-            None => self
-                .state
-                .constructed(&self.run, words.kind, kind, Arguments::NONE)?,
+            ScalarKind::Byte {} => ScalarKind::Byte {},
+            ScalarKind::Address {} => ScalarKind::Address {},
+            ScalarKind::Code {} => ScalarKind::Code {},
         };
+        let kind = self.scalar_kind_value(words.kind, kind)?;
         let bytes = self.laid_number(words, u128::from(size));
-        let value = self.laid_constructor(words, shape::SCALAR, &[kind, bytes, bytes])?;
+        let value = self.laid_node(
+            words,
+            LayoutNode::Scalar {
+                kind,
+                size: bytes,
+                align: bytes,
+            },
+        )?;
         Ok(Laid {
             value,
             size,
@@ -384,13 +359,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The layout of a record of no byte: what a type of class `ghost` or
     /// `tracked` is, with its one link `.Erased(.End)` or none.
     fn laid_empty(&mut self, words: Words, erased: bool) -> Result<Laid<R::Unknown>, Wrong> {
-        let mut fields = self.laid_constructor(words, shape::END, &[])?;
+        let mut fields = self.laid_node(words, LayoutNode::End {})?;
         if erased {
-            fields = self.laid_constructor(words, shape::ERASED, &[fields])?;
+            fields = self.laid_node(words, LayoutNode::Erased { rest: fields })?;
         }
         let zero = self.laid_number(words, 0);
         let one = self.laid_number(words, 1);
-        let value = self.laid_constructor(words, shape::RECORD, &[fields, zero, one])?;
+        let value = self.laid_node(
+            words,
+            LayoutNode::Record {
+                fields,
+                size: zero,
+                align: one,
+            },
+        )?;
         Ok(Laid {
             value,
             size: 0,
@@ -434,7 +416,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 // A kind not stated is read off the function type.
                 match self.telescope_kind(&telescope) {
                     Ok(Kind::Runs) => self
-                        .laid_scalar(words, scalar::CODE, None, WORD, None, CType::Address)
+                        .laid_scalar(words, ScalarKind::Code {}, WORD, None, CType::Address)
                         .map(Some),
                     Ok(_) => Ok(None),
                     Err(Refusal::Stuck(unknown)) => {
@@ -492,7 +474,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             bytes: bytes as u8,
                             signed,
                         };
-                        self.laid_scalar(words, scalar::NUMBER, Some(signed), bytes, None, c)
+                        self.laid_scalar(words, ScalarKind::Number { signed }, bytes, None, c)
                             .map(Some)
                     }
                     Err(Refusal::Stuck(unknown)) => {
@@ -509,7 +491,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 };
                 return match (table, given.count) {
                     (Table::Byte, 0) => self
-                        .laid_scalar(words, scalar::BYTE, None, 1, None, CType::Byte)
+                        .laid_scalar(words, ScalarKind::Byte {}, 1, None, CType::Byte)
                         .map(Some),
                     (Table::Address, 1) => {
                         let niche = Niche {
@@ -520,8 +502,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         };
                         self.laid_scalar(
                             words,
-                            scalar::ADDRESS,
-                            None,
+                            ScalarKind::Address {},
                             WORD,
                             Some(niche),
                             CType::Address,
@@ -542,8 +523,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         let Some(size) = element.size.checked_mul(count_word) else {
                             return Ok(None);
                         };
-                        let value =
-                            self.laid_constructor(words, shape::ARRAY, &[element.value, count])?;
+                        let value = self.laid_node(
+                            words,
+                            LayoutNode::Array {
+                                element: element.value,
+                                count,
+                            },
+                        )?;
                         let c = element
                             .c
                             .map(|element| CType::Array(Box::new(element), count_word));
@@ -560,7 +546,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             return Ok(None);
                         };
                         let value =
-                            self.laid_constructor(words, shape::UNALIGNED, &[inner.value])?;
+                            self.laid_node(words, LayoutNode::Unaligned { inner: inner.value })?;
                         Ok(Some(Laid {
                             value,
                             size: inner.size,
@@ -577,8 +563,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             _ => return Ok(self.stuck_on(precision)),
                         };
                         let c = CType::Float { bytes: bytes as u8 };
-                        self.laid_scalar(words, scalar::NUMBER, Some(false), bytes, None, c)
-                            .map(Some)
+                        self.laid_scalar(
+                            words,
+                            ScalarKind::Number { signed: false },
+                            bytes,
+                            None,
+                            c,
+                        )
+                        .map(Some)
                     }
                     _ => Ok(None),
                 };
@@ -679,21 +671,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
         let align = records.iter().map(|record| record.align).max().unwrap_or(1);
         let largest = records.iter().map(|record| record.size).max().unwrap_or(0);
-        let mut chain =
-            self.laid_constructor(words, shape::LAST, &[records[records.len() - 1].value])?;
+        let mut chain = self.laid_node(
+            words,
+            LayoutNode::Last {
+                record: records[records.len() - 1].value,
+            },
+        )?;
         for record in records[..records.len() - 1].iter().rev() {
-            chain = self.laid_constructor(words, shape::CHOICE, &[record.value, chain])?;
+            chain = self.laid_node(
+                words,
+                LayoutNode::Choice {
+                    record: record.value,
+                    rest: chain,
+                },
+            )?;
         }
         if !needs_tag {
             let Some(size) = round_up(largest, align) else {
                 return Ok(None);
             };
-            let fields = [
-                chain,
-                self.laid_number(words, u128::from(size)),
-                self.laid_number(words, u128::from(align)),
-            ];
-            let value = self.laid_constructor(words, shape::UNTAGGED, &fields)?;
+            let node = LayoutNode::Untagged {
+                constructors: chain,
+                size: self.laid_number(words, u128::from(size)),
+                align: self.laid_number(words, u128::from(align)),
+            };
+            let value = self.laid_node(words, node)?;
             return Ok(Some(Laid {
                 value,
                 size,
@@ -717,16 +719,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let Some(size) = round_up(records[held].size, align) else {
                 return Ok(None);
             };
-            let fields = [
-                chain,
-                self.laid_number(words, held as u128),
-                self.laid_number(words, u128::from(niche.offset)),
-                self.laid_number(words, u128::from(niche.width)),
-                self.laid_number(words, low),
-                self.laid_number(words, u128::from(size)),
-                self.laid_number(words, u128::from(align)),
-            ];
-            let value = self.laid_constructor(words, shape::NICHE, &fields)?;
+            let node = LayoutNode::Niche {
+                constructors: chain,
+                held: self.laid_number(words, held as u128),
+                at: self.laid_number(words, u128::from(niche.offset)),
+                width: self.laid_number(words, u128::from(niche.width)),
+                low: self.laid_number(words, low),
+                size: self.laid_number(words, u128::from(size)),
+                align: self.laid_number(words, u128::from(align)),
+            };
+            let value = self.laid_node(words, node)?;
             // The values left out of the niche are the other constructors,
             // so a record of one address alone crosses as the address
             // that may be null (`language/compilation.md`, Declared
@@ -769,14 +771,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Ok(None);
         };
-        let fields = [
-            chain,
-            self.laid_number(words, u128::from(tag)),
-            self.laid_number(words, u128::from(start)),
-            self.laid_number(words, u128::from(size)),
-            self.laid_number(words, u128::from(align)),
-        ];
-        let value = self.laid_constructor(words, shape::TAGGED, &fields)?;
+        let node = LayoutNode::Tagged {
+            constructors: chain,
+            tag: self.laid_number(words, u128::from(tag)),
+            start: self.laid_number(words, u128::from(start)),
+            size: self.laid_number(words, u128::from(size)),
+            align: self.laid_number(words, u128::from(align)),
+        };
+        let value = self.laid_node(words, node)?;
         Ok(Some(Laid {
             value,
             size,
@@ -1100,20 +1102,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(size) = round_up(offset, align) else {
             return Ok(None);
         };
-        let mut chain = self.laid_constructor(words, shape::END, &[])?;
+        let mut chain = self.laid_node(words, LayoutNode::End {})?;
         for (field, at) in fields.iter().zip(&offsets).rev() {
             chain = match field {
                 Some(field) => {
                     let at = self.laid_number(words, u128::from(*at));
-                    self.laid_constructor(words, shape::FIELD, &[at, field.value, chain])?
+                    self.laid_node(
+                        words,
+                        LayoutNode::Field {
+                            offset: at,
+                            layout: field.value,
+                            rest: chain,
+                        },
+                    )?
                 }
-                None => self.laid_constructor(words, shape::ERASED, &[chain])?,
+                None => self.laid_node(words, LayoutNode::Erased { rest: chain })?,
             };
         }
         let size_value = self.laid_number(words, u128::from(size));
         let align_value = self.laid_number(words, u128::from(align));
-        let value =
-            self.laid_constructor(words, shape::RECORD, &[chain, size_value, align_value])?;
+        let value = self.laid_node(
+            words,
+            LayoutNode::Record {
+                fields: chain,
+                size: size_value,
+                align: align_value,
+            },
+        )?;
         // A C struct has the fields with bytes, in order.
         let c = if words.crossing {
             fields
@@ -1164,4 +1179,13 @@ fn round_up(value: u64, align: u64) -> Option<u64> {
     } else {
         value.checked_add(align - left)
     }
+}
+
+/// The first constructor of a shape that has a field of `kind`, and the
+/// place of that field.
+fn shaped<K: PartialEq>(shapes: &[&[K]], kind: K) -> Option<(usize, u32)> {
+    shapes.iter().enumerate().find_map(|(constructor, fields)| {
+        let field = fields.iter().position(|each| *each == kind)?;
+        Some((constructor, field as u32))
+    })
 }

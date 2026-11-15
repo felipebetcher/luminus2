@@ -1,0 +1,193 @@
+//! A node of a value of `Layout`, and the kind of a scalar: the one
+//! place their constructors are numbered (`language/memory.md`, Layout;
+//! the prelude, `Layout` and `Scalar`).
+//!
+//! `layout.rs` writes a layout through `Check::layout_value`; `rep.rs`,
+//! the decider of `Valid` and whoever else reads one read it through
+//! `Check::layout_node` and `Check::scalar_kind`; `known.rs` checks the
+//! library's `Layout` against `LayoutNode::SHAPES`. So which number is
+//! which constructor, and which fields it has, is written once, in the
+//! table of `layout_nodes!` below.
+//!
+//! Time: O(the fields of the node), beside the weak head of the value.
+//! Space: the fields.
+
+use crate::rules::check::Check;
+use crate::rules::run::{Run, Wrong};
+use crate::rules::value::{Arguments, Rigid, Value};
+
+/// What a field of a constructor of `Layout` is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum LayoutField {
+    /// A `Layout`.
+    Itself,
+    /// A `Natural`.
+    Number,
+    /// The kind of a scalar.
+    Scalar,
+}
+
+/// The number of a constructor and its fields.
+type Numbered<U> = (u32, Vec<Value<U>>);
+
+/// What a field of a kind of a scalar is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ScalarField {
+    /// The flag of a number: a `type` of two constructors of no field.
+    Flag,
+}
+
+/// A `type` of no parameter as an enum of its constructors, each with
+/// its number and its fields: the enum, the shape of each constructor,
+/// and its reading both ways.
+macro_rules! constructors {
+    (
+        $(#[$meta:meta])* $enum:ident of $shape:ident:
+        $($number:literal $name:ident { $($field:ident: $kind:ident),* })*
+    ) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub enum $enum<V> {
+            $($name { $($field: V),* },)*
+        }
+
+        impl<V: Copy> $enum<V> {
+            /// The fields of each constructor, by its number.
+            pub(crate) const SHAPES: &'static [&'static [$shape]] =
+                &[$(&[$($shape::$kind),*]),*];
+
+            /// Its number and its fields in order.
+            fn parts(self) -> (usize, Vec<V>) {
+                match self {
+                    $(Self::$name { $($field),* } => ($number, vec![$($field),*]),)*
+                }
+            }
+
+            /// The constructor of a number at its fields; none where they
+            /// are no constructor.
+            fn from_parts(number: u32, fields: &[V]) -> Option<Self> {
+                match (number, fields) {
+                    $(($number, &[$($field),*]) => Some(Self::$name { $($field),* }),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+constructors! {
+    /// A constructor of `Layout` with its fields.
+    LayoutNode of LayoutField:
+    0 Scalar { kind: Scalar, size: Number, align: Number }
+    1 Array { element: Itself, count: Number }
+    2 Unaligned { inner: Itself }
+    3 Record { fields: Itself, size: Number, align: Number }
+    4 Field { offset: Number, layout: Itself, rest: Itself }
+    5 Erased { rest: Itself }
+    6 End {}
+    7 Tagged { constructors: Itself, tag: Number, start: Number, size: Number, align: Number }
+    8 Untagged { constructors: Itself, size: Number, align: Number }
+    9 Choice { record: Itself, rest: Itself }
+    10 Last { record: Itself }
+    11 Niche {
+        constructors: Itself,
+        held: Number,
+        at: Number,
+        width: Number,
+        low: Number,
+        size: Number,
+        align: Number
+    }
+}
+
+constructors! {
+    /// The kind of a scalar: a number, whose flag is `.Yes` where it is
+    /// signed, a byte, an address, code.
+    ScalarKind of ScalarField:
+    0 Number { signed: Flag }
+    1 Byte {}
+    2 Address {}
+    3 Code {}
+}
+
+/// The number of the constructor of the flag of a number: `.Yes` for
+/// signed, `.No` for unsigned.
+pub(crate) fn flag(signed: bool) -> usize {
+    if signed { 0 } else { 1 }
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// The node a value of `Layout` is at its weak head; none where it
+    /// is no constructor.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn layout_node(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<LayoutNode<Value<R::Unknown>>>, Wrong> {
+        Ok(self
+            .constructor_and_fields(value)?
+            .and_then(|(number, fields)| LayoutNode::from_parts(number, &fields)))
+    }
+
+    /// The kind a value of the kind of a scalar is at its weak head; none
+    /// where it is no constructor.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn scalar_kind(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<ScalarKind<Value<R::Unknown>>>, Wrong> {
+        Ok(self
+            .constructor_and_fields(value)?
+            .and_then(|(number, fields)| ScalarKind::from_parts(number, &fields)))
+    }
+
+    /// The node of `Layout`, a value of its former `layout`.
+    pub(crate) fn layout_value(
+        &mut self,
+        layout: Rigid,
+        node: LayoutNode<Value<R::Unknown>>,
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        let (number, fields) = node.parts();
+        let arguments = self.state.run_of(&fields);
+        self.state.constructed(&self.run, layout, number, arguments)
+    }
+
+    /// The kind of a scalar, a value of its former `kind`.
+    pub(crate) fn scalar_kind_value(
+        &mut self,
+        kind: Rigid,
+        node: ScalarKind<Value<R::Unknown>>,
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        let (number, fields) = node.parts();
+        let arguments = self.state.run_of(&fields);
+        self.state.constructed(&self.run, kind, number, arguments)
+    }
+
+    /// The number of the constructor a value of a `type` of no parameter
+    /// is at its weak head, and its fields.
+    fn constructor_and_fields(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<Numbered<R::Unknown>>, Wrong> {
+        let value = self.weak_head(value)?;
+        let Some((node, number)) = self.state.constructor_of(&self.run, value)? else {
+            return Ok(None);
+        };
+        let given = node.arguments.unwrap_or(Arguments::NONE);
+        let fields = (0..given.count)
+            .map(|position| {
+                self.state
+                    .region
+                    .value(given.start + position)
+                    .ok_or(Wrong::Malformed)
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Some((number, fields)))
+    }
+}

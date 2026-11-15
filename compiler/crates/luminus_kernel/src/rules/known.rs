@@ -25,6 +25,7 @@ use luminus_terms::{
 
 use crate::rules::check::Check;
 use crate::rules::class::Held;
+use crate::rules::layout_node::{LayoutField, LayoutNode, ScalarKind};
 
 /// A known name applied: the name, and its arguments.
 pub type KnownApplied<U> = (Known, Vec<Value<U>>);
@@ -1808,7 +1809,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `language/memory.md` says (`layout.rs`), with a kind of scalar of
     /// four constructors, the first holding a flag of two of no field.
     fn is_layout(&mut self, global: Global) -> Rule<'s, bool, R> {
-        use LayoutField::{Itself, Number, Scalar};
         if !matches!(
             self.state.declaration(&self.run, global, Part::Kind),
             Some(Declaration::External { .. })
@@ -1830,20 +1830,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         }
         let layout = layout.global();
-        let shapes: [&[LayoutField]; 12] = [
-            &[Scalar, Number, Number],
-            &[Itself, Number],
-            &[Itself],
-            &[Itself, Number, Number],
-            &[Number, Itself, Itself],
-            &[Itself],
-            &[],
-            &[Itself, Number, Number, Number, Number],
-            &[Itself, Number, Number],
-            &[Itself, Itself],
-            &[Itself],
-            &[Itself, Number, Number, Number, Number, Number, Number],
-        ];
+        let shapes = LayoutNode::<Value<R::Unknown>>::SHAPES;
         let Some((_, 0)) = self.former_type(layout)? else {
             return Ok(false);
         };
@@ -1865,11 +1852,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if !self.is_bare(result, layout)? {
                 return Ok(false);
             }
-            for (field, kind) in fields.into_iter().zip(shape) {
+            for (field, kind) in fields.into_iter().zip(shape.iter()) {
                 let holds = match kind {
-                    Itself => self.is_bare(field, layout)?,
-                    Number => self.known_head(field)? == Some(Known::Natural),
-                    Scalar => self.is_scalar_kind(field)?,
+                    LayoutField::Itself => self.is_bare(field, layout)?,
+                    LayoutField::Number => self.known_head(field)? == Some(Known::Natural),
+                    LayoutField::Scalar => self.is_scalar_kind(field)?,
                 };
                 if !holds {
                     return Ok(false);
@@ -1891,7 +1878,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         }
         let kind = node.global();
-        if !self.has_fields(kind, &[1, 0, 0, 0])? {
+        let counts: Vec<u32> = ScalarKind::<Value<R::Unknown>>::SHAPES
+            .iter()
+            .map(|shape| shape.len() as u32)
+            .collect();
+        if !self.has_fields(kind, &counts)? {
             return Ok(false);
         }
         let number = self.constructor_types(kind)?[0];
@@ -2166,15 +2157,4 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // alone, `Some` of it and of one field.
         Ok(self.opened_binders(none, 1)?.is_some() && self.opened_binders(some, 2)?.is_some())
     }
-}
-
-/// What a field of a constructor of `Layout` holds.
-#[derive(Clone, Copy)]
-enum LayoutField {
-    /// A `Layout`.
-    Itself,
-    /// A `Natural`.
-    Number,
-    /// The kind of a scalar.
-    Scalar,
 }

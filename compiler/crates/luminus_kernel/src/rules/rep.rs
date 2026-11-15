@@ -33,33 +33,12 @@
 use luminus_terms::{Known, RepWord, Stating, Table};
 
 use crate::rules::check::Check;
+use crate::rules::layout_node::{LayoutNode, ScalarKind};
 use crate::rules::run::{Run, Wrong};
 use crate::rules::value::{Arguments, Elimination, Mention, RigidNode, Value};
 
-/// The constructors of `Layout`, by number (`layout.rs`).
-mod shape {
-    pub(super) const SCALAR: u32 = 0;
-    pub(super) const ARRAY: u32 = 1;
-    pub(super) const RECORD: u32 = 3;
-    pub(super) const FIELD: u32 = 4;
-    pub(super) const ERASED: u32 = 5;
-    pub(super) const END: u32 = 6;
-    pub(super) const TAGGED: u32 = 7;
-    pub(super) const UNTAGGED: u32 = 8;
-    pub(super) const CHOICE: u32 = 9;
-    pub(super) const LAST: u32 = 10;
-    pub(super) const NICHE: u32 = 11;
-}
-
-/// The kinds of a scalar, by number.
-mod scalar {
-    pub(super) const NUMBER: u32 = 0;
-    pub(super) const BYTE: u32 = 1;
-    pub(super) const ADDRESS: u32 = 2;
-}
-
-/// A constructor's number, or a former, with the values it is given.
-type Applied<H, U> = Option<(H, Vec<Value<U>>)>;
+/// A former with the values it is given.
+type Applied<U> = Option<(RigidNode, Vec<Value<U>>)>;
 
 /// The fields of a constructor a value is, with its number.
 type ConstructedFields<U> = Option<(Fields<U>, u32)>;
@@ -149,31 +128,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.result(&telescope)
     }
 
-    /// The constructor of `Layout` a layout is, with its fields; none
-    /// where it is stuck.
-    fn link(&mut self, layout: Value<R::Unknown>) -> Result<Applied<u32, R::Unknown>, Wrong> {
-        let layout = self.weak_head(layout)?;
-        let Some((node, number)) = self.state.constructor_of(&self.run, layout)? else {
-            return Ok(None);
-        };
-        let given = node.arguments.unwrap_or(Arguments::NONE);
-        let mut fields = Vec::with_capacity(given.count as usize);
-        for position in 0..given.count {
-            fields.push(
-                self.state
-                    .region
-                    .value(given.start + position)
-                    .ok_or(Wrong::Malformed)?,
-            );
-        }
-        Ok(Some((number, fields)))
-    }
-
     /// The former and the arguments of a type at its weak head.
-    fn former_of(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Result<Applied<RigidNode, R::Unknown>, Wrong> {
+    fn former_of(&mut self, type_: Value<R::Unknown>) -> Result<Applied<R::Unknown>, Wrong> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -202,21 +158,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         laid: Value<R::Unknown>,
         result: Value<R::Unknown>,
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        let Some((number, fields)) = self.link(laid)? else {
+        let Some(node) = self.layout_node(laid)? else {
             return Ok(None);
         };
         let Some((former, arguments)) = self.former_of(type_)? else {
             // A tuple type is a record.
-            return match (number, &fields[..]) {
-                (shape::RECORD, [chain, ..]) => {
-                    self.record_rep(rep, type_, Fields::Projected(value), *chain, result)
+            return match node {
+                LayoutNode::Record { fields, .. } => {
+                    self.record_rep(rep, type_, Fields::Projected(value), fields, result)
                 }
                 _ => Ok(None),
             };
         };
-        match (number, &fields[..]) {
-            (shape::SCALAR, [kind, ..]) => {
-                let Some((kind, _)) = self.link(*kind)? else {
+        match node {
+            LayoutNode::Scalar { kind, .. } => {
+                let Some(kind) = self.scalar_kind(kind)? else {
                     return Ok(None);
                 };
                 let table = match self.known_name(former.global()) {
@@ -224,7 +180,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     _ => None,
                 };
                 match (kind, table) {
-                    (scalar::NUMBER, None)
+                    (ScalarKind::Number { .. }, None)
                         if matches!(
                             self.known_name(former.global()),
                             Some(Known::FixedInteger { .. })
@@ -235,7 +191,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         };
                         self.rep_word(member, RepWord::Integer, &[sign, width, value], result)
                     }
-                    (scalar::BYTE, Some(Table::Byte)) => {
+                    (ScalarKind::Byte {}, Some(Table::Byte)) => {
                         // The type is `List(Byte)`, the list of the byte.
                         let Some((list, items)) = self.former_of(result)? else {
                             return Ok(None);
@@ -255,7 +211,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             self.state.constructed(&self.run, list_rigid, 1, fields)?,
                         ))
                     }
-                    (scalar::ADDRESS, Some(Table::Address)) => {
+                    (ScalarKind::Address {}, Some(Table::Address)) => {
                         let [pointed] = arguments[..] else {
                             return Ok(None);
                         };
@@ -264,13 +220,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     _ => Ok(None),
                 }
             }
-            (shape::ARRAY, _) => {
+            LayoutNode::Array { .. } => {
                 let [element, _] = arguments[..] else {
                     return Ok(None);
                 };
                 self.rep_word(member, RepWord::Cells, &[element, value], result)
             }
-            (shape::RECORD, [chain, ..]) => {
+            LayoutNode::Record { fields: chain, .. } => {
                 let fields = match self.record(type_)? {
                     Some(_) => Fields::Projected(value),
                     // The one constructor built of several.
@@ -279,13 +235,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         None => return Ok(None),
                     },
                 };
-                self.record_rep(rep, type_, fields, *chain, result)
+                self.record_rep(rep, type_, fields, chain, result)
             }
-            (shape::TAGGED | shape::UNTAGGED | shape::NICHE, [chain, ..]) => {
+            LayoutNode::Tagged { constructors, .. }
+            | LayoutNode::Untagged { constructors, .. }
+            | LayoutNode::Niche { constructors, .. } => {
                 let Some((fields, constructor)) = self.constructed_fields(former, value)? else {
                     return Ok(None);
                 };
-                self.choice_rep(rep, type_, fields, constructor, *chain, result)
+                self.choice_rep(rep, type_, fields, constructor, constructors, result)
             }
             _ => Ok(None),
         }
@@ -332,12 +290,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut at = 0;
         let record = loop {
             self.state.step()?;
-            let Some((number, links)) = self.link(chain)? else {
-                return Ok(None);
-            };
-            match (number, &links[..]) {
-                (shape::LAST, [record]) if at == constructor => break *record,
-                (shape::CHOICE, [record, rest]) => {
+            match self.layout_node(chain)? {
+                Some(LayoutNode::Last { record }) if at == constructor => break record,
+                Some(LayoutNode::Choice { record, rest }) => {
                     let Some((sides, sided)) = self.former_of(result)? else {
                         return Ok(None);
                     };
@@ -345,7 +300,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         return Ok(None);
                     };
                     if at == constructor {
-                        let Some(inner) = self.chosen_record(rep, type_, fields, *record, this)?
+                        let Some(inner) = self.chosen_record(rep, type_, fields, record, this)?
                         else {
                             return Ok(None);
                         };
@@ -353,7 +308,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         return self.wrapped(around, value);
                     }
                     around.push((sides, [this, other]));
-                    chain = *rest;
+                    chain = rest;
                     result = other;
                     at += 1;
                 }
@@ -404,10 +359,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         record: Value<R::Unknown>,
         result: Value<R::Unknown>,
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        let Some((shape::RECORD, links)) = self.link(record)? else {
-            return Ok(None);
-        };
-        let Some(chain) = links.first().copied() else {
+        let Some(LayoutNode::Record { fields: chain, .. }) = self.layout_node(record)? else {
             return Ok(None);
         };
         self.record_rep(rep, type_, fields, chain, result)
@@ -443,11 +395,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut position = 0u32;
         let unit = loop {
             self.state.step()?;
-            let Some((number, links)) = self.link(chain)? else {
-                return Ok(None);
-            };
-            match (number, &links[..]) {
-                (shape::END, []) => {
+            match self.layout_node(chain)? {
+                Some(LayoutNode::End {}) => {
                     let Some((unit, _)) = self.former_of(result)? else {
                         return Ok(None);
                     };
@@ -458,7 +407,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         .state
                         .constructed(&self.run, unit, 0, Arguments::NONE)?;
                 }
-                (shape::ERASED, [rest]) => {
+                Some(LayoutNode::Erased { rest }) => {
                     let Some(field) = self.field_at(fields, position)? else {
                         return Ok(None);
                     };
@@ -466,9 +415,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         self.give(telescope, field)?;
                     }
                     position += 1;
-                    chain = *rest;
+                    chain = rest;
                 }
-                (shape::FIELD, [_, _, rest]) => {
+                Some(LayoutNode::Field { rest, .. }) => {
                     let Some(field) = self.field_at(fields, position)? else {
                         return Ok(None);
                     };
@@ -492,7 +441,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.give(&mut pair, head)?;
                     result = self.parameter(&pair)?;
                     position += 1;
-                    chain = *rest;
+                    chain = rest;
                 }
                 _ => return Ok(None),
             }

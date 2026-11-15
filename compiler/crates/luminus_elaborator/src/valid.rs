@@ -56,7 +56,7 @@
 //! deep, which the kernel types nesting once a cell: its stack bounds it,
 //! and refuses past that bound.
 
-use luminus_kernel::{LiteralShape, Shape, Value};
+use luminus_kernel::{LayoutNode, LiteralShape, ScalarKind, Shape, Value};
 use luminus_terms::{Declaration, Read, Target, Unknown};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
@@ -67,26 +67,6 @@ use crate::elaboration::{Ck, Elab};
 use crate::names::At;
 use crate::roles::Role;
 use crate::unify::Own;
-
-/// The constructors of `Layout`, by number (the prelude, `Layout`).
-mod shape {
-    pub(super) const SCALAR: u32 = 0;
-    pub(super) const ARRAY: u32 = 1;
-    pub(super) const RECORD: u32 = 3;
-    pub(super) const FIELD: u32 = 4;
-    pub(super) const END: u32 = 6;
-    pub(super) const TAGGED: u32 = 7;
-    pub(super) const NICHE: u32 = 11;
-    pub(super) const CHOICE: u32 = 9;
-    pub(super) const LAST: u32 = 10;
-}
-
-/// The kinds of a scalar, by number.
-mod scalar {
-    pub(super) const NUMBER: u32 = 0;
-    pub(super) const BYTE: u32 = 1;
-    pub(super) const ADDRESS: u32 = 2;
-}
 
 /// The decider of `Valid(T, bytes)` (`deciders.rs`).
 pub(crate) fn valid(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
@@ -466,9 +446,7 @@ fn read(
         return Ok(Err(NOT_WHOLE));
     };
     // An array: its cells, and the lemma that reads them.
-    if let Some((shape::ARRAY, fields)) = link(check, layout)?
-        && let [element, count] = fields[..]
-    {
+    if let Some(LayoutNode::Array { element, count }) = check.layout_node(layout)? {
         let Some((element_type, length)) = array_parts(check, held)? else {
             return Ok(Err(NOT_READ));
         };
@@ -640,30 +618,24 @@ fn layout_of(check: &mut Ck<'_>, held: Value<Unknown>) -> Elab<Option<Value<Unkn
         return Ok(None);
     };
     let weak = check.weak_head(layout)?;
-    Ok(link(check, weak)?.map(|_| weak))
+    Ok(check.layout_node(weak)?.map(|_| weak))
 }
 
-/// The constructor of `Layout`, or of a kind of scalar, a value is, with
-/// its fields; none where it is no constructor.
-fn link(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<(u32, Vec<Value<Unknown>>)>> {
+/// The number of the constructor a value is; none where it is no
+/// constructor.
+fn constructor_number(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<u32>> {
     let weak = check.weak_head(value)?;
-    let (Shape::Rigid(mentioned, arguments), _) = check.shape(weak)? else {
+    let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
         return Ok(None);
     };
     let declaration = match mentioned.block {
         Some(block) => block.declaration(mentioned.member),
         None => check.run().writer.declaration(mentioned.member),
     };
-    let Some(Declaration::Constructor { number, .. }) = declaration else {
-        return Ok(None);
-    };
-    let mut fields = Vec::new();
-    if let Some(arguments) = arguments {
-        for position in 0..arguments.count() {
-            fields.push(check.argument_at(arguments, position)?);
-        }
-    }
-    Ok(Some((number, fields)))
+    Ok(match declaration {
+        Some(Declaration::Constructor { number, .. }) => Some(number),
+        _ => None,
+    })
 }
 
 /// The number a value is, where it is a closed `Natural`, `.Successor`
@@ -717,7 +689,7 @@ fn is_whole(check: &mut Ck<'_>, held: Value<Unknown>) -> Elab<bool> {
         return Ok(false);
     };
     let whole = check.member_at(whole, &[layout])?;
-    Ok(matches!(link(check, whole)?, Some((0, _))))
+    Ok(constructor_number(check, whole)? == Some(0))
 }
 
 /// `size(T)` as a closed number.
@@ -808,13 +780,13 @@ fn value_here(
     cells: &Cells,
     start: usize,
 ) -> Elab<Option<Value<Unknown>>> {
-    let Some((number, fields)) = link(check, layout)? else {
+    let Some(node) = check.layout_node(layout)? else {
         return Ok(None);
     };
-    match (number, &fields[..]) {
-        (shape::SCALAR, [kind, size, _]) => {
-            let size_value = *size;
-            let (Some((kind, _)), Some(size)) = (link(check, *kind)?, closed_number(check, *size)?)
+    match node {
+        LayoutNode::Scalar { kind, size, .. } => {
+            let size_value = size;
+            let (Some(kind), Some(size)) = (check.scalar_kind(kind)?, closed_number(check, size)?)
             else {
                 return Ok(None);
             };
@@ -825,10 +797,10 @@ fn value_here(
                         return Ok(None);
                     };
                     return match kind {
-                        scalar::NUMBER => {
+                        ScalarKind::Number { .. } => {
                             numbered_integer(check, reading, held, *values, at, size_value)
                         }
-                        scalar::BYTE => numbered_byte(check, reading, *values, at),
+                        ScalarKind::Byte {} => numbered_byte(check, reading, *values, at),
                         _ => Ok(None),
                     };
                 }
@@ -837,19 +809,26 @@ fn value_here(
                 return Ok(None);
             };
             match kind {
-                scalar::NUMBER => integer(check, reading, held, bytes),
-                scalar::BYTE => match bytes {
+                ScalarKind::Number { .. } => integer(check, reading, held, bytes),
+                ScalarKind::Byte {} => match bytes {
                     [content] => contents::initialized_value(check, *content),
                     _ => Ok(None),
                 },
-                scalar::ADDRESS => address(check, reading, held, bytes),
+                ScalarKind::Address {} => address(check, reading, held, bytes),
                 _ => Ok(None),
             }
         }
-        (shape::RECORD, [chain, ..]) => record(check, reading, held, *chain, cells, start, None),
-        (shape::TAGGED, [constructors, tag, begin, ..]) => {
+        LayoutNode::Record { fields, .. } => {
+            record(check, reading, held, fields, cells, start, None)
+        }
+        LayoutNode::Tagged {
+            constructors,
+            tag,
+            start: begin,
+            ..
+        } => {
             let (Some(tag), Some(begin)) =
-                (closed_number(check, *tag)?, closed_number(check, *begin)?)
+                (closed_number(check, tag)?, closed_number(check, begin)?)
             else {
                 return Ok(None);
             };
@@ -866,13 +845,7 @@ fn value_here(
                 .iter()
                 .rev()
                 .fold(0u64, |number, digit| (number << 8) | u64::from(*digit));
-            let Some(record_layout) = chosen_record(check, *constructors, chosen)? else {
-                return Ok(None);
-            };
-            let Some((shape::RECORD, record_fields)) = link(check, record_layout)? else {
-                return Ok(None);
-            };
-            let Some(chain) = record_fields.first().copied() else {
+            let Some(chain) = chosen_record(check, constructors, chosen)? else {
                 return Ok(None);
             };
             record(
@@ -885,12 +858,19 @@ fn value_here(
                 Some(chosen as usize),
             )
         }
-        (shape::NICHE, [constructors, held_number, niche, width, low, ..]) => {
+        LayoutNode::Niche {
+            constructors,
+            held: held_number,
+            at: niche,
+            width,
+            low,
+            ..
+        } => {
             let (Some(held_number), Some(niche), Some(width), Some(low)) = (
-                closed_number(check, *held_number)?,
-                closed_number(check, *niche)?,
-                closed_number(check, *width)?,
-                closed_number(check, *low)?,
+                closed_number(check, held_number)?,
+                closed_number(check, niche)?,
+                closed_number(check, width)?,
+                closed_number(check, low)?,
             ) else {
                 return Ok(None);
             };
@@ -927,13 +907,7 @@ fn value_here(
                 }
                 None => held_number,
             };
-            let Some(record_layout) = chosen_record(check, *constructors, chosen)? else {
-                return Ok(None);
-            };
-            let Some((shape::RECORD, record_fields)) = link(check, record_layout)? else {
-                return Ok(None);
-            };
-            let Some(chain) = record_fields.first().copied() else {
+            let Some(chain) = chosen_record(check, constructors, chosen)? else {
                 return Ok(None);
             };
             record(
@@ -950,7 +924,8 @@ fn value_here(
     }
 }
 
-/// The record of the constructor `chosen` in a chain of choices.
+/// The chain of fields of the record of the constructor `chosen` in a
+/// chain of choices.
 fn chosen_record(
     check: &mut Ck<'_>,
     chain: Value<Unknown>,
@@ -958,22 +933,21 @@ fn chosen_record(
 ) -> Elab<Option<Value<Unknown>>> {
     let mut chain = chain;
     let mut at = 0u64;
-    loop {
-        match link(check, chain)? {
-            Some((shape::CHOICE, links)) => {
-                let [record, rest] = links[..] else {
-                    return Ok(None);
-                };
-                if at == chosen {
-                    return Ok(Some(record));
-                }
+    let record = loop {
+        match check.layout_node(chain)? {
+            Some(LayoutNode::Choice { record, .. }) if at == chosen => break record,
+            Some(LayoutNode::Choice { rest, .. }) => {
                 chain = rest;
                 at += 1;
             }
-            Some((shape::LAST, links)) if at == chosen => return Ok(links.first().copied()),
+            Some(LayoutNode::Last { record }) if at == chosen => break record,
             _ => return Ok(None),
         }
-    }
+    };
+    Ok(match check.layout_node(record)? {
+        Some(LayoutNode::Record { fields, .. }) => Some(fields),
+        _ => None,
+    })
 }
 
 /// The closed numbers of full bytes `number(n)`.
@@ -1390,12 +1364,13 @@ fn record(
     let mut fields = Vec::new();
     let mut chain = chain;
     loop {
-        match link(check, chain)? {
-            Some((shape::END, _)) => break,
-            Some((shape::FIELD, links)) => {
-                let [offset, layout, rest] = links[..] else {
-                    return Ok(None);
-                };
+        match check.layout_node(chain)? {
+            Some(LayoutNode::End {}) => break,
+            Some(LayoutNode::Field {
+                offset,
+                layout,
+                rest,
+            }) => {
                 let Some(offset) = closed_number(check, offset)? else {
                     return Ok(None);
                 };

@@ -788,6 +788,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the constructors that can be built (`built.rs`). It is
   stuck where a part is, and at a `type` that holds itself in a field
   not behind an address, read on the field as declared.
+- `layout_node.rs` is a node of a value of `Layout` and a kind of a
+  scalar as enums (`LayoutNode`, `ScalarKind`), the one place their
+  constructors are numbered: `layout.rs` writes a layout through it,
+  `rep.rs` and the decider of `Valid` read one through it
+  (`Check::layout_node`, `Check::scalar_kind`), and `known.rs` checks
+  the library's `Layout` against its shapes.
 - `built.rs` is rule 5 of Rules: whether a value of a type can be
   built, yes, never or not known, as a property of the walk; a `type` met
   again builds nothing. `Check::built` asks it of a type, and
