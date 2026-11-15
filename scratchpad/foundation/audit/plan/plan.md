@@ -30,11 +30,10 @@ defect written again (`units.md`), and starts from a program or a
 measure that shows it. `audit/s4/review.md` holds the causes with their
 instances.
 
-1. **An answer carries what it read** (cause 1): steps 2 and 3 of unit
-   62, below and in `scratchpad/foundation/unit-62.md`. The quiet
-   callers that take `Quietly::Blocked` for a failure (`measure.rs`,
-   `contents.rs`, `tokens/request.rs`) wait. Units 26, 33, 40 and 41
-   stand on it.
+1. **An answer carries what it read** (cause 1): step 3 of unit 62,
+   below and in `scratchpad/foundation/unit-62.md`, which says what
+   step 2 built and what it hands on. Units 26, 33, 40 and 41 stand on
+   it.
 2. **A use is counted where the value ends, not where it was walked.**
    `only = function (count: ghost Natural) -> u64 { match count { other
    { 0 } } };` is LUS4001 and `other = count; 0` passes, with one term
@@ -89,9 +88,10 @@ instances.
 
 #### 62. What an answer read
 
-Step 1 of its three is on `main` (one maker of each "no":
-`Check::different`, `Failure::refuted`, `Quietly::Blocked`). Steps 2 and
-3 are in `scratchpad/foundation/unit-62.md`.
+Steps 1 and 2 of its three are on `main` (one maker of each "no":
+`Check::different`, `Failure::refuted`, `Quietly::Blocked`; one driver
+of stages, `unify.rs`, `stages`). Step 3 is in
+`scratchpad/foundation/unit-62.md`.
 
 - **Subject.** Cause 1 of `audit/s4/review.md`, with the one driver of
   stages of cause 3, which needs its answer type. The design is in the
@@ -184,6 +184,21 @@ Step 1 of its three is on `main` (one maker of each "no":
     through the former's `Fractional` instance, as this unit builds.
   - Inside an argument open in part, a fixed piece is compared by
     conversion only, not by decided equality.
+- **From unit 62.** A request whose answer the deciders cannot give
+  yet waits, and writes its moves once it is answered. The program
+  (`audit/s4/review.md`, §1, `tokens/moves.rs:69`): `big = at_most(n =
+  _, ...)` gives `half_of(?n) <= p`, `?n` is `k` only when the
+  definition ends, and `keep(at = at, p = 1/3)` needs `1/3 < p` from
+  `big`. Accepted is right. Today the search stops with LUS2002 at the
+  call (`request.rs`, `prove`, `Quietly::Blocked`). Waiting needs two
+  things, and the search has neither. First, the request's moves
+  reserved in front of the call (`Check::reserve`, a statement whose
+  part is walked once answered): the call itself cannot wait as a walk,
+  since the request is asked inside its rule after the other arguments
+  are walked. Second, every later request at that address waiting on
+  the first: `Check::spent` reads the count's log, which holds no use of
+  `h` until the reserved part is walked
+  (`scratchpad/foundation/unit-62.md`, "The moves program").
 - **Removes a table** (cause 4 of `audit/s4/review.md`): budget for library
   lemmas that never stood, which the table let the compiler use unchecked.
 - **Library and model.**
