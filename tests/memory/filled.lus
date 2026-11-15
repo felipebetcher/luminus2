@@ -14,8 +14,17 @@ taken = function (n: Natural, a: ghost Array(u64, n), all: Filled(a), k: Natural
 of_contents = function (l: List(u64), long: length(l) == 3) -> Natural { a: ghost Array(u64, 3) = contents(l); f: Filled(a) = _; 0 };
 by_fact = function (T: Type, x: T, h: Filled(x)) -> Filled(x) { _ };
 by_solid = function (T: Type, x: T, h: Solid(T)) -> Filled(x) { _ };
-// A function whose result is `Filled` is erased: nothing in it is in hand.
+// A value in hand is filled; a function whose result is `Filled` is
+// erased, so nothing in it is in hand.
+in_hand = function (a: Array(u64, 3)) -> u64 { f: Filled(a) = _; 0 };
 not_in_hand = function (a: Array(u64, 3)) -> Filled(a) { _ }; //~ ERROR LUS4005
+// A rule the library states: an element of filled contents is filled.
+element = function (items: List(Array(u64, 2)), i: Natural, inside: i < length(items), all: FilledCells(contents(items))) -> Natural {
+    f: Filled(nth(items, i, inside)) = _;
+    0
+};
+// Under binders: `Solid` is a function type to `Filled`.
+under_binders = function () -> Natural { f: FilledCells(T = u64, contents([1, 2])) = _; 0 };
 empty_cell = function () -> Natural { a: ghost Array(u64, 2) = [.Uninitialized, 2]; f: Filled(a) = _; 0 }; //~ ERROR LUS4005
 unknown_layout = function (T: Type, x: ghost T) -> Filled(x) { _ }; //~ ERROR LUS4005
 solid_array = function () -> Solid(Array(u8, 2)) { _ }; //~ ERROR LUS4005

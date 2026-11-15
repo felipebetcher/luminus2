@@ -1,0 +1,49 @@
+// `Full` (proofs.md, Contents, `Full` and `Filled`): a hole of it is the
+// constructor at `v` with `Filled(v)` a part, or a rule the library states,
+// as a cell of filled cells below their length.
+(Pointer, Access, read_at) = std.memory;
+
+// `Full` of a value: a fact `Filled`, `Solid`, a value in hand, cells as written.
+by_fact = function (T: Type, x: T, h: Filled(x)) -> Full(Content(T).Initialized(x)) { _ };
+by_solid = function (T: Type, x: T, h: Solid(T)) -> Full(Content(T).Initialized(x)) { _ };
+in_hand = function (a: Array(u64, 3)) -> u64 { f: Full(Content(Array(u64, 3)).Initialized(a)) = _; 0 };
+// A function whose result is a proof is erased (theory.md, Three kinds of
+// function), so its parameter is held `ghost` and is not in hand.
+in_hand_erased = function (a: Array(u64, 3)) -> Full(Content(Array(u64, 3)).Initialized(a)) { _ }; //~ ERROR LUS4005
+replicated = function (n: Natural, x: u64) -> Full(Content(Array(u64, n)).Initialized([.Initialized(x); n])) { _ };
+updated = function (n: Natural, a: ghost Array(u64, n), all: Filled(a), i: Natural) -> Full(Content(Array(u64, n)).Initialized(update(a, i, .Initialized(5)))) { _ };
+
+// `Full` of a cell of filled cells below their length.
+cell = function (n: Natural, cells: ghost Array(u64, n), all: FilledCells(cells), i: Natural, below: i < n) -> Full(content_at(cells, i)) { _ };
+cell_below_length = function (n: Natural, cells: ghost Array(u64, n), all: FilledCells(cells), i: Natural, below: i < length(cells)) -> Full(content_at(cells, i)) { _ };
+cell_of_list = function (cells: List(Content(u64)), all: FilledCells(cells), i: Natural, below: i < length(cells)) -> Full(content_at(cells, i)) { _ };
+past_the_end = function (n: Natural, cells: ghost Array(u64, n), all: FilledCells(cells)) -> Full(content_at(cells, n)) { _ }; //~ ERROR LUS4005
+
+// A read of a filled array at an open index.
+read = function (n: Natural, at: Pointer(Array(u64, n)), cells: ghost Array(u64, n), all: FilledCells(cells), i: u64, inside: natural(i) < n, held: Access(at, cells))
+    -> (got: u64, held: Access(at, cells)) {
+    (got, same, access) = read_at(at = at, i = i, access = held);
+    (got = got, held = access)
+};
+
+// Across a written cell: the rule of `update` gives the cells filled.
+split = function (n: Natural, cells: ghost Array(u64, n), all: FilledCells(cells), i: Natural, j: Natural, below: j < n)
+    -> Full(content_at(update(cells, i, .Initialized(9)), j)) { _ };
+
+// A type that holds no array: every value of it is filled, whatever the
+// value is, a variable or a call that is stuck.
+read_option = function (p: Pointer(Option(u64)), v: ghost Option(u64), access: Access(p, v)) -> (got: Option(u64), access: Access(p, v)) {
+    got = p.dereference;
+    (got, access = _)
+};
+Node = type { (item: u64, next: Option(Pointer(Self))) };
+first = ghost function (l: List(Pointer(Node))) -> Option(Pointer(Node)) {
+    match l {
+        .Nil { .None }
+        .Prepend(p, _) { .Some(value = p) }
+    }
+};
+read_next = function (at: Pointer(Node), l: List(Pointer(Node)), access: Access(at, .(item = 0, next = first(l)))) -> (got: Option(Pointer(Node)), access: Access(at, .(item = 0, next = first(l)))) {
+    got = at.next;
+    (got, access = _)
+};

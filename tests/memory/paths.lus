@@ -14,6 +14,13 @@ through = function (h: Pointer(Holder), v: ghost Holder, held: Access(h, v, part
     -> (got: u64, held = _, buffer_held = _) {
     (got = h.buffer[2])
 };
+// The same, with the cells of the buffer known only by a fact that they
+// are filled.
+through_filled = function (h: Pointer(Holder), v: ghost Holder, held: Access(h, v, part = _),
+                           cells: ghost Array(u64, 4), all: FilledCells(cells), buffer_held: Access(v.buffer, cells, part = _))
+    -> (got: u64, held = _, buffer_held = _) {
+    (got = h.buffer[2])
+};
 
 // `p.dereference.x` is `p.x`, and an address `.pointer` gives is a root.
 deref_field = function (p: Pointer(Pair), v: ghost Pair, held: Access(p, v, part = _)) -> (got: u64, held = _) {

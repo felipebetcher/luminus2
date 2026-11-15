@@ -1,0 +1,17 @@
+// A value in hand has its cells full, wherever a type names it
+// (memory.md, Forgetting): a name held in the program, its fields in the
+// program, a tuple or a constructor of values in hand.
+Boxed = type { (n: u64, cells: Array(u64, 2)) };
+parameter = function (a: Array(u64, 2)) -> u64 { f: Full(.Initialized(a)) = _; 0 };
+local = function () -> u64 { a: Array(u64, 2) = [1, 2]; f: Full(.Initialized(a)) = _; 0 };
+field = function (b: Boxed) -> u64 { f: Full(.Initialized(b.cells)) = _; 0 };
+whole_record = function (b: Boxed) -> u64 { f: Full(.Initialized(b)) = _; 0 };
+pair = function (a: Array(u64, 2), b: Array(u64, 2)) -> u64 { f: Full(T = (x: Array(u64, 2), y: Array(u64, 2)), .Initialized((x = a, y = b))) = _; 0 };
+indexed = function (a: Array(u64, 2)) -> u64 { f: Filled(a) = _; a[1] };
+// A name held `ghost` is not in hand.
+erased = function (a: ghost Array(u64, 2)) -> u64 { f: Full(.Initialized(a)) = _; 0 }; //~ ERROR LUS4005
+// A function whose result is a proof is erased (theory.md, Three kinds of
+// function): its parameters are held `ghost`, as the audit's programs
+// wrote them.
+parameter_erased = function (a: Array(u64, 2)) -> Full(.Initialized(a)) { _ }; //~ ERROR LUS4005
+field_erased = function (b: Boxed) -> Full(.Initialized(b.cells)) { _ }; //~ ERROR LUS4005
