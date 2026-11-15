@@ -409,6 +409,33 @@ pub(crate) fn field_address(
     at: luminus_kernel::Typed<Unknown>,
     name: Token,
 ) -> Elab<luminus_kernel::Typed<Unknown>> {
+    match field(check, node, at, name)? {
+        Field::Cell(address) => Ok(address),
+        Field::Content(..) => Err(check.run_mut().error(
+            Code::NotAPlace,
+            crate::elaboration::token(name),
+            Message::new("an erased or `tracked` field has no cell, and so no address"),
+        )),
+    }
+}
+
+/// What a field of the record in a cell is: a cell, at its address, or,
+/// erased or `tracked`, a field of the content only, by its number, with
+/// the address of the record given back (`language/memory.md`, A record
+/// in a cell).
+pub(crate) enum Field {
+    Cell(luminus_kernel::Typed<Unknown>),
+    Content(u32, luminus_kernel::Typed<Unknown>),
+}
+
+/// The field `name` of the record in the cell at `at`: the address of its
+/// cell (`field_address`), or its number where it has none.
+pub(crate) fn field(
+    check: &mut Ck<'_>,
+    node: Node,
+    at: luminus_kernel::Typed<Unknown>,
+    name: Token,
+) -> Elab<Field> {
     let written = check.run().statement.token_text(name);
     let Some(of) = check.pointed(at.type_())? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -434,22 +461,65 @@ pub(crate) fn field_address(
         return Err(no_such_field(check));
     };
     let cell = match check.field_cell(of, position as u32)? {
-        luminus_kernel::FieldCell::None => {
-            return Err(check.run_mut().error(
-                Code::NotAPlace,
-                crate::elaboration::token(name),
-                Message::new("an erased or `tracked` field has no cell, and so no address"),
-            ));
-        }
+        luminus_kernel::FieldCell::None => return Ok(Field::Content(position as u32, at)),
         cell => cell_type(check, of, position as u32, cell)?,
     };
     let _ = node;
     let Some(pointer) = crate::tokens::memory_value(check, Role::Pointer, &[cell])? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    check.field_address(Fresh::NEW, at, position as u32, |check| {
+    let address = check.field_address(Fresh::NEW, at, position as u32, |check| {
         Ok::<_, Stop>(check.written_typed(pointer)?)
-    })
+    })?;
+    Ok(Field::Cell(address))
+}
+
+/// A field with no cell of the record in the cell at `address`, read: a
+/// projection of the content the access there holds, never a load. An
+/// erased field is read off the content; a `tracked` one is the token
+/// the cut of the access takes out of it (`tokens::token_of_field`).
+pub(crate) fn content_field(
+    check: &mut Ck<'_>,
+    node: Node,
+    address: luminus_kernel::Typed<Unknown>,
+    position: u32,
+) -> Elab<luminus_kernel::Typed<Unknown>> {
+    let Some(of) = check.pointed(address.type_())? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let address = check.value(&address)?;
+    let no_access = |check: &mut Ck<'_>| {
+        check.run_mut().error(
+            Code::NoAccessHere,
+            at_node(node),
+            Message::new("no access to this cell is in scope"),
+        )
+    };
+    let Some(content) = crate::tokens::held_at(check, address)? else {
+        return Err(no_access(check));
+    };
+    let Some(record) = check.cell_record(of)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let Some(Some(value)) = check.content_value(content)? else {
+        return Err(check.run_mut().error(
+            Code::ReadOfCellNotFull,
+            at_node(node),
+            Message::new("the cell holds no value here: write it first"),
+        ));
+    };
+    let (mark, type_) = check.field_type(record, value, position)?;
+    let class = check.class_of(type_)?;
+    let token =
+        mark != Some(luminus_terms::Class::Ghost) && class.used_once == luminus_kernel::Answer::Yes;
+    if !token {
+        let field = check.field_of(value, position)?;
+        return Ok(check.written_typed(field)?);
+    }
+    match crate::tokens::token_of_field(check, node, address, position)? {
+        Some(held) => crate::tokens::written(check, &held),
+        None => Err(no_access(check)),
+    }
 }
 
 /// The cell type of a field of the record of the frame of the cell type

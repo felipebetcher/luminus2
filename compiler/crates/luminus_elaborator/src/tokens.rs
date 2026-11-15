@@ -1921,6 +1921,49 @@ pub(crate) fn no_room(check: &mut Ck<'_>, node: Node) -> Stop {
     )
 }
 
+/// The token a `tracked` field of the record in the cell at `address`
+/// holds, out of the content of the access there by its cut
+/// (`language/memory.md`, A record in a cell): of the access at the
+/// address, or of one above it cut down to it. None where no access in
+/// scope covers the address. O(the accesses in scope).
+pub(crate) fn token_of_field(
+    check: &mut Ck<'_>,
+    node: Node,
+    address: Value<Unknown>,
+    field: u32,
+) -> Elab<Option<Held>> {
+    use crate::addresses::Relation;
+    let Some((block, member)) = check.run_mut().role(Role::Access) else {
+        return Ok(None);
+    };
+    let access_head = (
+        crate::constructors::address(Some(block)).unwrap_or(0),
+        member.index() as u32,
+    );
+    let asked = crate::addresses::read(check, address)?;
+    let (live, _) = candidates(check, access_head)?;
+    for held in live {
+        let Some([_, theirs, _, _]) = check.access_parts(held.type_)? else {
+            continue;
+        };
+        let theirs = crate::addresses::read(check, theirs)?;
+        let held = match crate::addresses::relation(check, &asked, &theirs)? {
+            Relation::Same => held,
+            Relation::Below(steps) => cut_down(check, node, held, &steps)?,
+            Relation::Above | Relation::Apart | Relation::Other => continue,
+        };
+        for (piece, piece_held) in crate::pieces::cut(check, node, &held)? {
+            if let luminus_kernel::Piece::Token { field: taken, .. } = piece
+                && taken == field
+            {
+                return Ok(Some(piece_held));
+            }
+        }
+        return Ok(None);
+    }
+    Ok(None)
+}
+
 /// The content the innermost access in scope at an address holds, a
 /// local or a field of one, among the tokens of its root; none where
 /// none is. O(the tokens of the root).

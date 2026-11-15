@@ -72,6 +72,23 @@ unlocked = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, 
     (held = _)
 };
 
+// A path to a `tracked` field is a projection of the content: the token
+// the cut takes out, never a load. A new token goes back at the mend.
+by_path = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, value)) -> (held: Access(at, _)) {
+    turned(key = at.key);
+    (held = _)
+};
+
+// A field is read, then written from another field, while the others
+// stand.
+swapped = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value))
+    -> (held: Access(at, .(left = value.right, right = value.left))) {
+    l = at.left;
+    mutable at.left = at.right;
+    mutable at.right = l;
+    (held = _)
+};
+
 // Below part 1 a record is never changed.
 shared = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value, part = 1/2))
     -> (held: Access(at, _, part = 1/2)) {

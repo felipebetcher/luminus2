@@ -352,9 +352,15 @@ fn taken(
                     }
                 }
                 return match step {
-                    Step::Field(name) => Ok(At::Cell(crate::cells::field_address(
-                        check, node, address, name,
-                    )?)),
+                    Step::Field(name) => match crate::cells::field(check, node, address, name)? {
+                        crate::cells::Field::Cell(at) => Ok(At::Cell(at)),
+                        // An erased or `tracked` field is read off the
+                        // content; it has no cell to address or write.
+                        crate::cells::Field::Content(position, address) if used == Use::Read => Ok(
+                            At::Value(crate::cells::content_field(check, node, address, position)?),
+                        ),
+                        crate::cells::Field::Content(..) => Err(no_cell(check, node)),
+                    },
                     Step::Index(index) => {
                         if crate::arrays::array_type(check, held)?.is_none() {
                             return Err(no_array(check, node));
@@ -747,6 +753,14 @@ fn no_place(check: &mut Ck<'_>, node: Node) -> Stop {
         Message::new(
             "`.pointer` names the address of a place, and this value has none: keep the value in a variable first",
         ),
+    )
+}
+
+fn no_cell(check: &mut Ck<'_>, node: Node) -> Stop {
+    check.run_mut().error(
+        Code::NotAPlace,
+        at_node(node),
+        Message::new("an erased or `tracked` field has no cell, and so no address"),
     )
 }
 
