@@ -814,7 +814,7 @@ fn symbols_agree(
                         Code::SymbolWithTwoTypes,
                         symbol.place,
                         Message::new(
-                            "its C type is not that of the first declaration of `{symbol}`",
+                            "its C type is not the one `{symbol}` has where it first has one",
                         )
                         .with(
                             "symbol",
@@ -823,7 +823,7 @@ fn symbols_agree(
                     )
                     .with_note(
                         before.place,
-                        Message::new("the first declaration of the symbol"),
+                        Message::new("the symbol has its first C type here: its declaration, or a call of a copy"),
                     ),
                 );
             }
@@ -945,10 +945,15 @@ fn check_file(
                 at,
             });
         }
+        // A declaration whose C type is known only at each copy has none
+        // of its own: each copy that calls it gives one.
         for symbol in &elaborated.symbols {
+            let Some(prototype) = &symbol.prototype else {
+                continue;
+            };
             found.symbols.push(Symbol {
                 symbol: symbol.symbol.clone(),
-                prototype: symbol.prototype.clone(),
+                prototype: prototype.clone(),
                 place: place(symbol.place),
             });
         }

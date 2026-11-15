@@ -23,11 +23,82 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
         check.take_demanded();
         return true;
     }
-    let stopped = match check.copies_demanded() {
-        Ok(walked) => walked.stopped,
+    let (stopped, crossed) = match check.copies_demanded() {
+        Ok(walked) => (walked.stopped, walked.crossed),
         Err(_) => return true,
     };
-    let none = stopped.is_empty();
+    let errors = check.run().logs.diagnostics.len();
+    // A C function a copy calls has a C type there, which the table of
+    // the run compares with its other ones (LUS6006). A declared function
+    // of the library is an instruction, which the table holds none of.
+    for (crossed, place) in crossed {
+        let run = check.run_mut();
+        let member = Some(crossed.member);
+        let symbol = match &crossed.block {
+            None if !run.names.header.library => run
+                .logs
+                .symbols
+                .iter()
+                .find(|symbol| symbol.member == member)
+                .map(|symbol| symbol.symbol.clone()),
+            None => None,
+            Some(block) => {
+                let address = std::sync::Arc::as_ptr(block) as usize;
+                let program: &crate::names::Program = run.program;
+                match run.names.external_symbols.get(&(address, crossed.member)) {
+                    Some(symbol) if !run.names.header.library => Some(symbol.clone()),
+                    Some(_) => None,
+                    None => program
+                        .home(address)
+                        .filter(|module| !module.names.header.library)
+                        .and_then(|module| {
+                            module
+                                .names
+                                .external_symbols
+                                .get(&(address, crossed.member))
+                        })
+                        .cloned(),
+                }
+            }
+        };
+        let (Some(symbol), Some(place)) = (symbol, place) else {
+            continue;
+        };
+        // A C function crosses at the copy, or the call is refused there.
+        let Some(prototype) = crossed.prototype else {
+            run.logs.diagnostics.push(Diagnostic::new(
+                Code::NoLayout,
+                place,
+                Message::new(
+                    "the copy this call makes calls a C function with a binder whose type has no layout there",
+                ),
+            ));
+            continue;
+        };
+        if let Some((_, refused)) = prototype.refusals().first() {
+            let (code, text) = match refused {
+                CrossingRefused::Array => (
+                    Code::ArrayCrossesByValue,
+                    "the copy this call makes passes an array by value to a C function",
+                ),
+                CrossingRefused::Promoted => (
+                    Code::PromotedArgument,
+                    "the copy this call makes passes after `...` what C promotes there",
+                ),
+            };
+            run.logs
+                .diagnostics
+                .push(Diagnostic::new(code, place, Message::new(text)));
+            continue;
+        }
+        run.logs.symbols.push(crate::names::ExternalSymbol {
+            symbol,
+            prototype: Some(prototype),
+            member: None,
+            place,
+        });
+    }
+    let none = stopped.is_empty() && check.run().logs.diagnostics.len() == errors;
     for (fails, member, place) in stopped {
         let run = check.run_mut();
         let Some(place) = place.or_else(|| member.map(|member| run.places[member.index()])) else {
@@ -45,14 +116,6 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
             CopyFails::Erases => (
                 Code::InstanceErasesBinderRead,
                 "the copy this call makes erases a binder that its body hands to a declared function, or looks at with a `match` of several arms",
-            ),
-            CopyFails::Crossing(CrossingRefused::Array) => (
-                Code::ArrayCrossesByValue,
-                "the copy this call makes passes an array by value to a C function",
-            ),
-            CopyFails::Crossing(CrossingRefused::Promoted) => (
-                Code::PromotedArgument,
-                "the copy this call makes passes after `...` what C promotes there",
             ),
         };
         run.logs

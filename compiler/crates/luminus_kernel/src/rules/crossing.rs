@@ -174,7 +174,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         layout: Value<R::Unknown>,
         type_: Value<R::Unknown>,
         variadic: Option<u32>,
-        given: Option<&[Value<R::Unknown>]>,
+        given: Option<&[Option<Value<R::Unknown>>]>,
     ) -> Result<Option<Crossing>, Wrong> {
         let Value::Rigid(layout) = self.weak_head(layout)? else {
             return Ok(None);
@@ -216,8 +216,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     binders.push(position);
                 }
             }
-            match given.and_then(|given| given.get(position as usize)) {
-                Some(value) => self.give(&mut telescope, *value)?,
+            match given.and_then(|given| given.get(position as usize).copied().flatten()) {
+                Some(value) => self.give(&mut telescope, value)?,
                 None => {
                     self.bind(&mut telescope)?;
                 }

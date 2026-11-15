@@ -24,8 +24,7 @@ use crate::roles::Role;
 /// string after `=` where one is written, else the name.
 pub(crate) fn declared(
     check: &mut Ck<'_>,
-    name: Token,
-    symbol: Option<Token>,
+    (member, name, symbol): (luminus_terms::Member, Token, Option<Token>),
     node: Node,
     type_: Value<Unknown>,
     variadic: Option<u32>,
@@ -33,11 +32,16 @@ pub(crate) fn declared(
     let Some(layout) = library_value(check, Role::LayoutOf, &[])? else {
         return Ok(());
     };
-    let Some(crossing) = check.crossing(layout, type_, variadic, None)? else {
-        return Ok(());
-    };
+    let crossing = check.crossing(layout, type_, variadic, None)?;
     let statement = check.run().statement;
-    for (place, refused) in crossing.prototype.refusals() {
+    let refusals = crossing
+        .as_ref()
+        .map(|crossing| crossing.prototype.refusals())
+        .unwrap_or_default();
+    for (place, refused) in refusals {
+        let Some(crossing) = &crossing else {
+            break;
+        };
         let at = match place {
             CrossingPlace::Parameter(number) => {
                 crate::signatures::signature_binder(check, node, crossing.binders[number])
@@ -68,7 +72,8 @@ pub(crate) fn declared(
     let place = run.place(at_token(symbol.unwrap_or(name)));
     run.logs.symbols.push(ExternalSymbol {
         symbol: written,
-        prototype: crossing.prototype,
+        prototype: crossing.map(|crossing| crossing.prototype),
+        member: Some(member),
         place,
     });
     Ok(())

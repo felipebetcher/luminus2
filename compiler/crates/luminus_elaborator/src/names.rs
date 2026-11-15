@@ -224,7 +224,13 @@ pub struct Elaborated {
 pub struct ExternalSymbol {
     /// The bytes of the symbol.
     pub symbol: Vec<u8>,
-    pub prototype: luminus_kernel::Prototype,
+    /// Its C type, none where the declaration has none of its own: its
+    /// `Type` binders or its keys are known only at each copy.
+    pub prototype: Option<luminus_kernel::Prototype>,
+    /// The declared function, where this is its declaration: its member,
+    /// of the block in work while it is elaborated and of the frozen
+    /// block after. None for a call at a copy.
+    pub member: Option<Member>,
     pub place: Place,
 }
 
@@ -335,6 +341,10 @@ pub struct Names {
     /// of the block and the member named: how the run answers
     /// `Run::stated` (`elaboration.rs`).
     pub(crate) stated: HashMap<(Stating, Option<(usize, Member)>), Role>,
+    /// The symbol of each declared function of the blocks added, by the
+    /// address of its block and its member, for a copy that calls it
+    /// (`copies.rs`).
+    pub(crate) external_symbols: HashMap<(usize, Member), Vec<u8>, WordBuildHasher>,
     /// The place of each block added among them, by its address: a
     /// definition is above those of the blocks before its own in the
     /// order of the rules.
@@ -386,6 +396,7 @@ impl Names {
             roles: HashMap::new(),
             played: HashMap::default(),
             stated: HashMap::new(),
+            external_symbols: HashMap::default(),
             order: HashMap::default(),
             blocks: Vec::new(),
             shapes: HashMap::default(),
@@ -476,6 +487,12 @@ impl Names {
             self.rules = self.rules.with(Arc::clone(rule));
         }
         if let Some(block) = &elaborated.block {
+            for symbol in &elaborated.symbols {
+                if let Some(member) = symbol.member {
+                    self.external_symbols
+                        .insert((Arc::as_ptr(block) as usize, member), symbol.symbol.clone());
+                }
+            }
             for (role, member) in &elaborated.roles {
                 self.roles.insert(*role, (Arc::clone(block), *member));
                 self.played

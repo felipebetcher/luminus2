@@ -394,7 +394,18 @@ pub fn elaborate<'s>(
         places: run.places,
         diagnostics,
         not_checked: run.logs.not_checked.into_vec(),
-        symbols: run.logs.symbols.into_vec(),
+        symbols: run
+            .logs
+            .symbols
+            .into_vec()
+            .into_iter()
+            .map(|symbol| crate::names::ExternalSymbol {
+                member: symbol
+                    .member
+                    .and_then(|member| members.get(member.index()).copied().flatten()),
+                ..symbol
+            })
+            .collect(),
         reads,
         names_read,
         roles,
@@ -718,8 +729,14 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     .external(member, typed, mark, variadic, *polarities);
                 (member, variadic)
             });
-            if let (Some((_, variadic)), Ok((_, type_, _))) = (member, &declared) {
-                crate::crossing::declared(check, name, symbol, unmarked, *type_, variadic)?;
+            if let (Some((member, variadic)), Ok((_, type_, _))) = (member, &declared) {
+                crate::crossing::declared(
+                    check,
+                    (member, name, symbol),
+                    unmarked,
+                    *type_,
+                    variadic,
+                )?;
             }
             let member = member.map(|(member, _)| member);
             let declared = declared.and_then(|_| state_role(check, attributes.role, member));

@@ -1,0 +1,6 @@
+// memory.md, Arrays: as a local, the count of an array is a closed term or
+// a key, LUS6002 otherwise.
+open_local = function (n: Natural) -> u8 {
+    a: Array(u8, n) = [0; n]; //~ ERROR LUS6002
+    0
+};

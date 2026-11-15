@@ -184,10 +184,23 @@ pub(crate) fn repeated(
     let length = check.walked_apart(|check| check_against(check, count, natural))?;
     let length = check.value(&length.part())?;
     let Some(words) = check.closed_natural(length)? else {
+        // A count a key gives is closed in each copy, but the value of the
+        // array at a count no closed number is not built yet.
+        let named = check.locals_named(length)?;
+        if !named.is_empty() && named.iter().all(|local| check.is_constant(*local)) {
+            return Err(crate::expression::not_built(
+                check,
+                count,
+                "an array repeated as many times as a key says",
+                "memory.md, Arrays",
+            ));
+        }
         return Err(check.run_mut().error(
-            Code::TypeMismatch,
+            Code::NoLayout,
             at_node(count),
-            Message::new("where code runs, the length of an array is a closed number"),
+            Message::new(
+                "where code runs, the length of an array is a closed number or a key: this one is neither, so the array has no layout",
+            ),
         ));
     };
     let walk = move |check: &mut Ck<'_>, _: usize, asked: Expected<Unknown>| {

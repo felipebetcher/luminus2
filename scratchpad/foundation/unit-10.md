@@ -180,6 +180,14 @@ changes with the rule.
   (decided with #494).
 - Programs that held a declared `free` or `linear` type where code runs
   now hold a record of a `u64`.
-- Left: `[e; n]` with a key (a4.37), the prototype of a copy into the
-  table of symbols (LUS6006), and a call that needs a size, which needs
-  the table of instructions (unit 21, `Known::Instruction`).
+- The prototype at each copy of a C function goes into the table of
+  symbols of the run (LUS6006); what does not cross there is judged by
+  the elaborator, which knows an instruction of the library from a C
+  function (`luminus_elaborator`, `copies.rs`).
+- An array repeated a count that is a program variable is LUS6002
+  (a4.37, line 8). One repeated as many times as a key says is LUS9004:
+  its value at a count that is no closed number needs a value form of
+  its own, which is the subject of unit 30 (literals at keys); a4.37
+  line 4 moves there.
+- Left: a call that needs a size, which needs the table of instructions
+  to say which instructions lay out which `Type` binder.

@@ -1,0 +1,8 @@
+// compilation.md, Declared functions: the C prototype of a declared function
+// is read at each copy a call reaches, its `Type` arguments known, and one
+// symbol has one C type (LUS6006).
+Pair = free type { Both(a: u64, b: u64) };
+external release: function (T: free Type, value: T);
+words = function (n: u64) { release(T = u64, value = n) };
+again = function (n: u64) { release(T = u64, value = n) };
+pairs = function (p: Pair) { release(T = Pair, value = p) }; //~ ERROR LUS6006

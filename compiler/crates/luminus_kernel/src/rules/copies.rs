@@ -22,9 +22,10 @@
 //!   `stuck_at`), and so does a call of a function the checker runs;
 //! - a binder that runs, held `linear` or `free` at the copy, has a
 //!   layout (`layout.rs`);
-//! - a call of a declared function crosses at the copy: its prototype
-//!   with its `Type` arguments and keys known (`crossing.rs`), and no
-//!   binder in the program as declared is erased there;
+//! - a call of a declared function: no binder in the program as declared
+//!   is erased there, and its prototype with its `Type` arguments and
+//!   keys known is read (`crossing.rs`), for the run to judge whether it
+//!   is a C function and what of it does not cross;
 //! - a `match` of several arms on a binder the copy erases cannot run;
 //! - a `match` and a statement that takes apart a value the copy knows
 //!   take only its constructor's branch: a `match` on a key is decided in
@@ -56,7 +57,7 @@ use luminus_terms::{Class, Declaration, Form, Kind, Kinded, SequenceStatement, T
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::StuckAt;
-use crate::rules::crossing::{CrossingRefused, Prototype};
+use crate::rules::crossing::Prototype;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::value::{ClosureNode, Environment, Head, Instance, Mention, RigidNode, Value};
 
@@ -79,17 +80,18 @@ pub enum CopyFails<U> {
     /// The copy erases a binder that a declared function takes in the
     /// program, or that a `match` of several arms looks at (LUS6008).
     Erases,
-    /// What does not cross to C at the copy (LUS6010, LUS6013).
-    Crossing(CrossingRefused),
 }
 
-/// A declared function a copy calls, and how it crosses there.
+/// A declared function a copy calls, and how it crosses there: its C
+/// type, none where the layout of a part stays stuck. Whether it is a C
+/// function or an instruction of the backend's table, and so what does
+/// not cross, is the run's to say (`luminus_elaborator`, `copies.rs`).
 #[derive(Clone, Debug)]
 pub struct Crossed {
     /// The block of the declared function, none for the block in work.
     pub block: Option<std::sync::Arc<luminus_terms::Block>>,
     pub member: luminus_terms::Member,
-    pub prototype: Prototype,
+    pub prototype: Option<Prototype>,
 }
 
 /// What walking a copy and the copies it demands found: the first that
@@ -113,7 +115,9 @@ pub type Stopped<U, P> = (CopyFails<U>, Option<luminus_terms::Member>, P);
 /// declared function they call, as it crosses.
 pub struct CopiesWalked<U, P> {
     pub stopped: Vec<Stopped<U, P>>,
-    pub crossed: Vec<Crossed>,
+    /// Each declared function a copy calls, with the place of the call
+    /// that demanded the first copy of its chain.
+    pub crossed: Vec<(Crossed, P)>,
 }
 
 /// The copies a check walked, each once, with what stopped it.
@@ -189,10 +193,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function: Value<R::Unknown>,
         arguments: &[Value<R::Unknown>],
     ) -> Result<Option<Copy<R::Unknown>>, Wrong> {
-        let Some(mention) = self.definition_named(function)? else {
-            return Ok(None);
+        let mention = match self.definition_named(function)? {
+            Some(mention) => mention,
+            // A declared function crosses at the values it is given.
+            None => match self.state.force(&self.run, function)? {
+                Value::Rigid(rigid)
+                    if self.state.region.rigids[rigid.0].arguments.is_none()
+                        && matches!(
+                            self.state.declaration(
+                                &self.run,
+                                self.state.region.rigids[rigid.0].global(),
+                                Part::Kind
+                            ),
+                            Some(Declaration::External { .. })
+                        ) =>
+                {
+                    self.state.region.rigids[rigid.0].mention
+                }
+                _ => return Ok(None),
+            },
         };
-        if self.runs(mention)?.is_none() {
+        let external = matches!(
+            self.state
+                .declaration(&self.run, mention.global(), Part::Kind),
+            Some(Declaration::External { .. })
+        );
+        if !external && self.runs(mention)?.is_none() {
             return Ok(None);
         }
         let type_ = self.state.declared_type(&self.run, mention)?;
@@ -256,7 +282,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut crossed = Vec::new();
         for (copy, member, place) in demanded {
             let copied = self.copied(layout, copy, &mut copies)?;
-            crossed.extend(copied.crossed);
+            crossed.extend(copied.crossed.into_iter().map(|each| (each, place)));
             if let Some((fails, _)) = copied.stopped {
                 stopped.push((fails, member, place));
             }
@@ -500,6 +526,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails<R::Unknown>>, Refusal<R::Unknown>> {
         let instance = copy.mention.reading();
+        // A copy of a declared function is how it crosses there.
+        if let Some(Declaration::External { variadic, .. }) =
+            self.state
+                .declaration(&self.run, copy.mention.global(), Part::Kind)
+        {
+            return self.crossed_at(layout, copy.mention, &copy.values, variadic, crossed);
+        }
         let Some(body) = self.runs(copy.mention)? else {
             return Ok(None);
         };
@@ -867,6 +900,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Ok(None)
             }
             Some(Declaration::External { variadic, .. }) => {
+                let values: Vec<_> = values.iter().copied().map(Some).collect();
                 self.crossed_at(layout, mention, &values, variadic, crossed)
             }
             _ => Ok(None),
@@ -879,7 +913,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         layout: Option<RigidNode>,
         mention: Mention,
-        values: &[Value<R::Unknown>],
+        values: &[Option<Value<R::Unknown>>],
         variadic: Option<u32>,
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails<R::Unknown>>, Refusal<R::Unknown>> {
@@ -902,24 +936,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             {
                 return Ok(Some(CopyFails::Erases));
             }
-            self.give(&mut given, value)?;
+            match value {
+                Some(value) => self.give(&mut given, value)?,
+                None => {
+                    self.bind(&mut given)?;
+                }
+            }
             self.bind(&mut declared)?;
         }
         let Some(call) = layout else {
             return Ok(None);
         };
         let layout = self.state.region.rigid(call);
-        let Some(crossing) = self.crossing(layout, type_, variadic, Some(values))? else {
-            return Ok(Some(CopyFails::NoLayout(type_)));
-        };
-        if let Some((_, refused)) = crossing.prototype.refusals().first() {
-            return Ok(Some(CopyFails::Crossing(*refused)));
-        }
+        let crossing = self.crossing(layout, type_, variadic, Some(values))?;
         let global = mention.global();
         crossed.push(Crossed {
             block: self.state.block_of(global).cloned(),
             member: global.member,
-            prototype: crossing.prototype,
+            prototype: crossing.map(|crossing| crossing.prototype),
         });
         Ok(None)
     }
