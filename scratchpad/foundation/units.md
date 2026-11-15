@@ -84,33 +84,37 @@ Units run side by side, each on its own branch, `unit/N`, cut from
 and stands alone lands when it is ready, so the units beside you meet a
 small change early and not a large one late.
 
-A queue lands the work (`land.sh` beside this file); no session and no
-coordinator moves `main` by hand. To ask:
+A queue lands the work (`land.py` beside this file); no session and no
+coordinator moves `main` by hand. The queue only orders: every test runs
+on the machine of the session that asks. To ask, with the step committed,
+rebased on `origin/main` and passing `compiler/check.sh`:
 
-- rebase the branch on `origin/main` and run `compiler/check.sh`;
-- put an empty commit on top whose subject starts with `land:`
-  (`git commit --allow-empty -m "land: unit N, <what>"`) and push the
-  branch;
-- wait for the answer, in the background, so its arrival wakes you: the
-  branch `landing` of origin holds a file named as your branch with `-`
-  for `/`, whose first line is the commit that asked.
+    sh scratchpad/foundation/ask.sh unit N, <what lands>
 
-The queue works in rounds. A round takes every request that waits,
-rebases the commit under each on the one before it, the first on `main`,
-runs `compiler/check.sh` and the closing run once over the whole, and
-moves `main` to it. The answer comes when the round ends, five to eleven
-minutes after it starts. The closing run is the queue's: run it yourself
-only to find a failure the queue reported. `landed` gives the commit
-`main` is at, which holds the work of the others of the round too:
-rebase on it, drop the request, and go on. `refused` says why, a
-conflict in the rebase on `main` or the run that failed with its lines;
-both are yours to fix, and for a conflict read what the other unit did
-before you choose, since both changes have to stand. A branch refused
-for a conflict goes first in the round after it asks again, so ask again
-soon. A request that conflicts only with one ahead of it in its round
-has no answer from that round, and its answer from the next. When the
-last part has landed, report; the coordinator marks the unit done in the
-plan.
+Run it in the background and go on working: it leaves your tree and your
+branch as they are, and its end wakes you with the answer. It pushes the
+branch that is checked out; where the branch you were given to push has
+another name, give it (`BRANCH=unit/N-suffix sh ...`). It holds that
+branch on origin until it ends, so commit as you go and push nothing
+meanwhile: a push withdraws the request.
+
+The queue stacks the requests that wait, each rebased on the one before
+it, and gives each session the commit of its place to test: `main` with
+the work ahead of yours and yours. `ask.sh` tests it in a tree of its own
+(`~/land-test`) with `compiler/check.sh` and the closing run, and tells
+the queue. A place that passes lands, with every place under it. A place
+that fails over one that passed is refused, and what was above it is
+stacked and tested again without it. So the closing run is `ask.sh`'s:
+run it yourself only to find a failure it reported, whose logs are
+`~/land-check.log` and `~/land-closing.log`.
+
+`landed` gives the commit `main` is at: rebase on it and go on. `refused`
+says why, a conflict in the rebase on `main` with its files, or the test
+that failed with its lines; both are yours to fix, and for a conflict
+read what the other unit did before you choose, since both changes have
+to stand. A branch refused for a conflict is placed under the others
+when it asks again, so ask again soon. When the last part has landed,
+report; the coordinator marks the unit done in the plan.
 
 The report is read by someone who saw none of your work: what exists
 now, what you decided and why, what the plan has to change, and the
