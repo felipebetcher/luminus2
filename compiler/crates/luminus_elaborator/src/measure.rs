@@ -185,12 +185,14 @@ pub(crate) fn binder<'s>(
 /// The type of the join point of a function written in a body that
 /// calls itself: the function's type with the fuel after its binders,
 /// each binder as the function's type writes it, its name, its mark and
-/// its default. The answer is the type, what the fuel is made of, and
-/// the position of the fuel. O(the binders).
-pub(crate) fn fueled_type(
-    check: &mut Ck<'_>,
+/// its default. `names` are the names of the binders, under which the
+/// tests of the body are read (`gap`). The answer is the type, what the
+/// fuel is made of, and the position of the fuel. O(the binders).
+pub(crate) fn fueled_type<'s>(
+    check: &mut Ck<'s>,
     node: luminus_syntax::Node,
     type_: Value<Unknown>,
+    names: &[Option<&'s str>],
 ) -> Elab<(Typed<Unknown>, Made, usize)> {
     let telescope = check.telescope(type_)?;
     let count = telescope.count() as usize;
@@ -249,10 +251,12 @@ pub(crate) fn fueled_type(
                 }
             })
         },
-        |check, _, local| {
-            // The binders stand by no name: their types are read off the
-            // function's type at them, and the measures by their places.
-            check.run_mut().enter_marked(None, local, None);
+        |check, position, local| {
+            // A binder stands by its name, so that an operand of a test
+            // reads it and not a local of the same name around the
+            // function; its type is read off the function's type at it.
+            let name = names.get(position).copied().flatten();
+            check.run_mut().enter_marked(name, local, None);
             if let Ok(mut at) = telescope.lock() {
                 let _ = check.give(&mut at, local);
             }

@@ -2546,7 +2546,7 @@ fn recursive_join<'s>(
         if !fueled {
             return Ok::<_, Stop>(check.written_typed(type_)?);
         }
-        let (typed, fuel, _) = crate::measure::fueled_type(check, node, type_)?;
+        let (typed, fuel, _) = crate::measure::fueled_type(check, node, type_, names)?;
         made = Some(fuel);
         Ok(typed)
     })?;
