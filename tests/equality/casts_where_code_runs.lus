@@ -1,0 +1,26 @@
+// A cast along an equation the procedures decide, of a value in code
+// that runs and in a tracked function: the proof stands where nothing is
+// counted, wherever the cast does.
+Grid = free type (w: Natural) { public (cells: u8) };
+
+by_arithmetic = function (n: Natural, m: Natural, same: n + 1 == m + 1, g: Grid(n)) -> Grid(m) { g };
+
+by_the_closure = function (n: Natural, m: Natural, same: Equal(Option(Natural).Some(value = n), .Some(value = m)), g: Grid(n)) -> Grid(m) { g };
+
+// A type through a definition: `Boxed(a)` where `Box(b)` is expected.
+Boxed = function (n: Natural) -> Type { Grid(n) };
+
+through_a_definition = function (a: Natural, b: Natural, same: a == b, g: Boxed(a)) -> Grid(b) { g };
+
+// A token whose type goes through a definition.
+external Count: function (n: Natural) -> tracked Type;
+external take: tracked function (n: Natural, c: Count(n)) -> (c: Count(n));
+Counted = function (n: Natural) -> tracked Type { Count(n) };
+
+direct = tracked function (a: Natural, b: Natural, same: a == b, c: Count(a)) -> (c: Count(b)) {
+    take(n = b, c = c)
+};
+
+counted = tracked function (a: Natural, b: Natural, same: a == b, c: Counted(a)) -> (c: Count(b)) {
+    take(n = b, c = c)
+};

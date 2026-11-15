@@ -806,13 +806,16 @@ fn check_inferred(
         infer(check, node)?
     };
     stand_at(check, at_node(node));
-    fit_or_cast(check, node, typed, expected)
+    checked(check, node, typed, expected)
 }
 
-/// A part walked against the type expected: the two fit, or a list of
-/// cells is seen as the array expected, or one former at arguments
-/// proved equal is cast; any other pair is the mismatch.
-pub(crate) fn fit_or_cast(
+/// A part against the type expected, the one place where the two meet:
+/// the rule fits them; else a list of cells is seen as the array
+/// expected; else, where the two are one function at arguments proved
+/// equal, the part is cast (`casts.rs`); else the mismatch, with where
+/// the comparison says the two differ. The cast is tried only where the
+/// rule refused, so a part that fits pays nothing for it.
+pub(crate) fn checked(
     check: &mut Ck<'_>,
     node: Node,
     typed: Typed<Unknown>,
@@ -828,8 +831,8 @@ pub(crate) fn fit_or_cast(
         Ok(sized) => return Ok(sized),
         Err(typed) => typed,
     };
-    // Two types that differ: one former at arguments proved equal is a
-    // cast, and any other pair the mismatch.
+    // Two types that differ: one function at arguments proved equal is
+    // a cast, and any other pair the mismatch.
     let sorts = (check.weak_head(found)?, check.weak_head(wanted)?);
     if !matches!(sorts, (Value::Sort(..), Value::Sort(..)))
         && let Ok(cast) = cast_where_equal(check, node, typed, wanted)?
@@ -851,41 +854,6 @@ pub(crate) fn fit_or_cast(
         wanted,
         at_node(node),
     ))
-}
-
-/// A part against the type expected: the rule that fits the two, and
-/// where they differ, the comparison that says where.
-pub(crate) fn checked(
-    check: &mut Ck<'_>,
-    node: Node,
-    typed: Typed<Unknown>,
-    expected: Expected<Unknown>,
-) -> Elab<Typed<Unknown>> {
-    let found = typed.type_();
-    match check.checked(typed, expected)? {
-        Ok(checked) => Ok(checked),
-        Err(luminus_kernel::Mismatched(typed)) => {
-            if let Ok(sized) =
-                crate::arrays::cells_where_array(check, node, typed, expected.type_())?
-            {
-                return Ok(sized);
-            }
-            if let Some(message) = conversion_named(check, found, expected.type_()) {
-                return Err(check.run_mut().error(
-                    Code::TypeMismatch,
-                    at_node(node),
-                    Message::new(message),
-                ));
-            }
-            fits(check, found, expected.type_(), at_node(node))?;
-            Err(crate::printer::mismatch(
-                check,
-                found,
-                expected.type_(),
-                at_node(node),
-            ))
-        }
-    }
 }
 
 /// A read of the cell at the address `at`, walked: `read` or `move_out`

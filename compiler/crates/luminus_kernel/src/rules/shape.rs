@@ -94,6 +94,19 @@ pub enum LiteralShape<U> {
 /// A shape and the value it is of, forced.
 pub type Shaped<'s, U> = (Shape<'s, U>, Value<U>);
 
+/// A function and the arguments it is applied to (`Check::application`).
+pub type Application<U> = (Value<U>, Vec<Value<U>>);
+
+/// A step of a path through applications (`Check::application`): the
+/// value opened to its weak head, its function, or its argument at a
+/// position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Unfold,
+    Function,
+    Argument(u32),
+}
+
 /// What stands at the head of a neutral.
 #[derive(Clone, Copy, Debug)]
 pub enum HeadShape<'s, U> {
@@ -816,11 +829,92 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }))
     }
 
-    /// A former or a constructor applied, with the argument at a path
-    /// replaced: each number of the path is a position among the
-    /// arguments of the application reached so far. A driver that casts
-    /// along one argument of a type asks it. O(the arguments on the
-    /// path).
+    /// A value read as a function at its arguments, as it stands: a
+    /// former or a constructor at its arguments, or a neutral whose last
+    /// elimination is a call, of a variable, of a definition, of what a
+    /// declared member gives, or of the neutral before it (`F(a)(b)` is
+    /// `F(a)` at `b`). The function, and the arguments. None for any
+    /// other value. O(the arguments).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn application(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<Application<R::Unknown>>, Wrong> {
+        let (function, arguments) = match self.force(value)? {
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                let Some(arguments) = node.arguments else {
+                    return Ok(None);
+                };
+                let alone = self.state.region.rigid(crate::rules::value::RigidNode {
+                    arguments: None,
+                    ..node
+                });
+                (alone, arguments)
+            }
+            Value::Neutral(neutral) => {
+                let node = self.state.region.neutrals[neutral.0];
+                let Some(crate::rules::value::Elimination::Apply(arguments)) = node.elimination
+                else {
+                    return Ok(None);
+                };
+                let function = match (node.eliminated(), node.head) {
+                    (Some(function), _) => function,
+                    // A definition is called alone.
+                    (None, head @ Head::Definition(_)) => {
+                        self.state.region.neutral(head, None, None)
+                    }
+                    (None, _) => return Ok(None),
+                };
+                (function, arguments)
+            }
+            _ => return Ok(None),
+        };
+        let values = (0..arguments.count)
+            .map(|at| self.state.region.value(arguments.start + at))
+            .collect::<Option<Vec<_>>>()
+            .ok_or(Wrong::Malformed)?;
+        Ok(Some((function, values)))
+    }
+
+    /// The value at a path through applications (`Step`).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the path leaves the applications.
+    pub fn at_path(
+        &mut self,
+        mut value: Value<R::Unknown>,
+        path: &[Step],
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        for step in path {
+            value = match step {
+                Step::Unfold => self.weak_head(value)?,
+                Step::Function | Step::Argument(_) => {
+                    let (function, mut arguments) =
+                        self.application(value)?.ok_or(Wrong::Malformed)?;
+                    match step {
+                        Step::Argument(position) => {
+                            if *position as usize >= arguments.len() {
+                                return Err(Wrong::Malformed);
+                            }
+                            arguments.swap_remove(*position as usize)
+                        }
+                        _ => function,
+                    }
+                }
+            };
+        }
+        Ok(value)
+    }
+
+    /// A value with the part at a path through applications replaced,
+    /// each application on the path applied again as evaluation applies
+    /// a function: a driver that casts along one argument of a type asks
+    /// it. O(the arguments on the path).
     ///
     /// # Errors
     ///
@@ -828,28 +922,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn replaced(
         &mut self,
         value: Value<R::Unknown>,
-        path: &[u32],
+        path: &[Step],
         new: Value<R::Unknown>,
     ) -> Result<Value<R::Unknown>, Wrong> {
-        let Some((&position, rest)) = path.split_first() else {
+        let Some((step, rest)) = path.split_first() else {
             return Ok(new);
         };
-        let Value::Rigid(rigid) = self.weak_head(value)? else {
-            return Err(Wrong::Malformed);
+        if let Step::Unfold = step {
+            let unfolded = self.weak_head(value)?;
+            return self.nested(|check| check.replaced(unfolded, rest, new));
+        }
+        let (mut function, mut arguments) = self.application(value)?.ok_or(Wrong::Malformed)?;
+        let at = match step {
+            Step::Argument(position) => arguments
+                .get_mut(*position as usize)
+                .ok_or(Wrong::Malformed)?,
+            _ => &mut function,
         };
-        let node = self.state.region.rigids[rigid.0];
-        let given = node.arguments.ok_or(Wrong::Malformed)?;
-        let mut values = (0..given.count)
-            .map(|at| self.state.region.value(given.start + at))
-            .collect::<Option<Vec<_>>>()
-            .ok_or(Wrong::Malformed)?;
-        let at = values.get_mut(position as usize).ok_or(Wrong::Malformed)?;
         *at = self.nested(|check| check.replaced(*at, rest, new))?;
-        let arguments = self.values(&values);
-        Ok(self.state.region.rigid(crate::rules::value::RigidNode {
-            arguments: Some(arguments),
-            ..node
-        }))
+        let arguments = self.values(&arguments);
+        self.state.applied(&self.run, function, arguments)
     }
 
     /// The value of a branch of the block in work at values for its

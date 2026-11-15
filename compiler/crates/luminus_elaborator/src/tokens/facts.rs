@@ -46,7 +46,14 @@ pub(super) fn facts_answering(check: &mut Ck<'_>, node: Node, asked: &Asked) -> 
             match same_argument(check, node, asked.types[position], theirs, argument, false)? {
                 Same::Converts => {}
                 Same::Proved(_) => {
-                    target = check.replaced(target, &[position as u32], argument)?;
+                    target = check.replaced(
+                        target,
+                        &[
+                            luminus_kernel::Step::Unfold,
+                            luminus_kernel::Step::Argument(position as u32),
+                        ],
+                        argument,
+                    )?;
                 }
                 Same::Stopped(spent) => return Err(budget(check, node, spent)),
                 Same::Apart | Same::Doubt(_) => continue 'facts,

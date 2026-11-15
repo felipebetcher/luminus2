@@ -144,7 +144,14 @@ pub(crate) fn token_type(
     let inner = check.argument_at(arguments, position as usize)?;
     let product = memory_value(check, Role::PartProduct, &[outer, inner])?
         .ok_or(luminus_kernel::Wrong::Malformed)?;
-    Ok(check.replaced(type_, &[position], product)?)
+    Ok(check.replaced(
+        type_,
+        &[
+            luminus_kernel::Step::Unfold,
+            luminus_kernel::Step::Argument(position),
+        ],
+        product,
+    )?)
 }
 
 /// The shell of a cut of an access of cell type, address, content and

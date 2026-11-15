@@ -11,8 +11,7 @@ rationals = function (a: Rational, b: Rational) -> Equal(a + b, b + a) { .Reflex
 // The negation of the Integer twice is the value.
 negation = function (a: Integer) -> Equal(integer_negation(integer_negation(a)), a) { .Reflexivity };
 // A product by a closed factor is read; one of two values that are not is
-// an atom, and its two orders differ.
+// an atom, and its two orders differ: `.Reflexivity` stands there only by a
+// cast along the equation the arithmetic proves (`proofs.md`, Equal types).
 scaled = function (a: Integer) -> Equal(a * 2, a + a) { .Reflexivity };
-unscaled = function (a: Integer, b: Integer) -> Equal(a * b, b * a) {
-    .Reflexivity //~ ERROR LUS2001
-};
+unscaled = function (a: Integer, b: Integer) -> Equal(a * b, b * a) { .Reflexivity };

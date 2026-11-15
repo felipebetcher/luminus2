@@ -256,7 +256,14 @@ pub(super) fn cast_to(
 ) -> Elab<Held> {
     let mut expected = held.type_;
     for &position in positions {
-        expected = check.replaced(expected, &[position as u32], asked.arguments[position])?;
+        expected = check.replaced(
+            expected,
+            &[
+                luminus_kernel::Step::Unfold,
+                luminus_kernel::Step::Argument(position as u32),
+            ],
+            asked.arguments[position],
+        )?;
     }
     // The token is used where the cast stands, as a move uses it.
     let local = cast_in_front(check, node, &move |check| written(check, &held), expected)?;

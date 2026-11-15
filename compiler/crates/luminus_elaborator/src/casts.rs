@@ -1,24 +1,35 @@
 //! Casts and equal types (`language/proofs.md`, Equal types).
 //!
-//! A value of a type that stands where another is expected, the two one
-//! former at arguments a proof in scope shows equal, is cast along each
-//! proof, left to right (`cast_where_equal`). Where no proof in scope
-//! shows two values equal, the hole of their `Equal` is decided there,
-//! quietly, by the arithmetic or decided equality: a goal that does not
-//! hold is no cast and no error (`decided_equation`).
+//! A value of a type that stands where another is expected, the two equal
+//! by pairs of parts that differ, is cast along the proof of each pair,
+//! left to right (`cast_where_equal`). A pair is found where the two are
+//! one application, of any function: a former, a constructor, a variable,
+//! a call of a definition, a value applied again (`Check::application`),
+//! read by its function and its arguments as written, then opened to
+//! its weak head (`differing`). Each pair is proved by conversion, by an
+//! equation in scope at the type of the binder there, or by the deciders,
+//! quietly (`decided_equation`): a goal that does not hold is no cast and
+//! no error. The family of a cast is the type with a variable at the
+//! place of its pair, `function (x) { F(b1, .., x, .., an) }` (Lean's
+//! `congrArg` and Rocq's `f_equal` take one argument at a time so; `▸`
+//! and `rewrite` abstract every occurrence of a side, which can make the
+//! motive no type, and take places that should stay).
 //!
 //! A `match` on a proof of `Equal` whose type expected is no proposition,
 //! whose branch refines a variable that nothing else in scope names, is
 //! written as a `cast` along an `ap` (`transport`), its branch walked with
 //! the name of the variable bound to the other side.
 //!
-//! Time: O(the arguments of the two formers) beside the proofs found.
+//! Time: nothing where the two types convert. Otherwise O(the parts of
+//! the two types on the paths that differ) comparisons, for each pair
+//! O(the scope) for an equation, and decided equality only where the
+//! arguments of a pair do not come out.
 
 use luminus_kernel::{
-    BinderPart, Binds, DefaultPart, Expected, Fresh, Shape, Subject, Typed, Value,
+    BinderPart, Binds, DefaultPart, Expected, Fresh, Step, Subject, Typed, Value,
 };
 use luminus_syntax::{Node, Pattern};
-use luminus_terms::{Kind, Member, Unknown};
+use luminus_terms::{Kind, Unknown};
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{check_against, checked, equal_of_role, escaped, sort, with_its_type};
@@ -134,8 +145,8 @@ pub(crate) fn transport<'s>(
 
 /// Writes `cast(F(from), F(to), ap(F, from, to, proof), value)`, where
 /// the family `F` is the type `whole` over each value in it that converts
-/// with `leaf`, which is `from` or `to` and is a variable or a value that
-/// waits (`language/theory.md`, Cast, Ap). `of` is the type of the two
+/// with `leaf`, a variable: the one a `match` refines, or one made for the
+/// place of a pair (`language/theory.md`, Cast, Ap). `of` is the type of the two
 /// sides, and the proof is of their `Equal`, in either order. `value` is
 /// given the type `F(from)` and answers the value cast. The answer is the
 /// cast and the type `F(to)` it is of.
@@ -251,124 +262,262 @@ pub(crate) fn proved(check: &mut Ck<'_>, proof: Value<Unknown>) -> Elab<Typed<Un
     }
 }
 
-/// A proof in scope that two values are equal, in either order: the
-/// innermost variable whose type is the `Equal` of the two, with that
-/// type and the type of the two sides. O(the scope) comparisons.
+/// A proof that two values are equal and the type it says they are
+/// equal at.
+type Equation = [Value<Unknown>; 2];
+
+/// A proof in scope that two values are equal, in either order, at the
+/// type `of` where it is given: the innermost variable whose type is the
+/// `Equal` of the two at a type that converts with it, so that an
+/// equation at `List(Content(T))` proves nothing at `Array(T, n)`.
+/// O(the scope) comparisons.
 fn equation_in_scope(
     check: &mut Ck<'_>,
-    node: Node,
-    one: Value<Unknown>,
-    other: Value<Unknown>,
-) -> Elab<Option<[Value<Unknown>; 3]>> {
+    (one, other): (Value<Unknown>, Value<Unknown>),
+    of: Option<Value<Unknown>>,
+) -> Elab<Option<Equation>> {
     for entry in (0..check.run().scope.len()).rev() {
         let candidate = check.run().scope[entry].local;
         let Value::Local(local) = candidate else {
             continue;
         };
         let type_ = check.local_type(local);
-        let Some([of, left, right]) = check.equal_sides(type_)? else {
+        let Some([stated, left, right]) = check.equal_sides(type_)? else {
             continue;
         };
+        if let Some(of) = of
+            && !check.converts_as_it_stands(stated, of)?
+        {
+            continue;
+        }
         for (first, second) in [(left, right), (right, left)] {
             if check.converts_as_it_stands(first, one)?
                 && check.converts_as_it_stands(second, other)?
             {
-                return Ok(Some([candidate, type_, of]));
+                return Ok(Some([candidate, stated]));
             }
         }
     }
-    decided_equation(check, node, one, other)
+    Ok(None)
 }
 
-/// A decided proof that two values are equal, where one of them waits
-/// (`language/proofs.md`, Decided arithmetic and Decided equality): the
-/// proof, its type and the type of the two. None where the hypotheses in
-/// scope do not decide it, which is no error here.
+/// A decided proof that two values are equal (`language/proofs.md`,
+/// Decided arithmetic and Decided equality), at the type `of`, or where
+/// none is given at the type of the second: the proof and that
+/// type. None where the hypotheses in scope do not decide it, which is no
+/// error here. The goal is written and decided apart: what that logs
+/// stands nowhere, and the proof is written again where the cast reads
+/// it, where nothing is counted.
 fn decided_equation(
     check: &mut Ck<'_>,
     node: Node,
-    one: Value<Unknown>,
-    other: Value<Unknown>,
-) -> Elab<Option<[Value<Unknown>; 3]>> {
-    let mut of = None;
-    for side in [one, other] {
-        let forced = check.force(side)?;
-        if matches!(forced, Value::Local(_) | Value::Neutral(_)) {
-            of = check.type_of_waiting(forced)?;
-            break;
-        }
-    }
+    (one, other): (Value<Unknown>, Value<Unknown>),
+    of: Option<Value<Unknown>>,
+) -> Elab<Option<Equation>> {
+    let of = match of {
+        Some(of) => Some(of),
+        None => type_of(check, other)?,
+    };
     let Some(of) = of else {
         return Ok(None);
     };
-    // The goal and its decision are walked apart: what they mention
-    // stands nowhere, and the proof is written back where the cast reads
-    // it, which is erased wherever the cast stands (`proved`).
     let decided = check
         .apart(|check| {
             let goal = equal_of_role(check, node, [of, one, other])?;
-            let decided = crate::deciders::quietly(check, goal, Some(at_node(node)), None)?;
-            Ok::<_, Stop>((goal, decided))
+            crate::deciders::quietly(check, goal, Some(at_node(node)), None)
         })
         .0?;
     Ok(match decided {
-        (goal, crate::deciders::Quietly::Proved(proof)) => Some([proof, goal, of]),
+        crate::deciders::Quietly::Proved(proof) => Some([proof, of]),
         _ => None,
     })
 }
 
-/// A former applied: the address of its block with its member, which tell
-/// two formers apart, and its arguments.
-type Applied = ((usize, Member), Vec<Value<Unknown>>);
-
-/// The arguments of a former applied, with what tells two formers apart;
-/// none for any other value.
-fn applied_former(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Applied>> {
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(mentioned, Some(arguments)), _) = check.shape(weak)? else {
+/// The type of a value: of a variable or a value that waits, or of an
+/// application, the result of its function's type at its arguments, or
+/// of a member alone. None where it is not known. O(the arguments).
+fn type_of(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
+    let Some((function, arguments)) = check.application(value)? else {
+        return function_type(check, value);
+    };
+    let forced = check.force(value)?;
+    if let Some(type_) = check.type_of_waiting(forced)? {
+        return Ok(Some(type_));
+    }
+    let Some(type_) = function_type(check, function)? else {
         return Ok(None);
     };
-    let block = mentioned
-        .block
-        .map_or(0, |block| std::sync::Arc::as_ptr(block) as usize);
-    let values = (0..arguments.count())
-        .map(|position| check.argument_at(arguments, position))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Some(((block, mentioned.member), values)))
+    let mut telescope = check.telescope(type_)?;
+    for argument in arguments {
+        check.give(&mut telescope, argument)?;
+    }
+    Ok(Some(check.result(&telescope)?))
 }
 
-/// Where two types are one former at arguments that differ, the paths to
-/// the pairs that differ, each with a proof in scope that the two are
-/// equal, in reading order. A pair with no proof that is again one former
-/// at two runs of arguments is read by its arguments. False where a pair
-/// has neither.
-pub(crate) fn differing(
+/// The type of a function a value is applied by: of a variable or a
+/// value that waits, or of the member at its head. None where it is not
+/// known.
+fn function_type(check: &mut Ck<'_>, function: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
+    let forced = check.force(function)?;
+    if let Some(type_) = check.type_of_waiting(forced)? {
+        return Ok(Some(type_));
+    }
+    Ok(check.head_type(forced)?)
+}
+
+/// A pair of two values that differ, at its path, with the proof that
+/// they are equal.
+type Pair = (Vec<Step>, Equation);
+
+/// Where two values differ, the pairs that differ at their paths, each
+/// with a proof that the two are equal, in reading order; false where a
+/// pair has none (`language/proofs.md`, Equal types). At each pair, the
+/// cheaper first: conversion, then an equation in scope at the type
+/// `of`, then, where the two are types or families of types, the
+/// function and the arguments of two applications
+/// (`Check::application`), as written and then opened to their weak
+/// heads, then decided equality at the pair. Two values that are no
+/// types are proved whole and never opened: what they compute to is
+/// none of what is written, and decided equality takes them apart by
+/// congruence itself. An application is read by its arguments only where
+/// no argument that differs is read by the type of a later one or of the
+/// result: the family over it would be no type.
+fn differing(
     check: &mut Ck<'_>,
     node: Node,
-    found: Value<Unknown>,
-    expected: Value<Unknown>,
-    path: &mut Vec<u32>,
-    pairs: &mut Vec<(Vec<u32>, [Value<Unknown>; 3])>,
+    (found, expected): (Value<Unknown>, Value<Unknown>),
+    of: Option<Value<Unknown>>,
+    path: &mut Vec<Step>,
+    pairs: &mut Vec<Pair>,
 ) -> Elab<bool> {
     if check.converts_as_it_stands(found, expected)? {
         return Ok(true);
     }
-    if let Some(proof) = equation_in_scope(check, node, found, expected)? {
-        pairs.push((path.clone(), proof));
+    if let Some(equation) = equation_in_scope(check, (found, expected), of)? {
+        pairs.push((path.clone(), equation));
         return Ok(true);
     }
-    let (Some((one, given)), Some((other, asked))) = (
-        applied_former(check, found)?,
-        applied_former(check, expected)?,
-    ) else {
+    let types = match of {
+        Some(of) => gives_a_sort(check, of)?,
+        None => true,
+    };
+    let (mark, depth) = (pairs.len(), path.len());
+    let (mut one, mut other) = (found, expected);
+    // Opened once at most: the weak head of a weak head is itself.
+    for _ in 0..u8::from(types) * 2 {
+        if check.nested(|check| arguments(check, node, (one, other), path, pairs))? {
+            return Ok(true);
+        }
+        pairs.truncate(mark);
+        let opened = (check.weak_head(one)?, check.weak_head(other)?);
+        if opened == (one, other) {
+            break;
+        }
+        path.push(Step::Unfold);
+        (one, other) = opened;
+    }
+    path.truncate(depth);
+    if let Some(equation) = decided_equation(check, node, (found, expected), of)? {
+        pairs.push((path.clone(), equation));
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// Whether a type is a sort, or a function type to one at any depth:
+/// whether its values are types or families of types. O(the binders).
+fn gives_a_sort(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
+    let mut at = type_;
+    loop {
+        match check.weak_head(at)? {
+            Value::Sort(..) => return Ok(true),
+            Value::FunctionType(_) => {
+                let mut telescope = check.telescope(at)?;
+                for _ in 0..telescope.count() {
+                    check.bind(&mut telescope)?;
+                }
+                at = check.result(&telescope)?;
+            }
+            _ => return Ok(false),
+        }
+    }
+}
+
+/// Two applications of one number of arguments read by their function
+/// and their arguments (`differing`). False where either is no
+/// application, or where an argument that differs is read by the type of
+/// a later one or of the result.
+fn arguments(
+    check: &mut Ck<'_>,
+    node: Node,
+    (found, expected): (Value<Unknown>, Value<Unknown>),
+    path: &mut Vec<Step>,
+    pairs: &mut Vec<Pair>,
+) -> Elab<bool> {
+    let (Some((function, given)), Some((asked_function, asked))) =
+        (check.application(found)?, check.application(expected)?)
+    else {
         return Ok(false);
     };
-    if one != other || given.len() != asked.len() {
+    if given.len() != asked.len() {
         return Ok(false);
     }
-    for (position, (given, asked)) in given.into_iter().zip(asked).enumerate() {
-        path.push(position as u32);
-        let proved = check.nested(|check| differing(check, node, given, asked, path, pairs))?;
+    let Some(type_) = function_type(check, asked_function)? else {
+        return Ok(false);
+    };
+    path.push(Step::Function);
+    let proved = differing(
+        check,
+        node,
+        (function, asked_function),
+        Some(type_),
+        path,
+        pairs,
+    )?;
+    path.pop();
+    if !proved {
+        return Ok(false);
+    }
+    // The type of each binder under the arguments expected, and whether
+    // the type of a later binder or the result reads it.
+    let mut types = Vec::with_capacity(asked.len());
+    let mut telescope = check.telescope(type_)?;
+    for argument in &asked {
+        types.push(check.parameter(&telescope)?);
+        check.give(&mut telescope, *argument)?;
+    }
+    let mut open = check.telescope(type_)?;
+    let mut binders = Vec::with_capacity(asked.len());
+    let mut opened_types = Vec::with_capacity(asked.len());
+    for _ in &asked {
+        opened_types.push(check.parameter(&open)?);
+        let Value::Local(local) = check.bind(&mut open)? else {
+            return Ok(false);
+        };
+        binders.push(local);
+    }
+    let result = check.result(&open)?;
+    for (position, (&one, &other)) in given.iter().zip(&asked).enumerate() {
+        if check.converts_as_it_stands(one, other)? {
+            continue;
+        }
+        let binder = [binders[position]];
+        let mut read = check.names_any_through(result, &binder, &[])?;
+        for later in &opened_types[position + 1..] {
+            read = read || check.names_any_through(*later, &binder, &[])?;
+        }
+        if read {
+            return Ok(false);
+        }
+        path.push(Step::Argument(position as u32));
+        let proved = differing(
+            check,
+            node,
+            (one, other),
+            Some(types[position]),
+            path,
+            pairs,
+        )?;
         path.pop();
         if !proved {
             return Ok(false);
@@ -377,28 +526,17 @@ pub(crate) fn differing(
     Ok(true)
 }
 
-/// The argument of a former applied at a path.
-fn argument_on(check: &mut Ck<'_>, type_: Value<Unknown>, path: &[u32]) -> Elab<Value<Unknown>> {
-    let mut at = type_;
-    for position in path {
-        let Some((_, mut arguments)) = applied_former(check, at)? else {
-            return Err(luminus_kernel::Wrong::Malformed.into());
-        };
-        at = arguments.swap_remove(*position as usize);
-    }
-    Ok(at)
-}
-
 /// A value of a type that stands where another type is expected, the two
-/// one former at arguments that a proof in scope shows equal: the value
-/// cast along each proof in turn, left to right
-/// (`language/proofs.md`, Equal types). The family of a cast is the type
-/// so far over the argument cast, so it takes every place the argument
-/// stands at. None where the two types hold an unknown, are no such
-/// pair, a pair has no proof in scope, or neither side of a pair is a
-/// variable or a value that waits, which a family is written over.
+/// equal by the pairs `differing` finds: the value cast along the proof
+/// of each pair in turn, left to right (`language/proofs.md`, Equal
+/// types). The family of a cast is the type so far with a variable at
+/// the path of its pair, `function (x) { F(b1, .., x, .., an) }`, so it
+/// takes that place alone. None where the two types hold an unknown, or
+/// a pair has no proof.
 ///
-/// O(the arguments) comparisons, each with O(the scope) for its proof.
+/// O(the parts of the two types on the paths that differ) comparisons,
+/// and for each pair that differs O(the scope) for its proof, and decided
+/// equality where the arguments of the pair do not prove it.
 pub(crate) fn cast_where_equal(
     check: &mut Ck<'_>,
     node: Node,
@@ -410,34 +548,29 @@ pub(crate) fn cast_where_equal(
         return Ok(Err(typed));
     }
     let mut pairs = Vec::new();
-    if !differing(check, node, found, expected, &mut Vec::new(), &mut pairs)? {
+    if !differing(
+        check,
+        node,
+        (found, expected),
+        None,
+        &mut Vec::new(),
+        &mut pairs,
+    )? {
         return Ok(Err(typed));
     }
     // Each cast is planned before any is written: a pair that cannot be
     // cast leaves the term as it was.
     let mut casts = Vec::with_capacity(pairs.len());
     let mut current = found;
-    for (path, [proof, _, of]) in pairs {
-        let from_side = argument_on(check, current, &path)?;
-        let to_side = argument_on(check, expected, &path)?;
-        // An earlier cast took every place its argument stood at.
+    for (path, [proof, of]) in pairs {
+        let from_side = check.at_path(current, &path)?;
+        let to_side = check.at_path(expected, &path)?;
         if check.converts_as_it_stands(from_side, to_side)? {
             continue;
         }
         let next = check.replaced(current, &path, to_side)?;
-        let waits = |check: &mut Ck<'_>, side| {
-            Ok::<_, Stop>(matches!(
-                check.force(side)?,
-                Value::Local(_) | Value::Neutral(_)
-            ))
-        };
-        let family = if waits(check, from_side)? {
-            (current, from_side)
-        } else if waits(check, to_side)? {
-            (next, to_side)
-        } else {
-            return Ok(Err(typed));
-        };
+        let place = Value::Local(check.proof_binder(of));
+        let family = (check.replaced(current, &path, place)?, place);
         casts.push((of, (from_side, to_side), family, proof, current));
         current = next;
     }
@@ -451,7 +584,8 @@ pub(crate) fn cast_where_equal(
 }
 
 /// A cast planned by `cast_where_equal`: the type of its sides, the
-/// sides, its family, its proof and the type its value has.
+/// sides, its family as a type with a variable at the place cast and
+/// that variable, its proof and the type its value has.
 pub(crate) type Cast = (
     Value<Unknown>,
     (Value<Unknown>, Value<Unknown>),
@@ -462,7 +596,7 @@ pub(crate) type Cast = (
 
 /// The casts in turn over a value: the last is outermost, and each
 /// takes the one before as its value. Nests once for each cast, which
-/// is one for each argument of one former.
+/// is one for each pair that differs.
 fn casts_over(
     check: &mut Ck<'_>,
     node: Node,

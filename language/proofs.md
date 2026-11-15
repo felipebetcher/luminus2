@@ -421,8 +421,13 @@ b)`, cast along `a == x`.
 The cast goes one argument at a time, left to right: with `A` as `F(a1, ...,
 an)` and `B` as `F(b1, ..., bn)`, position `i` has the family `function (x) {
 F(b1, ..., x, ..., an) }`, nested functions around it for a pair inside a
-`Type` argument. Where the type of a later argument depends on position `i`
-the family is no type, and the program writes the `cast` with its `Family`.
+`Type` argument. Where the type of a later argument or of the result
+depends on position `i`, the family is no type: the two types are then proved
+equal whole, by [Decided equality](#decided-equality), which casts the later
+argument along the equation and compares it there, and the value is cast
+along that proof. An argument that is no type is proved equal whole and never
+taken apart: `Grid(n + 1)` against `Grid(m + 1)` asks `n + 1 == m + 1`, which
+the arithmetic proves from `n == m`.
 
 With `same: count + extra == capacity` in scope, a
 `Pointer(Array(T, count + extra))` where a `Pointer(Array(T, capacity))` is

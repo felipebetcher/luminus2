@@ -87,9 +87,10 @@ turns = function (n: Natural) -> Computes(turn(turn(n)), other(n)) {   //~ ERROR
     turn_proved(n)
 };
 
-// A proof of a rule that does not hold is a mismatch where it fails, as
-// the same proof of an `Equal` is: a `match` on a proof reads nothing of
-// the type expected as that proof.
+// A proof of a rule is read as the same proof of an `Equal` is: the
+// `.Reflexivity` of the inner branch is of `Computes(plus(.Zero, k), k)`
+// refined, and is cast to the type expected along the equation decided
+// equality proves from it (`language/proofs.md`, Equal types).
 plus = function (n: Natural, m: Natural) -> Natural {
     match m {
         .Zero { n }
@@ -101,7 +102,7 @@ not_shown = function (m: Natural) -> Computes(plus(.Zero, m), m) {
         .Zero { .Reflexivity }
         .Successor(k) {
             match self(k) {
-                .Reflexivity { .Reflexivity } //~ ERROR LUS2001
+                .Reflexivity { .Reflexivity }
             }
         }
     }

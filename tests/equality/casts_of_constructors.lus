@@ -1,0 +1,28 @@
+// A constructor is cast where it stands, as a variable is: `.Done`, a
+// `Ch(.Nil)`, where `Ch(items)` is expected with `items == .Nil` in
+// scope, in either order, and as a field.
+Ch = ghost type (items: List(u64)) {
+    Done: Self(.Nil),
+    Link(item: u64 = _, tail: List(u64) = _, more: Self(tail)): Self(.Prepend(item, tail)),
+};
+
+direct = function (items: List(u64), none: items == .Nil) -> Ch(items) {
+    .Done
+};
+
+inside = function (items: List(u64), x: u64, none: items == .Nil) -> Ch(.Prepend(x, items)) {
+    .Link(.Done)
+};
+
+reversed = function (items: List(u64), x: u64, none: List.Nil == items) -> Ch(.Prepend(x, items)) {
+    .Link(.Done)
+};
+
+variable = function (items: List(u64), none: items == .Nil, d: Ch(.Nil)) -> Ch(items) {
+    d
+};
+
+bound = function (items: List(u64), none: items == .Nil) -> Ch(items) {
+    d: Ch(.Nil) = .Done;
+    d
+};

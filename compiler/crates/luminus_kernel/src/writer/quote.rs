@@ -1083,6 +1083,14 @@ impl Quote {
         let inner = match shape.of {
             Some(_) if let Some(level) = abstracted => Self::builder(check).at(level),
             Some(of) => check.nested(|check| self.of_neutral(check, of))?,
+            // The scrutinee at the head of a call is its binder, as it is
+            // anywhere: `x(n)` over `x`.
+            None if let (HeadShape::Local(local), Some((scrutinee, level))) =
+                (&shape.head, self.abstracted)
+                && Value::Local(*local) == scrutinee =>
+            {
+                Self::builder(check).at(level)
+            }
             None => match shape.head {
                 HeadShape::Local(local) => self.local(check, local)?,
                 HeadShape::Unknown {

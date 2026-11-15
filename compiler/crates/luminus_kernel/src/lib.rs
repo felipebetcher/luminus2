@@ -38,8 +38,9 @@ pub use rules::run::{
     Tuning, Wrong,
 };
 pub use rules::shape::{
-    Arms, Asked, BinderShape, Body, BodyShape, DefaultShape, Differs, EliminationShape, HeadShape,
-    LiteralShape, Mentioned, NeutralShape, SequenceReader, Shape, Shaped, Sign, StatementShape,
+    Application, Arms, Asked, BinderShape, Body, BodyShape, DefaultShape, Differs,
+    EliminationShape, HeadShape, LiteralShape, Mentioned, NeutralShape, SequenceReader, Shape,
+    Shaped, Sign, StatementShape, Step,
 };
 pub use rules::termination::{CycleMention, Handed, Passed, goes_down};
 pub use rules::typed::{Expected, HoldsWhat, Mismatched, Over, Reads, Typed, Walked, Writing};

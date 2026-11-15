@@ -18,7 +18,7 @@
 //! runs.
 //!
 //! A list of cells found where an array is expected reaches here from
-//! `expression.rs`, `fit_or_cast` and `checked`, as `cells_where_array`,
+//! `expression.rs`, `checked`, as `cells_where_array`,
 //! before any cast is tried.
 //!
 //! Time: O(the items) for a literal, O(1) beside its parts for a list
@@ -248,7 +248,7 @@ fn literal<'s>(
     if at_count.is_none() {
         return Ok(typed);
     }
-    crate::expression::fit_or_cast(check, node, typed, expected)
+    crate::expression::checked(check, node, typed, expected)
 }
 
 /// A list of cells, walked, seen as the array `array`: the kernel's

@@ -1,0 +1,35 @@
+// A cast along any function: a variable applied, a stuck call, a
+// function given by an equation, at any depth of arguments, each pair at
+// its own place.
+stuck_top = ghost function (G: function (n: Natural) -> Type, n: Natural, m: Natural, same: n == m, b: G(n)) -> G(m) { b };
+
+Box = type (T: Type) { public (value: T) };
+
+stuck_inner = ghost function (G: function (n: Natural) -> Type, n: Natural, m: Natural, same: n == m, b: Box(G(n))) -> Box(G(m)) { b };
+
+// A function of two arguments, given one at a time.
+curried = ghost function (G: function (n: Natural) -> function (k: Natural) -> Type, n: Natural, m: Natural, same: n == m, b: G(n)(n)) -> G(m)(m) { b };
+
+// The two functions differ, and an equation says they are equal.
+along_the_function = ghost function (F: function (n: Natural) -> Type, G: function (n: Natural) -> Type, same: Equal(F, G), n: Natural, b: F(n)) -> G(n) { b };
+
+// A call of a definition that does not compute.
+choose = function (n: Natural) -> Type {
+    match n {
+        .Zero { Natural }
+        .Successor(p) { Box(Natural) }
+    }
+};
+
+stuck_call = ghost function (n: Natural, m: Natural, same: n == m, b: choose(n)) -> choose(m) { b };
+
+// Each place of a value cast alone: the first argument is cast, the
+// second stays.
+Pair = type (a: Natural, b: Natural) { public (first: Natural) };
+
+one_place = ghost function (n: Natural, m: Natural, same: n == m, p: Pair(n, n)) -> Pair(m, n) { p };
+
+// A pair with no proof: the mismatch.
+unproved = ghost function (G: function (n: Natural) -> Type, n: Natural, m: Natural, b: G(n)) -> G(m) {
+    b //~ ERROR LUS2001
+};
