@@ -2203,9 +2203,9 @@ about 7 days around the clock.
 4. **Waits (unit 44).** The rule is proved over an abstract system, and
    its tie to the machine is still running. The library's threads change
    with it.
-5. **The three L+ units: roles (17), loops carry types (41), the slice
-   of code (56).** Each is at the edge of a session. Roles has a cut
-   ready if its plan finds it over.
+5. **The two L+ units: loops carry types (41), the slice of code (56).**
+   Each is at the edge of a session. Roles was the third, and its cut was
+   taken: 17 and 17b.
 6. **Rows judged by reading.** Some maps judged a row "whole by reading".
    Some of these may prove `part` once a neighbor is built. a6's map
    notes that the leaves of judgments are refused by the text and
