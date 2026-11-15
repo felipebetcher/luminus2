@@ -571,7 +571,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Needs.** Nothing.
 - **Size.** M, about 2,500 lines, mostly mechanical over many files.
 
-#### 12. Loops and what may not end
+#### 12. Loops and what may not end (done)
 
 - **Subject.** The rules of `values.md`, `loop`, that are not about
   tokens:
