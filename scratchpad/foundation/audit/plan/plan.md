@@ -747,6 +747,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
     gives the depth a type, so that one cannot be passed where the other is
     asked. Its program is unit 12's `tests/loops/telescope.lus`, which
     stands.
+- **From unit 14.** A result `Access(at, _)` over a record holding a
+  `tracked` token gives LUS7001 (`ErasedUsed`) when the body is a `match`.
+  The result's hidden binder from the `_` is not ghost, yet it holds a
+  ghost value. The program is the one unit 14 sent through #494, and it
+  stands on `main`.
 - **Library and model.** None.
 - **Needs.** Unit 11.
 - **Size.** M, about 2,500 lines. Phase 24c, the same mechanism, was
@@ -1470,6 +1475,13 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   along it (`memory.md`, An index). Today that is LUS2001:
   `type (n: Natural) { Holds(k: Natural): Self(k) }` in a cell of
   `Self(3)`, after `mutable at.k = m`.
+- **From unit 14, once the text settles it (section 2).** A path to an
+  erased field of a record in a cell can be read nowhere. Where nothing
+  runs, no path goes through an address (LUS2011). Where code runs, the
+  value is ghost. `memory.md` says such a path is a projection of the
+  content. The rule on erased paths lets a projection of an access's
+  content through, since it reads no memory. `cells::content_field`
+  already has that branch, and nothing reaches it today.
 - **Library and model.** None.
 - **Needs.** Units 32, 33 and 37.
 - **Size.** L, about 3,500 lines (phases 24e).
@@ -2047,7 +2059,9 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | The fields of a value by its constructor, read one way: `Check::fields_by_constructor`; a branch's field placed at its pattern (`Check::field_stands_at`) | kernel `typing.rs` | 37 (done) | 14, 36 (`cells.rs`, `places.rs`), 38 |
 | A use of a refined local sent along its fields to the branch's field local | kernel `count.rs` (`used`, `through_refined`) | 37 (done) |
 | Which fields of a record a write changes, one rule for the use whole and the mend | elab `pieces.rs` (`unwritten`) | 37 (done) | 38 | 19, 21, 40 |
-| A constant as the root of a place, and the cell of a field: `places::Root::Constant`, `cells::field`, `Known::AddressForm`, `Known::Outer` | elab `places.rs`, `cells.rs`; kernel `known.rs` | 14 | 36, 38, 46, 47 |
+| A constant as the root of a place (`places::Root::Constant`, `At::Constant`); every read takes its equation apart in one place (`places::known_read`); the field of a record in a cell (`cells::field`: `Field::Cell` or `Field::Content`) | elab `places.rs`, `cells.rs` | 14 (done) | 36, 38, 46, 47 |
+| A `Frozen` at or above the address asked answers a request (`tokens::thawed`, through `addresses::relation`) | elab `tokens.rs` | 14 (done) | 16, 26, 33, 34 |
+| `outer` typed as the record's address (`Known::Outer`, `Wrong::NotAFieldAddress`); `pack` and `unpack` known to the kernel (`Known::Packing`, `Run::packing`, which unit 23 folds into `Stating::Packing`); the frame of `Unaligned(R)`; the value form `AddressAtOffset` | kernel `known.rs`, `cells.rs`, `run.rs` | 14 (done) | 23, 47, 48 |
 | What the checker computes and where: `Known::StaticAddress`, `Check::compiled_here`, `Check::computed_here`, `path_decided`, the walk's `HoldsChosen` | kernel `known.rs`, `count.rs`, `walk.rs` | 9 (done) | 9b, 10, 40, 46 |
 | `Place { root, steps }`: a field, an index or `.dereference`, each step decided by its kind and the type it reaches; three consumers (read, write, `.pointer`) | elab `places.rs` | 13 (done) | 14, 26 (forgetting at an index), 36, 37, 38, 46 (a static root), 47 (bytes) |
 | Which binders get a cell: decided once for every kind (statement locals, pattern and branch fields, function and lambda parameters), from the scoped walk of `blocks.rs` and the binder's type | elab `blocks.rs`, `places.rs` | 13 (done) | 14, 36, 37, 38, 46 |
@@ -2155,36 +2169,36 @@ that rename, so it lands alone and early.
 
 ### What may run side by side
 
-At most six lanes. Each lane is a chain: a unit starts when the unit
-before it in its lane has landed, and when its other needs have landed,
-named in brackets. Two units in different lanes do not rewrite the same
-large file at the same time. Where they meet, it is in a few lines.
+The user wants four to five units at a time, and the language whole
+before the cache and the code generation. So there are five lanes. Each
+lane is a chain: a unit starts when the unit before it in its lane has
+landed, and when its other needs have landed, named in brackets. Two
+units in different lanes do not rewrite the same large file at the same
+time. Where they meet, it is in a few lines. Done, and so out of the
+lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 
-1. **Types:** 3 → 4 → 5 → 37 [13] → 39 [10] → 49 [25]
-2. **Keys and faults:** 2 → 6b → 9 → 10 [4] → 9b → 14 [13] → 36 [33, 39] → 38 [32, 37]
-3. **Decisions:** 8 → 18 [16, 17] → 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
-4. **Paths and loops:** 13 → 12 → 15 → 40 [16b, 19, 21] → 41 [28] → 42
-5. **Roles:** 17 → 17b → 23 [3] → 21 [12] → 19 [18] → 20 → 25 → 29 → 43 → 44 [40] → 45 [42] → 46
-6. **Printer and search:** 22 → 16 [8, 12] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
+1. **Copies and cells:** 10 → 9b → 39 → 36 [33] → 38 [32, 33] → 49 [25]
+2. **Meetings and the search:** 15 → 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
+3. **Decisions:** 18 → 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
+4. **The count:** 21 → 19 [18] → 20 → 40 [16b] → 41 [15, 28] → 42 → 45 [44]
+5. **Numbers and roles:** 23 → 17b → 25 → 29 → 43 → 44 [20, 40] → 46 [45]
 
-Then 51 alone. Then the cache (54, 55), and then code (56 to 61), one
-after the other, as the user ordered.
+Then 51 alone, and the language is whole. Only then the cache (52, 54,
+55), and then the code (56 to 61), one after the other.
 
 These must not run side by side, whatever the lanes say:
-- 8, 16 and 18, all in `unify.rs`. That is why 18 waits for 16.
-- 12, 15 and 41, all in `loops.rs`.
+- 16 and 18, both in `unify.rs`. 18 started first, so 16 waits for it.
+- 15 and 41, both in `loops.rs`.
 - 16, 16b, 26, 33, 34, 35 and 47, all in `tokens.rs`.
-- 12, 16, 19, 21 and 40, all in `count.rs`. 21's engine comes before 19
-  and 40 extend it, and 16, which moves the search's support out of
-  `count.rs`, comes after 12.
-- 4, 10, 36 and 39, all in `layout.rs`. That is why 10 waits for 4.
-- 17's rename and anything that adds many uses of `Name`. Those wait for
-  it or are written against `Role`.
+- 16, 19, 21 and 40, all in `count.rs`. 21's engine comes before 19 and
+  40 extend it, and before 16 moves the search's support out of
+  `count.rs`.
+- 10, 36 and 39, all in `layout.rs`.
 
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 2, 3, 8, 13 and 17 run. The sixth lane takes 22 now.
+Today 10, 15, 18, 21 and 23 run, one at the head of each lane.
 
 ## 2. Rows that fit no unit, or that need a word
 
@@ -2276,6 +2290,11 @@ which the library expects: unit 44 replaces `Blocking`.
 From unit 9: whether an or-pattern that covers every constructor is a
 branch on a value of the program, which `values.md`, Keys, refuses with
 LUS2034 under a checker call (unit 9b).
+
+From unit 14: whether a path to an erased field of a record in a cell
+reads, where nothing runs, as a projection of the access's content
+(`memory.md` says it is one; the rule on erased paths refuses it)
+(unit 38).
 
 From unit 2: what code a limit of the block format gives
 (`FreezeError::TooLarge`, today LUS9002), since `errors.md`, Limits,
