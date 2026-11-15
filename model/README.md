@@ -452,6 +452,7 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
 | `text_frozen` | fact | `text_spec` | `std/static.v` | same | |
 | `constant_address` | instruction | `constant_spec` | `std/static.v` | same | |
 | `constant_frozen` | fact | `constant_spec` | `std/static.v` | same | |
+| `no_mask_of_access`, `no_mask_of_shell`, `no_mask_of_allocation` | fact |  |  | none: `NoMask` is `True` in the model (`prelude.lus`) |  |
 
 - `retype` gives the word it is given, which is no step: its lemma is an
   entailment between two readings of the words. `fits` is used there: the
@@ -564,6 +565,7 @@ on a lemma of `atomics/cell.v` or `atomics/views.v` for a free `tid`.
 | `risen` | move | `rcell_risen` | `atomics/cell.v` | same |
 | `rise_load` | instruction | `rise_load_thread`, over `rcell_load` | `std/atomic.v` | same |
 | `rise_store` | instruction | `rise_store_thread`, over `rcell_store` | `std/atomic.v` | same |
+| `no_mask_of_at`, `no_mask_of_sees`, `no_mask_of_cell`, `no_mask_of_seen`, `no_mask_of_turn`, `no_mask_of_sequential_cell`, `no_mask_of_rise_cell` | fact |  |  | none: `NoMask` is `True` in the model (`prelude.lus`) |
 
 Each order of the library is an order of the machine. An instruction takes,
 beside its order, the proposition of `atomic.lus` that the order is one this
@@ -640,6 +642,7 @@ of `Natural`. The model has a lemma of each still, which no external asks.
 | `close` | move | `close` | `std/moves.v` | same |
 | `cancel` | move | `cancel` | `std/moves.v` | same |
 | `make_permanent` | move | `make_permanent` | `std/moves.v` | same |
+| `no_mask_of_stake` | fact |  |  | none: `NoMask` is `True` in the model (`prelude.lus`) |
 
 How these readings differ from the library is in the last section, on
 concurrency.
@@ -668,6 +671,7 @@ concurrency.
 | `prophecy.end` | move | `prophecy_end` | `atomics/prophecy.v` | same | |
 | `threads.spawn` | call to C | `spawn_spec` | `threads/spawn.v` | less | |
 | `threads.join` | call to C | `join_spec` | `threads/spawn.v` | same | |
+| `no_mask_of_own`, `no_mask_of_trade`, `no_mask_of_prophecy` | fact |  |  | none: `NoMask` is `True` in the model (`prelude.lus`) |  |
 
 - `Own A γ a` is the `own` of Iris at one camera for every algebra over `M`,
   `piecesR M` of `pieces.v`: the content of an invariant is a code, made
@@ -841,7 +845,15 @@ pure operators of the machine, generic in the sign and the width (`widths.v`).
   `equal_naturals_give_equal_unsigned` are proved in Luminus from the facts
   above; the model has a lemma of each still (`nat_bound`, `nat_inj`).
 
-Of `prelude.lus`, `NoSize(T)` is `ty_size T = 0`, and `Filled(value)` is
+Of `prelude.lus`, `NoSize(T)` is `ty_size T = 0`, and `Plain(T)` of
+`bytes.lus` is what its definition states. Each is a judgment the checker
+reads off the type by its walk (`language/theory.md`, What a type is made
+of), and that reading is trusted to prove the definition: a record, a tuple
+and a type of one constructor that can be built have no byte where no field
+in the program has one, and every list of numbers is a value of them where
+it is of each field; a type with a tag has a byte and is not plain. An
+instance at a declared former is proved by its body, so the trust is the
+reading of `compilation.md`, Layout, alone. `Filled(value)` is
 `ty_filled T v`, which is `FilledRep` of the view of a well formed value at
 every type (`ty_view_filled_iff`). `Full(content)` is `Init v` with
 `ty_filled T v`. One type of the model has no filled value: `word`, the

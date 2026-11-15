@@ -2,6 +2,8 @@
 
 Word = free type { Of(bits: u64) };
 external Token: tracked Type;
+#[instance]
+external no_mask_of_token: NoMask(Token);
 
 Natural = type { Zero, Successor(predecessor: Self) };
 Option = type (T: Type) { None, Some(value: T) };

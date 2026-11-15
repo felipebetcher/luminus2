@@ -3,6 +3,8 @@
 
 Word = free type { Of(bits: u64) };
 external Token: tracked Type;
+#[instance]
+external no_mask_of_token: NoMask(Token);
 external give: function (token: Token) -> Token;
 external join: function (first: Token, second: Token) -> Token;
 
@@ -58,6 +60,8 @@ partly = function (pair: Pair) -> Token {
 // A record used whole in one branch and field by field in another is one
 // use, where every field used once is used.
 external Coin: tracked Type;
+#[instance]
+external no_mask_of_coin: NoMask(Coin);
 Purse = linear type { (first: Coin, second: Coin) };
 external spend_purse: function (purse: Purse) -> Unit;
 external spend_coin: function (coin: Coin) -> Unit;

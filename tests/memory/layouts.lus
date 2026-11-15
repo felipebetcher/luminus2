@@ -112,7 +112,7 @@ none: Equal(size(Option(Contradicted)), 2) = .Reflexivity;
 no_size: NoSize(Unit) = _;
 one_cell = function (T: linear Type) -> size(T) <= size(Array(T, 1)) { _ };
 twice = function (T: linear Type, n: Natural) -> size(Array(T, 2 * n)) == 2 * size(Array(T, n)) { _ };
-sized = function (T: Type) -> NoSize(T) { _ }; //~ ERROR LUS3001
+sized = function (T: Type) -> NoSize(T) { _ }; //~ ERROR LUS3003
 
 // `#[tag(W)]` keeps the tag shape where the niche would apply, with a
 // tag of `W`.

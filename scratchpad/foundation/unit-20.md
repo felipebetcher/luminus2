@@ -11,7 +11,7 @@ Branch `unit/20-d2qhvo`. Session #1007.
 | a5.30 | `a5/m2/masks.lus` → `tests/concurrency/masks.lus` | `NoMask` a judgment of the walk; LUS4025 at a field of a `type` |
 | a5.26 | `library/memory.lus` `malloc`'s law `plain` | the `NoMask` hole decided |
 | unit 25 | a decided term that names a hypothesis it never reads | the rule that a proof reads every hypothesis it names |
-| s1 f5 | the frame mark's flags of `Check` | folded: `Frame` is of its thread, the flags and LUS4031 go |
+| s1 f5 | the frame mark's flags of `Check` | settled: they stay, `Frame` is of its thread |
 
 No row needs a later unit. `Plain(Unaligned(T))` is not in a row and needs
 `rep` at `Unaligned` (kernel `rep.rs` lacks it): it stays without an
@@ -36,9 +36,6 @@ instance, so it fails closed, and goes in the report.
 - Roles: elaborator `roles.rs`, `definition.rs` `state_role`.
 - Layout: kernel `layout.rs` (which fields take no byte), `matching.rs`
   `needs_tag`, `built.rs` (`constructors_built`), `Check::alone`.
-- The frame mark: `Check::frame_taken`, `frame_binder` (`check.rs`), the
-  rule of a call (`typing.rs` `mark_binder`, `held_in_hand`),
-  `typed.rs` `Made::frame`, `known.rs` `holds_frame`, `walk.rs` `HoldsFrame`.
 
 ## What it adds, and the shape others call it by
 
@@ -126,19 +123,13 @@ take `NoMask` as a premise (`threads.lus`, `invariant.lus`,
 value crosses, not where a type is declared, and a type's fields are read
 structurally at its arguments.
 
-**The frame mark folds in (`s1 f5`).** The mark has no name, the checker
-writes `end_cell` at each end of its scope, and the count uses it once:
-a mark given anywhere else leaves that `end_cell` without it, which the
-count refuses, and one handed into a function that gives it back is
-harmless. What the flags add beyond the count is that a value holding a
-mark is no field and crosses to no thread, which is now `Frame` having
-no `NoMask` instance. So `frame_taken`, `frame_binder`, `mark_binder`,
-`Made::frame`, `holds_frame`, `HoldsFrame` and LUS4031 go. `held`
-(`held_in_hand`) stays: it asks a name in hand, not where a value goes.
-Osvald et al. (OOPSLA 2016) make such a value second-class, never
-returned; a `Mask` is returned by every function that opens, so the two
-are one property only because the count already keeps the mark from
-being returned.
+**The frame mark stays its own (`s1 f5`).** `Frame` has no `NoMask`
+instance, so a value holding a mark is no field and crosses to no
+thread. The flags stay: they also keep the search for tokens from
+offering the nameless mark anywhere but `end_cell`, while a `Mask` is
+offered by the search at every call that opens. One property cannot both
+hide a token from the search and offer it. The masks' rule is the walk,
+so there is no second mechanism of flags.
 
 **A proof reads every hypothesis it names.** In `decided.rs`:
 - arithmetic: every hypothesis is named by a step of the certificate

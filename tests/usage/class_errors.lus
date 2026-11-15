@@ -2,6 +2,8 @@
 
 Word = free type { Of(bits: u64) };
 external Token: tracked Type;
+#[instance]
+external no_mask_of_token: NoMask(Token);
 Resource = linear type { Of(bits: u64) };
 external Bare: Type; //~ ERROR LUS2017
 external Former: function (T: Type) -> Type; //~ ERROR LUS2017

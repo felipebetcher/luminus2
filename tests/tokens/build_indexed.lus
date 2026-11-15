@@ -1,6 +1,8 @@
 // tokens.md, Building: a request is built where its type leaves one
 // constructor by its indices and that constructor is visible.
 external Key: tracked Type;
+#[instance]
+external no_mask_of_key: NoMask(Key);
 Flag = free type { On, Off };
 Maybe = tracked type (f: Flag) { Has(key: Key): Self(.On), Lacks: Self(.Off) };
 external take: function (m: Maybe(.On) = _) -> (m: Maybe(.On));

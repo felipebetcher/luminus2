@@ -32,6 +32,11 @@
 public external Trade: function (Give: tracked Type, Get: tracked Type, bound: Natural = 0)
     -> tracked Type;
 
+// What it holds is of no thread (lang.md 4.8).
+#[instance]
+public external no_mask_of_trade: function (Give: tracked Type, Get: tracked Type, bound: Natural)
+    -> NoMask(Trade(Give, Get, bound = bound));
+
 // Makes a trade. The kept part is found among the tokens in scope, and goes
 // into the trade. `Kept` says which tokens those are: a tuple type of tokens
 // and facts is answered field by field (lang.md 4.6). `shallow` says that the

@@ -2,6 +2,8 @@
 // through a field a branch's pattern names, `b.one` in `.Some(one)`,
 // spends that field.
 external Token: tracked Type;
+#[instance]
+external no_mask_of_token: NoMask(Token);
 external take: tracked function (token: Token = _);
 Holder = tracked type { Some(one: Token), None };
 used_by_path = tracked function (b: Holder) {

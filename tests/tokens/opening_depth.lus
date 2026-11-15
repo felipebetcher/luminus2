@@ -1,6 +1,8 @@
 // tokens.md, Opening: a token is reached at any depth of fields, each
 // level a `tracked` value whose type leaves one constructor.
 external Key: tracked Type;
+#[instance]
+external no_mask_of_key: NoMask(Key);
 external give: function (key: Key = _);
 Flag = free type { On, Off };
 Maybe = tracked type (f: Flag) { Has(key: Key): Self(.On), Lacks: Self(.Off) };

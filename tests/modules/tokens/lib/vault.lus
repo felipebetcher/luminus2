@@ -1,4 +1,6 @@
 public external Token: tracked Type;
+#[instance]
+public external no_mask_of_token: NoMask(Token);
 public Word = free type { Of(bits: u64) };
 
 public Vault = type { (word: Word, token: Token) };

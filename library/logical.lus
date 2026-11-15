@@ -59,6 +59,12 @@ public Algebra = ghost type (M: ghost Type) {
 // state `name`. It does not depend on what a thread has seen (lang.md 3.8).
 
 public external Own: function (M: ghost Type = _, algebra: Algebra(M), name: Name, value: M) -> tracked Type;
+
+// What it holds is of no thread (lang.md 4.8).
+#[instance]
+public external no_mask_of_own: function (M: ghost Type, algebra: Algebra(M), name: Name, value: M)
+    -> NoMask(Own(algebra, name, value));
+
 #[instance]
 public external objective_of_own: function (M: ghost Type, algebra: Algebra(M), name: Name, value: M)
     -> Objective(Own(algebra, name, value));

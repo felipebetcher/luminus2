@@ -4,6 +4,8 @@
 (Name) = std.logical;
 (Invariant) = std.invariant;
 external Token: tracked Type;
+#[instance]
+external no_mask_of_token: NoMask(Token);
 external Keep: function (P: lowest tracked Type) -> ghost Type;
 Plain = tracked type { (t: Token) };
 Holder = tracked type { (T: Type, t: Token) };

@@ -3,6 +3,8 @@
 // `List` of tokens holds the tokens, and so does each field a `match` on
 // it binds.
 external Tok: tracked Type;
+#[instance]
+external no_mask_of_tok: NoMask(Tok);
 
 // A field so marked makes the record used once.
 Hold = type { (l: tracked List(Tok)) };

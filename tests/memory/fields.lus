@@ -65,6 +65,8 @@ local_fields = function () -> u64 {
 
 // A `tracked` field comes out at the cut and goes back at the mend.
 external Key: tracked Type;
+#[instance]
+external no_mask_of_key: NoMask(Key);
 external turned: function (key: Key = _) -> (key: Key);
 Locked = type { (count: u64, key: Key) };
 unlocked = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, value)) -> (held: Access(at, value)) {

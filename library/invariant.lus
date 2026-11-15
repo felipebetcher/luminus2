@@ -57,6 +57,12 @@ public external objective_of_invariant: function (name: Name, P: lowest tracked 
 // the invariant, and the whole one cancels it. A Stake left at the `}` of its
 // scope is a leak: it is cancelled, or it is made permanent.
 public external Stake: function (name: Name, part: Part) -> tracked Type;
+
+// What it holds is of no thread (lang.md 4.8).
+#[instance]
+public external no_mask_of_stake: function (name: Name, part: Part)
+    -> NoMask(Stake(name, part));
+
 #[instance]
 public external objective_of_stake: function (name: Name, part: Part) -> Objective(Stake(name, part));
 #[instance]

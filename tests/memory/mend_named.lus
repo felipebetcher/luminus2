@@ -8,6 +8,8 @@
 // (theory.md, Tokens): an `Answer(3)` the program made holds what the
 // shell had, and at part 1 the record is whole again.
 external Answer: function (n: Natural) -> tracked Type;
+#[instance]
+external no_mask_of_answer: function (n: Natural) -> NoMask(Answer(n));
 external answer_of: function (n: Natural) -> (answer: Answer(n));
 external drop_answer: function (n: Natural = _, answer: Answer(n) = _) -> Unit;
 Answered = type { (count: u64, answer: Answer(3)) };

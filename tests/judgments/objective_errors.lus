@@ -3,6 +3,8 @@
 (View, In, At) = std.atomic;
 
 external Token: function (n: Natural) -> tracked Type;
+#[instance]
+external no_mask_of_token: function (n: Natural) -> NoMask(Token(n));
 Tree = type (T: Type) { Leaf, Node(left: Self(T), value: T, right: Self(T)) };
 
 // A declared token, a fact of one thread, and an array of tokens.
@@ -28,8 +30,12 @@ held: Objective(Held(0)) = _; //~ ERROR LUS3007
 external Seen: ghost Type;
 seen_alone: Objective(Seen) = _; //~ ERROR LUS3007
 external Ticket: function (n: Natural) -> tracked Type;
+#[instance]
+external no_mask_of_ticket: function (n: Natural) -> NoMask(Ticket(n));
 ticket = function () -> Objective(Ticket(1)) { _ }; //~ ERROR LUS3007
 external Box: function (T: Type) -> tracked Type;
+#[instance]
+external no_mask_of_box: function (T: Type) -> NoMask(Box(T));
 #[instance]
 external box_objective: function (T: Type, objective: Objective(T)) -> Objective(Box(T));
 boxed_token: Objective(Box(Token(.Zero))) = _; //~ ERROR LUS3007
@@ -37,5 +43,7 @@ boxed_open = function (T: Type) -> Objective(Box(T)) { _ }; //~ ERROR LUS3007
 // An instance at chosen arguments is no instance by its former: its
 // arguments are the former's binders, each itself.
 external Lease: function (n: Natural) -> tracked Type;
+#[instance]
+external no_mask_of_lease: function (n: Natural) -> NoMask(Lease(n));
 #[instance] //~ ERROR LUS1015
 external lease_one: Objective(Lease(1));

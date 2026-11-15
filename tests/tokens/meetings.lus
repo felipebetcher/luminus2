@@ -5,6 +5,8 @@
 (Pointer, Access) = std.memory;
 
 external Count: function (n: Natural) -> tracked Type;
+#[instance]
+external no_mask_of_count: function (n: Natural) -> NoMask(Count(n));
 external step: function (n: Natural = _, count: Count(n) = _) -> (count: Count(n + 1));
 external made: function () -> (count: Count(7));
 external done: function (n: Natural = _, count: Count(n) = _);
@@ -175,6 +177,8 @@ unreached = function (count: Count(0)) {
 // gives it binds what the field holds (`language/syntax.md`, `_` in a
 // signature).
 external Key: tracked Type;
+#[instance]
+external no_mask_of_key: NoMask(Key);
 Locked = type { (count: u64, key: Key) };
 erased_content = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, value)) -> (held: Access(at, _)) {
     match Choice.Left {

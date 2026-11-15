@@ -2,6 +2,8 @@
 // index, and a branch under a contradiction.
 
 external Token: tracked Type;
+#[instance]
+external no_mask_of_token: NoMask(Token);
 external give: function (token: Token) -> Token;
 
 // A function that calls itself hands the token on.

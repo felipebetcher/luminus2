@@ -1,6 +1,8 @@
 // tokens.md, Candidates and Opening: the fields of a `tracked` value whose
 // type leaves one constructor by its indices are candidates.
 external Key: tracked Type;
+#[instance]
+external no_mask_of_key: NoMask(Key);
 external give: function (key: Key = _);
 Flag = free type { On, Off };
 Maybe = tracked type (f: Flag) { Has(key: Key): Self(.On), Lacks: Self(.Off) };

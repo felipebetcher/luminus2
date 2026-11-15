@@ -860,6 +860,12 @@ public division_of_part: Division(Part) = .(quotient = function (p, q) { part_qu
 #[role(Access)]
 public external Access: function (T: Type = _, at: Pointer(T), content: Content(T), part: Part = 1)
     -> tracked Type;
+
+// What it holds is of no thread (lang.md 4.8).
+#[instance]
+public external no_mask_of_access: function (T: Type, at: Pointer(T), content: Content(T), part: Part)
+    -> NoMask(Access(at, content, part = part));
+
 // An access splits where what its cell holds does: a part of it is a part of
 // each token the content holds.
 #[instance]
@@ -905,6 +911,12 @@ public external Shell: function (
     taken: List(Piece) = .Nil,
     kept: Option(Natural) = .None,
 ) -> tracked Type;
+
+// What it holds is of no thread (lang.md 4.8).
+#[instance]
+public external no_mask_of_shell: function (T: Type, at: Pointer(T), content: Content(T), part: Part, taken: List(Piece), kept: Option(Natural))
+    -> NoMask(Shell(at, content, part = part, taken = taken, kept = kept));
+
 #[instance]
 public external splits_of_shell: function (
     T: Type,
@@ -1318,6 +1330,12 @@ public libc: Region = .Libc;
 // whole one frees.
 public external Allocation: function (T: Type = _, at: Pointer(T), by: Region = heap, part: Part = 1)
     -> tracked Type;
+
+// What it holds is of no thread (lang.md 4.8).
+#[instance]
+public external no_mask_of_allocation: function (T: Type, at: Pointer(T), by: Region, part: Part)
+    -> NoMask(Allocation(at, by = by, part = part));
+
 #[instance]
 public external objective_of_allocation: function (T: Type, at: Pointer(T), by: Region, part: Part)
     -> Objective(Allocation(at, by = by, part = part));

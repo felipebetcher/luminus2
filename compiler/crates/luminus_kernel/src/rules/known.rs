@@ -98,8 +98,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a member is an instance of `judgment` at `former`
     /// (`Known::Instance`): its type is
     /// `function (x1: A1, ..., xn: An, p1: J1(X1), ...) -> J(F(x1, ..., xn))`,
-    /// the binders of the former in order, each given to it as itself,
-    /// then premises, each a judgment at a type or a proposition, a fact
+    /// the binders of the former in order, each of the type the former
+    /// states and given to it as itself, then premises, each a judgment at a type or a proposition, a fact
     /// whoever runs the walk holds. So the walk applies it to
     /// the arguments of the former as they stand, with no unification and
     /// no search (`judgment.rs`, `instance_premises`). An instance at
@@ -127,18 +127,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             && let Value::FunctionType(_) = self.weak_head(type_)?
         {
             let mut telescope = self.telescope(type_)?;
+            // The former's binders, given the instance's: each binder of
+            // the instance is of the type of the former's, so it is applied
+            // at every argument the former takes and at no narrower one.
+            let mut binders = match arity {
+                0 => None,
+                _ => Some(self.telescope(declared)?),
+            };
             while telescope.given() < telescope.count() {
+                let ours = self.parameter(&telescope)?;
                 if telescope.given() >= arity {
-                    let premise = self.parameter(&telescope)?;
-                    if self.judgment_goal(premise)?.is_none()
-                        && !self.class_of(premise)?.proposition
-                    {
+                    if self.judgment_goal(ours)?.is_none() && !self.class_of(ours)?.proposition {
+                        return Ok(false);
+                    }
+                } else if let Some(binders) = &binders {
+                    let theirs = self.parameter(binders)?;
+                    if !self.converts_levels_aside(ours, theirs)? {
                         return Ok(false);
                     }
                 }
                 let local = self.bind(&mut telescope)?;
                 if parameters.len() < arity as usize {
                     parameters.push(local);
+                    if let Some(binders) = &mut binders {
+                        self.give(binders, local)?;
+                    }
                 }
             }
             type_ = self.result(&telescope)?;

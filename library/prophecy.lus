@@ -22,6 +22,12 @@
 (Valid, to_bytes) = std.bytes;
 
 public external Prophecy: function (V: Type = _, name: Name, values: List(V)) -> tracked Type;
+
+// What it holds is of no thread (lang.md 4.8).
+#[instance]
+public external no_mask_of_prophecy: function (V: Type, name: Name, values: List(V))
+    -> NoMask(Prophecy(name, values));
+
 #[instance]
 public external objective_of_prophecy: function (V: Type, name: Name, values: List(V))
     -> Objective(Prophecy(name, values));
