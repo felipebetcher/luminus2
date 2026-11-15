@@ -399,11 +399,17 @@ pub(crate) fn read_locals(
         }
     }
     // A proof is read by its type alone: it is a binder whatever its
-    // value, and what its value names is not read.
+    // value, and what its value names is not read. So is a local the term
+    // holds as a hypothesis, a fact of a judgment among them, which is no
+    // proposition: the term reads its type, and its value, a call of the
+    // definition in work as like as not, would be written inside the
+    // function the term is closed in, where what it is called on is no
+    // piece of a parameter.
     let mut proofs = Vec::new();
     for &local in &scope {
+        let hypothesis = values.contains(&Value::Local(local));
         if check.local_value(local).is_some()
-            && matches!(check.is_proposition(check.local_type(local)), Ok(true))
+            && (hypothesis || matches!(check.is_proposition(check.local_type(local)), Ok(true)))
         {
             proofs.push(local);
         }

@@ -2716,27 +2716,21 @@ public Rep = function (layout: Layout) -> Type {
 
 // A value seen through a layout is data, which no view reads, whatever the
 // layout: the walk of a type reads each branch of `Rep`, and the parts it
-// calls itself on are objective by the same proof, given to a lemma of the
-// shape of the branch. A lambda that holds such a value at a layout it does not
-// know captures it with this fact in scope (syntax.md, What no lambda
-// captures).
-contents_objective = function (T: Type, objective: Objective(T)) -> Objective(List(Content(T))) { _ };
-fields_objective = function (H: Type, R: Type, head: Objective(H), tail: Objective(R))
-    -> Objective((head: H, tail: R)) { _ };
-result_objective = function (T: Type, E: Type, ok: Objective(T), error: Objective(E))
-    -> Objective(Result(T, E)) { _ };
+// calls itself on are objective by the same proof. A lambda that holds such a
+// value at a layout it does not know captures it with this fact in scope
+// (syntax.md, What no lambda captures).
 public rep_objective = function (layout: Layout) -> Objective(Rep(layout)) {
     match layout {
-        .Scalar(kind, _, _) { held: Objective(ScalarRep(kind)) = _; held }
-        .Array(element, _) { contents_objective(Rep(element), self(element)) }
+        .Scalar(kind, _, _) { _ }
+        .Array(element, _) { inner = self(element); _ }
         .Unaligned(inner) { self(inner) }
         .Record(fields, _, _) { self(fields) }
-        .Field(_, field, rest) { fields_objective(Rep(field), Rep(rest), self(field), self(rest)) }
+        .Field(_, field, rest) { head = self(field); tail = self(rest); _ }
         .Erased(rest) { self(rest) }
-        .End { held: Objective(Unit) = _; held }
+        .End { _ }
         .Tagged(constructors, _, _, _, _) { self(constructors) }
         .Untagged(constructors, _, _) { self(constructors) }
-        .Choice(record, rest) { result_objective(Rep(record), Rep(rest), self(record), self(rest)) }
+        .Choice(record, rest) { first = self(record); second = self(rest); _ }
         .Last(record) { self(record) }
         .Niche(constructors, _, _, _, _, _, _) { self(constructors) }
     }

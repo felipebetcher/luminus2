@@ -1,0 +1,12 @@
+// A decided hole whose hypotheses are names bound to calls of the
+// definition in work (`language/syntax.md`, Termination): the term holds
+// each hypothesis by its type, so the calls stay where they are written,
+// each on a piece of the parameter.
+T = type { Leaf, Node(left: Self, right: Self) };
+F = function (t: T) -> Type { match t { .Leaf { Natural } .Node(l, r) { (a: self(l), b: self(r)) } } };
+f_objective = function (t: T) -> Objective(F(t)) {
+    match t {
+        .Leaf { _ }
+        .Node(l, r) { a = self(l); b = self(r); _ }
+    }
+};
