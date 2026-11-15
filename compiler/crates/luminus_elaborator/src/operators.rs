@@ -7,15 +7,25 @@
 //! **The tables.** An operator is an `Operation`, and so is the function
 //! of the prelude that reads an instance of its trait (`Less`,
 //! `minimum`, `sum`, …). `row` gives the definition an operation is at a
-//! `Domain`, a number of the table: what the instance the table gives
-//! there holds. `instance` gives that instance, a member of the library
-//! applied to the keys of the type of the number. `decision` gives the
-//! function that decides a comparison where it is no proposition. Each
-//! is matched on the domain with no catch-all, so a number added to the
-//! language is one row in each. A name is a `Role` (`roles.rs`), and
-//! LUS1004, naming the form, where the run has none. The call is then written as any call (`expression.rs`,
+//! `Domain`, a number of the language: what the instance of its trait
+//! holds there. `decision` gives the function that decides a comparison
+//! where it is no proposition. Each is matched on the domain with no
+//! catch-all, so a number added to the language is one row in each. A
+//! name is a `Role` (`roles.rs`), and LUS1004, naming the form, where the
+//! run has none. The call is then written as any call (`expression.rs`,
 //! `call_written`): what the function owes is a binder the call leaves
 //! out, which the end of the statement fills.
+//!
+//! Not read yet: the operation from the field of the instance the table
+//! gives (`language/tokens.md`, Operators), in place of `row` and
+//! `decision`. The library uses operators before the instances that
+//! would give them: an instance is in the table from the statement after
+//! it, and the prelude writes `x + 1 <= y` at the `Integer` long before
+//! `addition_of_integer`, and `order_of_natural` and
+//! `decide_order_of_natural` read each other. And a ghost decision, of
+//! the numbers the checker reasons with, cannot fill a field of
+//! `DecidableOrder` or `DecidableEquality` that runs. Both are decisions of
+//! the language and of the library before the tables can go.
 //!
 //! **A function of an operation.** A call of `Less`, `minimum` or another
 //! function of an operation whose entries are its two operands alone is
