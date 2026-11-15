@@ -22,8 +22,9 @@
 //!
 //! Time: nothing where the two types convert. Otherwise O(the parts of
 //! the two types on the paths that differ) comparisons, for each pair
-//! O(the scope) for an equation, and decided equality only where the
-//! arguments of a pair do not come out.
+//! O(the equations in scope kept under the head of either side) for an
+//! equation (`unify.rs`, `equations_of_sides`), and decided equality only
+//! where the arguments of a pair do not come out.
 
 use luminus_kernel::{
     BinderPart, Binds, DefaultPart, Expected, Fresh, Step, Subject, Typed, Value,
@@ -276,12 +277,7 @@ fn equation_in_scope(
     (one, other): (Value<Unknown>, Value<Unknown>),
     of: Option<Value<Unknown>>,
 ) -> Elab<Option<Equation>> {
-    for entry in (0..check.run().scope.len()).rev() {
-        let candidate = check.run().scope[entry].local;
-        let Value::Local(local) = candidate else {
-            continue;
-        };
-        let type_ = check.local_type(local);
+    for (proof, type_) in crate::unify::equations_of_sides(check, (one, other))? {
         let Some([stated, left, right]) = check.equal_sides(type_)? else {
             continue;
         };
@@ -294,7 +290,7 @@ fn equation_in_scope(
             if check.converts_as_it_stands(first, one)?
                 && check.converts_as_it_stands(second, other)?
             {
-                return Ok(Some([candidate, stated]));
+                return Ok(Some([proof, stated]));
             }
         }
     }

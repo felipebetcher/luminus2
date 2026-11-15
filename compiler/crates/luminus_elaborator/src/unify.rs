@@ -984,6 +984,10 @@ pub(crate) struct Hypotheses {
     /// (`Log`).
     lowest: usize,
     by_head: std::collections::HashMap<Option<(usize, u32)>, Vec<Hypothesis>>,
+    /// The equations, each under the head of each of its sides
+    /// (`side_of`): a cast looks one up by the sides it asks
+    /// (`equations_of_sides`).
+    by_side: std::collections::HashMap<Side, Vec<Hypothesis>>,
     /// The facts of function type that end in a type looked for in scope
     /// and no proposition, by the head of that result: a fact of a
     /// judgment read off a type, `function (n: Natural) ->
@@ -1196,6 +1200,20 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
             false,
         )];
         while let Some((value, type_, inside, path, held, hidden)) = work.pop() {
+            if let Some([_, left, right]) = check.equal_sides(type_)? {
+                let found = Hypothesis {
+                    position: position as u32,
+                    entered,
+                    value,
+                    type_,
+                };
+                let (left, right) = (side_of(check, left)?, side_of(check, right)?);
+                let by_side = &mut check.run_mut().logs.hypotheses.by_side;
+                by_side.entry(left).or_default().push(found);
+                if right != left {
+                    by_side.entry(right).or_default().push(found);
+                }
+            }
             // A token inside a constructor the module may not write is no
             // token of the search (`language/tokens.md`, Opening), and the
             // mark of a cell in the frame is taken by its end alone.
@@ -1702,6 +1720,69 @@ fn hypothesis(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At) -> E
         }
     }
     Ok(false)
+}
+
+/// The head a side of an equation is kept under: a variable, the member
+/// at the head of a call or a constructor, or none for any other value.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Side {
+    Variable(luminus_kernel::Local<Unknown>),
+    Member(usize, u32),
+    Other,
+}
+
+/// The head a value is kept under as a side of an equation, as it stands.
+fn side_of(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Side> {
+    Ok(match check.shape(value)?.0 {
+        Shape::Local(local) => Side::Variable(local),
+        Shape::Rigid(mentioned, _) => Side::Member(
+            crate::constructors::address(mentioned.block).unwrap_or(0),
+            mentioned.member.index() as u32,
+        ),
+        Shape::Neutral(neutral) => match crate::equality::called(check, neutral) {
+            Some((block, member, _)) => Side::Member(
+                crate::constructors::address(block).unwrap_or(0),
+                member.index() as u32,
+            ),
+            None => Side::Other,
+        },
+        _ => Side::Other,
+    })
+}
+
+/// The equations in scope that may have a side that is `one` or `other`,
+/// each proof and type, innermost first: those kept under the head of
+/// either, and those whose side has no head. O(those equations).
+pub(crate) fn equations_of_sides(
+    check: &mut Ck<'_>,
+    (one, other): (Value<Unknown>, Value<Unknown>),
+) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+    enter_scope(check)?;
+    let mut keys = vec![side_of(check, one)?, side_of(check, other)?, Side::Other];
+    keys.dedup();
+    let mut found: Vec<Hypothesis> = Vec::new();
+    let run = check.run_mut();
+    let indexed = &run.logs.hypotheses.indexed;
+    for key in keys {
+        if let Some(kept) = run.logs.hypotheses.by_side.get(&key) {
+            found.extend(
+                kept.iter()
+                    .filter(|equation| standing(indexed, equation.position, equation.entered))
+                    .filter(|equation| {
+                        !found.iter().any(|seen| {
+                            seen.position == equation.position && seen.value == equation.value
+                        })
+                    })
+                    .copied()
+                    .collect::<Vec<_>>(),
+            );
+        }
+    }
+    found.sort_by_key(|equation| std::cmp::Reverse(equation.position));
+    Ok(found
+        .into_iter()
+        .map(|equation| (equation.value, equation.type_))
+        .collect())
 }
 
 /// The hypotheses in scope that may answer a type, innermost first: each
