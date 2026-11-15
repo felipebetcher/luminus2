@@ -312,32 +312,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Units 23 and 24.
 - **Size.** M, about 2,500 lines.
 
-#### 31. Rules with conditions
-
-- **Subject.** 1.8 and `s3 f4`:
-  - a rule of computation may take conditions, read only by the decided
-    procedures, checked under each case where undecided;
-  - the steps of lists are lemmas the library marks, matched by head in
-    the discrimination tree of `rules_in_force.rs`;
-  - a list in a rule's left side.
-- **Compiler.**
-  - `computation.rs` and `rules_in_force.rs`.
-  - `contents.rs`: about 450 lines of tables become a matcher of about
-    150.
-  - About 45 names leave `library.rs`.
-- **Rows.**
-  - a7.16: `a7/m2/conditional_rule.lus`.
-  - a7.15: `a7/m2/rule_list_lhs.lus`.
-  - a6.9: the list lemmas as rules, read by `tests/memory`.
-  - a6.10: `a6/p2/contents.lus`.
-  - a4.40: the length laws as rules.
-  - a4.41: the three laws of addresses as rules.
-- **Library and model.** The length laws and the conditional rules of
-  `content_at` as rules in the prelude. The laws of addresses as rules in
-  `memory.lus`.
-- **Needs.** Units 17 and 24.
-- **Size.** L, about 3,000 lines (`s3 f4`: medium).
-
 #### 32. `Full` and `Filled`
 
 - **Subject.** 1.8 and 1.9 for contents:
@@ -367,6 +341,15 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From unit 24.** `Goal::sub` still makes a hole, so `one_constructor`
   refuses under binders or in a branch. It builds parts through
   `Goal::part`.
+- **From unit 31.**
+  - `Filled` and `Full` are built over `conditional.rs`; the
+    `cells_filled` table goes with them.
+  - `.Nil` at `u8` in a left side is never matched, since the tree cannot
+    match a definition named with no arguments. It needs a key matched by
+    conversion alone.
+  - A lemma stated as `Computes` infers its implicit binders less well than
+    one stated as `Equal`, since unification does not open `Computes`.
+    Three calls in `bytes.lus` write `T = Content(Byte)`.
 - **Library and model.** The `Full` and `Filled` lemmas as rules.
 - **Needs.** Unit 31.
 - **Size.** M, about 2,500 lines.
@@ -393,6 +376,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   `kept_most`) compare heads by their key only, so `F(x).Owned` and
   `F(y).Owned` share one. No program reaches it yet; the relation of two
   roots, which this unit builds, is where they are told apart.
+- **From unit 31.** A list equal to a call only by a hypothesis is not
+  matched: matching modulo the closure's classes (E-matching), which the
+  class of an address read from the closure also asks.
 - **Library and model.** The range laws in `memory.lus`, as rules.
 - **Needs.** Units 26 and 31.
 - **Size.** M, about 2,500 lines (`s3 f2`: `addresses.rs` doubles from
@@ -1105,7 +1091,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | An operator, `decide(P)` and the printer read the field of the instance they find; an instance counts from its statement on, or from its declaration where declared ahead; `Order` holds the ghost decisions (`decide_less`, `decide_less_or_equal`, `decide_equal`), `DecidableOrder` and `DecidableEquality` the ones that run | elab `operators.rs`, `printer.rs`; `library/orders.lus` | 25 (done) | 26, 29, 49 |
 | A judgment's leaf at a ghost or tracked declared former is an instance: `Check::instance_premises(judgment, node)` in `known.rs`, called from `judgment.rs` `declared`; `Judgment::of_declared` says which judgment decides there; `Known::Instance` checked strictly (the former's binders in order, then the premises); `Known::Former { table, memory }`; `Declaration::External` has `depth: Option<u8>`; `Splits` reads instances of `Splits` until 26 swaps in `Fractional` | kernel `known.rs`, `judgment.rs` | 19 | 20, 26 |
 | A view is an instance of the trait `View(T, N)` (role `View`), with five lemmas over any view; the fixed integers' view is `view_of_fixed_integer`; `Judgment::View`, `Known::NumberOf`; `views.rs` (`view_of`, `range_of`, `through_goal`, `lemma`); `Check::relation` → `Related { relation, of, left, right }` for any type; `Stated::only_when_closed`, `State::closed_as_they_stand`, `Check::held_step`; `luminus_decide` solves the equalities in force over the whole numbers first (`Bounded::fixed`) | elab `views.rs`; kernel `reading.rs`; `luminus_decide` | 29 | 28, 30, 43 |
-| A condition a decider neither proved nor refuted (`deciders::Split::Condition(goal)`); `Failure::Refuted` with one list of splits; `split_decision(check, goal, when, base, proposition)`; a status per head for the order by which rules end | elab `deciders.rs`, `cases.rs`; kernel `computation.rs` | 31 | 32, 33, 34, 47 |
+| A condition a decider neither proved nor refuted (`deciders::Split::Condition(goal)`); `Failure::Refuted` with one list of splits; `split_decision(check, goal, when, base, proposition)`; a status per head for the order by which rules end | elab `deciders.rs`, `cases.rs`; kernel `computation.rs` | 31 (done) | 32, 33, 34, 47 |
 | A checkpoint of the whole check (`Check::checkpoint`, `rollback`, `Checkpoint<'s, U, P>`, `Attempt<'s>`), the marks of `Count`, `Recursion`, `State` and `Region` destructured with no rest; `Run::walks`, `Read::tag`, `Kernel::admit_trying`, `TermBuilder::freeze_keeping` | kernel; `luminus_terms` | 11b | 41 (rounds no longer needed), every unit that tries and gives up |
 | The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted. `Elaboration::instance(slot) -> InTable::{Declared(block or none, member), RestsOn(name, Failure), Absent}`, with `operators::slot_of(type)` and `operators::applied(target, at)`; every place that decides a hole asks the table first. Kernel: the instance's member states `Known::Instance { judgment, former }`, checked at admission; `Check::instance_at(judgment, former_block, former_member) -> Option<Value>`; the mention keyed by `Stating::Instance(judgment)`. `Judgment` is in `luminus_terms`: a unit that adds a judgment adds its variant there. `unit-25-instance-roles.py` rewrites `#[role(x_of_y), instance]` as `#[instance]` | elab `names.rs`, `operators.rs`; kernel `run.rs`, `known.rs`; `luminus_terms` | 25 (done) | 19, 20, 26 (instances of judgments), 34, 47, 49 |
 | Moves of a token as calls through traits | elab `tokens/moves.rs`, `tokens/mod.rs` (`halved`, `joined`, `part_taken`), `tokens/mend.rs` (`emptied`), `tokens/frozen.rs` (`thawed`) | 26 | 34, 35, 47 |
@@ -1114,7 +1100,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | Meetings: anti-unification at the ends of a block and a `match`, the read back over a variable; the destination of a block by its node (`loops::hand_on`, `ends_at`); a level of the writer (`loops::WriterLevel`) | elab `meetings.rs`, `paths.rs`, `loops.rs` | 15 (done) | 41 (a loop's head), 42 (logs) |
 | A part decided unless a loop carries it (`meetings::decided_unless_carried`); a branch no value reaches gives its result by refutation | elab `meetings.rs` | 15 (done) | 41, 42 |
 | `Check::inferable_term`, `Check::motive_matters`; the count's `splices` | kernel | 15 (done) | 19, 21, 40, 41 |
-| Rules with conditions; contents as lemmas matched by head | kernel `computation.rs`, `rules_in_force.rs`; elab `contents.rs` | 31 | 32, 33, 34, 47, 48 |
+| Conditional rules in a tree of their own per head (`Head::conditional`, which conversion, the critical pairs and `Kernel::admit` never read); `Check::conditional_matches(value) -> Vec<Matched { rule, values }>`; the one matcher, called by the arithmetic and the closure; the status per head for the order by which rules end (`Rules::ordered`, `Rules::statuses`; LUS2051 where two rules disagree) | kernel `computation.rs`, `rules_in_force.rs`; elab `conditional.rs` | 31 (done) | 32, 33, 34, 47, 48 |
 | Steps of an address: relation, cut, mend | elab `addresses.rs` (`Step`) | 33 | 34, 35, 38, 47 |
 | The one decoder of a layout node: `LayoutNode<V>`, `ScalarKind<V>`, `Check::layout_node`, `scalar_kind`, `layout_value`, read by `layout.rs`, `rep.rs`, `valid.rs` and `known.rs` | kernel `rules/layout_node.rs` | 39 (done) | 36, 48, 49, 56 |
 | A fact read off a hypothesis, `Check::read_fact` (its relation by `Check::relation`, unit 29); `Walking::chosen`, the field variables `each_field` binds, so a type that waits only on fields before it can be built (rule 5) | kernel `reading.rs`, `walk.rs` | 39 (done) | 30, 36, 38, 48 |
@@ -1220,7 +1206,7 @@ lanes: units with no section left.
 3. **Decisions:** 28 → 30 → 50
 4. **The count:** 11b; 19 → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 29 → 43 → 44 [20, 40] → 46 [45]
-6. **Rules:** 31 → 32
+6. **Rules:** 32
 
 Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
 code (56 to 61) start only once the user approves them, and not before.
@@ -1237,7 +1223,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 11b, 19, 28, 29 and 31 run; 25b starts as a lane frees.
+Today 11b, 19, 25b, 28 and 29 run; 32 starts as a lane frees.
 
 ### Where to start the research, by unit
 
