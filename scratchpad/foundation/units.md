@@ -36,7 +36,10 @@ row. What you meet that no row names, a defect or a rule the text leaves
 open, goes in your report with its program.
 
 Research the best known way to do each part before you design it, and
-design for every program that can be written, not for the library.
+design for every program that can be written, not for the library. The
+plan shows it: for each mechanism it adds, what established projects or
+papers do there, what you weighed against what you chose, and its cost
+in time and space. A part that only joins what exists says so.
 
 `library/` was written before any compiler checked it, so an error the
 compiler gives there is a defect of either side. Weigh which one against
