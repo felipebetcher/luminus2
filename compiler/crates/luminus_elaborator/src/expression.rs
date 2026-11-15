@@ -1951,7 +1951,6 @@ fn met_in_one_binder(
         let mut kinds = Vec::new();
         let mut below_zero = false;
         let mut walked = Vec::new();
-        let mut types: Vec<Value<Unknown>> = Vec::new();
         let mut numbers = true;
         for &position in &entries {
             let Some(entry) = filled[position] else {
@@ -1978,16 +1977,17 @@ fn met_in_one_binder(
                     break;
                 }
             }
-            if !types.contains(&type_) {
-                types.push(type_);
-            }
             walked.push((position, entry, part));
         }
-        // Numbers of one type meet in it, as unification has it.
-        let of_one_type = types.len() < 2
-            && !kinds
-                .iter()
-                .any(|kind| matches!(kind, luminus_kernel::Numeric::Natural | luminus_kernel::Numeric::Integer));
+        // Words of one sign and width meet in their type, as unification
+        // has it; a `Natural`, an `Integer` or two types meet by the rule.
+        let of_one_type = kinds.windows(2).all(|pair| pair[0] == pair[1])
+            && !kinds.iter().any(|kind| {
+                matches!(
+                    kind,
+                    luminus_kernel::Numeric::Natural | luminus_kernel::Numeric::Integer
+                )
+            });
         if !numbers || walked.is_empty() || of_one_type {
             continue;
         }
