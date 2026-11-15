@@ -169,3 +169,16 @@ unreached = function (count: Count(0)) {
     };
     done();
 };
+
+// A `_` in a signature stands for an argument of class `ghost`: the field
+// it makes is erased, though its type holds a token, and the end that
+// gives it binds what the field holds (`language/syntax.md`, `_` in a
+// signature).
+external Key: tracked Type;
+Locked = type { (count: u64, key: Key) };
+erased_content = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, value)) -> (held: Access(at, _)) {
+    match Choice.Left {
+        .Left { (held = _) }
+        .Right { (held = _) }
+    }
+};

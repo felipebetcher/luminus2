@@ -181,11 +181,13 @@ impl<'a> SourceBinders<'a> {
             Item::Binder(binder) => binder,
             Item::Hole(hole) => {
                 // Its type is what the walk of the binder after it asks of
-                // the `_`.
+                // the `_`; it stands for an argument of class `ghost`, so
+                // it is erased whatever the class of its type
+                // (`language/syntax.md`, `_` in a signature).
                 let type_ = unknown_type(check, at_node(hole))?;
                 return Ok(BinderPart {
                     name,
-                    mark: None,
+                    mark: Some(Class::Ghost),
                     constant: false,
                     type_,
                 });
@@ -317,7 +319,7 @@ impl<'a> SourceBinders<'a> {
                 }
                 _ => None,
             },
-            Item::Hole(_) => None,
+            Item::Hole(_) => Some(Class::Ghost),
             Item::Closed(index, _) => {
                 let run = check.run_mut();
                 let level = run.scope.len() as u32;
