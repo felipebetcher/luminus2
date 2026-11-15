@@ -96,15 +96,152 @@ elaborator's answers above it (`Failure::Refuted`, `Quietly`,
 - Unit 25: a default and the holes of an instance met in an order the
   elaborator did not settle (LUS7001); the same as 25b's. **[report]**
 - Found by reading. `deciders::quietly` answers `Open` where a goal
-  waits on an unknown, and four callers read `Open` as no:
+  waits on an unknown, and its callers read `Open` as no:
   `tokens/request.rs`, `prove`, maps it to `Proved::No`, which
   `tokens/moves.rs:69` turns into `part_short`, an error;
   `rows.rs:2266` reports LUS2002 (`CannotInfer`) at once where
   `hole_quietly` is open; `measure.rs:849`, `:1016` and `:1104` take an
-  open measure goal as unproved; `contents.rs`, `proved`, gives none.
-  `casts.rs`, `of_type`, answers yes where the type of a side is not
-  known. Each says "no" or "yes" of something that may still change.
-  No program was run to show one. **[read]**
+  open measure goal as unproved; `casts.rs`, `decided_equation`, makes
+  no cast; `contents.rs`, `proved`, gives none. And a quiet goal is
+  never `Open` for a hypothesis that waits: unit 24's check that a
+  failure reading an unsolved unknown waits, and is not split by cases,
+  is asked only `When::Statement` (`deciders.rs`, `proved` and `run`), so
+  a quiet goal splits a provisional failure by cases and answers it as
+  final. `casts.rs`, `of_type`, answers yes where the type of a side is
+  not known. Each says "no" or "yes" of something that may still change.
+  **[read]** The programs below are what this review expects to show
+  each; **none was run**. Each uses the shape of
+  `tests/elaboration/waiting.lus`, `at_last`: `Sized(add(?n, 2))` against
+  `Sized(add(k, 2))` waits, since the `match` of `add` looks at the
+  unknown, and `?n` is solved only when the definition ends. Until then
+  a hypothesis that reads `?n` reads as nothing; after, cases on `k` make
+  `half_of(k)` and `step(k)` the number both branches give, and the
+  hypothesis gives the rest.
+
+  `tokens/moves.rs:69`. Correct: accepted. Expected today: LUS4019 at
+  `keep`, the part asked found short of the part held before `big` can
+  be read.
+
+  ```lus
+  (Pointer, Access, Part) = std.memory;
+
+  Sized = type (size: Natural) { Make };
+  add = function (a: Natural, b: Natural) -> Natural {
+      match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
+  };
+  half_of = function (n: Natural) -> Part { match n { .Zero { 1/2 } .Successor(m) { 1/2 } } };
+  external at_most: function (n: Natural, sized: Sized(add(n, 2)), p: Part) -> half_of(n) <= p;
+  external keep: function (at: Pointer(u64), v: ghost u64 = _, p: Part, h: Access(at, v, part = p) = _);
+
+  late = function (at: Pointer(u64), v: ghost u64, k: Natural, sized: Sized(add(k, 2)), p: Part, h: Access(at, v, part = p))
+      -> (left: Access(at, v, part = _), x: u64) {
+      big = at_most(n = _, sized = sized, p = p);
+      keep(at = at, p = 1/3);
+      (left = _, x = 0)
+  };
+  ```
+
+  `measure.rs`. Correct: accepted, `count` goes down by `s`, which
+  `big` shows is at least one. Expected today: LUS5005 at the loop: the
+  measure is decided when the body is walked, before `?n` is solved.
+
+  ```lus
+  Sized = type (size: Natural) { Make };
+  add = function (a: Natural, b: Natural) -> Natural {
+      match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
+  };
+  step = function (n: Natural) -> Natural { match n { .Zero { 1 } .Successor(m) { 1 } } };
+  external at_least: function (n: Natural, sized: Sized(add(n, 2)), s: Natural) -> step(n) <= s;
+
+  late = function (k: Natural, sized: Sized(add(k, 2)), s: Natural) -> Natural {
+      big = at_least(n = _, sized = sized, s = s);
+      count = s;
+      loop again {
+          .Yes = 0 < count else { .No { count } };
+          mutable count = count - s;
+          again()
+      }
+  };
+  ```
+
+  `rows.rs:2266`. The unknown here is the type of a number, fixed by a
+  later argument (`tests/literals/numbers.lus`, `waited`). Correct:
+  accepted, once `T` is `u16` the branch at two related values is one
+  value by the equation `Same` gives. Expected today: LUS2002 at the
+  `match`, since the proof that related values give one value is
+  decided quietly while `T` is open. With the arguments swapped,
+  `pair(first = high, second = match ...)`, `T` is known first and the
+  program is accepted: the answer follows the order.
+
+  ```lus
+  Same = function (a: Natural, b: Natural) -> proposition Type { a == b };
+  external tagged: function (T: free Type = _, n: Natural, x: T) -> T;
+  pair = function (T: free Type = _, first: T, second: T) -> T { first };
+
+  later = ghost function (objective: Objective(Natural), class: Quotient(Same), high: u16) -> u16 {
+      pair(first = match class { .Class(value) { tagged(n = value, x = 1) } }, second = high)
+  };
+  ```
+
+  `casts.rs`, `decided_equation`. `pick(k)` is 1 or 2 by `k`, so only
+  the hypothesis proves `pick(k) == 1`. Correct: accepted, `x` cast
+  along `same` once `?n` is `k`. Expected today: LUS2001 at `x`: the
+  hypothesis reads `?n` when the cast is asked, so the quiet goal fails
+  and no cast is made. Where the search of an equation in scope
+  (`equation_in_scope`) solves `?n` by comparing `pick(?n)` with
+  `pick(k)`, the program passes and shows nothing.
+
+  ```lus
+  Sized = type (size: Natural) { Make };
+  add = function (a: Natural, b: Natural) -> Natural {
+      match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
+  };
+  pick = function (n: Natural) -> Natural { match n { .Zero { 1 } .Successor(m) { 2 } } };
+  Box = type (n: Natural) { Make };
+  external one: function (n: Natural, sized: Sized(add(n, 2))) -> pick(n) == 1;
+
+  late = ghost function (k: Natural, sized: Sized(add(k, 2)), x: Box(pick(k))) -> Box(1) {
+      same = one(n = _, sized = sized);
+      x
+  };
+  ```
+
+  `contents.rs`, `proved` and `:360`: no program expected today. Each
+  is asked inside a decider whose own goal holds the unknown its
+  quiet goal waits on, so the driver's scan (`waiting_on`) makes the
+  outer goal wait. Latent: it holds only while the unknown is in the
+  outer goal.
+
+  `casts.rs`, `of_type`. Not an unknown: a side whose type `type_of`
+  does not find (a tuple type, a function type) is taken as of the type
+  `of`. Correct: LUS2001 at `x`, as `two_types` in
+  `tests/equality/casts_of_one_type.lus`. Expected today: the goal
+  `Equal(free Type, (t: Type), G(a))` is stated though `(t: Type)` is no
+  `free Type`, the contradiction in scope proves it, and the kernel
+  refuses the cast: LUS7001 or a bare mismatch, unit 27's defect by
+  another side.
+
+  ```lus
+  Meeting = free type { Here, There };
+  external meeting_where: function () -> Meeting;
+
+  tuple_side = ghost function (
+      G: function (n: Natural) -> free Type,
+      a: Natural,
+      x: (t: Type),
+      y: G(a),
+  ) -> G(a) {
+      match meeting_where() {
+          .Here {
+              match meeting_where() {
+                  .Here { y }
+                  .There { x } //~ ERROR LUS2001
+              }
+          }
+          .There { y }
+      }
+  };
+  ```
 
 *An attempt given up.*
 - Unit 18: five sites gave up an attempt and passed its stop on, losing
