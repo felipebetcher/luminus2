@@ -669,7 +669,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Size.** L, about 3,500 lines. `s3 f1` measures the core: about 750
   lines leave, and `places.rs` is about 500.
 
-#### 14. The rest of paths
+#### 14. The rest of paths (done)
 
 - **Subject.** Paths through what unit 13 left to its consumers:
   - addresses of a constant's fields and elements;
