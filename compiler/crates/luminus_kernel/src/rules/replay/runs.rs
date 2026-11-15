@@ -1,0 +1,288 @@
+//! What runs, as the replay finds it (rule 6 of Rules, `action.rs`; the
+//! positions of `language/theory.md`, Counting).
+//!
+//! **Reasons.** Each reason a mention or a call gives the member in work
+//! to be an action is kept where code runs, with the member whose
+//! function stands around it where that is not the member in work. A
+//! call that leans on a member not decided yet, where nothing runs, is
+//! told to whoever runs the rules.
+//!
+//! **Where nothing runs.** A call that is no term, an action called in a
+//! tracked function, and an erased function where it would run are
+//! refused; so is what may not end where nothing runs.
+//!
+//! **What a `match` looks at.** A `match` that runs takes apart a value
+//! the program holds, with a tag where several constructors fit
+//! (`taken`). One on a value out of the program where a value nothing
+//! keeps flows runs where its branches run: it is kept until they end,
+//! and refused where something in them runs (`runs_here`). A `match` on
+//! a constant is decided in each copy.
+//!
+//! Time: O(1) for each event, beside the constructors that fit a subject,
+//! asked once where the answer matters. Space: the members around, and
+//! the subjects that are a constant.
+
+use std::collections::HashSet;
+
+use luminus_structures::WordBuildHasher;
+use luminus_terms::Member;
+
+use super::{Analysis, At, Entered, Match, Paths, Rule, Using};
+use crate::rules::check::Check;
+use crate::rules::class::Held;
+use crate::rules::count::{Event, FaultKind, SubjectKind};
+use crate::rules::run::{Run, Wrong};
+use crate::rules::value::Origin;
+
+pub(super) struct Runs<P> {
+    /// The members whose functions stand around this point.
+    members: Vec<Member>,
+    /// A `match` on a value out of the program where a value nothing
+    /// keeps flows, until its branches end: how many `match`es stood
+    /// around it, and where it stands. It runs nothing where its
+    /// branches run nothing, and is refused where one runs.
+    ghost_match: Option<(usize, P)>,
+    /// The subjects, by their event, that are a constant: a `match` on
+    /// one is decided in each copy, whatever the class of its type.
+    decided: HashSet<u32, WordBuildHasher>,
+}
+
+impl<P: Copy> Runs<P> {
+    pub(super) fn new() -> Self {
+        Self {
+            members: Vec::new(),
+            ghost_match: None,
+            decided: HashSet::default(),
+        }
+    }
+
+    /// Says that what stands here runs: a `match` on a value out of the
+    /// program around it, where a value nothing keeps flows, looks at a
+    /// value that is not there. The answer is where that `match` stands.
+    fn runs_here<U>(&mut self, paths: &Paths<U, P>) -> Option<P> {
+        match self.ghost_match {
+            Some((depth, place)) if paths.matches.len() > depth => {
+                self.ghost_match = None;
+                Some(place)
+            }
+            _ => None,
+        }
+    }
+}
+
+impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
+    fn left(
+        &mut self,
+        check: &mut Check<'s, R>,
+        paths: &Paths<R::Unknown, R::Place>,
+        events: &mut [Event<R::Unknown, R::Place>],
+        entered: Entered<R::Unknown>,
+    ) -> Rule<'s, (), R> {
+        if let At::Taken { event } | At::Opened { event } = entered.at {
+            self.taken(check, paths, events, event)?;
+        }
+        Ok(())
+    }
+
+    fn used(
+        &mut self,
+        check: &mut Check<'s, R>,
+        paths: &Paths<R::Unknown, R::Place>,
+        _events: &mut [Event<R::Unknown, R::Place>],
+        using: &Using<R::Unknown, R::Place>,
+    ) -> Rule<'s, (), R> {
+        // A value used once used here runs.
+        if paths.binders[using.binder as usize].held.once()
+            && let Some(at) = self.runs_here(paths)
+        {
+            check.count.place = at;
+            check.fault(FaultKind::NothingToLookAt, None, None);
+            check.count.place = using.place;
+        }
+        if !paths.before_constant(using.binder)
+            && let At::Taken { event } = using.base
+            && let Origin::Constant = check.state.region.locals[using.local.0].origin
+        {
+            // A `match` on a constant is decided in each copy.
+            self.decided.insert(event);
+        }
+        Ok(())
+    }
+
+    fn called(
+        &mut self,
+        check: &mut Check<'s, R>,
+        paths: &Paths<R::Unknown, R::Place>,
+        events: &mut [Event<R::Unknown, R::Place>],
+        index: usize,
+    ) -> Rule<'s, (), R> {
+        let Event::Call {
+            erased,
+            no_term,
+            runs_action,
+            place,
+            ..
+        } = events[index]
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        // A new value made here runs.
+        if no_term
+            && !matches!(paths.flow(), At::Erased)
+            && let Some(at) = self.runs_here(paths)
+        {
+            check.count.place = at;
+            check.fault(FaultKind::NothingToLookAt, None, None);
+            check.count.place = place;
+        }
+        match paths.flow() {
+            At::Erased if no_term => {
+                check.fault(FaultKind::NoTermWhereNothingRuns, None, None);
+            }
+            _ if paths.tracked() && runs_action => {
+                check.fault(FaultKind::NoTermWhereNothingRuns, None, None);
+            }
+            At::Once { .. } | At::Copied | At::Result if erased => {
+                check.fault(FaultKind::ErasedFunctionRuns, None, None);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn branches_end(&mut self, paths: &Paths<R::Unknown, R::Place>, _ended: &Match<R::Unknown>) {
+        // A `match` on a value out of the program whose branches ran
+        // nothing ran nothing.
+        if self
+            .ghost_match
+            .is_some_and(|(depth, _)| paths.matches.len() <= depth)
+        {
+            self.ghost_match = None;
+        }
+    }
+
+    fn event(
+        &mut self,
+        check: &mut Check<'s, R>,
+        paths: &Paths<R::Unknown, R::Place>,
+        events: &mut [Event<R::Unknown, R::Place>],
+        index: usize,
+    ) -> Rule<'s, (), R> {
+        match events[index] {
+            Event::ErasedMention { place } => {
+                check.count.place = place;
+                if let Some(At::Once { .. } | At::Copied | At::Result) =
+                    paths.positions.last().map(|entered| entered.at)
+                {
+                    check.fault(FaultKind::ErasedFunctionRuns, None, None);
+                }
+            }
+            Event::Reason(reason) => {
+                if !paths.erased() && !paths.tracked() && !paths.checked() {
+                    let member = self.members.last().copied();
+                    check.count.reasons.push((member, reason));
+                }
+            }
+            Event::Member(member) => self.members.push(member),
+            Event::EndMember => {
+                self.members.pop();
+            }
+            Event::MayNotEnd { place } => {
+                if paths.erased() || paths.tracked() {
+                    check.count.place = place;
+                    check.fault(FaultKind::MayNotEndErased, None, None);
+                }
+            }
+            Event::Leans { start, end, place } => {
+                if paths.erased() {
+                    for at in start..end {
+                        let member = check.count.leans[at as usize];
+                        check.run.leans(member, place);
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+impl<P: Copy> Runs<P> {
+    /// The end of a subject taken apart: how it is held, for its fields,
+    /// and whether a `match` that runs may look at it.
+    fn taken<'s, R: Run<'s, Place = P>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        paths: &Paths<R::Unknown, P>,
+        events: &mut [Event<R::Unknown, P>],
+        event: u32,
+    ) -> Rule<'s, (), R> {
+        let Event::EnterSubject {
+            kind, held, place, ..
+        } = events[event as usize]
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        let (type_, mut constructors, environment) = match kind {
+            SubjectKind::Taken {
+                type_,
+                constructors,
+                environment,
+            } => (type_, constructors, environment),
+            SubjectKind::Opened { type_ } => (type_, 1, None),
+            _ => return Err(Wrong::Malformed.into()),
+        };
+        let own = match held {
+            Some(held) => held,
+            None => check.held(None, type_, Held::Linear)?,
+        };
+        // Where a value nothing keeps flows, a call still runs, and so
+        // does a `match` on a value in the program: it takes it apart
+        // there. One on a value out of the program runs nothing.
+        let erased = match paths.flow() {
+            At::Erased | At::Checked => true,
+            At::Unheld => own == Held::Ghost,
+            _ => false,
+        };
+        // The constructors that fit counted, and those a default branch
+        // stood for: where the answer matters, each is asked whether it
+        // fits and can be built, once.
+        let mut counted = false;
+        let mut count = |check: &mut Check<'s, R>, constructors: &mut u32| -> Rule<'s, (), R> {
+            if let (false, true, Some(environment)) = (counted, *constructors > 1, environment) {
+                *constructors = check.fitting(type_, environment)?;
+                counted = true;
+            }
+            Ok(())
+        };
+        // One on a value out of the program runs where its branches do,
+        // which is known when they are read.
+        if let (At::Unheld, Held::Ghost, false) = (paths.flow(), own, paths.tracked()) {
+            count(check, &mut constructors)?;
+            if constructors > 1 {
+                self.ghost_match = Some((paths.matches.len(), place));
+            }
+        }
+        let held = if erased { Held::Ghost } else { own };
+        if let Event::EnterSubject { held: taken, .. } = &mut events[event as usize] {
+            *taken = Some(held);
+        }
+        let in_program = matches!(held, Held::Free | Held::Linear);
+        // A value in the program of a type with no tag is taken apart as
+        // one out of it: no tag tells its constructors apart.
+        let untagged = in_program && constructors > 1 && !check.tagged(type_)?;
+        let asked = (!in_program || untagged) && !erased && !paths.tracked();
+        if asked {
+            count(check, &mut constructors)?;
+        }
+        if constructors > 1 && asked && !self.decided.contains(&event) {
+            check.count.place = place;
+            check.fault(FaultKind::NothingToLookAt, None, None);
+            // A value out of the program: its type says why.
+            if !in_program && let Some(fault) = check.count.faults.last_mut() {
+                fault.type_ = Some(type_);
+            }
+        }
+        Ok(())
+    }
+}
