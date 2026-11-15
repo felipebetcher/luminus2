@@ -432,18 +432,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a local is a constant of the definition in work, which each
     /// copy is given: a key, a binder chosen at compile time, a constant
-    /// of a sequence, or a field a pattern took out of one
-    /// (`language/values.md`, What is closed). O(the fields it is inside).
+    /// of a sequence, a field a pattern took out of one, or a name bound
+    /// to one (`language/values.md`, What is closed). O(the fields and
+    /// names it is inside).
     #[must_use]
     pub fn is_constant(&self, local: crate::rules::value::Local<R::Unknown>) -> bool {
         let mut at = local;
         loop {
-            match self.state.region.locals[at.0].origin {
-                Origin::Constant => return true,
-                Origin::Field {
-                    from: Value::Local(whole),
-                    ..
-                } => at = whole,
+            let node = self.state.region.locals[at.0];
+            match (node.origin, node.value) {
+                (Origin::Constant, _) => return true,
+                (
+                    Origin::Field {
+                        from: Value::Local(whole),
+                        ..
+                    },
+                    _,
+                ) => at = whole,
+                // A name bound to a constant, as the name a default
+                // branch gives what it takes apart, is that constant.
+                (_, Some(Value::Local(bound))) => at = bound,
                 _ => return false,
             }
         }
