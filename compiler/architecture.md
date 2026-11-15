@@ -107,9 +107,13 @@ token no candidate answers is built where the module may write its
 constructor. An unknown made for a binder left out
 carries what fills it. When its
 statement ends, each unknown the statement made that unification left
-open is given to the first stage that answers for it: the value of its
-type where the type has one, the search for a token, the decisions of
-proofs with the instances and the hypotheses in scope, then its default.
+open is given to the first stage that answers for it, from one list run
+by one driver (`unify.rs`, `stages`): the search for a token, the value
+of its type where the type has one, the instances and the hypotheses in
+scope, the decisions of proofs, then its default. Every unknown of the
+statement takes a stage before any takes the next, so every default
+comes last; a stage that reads an unknown not solved yet waits on it,
+and the driver offers it the list again once it is solved.
 A default is the equation of the binder with it, a comparison as any:
 where its value reads an unknown the binder's scope cannot write yet,
 as a binder of an earlier field that the end of the definition fixes,

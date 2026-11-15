@@ -55,16 +55,18 @@
 //! not come out equal is given up, with every unknown it solved. What
 //! waits after that is "cannot infer" for the oldest unknown left.
 //!
-//! **The end of a statement** fills what the statement left open, in
-//! stages that each have one place here (`settle_statement`, `settle`):
-//! the value of a type that has one, the search for a token (`tokens/`),
-//! the table of instances (`operators.rs`), a hypothesis in scope, the
-//! deciders of goals (`deciders.rs`), and the default. The table and the
-//! deciders are asked again when the definition ends, where what they
-//! read was open. A later phase gives its answer at its stage, and adds
-//! no other pass.
+//! **The end of a statement** fills what the statement left open by one
+//! list of stages, run by one driver (`stages`): the search for a token
+//! (`tokens/`), the value of a type that has one, the table of instances
+//! (`operators.rs`), a hypothesis in scope, the deciders of goals
+//! (`deciders.rs`), and the default. The same driver runs the list where
+//! binders close before their statement ends, where an unknown a stage
+//! waited on is solved, and where the definition ends; what differs is
+//! which stages take which unknown and when the deciders are asked. A
+//! later phase gives its answer at its stage, and adds no other pass.
 //!
-//! **A default** is put in last, as Rust's fallbacks run after every
+//! **A default** is put in last, after every other stage of every
+//! unknown of its statement, as Rust's fallbacks run after every
 //! obligation it can select, since a default given early fixes what the
 //! statement would fix otherwise. It is the equation of its binder with
 //! the default read at the call, as Lean's `optParam` is the default
@@ -112,7 +114,7 @@ use luminus_kernel::{
 use luminus_syntax::Expression;
 use luminus_terms::{Known, Unknown};
 
-use crate::deciders::{Decision, When, decide};
+use crate::deciders::{Decision, When};
 use crate::elaboration::{Ck, Elab, Stop, attempt, blame, give_up, keep, stand_under};
 use crate::names::{At, Place};
 use crate::unknowns::{Purpose, Waiting, Waits};
@@ -587,67 +589,30 @@ pub(crate) fn drain_since(check: &mut Ck<'_>, mark: usize) -> Elab<()> {
             // A walk taken up may solve what wakes the next, which is
             // then taken up inside it.
             Waits::Walk(_) => check.nested(|check| take_up(check, kept, false))?,
-            Waits::Decision(hole) => {
+            Waits::Stages(unknown) => {
                 check.run_mut().unknowns.settle(kept);
-                let entry = &check.run().unknowns.entry(hole);
-                if !entry.dead
-                    && check.run().writer.solution(hole).is_none()
-                    && let Some(type_) = entry.type_
-                {
-                    let (at, refined) = (entry.place.at, entry.refined);
-                    if from_table(check, hole, type_, at, refined)? {
-                        continue;
-                    }
-                    check.nested(|check| {
-                        in_own_scope(check, hole, |check, own| {
-                            decide(check, own, type_, at, refined, When::Statement)
-                        })
-                    })?;
-                }
+                check.nested(|check| stages(check, Over::One(unknown.index()), Ending::Woken))?;
             }
         }
     }
     Ok(())
 }
 
-/// Ends a statement: what woke is asked again, and then each unknown the
-/// statement made that is still open is filled, in the order they were
-/// made, by the first stage that answers for it
-/// (`language/syntax.md`, What is left out, Defaults):
-///
-/// 1. the value of its type, where the type has one;
-/// 2. the search, for a token that waited where its call ended, which
-///    only a token as it stands answers here (`tokens/`);
-/// 3. the table of instances, for a binder at a slot the table fills,
-///    then a hypothesis in scope, then the decisions of proofs;
-/// 4. its default, the equation of the binder with it, which waits as
-///    any comparison where the default reads an unknown not written yet,
-///    and is not asked of another stage at the end of the definition.
-///
-/// Then a walk the statement left waiting that can choose for itself
-/// does: a tuple whose type nothing gave makes its own.
+/// Ends a statement: what woke is asked again, and then the stages are
+/// run over the unknowns the statement made that are still open
+/// (`stages`). Then a walk the statement left waiting that can choose
+/// for itself does: a tuple whose type nothing gave makes its own.
 ///
 /// A later statement never changes what a default gave, since it meets
-/// the equation, and an unknown
-/// that no stage fills stays open for a later statement to fix, until the
-/// definition ends. `since` is what `Statement::begin` answered when the
-/// statement began. Each unknown and each walk is looked at once, by the
-/// innermost statement around it: O(those the statement made), beside
-/// what each solution wakes.
+/// the equation, and an unknown that no stage fills stays open for a
+/// later statement to fix, until the definition ends. `since` is what
+/// `Statement::begin` answered when the statement began. Each unknown
+/// and each walk is looked at once, by the innermost statement around
+/// it: O(those the statement made) for each stage, beside what each
+/// solution wakes.
 pub(crate) fn settle_statement(check: &mut Ck<'_>, since: Since) -> Elab<()> {
     drain(check)?;
-    // The search for tokens comes before the stages that read what a
-    // token fixes, as the content a read asks `Full` of.
-    let mut next = since.unknowns;
-    while let Some(index) = check.run().unknowns.unsettled_at(next) {
-        next += 1;
-        settle_token(check, index)?;
-    }
-    let mut next = since.unknowns;
-    while let Some(index) = check.run().unknowns.unsettled_at(next) {
-        next += 1;
-        settle(check, index, false)?;
-    }
+    stages(check, Over::Unsettled(since.unknowns), Ending::Statement)?;
     propositions_with_unknowns(check, since.unknowns)?;
     check.run_mut().unknowns.unknowns_settled(since.unknowns);
     let mut next = since.walks;
@@ -686,23 +651,348 @@ impl Since {
     };
 }
 
-/// Fills an unknown of a token that is still open, where the search
-/// finds it (`tokens/`).
-fn settle_token(check: &mut Ck<'_>, index: usize) -> Elab<()> {
+/// A stage of the list, in its order (`language/syntax.md`, What is left
+/// out, Defaults):
+///
+/// 1. the search, for a token that waited where its call ended, which
+///    only a token as it stands answers here (`tokens/`); it comes before
+///    the stages that read what a token fixes, as the content a read asks
+///    `Full` of;
+/// 2. the value of its type, where the type has one;
+/// 3. the table of instances, for a binder at a slot the table fills;
+/// 4. a hypothesis in scope;
+/// 5. the decisions of proofs (`deciders.rs`);
+/// 6. its default, the equation of the binder with it, which waits as
+///    any comparison where the default reads an unknown not written yet.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Token,
+    OneValue,
+    Table,
+    Hypothesis,
+    Deciders,
+    Default,
+}
+
+const STAGES: [Stage; 6] = [
+    Stage::Token,
+    Stage::OneValue,
+    Stage::Table,
+    Stage::Hypothesis,
+    Stage::Deciders,
+    Stage::Default,
+];
+
+/// Where the stages are run from. What differs between them is which
+/// stages take which unknown (`takes`) and when the deciders are asked
+/// (`when`), and nothing else.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    /// Binders close before their statement ends: what a hypothesis
+    /// among them answers is found while they are in scope.
+    Scope,
+    /// A statement ends.
+    Statement,
+    /// What an unknown waited on is solved.
+    Woken,
+    /// The definition ends: nothing more will be solved.
+    Definition,
+}
+
+impl Ending {
+    fn when(self) -> When {
+        match self {
+            Ending::Definition => When::Last,
+            Ending::Scope | Ending::Statement | Ending::Woken => When::Statement,
+        }
+    }
+}
+
+/// Whether a stage takes an unknown of a role where the stages run from
+/// `ending`. A default is given only where a statement ends: given
+/// before, it fixes what the statement would fix; and at the end of the
+/// definition the binder has it, with an equation that may still wait,
+/// so no other stage takes the binder then.
+fn takes(ending: Ending, stage: Stage, role: &Purpose) -> bool {
+    let defaulted = matches!(
+        role,
+        Purpose::Binder {
+            default: Some(_),
+            ..
+        }
+    );
+    let left_out = matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. });
+    match stage {
+        Stage::Token => ending == Ending::Statement && matches!(role, Purpose::Token { .. }),
+        Stage::OneValue => ending != Ending::Scope,
+        Stage::Table | Stage::Hypothesis => {
+            left_out && !(ending == Ending::Definition && defaulted)
+        }
+        Stage::Deciders => decides(role),
+        Stage::Default => ending == Ending::Statement && defaulted,
+    }
+}
+
+/// What a stage did with an unknown.
+enum Staged {
+    Solved,
+    /// It waits on that unknown: the stages are run again once it is
+    /// solved.
+    Waits(Unknown),
+    /// It does not answer for it.
+    NotMine,
+}
+
+impl From<bool> for Staged {
+    fn from(solved: bool) -> Self {
+        if solved {
+            Staged::Solved
+        } else {
+            Staged::NotMine
+        }
+    }
+}
+
+/// An unknown still open, as its entry says where a stage is asked of it.
+struct Open {
+    unknown: Unknown,
+    type_: Value<Unknown>,
+    at: At,
+    role: Purpose,
+    refined: Option<luminus_kernel::Refinement<Unknown>>,
+}
+
+impl Open {
+    /// The unknown at `index`, where it is open: none where it is solved,
+    /// was given up, or is the kind of a function type, which no stage
+    /// answers.
+    fn at(check: &Ck<'_>, index: usize) -> Elab<Option<Self>> {
+        let entry = &check.run().unknowns.at(index);
+        if entry.dead
+            || matches!(entry.role, Purpose::Kind)
+            || check.run().writer.solution(entry.unknown).is_some()
+        {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            unknown: entry.unknown,
+            type_: entry.type_.ok_or(Wrong::Malformed)?,
+            at: entry.place.at,
+            role: entry.role.clone(),
+            refined: entry.refined,
+        }))
+    }
+}
+
+/// What the stages are run over: the unknowns no end of a statement has
+/// looked at, from a place of that list on; those made from an index on;
+/// or one.
+#[derive(Clone, Copy)]
+enum Over {
+    Unsettled(usize),
+    Made(usize),
+    One(usize),
+}
+
+impl Over {
+    /// How many there are now.
+    fn count(self, check: &Ck<'_>) -> usize {
+        let unknowns = &check.run().unknowns;
+        match self {
+            Over::Unsettled(from) => unknowns.unsettled().0.saturating_sub(from),
+            Over::Made(from) => unknowns.len().saturating_sub(from),
+            Over::One(_) => 1,
+        }
+    }
+
+    /// The index of the `n`th, where it still stands.
+    fn index(self, check: &Ck<'_>, n: usize) -> Option<usize> {
+        let unknowns = &check.run().unknowns;
+        match self {
+            Over::Unsettled(from) => unknowns.unsettled_at(from + n),
+            Over::Made(from) => (from + n < unknowns.len()).then_some(from + n),
+            Over::One(index) => (n == 0).then_some(index),
+        }
+    }
+}
+
+/// The one driver of the stages: each unknown of `over` that is open is
+/// offered each stage of the list in order, until one answers for it or
+/// keeps it waiting. Every unknown is offered a stage before any is
+/// offered the next, so every default comes after every other stage of
+/// the unknowns around it: a decider that reads an unknown a default
+/// fixes waits and is woken by it, as Rust's fallbacks run only once no
+/// obligation can be selected. An unknown a stage makes is offered the
+/// list once those before it are through. A stage that waits is kept
+/// here, on the unknown it waits on (`Waits::Stages`), and a wake runs
+/// the list again for it. Where a statement ends, an unknown no stage
+/// answered that the program needs a value of, or a token, is an error.
+/// Time: the stages of each unknown, each once.
+fn stages(check: &mut Ck<'_>, over: Over, ending: Ending) -> Elab<()> {
+    let mut begin = 0;
+    loop {
+        let end = over.count(check);
+        if begin >= end {
+            return Ok(());
+        }
+        if matches!(ending, Ending::Statement | Ending::Definition) {
+            for n in begin..end {
+                if let Some(index) = over.index(check, n) {
+                    held_hole(check, index)?;
+                }
+            }
+        }
+        let mut answered = vec![false; end - begin];
+        for stage in STAGES {
+            for n in begin..end {
+                if answered[n - begin] {
+                    continue;
+                }
+                let Some(index) = over.index(check, n) else {
+                    continue;
+                };
+                let Some(open) = Open::at(check, index)? else {
+                    continue;
+                };
+                if !takes(ending, stage, &open.role) {
+                    continue;
+                }
+                match staged(check, stage, &open, ending)? {
+                    Staged::Solved => {
+                        answered[n - begin] = true;
+                        drain(check)?;
+                    }
+                    Staged::Waits(on) => {
+                        answered[n - begin] = true;
+                        // One that waits on itself is asked again when
+                        // the definition ends.
+                        if on != open.unknown {
+                            let run = check.run_mut();
+                            let place = run.place(open.at);
+                            run.unknowns.wait_new(
+                                on,
+                                Waiting::new(Waits::Stages(open.unknown), place, open.refined),
+                            );
+                        }
+                    }
+                    Staged::NotMine => {}
+                }
+            }
+        }
+        if ending == Ending::Statement {
+            for n in begin..end {
+                if !answered[n - begin]
+                    && let Some(index) = over.index(check, n)
+                {
+                    unanswered(check, index)?;
+                }
+            }
+        }
+        begin = end;
+    }
+}
+
+/// That a stage is asked by the driver of stages: the table of
+/// instances, a hypothesis and the deciders each take one, and `staged`
+/// is its one maker, so no other place runs a stage of its own.
+pub(crate) struct ByStages(());
+
+/// A stage asked of an unknown that is open.
+fn staged(check: &mut Ck<'_>, stage: Stage, open: &Open, ending: Ending) -> Elab<Staged> {
+    let by = ByStages(());
+    Ok(match stage {
+        Stage::Token => token(check, open)?.into(),
+        Stage::OneValue => one_value(check, open)?.into(),
+        Stage::Table => from_table(check, &by, open)?.into(),
+        Stage::Hypothesis => in_own_scope(check, open.unknown, |check, own| {
+            hypothesis(check, &by, own, open.type_, open.at)
+        })
+        .map_err(|stop| blame(check, stop, open.at))?
+        .into(),
+        Stage::Deciders => {
+            let when = ending.when();
+            match in_own_scope(check, open.unknown, |check, own| {
+                crate::deciders::decide(check, &by, own, open.type_, open.at, open.refined, when)
+            })? {
+                Decision::Solved => Staged::Solved,
+                Decision::Waits(on) => Staged::Waits(on),
+                Decision::Open => Staged::NotMine,
+            }
+        }
+        Stage::Default => {
+            default(check, open)?;
+            Staged::Solved
+        }
+    })
+}
+
+/// LUS2021 for a `_` given to a binder whose mark says it runs, whatever
+/// a stage would give it.
+fn held_hole(check: &mut Ck<'_>, index: usize) -> Elab<()> {
     let entry = &check.run().unknowns.at(index);
-    let Purpose::Token { later, .. } = entry.role.clone() else {
+    if let (
+        false,
+        Purpose::Hole {
+            owed: Some((mark, type_)),
+        },
+    ) = (entry.dead, &entry.role)
+    {
+        let (unknown, at, mark, type_) = (entry.unknown, entry.place.at, *mark, *type_);
+        if let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear) {
+            return Err(hole_runs(check, unknown, at));
+        }
+    }
+    Ok(())
+}
+
+/// What a statement says of an unknown it made that no stage answered:
+/// a token the search did not find, or a value of the program left out.
+fn unanswered(check: &mut Ck<'_>, index: usize) -> Elab<()> {
+    let Some(open) = Open::at(check, index)? else {
         return Ok(());
     };
-    if entry.dead || check.run().writer.solution(entry.unknown).is_some() {
-        return Ok(());
+    let at = open.at;
+    let (owed, code) = match open.role {
+        Purpose::Token { name, .. } => {
+            return Err(check.run_mut().error(
+                Code::NotBuiltYet,
+                at,
+                Message::new("the compiler does not search for the token `{name}` yet ({section})")
+                    .with("name", Named::Text(name.unwrap_or_default()))
+                    .with(
+                        "section",
+                        Named::Text("tokens.md#the-search-for-tokens".to_owned()),
+                    ),
+            ));
+        }
+        Purpose::Binder {
+            default: None,
+            owed,
+            ..
+        } => (owed, Code::WrongNumberOfArguments),
+        Purpose::Hole { owed } => (owed, Code::HoleInRuntimePosition),
+        _ => return Ok(()),
+    };
+    if let Some((mark, type_)) = owed
+        && let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear)
+    {
+        return Err(check.run_mut().error(
+            code,
+            at,
+            Message::new("a value of the program is asked here: write it"),
+        ));
     }
-    let (unknown, type_, at, refined) = (
-        entry.unknown,
-        entry.type_.ok_or(luminus_kernel::Wrong::Malformed)?,
-        entry.place.at,
-        entry.refined,
-    );
-    let from = stand_under(check, refined);
+    Ok(())
+}
+
+/// The stage of the search: a token that waited where its call ended,
+/// found where it stands, with no move (`tokens/`).
+fn token(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
+    let Purpose::Token { later, .. } = &open.role else {
+        return Ok(false);
+    };
+    let (unknown, type_, at) = (open.unknown, open.type_, open.at);
+    let from = stand_under(check, open.refined);
     // The token is found, and used where its binder stood, in the scope
     // the unknown was made in.
     let found = in_own_scope(check, unknown, |check, _| {
@@ -711,7 +1001,7 @@ fn settle_token(check: &mut Ck<'_>, index: usize) -> Elab<()> {
         };
         // The search reads the path to where the request stood.
         let Some(settled) =
-            check.as_at(&later, |check| crate::tokens::settled(check, node, type_))?
+            check.as_at(later, |check| crate::tokens::settled(check, node, type_))?
         else {
             return Ok(false);
         };
@@ -742,7 +1032,7 @@ fn settle_token(check: &mut Ck<'_>, index: usize) -> Elab<()> {
         let Some((local, path)) = path else {
             return Ok(true);
         };
-        let _used = check.found_at(&later, |check| {
+        let _used = check.found_at(later, |check| {
             let subjects: Vec<luminus_kernel::Subject> =
                 path.iter().map(|_| check.subject()).collect();
             let mut part = check.variable(luminus_kernel::Fresh::NEW, local)?;
@@ -754,180 +1044,61 @@ fn settle_token(check: &mut Ck<'_>, index: usize) -> Elab<()> {
         Ok(true)
     });
     stand_under(check, from);
-    if found.map_err(|stop| blame(check, stop, at))? {
-        drain(check)?;
-    }
-    Ok(())
+    found.map_err(|stop| blame(check, stop, at))
 }
 
-/// The stage of the table of instances (`operators.rs`, `from_table`),
-/// in the scope and under the refinement the unknown was made in. Every
-/// place that decides an unknown asks it first, so a hole at a slot the
-/// table fills takes the instance before any hypothesis or decider.
-fn from_table(
-    check: &mut Ck<'_>,
-    unknown: Unknown,
-    type_: Value<Unknown>,
-    at: At,
-    refined: Option<luminus_kernel::Refinement<Unknown>>,
-) -> Elab<bool> {
-    let from = stand_under(check, refined);
-    let filled = in_own_scope(check, unknown, |check, _| {
-        crate::operators::from_table(check, unknown, type_)
-    });
-    stand_under(check, from);
-    filled.map_err(|stop| blame(check, stop, at))
-}
-
-/// Fills one unknown that is still open, where a stage answers for it.
-/// `at_last` says the definition ends: only the type and the table of
-/// instances are asked again, since the other stages answered at the end
-/// of its statement, and a number the table reads may have been open
-/// then.
-fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
-    let entry = &check.run().unknowns.at(index);
-    if let (
-        false,
-        Purpose::Hole {
-            owed: Some((mark, type_)),
-        },
-    ) = (entry.dead, &entry.role)
-    {
-        let (unknown, at, mark, type_) = (entry.unknown, entry.place.at, *mark, *type_);
-        if let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear) {
-            return Err(hole_runs(check, unknown, at));
-        }
-    }
-    let entry = &check.run().unknowns.at(index);
-    if entry.dead
-        || matches!(entry.role, Purpose::Kind)
-        || check.run().writer.solution(entry.unknown).is_some()
-    {
-        return Ok(());
-    }
-    let (unknown, type_, at, role, refined) = (
-        entry.unknown,
-        entry.type_.ok_or(luminus_kernel::Wrong::Malformed)?,
-        entry.place.at,
-        entry.role.clone(),
-        entry.refined,
-    );
-    // The type is read under the refinement the unknown was made under:
-    // a branch that learned `a` is `.Zero` has ended by now, and
-    // `a <= b` has one value there alone.
-    let from = stand_under(check, refined);
-    let only = check.one_value(type_);
+/// The stage of the one value of a type. The type is read under the
+/// refinement the unknown was made under: a branch that learned `a` is
+/// `.Zero` has ended by now, and `a <= b` has one value there alone.
+fn one_value(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
+    let from = stand_under(check, open.refined);
+    let only = check.one_value(open.type_);
     let solved = match only {
         Ok(Some(only)) => check
-            .solve_to(unknown, only, None)
+            .solve_to(open.unknown, only, None)
             .map(|solved| solved.is_ok()),
         _ => Ok(false),
     };
     stand_under(check, from);
     match only {
-        Ok(Some(_)) => {
-            if solved? {
-                return drain(check);
-            }
-        }
-        Ok(None) | Err(Refusal::Stuck(_)) => {}
-        Err(Refusal::Wrong(wrong)) => return Err(blame(check, wrong.into(), at)),
+        Ok(Some(_)) => Ok(solved?),
+        Ok(None) | Err(Refusal::Stuck(_)) => Ok(false),
+        Err(Refusal::Wrong(wrong)) => Err(blame(check, wrong.into(), open.at)),
     }
-    // A binder with a default was given it at the end of its statement,
-    // where its equation may still wait: no stage answers it again.
-    if at_last
-        && matches!(
-            role,
-            Purpose::Binder {
-                default: Some(_),
-                ..
-            }
-        )
-    {
-        return Ok(());
-    }
-    // The table of instances, at the end of the statement and, where the
-    // head was still open then, at the end of the definition.
-    if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. })
-        && from_table(check, unknown, type_, at, refined)?
-    {
-        return drain(check);
-    }
-    // The decisions of proofs read the hypotheses of the scope the
-    // unknown was made in.
-    if at_last {
-        if decides(&role)
-            && in_own_scope(check, unknown, |check, own| {
-                decide(check, own, type_, at, refined, When::Last)
-            })? == Decision::Solved
-        {
-            return drain(check);
-        }
-        return Ok(());
-    }
-    if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. })
-        && in_own_scope(check, unknown, |check, own| {
-            hypothesis(check, own, type_, at)
-        })
-        .map_err(|stop| blame(check, stop, at))?
-    {
-        return drain(check);
-    }
-    if decides(&role) {
-        match in_own_scope(check, unknown, |check, own| {
-            decide(check, own, type_, at, refined, When::Statement)
-        })? {
-            Decision::Solved => return drain(check),
-            // Asked again when what it waits on is solved, and when the
-            // definition ends: no default answers it meanwhile.
-            Decision::Waits => return Ok(()),
-            Decision::Open => {}
-        }
-    }
-    let (owed, code) = match role {
-        Purpose::Token { name, .. } => {
-            return Err(check.run_mut().error(
-                Code::NotBuiltYet,
-                at,
-                Message::new("the compiler does not search for the token `{name}` yet ({section})")
-                    .with("name", Named::Text(name.unwrap_or_default()))
-                    .with(
-                        "section",
-                        Named::Text("tokens.md#the-search-for-tokens".to_owned()),
-                    ),
-            ));
-        }
-        // The default is the equation of the binder with it, a comparison
-        // as any: where its value reads an unknown the binder's scope
-        // cannot write yet, it waits on that unknown and is taken up once
-        // it is solved (`language/syntax.md`, Defaults).
-        Purpose::Binder {
-            default: Some(default),
-            ..
-        } => {
-            let place = check.run().unknowns.entry(unknown).place;
-            let binder = in_own_scope(check, unknown, |check, _| check.unknown_read_here(unknown))
-                .map_err(|wrong| blame(check, wrong.into(), at))?;
-            let from = stand_under(check, refined);
-            let compared = compare(check, default, binder, place, None);
-            stand_under(check, from);
-            compared?;
-            return drain(check);
-        }
-        Purpose::Binder { owed, .. } => (owed, Code::WrongNumberOfArguments),
-        Purpose::Hole { owed } => (owed, Code::HoleInRuntimePosition),
-        Purpose::Made | Purpose::Part | Purpose::Kind | Purpose::Late => return Ok(()),
+}
+
+/// The stage of the table of instances (`operators.rs`, `from_table`),
+/// in the scope and under the refinement the unknown was made in, before
+/// any hypothesis or decider.
+fn from_table(check: &mut Ck<'_>, by: &ByStages, open: &Open) -> Elab<bool> {
+    let from = stand_under(check, open.refined);
+    let filled = in_own_scope(check, open.unknown, |check, _| {
+        crate::operators::from_table(check, by, open.unknown, open.type_)
+    });
+    stand_under(check, from);
+    filled.map_err(|stop| blame(check, stop, open.at))
+}
+
+/// The stage of a default: the equation of the binder with it, a
+/// comparison as any. Where its value reads an unknown the binder's scope
+/// cannot write yet, it waits on that unknown and is taken up once it is
+/// solved (`language/syntax.md`, Defaults).
+fn default(check: &mut Ck<'_>, open: &Open) -> Elab<()> {
+    let Purpose::Binder {
+        default: Some(default),
+        ..
+    } = open.role
+    else {
+        return Err(Wrong::Malformed.into());
     };
-    if let Some((mark, type_)) = owed
-        && let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear)
-    {
-        return Err(check.run_mut().error(
-            code,
-            at,
-            Message::new("a value of the program is asked here: write it"),
-        ));
-    }
-    Ok(())
+    let (unknown, at) = (open.unknown, open.at);
+    let place = check.run().unknowns.entry(unknown).place;
+    let binder = in_own_scope(check, unknown, |check, _| check.unknown_read_here(unknown))
+        .map_err(|wrong| blame(check, wrong.into(), at))?;
+    let from = stand_under(check, open.refined);
+    let compared = compare(check, default, binder, place, None);
+    stand_under(check, from);
+    compared
 }
 
 /// That the walk stands where an unknown was made (`in_own_scope`). A
@@ -1784,7 +1955,13 @@ pub(crate) fn private_constructor(check: &mut Ck<'_>, type_: Value<Unknown>) -> 
 /// field of a record or of a tuple in scope, whose type converts with
 /// it, any proof saying the same (`language/syntax.md`, A proposition
 /// left out). The cost is that of `Hypotheses`.
-fn hypothesis(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>, at: At) -> Elab<bool> {
+fn hypothesis(
+    check: &mut Ck<'_>,
+    _: &ByStages,
+    own: &Own,
+    type_: Value<Unknown>,
+    at: At,
+) -> Elab<bool> {
     let unknown = own.unknown();
     if crate::tokens::is_fact(check, type_)? {
         return crate::tokens::fact(check, own, type_, at);
@@ -2119,47 +2296,13 @@ pub(crate) fn hypotheses_in_scope(
         .collect())
 }
 
-/// Fills, of the unknowns made since `since`, those a hypothesis in scope
-/// answers, and no other: where a type is written under binders that
+/// Runs the stages that read the scope over the unknowns made since
+/// `since` (`Ending::Scope`): where a type is written under binders that
 /// close before its statement ends, its hypotheses are found while they
 /// are in scope. The unknowns stay for the end of their statement.
 pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
     drain(check)?;
-    let mut next = since.unknowns;
-    while let Some(index) = check.run().unknowns.unsettled_at(next) {
-        next += 1;
-        let entry = check.run().unknowns.at(index);
-        if entry.dead || check.run().writer.solution(entry.unknown).is_some() {
-            continue;
-        }
-        let (unknown, Some(type_)) = (entry.unknown, entry.type_) else {
-            continue;
-        };
-        let (role, at, refined) = (entry.role.clone(), entry.place.at, entry.refined);
-        if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. })
-            && from_table(check, unknown, type_, at, refined)?
-        {
-            drain(check)?;
-            continue;
-        }
-        if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. })
-            && in_own_scope(check, unknown, |check, own| {
-                hypothesis(check, own, type_, at)
-            })
-            .map_err(|stop| blame(check, stop, at))?
-        {
-            drain(check)?;
-            continue;
-        }
-        if decides(&role)
-            && in_own_scope(check, unknown, |check, own| {
-                decide(check, own, type_, at, refined, When::Statement)
-            })? == Decision::Solved
-        {
-            drain(check)?;
-        }
-    }
-    Ok(())
+    stages(check, Over::Unsettled(since.unknowns), Ending::Scope)
 }
 
 /// Asks at last the comparisons kept at these places that still wait:
@@ -2270,9 +2413,7 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     let every = (0..check.run().unknowns.steps()).collect();
     ask_at_last(check, every, true)?;
     // A type that an unknown fixed since may have one value.
-    for index in first..check.run().unknowns.len() {
-        settle(check, index, true)?;
-    }
+    stages(check, Over::Made(first), Ending::Definition)?;
     let run = check.run_mut();
     let unsolved = (first..run.unknowns.len()).find(|index| {
         let entry = &run.unknowns.at(*index);

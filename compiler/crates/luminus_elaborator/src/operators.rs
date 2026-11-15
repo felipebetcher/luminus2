@@ -967,6 +967,7 @@ pub(crate) fn of_the_table(check: &mut Ck<'_>, type_: Value<Unknown>) -> bool {
 /// its result type, and one for each ancestor of the goal.
 pub(crate) fn from_table(
     check: &mut Ck<'_>,
+    _: &crate::unify::ByStages,
     unknown: Unknown,
     type_: Value<Unknown>,
 ) -> Elab<bool> {

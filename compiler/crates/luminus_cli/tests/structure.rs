@@ -240,7 +240,7 @@ const DECIDERS: &[Decider] = &[
                 "the type of a function called",
             ),
             (
-                "luminus_elaborator/src/unify.rs free settle_token",
+                "luminus_elaborator/src/unify.rs free token",
                 "the type of a token found",
             ),
             (
@@ -793,7 +793,7 @@ const DECIDERS: &[Decider] = &[
                  unknowns the fit solves, some through the unknowns quote made of them",
             ),
             (
-                "luminus_elaborator/src/unify.rs free settle_token",
+                "luminus_elaborator/src/unify.rs free token",
                 "the fit of the token found for a request that waited, which solves its open \
                  arguments before the token stands for it",
             ),
@@ -868,6 +868,25 @@ const DECIDERS: &[Decider] = &[
             "luminus_kernel/src/rules/convert.rs method different_after",
             "the one maker of a difference, from the reading that found it",
         )],
+    ),
+    // The stages that fill what a statement left open are run by one
+    // driver (`unify.rs`, `stages`): the table of instances, a
+    // hypothesis and the deciders each take a `ByStages`, which only it
+    // makes. Each place that ran its own chain asked them in its own
+    // order (units 25 and 25b).
+    (
+        "ByStages(())",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/unify.rs free staged",
+                "the one maker: a stage asked by the driver of stages",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs the module",
+                "the type declared",
+            ),
+        ],
     ),
 ];
 

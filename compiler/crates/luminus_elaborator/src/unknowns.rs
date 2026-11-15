@@ -147,9 +147,10 @@ pub(crate) enum Waits<'s> {
     /// The kind of a function type, asked again once a class it reads
     /// is known.
     Kind(KindQuestion<Unknown>),
-    /// A decided hole, decided again once what its goal or a hypothesis
-    /// of its scope waits on is solved (`deciders.rs`).
-    Decision(Unknown),
+    /// An unknown a stage of the end of a statement waited for, offered
+    /// the stages again once what it waits on is solved (`unify.rs`,
+    /// `stages`).
+    Stages(Unknown),
     /// Nothing: it was answered, or taken up.
     Done,
 }
@@ -413,7 +414,7 @@ impl<'s> Unknowns<'s> {
                     expected: *expected,
                 }),
                 Waits::Kind(question) => Some(Waits::Kind(question.clone())),
-                Waits::Decision(hole) => Some(Waits::Decision(*hole)),
+                Waits::Stages(unknown) => Some(Waits::Stages(*unknown)),
                 Waits::Walk(_) | Waits::Done => None,
             };
             if let Some(again) = again {

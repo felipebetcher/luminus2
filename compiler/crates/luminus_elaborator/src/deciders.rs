@@ -36,7 +36,8 @@
 //!   until that is solved (`danger`);
 //! - where a goal waits on an unknown, or fails where a hypothesis or the
 //!   goal holds an unknown not solved yet, keeps the hypotheses of the
-//!   scope and waits on it (`Waits::Decision`): it is asked again when
+//!   scope and waits on it, a wait the driver of stages keeps
+//!   (`unify.rs`, `stages`): it is asked again when
 //!   the unknown is solved, and when the definition ends;
 //! - asks a contradiction in scope where the decider of the head did not
 //!   prove the goal (`language/proofs.md`, Contradiction): after a
@@ -663,17 +664,19 @@ enum Outcome {
 pub(crate) enum Decision {
     /// Its proof is written.
     Solved,
-    /// It waits to be asked again: nothing else is to answer it.
-    Waits,
+    /// It waits on that unknown to be asked again: nothing else is to
+    /// answer it meanwhile.
+    Waits(Unknown),
     /// No decider answered it.
     Open,
 }
 
 /// The hole of `own` decided where it stands, under the refinement it was
 /// made under, of its type `goal`. A failure is reported where `when`
-/// says so.
+/// says so. Asked by the driver of stages alone (`ByStages`).
 pub(crate) fn decide(
     check: &mut Ck<'_>,
+    _: &crate::unify::ByStages,
     own: &Own,
     goal: Value<Unknown>,
     at: At,
@@ -693,7 +696,7 @@ pub(crate) fn decide(
     let outcome = outcome.map_err(|stop| blame(check, stop, at))?;
     Ok(match outcome {
         Outcome::Solved => Decision::Solved,
-        Outcome::Open(Some(_)) if when == When::Statement => Decision::Waits,
+        Outcome::Open(Some(on)) if when == When::Statement => Decision::Waits(on),
         Outcome::Failed(_) | Outcome::Open(_) => Decision::Open,
     })
 }
@@ -859,7 +862,7 @@ fn asked_and_written(
                     }
                     return Ok(Outcome::Open(None));
                 }
-                return Ok(waits(check, own, at, when, given.as_deref(), on));
+                return Ok(waits(check, own, when, given.as_deref(), on));
             }
         };
         let Asked { answer, of_head } = proved(check, &goal, decider, when)?;
@@ -882,7 +885,7 @@ fn asked_and_written(
             Answer::Proved(_) | Answer::NotMine => Ok(Outcome::Open(None)),
             Answer::Waits(on) => {
                 let scope = goal.scope(check)?;
-                Ok(waits(check, own, at, when, Some(&scope), on))
+                Ok(waits(check, own, when, Some(&scope), on))
             }
             Answer::Fails(failure) => {
                 if when == When::Quietly {
@@ -1532,32 +1535,28 @@ pub(crate) struct Kept {
     hypotheses: Given,
 }
 
-/// Makes a hole wait on an unknown where `when` waits, keeping the
-/// hypotheses of its scope where it waited first.
+/// A hole that waits on an unknown where `when` waits, keeping the
+/// hypotheses of its scope where it waited first; the driver of stages
+/// keeps the wait (`unify.rs`, `stages`).
 fn waits(
     check: &mut Ck<'_>,
     own: &Own,
-    at: At,
     when: When,
     scope: Option<&[(Value<Unknown>, Value<Unknown>)]>,
     on: Unknown,
 ) -> Outcome {
-    if when != When::Statement || on == own.unknown() {
-        return Outcome::Open(Some(on));
+    if when == When::Statement
+        && on != own.unknown()
+        && let Some(scope) = scope
+    {
+        check
+            .run_mut()
+            .logs
+            .kept_decisions
+            .insert_absent(own.unknown(), || Kept {
+                hypotheses: scope.into(),
+            });
     }
-    let hole = own.unknown();
-    let run = check.run_mut();
-    if let Some(scope) = scope {
-        run.logs.kept_decisions.insert_absent(hole, || Kept {
-            hypotheses: scope.into(),
-        });
-    }
-    let place = run.place(at);
-    let refined = run.refined;
-    run.unknowns.wait_new(
-        on,
-        crate::unknowns::Waiting::new(crate::unknowns::Waits::Decision(hole), place, refined),
-    );
     Outcome::Open(Some(on))
 }
 
