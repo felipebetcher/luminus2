@@ -947,7 +947,7 @@ pub(crate) fn applied(
     target: luminus_terms::Target,
     at: crate::names::At,
 ) -> Elab<Applied> {
-    let (member, mut type_) = check.member_typed(target)?;
+    let (member, mut type_) = check.member_applied(target, &[])?;
     let mut arguments = Vec::new();
     while let Value::FunctionType(_) = check.weak_head(type_)? {
         let mut telescope = check.telescope(type_)?;
@@ -969,7 +969,7 @@ pub(crate) fn applied(
     let values: Vec<Value<Unknown>> = arguments.iter().map(|(_, value, _)| *value).collect();
     let applied = match values.is_empty() {
         true => member,
-        false => check.instance(member, &values)?,
+        false => check.value_applied(member, &values)?,
     };
     Ok((arguments, type_, applied))
 }
