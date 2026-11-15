@@ -1035,7 +1035,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - From section 3, the text: which code a failed order is.
 - **Size.** L, about 3,000 lines.
 
-#### 23. Numbers
+#### 23. Numbers (done)
 
 - **Subject.** 1.7's core and `s1 f3`, with `s1 f4`:
   - one role "an operation of a number system", in place of `Computed`,
