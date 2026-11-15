@@ -506,6 +506,13 @@ pub enum Known {
     /// forms is a value form (`language/values.md`, Value forms;
     /// `luminus_kernel`, `constant.rs`).
     StaticAddress,
+    /// `at_offset` and `retype` of `memory.lus`: a declared function whose
+    /// result is a `Pointer`, an address at a constant offset from another
+    /// or seen at another type. A call of one whose arguments in the
+    /// program are value forms is a value form, so the address of an
+    /// element at a closed index inside a constant is one
+    /// (`language/values.md`, Value forms; `luminus_kernel`, `constant.rs`).
+    AddressAtOffset,
     /// `from_bits(precision, bits)` of `floats.lus`: a declared function
     /// of a precision and an unsigned word to the tuple of a float and a
     /// proof, whose bits `bits_of` (`Computed::BitsOf`) reads. A call of it at a closed word, projected to
@@ -770,6 +777,7 @@ impl Known {
             | Self::Layout
             | Self::Allocates
             | Self::StaticAddress
+            | Self::AddressAtOffset
             | Self::Natural
             | Self::List
             | Self::Content

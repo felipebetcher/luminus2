@@ -2,10 +2,12 @@
 //! and its steps, read once, with a read, a write and an address each
 //! consuming it.
 //!
-//! **The place.** A root is a local of the scope, or a value walked in no
-//! place (a call, an address `.pointer` gave). The steps are fields,
-//! indices and `.dereference`, in the order written, untyped: the walk
-//! (`reach`) types each as it takes it, and stands at one of three:
+//! **The place.** A root is a local of the scope, a value walked in no
+//! place (a call, an address `.pointer` gave), or a constant, whose value
+//! is in read-only static data (`language/values.md`, The address of a
+//! constant). The steps are fields, indices and `.dereference`, in the
+//! order written, untyped: the walk (`reach`) types each as it takes it,
+//! and stands at one of four:
 //!
 //! - `Value`: a value held in the program, in no cell; a field is a
 //!   projection, through the constructor of the value: of a record, the
@@ -13,7 +15,15 @@
 //!   leave (`expression::project`);
 //! - `Cell`: the cell at an address; a field is the address of the cell of
 //!   the field (`cells::field_address`), a term;
-//! - `Element`: an element of the array at an address, not reached yet.
+//! - `Element`: an element of the array at an address, not reached yet,
+//!   in a cell the program writes or in read-only static data;
+//! - `Constant`: a value inside a constant; a field is a projection, and
+//!   its address, made only where it is asked, is `constant_address` of
+//!   the constant then the address of each field, a value form. An index
+//!   stands at an element of the constant's address, read in place
+//!   through its `Frozen`; the address of an element at a closed index is
+//!   `at_cell`, a value form the checker computes, and at any other is
+//!   made by `index`.
 //!
 //! Each step decides by its kind and the type it stands at, never by what
 //! follows it. A field or an index at a `Pointer` goes through it: at a
@@ -29,7 +39,9 @@
 //!
 //! **The consumers** match on where the walk stands: a read is `read` or
 //! `move_out` at a cell, `read_at` or `move_out_at` at an element, by the
-//! class of what is read; a write is `write` or `write_at`, or a field of
+//! class of what is read, each ending in `known_read`, which takes the
+//! equation of the read apart, so that the value read is the content,
+//! and freezes again what a `Frozen` gave it; a write is `write` or `write_at`, or a field of
 //! a local with no cell (`records.rs`); an address is the cell's, or
 //! `index` of the element.
 //!
@@ -453,7 +465,7 @@ fn element_read(
     };
     let began = check.began();
     let thawed = check.run().logs.thawed.len();
-    let call = element_call(check, node, name, array, index)?;
+    let call = element_call(check, node, name, array, Operand::Node(index))?;
     known_read(check, node, (&began, thawed), call)
 }
 
@@ -478,9 +490,12 @@ pub(crate) fn known_read(
     Ok(check.variable(Fresh::NEW, value)?)
 }
 
-/// The address of an element: `index`, bound in front, where code runs;
-/// `at_cell(at, natural(i))` where nothing does, and in read-only static
-/// data, where it is a value form.
+/// The address of an element: `index`, bound in front, where code runs,
+/// which owes the bound; `at_cell(at, natural(i))` where nothing does.
+/// In read-only static data, an element at a closed index has an address
+/// the checker computes, `at_cell`, a value form, bound in front as a
+/// constant where code runs (`language/values.md`, The address of a
+/// constant).
 fn element_address(
     check: &mut Ck<'_>,
     node: Node,
@@ -488,40 +503,83 @@ fn element_address(
     index: Node,
     data: Data,
 ) -> Elab<Typed<Unknown>> {
-    if matches!(check.standing(), Standing::Erased) || data == Data::ReadOnly {
-        pointer(check, node, &array)?;
-        let at_cell = crate::cells::role(check, node, Role::AtCell)?;
-        let natural = crate::cells::role(check, node, Role::NaturalOf)?;
-        let at_cell = at_cell.clone_walked(check)?;
-        let type_ = index_type(check, node, &array)?;
-        let index = check.walked_apart(|check| {
-            let type_ = check.written_typed(type_)?;
-            let expected = check.as_expected(&type_)?;
-            crate::expression::check_against(check, index, expected)
-        })?;
-        let number = check.walked_apart(|check| {
-            let natural = natural.clone_walked(check)?;
-            crate::expression::call_written(
-                check,
-                node,
-                natural,
-                vec![(Some("x"), Operand::Walked { node, part: index })],
-            )
-        })?;
+    let erased = matches!(check.standing(), Standing::Erased);
+    if !erased && data == Data::Written {
+        let began = check.began();
+        let call = element_call(check, node, Role::IndexOf, array, Operand::Node(index))?;
+        return in_front(check, node, &began, call, 2);
+    }
+    pointer(check, node, &array)?;
+    let type_ = index_type(check, node, &array)?;
+    let walked = check.walked_apart(|check| {
+        let type_ = check.written_typed(type_)?;
+        let expected = check.as_expected(&type_)?;
+        crate::expression::check_against(check, index, expected)
+    })?;
+    let index = Operand::Walked {
+        node: index,
+        part: walked,
+    };
+    if erased {
         let array = operand(check, node, &array)?;
-        return crate::expression::call_written(
-            check,
-            node,
-            at_cell,
-            vec![
-                (Some("at"), array),
-                (Some("i"), Operand::Walked { node, part: number }),
-            ],
-        );
+        return at_cell(check, node, array, index);
+    }
+    if !closed(check, &index)? {
+        let began = check.began();
+        let call = element_call(check, node, Role::IndexOf, array, index)?;
+        return in_front(check, node, &began, call, 2);
+    }
+    let runs = !matches!(check.standing(), Standing::Constant { .. })
+        && check.run().context.any::<crate::front::Front>();
+    let array = operand(check, node, &array)?;
+    if !runs {
+        return at_cell(check, node, array, index);
     }
     let began = check.began();
-    let call = element_call(check, node, Role::IndexOf, array, index)?;
-    in_front(check, node, &began, call, 2)
+    let typed = check
+        .computed(|check| at_cell(check, node, array, index))?
+        .part();
+    Ok(match crate::front::constant(check, node, &began, typed)? {
+        Ok(name) | Err(name) => name,
+    })
+}
+
+/// Whether a walked index is a number the checker knows.
+fn closed(check: &mut Ck<'_>, index: &Operand) -> Elab<bool> {
+    let Operand::Walked { part, .. } = index else {
+        return Ok(false);
+    };
+    let value = check.walked_value(part)?;
+    let value = check.weak_head(value)?;
+    Ok(matches!(
+        check.shape(value)?.0,
+        luminus_kernel::Shape::Literal(_)
+    ))
+}
+
+/// `at_cell(at, natural(i))`, the address of an element in a type.
+fn at_cell(
+    check: &mut Ck<'_>,
+    node: Node,
+    array: Operand,
+    index: Operand,
+) -> Elab<Typed<Unknown>> {
+    let at_cell = crate::cells::role(check, node, Role::AtCell)?;
+    let natural = crate::cells::role(check, node, Role::NaturalOf)?;
+    let at_cell = at_cell.clone_walked(check)?;
+    let number = check.walked_apart(|check| {
+        let natural = natural.clone_walked(check)?;
+        crate::expression::call_written(check, node, natural, vec![(Some("x"), index)])
+    })?;
+    crate::expression::call_written(
+        check,
+        node,
+        at_cell,
+        vec![
+            (Some("at"), array),
+            (Some("i"), Operand::Walked { node, part: number }),
+        ],
+    )
 }
 
 /// The type an index is walked at: that of the binder `i` of `index` at
@@ -615,7 +673,7 @@ fn element_call(
     node: Node,
     name: Role,
     array: Typed<Unknown>,
-    index: Node,
+    index: Operand,
 ) -> Elab<Typed<Unknown>> {
     pointer(check, node, &array)?;
     let function = crate::cells::role(check, node, name)?.clone_walked(check)?;
@@ -624,7 +682,7 @@ fn element_call(
         check,
         node,
         function,
-        vec![(Some("at"), array), (Some("i"), Operand::Node(index))],
+        vec![(Some("at"), array), (Some("i"), index)],
     )
 }
 

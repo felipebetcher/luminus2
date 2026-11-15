@@ -532,7 +532,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the judgments or `layout` read otherwise than by its class (`Former`),
   `layout` (`Layout`), `rep` (`Rep`) and the words of the library it
   gives (`RepWord`), a static address (`StaticAddress`, whose call at
-  value forms is one), `from_bits` (`FromBits`), the types of numbers
+  value forms is one), an address at a constant offset from another
+  (`AddressAtOffset`), `from_bits` (`FromBits`), the types of numbers
   `Natural`, `Integer`,
   `List`, `Sign`, `Width` and `FixedInteger`, and the functions computed
   in binary (`Computed`), each with the members its rule produces, and

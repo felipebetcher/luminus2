@@ -86,6 +86,7 @@ public external align_word: function (T: Type) -> (n: u64, same: n == align(T));
 // below `address`). Nothing else is known of it: the address of a field and the
 // address of its record are two addresses, at any type, even where their
 // numbers are one.
+#[role(retype)]
 public external retype: function (T: Type = _, U: Type, at: Pointer(T), fits: size(U) <= size(T) = _) -> Pointer(U);
 
 public external retype_same: function (T: Type = _, at: Pointer(T) = _, fits: size(T) <= size(T))
@@ -973,6 +974,7 @@ public external write_at: function (
 // what they name is no word of the program: a Pointer that runs is made by `index`
 // or `slice`, which owe the bound.
 
+#[role(at_offset)]
 public external at_offset: ghost function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), from: Natural, count: Natural = _)
     -> Pointer(Array(T, count));
 

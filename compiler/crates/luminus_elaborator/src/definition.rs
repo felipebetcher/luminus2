@@ -1100,6 +1100,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         }
         Role::Allocate => Some(Known::Allocates),
         Role::TextAddress | Role::ConstantAddress => Some(Known::StaticAddress),
+        Role::AtOffset | Role::Retype => Some(Known::AddressAtOffset),
         Role::BitsOf => computed(&|natural| Computed::BitsOf { natural }),
         Role::FromBits => companion(Role::BitsOf).map(|bits_of| Known::FromBits { bits_of }),
         Role::Natural => Some(Known::Natural),

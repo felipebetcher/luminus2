@@ -21,3 +21,12 @@ element_out = function (i: u64) -> u64 { table[i] }; //~ ERROR LUS3001
 
 answer: u64 = 42;
 dereferenced = function (x: u64) -> u64 { answer.pointer.dereference };
+
+// The address of an element at a closed index is a value form the checker
+// computes, in code that runs and in a constant; at any other index it is
+// made by `index`, which owes the bound.
+third = function () -> Pointer(u64) { table[3].pointer };
+at = function (i: u64, inside: i < 4) -> Pointer(u64) { table[i].pointer };
+counter: u64 = 0;
+places: Array(Pointer(u64), 2) = [counter.pointer, table[3].pointer];
+second: Pointer(u64) = pair.right.pointer;

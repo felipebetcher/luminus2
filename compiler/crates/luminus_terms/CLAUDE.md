@@ -64,7 +64,8 @@ only way to make one, and the block a finished one is frozen into.
   (`ArrayLength`), the functions the kernel computes in
   binary (`Computed`, `bits_of` among them), `layout` (`Layout`), `rep`
   and the words of the library it gives (`Rep`, `RepWord`), an
-  allocator (`Allocates`), a static address (`StaticAddress`),
+  allocator (`Allocates`), a static address (`StaticAddress`), an address at a constant
+  offset from another (`AddressAtOffset`),
   `from_bits` (`FromBits`), the functions of numbers decided arithmetic
   reads by their rule (`Interpreted`), `Part`, and a fraction type with
   its laws, functions and orders (`Fraction`, `FractionLaw`,

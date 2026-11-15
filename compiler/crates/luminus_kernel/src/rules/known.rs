@@ -160,6 +160,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Known::Allocates => self.is_allocator(global)?,
             Known::StaticAddress => self.is_static_address(global)?,
+            Known::AddressAtOffset => self.is_address_at_offset(global)?,
             Known::FromBits { bits_of } => {
                 let bits_of = self.companion(global, bits_of)?;
                 self.is_known(bits_of, |known| {
@@ -1656,6 +1657,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.bind(&mut telescope)?;
         }
         Ok(true)
+    }
+
+    /// Whether a member stated to make an address at a constant offset
+    /// from another is a declared function whose result is a `Pointer`.
+    fn is_address_at_offset(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
+            return Ok(false);
+        }
+        let mut telescope = self.telescope(type_)?;
+        while telescope.given() < telescope.count() {
+            self.bind(&mut telescope)?;
+        }
+        let result = self.result(&telescope)?;
+        Ok(matches!(
+            self.known_head(result)?,
+            Some(Known::Former {
+                memory: Some(luminus_terms::Memory::Pointer),
+                ..
+            })
+        ))
     }
 
     fn is_allocator(&mut self, global: Global) -> Rule<'s, bool, R> {

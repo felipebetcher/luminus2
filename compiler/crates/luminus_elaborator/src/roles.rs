@@ -190,6 +190,8 @@ roles! {
     WriteAt = "write_at",
     IndexOf = "index",
     AtCell = "at_cell",
+    AtOffset = "at_offset",
+    Retype = "retype",
     Full = "Full",
     Filled = "Filled",
     DecideNot = "decide_not",

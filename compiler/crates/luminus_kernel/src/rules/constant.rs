@@ -34,11 +34,14 @@
 //! its parameters and the fields it holds in the program, a tuple its
 //! fields, a list its items and a former its arguments, since a type
 //! given to a key is compared by them. A float literal is a value form
-//! as it stands (`floats.rs`). A field of class `ghost` is
-//! dropped (`language/values.md`, Value forms). A function, a sort, a
-//! function type and a tuple type are value forms as they stand, and so
-//! is a call of a static address (`Known::StaticAddress`, a string and
-//! `.pointer` of a constant) whose keys are.
+//! as it stands (`floats.rs`). A field of class `ghost` is dropped
+//! (`language/values.md`, Value forms). A function, a sort, a function
+//! type and a tuple type are value forms as they stand, and so is a call
+//! of a static address (`Known::StaticAddress`, a string and `.pointer`
+//! of a constant) whose keys are. An address the linker resolves is one
+//! too: a call stated `AddressAtOffset` (`at_offset`, `retype`) gives
+//! its arguments in the program, and the address of a field inside a
+//! value form is one, a symbol and a constant offset.
 //!
 //! **The budget.** The computation counts steps (`step`, `evaluate.rs`):
 //! one for each term the machine enters, each head it opens, each
@@ -51,7 +54,7 @@
 //! O(the nodes of the normal form) beside them. Space: the stack, at
 //! most the nodes of the normal form.
 
-use luminus_terms::Declaration;
+use luminus_terms::{Declaration, Known};
 
 use crate::rules::check::Check;
 use crate::rules::class::Held;
@@ -138,6 +141,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             {
                                 (None, arguments.count)
                             }
+                            // An address at a constant offset from one that is a
+                            // value form is one: its arguments in the program are.
+                            Some(Declaration::External { .. })
+                                if self.known_name(node.global()) == Some(Known::AddressAtOffset) =>
+                            {
+                                let type_ = self.state.declared_type(&self.run, node.mention)?;
+                                (Some(self.telescope(type_)?), 0)
+                            }
                             // A declared function that gives no type has no
                             // equation there: what it gives is not known.
                             Some(Declaration::External { .. }) if !self.gives_a_type(node)? => {
@@ -177,6 +188,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         (Head::Join(..), Some(_)) => return Ok(Some(StuckAt::Unknown)),
                         // A proof, which nothing reads.
                         (Head::Ap(_) | Head::Decided(_), _) => {}
+                        // The address of a field inside an address that is
+                        // a value form: a symbol and a constant offset.
+                        (Head::Member(rigid), Some(_)) if self.fields_of_address(neutral) => {
+                            work.push((Value::Rigid(rigid), None));
+                        }
                         // A move of tokens, which no constant holds.
                         (Head::Move(_), _) => return Ok(Some(StuckAt::Unknown)),
                         (Head::Local(local), _) => {
@@ -354,6 +370,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         Ok(())
+    }
+
+    /// Whether every elimination on the spine of a neutral is the address
+    /// of a field (`Elimination::Address`). O(the spine).
+    fn fields_of_address(&self, neutral: crate::rules::value::Neutral<R::Unknown>) -> bool {
+        let mut at = neutral;
+        loop {
+            let node = self.state.region.neutrals[at.0];
+            if !matches!(node.elimination, Some(Elimination::Address(..))) {
+                return false;
+            }
+            match node.of {
+                Some(of) => at = of,
+                None => return true,
+            }
+        }
     }
 
     /// Whether a declared member gives a type: the result of its type,

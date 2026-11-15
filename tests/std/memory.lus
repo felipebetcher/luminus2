@@ -768,6 +768,7 @@ public external write_at: function (
 // no token, so it is a function of its argument, and it gives the word it was
 // given (lang.md 2.10, section 5). It owes that a cell of U is no larger than a
 // cell of T, so the cell at the address still ends below 2^64, as a Pointer says.
+#[role(retype)]
 public external retype: function (T: Type = _, U: Type, at: Pointer(T), fits: size(U) <= size(T) = _) -> Pointer(U);
 
 // ---- Addresses inside an array ---------------------------------------------
@@ -781,6 +782,7 @@ public external retype: function (T: Type = _, U: Type, at: Pointer(T), fits: si
 // what they name is no word of the program: a Pointer that runs is made by `index`,
 // which owes the bound.
 
+#[role(at_offset)]
 public external at_offset: ghost function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), from: Natural, count: Natural = _)
     -> Pointer(Array(T, count));
 
