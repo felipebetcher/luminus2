@@ -94,12 +94,16 @@ it is about, and the file is deleted. Every file here says what is true
 now: what was done, moved or tried is in git.
 
 Units run side by side, each on its own branch, `unit/N`, cut from
-`main`. Commit there as you go, and land in steps: each part that passes
-and stands alone lands when it is ready, so the units beside you meet a
-small change early and not a large one late. A step that renames across
-files lands with the script that does it, beside its plan, runnable from
-the root and safe to run twice: a branch still open runs it on its own
-tip before it rebases over the step.
+`main`. Commit there as you go, and rebase on `origin/main` often while
+you work, which costs no test and lets you meet the others' changes
+early. Land once, when the rows of the unit pass: a landing takes 15 to
+40 minutes in which your machine tests and you build nothing, so a unit
+that lands in three steps spends most of its time waiting. A part lands
+before the rest only where another unit that is running waits for it,
+and the coordinator says so. A change that renames across files lands
+with the script that does it, beside its plan, runnable from the root
+and safe to run twice: a branch still open runs it on its own tip before
+it rebases over it.
 
 A queue lands the work (`land.py` beside this file); no session and no
 coordinator moves `main` by hand. The queue only orders: every test runs
