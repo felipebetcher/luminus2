@@ -170,7 +170,8 @@ A test of what the compiler says of a program is a program of
   modules and rules across modules, each a folder of several files.
 
 `tests/elaborator.rs` holds what no program shows: the grouping, the
-reads, the site of a value written back, a sequence written back, a body
+reads, the bytes of a string where nothing runs, the site of a value
+written back, a sequence written back, a body
 of thousands of statements on a stack that may not grow, thousands of
 calls that each leave a binder out and hold a part that waits, a cycle of
 thousands of actions with the rank of each, which ends by a list the

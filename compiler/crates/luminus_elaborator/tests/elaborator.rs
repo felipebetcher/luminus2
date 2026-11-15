@@ -1604,3 +1604,27 @@ fn a_list_of_a_million_items_is_one_literal() {
     let (all, _, _) = checked(&text, fixed(length));
     assert!(!all.last().unwrap().diagnostics.is_empty());
 }
+
+/// A string is its bytes as the program wrote them (`language/values.md`,
+/// Strings): where nothing runs it is `text_of` of those bytes, with no
+/// zero added. No program of `tests/` can name `text_of`, which
+/// `memory.lus` keeps private, so the bytes are read here.
+#[test]
+fn a_string_where_nothing_runs_is_its_bytes_with_no_zero() {
+    let declarations = "#[role(Unit)] Unit = proposition type { () };
+#[role(Empty)] Empty = proposition type { };
+#[role(Equal)] Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
+#[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
+#[role(List)] List = type (T: Type) { Nil, Prepend(head: T, tail: Self(T)) };
+#[role(Pointer)] external Pointer: function (T: Type) -> free Type;
+#[role(Text)] external Text: free Type;
+#[role(text_of)] external text_of: ghost function (bytes: List(Natural)) -> Text;
+#[role(text_address)] external text_address: function (bytes: constant List(Natural)) -> Pointer(Text);
+";
+    let written = |bytes: &str| {
+        format!("{declarations}same: Equal(T = Text, \"ab\", text_of([{bytes}])) = .Reflexivity;\n")
+    };
+    elaborated(&written("97, 98"));
+    let (refused, _, _) = checked(&written("97, 98, 0"), Limits::default());
+    assert!(refused.iter().any(|found| !found.diagnostics.is_empty()));
+}

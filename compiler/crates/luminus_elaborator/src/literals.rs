@@ -29,9 +29,10 @@
 //! a loop, each against the type of the values of the list expected.
 //! `[e; n]` is the call `replicate(n, e)` of the library.
 //!
-//! A string is its bytes and the zero that ends them, a key of
+//! A string is its bytes as the program wrote them, a key of
 //! `text_address` of `memory.lus` where code runs and of `text_of` where
-//! nothing does (`string`). `.pointer` of a constant is `constant_address`
+//! nothing does (`string`): the zero after them is the lowering's, laid
+//! at the address, and no value holds it. `.pointer` of a constant is `constant_address`
 //! of its value, a key (`constant_address`; `expression.rs`, `operand`).
 //! The `Frozen` of each, of `text_frozen` and `constant_frozen`, is read
 //! by the search where no access answers (`tokens.rs`, `thawed`).
@@ -366,8 +367,7 @@ pub(crate) fn repeated(
     )
 }
 
-/// A string (`language/values.md`, Strings): its bytes and the zero that
-/// ends them, a key of `text_address` of `memory.lus`, the address of the
+/// A string (`language/values.md`, Strings): its bytes as written, a key of `text_address` of `memory.lus`, the address of the
 /// bytes in read-only static data, where code runs, and of `text_of`, the
 /// `Text` itself, where nothing does. The search reads its `Frozen` by its
 /// address (`tokens.rs`).
@@ -376,8 +376,7 @@ pub(crate) fn string<'s>(
     node: Node,
     token: luminus_syntax::Token,
 ) -> Elab<Typed<Unknown>> {
-    let mut bytes = luminus_syntax::string_bytes(check.run().statement.token_text(token));
-    bytes.push(0);
+    let bytes = luminus_syntax::string_bytes(check.run().statement.token_text(token));
     let name = if matches!(check.standing(), luminus_kernel::Standing::Erased) {
         Role::TextOf
     } else {

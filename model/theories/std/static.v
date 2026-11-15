@@ -9,10 +9,10 @@
     nothing written. The address is a function of its key: the loader lays
     out each key once, and every mention of it is that one address.
 
-    A string is the bytes before the first zero. [text_spec] asks that the
-    bytes hold a zero, which [text_frozen] does not: of a list with no zero
-    there is no string at its address. The checker always gives the bytes
-    of a literal with the zero that ends them. *)
+    A string is the bytes before the first zero. The bytes of a literal
+    are those the program wrote, with no zero added, and the loader lays
+    them followed by one zero, so [text_spec] holds of every list, a zero
+    among the bytes included. *)
 
 From iris.proofmode Require Import proofmode.
 From luminus.gpfsl.logic Require Import lifting proofmode invariants new_delete.
@@ -41,6 +41,13 @@ Proof.
   simpl. case_decide as Hb; [subst b; by exists bs|].
   apply elem_of_cons in Hin as [Heq|Hin]; [congruence|].
   destruct (IH Hin) as [rest Hrest]. exists rest. simpl. by rewrite -Hrest.
+Qed.
+
+(** The zero the loader lays after the bytes changes no string. *)
+Lemma text_of_app_zero bs : text_of (bs ++ [0%Z]) = text_of bs.
+Proof.
+  induction bs as [|b bs IH]; simpl; [done|].
+  case_decide; [done|]. by rewrite IH.
 Qed.
 
 (** The string of bytes below 256 is a string. *)
@@ -149,25 +156,32 @@ Section static.
   Qed.
 
   (** [text_address(bytes)] and [text_frozen(bytes)]: the loader allocates
-      a cell for each byte and stores the bytes, before the program runs.
-      What is left is [Frozen(text_address(bytes), text_of(bytes))]: no part
-      of the access is held by anybody, and none will be whole again. A
-      byte is a number below 256, the reading of a [u8]. *)
+      a cell for each byte and one more, and stores the bytes and a zero
+      after them, before the program runs. What is left is
+      [Frozen(text_address(bytes), text_of(bytes))]: no part of the access
+      is held by anybody, and none will be whole again. A byte is a number
+      below 256, the reading of a [u8]. *)
   Lemma text_spec tid E bs Φ :
-    ↑histN ⊆ E → Forall (λ z, 0 ≤ z < 256)%Z bs → 0%Z ∈ bs →
+    ↑histN ⊆ E → Forall (λ z, 0 ≤ z < 256)%Z bs →
     (∀ l, str_frozen l (text_of bs) -∗ Φ #l) -∗
-    WP new [ #(length bs) ] @ tid; E
-      {{ v, ∃ l : loc, ⌜v = #l⌝ ∗ stores tid E l ((λ z : Z, #z) <$> bs) (Φ #l) }}.
+    WP new [ #(length (bs ++ [0%Z])) ] @ tid; E
+      {{ v, ∃ l : loc, ⌜v = #l⌝ ∗
+          stores tid E l ((λ z : Z, #z) <$> bs ++ [0%Z]) (Φ #l) }}.
   Proof.
-    iIntros (? Hbs Hin) "HΦ". iApply (new_spec with "[//]"); [done|].
+    intros ? Hbs. rewrite -(text_of_app_zero bs).
+    assert (Hws : Forall (λ z, 0 ≤ z < 256)%Z (bs ++ [0%Z])).
+    { apply Forall_app. split; [done|]. constructor; [lia|constructor]. }
+    assert (Hin : 0%Z ∈ bs ++ [0%Z]).
+    { apply elem_of_app. right. by apply list_elem_of_singleton. }
+    iIntros "HΦ". iApply (new_spec with "[//]"); [done|].
     iIntros "!>" (l) "(Hc & _ & _ & _)". iExists l. iSplit; [done|].
     iApply (stores_spec with "Hc"); [done| |..].
     { by rewrite length_replicate length_fmap. }
-    { apply Forall_fmap. eapply Forall_impl; [exact Hbs|]. intros z Hz. cbn in *. lia. }
-    destruct (text_of_split bs Hin) as [rest Hsplit].
+    { apply Forall_fmap. eapply Forall_impl; [exact Hws|]. intros z Hz. cbn in *. lia. }
+    destruct (text_of_split _ Hin) as [rest Hsplit].
     iIntros "Hc". iEval (rewrite {1}Hsplit fmap_app cells_app) in "Hc".
     iDestruct "Hc" as "[Hc _]".
-    iMod (str_freeze _ l (text_of bs) 1 with "[Hc]") as "Hf".
+    iMod (str_freeze _ l (text_of (bs ++ [0%Z])) 1 with "[Hc]") as "Hf".
     { rewrite /str_access. iFrame "Hc". iPureIntro. by apply text_of_bytes. }
     iModIntro. by iApply "HΦ".
   Qed.

@@ -892,16 +892,18 @@ public external thaw: tracked function (
 ) -> (part: Part, access: Access(at, content, part = part));
 
 // ---- Read-only static data -------------------------------------------------
-// The bytes of a string, ending in a zero byte. It has no size of its own, so
-// it is never a local or a field: it is held behind a Pointer, and
-// Pointer(Text) is `char *` in C.
+// A string: bytes, and at its address a zero after them. It has no size of
+// its own, so it is never a local or a field: it is held behind a Pointer,
+// and Pointer(Text) is `char *` in C.
 #[role(Text)]
 public external Text: free Type;
 
 // What the checker writes for a value in read-only static data (lang.md 2.11,
 // The address of a constant): a string literal is `text_address(bytes)` where
-// code runs and `text_of(bytes)` where nothing does, its bytes with the zero
-// that ends them; `.pointer` of a constant is `constant_address(value)`. Each
+// code runs and `text_of(bytes)` where nothing does, its bytes as the program
+// wrote them, with no zero added: the lowering lays one zero after the bytes
+// at the address, so `text_frozen` holds of any bytes, a zero among them
+// included. `.pointer` of a constant is `constant_address(value)`. Each
 // address has its Frozen, which the search reads where no access answers a
 // request that only reads (lang.md 4.6). The value is a key, so the address
 // is known when the program is built. None is public: a program writes the

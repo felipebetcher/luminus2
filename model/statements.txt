@@ -246,7 +246,7 @@ std/moves.v open 6c3c2f0631207cc7
 std/moves.v open_permanent 46d81ffdc9180f5e
 std/moves.v split_stake 443c0b5e55596394
 std/static.v constant_spec fa3965f2504c3d72
-std/static.v text_spec db71270b9fccf633
+std/static.v text_spec 281d3ef92279da22
 std/trade.v make 017b2f0d8dc8b2f9
 std/trade.v use 0a9be0f8b22133b4
 threads/spawn.v join_spec 1b8935fbddfb005e

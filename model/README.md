@@ -440,8 +440,8 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
 | `agree` | move | `agree` | `access.v` | same | |
 | `below_frozen` | move | `below_frozen` | `frozen.v` | same | |
 | `placed` | move | `placed` | `numbers.v` | same | |
-| `text_address` | instruction | `text_spec` | `std/static.v` | less: as `text_frozen` | |
-| `text_frozen` | fact | `text_spec` | `std/static.v` | less: the lemma asks that the bytes hold a zero | |
+| `text_address` | instruction | `text_spec` | `std/static.v` | same | |
+| `text_frozen` | fact | `text_spec` | `std/static.v` | same | |
 | `constant_address` | instruction | `constant_spec` | `std/static.v` | same | |
 | `constant_frozen` | fact | `constant_spec` | `std/static.v` | same | |
 
@@ -474,12 +474,10 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
   backend lays out each key once, and every mention is that one address.
   `constant_spec` takes the words of the value with `ty_rep`, as every
   value a function takes.
-- `text_frozen` gives its `Frozen` for every list of bytes. A string is the
-  bytes before the first zero, so of a list with no zero there is no string
-  at its address, and `text_spec` asks a zero among the bytes. The checker
-  writes `text_frozen` only for a literal, whose bytes it ends with a zero.
-  The external states it of every list, which needs a lowering that lays a
-  zero after the bytes, or a premise of the external.
+- `text_frozen` gives its `Frozen` for every list of bytes, a zero among
+  them included. The bytes are those the program wrote, and the loader
+  lays them followed by one zero, which `text_spec` stores: the string
+  at the address is the bytes before the first zero, `text_of` of them.
 - `split_part` and `thaw` take `Splits T`. `bounded`, `apart`, `agree` and
   `below_frozen` take a cell, `0 < ty_size T`: an access to no cell is
   nothing but the facts of its address. `unbounded_empty` gives the access to
