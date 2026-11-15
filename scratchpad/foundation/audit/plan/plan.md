@@ -374,6 +374,11 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From unit 22.** The printer does not write the arithmetic of the
   machine as operators. It writes an operator only where one stands for
   the call, so it reads the instance's field this unit makes.
+- **From unit 51a** (`errors.md`, What a run reports). An `instance` whose
+  definition failed is absent from the table. A hole that searched the
+  table rests on the failed instances at its head and former, so the
+  cause is reported there. Weigh whether another instance could then fill
+  the hole and change a meaning.
 - **Library and model.** One `#[instance]` per pair of trait and former,
   in the prelude, `fixed_integers.lus`, `memory.lus`, `floats.lus` and
   `rationals.lus`.
