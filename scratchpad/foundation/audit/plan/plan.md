@@ -1,520 +1,30 @@
 # The work left on the compiler, cut into units
 
-This plan cuts what is left into 65 units, in the order they are built.
-When the last is done, the compiler builds every rule of `language/` and
-fast checking stands as `scratchpad/foundation/cache.md` asks. Every one
-of the 299 rows of the seven maps is closed by exactly one unit. Where a
-row is cut in two, each half is named with the unit that closes it.
+What is left of the compiler, cut into units in the order they could be
+built. Units done are on `main` and gone from here. Each unit's rows are
+where to start; its session may find a better cut, and says so.
 
-**Numbers are names.** Sessions use the numbers of the units, so a
-unit keeps its number when the order changes. The order is the order of
-the sections: unit 22 comes third, unit 6b follows unit 6, unit 9b follows unit 10, unit 16b follows
-unit 16,
-and unit 17b follows unit 17.
+**Numbers are names**, kept when the order changes. The order is the order
+of the sections.
 
 **How rows are cited.** `a3.17` is the 17th row of the table of
-`a3/map2.md`, counted from the top. A program is cited by its path under
-`scratchpad/foundation/audit/`, for example `a3/p2/loop_telescope.lus`. A finding of a
-review is cited as `s2 f3`, and a decision as `1.10`. "phases 24d" is the
-owed list of that phase in `scratchpad/foundation/audit/owed.md`.
+`a3/map2.md`. Programs are under `scratchpad/foundation/audit/`. `s2 f3` is
+a finding of a review, `1.10` a decision, "phases 24d" a list in
+`owed.md`.
 
-**How the cut was made.**
-- Every program runs with `--root std=tests/std`, as the runner does. A
-  unit that needs a declaration of `library/` writes it in `library/` and
-  copies it into `tests/std`. A program the map runs with the library
-  root runs with `tests/std` once the unit has done this. Unit 51 makes
-  `library/` the root.
-- **Defects first.** Wrong programs accepted and crashes come first.
-  Three wrong acceptances need a mechanism: a `Mask` stored (LUS4025), a
-  read under an atomic `Opened` (LUS4024), a captured fact of a thread
-  (LUS4028). Their mechanisms are units 19 to 21, placed right after the
-  roles they need. Each check could be written alone by the name of the
-  former, ahead of its mechanism. That would be a second copy of the rule
-  that the mechanism then deletes.
-- **"Not built yet" is a code, not a defect.** Unit 2 gives every "does
-  not read this yet" its own code, LUS9004 (1.17). The LUS9003 that
-  remain are then faults of the compiler alone. Each fault is fixed in
-  the stage of defects except two, both terms the checker writes for
-  `Full` or `Filled` that the kernel refuses:
-  `a6/p2/defect_full_term.lus` and #965's `filled_slice_kernel.lus`.
-  They refuse valid programs and accept nothing wrong. They live in the
-  table of `contents.rs` that unit 31 replaces, and unit 32 fixes them
-  over the rules that replace it.
-- **Structures before the mechanisms that would pay for them.** Some
-  structures make every later mechanism cheaper: the walk of a type,
-  elaboration split by lifetime, the place, the roles, the driver of
-  deciders, the printer. Each comes before the first unit that would
-  otherwise add a case to the old structure.
-- **Sizes.** Three phases were built by one session each. Phase 24
-  changed 3,476 lines in `compiler/crates`, 24b 3,346 and 24c 2,246. The
-  scale below follows them:
-  - **S**: up to 2,000 lines, about 2 hours;
-  - **M**: 2,000 to 3,000 lines, about 2.5 hours;
-  - **L**: 3,000 to 4,000 lines, about 3 hours;
-  - **L+**: at the edge of one session, about 3.5 hours.
-
-  A review that measured its change gives the lines. Otherwise the
-  estimate rests on the count of rows and the nearest phase.
+**Why this order.**
+- Defects first: wrong programs accepted, crashes.
+- A structure many units would pay for comes before them.
+- Programs run with `--root std=tests/std`; a unit copies what it needs
+  from `library/` there, until unit 51 makes `library/` the root.
+- Sizes follow phases 24, 24b and 24c, one session each, about 2,200 to
+  3,500 lines: S about 2 hours, M 2.5, L 3, L+ 3.5.
 
 ---
 
 ## 1. The units, in order
 
 ### Stage 1: defects, and the structures their fixes need
-
-#### 1. Attributes and the grammar (done)
-
-- **Done**, on `main`. What it left is placed in units 2, 17, 19, 25,
-  29 and 42.
-- **Subject.** What the parser reads, and one table of attributes: each
-  attribute's arguments and where it may stand.
-- **Compiler.**
-  - `luminus_syntax`:
-    - an attribute argument by name;
-    - `0x` literals with `_`;
-    - `.break` after what is not a loop's name is LUS2011;
-    - the "expected" list of a syntax error is never empty.
-  - `attributes.rs` becomes one table: name, places, argument shape.
-    LUS1015 for a wrong place or a wrong argument.
-  - The run reads every file a syntax error leaves reachable.
-- **Rows.**
-  - a1.1: `a1/p2/attribute_polarity.lus` parses; its meaning is unit 3's.
-  - a1.2: `a1/p2/break_not_loop.lus`.
-  - a1.5: a test of `luminus_syntax`.
-  - a1.6, a3.2: `a1/p2/hex_literal.lus`.
-  - a1.10: `a1/p2/attribute_arguments.lus`.
-  - a1.11: `a1/p2/attribute_misplaced.lus`.
-  - a1.12, its argument half (`budget(0)` and `budget` are LUS1015):
-    `a1/p2/attribute_arguments.lus`.
-  - a7.36: `a7/m2/syntax_reached/`.
-  - Defects a1 4, 5 and 7.
-- **Library and model.** None.
-- **Needs.** Nothing.
-- **Size.** S, about 1,500 lines. Nine rows of the parser and one table
-  that `attributes.rs` already half holds (it reads `tagged`).
-
-#### 2. Limits and the codes of what is not built (done)
-
-- **Done**, on `main`. What it left is placed in units 6b and 54.
-- **Subject.** 1.17 and `s2 f6`. Every budget is a setting of the run,
-  and passing one is LUS9002. A form not built is LUS9004. LUS9003 is a
-  fault alone.
-- **Compiler.**
-  - LUS9004 in `luminus_diagnostics`.
-  - Every `not_read` site (`expression.rs:89`, `meetings.rs:1071` and
-    the rest) raises LUS9004 with its section.
-  - The budget of facts raises LUS9002.
-  - Options of the command for every budget, including the pivots of
-    decided arithmetic and the merges of the closure.
-  - `#[budget(n)]` multiplies the budgets of its definition, read by the
-    checker and the kernel.
-  - The test of meetings keeps counting LUS9003 as a fault.
-  - The cost a7 measured: at `c = 16`, the bound of steps takes 34 s;
-    at `c = 22`, 4 s. The time to reach the bound does not follow the
-    work asked. Find the cause.
-- **Rows.**
-  - a1.12, its effect half: a definition that passes a budget of the run
-    and checks under `#[budget(n)]`.
-  - a7.38: a test of the command.
-  - a7.39: `a7/m2/budget.lus`. It now passes at `c = 16` with no
-    `#[budget(1000)]`, so it no longer shows the attribute doing anything:
-    a1.12 does.
-  - a7.40: `#[unfold_closed]`, marked LUS9004, since `variadic.lus` is
-    built. Unit 29 turns the mark.
-  - The "not read yet" LUS9003s of a3, a4 and a6 become LUS9004. This
-    closes no row: each row stays with its mechanism.
-- **From unit 1.**
-  - The effect of `budget(n)` reads `n` with
-    `luminus_syntax::number_value`.
-  - `role`, `instance`, `unfold_closed`, `property`, `reaches` and `log`
-    stop with LUS9003 in `attributes::read` after their check. They are
-    "not built yet", so they become LUS9004 here, until the unit that
-    gives each its meaning replaces it.
-- **From the plan of unit 2.** a7.39 runs `budget.lus` at `c = 16`. It
-  finishes only once the comparison of two `Equal` types is fixed:
-  `compare_equalities` in `convert.rs` compares both sides in full at
-  every constructor and scans `rows_in_work` again. Unit 2 builds the
-  fix. If the cause proves deeper, the row moves to unit 52.
-- **Library and model.** None.
-- **Needs.** Unit 1.
-- **Size.** S, about 1,200 lines: one code at some thirty sites, options
-  in `arguments.rs`, and the factor where budgets are read.
-
-#### 22. The printer and the messages (done)
-
-- **Subject.** `errors.md`:
-  - one printer of a core term, written to resolve where the error
-    stands, with its module;
-  - `luminus dump core`;
-  - each error shows what its section says, as `data` a test can read.
-- **Compiler.**
-  - A printer in `luminus_diagnostics` or the elaborator.
-  - The messages of LUS2001, LUS2015, LUS2021, LUS2024, LUS2029,
-    LUS3002, LUS3006, LUS3007, LUS3008 and LUS4019, and of the failed
-    hole by what asked for it.
-  - The runner gains a mark that reads a field of `data`. Without it,
-    no row of a message can stand in `tests/` (section 2).
-  - From phases 33:
-    - the class a declaration owes, blamed on its own member;
-    - LUS2025 against LUS2024;
-    - LUS2053 asked of a default on a constructor's field.
-- **Rows.**
-  - a7.32: `a7/p/report/main.lus`, `a7/p/big_number.lus`.
-  - a7.33: `a7/p/holes.lus`.
-  - a7.34.
-  - a7.35: the command.
-  - a1.31: `a1/p/c/hole_runtime_msg.lus`.
-  - a1.32: `a1/p/c/mismatch_msg.lus`.
-  - a1.33: `a1/p/c/ctor_match_former.lus`, `a1/p/i/nameless_message.lus`.
-  - a3.45: `a3/p/const_computing.lus`.
-  - a5.11: `a5/p/part_went.lus`.
-  - a6.8: `a6/p/outcome*.lus`.
-  - a6.19.
-  - a6.34, a6.36 and a6.38: each a program refused by its code, with
-    its `data` marked.
-- **From unit 7.** A plain `type { First, Second }` is of class `ghost` and has no
-  bytes, and no message says so. Unit 7's session lost time to it. A
-  message that refuses such a value where bytes are asked names its class
-  and why.
-- **From units 12 and 4.**
-  - LUS5002 for a misplaced `break` where nothing runs still says "in code
-    that runs".
-  - One fault kind, `MatchWithNothingToLookAt`, now covers both cases of
-    LUS4003 (unit 4). Its message keeps this unit's `type_` field, and the
-    "ghost" sentence only where the value is not in the program, as the two
-    units agreed.
-- **Library and model.** None.
-- **Needs.** Nothing.
-- **Why it comes third.** Every later unit pays for it. In #965's first
-  run of the library, 37 of 138 diagnostics were LUS2001 or LUS2002 with an
-  empty message, and every LUS4018 said only "none of its type is here".
-  Each cause took a series of probes, eight for one step of a
-  transitivity chain (logical 2147), and four sessions named it what
-  slowed them most. LUS4018 names the request and the candidates it
-  read. `errors.md` keeps one error per top-level definition; that is a
-  rule, not a defect.
-- **Size.** L, about 3,000 lines.
-
-#### 3. The walk of a type, and polarity (done)
-
-- **Subject.** 1.2 as a structure (`s1 f1`): one decomposition of a type
-  and one driver. Positivity becomes a property of the walk, and a
-  declared former's argument follows its `#[polarity]`, mixed by
-  default.
-- **Compiler.**
-  - A new module: the parts of a type at its weak head, and a driver
-    that holds the memo, the stack and the fixed point. The fixed point
-    is least for the class and greatest for the judgments.
-  - These leave their own walks for it:
-    - the class (`class.rs`);
-    - `holds_code` (`action.rs`);
-    - `Objective`, `Splits`, `Capturable` and depth (`judgment.rs`);
-    - one value, whose two walks disagree (`convert.rs:1600` and
-      `typing.rs:2359`);
-    - `holds_frame` (`known.rs`);
-    - the walk of `layout.rs`;
-    - positivity (`positive.rs`).
-  - `needs_tag` (`matching.rs`) stays apart, with a memo of its own. It
-    compares one former's constructors in pairs, and its answer holds for
-    the whole check, while the walk's memo is cut at each refinement.
-  - The flags `class_*` and `codes_inside` of `Check` go. The memos
-    `classes` and `codes` become one memo.
-  - The leaf of a declared former, taken from unit 19: a former of class
-    `free` or `linear` gives data, and `Objective` and `Splits` are read
-    through its `strict` arguments.
-  - The class of a field marked `tracked` over a `ghost type` (a7.9) is
-    read on the walk.
-- **Rows.**
-  - a7.6.
-  - a7.7: `a7/m2/polarity.lus`, `a7/m2/positivity_declared.lus`.
-  - a1.17: `a1/p2/attribute_polarity.lus`.
-  - a1.37: `a1/p2/positivity_undeclared.lus`.
-  - a1.36: `a1/p2/tracked_ghost_list.lus`.
-  - a7.9: `a7/m2/tracked_ghost_field.lus`.
-  - Defects: a1 1 and a7 1, the soundness hole `Bad = ghost type {
-    Make(n: Neg(Self)) }`; a7 3, the token lost.
-- **From the library (#965).** `library/programs/tracked_list_fields.lus` (linked_list 238,
-  253, 372), a second program of a1.36.
-- **Library and model.** `#[polarity]` on the formers that need it, in
-  `library/` and `tests/std`: `Pointer`, `Box`, `Array`, the sides of
-  `Trade`, `Give`, and the left side of a wand. No `external` is added.
-  The polarities of `Pointer`, `Array` and `Trade` are owed as lemmas of
-  `model/` (section 3).
-- **Needs.** Unit 1, for arguments by name.
-- **Size.** L, about 3,500 lines. `s1 f1` measures it: about 600 new
-  lines and 1,500 fewer where the walks were. Polarity and the programs
-  come on top.
-- **Risk.** Seven walks with three cycle rules become one. Tests of
-  nested types (`Nest(T)`) may change answer.
-
-#### 4. Rule 5: what can be built (done)
-
-- **Subject.** 1.12 on the walk. A constructor with a field of a type
-  that cannot be built is never built. A path holding such a value has
-  ended. A type with one buildable constructor has that one value, for
-  erased values too. A runtime `match` on a value with no tag is allowed
-  only where at most one constructor fits.
-- **Compiler.**
-  - The property "can be built" on the walk of unit 3.
-  - `rows.rs` and `matching.rs` (LUS4003) read it.
-  - The end of a path in `paths.rs`.
-  - The layout lays out only buildable constructors, at any depth.
-  - The search opens and builds a `tracked` value whose indices leave
-    one constructor.
-- **Rows.**
-  - a7.3: `a7/m2/rule5_one_buildable.lus`.
-  - a7.4: `a7/m2/rule5_path_ended.lus`.
-  - a7.5, a defect: `a7/m2/rule5_tagless.lus`.
-  - a7.19: `a7/m2/never_built_nested.lus`.
-  - a2.10: `a2/p2/match_ended.lus`.
-  - a5.1: `a5/m2/candidates_indexed.lus`.
-  - a5.3: `a5/m2/build_indexed.lus`.
-- **First step, from unit 3's model.** `Self` under a `positive` argument
-  of a declared former is refused (LUS5004; `language/syntax.md`,
-  Positivity, `41b20c1`). The kernel accepts it today, so this unit
-  brings the walk's positivity level with the text before anything else.
-  #964 found the lemma owed for `Trade`'s `Get` false as stated, and
-  proved what holds.
-- **Library and model.** `exit` and `Exited` of `effects.lus` copied into
-  `tests/std`.
-- **Needs.** Unit 3.
-- **Size.** M, about 2,500 lines: seven rows over a property the walk
-  makes cheap.
-
-#### 5. Marks and the lowest sort (done)
-
-- **Subject.** What a mark changes, and where:
-  - a mark that changes nothing changes no class;
-  - tuple and function types compare their marks;
-  - the `free` result of a tracked function is held at `ghost`;
-  - `lowest tracked Type` holds no type at any depth (1.16).
-- **Compiler.**
-  - The marks of `TypeClass` and LUS2018 in the kernel.
-  - The comparison of tuple and function types in `convert.rs`.
-  - `lowest` in the parser and the levels.
-  - "Holds a type" as a property of the walk (LUS2006).
-- **Rows.**
-  - a2.29, a defect: `a2/p2/tuple_marks.lus`.
-  - a7.1: `a7/m2/marks_no_change.lus`.
-  - a7.2: `a7/m2/tracked_result.lus`.
-  - a7.10: `a7/m2/lowest_sort.lus`.
-  - a5.27, a defect: `a5/m2/invariant_level.lus`.
-- **From the library (#965).** One more row, beside a7.2: a tracked function holds
-  its own binders as the fields of a value held `tracked` (a `free` one at
-  `ghost`, a `linear` one `tracked`). Today one passed to a tracked callee,
-  to `self` or into its result is LUS4001 (memory 1483, 1499; mutex 398):
-  `library/programs/tracked_argument.lus`, `library/programs/tracked_binder_linear.lus`.
-- **Library and model.** `lowest` on `Invariant`'s `P` and on the kept
-  part of `Trade`, in `library/` and `tests/std`.
-- **Needs.** Unit 3.
-- **Size.** M, about 2,000 lines.
-
-#### 6. Names and definitions (done)
-
-- **Subject.** What a name refers to, and what a definition may be:
-  - labels;
-  - `self` and `Self` where they are unknown;
-  - a forward declaration completed with its type;
-  - a `type` nothing binds, which is a former over what it mentions,
-    one per shape;
-  - the root clash (LUS1013);
-  - a write to a name nothing binds (LUS1004);
-  - `external stop: Empty` accepted;
-  - `main` (LUS6005, LUS2041).
-- **Compiler.**
-  - `names.rs`, `resolve.rs` and `definition.rs`.
-  - A `type` nothing binds is elaborated as a former over the names of
-    its scope, and two written alike are equal by shape.
-  - `main` is checked in `luminus_cli` and the elaborator.
-- **Rows.**
-  - a1.7, a1.34: `a1/p2/type_label.lus`.
-  - a1.8, a defect: `a1/p2/self_in_default.lus`.
-  - a1.9: `a1/p2/forward_typed.lus`.
-  - a1.22: `a1/p2/declared_empty_value.lus`.
-  - a1.35, a defect: `a1/p2/unbound_type_shape.lus`,
-    `a1/p2/unbound_type_label.lus`.
-  - a2.14: `a2/p2/block_write_unbound.lus`.
-  - a2.25, a defect: `a2/p2/modules_root_clash`.
-  - a2.27, a defect: `a2/p2/modules_self_outside.lus`.
-  - a5.41, a defect: `a5/m2/main_wrong.lus`, `a5/m2/main_none.lus`.
-  - a5.42, a defect: `a5/m2/main_wrong.lus`.
-- **Library and model.** None.
-- **Needs.** Nothing.
-- **Size.** M, about 2,500 lines. Eleven rows. The `type` nothing binds
-  is the one of substance.
-
-#### 6b. Faults no unit's subject owns (done)
-
-- **Subject.** Faults that no unit's subject owns. Faults come first, so
-  they get a small unit of their own:
-  - inside a `type` nothing binds, the label of an enclosing `type` that
-    itself closes over locals of a block points at binders that are not
-    there. This is untested, and likely a fault. The fix is to close the
-    inner type over the same locals (from unit 6);
-  - the oracle's copy of a block is refused (Malformed) for `Counted =
-    free type { (a: u64, b: u64) }; built = function (x: u64, y: u64) ->
-    Equal(Counted.(a = x, b = y).a, x) { .Reflexivity };`. It predates
-    unit 8 (from unit 8);
-  - the stacks one definition grows stay for the next. A definition with
-    a smaller `stack` budget may then use stacks an earlier one grew, so
-    the answer depends on the order of the definitions. "A limit only
-    refuses" forbids that (from unit 2).
-- **Rows.**
-  - The program above.
-  - A `type` nothing binds, inside another such `type` that closes over
-    a block's locals, whose label it names.
-  - Two definitions, one that grows the stack and one under a smaller
-    `stack` budget, that give the same report in either order.
-- **Library and model.** None.
-- **Needs.** Unit 6.
-- **Size.** S, about 1.5 hours, unless the oracle's copy shows a cause
-  in how blocks are shared.
-
-#### 7. The C boundary in the checker (done)
-
-- **Done**, on `main`. What it left is placed in units 10, 22, 49, 54
-  and 60.
-- **Subject.** What a declaration of C must be before any code exists:
-  - its symbol;
-  - `...`, and LUS6013 for a binder that C promotes;
-  - LUS6010 for an array passed by value;
-  - LUS6006 for one symbol with two C types.
-- **Compiler.**
-  - The symbol check in `luminus_syntax`.
-  - The binder after `...`.
-  - A table of symbols across the run, in `luminus_cli`, for LUS6006.
-- **Rows.**
-  - a1.21, a defect: `a1/p2/symbol_bad.lus`.
-  - a1.4, a defect: `a1/p2/variadic.lus`.
-  - a7.31: `a7/m2/variadic.lus`.
-  - a7.30, the LUS6010 and LUS6006 half, defects:
-    `a7/m2/c_crossing.lus`. LUS6015 is unit 49's.
-- **Library and model.** None.
-- **Needs.** Nothing.
-- **Size.** S, about 1,500 lines.
-
-#### 8. Entries of calls, tuples and patterns (done)
-
-- **Subject.** One order of entries at every callee, and names where the
-  callee runs (`call.rs`):
-  - the entries of a call, a constructor, a tuple value and a pattern
-    stand in the order of the declaration, and a name never moves one.
-    An entry before one declared earlier is LUS2058, whose fix reorders
-    them: `array_list.get(index = mid, vector)`;
-  - at a counted callee (a function that runs, a tracked function, a
-    constructor or tuple of a type not `ghost`, a loop) each written
-    binder is given under its name, `name = e` or the bare `name` of a
-    variable of that name. An entry with no name there is LUS2059, whose
-    fix writes the name its place fills: `minimum(x, y)`. Where the entry
-    is the bare name of another binder, `read(access, at)` against `(at,
-    access)`, the error has no fix;
-  - at an erased callee an entry is read by its place and may be named in
-    its place: `join(b, a)` is `join(a = b, b = a)`;
-  - an implicit binder is left out or named at its place;
-  - a pattern follows its constructor: `.Some(value = x)` or
-    `.Some(value)`, and `.Some(x)` is LUS2059; `.Prepend(head, tail)` by
-    place. A lambda's list names its binders as it likes, in order;
-  - one entry `(name)` names a field, else LUS2011;
-  - LUS2023 and LUS2036;
-  - a tuple's holders;
-  - a proposition left out (an unmarked `ghost` type with an index,
-    `type { }`, a type with an unknown answered innermost first).
-- **Compiler.** `call.rs` reads every entry by its place, refuses
-  LUS2058 and, at a counted callee, LUS2059. `luminus_diagnostics`
-  gains LUS2059, and LUS2058 takes its new meaning. `unify.rs` takes
-  hypotheses for a proposition with an unknown.
-- **Text.** `language/syntax.md`, Application, "One order" and "Names at
-  a callee that runs"; Patterns; Lambdas; Tuple types (`be49ac3`).
-- **Rows.**
-  - a1.23, a defect: `a1/p2/bare_names_one_reading.lus`.
-  - a2.31, a defect: `a2/p2/names_in_place.lus`.
-  - Both rows and their programs still state the withdrawn rule (a bare
-    name in another binder's place is LUS2058). They are judged again
-    against `be49ac3` before the unit starts. The programs are then: the
-    examples of the text above, at a callee that runs, at an erased
-    one, in a constructor, a tuple value, a pattern and a lambda.
-  - a2.32, a defect: `a2/p2/tuple_one_entry.lus`.
-  - a2.33: `a2/p2/tuple_codes.lus`.
-  - a2.30: `a2/p2/tuple_holders.lus`.
-  - a1.24: `a1/p2/prop_unmarked.lus`.
-  - a1.25: `a1/p2/prop_unknown.lus`.
-- **Every program level with the rule, in the same change.** The
-  programs were written before this rule, and many pass unnamed entries
-  to callees that run. Left as they are, they become LUS2059, and a
-  program of a later unit would fail on them before it reaches its own
-  rule. So unit 8 names or reorders the entries of every program that
-  exists when it lands:
-  - `tests/`: 282 files, 18,300 lines;
-  - `library/` is level already (`7e0868d`, by #965): 166 entry lists
-    reordered and 10 entries named, all in `system.lus`. `examples/`
-    (2,600 lines) follows from #965. What is left in the library is the
-    same change in `tests/std`, whose files are copies of a subset of
-    `library/`;
-  - `scratchpad/foundation/audit/`: 733 files, 17,300 lines, those no
-    unit has moved into `tests/` yet. At unit 8 that is nearly all of
-    them.
-
-  The fix of LUS2059 writes the name and the fix of LUS2058 reorders.
-  The runner already applies fixes in rounds (`FixRound`,
-  `luminus_cli/tests/programs.rs`), so the change is that fix applied
-  by the tool, not by hand. The `--fix` command stays unit 50's. Two
-  cases are read by hand:
-  - the entries the error has no fix for, a bare name of another
-    binder;
-  - a program whose marks move because a line changed.
-
-  A call that reads by place at an erased callee keeps its meaning with
-  no name.
-- **From the library (#965).** A default on a value parameter of a former whose class
-  runs (`A: Allocator = memory.malloc`, `n: u64 = 3`) is LUS2022 today. It
-  is a default of Application, and `ArrayList`, the linked list and the
-  chain need it: `library/programs/type_parameter_default.lus`,
-  `library/programs/default_on_parameter_of_former.lus`. It leaves unit 51's
-  list from block 8. Linked_list's indexed ghost propositions are a1.24's.
-- **Library and model.** `tests/std` takes the reorders of `7e0868d`
-  where it copies those files. Nothing in the model.
-- **Needs.** Nothing.
-- **Size.** M, about 2.5 hours: about 2,000 lines of compiler, and the
-  fix applied over `tests/` and the audit's programs (about 1,000 files,
-  35,000 lines). The library's count sets the scale. In 29,400 lines,
-  166 lists were out of order and only 10 entries lacked a name, so the
-  fixes in the tests should be of the same order. The cases read by
-  hand should be few.
-
-#### 9. Constants and keys (done)
-
-- **Subject.** What the checker computes and refuses at compile time:
-  - LUS2034, LUS2018 and one LUS2029;
-  - names a pattern binds out of a key;
-  - a string at the top level;
-  - `checked_convert` on literals;
-  - the bytes of a string without the zero the lowering adds (decisions
-    2.2, last row).
-- **Compiler.**
-  - `constant.rs` and the checker functions: a call on an undecided
-    path; a local naming the scope; a function type with a key in a
-    binder.
-  - `literals.rs` stops appending the zero.
-  - `text_address` gets an equation.
-- **Rows.**
-  - a3.53, a defect: `a3/p2/checker_function_branch.lus`.
-  - a3.54, a defect: `a3/p2/checker_function_local.lus`.
-  - a3.49, a defect: `a3/p2/key_function_type.lus`.
-  - a3.46: `a3/p2/const_stuck_one_error.lus`.
-  - a3.44: `a3/p2/const_pattern_of_key.lus`.
-  - a3.40: `a3/p2/string_top_level.lus`.
-  - a3.56: `a3/p2/checked_convert_literal.lus`.
-  - a3.7: a program reading `text_of` of a string with no zero.
-- **From the library (#965).** At an erased call, a key's argument is an erased
-  argument and is not computed (examples/seq_cell 49):
-  `library/programs/type_argument_of_erased_call.lus`.
-- **Library and model.**
-  - `text_of` and `text_frozen` over the bytes as written, in
-    `library/memory.lus` and `tests/std`.
-  - The model's row and lemma of `text_frozen`, proved with no premise.
-    It can be prepared ahead (section 3).
-- **Needs.** Nothing.
-- **Size.** M, about 2,500 lines with the lemma.
 
 #### 10. Copies of keyed definitions
 
@@ -585,126 +95,6 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Rows.** The program of each item above, from unit 9's report.
 - **Library and model.** None.
 - **Needs.** Unit 9.
-- **Size.** M, about 2,500 lines.
-
-#### 11. Elaboration by lifetime (done)
-
-- **Done**, on `main`. What it left is placed in units 18 and 41.
-- **Subject.** `s2 f4`, with `s2 f7`. The 90 fields of `Elaboration` are
-  split by how long they live:
-  - one `Context` of frames (block, function, loop, label, branch,
-    match) in place of twelve parallel stacks;
-  - the unknowns with their trail;
-  - a `Logs` value with an exhaustive `absorb` and `truncate`;
-  - the results of the block.
-
-  An attempt saves and restores `Logs` and the unknowns together.
-  `luminus_elaborator/CLAUDE.md` gives one line per module.
-- **Why here.** Units 12 to 16 and most of stage 2 each add state:
-  cells, loops, meetings, the search. On today's struct, each would add
-  a stack aligned by hand and a field the rollback forgets.
-- **Rows.** None of the maps. Its proof is the suite, unchanged, and one
-  program per kind of attempt that is given up and appended outside the
-  trail before.
-- **Library and model.** None.
-- **Needs.** Nothing.
-- **Size.** M, about 2,500 lines, mostly mechanical over many files.
-
-#### 12. Loops and what may not end (done)
-
-- **Subject.** The rules of `values.md`, `loop`, that are not about
-  tokens:
-  - written variables at any depth (a crash);
-  - a call inside a lambda (LUS5002);
-  - LUS2027;
-  - a loop's name as no value (LUS2011);
-  - `name()` where nothing runs;
-  - a `match` holding a call, bound in front (LUS5006 goes);
-  - the telescope of written variables;
-  - a written fuel;
-  - a mention bound to a local counts as may not end.
-- **Compiler.**
-  - `loops.rs`: writes and calls.
-  - `evaluate.rs:1467`, the cause of the crash.
-  - `front.rs`, for the binding in front.
-  - The replay of what may not end in `count.rs`.
-- **Rows.**
-  - a3.16, a crash, and a3.38: `a3/p2/inner_loop_write.lus`.
-  - a3.21, a fault: `a3/p2/call_in_lambda.lus`.
-  - a3.19, a defect: `a3/p2/break_value_in_statement.lus`.
-  - a3.22: `a3/p2/loop_name_value.lus`.
-  - a3.20: `a3/p2/call_in_expression.lus`.
-  - a3.23: `a3/p2/loop_comes_back.lus`.
-  - a3.17: `a3/p2/loop_telescope.lus`.
-  - a3.37: `a3/p2/written_fuel.lus`.
-  - a2.23, a defect: `a2/p2/term_mention.lus`.
-- **Library and model.** None.
-- **Needs.** Unit 11.
-- **Size.** L, about 3,000 lines. The telescope is the larger part.
-
-#### 13. Places (done)
-
-- **Subject.** 1.11 as the structure of `s2 f2` and `s3 f1`:
-  - a path is read once into `Place { root, steps }`, with a read, a
-    write and an address consuming it;
-  - whether a binder has a cell is decided once, for every kind of
-    binder;
-  - `expression.rs` is split by subject (`s2 f5`).
-- **Compiler.**
-  - A new `places.rs`.
-  - The path part of `operand` in `expression.rs` (about 600 lines)
-    goes.
-  - `loops::write` and `written_through` go.
-  - `cells::address_taken` becomes a property of the binder.
-- **Rows.**
-  - a4.8, a4.9, a4.10, a4.11, a4.12: `a4/m2/paths.lus`.
-  - a4.13, all but line 25: `a4/m2/binder_cells.lus`.
-  - a4.14, a fault (LUS7001): `a4/m2/paths.lus:34`.
-  - a4.4, the `move_field` half, a fault: `a4/m2/move_field.lus`.
-  - a4.31: `a4/m2/paths.lus:10`.
-  - Also: `a6/p2/defect_after_operand.lus`, and the message of
-    `s3/probes/param_ptr.lus`.
-- **Library and model.** None.
-- **Needs.** Unit 11.
-- **Size.** L, about 3,500 lines. `s3 f1` measures the core: about 750
-  lines leave, and `places.rs` is about 500.
-
-#### 14. The rest of paths (done)
-
-- **Subject.** Paths through what unit 13 left to its consumers:
-  - addresses of a constant's fields and elements;
-  - a `tracked` field read as a projection;
-  - a field read while the others stand;
-  - `outer`;
-  - a packed record's fields;
-  - two reads of one cell are one value.
-- **Compiler.** New roots and step consumers of the place: a constant, a
-  packed record. `outer` is typed as the record's address, with LUS2011.
-  A read is the content by conversion.
-- **Rows.**
-  - a3.41: `a3/p2/const_field_address.lus`.
-  - a3.42, a3.43: `a3/p2/const_index.lus`.
-  - a4.19, a4.20: `a4/m2/record_cell.lus`.
-  - a4.45, a defect: `a4/m2/outer.lus`.
-  - a4.48: `a4/m2/packed.lus`.
-  - a4.3: `a4/m2/reading_is_knowing.lus`.
-  - a4.13, line 25 of `a4/m2/binder_cells.lus`, from unit 13: `total`
-    already has a cell, and the LUS3001 comes from a second read of the
-    cell giving another value than the first. That is "reading is
-    knowing". Unit 13 puts the function in `tests/`, with a line in
-    `tests/meetings/waits.txt` naming unit 14, and this unit takes it out.
-  - Also: `answer.pointer.dereference` of a constant, from a5 (its
-    `p/frozen.lus:30`).
-- **From the library (#965).** `library/programs/read_element_is_content.lus` (examples/exposed,
-  table), a second program of a4.3.
-- **From unit 13.** The straight half of `a4/m2/reading_is_knowing.lus`
-  passes on `main`: a read of a local's cell takes the read's equation
-  apart. The loop half of `a4/m2/reading_is_knowing.lus`, and
-  `binders.lus` `looped`, now give LUS5005 where they gave LUS3001. Both
-  stand in `tests/meetings/waits.txt` for this unit. If the LUS5005 is a measure the
-  loop cannot find, not a read, the plan of this unit moves it to unit 43.
-- **Library and model.** None.
-- **Needs.** Unit 13.
 - **Size.** M, about 2,500 lines.
 
 #### 15. Where paths meet in blocks and matches
@@ -841,48 +231,6 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Size.** M, about 2,500 lines.
 
 ### Stage 2: the checker whole
-
-#### 17. Roles (done)
-
-- **Subject.** 1.1, the elaborator's half of `s2 f1`:
-  - one attribute `#[role(name)]`, only under `std`;
-  - one registry from role to member, filled as blocks are admitted;
-  - the role's shape checked where it is declared, for a kernel `Known`
-    as today. A role that is no kernel `Known` gets its expected type in
-    unit 17b;
-  - two declarations of a role are an error, and a missing role is
-    LUS1004 naming the form;
-  - every module that declares a role is in every run.
-- **Compiler.**
-  - `library.rs` loses its spellings and keeps its variants. About 790
-    uses of `Name::` move to one lookup.
-  - `state_known` (about 420 lines) becomes the reading of one
-    attribute, and `definition.rs:1259` stops dropping in silence.
-  - The nine lookups, `writes_cells`, `BARE`, `MEMORY` and `BYTES` go.
-  - `Header::knows` goes.
-- **Rows.**
-  - a1.14: `a1/p2/attribute_role.lus`.
-  - a5.39: `a5/m2/role_outside.lus`.
-  - a5.40: `a5/m2/role_module_unread.lus`, which is `s2/probe/alias2.lus`.
-  - a2.26: the declarations of `std`, with one program per form.
-  - a2.28: `tests/modules/no_roles/`, which writes the forms where
-    nothing runs. In code that runs, a list literal or an operator with
-    nothing expected is LUS2002 whatever the run holds (`values.md`), and
-    without `std` no type can play `List`. So the audit's program could
-    not show a missing role, and it was rewritten.
-  - a2.9: `#[role]` on `Equal` and `Empty`, with a branch's hypotheses.
-  - a2.22: `#[role]` on `Accessible`, with a written fuel.
-  - a3.1: the roles of literals, read by `tests/literals`.
-  - Also the program of `s2 f1` with a private helper named like a role
-    in a `std` file.
-- **From unit 1.** `attributes::read` checks `role`'s place and arguments, then
-  stops with LUS9004 (unit 2). This unit replaces that with the meaning,
-  and checks the semantic half of the place: a declaration under `std` whose shape fits the role.
-- **Library and model.** About 295 `#[role]` attributes in `library/` and
-  `tests/std`. No `external` is added.
-- **Needs.** Unit 1.
-- **Size.** L, about 3,000 lines, a third of them mechanical. Part (b)
-  of the cut became unit 17b.
 
 #### 17b. The expected type of each role
 
@@ -1034,41 +382,6 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - Unit 17.
   - From section 3, the text: which code a failed order is.
 - **Size.** L, about 3,000 lines.
-
-#### 23. Numbers (done)
-
-- **Subject.** 1.7's core and `s1 f3`, with `s1 f4`:
-  - one role "an operation of a number system", in place of `Computed`,
-    `Interpreted` and `FractionFunction`;
-  - one reader of a number's heads, with the product as its parameter;
-  - the kernel's `Stated`: six maps and seven hooks become one key and
-    one hook.
-
-  `Integer`, `Part` and `Rational` convert as one linear form.
-- **Compiler.**
-  - `form.rs` (the three enums).
-  - `known.rs` and `reading.rs`.
-  - `arithmetic.rs` `linear` and `reading.rs` `read_number`.
-  - `numbers.rs` `operate`.
-  - `admit.rs` `Stated` and `run.rs`.
-  - The rules of numbers and lists leave `typing.rs` for `numbers.rs`
-    and `cells.rs` (`s1`, smaller points).
-- **Rows.**
-  - a7.14: `a7/m2/number_systems.lus`.
-  - a3.9 and a6.5: the roles of the operations, each read by
-    `a7/m2/number_systems.lus` and `s1`'s `integer_sum`.
-- **From the library (#965).** A cost row. Reading a number reads a shared term once
-  per occurrence, so `power_of_two(K)` costs 2^K steps (`reading.rs`
-  `read_number`). The reader keeps what it read of a shared term, so a
-  term read twice is read once. This is no rule of the language but a
-  cost of the reader (decisions 2.3). Until then `rounding.lus` and
-  `examples/error.lus` never end: `library/programs/power_of_two_read_once.lus`.
-- **Library and model.** `#[role]` on the operations of `Natural`,
-  `Integer`, `Part` and `Rational` (prelude, `memory.lus`,
-  `rationals.lus`).
-- **Needs.** Unit 17.
-- **Size.** M+, about 2,500 lines (`s1 f3`: one to two thousand touched,
-  `s1 f4`: about 300 fewer).
 
 #### 24. Cases and disjunction
 
@@ -1445,22 +758,6 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Library and model.** None.
 - **Needs.** Units 13 and 33.
 - **Size.** L, about 3,000 lines.
-
-#### 37. Records by their branch (done)
-
-- **Subject.** A value of several constructors:
-  - in the branch `.C` of a `match` on `v`, `v.f` names a field of `.C`;
-  - its paths are counted in that branch;
-  - a use as a whole replaces dependent fields one after another;
-  - a record whose one constructor refines an index is cut and mended.
-- **Compiler.** `records.rs` and the refinement in `rows.rs`.
-- **Rows.**
-  - a4.16, a4.17: `a4/m2/records_branch.lus`.
-  - a4.18: `a4/m2/records_dependent.lus`.
-  - a4.30: `a4/m2/index_record.lus`.
-- **Library and model.** None.
-- **Needs.** Unit 13.
-- **Size.** M, about 2,000 lines.
 
 #### 38. A variant in a cell
 
@@ -1875,21 +1172,6 @@ each unit researches before it builds.
 - **Needs.** Nothing.
 - **Size.** M, about 2,500 lines. No review measured it.
 
-#### 53. The order of work of a run (done)
-
-- **Subject.** Phases 31, first items:
-  - a queue of the modules whose imports are done, in place of a wave
-    per height;
-  - a module's place in the run is not its number;
-  - a checked module stands beside the programs of a test run
-    (`Kernel::beside`), so `tests/std` is checked once for each set of
-    limits and not 3,500 times.
-- **Rows.** The suite runs with each module of `std` checked once per
-  set of limits in a run, and a chain of modules pays no start of
-  threads per link.
-- **Needs.** Nothing.
-- **Size.** S, about 1,000 lines.
-
 #### 54. The records of a block, and the store
 
 - **Subject.** Phases 31, the rest:
@@ -2122,7 +1404,7 @@ test, since it already works on the messages and what each code shows.
 
 ### What each unit not yet started stands on and meets
 
-"Stands on" is what it must use and not write again. "Meets" is the units
+"Stands on" is what exists that it can use instead of writing again. "Meets" is the units
 that change the same mechanism or the same large file:
 - elab: `equality.rs`, `rows.rs`, `loops.rs`,
   `definition.rs`, `tokens.rs`, `unify.rs`;
@@ -2203,7 +1485,7 @@ Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
 code (56 to 61) start only once the user approves them, and not before.
 Until then every unit of stages 1 and 2 that can run, runs.
 
-These must not run side by side, whatever the lanes say:
+These share a large file, so one after another saves rebases:
 - 16 and 18, both in `unify.rs`. 18 started first, so 16 waits for it.
 - 15 and 41, both in `loops.rs`.
 - 16, 16b, 26, 33, 34, 35 and 47, all in `tokens.rs`.
@@ -2334,7 +1616,7 @@ Every row of the maps is placed. Four groups need a word.
   If stage 1 shows such refusals, it is worth more early.
 
 **What the text does not settle**, raised by a5 and a4. Section 3 lists
-these fixes. Each must land before the unit named:
+these fixes. Each helps before the unit named:
 - what a fixed part leaves, `p - q`, where a `Part` has no `-` (unit 16);
 - the code of the mend's second rule, a4.29 (unit 16);
 - the code of coherence, a5.23 (unit 25);
@@ -2415,18 +1697,11 @@ but none of these builds the compiler.
 
 ## 4. The total, and where the estimate is weakest
 
-| Stage | Units | Hours |
-|---|---|---|
-| 1. Defects | 20 (1 to 16, 6b, 9b, 16b, and 22) | about 51 |
-| 2. The checker whole | 35 (17 to 51 with 17b, less 22) | about 96 |
-| 3. The cache | 4 (52 to 55) | about 12 |
-| 4. Code generation | 6 (56 to 61) | about 18 |
-| **Total** | **65** | **about 177** |
-
-The hours are session time on the main line, a third of it in builds and
-tests. They do not count the coordinator's reading of plans and reports.
-At one session at a time, that is about 21 working days of 8 hours, or
-about 7 days around the clock.
+About 46 units are left, about 130 hours of sessions: stage 1, 5 units,
+about 14 hours; stage 2, 32 units, about 88; the cache, 3 units, about 9;
+the code, 6 units, about 18. A third of each is builds and tests. Five
+lanes at once bring stages 1 and 2 to about 25 to 30 hours, if the lanes
+stay full.
 
 **Where the estimate is weakest, most uncertain first.**
 1. **Code generation (units 56 to 61).** Nothing exists, no session has
@@ -2440,8 +1715,7 @@ about 7 days around the clock.
    its tie to the machine is still running. The library's threads change
    with it.
 5. **The two L+ units: loops carry types (41), the slice of code (56).**
-   Each is at the edge of a session. Roles was the third, and its cut was
-   taken: 17 and 17b.
+   Each is at the edge of a session.
 6. **Rows judged by reading.** Some maps judged a row "whole by reading".
    Some of these may prove `part` once a neighbor is built. a6's map
    notes that the leaves of judgments are refused by the text and
@@ -2452,77 +1726,12 @@ about 7 days around the clock.
 
 ## 5. For the user: the plan in a page
 
-The compiler checks about two thirds of the language today. What is left
-comes in 65 pieces of work. Each is about one session of two to three
-and a half hours, and has a fixed list of rules it must make true.
-
-**Stage 1: fix what is wrong (20 pieces, about 51 hours).**
-- First the compiler stops accepting wrong programs, and stops crashing.
-- The worst defect is a soundness hole: an `external` type former counts
-  as positive, so `Bad = ghost type { Make(n: Neg(Self)) }` proves
-  `Empty` from nothing.
-- Third in line is a printer of terms, so errors show what differs.
-  The sessions that checked the library lost most of their time to
-  messages that showed nothing.
-- Some fixes also bring the structure they need:
-  - one walk over a type, in place of seven;
-  - one notion of a path in memory;
-  - the elaborator's state split by how long it lives.
-- **When done:** no known wrong program passes and no known program
-  crashes. "Not built yet" gets its own code, LUS9004, so any LUS9003
-  left is a real bug.
-
-**Stage 2: check the whole language (35 pieces, about 96 hours).**
-- The library declares what the compiler reads, in place of the compiler
-  knowing names:
-  - roles;
-  - instances;
-  - the moves of tokens;
-  - the properties of formers;
-  - rules with conditions.
-- Then the rest of the language:
-  - proofs closing with `_` by cases and contradiction;
-  - casts along any function;
-  - arrays cut by range;
-  - variants in a cell;
-  - loops that carry history;
-  - measures inferred for every recursion;
-  - waits proved to end;
-  - bytes and vectors;
-  - error messages that print the terms.
-- Three wrong acceptances wait here for the mechanism that owns them,
-  placed first in the stage: a `Mask` stored, a read inside an atomic
-  region, and a lambda capturing a fact of a thread.
-- **When done:** every rule of `language/` is checked. The library
-  itself is the root of the tests, and `tests/std` is gone.
-
-**Stage 3: check fast (4 pieces, about 12 hours, the least certain
-estimate after stage 4).**
-- Work is done in the order its inputs are ready.
-- A checked module is shared across the test run.
-- What a block computed is kept, keyed by its shape, not its names.
-- **When done:** a warm run of an unchanged program does almost
-  nothing, and a one-line change redoes only what read it.
-
-**Stage 4: make code (6 pieces, about 18 hours, the least certain
-estimate).**
-- First a slice from a checked program to a running one. Then:
-  - control flow;
-  - values;
-  - the C boundary;
-  - the instructions;
-  - atomics and threads.
-- **When done:** `luminus build` and `run` work on arm64 and x86-64, and
-  the tests run programs, not only check them.
-
-**Beside the main line**, with no compiler work:
-- **The model.** The rule of a turn that waits is proved over an
-  abstract system. Tying it to the machine is running, before piece 44.
-  Also prove the lemmas of the `external`s the pieces add.
-- **The library.** It is already in the order piece 8 requires; the
-  examples follow. Then find why five library files do not check.
-- **The text.** Settle the few small points it still leaves open, each
-  before the piece that needs it.
-
-**Total:** about 177 hours of sessions, about a week around the clock
-with one session at a time.
+- **Done:** the first defects and the structures most units build on: one
+  walk of a type, places, roles, the printer, numbers, the entries of a
+  call, loops.
+- **Now, five at a time:** the rest of stage 1 and stage 2, until every
+  rule of `language/` is checked and the library checks whole. About 37
+  units.
+- **After your approval:** the cache (3 units) and code generation (6).
+- **Beside:** the model's tie of the waits to the machine, and the open
+  points of the text, each before the unit that needs it.
