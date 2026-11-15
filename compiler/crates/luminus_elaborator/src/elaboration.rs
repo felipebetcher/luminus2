@@ -359,6 +359,9 @@ pub(crate) struct Elaboration<'s> {
     /// every goal asked while it is: one budget for the whole question
     /// (`deciders.rs`); none where no goal is asked.
     pub(crate) searching: Option<Searching>,
+    /// The definition in work ends (`unify.rs`, `finish`): what is still
+    /// open now is open for good.
+    pub(crate) finishing: bool,
     /// The calls whose rules' conditions are being decided
     /// (`conditional.rs`): a condition asked again under itself, through
     /// the hypotheses that read the same call, is not taken up.
@@ -518,6 +521,7 @@ impl<'s> Elaboration<'s> {
             closing: false,
             inversions: Vec::new(),
             searching: None,
+            finishing: false,
             conditions_asked: Vec::new(),
             cycles: crate::termination::Cycles::default(),
             places: Vec::new(),
@@ -559,6 +563,7 @@ impl<'s> Elaboration<'s> {
         self.writer
             .stand_in(luminus_kernel::Fresh::NEW, Environment::EMPTY);
         self.unknowns.start();
+        self.finishing = false;
         self.logs.kept_decisions.clear();
         self.logs.fueled.clear();
         self.logs.fuel_makers.clear();
@@ -1425,6 +1430,19 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
         return stop;
     };
     let (code, message) = match refusal {
+        // A rule that meets an unknown where the run can wait keeps its
+        // step (`walk.rs`): before the definition ends, one that refused
+        // instead is a fault of the compiler, whatever rule it was, and
+        // only what is still open at the end cannot be inferred.
+        Refusal::Stuck(_) if !check.run().finishing => {
+            return check.run_mut().error(
+                Code::CompilerFault,
+                at,
+                Message::new(
+                    "this reads what is not known yet, and the compiler did not wait for it: a fault of the compiler",
+                ),
+            );
+        }
         Refusal::Stuck(unknown) => {
             let run = check.run_mut();
             let message = run.unknowns.get(unknown).map_or_else(

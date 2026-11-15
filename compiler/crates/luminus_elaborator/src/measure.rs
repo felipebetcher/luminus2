@@ -921,7 +921,7 @@ fn decide(check: &mut Ck<'_>, part: &Fuel, place: Place, what: &str) -> Elab<Val
     // either: the measure is searched where its part ends and cannot
     // wait, so it stops with what it waited on (LUS2002).
     if let Some(on) = waited {
-        return Err(luminus_kernel::Refusal::Stuck(on).into());
+        return Err(crate::unify::waits_not_yet(check, on, place.at));
     }
     let tried: Vec<String> = part
         .members

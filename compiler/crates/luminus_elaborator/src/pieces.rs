@@ -503,7 +503,11 @@ fn record_of_cell(
                     (Unwritten::Decided, _) => match crate::tokens::prove(check, node, type_)? {
                         crate::tokens::Proved::Yes(proof) => proof,
                         crate::tokens::Proved::Waits(on) => {
-                            return Err(luminus_kernel::Refusal::Stuck(on).into());
+                            return Err(crate::unify::waits_not_yet(
+                                check,
+                                on,
+                                crate::elaboration::node(node),
+                            ));
                         }
                         crate::tokens::Proved::No(_) | crate::tokens::Proved::Stopped(_) => {
                             return Err(check.run_mut().error(

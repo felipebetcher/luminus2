@@ -69,7 +69,9 @@ pub(super) fn part_taken(
                 // The part held may be more than the part asked once what
                 // it read is solved: no part is short, and the search,
                 // which cannot wait, stops with what it waited on.
-                Proved::Waits(on) => return Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))),
+                Proved::Waits(on) => {
+                    return Err(crate::unify::waits_not_yet(check, on, at_node(node)));
+                }
                 Proved::No(_) => None,
             })
         })

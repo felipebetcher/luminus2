@@ -2441,6 +2441,7 @@ pub(crate) fn pattern_asks(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<()
 /// and an unknown made since `first` that has no solution cannot be
 /// inferred.
 pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
+    check.run_mut().finishing = true;
     settle_statement(check, Since::WHOLE)?;
     // The literals are decided first: a number that still waits on its
     // type is of the numbers the checker reasons with, where nothing
@@ -2543,6 +2544,23 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     }
     let message = open_message(&run.unknowns.at(index).role);
     Err(run.error(Code::CannotInfer, at, message))
+}
+
+/// LUS9004 for what a part cannot wait for yet, said at the place of the
+/// unknown it read, or at `at` where it is none of the block's: the
+/// search for tokens writes its moves where it stands, and the measure is
+/// searched where its part ends (`scratchpad/foundation/audit/plan/plan.md`,
+/// unit 26).
+pub(crate) fn waits_not_yet(check: &mut Ck<'_>, on: Unknown, at: At) -> Stop {
+    let run = check.run_mut();
+    let at = run.unknowns.get(on).map_or(at, |entry| entry.place.at);
+    run.error(
+        Code::NotBuiltYet,
+        at,
+        Message::new(
+            "what is read here is fixed later, and the compiler does not wait for it there yet: write it",
+        ),
+    )
 }
 
 /// LUS2021: a `_` where a value of the program is asked, with the value
