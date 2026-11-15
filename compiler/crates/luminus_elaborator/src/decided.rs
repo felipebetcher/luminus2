@@ -190,8 +190,11 @@ fn from_hypotheses(
             // searched again, until the certificate names each of them:
             // the term holds those and no other (`Reading::named`). Each
             // round only drops, so it ends.
+            let Ok(read) = luminus_kernel::refutes(&reading.problem, &certificate) else {
+                return Err(fault(check, goal.at()));
+            };
             let mut used: Vec<(Value<Unknown>, Value<Unknown>)> = reading
-                .named(&certificate)
+                .named(&read)
                 .into_iter()
                 .map(|place| hypotheses[place])
                 .collect();
@@ -203,7 +206,10 @@ fn from_hypotheses(
                 let Searched::Refuted(certificate) = searched(check, &alone.problem) else {
                     return Err(fault(check, goal.at()));
                 };
-                let named = alone.named(&certificate);
+                let Ok(read) = luminus_kernel::refutes(&alone.problem, &certificate) else {
+                    return Err(fault(check, goal.at()));
+                };
+                let named = alone.named(&read);
                 if named.len() == used.len() {
                     break certificate.to_words();
                 }

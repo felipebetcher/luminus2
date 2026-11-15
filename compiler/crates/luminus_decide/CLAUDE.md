@@ -19,16 +19,18 @@ into the problem and checks the certificate (`luminus_terms`,
   rounding.
 - `search`: the branches above it, a loop over a stack. It splits
   lazily on a difference or a guard that the values break, and writes
-  the certificate in preorder as it goes. Then `cut` drops the steps no
-  end reads.
+  the certificate in preorder as it goes. Then `cut` drops the steps
+  the kernel does not read (`luminus_kernel`, `reach`), which it would
+  refuse, and numbers again the facts and the products kept.
 - `products`: where the values found give a product another value than
   that of its factors, the facts of products, read off the problem, are
   derived at the root as `Multiply` steps after `Product` steps that name
   every product they bring, and the problem is searched once more; a
   product of two strict facts is strict. A
   guard times a divisor is a guarded fact of the problem searched, which
-  the search uses by multiplying the fact in hand for the guard. Neither
-  step is cut.
+  the search uses by multiplying the fact in hand for the guard. Every
+  product is numbered by a `Product` step, and those no step read
+  names are cut with the facts no step read reads.
 - `bounded`: where values are not whole, a split on a whole form the
   equalities in force fix at a value that is not whole, where they have
   no whole solution (the omega test's first step); else the split that makes branch
@@ -58,6 +60,7 @@ its row (`simplex.rs`, `Tableau::operations`):
 `Answer::Stopped` is no answer of the problem. The search is complete: every problem with no whole point
 is refuted, bounded or not, and every other has its point found.
 
-It depends on `luminus_terms` and `luminus_structures`, and its tests
-on `luminus_kernel` for the check of what it gives. The closure's
+It depends on `luminus_terms`, `luminus_structures` and
+`luminus_kernel`, whose check of a certificate says which steps it
+reads, so a certificate is cut by the one rule that checks it. The closure's
 tests replay each step of an explanation against its nodes.

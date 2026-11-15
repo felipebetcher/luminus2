@@ -10,7 +10,7 @@ crate depends on one below it.
 | `luminus_kernel` | the rules of the language, once, and the check of a finished block | terms, structures |
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
-| `luminus_decide` | the search that decides a hole | terms, structures |
+| `luminus_decide` | the search that decides a hole | terms, kernel, structures |
 | `luminus_elaborator` | the source into terms | syntax, terms, kernel, decide, diagnostics, structures |
 | `luminus_cache` | what a run keeps for the next | nothing |
 | `luminus_backend` | erasure and code | nothing |

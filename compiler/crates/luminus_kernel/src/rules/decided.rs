@@ -110,10 +110,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(read) = Certificate::from_words(certificate) else {
             return Err(Refusal::from(Wrong::NotRefuted).into());
         };
-        let named = reading.named(&read);
-        if named.len() != hypotheses.len()
-            || crate::rules::certificate::refutes(&reading.problem, &read).is_err()
-        {
+        let Ok(read) = crate::rules::certificate::refutes(&reading.problem, &read) else {
+            return Err(Refusal::from(Wrong::NotRefuted).into());
+        };
+        if reading.named(&read).len() != hypotheses.len() {
             return Err(Refusal::from(Wrong::NotRefuted).into());
         }
         let (goal_term, terms, type_terms) = self.decided_parts(&goal, &hypotheses, &written_types);

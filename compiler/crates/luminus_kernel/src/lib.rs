@@ -11,7 +11,7 @@ pub use oracle::tries::Tried;
 pub use rules::action::{Leaned, Ran, Reason, Verdict};
 pub use rules::built::Built;
 pub use rules::cells::{FieldCell, Piece};
-pub use rules::certificate::{Unrefuted, refutes};
+pub use rules::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use rules::check::{Check, Checkpoint};
 pub use rules::class::{Answer, Answered, Held, TypeClass};
 pub use rules::computation::Matched;

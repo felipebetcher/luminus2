@@ -46,11 +46,8 @@ fn truncated(d: u32, a: u32, b: u32) -> [Guarded; 2] {
 fn refuted(problem: &Problem) -> (usize, usize) {
     match decide(problem, &mut budget()) {
         Answer::Refuted(certificate) => {
-            assert_eq!(
-                refutes(problem, &certificate),
-                Ok(()),
-                "{problem:?}\n{certificate:?}"
-            );
+            let refuted = refutes(problem, &certificate);
+            assert!(refuted.is_ok(), "{refuted:?}\n{problem:?}\n{certificate:?}");
             (certificate.steps.len(), certificate.to_words().len())
         }
         other => panic!("expected a refutation of {problem:?}, found {other:?}"),
@@ -269,7 +266,8 @@ fn small_problems_agree_with_a_search_of_every_value() {
         }
         match decide(&problem, &mut budget()) {
             Answer::Refuted(certificate) => {
-                assert_eq!(refutes(&problem, &certificate), Ok(()), "{problem:?}");
+                let refuted = refutes(&problem, &certificate);
+                assert!(refuted.is_ok(), "{refuted:?}\n{problem:?}");
                 assert!(
                     !solved_below(&problem, 6),
                     "refuted, yet solved: {problem:?}"

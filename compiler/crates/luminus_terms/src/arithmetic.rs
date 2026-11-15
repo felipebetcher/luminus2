@@ -306,9 +306,23 @@ impl Products {
             .unwrap_or_else(|| vec![unknown])
     }
 
+    /// Numbers a product of factors, each an unknown that is no product,
+    /// two or more, sorted: none where they are not, or where the table
+    /// numbers it already.
+    pub fn introduce(&mut self, factors: &[u32]) -> Option<u32> {
+        let sorted = factors.windows(2).all(|pair| pair[0] <= pair[1]);
+        let plain = factors
+            .iter()
+            .all(|factor| *factor < self.unknowns && !self.factors.contains_key(factor));
+        if factors.len() < 2 || !sorted || !plain || self.unknown_of.contains_key(factors) {
+            return None;
+        }
+        Some(self.number(factors.to_vec()))
+    }
+
     /// The unknown of a product of factors, a new one where none stands
-    /// for it.
-    pub fn unknown(&mut self, factors: Vec<u32>) -> u32 {
+    /// for it: what a searcher numbers, and states by `Product` steps.
+    pub fn number(&mut self, factors: Vec<u32>) -> u32 {
         if let [single] = factors.as_slice() {
             return *single;
         }
@@ -322,18 +336,10 @@ impl Products {
         unknown
     }
 
-    /// Numbers a product of factors, each an unknown that is no product,
-    /// two or more, sorted: none where they are not.
-    pub fn introduce(&mut self, factors: &[u32]) -> Option<u32> {
-        let sorted = factors.windows(2).all(|pair| pair[0] <= pair[1]);
-        let plain = factors
-            .iter()
-            .all(|factor| *factor < self.unknowns && !self.factors.contains_key(factor));
-        (factors.len() >= 2 && sorted && plain).then(|| self.unknown(factors.to_vec()))
-    }
-
-    /// Two forms multiplied out.
-    pub fn multiplied(&mut self, left: &Form, right: &Form) -> Form {
+    /// Two forms multiplied out, each product of unknowns the one the
+    /// table numbers, or, where `numbers`, a new one: none where it
+    /// numbers none and may not.
+    pub fn multiplied(&mut self, left: &Form, right: &Form, numbers: bool) -> Option<Form> {
         let mut terms: Vec<(u32, Integer)> = Vec::new();
         let constant = left.constant.times(&right.constant);
         let constant_terms = |form: &Form| {
@@ -355,14 +361,17 @@ impl Products {
                 for unknown in [one, other].into_iter().flatten() {
                     factors.extend(self.factors_of(unknown));
                 }
-                if factors.is_empty() {
-                    continue;
-                }
                 factors.sort_unstable();
-                terms.push((self.unknown(factors), coefficient));
+                let unknown = match factors.as_slice() {
+                    [] => continue,
+                    [single] => *single,
+                    _ if numbers => self.number(factors),
+                    _ => *self.unknown_of.get(&factors)?,
+                };
+                terms.push((unknown, coefficient));
             }
         }
-        Form::of(constant, terms)
+        Some(Form::of(constant, terms))
     }
 }
 
@@ -397,14 +406,13 @@ pub enum Step {
     Differ { difference: u32 },
     /// Ends a branch at a fact with no unknown and a constant below zero.
     End { fact: FactRef },
-    /// Derives the product of two facts, multiplied out: a product of
-    /// unknowns is the unknown that stands for it, and one that none
-    /// stands for is a new unknown, numbered after those of the problem
-    /// in the order the certificate first meets it.
+    /// Derives the product of two facts, multiplied out: each product of
+    /// unknowns is the unknown the problem or a `Product` before it
+    /// numbers.
     Multiply { left: FactRef, right: FactRef },
     /// Numbers the unknown of a product of unknowns, none of them a
-    /// product, where the problem has none for it: it derives no fact,
-    /// and states what a product met later is numbered.
+    /// product, where the problem has none for it, after those of the
+    /// problem and of the `Product` steps before it: it derives no fact.
     Product { factors: Vec<u32> },
 }
 

@@ -11,6 +11,4 @@ workspace = true
 [dependencies]
 luminus_terms = { workspace = true }
 luminus_structures = { workspace = true }
-
-[dev-dependencies]
 luminus_kernel = { workspace = true }

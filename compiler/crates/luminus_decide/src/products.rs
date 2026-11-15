@@ -77,7 +77,7 @@ fn divisors(table: &mut Products, factors: &[u32]) -> Vec<u32> {
         .into_iter()
         .map(|part| match part.as_slice() {
             [one] => *one,
-            _ => table.unknown(part),
+            _ => table.number(part),
         })
         .collect()
 }
@@ -177,12 +177,12 @@ pub(crate) fn stated(problem: &Problem) -> Option<Stated> {
     for (left, right) in &pairs {
         extended
             .facts
-            .push(table.multiplied(&fact_of(*left), &fact_of(*right)));
+            .push(table.multiplied(&fact_of(*left), &fact_of(*right), true)?);
         extended.strict.push(strict(*left) && strict(*right));
     }
     let mut guards = Vec::with_capacity(guarded.len());
     for (guard, divisor) in &guarded {
-        let term = table.multiplied(guard, &Form::unknown(*divisor));
+        let term = table.multiplied(guard, &Form::unknown(*divisor), true)?;
         extended.guarded.push(Guarded {
             guards: vec![guard.clone()],
             terms: vec![term],

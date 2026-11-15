@@ -472,22 +472,31 @@ impl Search<'_> {
     }
 }
 
-/// The certificate with the steps no end reads taken out, the facts
-/// renumbered: a sum, a division or a use none of whose facts is read
-/// (a product of facts stays, since it numbers the products it brings),
-/// and a split whose branch does not read the fact it begins with, which
-/// is then that branch alone. A step dropped may leave others unread, so
-/// it is cut again until nothing changes. Each pass is a loop over the
-/// steps with a stack of the branches still to read. O(the steps times
-/// the passes).
+/// The certificate with the steps it does not read taken out, by the
+/// kernel's answer of which are read (`luminus_kernel`, `reach`): a step
+/// that derives what no step read reads, a `Product` whose unknown no
+/// step read names, and a split one of whose branches does not read the
+/// fact it begins with, which is then that branch alone. The facts on
+/// each path and the unknowns of the products are numbered again. A step
+/// dropped may leave others unread, so it is cut again until every step
+/// is read: the trim of lrat-trim (Biere), which walks the hints back
+/// from the empty clause and numbers the clauses kept again. A
+/// certificate that does not stand is given back as it is, for the
+/// kernel to refuse. Each pass is a loop over the steps with a stack of
+/// the branches still to read. O(the steps times the passes).
 #[must_use]
 pub fn cut(problem: &Problem, certificate: Certificate) -> Certificate {
-    let mut steps = certificate.steps;
+    let mut certificate = certificate;
     loop {
-        let before = steps.len();
-        steps = cut_once(problem, steps);
-        if steps.len() == before {
-            return Certificate { steps };
+        let Ok(reach) = luminus_kernel::reach(problem, &certificate) else {
+            return certificate;
+        };
+        if reach.steps.iter().all(|&read| read) {
+            return certificate;
+        }
+        match cut_once(problem, &certificate.steps, &reach) {
+            Some(steps) => certificate = Certificate { steps },
+            None => return certificate,
         }
     }
 }
@@ -501,17 +510,6 @@ fn derives(problem: &Problem, step: &Step) -> usize {
             .get(*guarded as usize)
             .map_or(0, |guarded| guarded.terms.len()),
         Step::Split { .. } | Step::Differ { .. } | Step::End { .. } | Step::Product { .. } => 0,
-    }
-}
-
-/// The facts a step names.
-fn names(step: &Step) -> Vec<FactRef> {
-    match step {
-        Step::Add { parts } => parts.iter().map(|(fact, _)| *fact).collect(),
-        Step::Divide { fact, .. } | Step::End { fact } => vec![*fact],
-        Step::Use { guards, .. } => guards.clone(),
-        Step::Multiply { left, right } => vec![*left, *right],
-        Step::Split { .. } | Step::Differ { .. } | Step::Product { .. } => Vec::new(),
     }
 }
 
@@ -531,89 +529,107 @@ fn ends(steps: &[Step]) -> Vec<usize> {
     end
 }
 
-/// Whether each step is read: for a step that derives, whether a step
-/// names one of its facts; for a split, whether each branch names the
-/// fact it begins with.
-fn read(problem: &Problem, steps: &[Step]) -> (Vec<bool>, Vec<[bool; 2]>) {
-    let mut derived_read = vec![false; steps.len()];
-    let mut branch_read = vec![[false; 2]; steps.len()];
-    // What made each fact on the path: a step, and for a split the
-    // branch.
-    let mut path: Vec<(usize, Option<usize>)> = Vec::new();
-    let mut waiting: Vec<(usize, usize)> = Vec::new();
-    for (at, step) in steps.iter().enumerate() {
-        for fact in names(step) {
-            if let FactRef::Derived(index) = fact
-                && let Some(&(maker, branch)) = path.get(index as usize)
-            {
-                match branch {
-                    Some(branch) => branch_read[maker][branch] = true,
-                    None => derived_read[maker] = true,
-                }
-            }
-        }
-        match step {
-            Step::Split { .. } | Step::Differ { .. } => {
-                waiting.push((path.len(), at));
-                path.push((at, Some(0)));
-            }
-            Step::End { .. } => {
-                if let Some((length, split)) = waiting.pop() {
-                    path.truncate(length);
-                    path.push((split, Some(1)));
-                }
-            }
-            _ => {
-                for _ in 0..derives(problem, step) {
-                    path.push((at, None));
-                }
-            }
-        }
-        // A product of facts stays, read or not: the new unknowns of
-        // those after it are numbered in the order the products are met.
-        if matches!(step, Step::Multiply { .. } | Step::Product { .. }) {
-            derived_read[at] = true;
-        }
-    }
-    (derived_read, branch_read)
+/// The new numbers of the facts on the path and of the products.
+struct Renamed {
+    facts: Vec<Option<u32>>,
+    /// The first unknown a `Product` numbers.
+    first: u32,
+    /// The new number of each unknown a `Product` numbered, by its old
+    /// number less `first`.
+    products: Vec<Option<u32>>,
 }
 
-fn cut_once(problem: &Problem, steps: Vec<Step>) -> Vec<Step> {
-    let (derived_read, branch_read) = read(problem, &steps);
-    let end = ends(&steps);
+impl Renamed {
+    fn fact(&self, fact: FactRef) -> Option<FactRef> {
+        Some(match fact {
+            FactRef::Derived(index) => FactRef::Derived((*self.facts.get(index as usize)?)?),
+            FactRef::NonNegative(unknown) => FactRef::NonNegative(self.unknown(unknown)?),
+            FactRef::Problem(_) => fact,
+        })
+    }
+
+    fn unknown(&self, unknown: u32) -> Option<u32> {
+        match unknown.checked_sub(self.first) {
+            None => Some(unknown),
+            Some(index) => *self.products.get(index as usize)?,
+        }
+    }
+
+    fn form(&self, form: &Form) -> Option<Form> {
+        let terms = form
+            .terms
+            .iter()
+            .map(|(unknown, coefficient)| Some((self.unknown(*unknown)?, coefficient.clone())))
+            .collect::<Option<Vec<_>>>()?;
+        Some(Form::of(form.constant.clone(), terms))
+    }
+}
+
+/// One pass of `cut`: none where a step kept names what was dropped.
+fn cut_once(problem: &Problem, steps: &[Step], reach: &luminus_kernel::Reach) -> Option<Vec<Step>> {
+    let end = ends(steps);
     let mut kept = Vec::with_capacity(steps.len());
-    // The new number of each fact on the path, none for one dropped.
-    let mut renamed: Vec<Option<u32>> = Vec::new();
+    // Each `Product` numbers the next unknown, on whatever path it
+    // stands, so its old number is its place among them.
+    let products = steps
+        .iter()
+        .filter(|step| matches!(step, Step::Product { .. }))
+        .count();
+    let mut renamed = Renamed {
+        facts: Vec::new(),
+        first: problem.unknowns,
+        products: vec![None; products],
+    };
+    let mut product_at: Vec<usize> = Vec::with_capacity(products);
+    for (index, step) in steps.iter().enumerate() {
+        if matches!(step, Step::Product { .. }) {
+            product_at.push(index);
+        }
+    }
     let mut count = 0u32;
+    let mut numbered = problem.unknowns;
     // The second branches still to read: where each begins, and the
     // path and the count before its split.
     let mut waiting: Vec<(usize, usize, u32)> = Vec::new();
     let mut at = 0;
-    let rename = |fact: FactRef, renamed: &[Option<u32>]| match fact {
-        FactRef::Derived(index) => renamed
-            .get(index as usize)
-            .copied()
-            .flatten()
-            .map_or(fact, FactRef::Derived),
-        other => other,
-    };
     while at < steps.len() {
         let step = &steps[at];
         match step {
-            Step::Split { .. } | Step::Differ { .. } => {
-                let [first, second] = branch_read[at];
+            Step::Split { form, at: bound } => {
+                let [first, second] = reach.branches[at];
                 let second_at = end[at + 1];
                 if !first {
                     // The first branch refutes what is above it alone.
-                    renamed.push(None);
+                    renamed.facts.push(None);
                     at += 1;
                 } else if !second {
-                    renamed.push(None);
+                    renamed.facts.push(None);
+                    at = second_at;
+                } else {
+                    kept.push(Step::Split {
+                        form: renamed.form(form)?,
+                        at: bound.clone(),
+                    });
+                    waiting.push((second_at, renamed.facts.len(), count));
+                    renamed.facts.push(Some(count));
+                    count += 1;
+                    at += 1;
+                }
+                continue;
+            }
+            Step::Differ { .. } => {
+                let [first, second] = reach.branches[at];
+                let second_at = end[at + 1];
+                if !first {
+                    renamed.facts.push(None);
+                    at += 1;
+                } else if !second {
+                    renamed.facts.push(None);
                     at = second_at;
                 } else {
                     kept.push(step.clone());
-                    waiting.push((second_at, renamed.len(), count));
-                    renamed.push(Some(count));
+                    waiting.push((second_at, renamed.facts.len(), count));
+                    renamed.facts.push(Some(count));
                     count += 1;
                     at += 1;
                 }
@@ -621,13 +637,13 @@ fn cut_once(problem: &Problem, steps: Vec<Step>) -> Vec<Step> {
             }
             Step::End { fact } => {
                 kept.push(Step::End {
-                    fact: rename(*fact, &renamed),
+                    fact: renamed.fact(*fact)?,
                 });
                 match waiting.pop() {
                     Some((second_at, length, before)) => {
-                        renamed.truncate(length);
+                        renamed.facts.truncate(length);
                         count = before;
-                        renamed.push(Some(count));
+                        renamed.facts.push(Some(count));
                         count += 1;
                         at = second_at;
                     }
@@ -635,39 +651,50 @@ fn cut_once(problem: &Problem, steps: Vec<Step>) -> Vec<Step> {
                 }
                 continue;
             }
+            Step::Product { .. } => {
+                if reach.steps[at] {
+                    kept.push(step.clone());
+                    let old = product_at.binary_search(&at).ok()?;
+                    renamed.products[old] = Some(numbered);
+                    numbered += 1;
+                }
+                at += 1;
+                continue;
+            }
             _ => {}
         }
         let made = derives(problem, step);
-        if derived_read[at] {
+        if reach.steps[at] {
+            let rename = |fact: &FactRef| renamed.fact(*fact);
             kept.push(match step {
                 Step::Add { parts } => Step::Add {
                     parts: parts
                         .iter()
-                        .map(|(fact, multiplier)| (rename(*fact, &renamed), multiplier.clone()))
-                        .collect(),
+                        .map(|(fact, multiplier)| Some((rename(fact)?, multiplier.clone())))
+                        .collect::<Option<_>>()?,
                 },
                 Step::Divide { fact, by } => Step::Divide {
-                    fact: rename(*fact, &renamed),
+                    fact: rename(fact)?,
                     by: by.clone(),
                 },
                 Step::Use { guarded, guards } => Step::Use {
                     guarded: *guarded,
-                    guards: guards.iter().map(|fact| rename(*fact, &renamed)).collect(),
+                    guards: guards.iter().map(rename).collect::<Option<_>>()?,
                 },
                 Step::Multiply { left, right } => Step::Multiply {
-                    left: rename(*left, &renamed),
-                    right: rename(*right, &renamed),
+                    left: rename(left)?,
+                    right: rename(right)?,
                 },
                 other => other.clone(),
             });
             for _ in 0..made {
-                renamed.push(Some(count));
+                renamed.facts.push(Some(count));
                 count += 1;
             }
         } else {
-            renamed.extend(std::iter::repeat_n(None, made));
+            renamed.facts.extend(std::iter::repeat_n(None, made));
         }
         at += 1;
     }
-    kept
+    Some(kept)
 }
