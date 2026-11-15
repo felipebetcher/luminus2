@@ -45,50 +45,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** 51a's step 2.
 - **Size.** L, unknown until its plan.
 
-#### 16. The search for tokens
-
-- **Subject.** What a request takes and which candidate answers:
-  - facts found by their type with open arguments unified (1.4);
-  - each fixed argument compared by conversion, then by decided
-    equality (1.5, the search's part);
-  - unit propagation to a fixpoint;
-  - a fixed part taken where `q <= p` is proved;
-  - a field and its record a half each;
-  - a mend takes the token the shell names.
-- **Compiler.**
-  - `tokens/` `read`, `content_taken` and the order of requests.
-  - The search support of `rules/count.rs` moves to `writer/` (`s1`,
-    smaller points).
-  - The defect of `s3` (end): a token a call gives back is found when
-    the call takes none.
-- **Rows.**
-  - a5.4: `a5/m2/facts_open.lus`.
-  - a5.5: `a5/m2/facts_two.lus`.
-  - a5.6: `a5/m2/search_equal.lus`.
-  - a5.7: `a5/m2/content_equal.lus`.
-  - a5.8: `a5/m2/order_unique.lus`.
-  - a5.9: `a5/m2/part_inequality.lus`.
-  - a5.10: `a5/m2/record_and_field.lus`.
-  - a4.29, a defect: `a4/m2/mend_named.lus`.
-  - Also: `s3/probes/made4.lus`, and the program of a call that takes no
-    token.
-- **From unit 4.** The search opens a `tracked` value only where its
-  constructor holds the token directly as a field. A deeper token is
-  reached only when each level is itself opened so. One walk down the
-  fields reaches it at any depth.
-- **From unit 37.** `Check::spent` misses a use through `b.one` as a use of
-  the field the branch's pattern names. A search for that field after
-  `b.one` would offer it again, and the count would then refuse with
-  LUS4001. No program reaches it yet; this unit is the next to search
-  inside a branch.
-- **Library and model.** None.
-- **Needs.**
-  - Unit 11.
-  - Two fixes of the text, from section 3: what a fixed part leaves
-    (`p - q`, for which a `Part` has no `-`), and the code of the
-    mend's second rule.
-- **Size.** L, about 3,000 lines. Phase 24, the search's core, was 3,476.
-
 #### 16b. Requests by any head, and open arguments
 
 - **Subject.** What a request is, whatever its head, and how its open
@@ -117,6 +73,16 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     `library/programs/token_open_inside_argument.lus`;
   - one candidate answers: `library/programs/one_answers_no_mend.lus` (memory
     1495).
+- **Left open by unit 16, unless its report says otherwise:**
+  - **From unit 4.** The search opens a `tracked` value only where its
+    constructor holds the token directly as a field. A deeper token is
+    reached only when each level is itself opened so. One walk down the
+    fields reaches it at any depth.
+  - **From unit 37.** `Check::spent` misses a use through `b.one` as a use of
+    the field the branch's pattern names. A search for that field after
+    `b.one` would offer it again, and the count would then refuse with
+    LUS4001. No program reaches it yet; it is the next search inside a
+    branch.
 - **Library and model.** None. `Allocator` and the library's locks
   depend on it.
 - **Needs.** Unit 16.
@@ -1336,7 +1302,7 @@ time. Where they meet, it is in a few lines. Done, and so out of the
 lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 
 1. **Copies and cells:** 39 → 36 [33] → 38 [32, 33] → 49 [25]
-2. **The search:** 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
+2. **The search:** 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 27 → 28 [23] → 30 → 31 → 32 → 50
 4. **The count:** 11b → 19 [25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 25 → 29 → 43 → 44 [20, 40] → 46 [45]
@@ -1356,7 +1322,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 16, 24 (a regression), 25, 27 and 39 run; 51a waits for 24.
+Today 16b, 24 (a regression), 25, 27 and 39 run; 51a waits for 24.
 
 ### Where to start the research, by unit
 
@@ -1476,8 +1442,6 @@ Every row of the maps is placed. Four groups need a word.
 
 **What the text does not settle**, raised by a5 and a4. Section 3 lists
 these fixes. Each helps before the unit named:
-- what a fixed part leaves, `p - q`, where a `Part` has no `-` (unit 16);
-- the code of the mend's second rule, a4.29 (unit 16);
 - the code of coherence, a5.23 (unit 25);
 - which code a failed memory order is, LUS3001 or decided equality's
   (unit 21).
