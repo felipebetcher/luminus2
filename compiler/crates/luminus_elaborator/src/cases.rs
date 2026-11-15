@@ -237,15 +237,15 @@ fn by_bounds(check: &mut Ck<'_>, goal: &Goal<'_>, read: &[Value<Unknown>]) -> El
     })
 }
 
+/// The least value of an atom, none where it is zero, and its greatest.
+type Bounds = (Option<Value<Unknown>>, Value<Unknown>);
+
 /// The least and the greatest value of an atom of the `Natural` that is
 /// a `match` on a variable and computes to a closed number under each
 /// constructor that fits: each the value in its case, the least none
 /// where it is zero. None for any other atom. O(the constructors), a
 /// probe and a weak head each.
-fn bounds(
-    check: &mut Ck<'_>,
-    atom: Value<Unknown>,
-) -> Elab<Option<(Option<Value<Unknown>>, Value<Unknown>)>> {
+fn bounds(check: &mut Ck<'_>, atom: Value<Unknown>) -> Elab<Option<Bounds>> {
     let weak = check.weak_head(atom)?;
     let (Shape::Neutral(neutral), _) = check.shape(weak)? else {
         return Ok(None);
