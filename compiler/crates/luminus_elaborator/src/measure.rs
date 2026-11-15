@@ -380,23 +380,31 @@ fn gap(
         tokens.join(" ")
     };
     let (a_text, b_text) = (text(below), text(above));
-    // The type of the test is that of an operand that is a local of the
-    // head, else of the first that walks.
-    let named = |check: &mut Ck<'_>, node| -> Option<Value<Unknown>> {
-        let luminus_syntax::Expression::Name(token) = statement.expression(node) else {
-            return None;
-        };
-        match crate::loops::local_of(check, statement.token_text(token))? {
-            (Value::Local(local), _) => Some(check.local_type(local)),
-            _ => None,
-        }
+    // The type of the test is what an operand that is a name reads, which
+    // for a local with a cell is its content; else of the first that
+    // walks. The other operand is walked at it.
+    let is_name = |node| {
+        matches!(
+            statement.expression(node),
+            luminus_syntax::Expression::Name(_)
+        )
     };
-    let type_ = named(check, below).or_else(|| named(check, above));
-    let Some((a, type_)) = operand(check, below, type_)? else {
+    let first_below = is_name(below) || !is_name(above);
+    let (first, second) = if first_below {
+        (below, above)
+    } else {
+        (above, below)
+    };
+    let Some((first, type_)) = operand(check, first, None)? else {
         return Ok(None);
     };
-    let Some((b, _)) = operand(check, above, Some(type_))? else {
+    let Some((second, _)) = operand(check, second, Some(type_))? else {
         return Ok(None);
+    };
+    let (a, b) = if first_below {
+        (first, second)
+    } else {
+        (second, first)
     };
     let type_ = check.weak_head(type_)?;
     Ok(match check.numeric(type_) {

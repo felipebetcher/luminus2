@@ -920,24 +920,7 @@ pub(crate) fn read_at(
     };
     let function = crate::resolve::member(check, block, member)?;
     let read = call_written(check, node, function, vec![(Some("at"), at)])?;
-    // What the read gives is opened into names with none written: the
-    // access it gives back comes into scope, and the value is the first.
-    let Some(names) = crate::front::opened(check, node, began, read, 3)? else {
-        return Err(check.run_mut().error(
-            Code::OperatorCannotBeUsed,
-            at_node(node),
-            Message::new(
-                "a read of a cell takes its access, and no statement stands here to bind it in front: write it in the body of a function",
-            ),
-        ));
-    };
-    let (Some(&value), Some(&same)) = (names.first(), names.get(1)) else {
-        return Err(luminus_kernel::Wrong::Malformed.into());
-    };
-    // The equation of the read is taken apart: the value read is the
-    // content, by conversion.
-    crate::front::taken_apart(check, node, same, 0)?;
-    Ok(check.variable(Fresh::NEW, value)?)
+    crate::places::known_read(check, node, began, read)
 }
 
 /// A `T` where a `Content(T)` is expected is its `.Initialized`

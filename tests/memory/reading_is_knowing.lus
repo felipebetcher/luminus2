@@ -1,0 +1,37 @@
+// The value read is the content, by conversion, so two reads of one cell
+// are one value (`language/memory.md`, Access): a fact on the first holds
+// of the second, in straight code, in a loop and at an element.
+
+(Pointer) = std.memory;
+
+straight = function (n: u64) -> u64 {
+    x: u64 = n;
+    p = x.pointer;
+    .Yes = x < 100 else { .No { 0 } };
+    x + 1
+};
+
+// The loop's measure reads the content its test reads.
+looped = function (n: u64, small: n < 100) -> u64 {
+    total: u64 = 0;
+    p = total.pointer;
+    loop step {
+        .Yes = total < n else { .No { total } };
+        mutable total = total + 1;
+        step()
+    }
+};
+
+// The content of `handles` is `[n]`, so the element read is `n`.
+by_conversion = function (n: u64) -> u64 {
+    handles: Array(u64, 1) = [n];
+    s = handles[0];
+    k: s == n = .Reflexivity;
+    s
+};
+by_arithmetic = function (n: u64) -> u64 {
+    handles: Array(u64, 1) = [n];
+    s = handles[0];
+    k: natural(s) == natural(n) = _;
+    s
+};

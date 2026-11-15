@@ -1,4 +1,3 @@
-memory/binders.lus - looped LUS5005 unit 14
 memory/binders.lus under-or-pattern parameter LUS4018 unit 15
 memory/binders.lus under-or-pattern whole LUS4018 unit 15
 memory/binders.lus under-or-pattern field LUS4018 unit 15

@@ -366,7 +366,26 @@ fn element_read(
     };
     let began = check.began();
     let call = element_call(check, node, name, array, index)?;
-    in_front(check, node, &began, call, 3)
+    known_read(check, node, &began, call)
+}
+
+/// What a read gives, `(got, same, access)`, bound in front from `began`
+/// and opened into names with none written: the access it gives back
+/// comes into scope, and the equation `same` is taken apart, so that the
+/// value read is the content, by conversion (`language/memory.md`,
+/// Access). The one end of every read, of a cell and of an element.
+pub(crate) fn known_read(
+    check: &mut Ck<'_>,
+    node: Node,
+    began: &luminus_kernel::Began,
+    read: Typed<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let names = opened(check, node, began, read, 3)?;
+    let (Some(&value), Some(&same)) = (names.first(), names.get(1)) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    crate::front::taken_apart(check, node, same, 0)?;
+    Ok(check.variable(Fresh::NEW, value)?)
 }
 
 /// The address of an element: `index`, bound in front, where code runs;
@@ -515,6 +534,22 @@ fn in_front(
     call: Typed<Unknown>,
     count: usize,
 ) -> Elab<Typed<Unknown>> {
+    let bindings = opened(check, node, began, call, count)?;
+    let Some(&value) = bindings.first() else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    Ok(check.variable(Fresh::NEW, value)?)
+}
+
+/// A call opened in front of the statement in work into `count` names
+/// (`front::opened`); refused where no statement stands to bind it.
+fn opened(
+    check: &mut Ck<'_>,
+    node: Node,
+    began: &luminus_kernel::Began,
+    call: Typed<Unknown>,
+    count: usize,
+) -> Elab<Vec<luminus_kernel::Local<Unknown>>> {
     let Some(bindings) = crate::front::opened(check, node, began, call, count)? else {
         return Err(check.run_mut().error(
             Code::OperatorCannotBeUsed,
@@ -524,10 +559,7 @@ fn in_front(
             ),
         ));
     };
-    let Some(&value) = bindings.first() else {
-        return Err(luminus_kernel::Wrong::Malformed.into());
-    };
-    Ok(check.variable(Fresh::NEW, value)?)
+    Ok(bindings)
 }
 
 fn no_place(check: &mut Ck<'_>, node: Node) -> Stop {
