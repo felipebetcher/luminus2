@@ -10,9 +10,11 @@
 //! its calls go down by a list is known only once its body is walked, and
 //! walking a body again with a fuel would bind and count each part twice
 //! (`walk.rs` says why no walk is done again). So a call of a definition
-//! of the part leaves the fuel out and passes an unknown no comparison
-//! solves (`Purpose::Fuel`), kept with where the call stands (`Call`): a
-//! comparison that meets it waits for the measure.
+//! of the part leaves the fuel out and passes an unknown, kept with where
+//! the call stands (`Call`). A comparison of two calls may solve one's to
+//! the other's: the measure then solves through it, and two calls at one
+//! goal pass one value, since two decided terms of one goal are one
+//! (`solve_call`).
 //!
 //! **A definition of the block.** Its body is walked once with no fuel,
 //! as a structural definition is, and kept so where its lists go down.
@@ -105,8 +107,10 @@ enum Callee {
 /// A call of a definition of the part in a body of the part. It stood
 /// where its fuel was made.
 struct Call {
-    /// What it passes for the fuel.
+    /// What it passes for the fuel, and that unknown as a value where the
+    /// call stands.
     fuel: Unknown,
+    passed: Value<Unknown>,
     at: At,
     refined: Option<luminus_kernel::Refinement<Unknown>>,
     /// The definition it calls, by its place in the part.
@@ -741,10 +745,12 @@ fn inner_call(
     at: At,
 ) -> Elab<Typed<Unknown>> {
     let (fuel, typed) =
-        crate::expression::unknown_at(check, parameter.expected, at, Purpose::Fuel)?;
+        crate::expression::unknown_at(check, parameter.expected, at, Purpose::Made)?;
+    let passed = check.value(&typed)?;
     let run = check.run_mut();
     let call = Call {
         fuel,
+        passed,
         at,
         refined: run.refined,
         callee,
@@ -816,7 +822,7 @@ pub(crate) fn ends(
         let zero = natural(check, 0)?;
         fitted(check, measured, every_type, zero)?;
         for call in &measured.calls {
-            solve(check, call.fuel, Value::Local(binder))?;
+            solve_call(check, call, Value::Local(binder))?;
         }
         check.run_mut().logs.fuel_makers.push((join, every));
         return Ok(order);
@@ -1071,7 +1077,7 @@ fn below(
     }
     let smaller = check.value(&typed)?;
     let passed = check.value_applied(below, &[smaller_measure, smaller])?;
-    solve(check, call.fuel, passed)?;
+    solve_call(check, call, passed)?;
     Ok(Ok(()))
 }
 
@@ -1406,6 +1412,17 @@ fn natural(check: &mut Ck<'_>, number: u32) -> Elab<Value<Unknown>> {
     let magnitude: &[u32] = if number == 0 { &[] } else { &[number] };
     let typed = check.number(luminus_kernel::Fresh::NEW, expected, false, magnitude)?;
     Ok(check.value(&typed)?)
+}
+
+/// What a call passes for its fuel is `value`: its unknown is solved to
+/// it, or, where a comparison solved that unknown to another call's
+/// first, the two are compared, which solves the other's.
+fn solve_call(check: &mut Ck<'_>, call: &Call, value: Value<Unknown>) -> Elab<()> {
+    if check.run().writer.solution(call.fuel).is_none() {
+        return solve(check, call.fuel, value);
+    }
+    crate::unify::fits_or_waits(check, call.passed, value)?;
+    crate::unify::drain(check)
 }
 
 fn solve(check: &mut Ck<'_>, unknown: Unknown, value: Value<Unknown>) -> Elab<()> {
@@ -1753,8 +1770,10 @@ fn walk_fueled<'s>(
                     }
                 },
                 |check, _, asked| {
-                    crate::front::body(check, (asked, None), |check| {
-                        crate::loops::body(check, body, asked)
+                    crate::loops::function_body(check, |check| {
+                        crate::front::body(check, (asked, None), |check| {
+                            crate::loops::body(check, body, asked)
+                        })
                     })
                 },
             )
@@ -1816,40 +1835,50 @@ fn rewritten<'s>(
                     check.run_mut().enter_marked(name, local, mark);
                 },
                 |check, _, asked| {
-                    let locals: Vec<Value<Unknown>> = check.run().scope[depth..]
-                        .iter()
-                        .map(|entry| entry.local)
-                        .collect();
-                    let callee = check.mention(
-                        luminus_kernel::Fresh::NEW,
-                        luminus_terms::Target::Own(fueled),
-                    )?;
-                    let subject = check.subject();
-                    let called = check.call(
-                        luminus_kernel::Fresh::NEW,
-                        callee,
-                        &subject,
-                        count + 1,
-                        |check, parameter| {
-                            if parameter.position < count {
-                                let Value::Local(local) = locals[parameter.position] else {
-                                    return Err(luminus_kernel::Wrong::Malformed.into());
-                                };
-                                let typed = check.variable(luminus_kernel::Fresh::NEW, local)?;
-                                return crate::expression::checked(
-                                    check,
-                                    node,
-                                    typed,
-                                    parameter.expected,
-                                );
-                            }
-                            let measure = measure_of(check, parameter.expected.type_())?;
-                            let value = check.value_applied(maker, &[measure])?;
-                            let typed = check.written_typed(value)?;
-                            crate::expression::checked(check, node, typed, parameter.expected)
-                        },
-                    )?;
-                    crate::expression::checked(check, node, called, asked)
+                    crate::loops::function_body(check, |check| {
+                        crate::front::body(check, (asked, None), |check| {
+                            let locals: Vec<Value<Unknown>> = check.run().scope[depth..]
+                                .iter()
+                                .map(|entry| entry.local)
+                                .collect();
+                            let callee = check.mention(
+                                luminus_kernel::Fresh::NEW,
+                                luminus_terms::Target::Own(fueled),
+                            )?;
+                            let subject = check.subject();
+                            let called = check.call(
+                                luminus_kernel::Fresh::NEW,
+                                callee,
+                                &subject,
+                                count + 1,
+                                |check, parameter| {
+                                    if parameter.position < count {
+                                        let Value::Local(local) = locals[parameter.position] else {
+                                            return Err(luminus_kernel::Wrong::Malformed.into());
+                                        };
+                                        let typed =
+                                            check.variable(luminus_kernel::Fresh::NEW, local)?;
+                                        return crate::expression::checked(
+                                            check,
+                                            node,
+                                            typed,
+                                            parameter.expected,
+                                        );
+                                    }
+                                    let measure = measure_of(check, parameter.expected.type_())?;
+                                    let value = check.value_applied(maker, &[measure])?;
+                                    let typed = check.written_typed(value)?;
+                                    crate::expression::checked(
+                                        check,
+                                        node,
+                                        typed,
+                                        parameter.expected,
+                                    )
+                                },
+                            )?;
+                            crate::expression::checked(check, node, called, asked)
+                        })
+                    })
                 },
             );
             check.run_mut().leave(depth);

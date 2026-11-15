@@ -698,7 +698,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// counted. A function in it is no body in work: the function a join
     /// point or a member awaits as its body is held back while it is read
     /// (`termination.rs`, `hold_body`), so its binders are no parameters
-    /// the calls of that body are read against. O(the term).
+    /// the calls of that body are read against. It is no position of the
+    /// program: a call there of a member not decided yet leans on nothing
+    /// (`Count::read_back`). O(the term).
     fn read_back(
         &mut self,
         term: Term,
@@ -706,7 +708,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
         let held = self.hold_body();
         self.enter_erased();
+        self.count.read_back += 1;
         let typed = self.infer(term, environment);
+        self.count.read_back -= 1;
         self.leave();
         self.body_awaited_again(held);
         typed

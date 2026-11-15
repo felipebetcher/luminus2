@@ -851,6 +851,10 @@ pub(crate) struct Count<U, P> {
     /// What the lambdas of the member captured, judged when it is whole
     /// (`replay/captured.rs`).
     pub(crate) captures: Vec<Capture<U, P>>,
+    /// How many reads of a term written back stand around what is typed
+    /// now (`writes.rs`, `read_back`): such a read logs mentions, and is
+    /// no position of the program a call leans on a member at.
+    pub(crate) read_back: u32,
 }
 
 /// A lambda open around what is typed now: how many locals the region
@@ -913,6 +917,7 @@ pub(crate) struct CountMark<U, P> {
     demanded: usize,
     lambdas: Vec<Lambda<U>>,
     types: Option<u32>,
+    read_back: u32,
 }
 
 /// A function type that states no kind, read while a `type` of the block
@@ -961,6 +966,7 @@ impl<U, P: Default> Count<U, P> {
             demanded: Vec::new(),
             lambdas: Vec::new(),
             types: None,
+            read_back: 0,
             captures: Vec::new(),
         }
     }
@@ -1024,6 +1030,7 @@ impl<U, P: Default> Count<U, P> {
             lambdas,
             types,
             captures: _,
+            read_back,
         } = self;
         CountMark {
             events: events.len(),
@@ -1055,6 +1062,7 @@ impl<U, P: Default> Count<U, P> {
             demanded: demanded.len(),
             lambdas: lambdas.clone(),
             types: *types,
+            read_back: *read_back,
         }
     }
 
@@ -1114,6 +1122,7 @@ impl<U, P: Default> Count<U, P> {
             demanded,
             lambdas,
             types,
+            read_back,
         } = mark;
         self.events.truncate(events);
         self.erased = erased;
@@ -1144,6 +1153,7 @@ impl<U, P: Default> Count<U, P> {
         self.demanded.truncate(demanded);
         self.lambdas = lambdas;
         self.types = types;
+        self.read_back = read_back;
     }
 }
 /// What a function the rules walk is to its count.
@@ -2224,8 +2234,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Verdict::NoTerm => self.count.new_values += 1,
             Verdict::Undecided if self.count.erased > 0 => {
-                for &member in members {
-                    self.run.leans(member, place);
+                if self.count.read_back == 0 {
+                    for &member in members {
+                        self.run.leans(member, place);
+                    }
                 }
             }
             Verdict::Undecided => {

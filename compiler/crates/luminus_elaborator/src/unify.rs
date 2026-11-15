@@ -173,10 +173,9 @@ fn solved_with(
         });
     }
     let entry = &check.run().unknowns.entry(unknown);
-    if let Purpose::Token { .. } | Purpose::Late | Purpose::Fuel = entry.role {
-        // A token is found by the search alone, the value of a binding
-        // decided late by the end of the block, and a fuel by the
-        // measure of its part.
+    if let Purpose::Token { .. } | Purpose::Late = entry.role {
+        // A token is found by the search alone, and the value of a
+        // binding decided late by the end of the block.
         return Ok(Conversion::Stuck(unknown));
     }
     let (home, made_under) = (entry.standing.environment, entry.refined);
@@ -909,9 +908,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         }
         Purpose::Binder { owed, .. } => (owed, Code::WrongNumberOfArguments),
         Purpose::Hole { owed } => (owed, Code::HoleInRuntimePosition),
-        Purpose::Made | Purpose::Fuel | Purpose::Part | Purpose::Kind | Purpose::Late => {
-            return Ok(());
-        }
+        Purpose::Made | Purpose::Part | Purpose::Kind | Purpose::Late => return Ok(()),
     };
     if let Some((mark, type_)) = owed
         && let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear)
@@ -2394,6 +2391,5 @@ pub(crate) fn open_message(role: &Purpose) -> Message {
         Purpose::Made | Purpose::Part => {
             Message::new("nothing fixes the type this reads: write it")
         }
-        Purpose::Fuel => Message::new("the measure of this call is not found"),
     }
 }

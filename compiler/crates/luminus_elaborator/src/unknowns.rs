@@ -79,10 +79,6 @@ pub(crate) enum Purpose {
     /// a shallower scope that another was solved to, a type that is
     /// written later.
     Made,
-    /// The fuel a call of a definition of a part in work leaves out: no
-    /// comparison solves it, and the measure of the part does once its
-    /// bodies are walked (`measure.rs`), which takes up what waited.
-    Fuel,
     /// The term of a part of the source whose walk waits (`walk.rs`).
     Part,
     /// The kind of a function type that is not found yet: no term
