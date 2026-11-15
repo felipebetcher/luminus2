@@ -31,6 +31,7 @@ mod operators;
 mod paths;
 mod pieces;
 mod places;
+mod printer;
 mod records;
 mod resolve;
 mod root_module;

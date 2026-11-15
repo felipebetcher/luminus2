@@ -477,8 +477,42 @@ const DECIDERS: &[Decider] = &[
     (".has_type(", "luminus_elaborator/", &[]),
     (".convert_fit(", "luminus_elaborator/", &[]),
     // Which parts the kernel only checks is `Check::inferable`.
-    ("Form::Function", "luminus_elaborator/", &[]),
-    ("Form::Tuple", "luminus_elaborator/", &[]),
+    (
+        "Form::Function",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/printer.rs free binders_of",
+                "the printer writes each form as text and decides nothing of it",
+            ),
+            (
+                "luminus_elaborator/src/printer.rs method fields",
+                "the printer writes each form as text and decides nothing of it",
+            ),
+            (
+                "luminus_elaborator/src/printer.rs method fields_of_former",
+                "the printer writes each form as text and decides nothing of it",
+            ),
+            (
+                "luminus_elaborator/src/printer.rs method term",
+                "the printer writes each form as text and decides nothing of it",
+            ),
+        ],
+    ),
+    (
+        "Form::Tuple",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/printer.rs method fields_of_type",
+                "the printer writes each form as text and decides nothing of it",
+            ),
+            (
+                "luminus_elaborator/src/printer.rs method term",
+                "the printer writes each form as text and decides nothing of it",
+            ),
+        ],
+    ),
 ];
 
 /// The integer constants of the sources, by file, each group with

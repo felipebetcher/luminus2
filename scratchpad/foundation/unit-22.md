@@ -56,12 +56,13 @@ constructor's field; and the test that holds each code to one meaning.
      members of other modules come from one index, made the first time
      an error of a file names one, and kept for the file. O(the term)
      per print, plus that index once.
-   - `Refusal` gains the evidence of a mismatch: the type found and the
-     type expected, as values, read by `blame` before the attempt is
-     given up. Where the two print the same, the message names the first
-     argument that differs, by name, on both sides (syntax.md,
-     Messages). `data`: `expected`, `found`, and `argument` where it
-     applies.
+   - LUS2001 names both types: written where the elaborator holds them
+     (`unify.rs` `compare`, `expression.rs` `fit_or_cast` and
+     `checked`), and where a kernel rule refuses inside, from the two
+     types `Check::fits` tells its run (`Run::fitted`); `Refusal` keeps
+     its shape. Where the two print the same, the first argument that
+     differs, by name. `data`: `expected`, `found`, and `argument`,
+     `expected_argument`, `found_argument` where they print the same.
    - LUS2002 names the binder its unknown stands for: "cannot infer
      `T`; write `T = ...`" (syntax.md, Application).
    - `luminus dump core FILE`: each definition of each block as the
@@ -91,11 +92,16 @@ constructor's field; and the test that holds each code to one meaning.
      for the fault LUS2025 gives today where a type reads a value decided
      late; LUS2053 asked of a default on a constructor's field.
 
+5. **Every error of a definition.** `errors.md` keeps one error per
+   top-level definition. The rule becomes one per statement, after
+   Lean's recovery: a failed statement binds its names to nothing, and a
+   later statement that mentions one is not checked, as `not checked:
+   NAME (mentions NAME)` works at the top level. It changes the marks of
+   programs with two errors in one body, so it comes last.
+
 ## What others call, and who hears
 
-- `Refusal` changes shape (a mismatch carries its two types). Every
-  match on `Refusal::Wrong(Wrong::Mismatch)` changes with it, in the
-  kernel and the elaborator: units 8, 13 and 17 meet it at a few lines.
+- `Run::fitted` is a new hook of the kernel's `Run`, with a default.
 - The printer (`printer.rs`) is what every later unit writes a term of a
   message through: `print(check, term, at) -> Value`.
 - The mark `name="text"` is for every unit that adds a message.

@@ -1,0 +1,23 @@
+// What a message names, as its data: a term written as the source writes
+// it where the error stands (language/errors.md, Terms).
+
+Flag = type { Yes, No };
+Pair = type (A: Type, B: Type) { Make(first: A, second: B) };
+Tagged = type (T: Type = _, x: T) { Make };
+Keys = type { (at: function (n: Natural) -> Natural, size: Natural) };
+
+// Both sides of a mismatch, each as written.
+swapped = function (p: Pair(u8, u64)) -> Pair(u64, u8) { p }; //~ ERROR LUS2001 expected="Pair(u64, u8)" found="Pair(u8, u64)"
+
+// Where both print the same, the first argument that differs, by name.
+hidden = function (t: Tagged(T = u64, 1)) -> Tagged(T = u32, 1) { t }; //~ ERROR LUS2001 expected="Tagged(1)" found="Tagged(1)" argument="T" expected_argument="u32" found_argument="u64"
+
+// An operator for its call, a field by its name, a constructor bare
+// where its type is given.
+operands = function (keys: Keys, n: Natural) -> Pair(Flag, Natural) {
+    .Make(first = n, second = keys.at(n + 1)) //~ ERROR LUS2001 expected="Flag" found="Natural"
+};
+fields = function (keys: Keys, n: Natural) -> Tagged(keys.at(n + 1)) {
+    Tagged(keys.size).Make //~ ERROR LUS2001 expected="Tagged(keys.at(n + 1))" found="Tagged(keys.size)"
+};
+flags = function (t: Tagged(T = Flag, .Yes)) -> Tagged(T = Flag, .No) { t }; //~ ERROR LUS2001 expected="Tagged(.No)" found="Tagged(.Yes)"

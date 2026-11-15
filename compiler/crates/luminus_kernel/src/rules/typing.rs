@@ -87,7 +87,7 @@ use crate::rules::level::Found;
 use crate::rules::matching::{
     BranchPart, Hypothesis, Motive, Offer, Respects, RespectsPart, Taking,
 };
-use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
+use crate::rules::run::{Conversion, Differ, Part, Refusal, Run, Wrong};
 use crate::rules::shape::DefaultShape;
 use crate::rules::typed::{Expected, Over, Typed, Writing};
 use crate::rules::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
@@ -971,7 +971,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         expected: Value<R::Unknown>,
     ) -> Rule<'s, (), R> {
         self.level_refused = false;
-        match self.convert_fit(found, expected)? {
+        let compared = self.convert_fit(found, expected);
+        let differ = matches!(compared, Ok(Conversion::Different)) && !self.level_refused;
+        R::fitted(self, differ.then_some(Differ { found, expected }));
+        match compared? {
             Conversion::Equal => Ok(()),
             // A comparison that a fact about levels refused is refused
             // over the levels.

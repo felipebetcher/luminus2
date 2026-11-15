@@ -44,7 +44,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::Diagnostic;
 use luminus_kernel::{Part, Rule, Rules, Symbol};
@@ -303,6 +303,24 @@ pub struct Names {
     /// writes, which belong to no module: their constructors are read
     /// through any module that writes them (`Program::add`).
     shapes: HashMap<usize, Arc<Block>, WordBuildHasher>,
+    /// How the file writes each member a name of it reaches, made the
+    /// first time a message asks and forgotten when a block is added
+    /// (`written`).
+    written: OnceLock<Written>,
+}
+
+/// How a file writes each member a name of it reaches, by the address of
+/// its block.
+type Written = HashMap<(usize, Member), (Reach, String), WordBuildHasher>;
+
+/// How a name of a file reaches a member, the nearest first: its own
+/// name, a `public` name of a module bare in it, or a `public` name of a
+/// module it binds, behind that name.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) enum Reach {
+    Own,
+    Bare,
+    Behind,
 }
 
 impl Stands {
@@ -326,12 +344,76 @@ impl Names {
             order: HashMap::default(),
             blocks: Vec::new(),
             shapes: HashMap::default(),
+            written: OnceLock::new(),
         }
+    }
+
+    /// How the file writes a member of a block, and how near the name
+    /// is: one of its own names bare, a `public` name of a module bare in
+    /// it, or one of a module it binds as `module.name`. Where two names
+    /// reach it as near, the shorter is taken, then the first in order,
+    /// so the same file writes it the same way. The table is made the
+    /// first time it is asked, in O(the names of the file and of the
+    /// modules it binds or has bare), and each lookup is O(1) expected.
+    pub(crate) fn written(&self, block: &Arc<Block>, member: Member) -> Option<(Reach, &str)> {
+        let table = self.written.get_or_init(|| {
+            let mut table = Written::default();
+            let mut offer = |key: (usize, Member), reach: Reach, text: String| {
+                let better = |kept: &(Reach, String)| {
+                    (reach, text.len(), &text) < (kept.0, kept.1.len(), &kept.1)
+                };
+                match table.get(&key) {
+                    Some(kept) if !better(kept) => {}
+                    _ => {
+                        table.insert(key, (reach, text));
+                    }
+                }
+            };
+            let members = |names: &Names| -> Vec<(usize, Member, String, bool)> {
+                names
+                    .entries
+                    .iter()
+                    .filter_map(|(name, named)| match &named.stands {
+                        Stands::Member(block, member) => Some((
+                            Arc::as_ptr(block) as usize,
+                            *member,
+                            name.clone(),
+                            named.public,
+                        )),
+                        _ => None,
+                    })
+                    .collect()
+            };
+            for (address, member, name, _) in members(self) {
+                offer((address, member), Reach::Own, name);
+            }
+            for module in &self.header.bare {
+                for (address, member, name, public) in members(&module.names) {
+                    if public {
+                        offer((address, member), Reach::Bare, name);
+                    }
+                }
+            }
+            for (alias, named) in &self.entries {
+                if let Stands::Module(module) = &named.stands {
+                    for (address, member, name, public) in members(&module.names) {
+                        if public {
+                            offer((address, member), Reach::Behind, format!("{alias}.{name}"));
+                        }
+                    }
+                }
+            }
+            table
+        });
+        table
+            .get(&(Arc::as_ptr(block) as usize, member))
+            .map(|(reach, text)| (*reach, text.as_str()))
     }
 
     /// Adds the names a block gives. A name the file has already keeps
     /// what it stood for.
     pub fn add(&mut self, elaborated: &Elaborated) {
+        self.written = OnceLock::new();
         if let Some(block) = &elaborated.block {
             let place = self.order.len() as u32;
             self.order.insert(Arc::as_ptr(block) as usize, place);

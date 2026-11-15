@@ -1,0 +1,1138 @@
+//! The printer: a core term written as the source would write it, so that
+//! it resolves where the error stands (`language/errors.md`, Terms).
+//!
+//! The walk reads a term of a builder or of a frozen block one form at a
+//! time (`Read`) and writes text. What the term does not say is asked of
+//! a `Naming`: how a mention is written where the error stands (a name
+//! bare, behind a module the file binds, or behind the module's whole
+//! path), whether it is a constructor and of which type, which binders of
+//! its type a call leaves out, and whether an operator stands for its
+//! call; and the name of a local by the level of its binder.
+//!
+//! A call writes the arguments of the binders the source writes, in
+//! order, and leaves out those of a binder declared `= _` (`language/
+//! syntax.md`, Messages). A call of the function of an operator on two
+//! written operands is the operator, its operands in `{ }` where one is
+//! itself an operator. A constructor is `.name` where the term around it
+//! gives its type, as an argument or a field, and has its type before
+//! the dot where it stands alone. A number is its digits. An unknown
+//! solved is its solution, and one not solved is `_`. A proof the
+//! checker decided is `_`, and a cast its value. `luminus dump core`
+//! writes in the mode `Mode::Core`: every call by its name and every
+//! constructor with its type before the dot.
+//!
+//! What it does not read yet: a field read off a value is written by its
+//! number among the fields, `value.0`, and the branch of a `match` by
+//! the number of its constructor, since neither the type of the value nor
+//! that of the scrutinee is in the term.
+//!
+//! The walk is a loop over a stack of work of its own, so a term nests no
+//! deeper on the thread for its depth. Time: O(the size of the term as a
+//! tree, and what each mention costs its `Naming`). Space: the stack and
+//! the text.
+
+use std::sync::Arc;
+
+use luminus_diagnostics::{Message, Value as DataValue};
+use luminus_kernel::Value;
+use luminus_terms::{
+    Binder, Block, Class, Declaration, Default, Ends, Form, Kind, Kinded, Member, Read,
+    SequenceStatement, Target, Term, Unknown,
+};
+
+use crate::elaboration::Ck;
+
+/// How a mention is written where the error stands.
+pub(crate) struct Mentioned {
+    /// The name as it resolves: `x`, `memory.Access`,
+    /// `std.memory.Access`. A constructor's own name, with no dot.
+    pub(crate) name: String,
+    /// Where it is a constructor: its type as it resolves. A constructor
+    /// with no name has an empty `name`.
+    pub(crate) constructor_of: Option<String>,
+    /// Where it is a constructor, how many of its first binders are the
+    /// parameters of its type: a message leaves them out, as the term
+    /// around gives them, and the core writes them after the type.
+    pub(crate) parameters: usize,
+    /// For each binder of its type, whether a call leaves it out, and its
+    /// name.
+    pub(crate) binders: Vec<(bool, Option<String>)>,
+    /// The operator that stands for a call of it on two operands.
+    pub(crate) operator: Option<&'static str>,
+}
+
+/// What the walk asks of whoever holds the names.
+pub(crate) trait Naming {
+    fn mention(&self, target: Target) -> Mentioned;
+    /// The name of the binder at a level of the scope the term is read in.
+    fn local(&self, level: u32) -> Option<String>;
+    /// The names of the fields of a record, by where its type is read.
+    fn fields(&self, of: FieldsOf) -> Option<Vec<Option<String>>>;
+}
+
+/// Where the type of a record whose field is read is found.
+#[derive(Clone, Copy)]
+pub(crate) enum FieldsOf {
+    /// The binder at a level of the scope around the term.
+    Local(u32),
+    /// The result of the function a member is declared to be.
+    Result(Target),
+    /// A `type` of one constructor, at any arguments.
+    Former(Target),
+}
+
+/// How much the printer writes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// As a message writes a term: operators, constructors bare where
+    /// the term around gives their type, binders left out.
+    Message,
+    /// As `luminus dump core` writes it: every call by its name and every
+    /// argument, every constructor with its type.
+    Core,
+}
+
+/// A piece of work of the walk.
+enum Work {
+    Term(Term, Around),
+    Text(&'static str),
+    Owned(String),
+    /// A binder's name comes into scope.
+    Bind(Option<String>),
+    /// A binder's name comes into scope, with its type.
+    BindTyped(Option<String>, Term),
+    /// The names of so many binders leave the scope.
+    Unbind(u32),
+    /// The innermost names leave the scope for a while, and come back:
+    /// a solution of an unknown is under fewer binders than its mention.
+    Hide(u32),
+    Restore,
+}
+
+/// What stands around a term.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Around {
+    /// Nothing gives its type: a constructor writes it.
+    Alone,
+    /// An argument, a field or an item: a constructor is bare.
+    Given,
+    /// An operand of an operator: another operator is grouped.
+    Operand,
+}
+
+/// The term written as text. `outside` is how many binders of the scope
+/// stand around it; `solution` gives the solution of an unknown.
+pub(crate) fn print<R: Read>(
+    terms: &R,
+    naming: &dyn Naming,
+    outside: u32,
+    solution: &dyn Fn(R::Unknown) -> Option<Term>,
+    term: Term,
+    mode: Mode,
+) -> String {
+    let mut printer = Printer {
+        terms,
+        naming,
+        mode,
+        names: Vec::new(),
+        types: Vec::new(),
+        hidden: Vec::new(),
+        outside,
+        out: String::new(),
+    };
+    let mut work = vec![Work::Term(term, Around::Alone)];
+    while let Some(next) = work.pop() {
+        printer.step(next, solution, &mut work);
+    }
+    printer.out
+}
+
+/// The names a solution of an unknown does not see while it is written,
+/// and how many binders of the scope around it.
+struct Hidden {
+    names: Vec<Option<String>>,
+    types: Vec<Option<Term>>,
+    outside: u32,
+}
+
+struct Printer<'a, R: Read> {
+    terms: &'a R,
+    naming: &'a dyn Naming,
+    mode: Mode,
+    /// The names of the binders of the term in scope, innermost last,
+    /// each with its type where the term states it.
+    names: Vec<Option<String>>,
+    types: Vec<Option<Term>>,
+    /// The names hidden, and how many binders of the scope around, for
+    /// each solution being written.
+    hidden: Vec<Hidden>,
+    /// The binders of the scope around the term still in sight.
+    outside: u32,
+    out: String,
+}
+
+impl<R: Read> Printer<'_, R> {
+    /// Does one piece of work, and pushes what it leads to, the first
+    /// last.
+    fn step(
+        &mut self,
+        next: Work,
+        solution: &dyn Fn(R::Unknown) -> Option<Term>,
+        work: &mut Vec<Work>,
+    ) {
+        match next {
+            Work::Text(text) => self.out.push_str(text),
+            Work::Owned(text) => self.out.push_str(&text),
+            Work::Bind(name) => {
+                self.names.push(name);
+                self.types.push(None);
+            }
+            Work::BindTyped(name, type_) => {
+                self.names.push(name);
+                self.types.push(Some(type_));
+            }
+            Work::Unbind(count) => {
+                let keep = self.names.len().saturating_sub(count as usize);
+                self.names.truncate(keep);
+                self.types.truncate(keep);
+            }
+            Work::Hide(count) => {
+                let from_names = (count as usize).min(self.names.len());
+                let names = self.names.split_off(self.names.len() - from_names);
+                let types = self.types.split_off(self.types.len() - from_names);
+                let from_outside = (count - from_names as u32).min(self.outside);
+                self.outside -= from_outside;
+                self.hidden.push(Hidden {
+                    names,
+                    types,
+                    outside: from_outside,
+                });
+            }
+            Work::Restore => {
+                if let Some(hidden) = self.hidden.pop() {
+                    self.names.extend(hidden.names);
+                    self.types.extend(hidden.types);
+                    self.outside += hidden.outside;
+                }
+            }
+            Work::Term(term, around) => {
+                let mut then = Vec::new();
+                self.term(term, around, solution, &mut then);
+                work.extend(then.into_iter().rev());
+            }
+        }
+    }
+
+    /// The name of the variable that many binders out.
+    fn variable(&self, index: u32) -> String {
+        let index = index as usize;
+        if index < self.names.len() {
+            return self.names[self.names.len() - 1 - index]
+                .clone()
+                .unwrap_or_else(|| "_".to_owned());
+        }
+        let out = (index - self.names.len()) as u32;
+        self.outside
+            .checked_sub(out + 1)
+            .and_then(|level| self.naming.local(level))
+            .unwrap_or_else(|| "_".to_owned())
+    }
+
+    /// The work that writes one term, in order.
+    fn term(
+        &mut self,
+        term: Term,
+        around: Around,
+        solution: &dyn Fn(R::Unknown) -> Option<Term>,
+        then: &mut Vec<Work>,
+    ) {
+        match self.terms.form(term) {
+            Form::Variable(index) => then.push(Work::Owned(self.variable(index))),
+            Form::Unknown { unknown, under } => match solution(unknown) {
+                Some(solved) => {
+                    then.push(Work::Hide(under));
+                    then.push(Work::Term(solved, around));
+                    then.push(Work::Restore);
+                }
+                None => then.push(Work::Text("_")),
+            },
+            Form::Mention(target, _) => {
+                let mentioned = self.naming.mention(target);
+                then.push(Work::Owned(self.constructor_or_name(&mentioned, around)));
+            }
+            Form::Sort(class, _) => {
+                then.push(Work::Text(class_word(class)));
+                then.push(Work::Text("Type"));
+            }
+            Form::FunctionType {
+                kind,
+                binders,
+                result,
+            } => {
+                then.push(Work::Text(kind_word(kind)));
+                self.binders(binders.len(), |index| binders.get(index), then);
+                then.push(Work::Text(" -> "));
+                if matches!(kind, Kinded::Is(Kind::Checked)) {
+                    then.push(Work::Text("constant "));
+                }
+                then.push(Work::Term(result, Around::Alone));
+                then.push(Work::Unbind(binders.len() as u32));
+            }
+            Form::Function {
+                kind,
+                binders,
+                body,
+            } => {
+                then.push(Work::Text(kind_word(kind)));
+                self.binders(binders.len(), |index| binders.get(index), then);
+                then.push(Work::Text(" { "));
+                then.push(Work::Term(body, Around::Alone));
+                then.push(Work::Text(" }"));
+                then.push(Work::Unbind(binders.len() as u32));
+            }
+            Form::Application {
+                function,
+                arguments,
+            } => {
+                let arguments: Vec<Term> = arguments.iter().collect();
+                self.application(function, &arguments, around, then);
+            }
+            Form::Match {
+                scrutinee,
+                branches,
+                default,
+                ..
+            } => {
+                then.push(Work::Text("match "));
+                then.push(Work::Term(scrutinee, Around::Alone));
+                then.push(Work::Text(" {"));
+                for (number, branch) in branches.iter() {
+                    let form = self.terms.branch_form(branch);
+                    let names: Vec<Option<String>> = (0..form.names.len())
+                        .map(|index| form.names.get(index).map(|name| self.text(name)))
+                        .collect();
+                    let written: Vec<String> = names
+                        .iter()
+                        .map(|name| name.clone().unwrap_or_else(|| "_".to_owned()))
+                        .collect();
+                    then.push(Work::Owned(format!(
+                        " .{number}({}) {{ ",
+                        written.join(", ")
+                    )));
+                    let count = names.len() as u32;
+                    then.extend(names.into_iter().map(Work::Bind));
+                    then.push(Work::Term(form.body, Around::Alone));
+                    then.push(Work::Unbind(count));
+                    then.push(Work::Text(" }"));
+                }
+                if let Some(default) = default {
+                    let form = self.terms.branch_form(default);
+                    then.push(Work::Text(" else { "));
+                    let count = form.names.len() as u32;
+                    for index in 0..form.names.len() {
+                        then.push(Work::Bind(
+                            form.names.get(index).map(|name| self.text(name)),
+                        ));
+                    }
+                    then.push(Work::Term(form.body, Around::Alone));
+                    then.push(Work::Unbind(count));
+                    then.push(Work::Text(" }"));
+                }
+                then.push(Work::Text(" }"));
+            }
+            Form::Sequence { statements, result } => {
+                then.push(Work::Text("{ "));
+                let mut bound = 0;
+                for statement in statements.iter() {
+                    bound += self.statement(statement, then);
+                }
+                then.push(Work::Term(result, Around::Alone));
+                then.push(Work::Unbind(bound));
+                then.push(Work::Text(" }"));
+            }
+            Form::TupleType { binders } => {
+                self.binders(binders.len(), |index| binders.get(index), then);
+                then.push(Work::Unbind(binders.len() as u32));
+            }
+            Form::Tuple { fields } => {
+                then.push(Work::Text("("));
+                self.list(fields.iter(), then);
+                then.push(Work::Text(")"));
+            }
+            Form::Projection { value, field } => {
+                let name = self.field_name(value, field);
+                then.push(Work::Term(value, Around::Given));
+                then.push(Work::Owned(format!(".{name}")));
+            }
+            Form::Field { at, field, .. } => {
+                then.push(Work::Term(at, Around::Given));
+                then.push(Work::Owned(format!(".{field}.pointer")));
+            }
+            Form::Cut { access, .. } => {
+                then.push(Work::Text("cut("));
+                then.push(Work::Term(access, Around::Given));
+                then.push(Work::Text(")"));
+            }
+            Form::Mend { shell, pieces, .. } => {
+                then.push(Work::Text("mend("));
+                self.list(std::iter::once(shell).chain(pieces.iter()), then);
+                then.push(Work::Text(")"));
+            }
+            Form::Cast { value, .. } => then.push(Work::Term(value, around)),
+            Form::Sized { cells, .. } => then.push(Work::Term(cells, around)),
+            Form::Decided { .. } | Form::Ap { .. } => then.push(Work::Text("_")),
+            Form::Number {
+                negative,
+                magnitude,
+                ..
+            } => {
+                let digits = luminus_structures::natural::to_decimal(magnitude);
+                then.push(Work::Owned(if negative {
+                    format!("-{digits}")
+                } else {
+                    digits
+                }));
+            }
+            Form::Offset { by, rest, .. } => {
+                then.push(Work::Term(rest, Around::Operand));
+                then.push(Work::Owned(format!(
+                    " + {}",
+                    luminus_structures::natural::to_decimal(by)
+                )));
+            }
+            Form::List { items, .. } => {
+                then.push(Work::Text("["));
+                self.list(items.iter(), then);
+                then.push(Work::Text("]"));
+            }
+            Form::Array {
+                items, repeated, ..
+            } => {
+                then.push(Work::Text("["));
+                self.list(items.iter(), then);
+                if repeated {
+                    then.push(Work::Text("; ..."));
+                }
+                then.push(Work::Text("]"));
+            }
+        }
+    }
+
+    fn text(&self, name: luminus_terms::Name) -> String {
+        self.terms.text(name).to_owned()
+    }
+
+    /// A mention standing alone, not called.
+    fn constructor_or_name(&self, mentioned: &Mentioned, around: Around) -> String {
+        match &mentioned.constructor_of {
+            Some(type_) if around == Around::Alone || self.mode == Mode::Core => {
+                format!("{type_}.{}", mentioned.name)
+            }
+            Some(_) => format!(".{}", mentioned.name),
+            None => mentioned.name.clone(),
+        }
+    }
+
+    /// `(name: T = default, ...)`, each binder in scope for those after
+    /// it; the caller takes them out of scope.
+    fn binders(&self, count: usize, binder: impl Fn(usize) -> Binder, then: &mut Vec<Work>) {
+        then.push(Work::Text("("));
+        for index in 0..count {
+            let binder = binder(index);
+            let name = binder.name.map(|name| self.text(name));
+            if index > 0 {
+                then.push(Work::Text(", "));
+            }
+            if let Some(name) = &name {
+                then.push(Work::Owned(format!("{name}: ")));
+            }
+            then.push(Work::Text(class_word(binder.mark)));
+            if binder.constant {
+                then.push(Work::Text("constant "));
+            }
+            then.push(Work::Term(binder.type_, Around::Alone));
+            match binder.default {
+                Default::Written => {}
+                Default::Found => then.push(Work::Text(" = _")),
+                Default::Given(default) => {
+                    then.push(Work::Text(" = "));
+                    then.push(Work::Term(default, Around::Given));
+                }
+            }
+            then.push(Work::BindTyped(name, binder.type_));
+        }
+        then.push(Work::Text(")"));
+    }
+
+    /// The name of a field of a record: read off the type the term states
+    /// of a binder, or the result its callee is declared with, or asked
+    /// of the scope for a binder around the term; its number where none
+    /// says it.
+    fn field_name(&self, value: Term, field: u32) -> String {
+        let named = |fields: Option<Vec<Option<String>>>| {
+            fields.and_then(|fields| fields.get(field as usize).cloned().flatten())
+        };
+        let found = match self.terms.form(value) {
+            Form::Variable(index) if (index as usize) < self.names.len() => self.types
+                [self.names.len() - 1 - index as usize]
+                .and_then(|type_| named(self.fields_of_type(type_))),
+            Form::Variable(index) => {
+                let out = index - self.names.len() as u32;
+                self.outside
+                    .checked_sub(out + 1)
+                    .and_then(|level| named(self.naming.fields(FieldsOf::Local(level))))
+            }
+            Form::Application { function, .. } => match self.terms.form(function) {
+                Form::Mention(target, _) => named(self.naming.fields(FieldsOf::Result(target))),
+                _ => None,
+            },
+            Form::Mention(target, _) => named(self.naming.fields(FieldsOf::Result(target))),
+            _ => None,
+        };
+        found.unwrap_or_else(|| field.to_string())
+    }
+
+    /// The names of the fields of a type the term states: a tuple type's
+    /// binders, or a `type` of one constructor at its head.
+    fn fields_of_type(&self, type_: Term) -> Option<Vec<Option<String>>> {
+        let head = match self.terms.form(type_) {
+            Form::TupleType { binders } => {
+                return Some(
+                    (0..binders.len())
+                        .map(|index| binders.get(index).name.map(|name| self.text(name)))
+                        .collect(),
+                );
+            }
+            Form::Application { function, .. } => function,
+            _ => type_,
+        };
+        match self.terms.form(head) {
+            Form::Mention(target, _) => self.naming.fields(FieldsOf::Former(target)),
+            _ => None,
+        }
+    }
+
+    /// Terms separated by `, `, each with its type given around it.
+    fn list(&self, terms: impl Iterator<Item = Term>, then: &mut Vec<Work>) {
+        for (index, term) in terms.enumerate() {
+            if index > 0 {
+                then.push(Work::Text(", "));
+            }
+            then.push(Work::Term(term, Around::Given));
+        }
+    }
+
+    /// A call: the operator, the constructor or the function, then the
+    /// arguments the source writes.
+    fn application(
+        &self,
+        function: Term,
+        arguments: &[Term],
+        around: Around,
+        then: &mut Vec<Work>,
+    ) {
+        let Form::Mention(target, _) = self.terms.form(function) else {
+            then.push(Work::Term(function, Around::Given));
+            then.push(Work::Text("("));
+            self.list(arguments.iter().copied(), then);
+            then.push(Work::Text(")"));
+            return;
+        };
+        let mentioned = self.naming.mention(target);
+        if self.mode == Mode::Core
+            && let Some(type_) = &mentioned.constructor_of
+        {
+            // `Type(parameters).name(fields)`.
+            let parameters = mentioned.parameters.min(arguments.len());
+            then.push(Work::Owned(type_.clone()));
+            if parameters > 0 {
+                then.push(Work::Text("("));
+                self.list(arguments[..parameters].iter().copied(), then);
+                then.push(Work::Text(")"));
+            }
+            then.push(Work::Owned(format!(".{}", mentioned.name)));
+            if parameters < arguments.len() {
+                then.push(Work::Text("("));
+                self.list(arguments[parameters..].iter().copied(), then);
+                then.push(Work::Text(")"));
+            }
+            return;
+        }
+        let written: Vec<Term> = arguments
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| {
+                self.mode == Mode::Core
+                    || *index >= mentioned.parameters
+                        && !mentioned
+                            .binders
+                            .get(*index)
+                            .is_some_and(|(left_out, _)| *left_out)
+            })
+            .map(|(_, argument)| *argument)
+            .collect();
+        if self.mode == Mode::Message
+            && let (Some(operator), [left, right]) = (mentioned.operator, written.as_slice())
+        {
+            let grouped = around == Around::Operand;
+            if grouped {
+                then.push(Work::Text("{ "));
+            }
+            then.push(Work::Term(*left, Around::Operand));
+            then.push(Work::Owned(format!(" {operator} ")));
+            then.push(Work::Term(*right, Around::Operand));
+            if grouped {
+                then.push(Work::Text(" }"));
+            }
+            return;
+        }
+        then.push(Work::Owned(self.constructor_or_name(&mentioned, around)));
+        if written.is_empty() && mentioned.constructor_of.is_some() {
+            return;
+        }
+        then.push(Work::Text("("));
+        self.list(written.into_iter(), then);
+        then.push(Work::Text(")"));
+    }
+
+    /// The work that writes one statement of a sequence, and how many
+    /// names it brings into scope for those after it.
+    fn statement(&self, statement: SequenceStatement<'_>, then: &mut Vec<Work>) -> u32 {
+        let names = |names: luminus_terms::BranchNames<'_>| -> Vec<Option<String>> {
+            (0..names.len())
+                .map(|index| names.get(index).map(|name| self.text(name)))
+                .collect()
+        };
+        let written = |names: &[Option<String>]| -> String {
+            names
+                .iter()
+                .map(|name| name.clone().unwrap_or_else(|| "_".to_owned()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        match statement {
+            SequenceStatement::Bind {
+                type_,
+                name,
+                mark,
+                constant,
+                value,
+            } => {
+                let name = name.map(|name| self.text(name));
+                then.push(Work::Owned(format!(
+                    "{}: {}{}",
+                    name.clone().unwrap_or_else(|| "_".to_owned()),
+                    class_word(mark),
+                    if constant { "constant " } else { "" }
+                )));
+                then.push(Work::Term(type_, Around::Alone));
+                then.push(Work::Text(" = "));
+                then.push(Work::Term(value, Around::Given));
+                then.push(Work::Text("; "));
+                then.push(Work::BindTyped(name, type_));
+                1
+            }
+            SequenceStatement::Open {
+                value,
+                names: bound,
+            } => {
+                let bound = names(bound);
+                then.push(Work::Owned(format!("({}) = ", written(&bound))));
+                then.push(Work::Term(value, Around::Given));
+                then.push(Work::Text("; "));
+                let count = bound.len() as u32;
+                then.extend(bound.into_iter().map(Work::Bind));
+                count
+            }
+            SequenceStatement::Take {
+                value,
+                constructor,
+                names: bound,
+                ..
+            } => {
+                let bound = names(bound);
+                then.push(Work::Owned(format!(
+                    ".{constructor}({}) = ",
+                    written(&bound)
+                )));
+                then.push(Work::Term(value, Around::Given));
+                then.push(Work::Text(" else { ... }; "));
+                let count = bound.len() as u32;
+                then.extend(bound.into_iter().map(Work::Bind));
+                count
+            }
+            SequenceStatement::Join {
+                type_,
+                name,
+                value,
+                ends,
+            } => {
+                let name = name.map(|name| self.text(name));
+                let label = name.clone().unwrap_or_else(|| "_".to_owned());
+                then.push(Work::Owned(format!("loop {label}: ")));
+                then.push(Work::Term(type_, Around::Alone));
+                if matches!(ends, Ends::Unbounded) {
+                    then.push(Work::Text(" unbounded"));
+                }
+                then.push(Work::Text(" = "));
+                then.push(Work::Bind(name.clone()));
+                then.push(Work::Term(value, Around::Given));
+                then.push(Work::Unbind(1));
+                then.push(Work::Text("; "));
+                then.push(Work::Bind(name));
+                1
+            }
+        }
+    }
+}
+
+/// The word a mark writes before a type, with its space.
+fn class_word(class: Option<Class>) -> &'static str {
+    match class {
+        None => "",
+        Some(Class::Free) => "free ",
+        Some(Class::Linear) => "linear ",
+        Some(Class::Tracked) => "tracked ",
+        Some(Class::Ghost) => "ghost ",
+        Some(Class::Proposition) => "proposition ",
+    }
+}
+
+/// The words a kind writes before `(`.
+fn kind_word<U>(kind: Kinded<U>) -> &'static str {
+    match kind {
+        Kinded::Is(Kind::Erased) => "ghost function ",
+        Kinded::Is(Kind::Tracked) => "tracked function ",
+        Kinded::Is(Kind::Runs | Kind::Checked) | Kinded::Waits(_) => "function ",
+    }
+}
+
+/// The names where the walk stands: the file's, the modules it reaches,
+/// the members of the block in work and the binders open.
+pub(crate) struct Spelling<'r, 's> {
+    run: &'r crate::elaboration::Elaboration<'s>,
+    /// The name of each binder open, by its level.
+    levels: Vec<Option<String>>,
+    /// The members an operator stands for, by the address of the block.
+    operators: Vec<((usize, Member), &'static str)>,
+    /// The names of the fields of the binders whose fields the term
+    /// reads, by level (`local_fields`).
+    local_fields: Vec<(u32, Vec<Option<String>>)>,
+}
+
+/// Where the terms of a member are read: the block in work or another.
+#[derive(Clone, Copy)]
+enum Reader<'a> {
+    Work(&'a luminus_kernel::Writer),
+    Done(&'a Arc<Block>),
+}
+
+impl<'a> Reader<'a> {
+    fn form(self, term: Term) -> Form<'a, ()> {
+        match self {
+            Self::Work(writer) => writer.form(term).with_unknown(|_| ()),
+            Self::Done(block) => block.form(term).with_unknown(|never| match never {}),
+        }
+    }
+
+    fn declaration(self, member: Member) -> Option<Declaration> {
+        match self {
+            Self::Work(writer) => writer.declaration(member),
+            Self::Done(block) => block.declaration(member),
+        }
+    }
+
+    fn constructors(self, former: Member) -> &'a [Member] {
+        match self {
+            Self::Work(writer) => writer.constructors(former),
+            Self::Done(block) => block.constructors(former),
+        }
+    }
+
+    fn text(self, name: luminus_terms::Name) -> &'a str {
+        match self {
+            Self::Work(writer) => writer.text(name),
+            Self::Done(block) => block.text(name),
+        }
+    }
+
+    /// The block and the member a mention of these terms names.
+    fn target(self, writer: &'a luminus_kernel::Writer, target: Target) -> (Self, Member) {
+        match (self, target) {
+            (_, Target::Own(member)) => (self, member),
+            (Self::Work(_), Target::Imported(import)) => {
+                let (block, member) = writer.imported(import);
+                (Self::Done(block), member)
+            }
+            (Self::Done(block), Target::Imported(import)) => {
+                let (block, member) = block.imported(import);
+                (Self::Done(block), member)
+            }
+        }
+    }
+
+    /// The names of the fields of a type these terms state: a tuple
+    /// type's binders, or those of the one constructor of the `type` at
+    /// its head past its parameters.
+    fn fields_of_type(
+        self,
+        writer: &'a luminus_kernel::Writer,
+        type_: Term,
+    ) -> Option<Vec<Option<String>>> {
+        let head = match self.form(type_) {
+            Form::TupleType { binders } => {
+                return Some(
+                    (0..binders.len())
+                        .map(|index| {
+                            binders
+                                .get(index)
+                                .name
+                                .map(|name| self.text(name).to_owned())
+                        })
+                        .collect(),
+                );
+            }
+            Form::Application { function, .. } => function,
+            _ => type_,
+        };
+        let Form::Mention(target, _) = self.form(head) else {
+            return None;
+        };
+        let (reader, former) = self.target(writer, target);
+        reader.fields_of_former(former)
+    }
+
+    fn fields_of_former(self, former: Member) -> Option<Vec<Option<String>>> {
+        let Some(Declaration::Former { parameters, .. }) = self.declaration(former) else {
+            return None;
+        };
+        let [constructor] = self.constructors(former) else {
+            return None;
+        };
+        let type_ = self.declaration(*constructor)?.type_();
+        let Form::FunctionType { binders, .. } = self.form(type_) else {
+            return Some(Vec::new());
+        };
+        Some(
+            (parameters as usize..binders.len())
+                .map(|index| {
+                    binders
+                        .get(index)
+                        .name
+                        .map(|name| self.text(name).to_owned())
+                })
+                .collect(),
+        )
+    }
+}
+
+impl<'r, 's> Spelling<'r, 's> {
+    /// The names where the walk stands now. O(the binders recorded).
+    fn new(
+        run: &'r crate::elaboration::Elaboration<'s>,
+        operators: Vec<((usize, Member), &'static str)>,
+    ) -> Self {
+        let mut levels = vec![None; run.writer.depth() as usize];
+        for record in &run.binders {
+            if record.closed.is_none()
+                && let Some(slot) = levels.get_mut(record.level as usize)
+            {
+                *slot = record.name.map(str::to_owned);
+            }
+        }
+        Self {
+            run,
+            levels,
+            operators,
+            local_fields: Vec::new(),
+        }
+    }
+
+    /// How a member that is no constructor is written where the walk
+    /// stands: a name of the file or of a module it binds, or the name
+    /// in its module behind the module's whole path.
+    fn member(&self, block: Option<&Arc<Block>>, member: Member) -> String {
+        let Some(block) = block else {
+            return self
+                .run
+                .own
+                .iter()
+                .filter(|(_, own)| own.member == Some(member))
+                .map(|(name, _)| *name)
+                .min_by_key(|name| (name.len(), *name))
+                .unwrap_or("_")
+                .to_owned();
+        };
+        if let Some((_, written)) = self.run.names.written(block, member) {
+            return written.to_owned();
+        }
+        if let Some(module) = self.run.home(Some(block))
+            && let Some((crate::names::Reach::Own, name)) = module.names.written(block, member)
+        {
+            return format!("{}.{name}", module.name());
+        }
+        "_".to_owned()
+    }
+}
+
+impl Naming for Spelling<'_, '_> {
+    fn mention(&self, target: Target) -> Mentioned {
+        let (block, member) = match target {
+            Target::Own(member) => (None, member),
+            Target::Imported(import) => {
+                let (block, member) = self.run.writer.imported(import);
+                (Some(block), member)
+            }
+        };
+        let (declaration, binders) = match block {
+            None => {
+                let declaration = self.run.writer.declaration(member);
+                (declaration, binders_of(&self.run.writer, declaration))
+            }
+            Some(block) => {
+                let declaration = block.declaration(member);
+                (declaration, binders_of(&**block, declaration))
+            }
+        };
+        let address = block.map(|block| Arc::as_ptr(block) as usize);
+        let operator = address.and_then(|address| {
+            self.operators
+                .iter()
+                .find(|(key, _)| *key == (address, member))
+                .map(|(_, symbol)| *symbol)
+        });
+        if let Some(Declaration::Constructor { former, .. }) = declaration {
+            let name = self
+                .run
+                .constructors(block, former)
+                .and_then(|constructors| {
+                    constructors
+                        .iter()
+                        .find(|constructor| constructor.member == member)
+                })
+                .and_then(|constructor| constructor.name.clone())
+                .unwrap_or_default();
+            let parameters = match block {
+                None => self.run.writer.declaration(former),
+                Some(block) => block.declaration(former),
+            };
+            let parameters = match parameters {
+                Some(Declaration::Former { parameters, .. }) => parameters as usize,
+                _ => 0,
+            };
+            return Mentioned {
+                name,
+                constructor_of: Some(self.member(block, former)),
+                parameters,
+                binders,
+                operator,
+            };
+        }
+        Mentioned {
+            name: self.member(block, member),
+            constructor_of: None,
+            parameters: 0,
+            binders,
+            operator,
+        }
+    }
+
+    fn local(&self, level: u32) -> Option<String> {
+        self.levels.get(level as usize).cloned().flatten()
+    }
+
+    fn fields(&self, of: FieldsOf) -> Option<Vec<Option<String>>> {
+        let writer = &self.run.writer;
+        let work = Reader::Work(writer);
+        match of {
+            FieldsOf::Local(level) => self
+                .local_fields
+                .iter()
+                .find(|(at, _)| *at == level)
+                .map(|(_, fields)| fields.clone()),
+            FieldsOf::Former(target) => {
+                let (reader, former) = work.target(writer, target);
+                reader.fields_of_former(former)
+            }
+            FieldsOf::Result(target) => {
+                let (reader, member) = work.target(writer, target);
+                let type_ = reader.declaration(member)?.type_();
+                let result = match reader.form(type_) {
+                    Form::FunctionType { result, .. } => result,
+                    _ => type_,
+                };
+                reader.fields_of_type(writer, result)
+            }
+        }
+    }
+}
+
+/// The names of the fields of each binder of the scope whose fields a
+/// term reads, by its level, from the type of its local. O(the term as a
+/// tree, and the type of each such binder).
+fn local_fields(check: &mut Ck<'_>, term: Term) -> Vec<(u32, Vec<Option<String>>)> {
+    let depth = check.run().writer.depth();
+    let mut levels = Vec::new();
+    let mut work = vec![(term, 0u32)];
+    while let Some((term, around)) = work.pop() {
+        let writer = &check.run().writer;
+        let form = writer.form(term);
+        if let Form::Projection { value, .. } = form
+            && let Form::Variable(index) = writer.form(value)
+            && index >= around
+            && let Some(level) = depth.checked_sub(index - around + 1)
+            && !levels.contains(&level)
+        {
+            levels.push(level);
+        }
+        form.parts(|branch| writer.branch_form(branch), &mut |part, under| {
+            work.push((part, around + under));
+        });
+    }
+    let mut found = Vec::new();
+    for level in levels {
+        let local = check
+            .run()
+            .binders
+            .iter()
+            .rev()
+            .find(|record| record.closed.is_none() && record.level == level)
+            .map(|record| record.local);
+        let Some(Value::Local(local)) = local else {
+            continue;
+        };
+        let type_ = check.local_type(local);
+        if let Ok(Some((_, signs))) = crate::expression::field_signs(check, type_) {
+            found.push((level, signs.into_iter().map(|sign| sign.name).collect()));
+        }
+    }
+    found
+}
+
+/// For each binder of the type a member is declared with, whether a call
+/// leaves it out, and its name.
+fn binders_of<R: Read>(terms: &R, declaration: Option<Declaration>) -> Vec<(bool, Option<String>)> {
+    let Some(declaration) = declaration else {
+        return Vec::new();
+    };
+    match terms.form(declaration.type_()) {
+        Form::FunctionType { binders, .. } => (0..binders.len())
+            .map(|index| {
+                let binder = binders.get(index);
+                (
+                    !matches!(binder.default, Default::Written),
+                    binder.name.map(|name| terms.text(name).to_owned()),
+                )
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// LUS2001 where a part of the type `found` stands where `expected` is
+/// asked: the two types as written, and where they print the same, the
+/// first argument that differs, by name, on both sides (`language/
+/// syntax.md`, Messages). O(the two types as terms).
+pub(crate) fn mismatch(
+    check: &mut Ck<'_>,
+    found: Value<Unknown>,
+    expected: Value<Unknown>,
+    at: crate::names::At,
+) -> crate::elaboration::Stop {
+    let quoted = |check: &mut Ck<'_>, value| {
+        luminus_kernel::quote(check, value, luminus_kernel::QuoteTarget::Here).ok()
+    };
+    let (found_term, expected_term) = (quoted(check, found), quoted(check, expected));
+    let mut fields = Vec::new();
+    for term in [found_term, expected_term].into_iter().flatten() {
+        fields.extend(local_fields(check, term));
+    }
+    let run = check.run_mut();
+    let operators = crate::operators::operator_members(run);
+    let mut spelling = Spelling::new(run, operators);
+    spelling.local_fields = fields;
+    let writer = &run.writer;
+    let written = |term: Option<Term>, mode| {
+        term.map_or_else(
+            || "_".to_owned(),
+            |term| {
+                print(
+                    writer,
+                    &spelling,
+                    writer.depth(),
+                    &|unknown| writer.solution(unknown),
+                    term,
+                    mode,
+                )
+            },
+        )
+    };
+    let (found_text, expected_text) = (
+        written(found_term, Mode::Message),
+        written(expected_term, Mode::Message),
+    );
+    let mut message = Message::new("expected `{expected}`, found `{found}`")
+        .with("expected", DataValue::Text(expected_text.clone()))
+        .with("found", DataValue::Text(found_text.clone()));
+    if found_text == expected_text
+        && let (Some(mut left), Some(mut right)) = (found_term, expected_term)
+    {
+        // Down the arguments that differ to the first one with a name.
+        let core = |term| written(Some(term), Mode::Core);
+        while let (
+            Form::Application {
+                function: left_function,
+                arguments: left_arguments,
+            },
+            Form::Application {
+                function: right_function,
+                arguments: right_arguments,
+            },
+        ) = (writer.form(left), writer.form(right))
+        {
+            if core(left_function) != core(right_function)
+                || left_arguments.len() != right_arguments.len()
+            {
+                break;
+            }
+            let Some(index) = (0..left_arguments.len())
+                .find(|&index| core(left_arguments.get(index)) != core(right_arguments.get(index)))
+            else {
+                break;
+            };
+            let (left_argument, right_argument) =
+                (left_arguments.get(index), right_arguments.get(index));
+            let name = match writer.form(left_function) {
+                Form::Mention(target, _) => spelling
+                    .mention(target)
+                    .binders
+                    .get(index)
+                    .and_then(|(_, name)| name.clone()),
+                _ => None,
+            };
+            if let Some(name) = name {
+                message = Message::new(
+                    "expected `{expected}`, found `{found}`, which differ at `{argument}`: \
+                     `{argument} = {expected_argument}` is expected, and \
+                     `{argument} = {found_argument}` found",
+                )
+                .with("expected", DataValue::Text(expected_text.clone()))
+                .with("found", DataValue::Text(found_text.clone()))
+                .with("argument", DataValue::Text(name))
+                .with(
+                    "expected_argument",
+                    DataValue::Text(written(Some(right_argument), Mode::Message)),
+                )
+                .with(
+                    "found_argument",
+                    DataValue::Text(written(Some(left_argument), Mode::Message)),
+                );
+                break;
+            }
+            (left, right) = (left_argument, right_argument);
+        }
+    }
+    check
+        .run_mut()
+        .error(luminus_diagnostics::Code::TypeMismatch, at, message)
+}

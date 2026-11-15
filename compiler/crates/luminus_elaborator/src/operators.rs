@@ -278,6 +278,20 @@ impl Operation {
         }
     }
 
+    /// The operator written for it, where it has one.
+    fn symbol(self) -> Option<&'static str> {
+        match self {
+            Self::Sum => Some("+"),
+            Self::Difference => Some("-"),
+            Self::Product => Some("*"),
+            Self::Quotient => Some("/"),
+            Self::Remainder => Some("%"),
+            Self::Less => Some("<"),
+            Self::LessOrEqual => Some("<="),
+            Self::Minimum | Self::Maximum => None,
+        }
+    }
+
     /// The operation a member of the library is the function of, where
     /// it is one: the member `name` stands for in this file.
     pub(crate) fn of_member(
@@ -290,6 +304,36 @@ impl Operation {
             (std::sync::Arc::ptr_eq(found, block) && its == member).then_some(*operation)
         })
     }
+}
+
+/// The members of the library that an operator stands for a call of,
+/// each with its operator, by the address of its block: the function of
+/// each operation over any instance of its trait, and its row at the
+/// `Natural`, the `Integer`, a part and a rational where the file
+/// reaches them (`printer.rs`). The operators of the machine give a tuple
+/// and are not among them. O(the rows), each a lookup.
+pub(crate) fn operator_members(
+    run: &mut crate::elaboration::Elaboration<'_>,
+) -> Vec<((usize, luminus_terms::Member), &'static str)> {
+    let mut found = Vec::new();
+    for (operation, function) in FUNCTIONS {
+        let Some(symbol) = operation.symbol() else {
+            continue;
+        };
+        let rows = [
+            Domain::Natural,
+            Domain::Integer,
+            Domain::Part(None),
+            Domain::Rational(None),
+        ]
+        .map(|domain| row(operation, domain));
+        for name in std::iter::once(Some(function)).chain(rows).flatten() {
+            if let Some((block, member)) = run.library_member(name, None) {
+                found.push(((std::sync::Arc::as_ptr(block) as usize, member), symbol));
+            }
+        }
+    }
+    found
 }
 
 /// The definition an operation is at a number: what the instance of its

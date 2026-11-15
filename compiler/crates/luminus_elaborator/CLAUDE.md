@@ -75,6 +75,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `places`: a path of the source as one place, a root and its steps,
   read, written and addressed; and which binders have a cell.
 - `pieces`: the cut and the mend of an access to a record by field.
+- `printer`: a core term written as the source writes it, resolved where
+  the error stands, for messages and `luminus dump core`; and LUS2001,
+  both sides of a mismatch.
 - `records`: a write to a field of a local with no address, at any
   depth.
 - `resolve`: what a name and a path of the source stand for.

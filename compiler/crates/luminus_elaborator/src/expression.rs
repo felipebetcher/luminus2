@@ -823,7 +823,12 @@ pub(crate) fn fit_or_cast(
     }
     // The comparison says where the two differ.
     fits(check, found, wanted, at_node(node))?;
-    Err(luminus_kernel::Wrong::Mismatch.into())
+    Err(crate::printer::mismatch(
+        check,
+        found,
+        wanted,
+        at_node(node),
+    ))
 }
 
 /// A part against the type expected: the rule that fits the two, and
@@ -851,7 +856,12 @@ pub(crate) fn checked(
                 ));
             }
             fits(check, found, expected.type_(), at_node(node))?;
-            Err(luminus_kernel::Wrong::Mismatch.into())
+            Err(crate::printer::mismatch(
+                check,
+                found,
+                expected.type_(),
+                at_node(node),
+            ))
         }
     }
 }

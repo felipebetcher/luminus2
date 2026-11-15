@@ -82,6 +82,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   same way, and so does `fits_kept`, for a rule that states a type and
   asks the type expected to fit it (`take_statement`, `label_begins`).
   A part of another type is given back (`Mismatched`) for whoever casts.
+  `Check::fits` tells its run the two types it refuses (`Run::fitted`,
+  `Differ`), since `Wrong::Mismatch` carries none: a run that writes
+  errors names them where it blames the refusal.
 - A statement of a sequence is written in one place
   (`Sequence::push_written`), each of its terms taken where the sequence
   says the statement stands (`Check::statement_part`): the depth the

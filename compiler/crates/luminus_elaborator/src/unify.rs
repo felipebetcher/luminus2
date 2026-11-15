@@ -308,6 +308,9 @@ fn compare(
             }
             Ok(())
         }
+        Err(Refusal::Wrong(Wrong::Mismatch)) => {
+            Err(crate::printer::mismatch(check, found, expected, place.at))
+        }
         Err(refusal) => Err(blame(check, Stop::Refusal(refusal), place.at)),
     }
 }
@@ -1578,8 +1581,8 @@ fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
         let Waits::Comparison { found, expected } = &waiting.what else {
             continue;
         };
-        let (found, expected, place) = (*found, *expected, waiting.place);
-        let from = stand_under(check, waiting.refined);
+        let (found, expected, place, refined) = (*found, *expected, waiting.place, waiting.refined);
+        let from = stand_under(check, refined);
         let trial = attempt(check);
         let compared = check.convert_at_last(found, expected);
         stand_under(check, from);
@@ -1617,7 +1620,10 @@ fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
             Ok(Conversion::Different) if !blames => give_up(check, trial),
             Ok(Conversion::Different) => {
                 give_up(check, trial);
-                return Err(blame(check, Wrong::Mismatch.into(), place.at));
+                let from = stand_under(check, refined);
+                let error = crate::printer::mismatch(check, found, expected, place.at);
+                stand_under(check, from);
+                return Err(error);
             }
             Err(wrong) => {
                 give_up(check, trial);
@@ -1718,7 +1724,15 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
         };
         return Err(run.error(code, at, Message::new(message)));
     }
-    let message = match &run.unknowns.at(index).role {
+    let message = open_message(&run.unknowns.at(index).role);
+    Err(run.error(Code::CannotInfer, at, message))
+}
+
+/// What LUS2002 says of an unknown nothing fixed, by what it stands for
+/// (`language/syntax.md`, Application): a binder a call leaves out and a
+/// token by name, with the entry that fixes it.
+pub(crate) fn open_message(role: &Role) -> Message {
+    match role {
         Role::Binder {
             name: Some(name), ..
         }
@@ -1726,10 +1740,16 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
             name: Some(name), ..
         } => Message::new("cannot infer `{name}`; write `{name} = ...`")
             .with("name", Named::Text(name.clone())),
+        Role::Binder { name: None, .. } | Role::Token { name: None, .. } => {
+            Message::new("cannot infer a binder this call leaves out: write the entry")
+        }
+        Role::Hole { .. } => Message::new("nothing fixes the value of this `_`: write it"),
+        Role::Late => {
+            Message::new("this reads a value the end of the block decides, which is not found yet")
+        }
         Role::Kind => Message::new(
             "nothing fixes whether this function runs: write the type its result is left to be",
         ),
-        _ => Message::new("nothing fixes what stands here"),
-    };
-    Err(run.error(Code::CannotInfer, at, message))
+        Role::Made | Role::Part => Message::new("nothing fixes the type this reads: write it"),
+    }
 }

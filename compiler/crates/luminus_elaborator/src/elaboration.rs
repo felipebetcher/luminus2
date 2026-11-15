@@ -330,6 +330,10 @@ pub(crate) struct Elaboration<'s> {
     /// The refinement in force, as the rules last told the walk
     /// (`sync_refinement`).
     pub(crate) refined: Option<Refinement<Unknown>>,
+    /// The two types the last comparison of a type found with a type
+    /// expected found to differ, to name where a bare mismatch is blamed
+    /// (`Run::fitted`); none once an attempt is given up.
+    pub(crate) differ: Option<luminus_kernel::Differ<Unknown>>,
     /// Which sequences written so far have ended, by their serial
     /// (`Writing::serial`), and what a statement reserved in front of a
     /// statement of one gave once its part was walked, for the sequence
@@ -431,6 +435,7 @@ impl<'s> Elaboration<'s> {
             own_types: HashMap::new(),
             shapes: Vec::new(),
             refined: None,
+            differ: None,
             fields: HashMap::new(),
             scope: Vec::new(),
             innermost: HashMap::new(),
@@ -1011,6 +1016,10 @@ impl<'s> Run<'s> for Elaboration<'s> {
         self.of_statement.forming != Some(member)
     }
 
+    fn fitted(check: &mut Ck<'s>, differ: Option<luminus_kernel::Differ<Unknown>>) {
+        check.run_mut().differ = differ;
+    }
+
     fn comparison_stuck(
         check: &mut Ck<'s>,
         found: Value<Unknown>,
@@ -1359,6 +1368,8 @@ pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
 /// unknowns solved, the comparisons woken, and what was logged.
 pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
     let run = check.run_mut();
+    // Its values may be among those the attempt made.
+    run.differ = None;
     run.unknowns.give_up(&mut run.writer, attempt.unknowns);
     run.logs.truncate(attempt.logs);
     check.rollback(attempt.kernel);
@@ -1409,14 +1420,26 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
         return stop;
     };
     let (code, message) = match refusal {
-        Refusal::Stuck(_) => (Code::CannotInfer, ""),
+        Refusal::Stuck(unknown) => {
+            let run = check.run_mut();
+            let message = run.unknowns.get(unknown).map_or_else(
+                || Message::new("nothing fixes what stands here"),
+                |entry| crate::unify::open_message(&entry.role),
+            );
+            return run.error(Code::CannotInfer, at, message);
+        }
         Refusal::Wrong(wrong) => match wrong {
             Wrong::Bound(budget) => {
                 return check
                     .run_mut()
                     .error(Code::BudgetPassed, at, passed("the check", budget));
             }
-            Wrong::Mismatch => (Code::TypeMismatch, ""),
+            Wrong::Mismatch => {
+                if let Some(differ) = check.run_mut().differ.take() {
+                    return crate::printer::mismatch(check, differ.found, differ.expected, at);
+                }
+                (Code::TypeMismatch, "")
+            }
             Wrong::NotRefuted => (
                 Code::CompilerFault,
                 "the checker wrote a decided hole whose certificate does not refute what it reads",

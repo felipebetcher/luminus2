@@ -161,6 +161,13 @@ pub trait Run<'s>: Sized {
         Err(Refusal::Stuck(on))
     }
 
+    /// The answer of the one rule that asks a type found to fit a type
+    /// expected (`Check::fits`): the two types where they differ, none
+    /// where they fit or wait. The rule refuses with a bare `Mismatch`,
+    /// so a run that writes errors keeps the two to name them where the
+    /// refusal is blamed; the kernel's run keeps nothing.
+    fn fitted(_check: &mut Check<'s, Self>, _differ: Option<Differ<Self::Unknown>>) {}
+
     /// The kind an unknown stands for, with whether it is final: one
     /// that is not is the least kind so far of a function type that
     /// reads a `type` of the block that lacks constructors. None while
@@ -428,6 +435,13 @@ impl<U: Copy> KindQuestion<U> {
     pub fn unknown(&self) -> U {
         self.unknown
     }
+}
+
+/// A type found and the type expected that do not fit (`Run::fitted`).
+#[derive(Clone, Copy, Debug)]
+pub struct Differ<U> {
+    pub found: Value<U>,
+    pub expected: Value<U>,
 }
 
 /// Why a rule refuses.
