@@ -193,12 +193,10 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
                     check.fault(FaultKind::MayNotEndErased, None, None);
                 }
             }
-            Event::Leans { start, end, place } => {
-                if paths.erased() {
-                    for at in start..end {
-                        let member = check.count.leans[at as usize];
-                        check.run.leans(member, place);
-                    }
+            Event::Leans { start, end, place } if paths.erased() => {
+                for at in start..end {
+                    let member = check.count.leans[at as usize];
+                    check.run.leans(member, place);
                 }
             }
             _ => {}

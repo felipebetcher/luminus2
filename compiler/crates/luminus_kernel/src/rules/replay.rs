@@ -265,6 +265,9 @@ struct Using<U, P> {
     place: P,
 }
 
+/// A use as the engine resolved it, in a run of the rules.
+type Use<'s, R> = Using<<R as Run<'s>>::Unknown, <R as Run<'s>>::Place>;
+
 /// An analysis of the paths. Each hook is called where the engine stands
 /// at its event; the default is to do nothing.
 trait Analysis<'s, R: Run<'s>> {
@@ -830,7 +833,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         paths: &mut Paths<R::Unknown, R::Place>,
         local: Local<R::Unknown>,
         place: R::Place,
-    ) -> Rule<'s, Option<Using<R::Unknown, R::Place>>, R> {
+    ) -> Rule<'s, Option<Use<'s, R>>, R> {
         // The fields read of it, the first read first.
         let mut parts = Vec::new();
         let mut below = paths.positions.len();
