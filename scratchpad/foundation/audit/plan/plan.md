@@ -1237,7 +1237,7 @@ that rename, so it lands alone and early.
 ### What may run side by side
 
 The user wants four to five units at a time, and the language whole
-before the cache and the code generation. So there are five lanes. Each
+before the cache and the code generation. So five lanes run at once. Each
 lane is a chain: a unit starts when the unit before it in its lane has
 landed, and when its other needs have landed, named in brackets. Two
 units in different lanes do not rewrite the same large file at the same
@@ -1247,9 +1247,9 @@ lanes: units with no section left.
 1. **Copies and cells:** 39 → 36 [33] → 38 [32, 33] → 49 [25]
 2. **The search:** 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 28 → 30 → 50
-6. **Rules:** 31 → 32 (31 needs only 17 and 24, both done, so it can start now)
 4. **The count:** 11b → 19 [25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 25 → 29 → 43 → 44 [20, 40] → 46 [45]
+6. **Rules:** 31 → 32 (31 needs only 17 and 24, both done, so it can start now)
 
 Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
 code (56 to 61) start only once the user approves them, and not before.
