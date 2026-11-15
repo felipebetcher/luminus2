@@ -277,15 +277,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From unit 18.** `held` of an array parameter of a function that runs is
   not found, because the parameter is read through its cell (header of
   `contents.rs`).
-- **From unit 31.**
-  - `Filled` and `Full` are built over `conditional.rs`; the
-    `cells_filled` table goes with them.
-  - `.Nil` at `u8` in a left side is never matched, since the tree cannot
-    match a definition named with no arguments. It needs a key matched by
-    conversion alone.
-  - A lemma stated as `Computes` infers its implicit binders less well than
-    one stated as `Equal`, since unification does not open `Computes`.
-    Three calls in `bytes.lus` write `T = Content(Byte)`.
 - **Removes a table** (cause 4 of `audit/s4/review.md`): budget for library
   lemmas that never stood, which the table let the compiler use unchecked.
 - **Library and model.** The `Full` and `Filled` lemmas as rules.
@@ -1055,7 +1046,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | A part decided unless a loop carries it (`meetings::decided_unless_carried`); a branch no value reaches gives its result by refutation | elab `meetings.rs` | 15 (done) | 41, 42 |
 | `Check::inferable_term`, `Check::motive_matters`; the count's `splices` | kernel | 15 (done) | 19, 21, 40, 41 |
 | Conditional rules in a tree of their own per head (`Head::conditional`, which conversion, the critical pairs and `Kernel::admit` never read); `Check::conditional_matches(value) -> Vec<Matched { rule, values }>`; the one matcher, called by the arithmetic and the closure; the status per head for the order by which rules end (`Rules::ordered`, `Rules::statuses`; LUS2051 where two rules disagree) | kernel `computation.rs`, `rules_in_force.rs`; elab `conditional.rs` | 31 (done) | 32, 33, 34, 47, 48 |
-| Rules of a goal: a lemma to `Gives(G)` is a rule of the head of `G` (`Known::Gives`, `Rule::of_a_goal`), asked by the driver where the head's decider does not prove a goal, its conditions parts (`conditional::by_rules`); a judgment a walk reads is stated by an instance and refused as a rule (LUS2051, `OfJudgment`). A part asked by a decider that builds a value, named by a local (`Goal::named_part`); a part of function type under its binders (`ProofPart::Sequence`, `PartBinder` with its mark). `FilledCells` is a goal form. A value in hand read over a value (`Check::in_hand_value`). The one type a `match` takes its scrutinee at, an array as the list of its cells (`Check::matched_type`; `Known::Former { cells }`) | kernel `rules_in_force.rs`, `writer/proof.rs`, `count.rs`, `convert.rs`; elab `deciders.rs`, `conditional.rs`, `contents.rs` | 32 | 20, 38, 48, 63 |
+| Rules of a goal: a lemma to `Gives(G)` is a rule of the head of `G` (`Known::Gives`, `Rule::of_a_goal`), asked by the driver where the head's decider does not prove a goal, its conditions parts (`conditional::by_rules`); a judgment a walk reads is stated by an instance and refused as a rule (LUS2051, `OfJudgment`). A part asked by a decider that builds a value, named by a local (`Goal::named_part`); a part of function type under its binders (`ProofPart::Sequence`, `PartBinder` with its mark). `FilledCells` is a goal form. A value in hand read over a value (`Check::in_hand_value`). The one type a `match` takes its scrutinee at, an array as the list of its cells (`Check::matched_type`; the `Known::Former` of `Array` states `List` and `Content`) | kernel `rules_in_force.rs`, `writer/proof.rs`, `count.rs`, `convert.rs`; elab `deciders.rs`, `conditional.rs`, `contents.rs` | 32 | 20, 38, 48, 63 |
 | Steps of an address: relation, cut, mend | elab `addresses.rs` (`Step`) | 33 | 34, 35, 38, 47 |
 | The one decoder of a layout node: `LayoutNode<V>`, `ScalarKind<V>`, `Check::layout_node`, `scalar_kind`, `layout_value`, read by `layout.rs`, `rep.rs`, `valid.rs` and `known.rs` | kernel `rules/layout_node.rs` | 39 (done) | 36, 48, 49, 56 |
 | A fact read off a hypothesis, `Check::read_fact` (its relation by `Check::relation`, unit 29); `Walking::chosen`, the field variables `each_field` binds, so a type that waits only on fields before it can be built (rule 5) | kernel `reading.rs`, `walk.rs` | 39 (done) | 30, 36, 38, 48 |
