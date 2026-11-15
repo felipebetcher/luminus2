@@ -25,7 +25,7 @@ run them from the root of the repository with
 
 | # | Rule | Before | Now | Compiler | Argued | Decision |
 |---|---|---|---|---|---|---|
-| 1 | Entries of a call, constructor, tuple, pattern (`syntax.md`, Application) | Entries by name in any order; a bare name at a callee that runs fills the binder of its name, at an erased callee its place. `minimum(b = y, a = x)`, `minimum(x, y)`, `read(access, at)` against `(at, access)`, `.Some(x)`, the pattern `.(second, first) = p` are accepted. | One order: entries stand in the order of the declaration; a name never moves one (LUS2058). At a callee that runs each written binder is named, `name = e` or a bare name equal to the binder's (LUS2059 otherwise). At an erased callee by place: `join(b, a)` is `join(a = b, b = a)`. So `minimum(b = y, a = x)` is LUS2058, `minimum(x, y)` and `.Some(x)` LUS2059; `.Prepend(head, tail)` stays. A lambda names its binders freely. | old | no | 2.2, 7.9 (the user's rule) |
+| 1 | Entries of a call, constructor, tuple, pattern (`syntax.md`, Application) | Entries by name in any order; a bare name at a callee that runs fills the binder of its name, at an erased callee its place. `minimum(b = y, a = x)`, `minimum(x, y)`, `read(access, at)` against `(at, access)`, `.Some(x)`, the pattern `.(second, first) = p` are accepted. | One order: entries stand in the order of the declaration; a name never moves one (LUS2058). At a callee that runs each written binder is named, `name = e` or a bare name equal to the binder's (LUS2059 otherwise). At an erased callee by place: `join(b, a)` is `join(a = b, b = a)`. So `minimum(b = y, a = x)` is LUS2058, `minimum(x, y)` and `.Some(x)` LUS2059; `.Prepend(head, tail)` stays. A lambda names its binders freely. | new (unit 8: `tests/elaboration/entries_in_order.lus`, `entries_of_tuples.lus`) | no | 2.2, 7.9 (the user's rule) |
 | 2 | Where an attribute stands | `#[inline]` before a `type`, a value or an erased function "has no effect": accepted. | Each attribute stands only where its entry says; elsewhere LUS1015. | old | no | 2.2 (`a1 r41`) |
 | 3 | The attributes | Five: `inline`, `noinline`, `cold`, `tagged`, `budget`. `#[unfold_closed]` is LUS1014. | Also `role`, `instance`, `unfold_closed`, `polarity`, `property`, `reaches`, `log`, each with its place. | old | no | 1.19 |
 | 4 | Number literals | Decimal digits only: `0x10` is a syntax error. | `0x` and hexadecimal digits and `_`: `0x4000_1000`. | old | no | 3.1, 6 |
@@ -38,8 +38,8 @@ run them from the root of the repository with
 | 11 | A declared function that runs, with result `Empty` | False: "not declared to `Empty`, since its binders hold". | It never returns, as Rust's `-> !`. | new (the call ends its path) | **yes**: "since its binders hold" | 2.2 (`a1 r42`) |
 | 12 | A `ghost` binding that may not end | It "still runs": `g: ghost u64 = forever();` accepted. | Erased, so LUS5003. A binding not written `ghost` still runs. | new | no | 2.2, 3.2 |
 | 13 | A root named as a prelude name | `--root Natural=dir` allowed: the root at the head of a path, the prelude's elsewhere. | LUS1013, for every `public` name bare in every file. | old | no | 3.2, 2.3 |
-| 14 | A tuple with no type to take, several holders of one local | The made type gains an erased field `Equal(b, a)`. | No such field; a program that wants it declares the type. | old | no | 3.2 (`a2 r63`, low) |
-| 15 | One entry `(d) = t` with no field `d` | Read two ways: Tuple types said LUS2011, Application bound the first field. | LUS2011. | neither (binds the first field) | no | 2.2 (`a2 r64`) |
+| 14 | A tuple with no type to take, several holders of one local | The made type gains an erased field `Equal(b, a)`. | No such field; a program that wants it declares the type. | new (unit 8, `551873e`) | no | 3.2 (`a2 r63`, low) |
+| 15 | One entry `(d) = t` with no field `d` | Read two ways: Tuple types said LUS2011, Application bound the first field. | LUS2011. | new (unit 8: LUS2011 where the fields have names) | no | 2.2 (`a2 r64`) |
 | 16 | `.break` after what is not a loop | Not stated. | LUS2011, a field that does not exist. | neither (LUS9003) | no | 2.3 |
 
 ## Library, roles and instances
@@ -218,7 +218,15 @@ library itself.
 
 | # | Rule | Before | Now | Compiler | Argued | Decision |
 |---|---|---|---|---|---|---|
-| 94 | `Self` in an argument a former states `positive` (`syntax.md`, Positivity) | Accepted, "as in the result of a function type": a `type` that holds itself through the `Get` of a `Trade`, the shape the comment on `AtomicUpdate` in `library/trade.lus` describes, is a type of the program. | Refused, LUS5004, as in a `negative` or a mixed argument; `Self` stands in a `strict` argument and anywhere in an `unused` one. | old (unit 3 accepts it) | yes, for the new rule: the model reads a type's meaning by a fixed point through fields (`chain_fix_unfold`), and `trade_reading_not_chain` shows `Get` does not go through a rising chain, so such a type has no reading in `model/`; nothing in the library is of that shape | this list, with #964: the refusal is "unproved", not "unsound". It lifts when `model/` reads a type that names itself by Iris's least fixed point (`bi_least_fixpoint`), which needs only that the reading keep entailment, as `trade_reading_mono_inner` shows of `Get` |
+| 94 | `Self` in an argument a former states `positive` (`syntax.md`, Positivity) | Accepted, "as in the result of a function type": a `type` that holds itself through the `Get` of a `Trade`, the shape the comment on `AtomicUpdate` in `library/trade.lus` describes, is a type of the program. | Refused, LUS5004, as in a `negative` or a mixed argument; `Self` stands in a `strict` argument and anywhere in an `unused` one. | new (unit 4, `9112398`) | yes, for the new rule: the model reads a type's meaning by a fixed point through fields (`chain_fix_unfold`), and `trade_reading_not_chain` shows `Get` does not go through a rising chain, so such a type has no reading in `model/`; nothing in the library is of that shape | this list, with #964: the refusal is "unproved", not "unsound". It lifts when `model/` reads a type that names itself by Iris's least fixed point (`bi_least_fixpoint`), which needs only that the reading keep entailment, as `trade_reading_mono_inner` shows of `Get` |
+
+## Unit 8: entries in the order of the declaration
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 95 | A name in a list of entries (`syntax.md`, Application) | The order of the declaration (row 1) did not say what an entry after `name = e` fills, nor what a name for a binder already filled by place is. | A name moves the place on, never back: with `twin: ghost function (T: Type, a: T, b: T) -> T`, `twin(a = x, y)` is `twin(T = _, a = x, b = y)`, passing over a written binder that does not run. `pick(x, a = y, x)`, a name for a binder its place already filled, is LUS2055. `_` is an entry, so where the callee runs it is `name = _`. A pattern leaves out a field it does not want: `.Some`, `.(second = s)`, `(second)`. `tests/elaboration/entries_in_order.lus`. | new (unit 8) | no | unit 8 (`c1978f0`); 2.2, 7.9 |
+| 96 | An implicit binder a lambda names (`syntax.md`, Lambdas) | Named anywhere in its list: `function (smaller, y = pair) { ... }`. | Named at its place in the order of its type: `function (y = pair, smaller) { ... }`; the old order is LUS2058. | new (unit 8) | no | unit 8 (`c1978f0`), the order of row 1 |
+| 97 | A tuple whose fields have no names (`syntax.md`, Tuple types, One entry) | "With one entry the name always names a field", also where the fields have no names, as the equality of two types (`theory.md`, Equality). | Such a tuple is taken by place. | new (unit 8) | no | unit 8 (`c1978f0`) |
 
 ## Unit 2: limits and what is not built
 
@@ -250,6 +258,6 @@ run, which `errors.md`, Limits, already makes a setting of the run.
   narrower words than the text. The rule that an element of filled
   contents is filled, lost in the rewrite, is back in `proofs.md`,
   `Filled`, as a rule the library states.
-- Of the 93 rows, the compiler follows the old text in 44, the new in 21,
+- Of the 96 rows, the compiler follows the old text in 40, the new in 28,
   neither in 21, part of the new in 1, 4 could not be run, and 1 is not
   built; row 91 is of the library and the model.
