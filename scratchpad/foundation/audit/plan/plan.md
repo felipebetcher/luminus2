@@ -480,7 +480,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   fixes in the tests should be of the same order. The cases read by
   hand should be few.
 
-#### 9. Constants and keys
+#### 9. Constants and keys (done)
 
 - **Subject.** What the checker computes and refuses at compile time:
   - LUS2034, LUS2018 and one LUS2029;
@@ -803,7 +803,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 
 ### Stage 2: the checker whole
 
-#### 17. Roles
+#### 17. Roles (done)
 
 - **Subject.** 1.1, the elaborator's half of `s2 f1`:
   - one attribute `#[role(name)]`, only under `std`;
@@ -1384,7 +1384,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Needs.** Units 13 and 33.
 - **Size.** L, about 3,000 lines.
 
-#### 37. Records by their branch
+#### 37. Records by their branch (done)
 
 - **Subject.** A value of several constructors:
   - in the branch `.C` of a `match` on `v`, `v.f` names a field of `.C`;
