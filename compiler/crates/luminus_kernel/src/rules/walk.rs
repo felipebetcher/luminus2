@@ -770,7 +770,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 && matches!(inside, Inside::Match(other) if self.state.same_term(other, closure))
         });
         let former = match node.eliminated() {
-            Some(scrutinee) => match self.type_of_waiting(scrutinee)? {
+            Some(scrutinee) => match self.matched_type(scrutinee)? {
                 Some(scrutinee_type) => match self.weak_head(scrutinee_type)? {
                     Value::Rigid(former) => Some((scrutinee, self.state.region.rigids[former.0])),
                     _ => None,

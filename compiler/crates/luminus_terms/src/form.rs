@@ -494,6 +494,10 @@ pub enum Known {
     Former {
         table: Option<Table>,
         memory: Option<Memory>,
+        /// Of the `Array`: the `List` and the `Content` its cells are,
+        /// `List(Content(T))` of an `Array(T, n)` (`language/memory.md`,
+        /// Arrays).
+        cells: Option<[Target; 2]>,
     },
     /// An allocator of `memory.lus`, a declared function whose result is a
     /// tuple whose last field is of a `type` of two constructors, the
@@ -767,12 +771,21 @@ impl Known {
                 word,
                 rep: target(rep),
             },
+            Self::Former {
+                table,
+                memory,
+                cells: Some([list, content]),
+            } => Self::Former {
+                table,
+                memory,
+                cells: Some([target(list), target(content)]),
+            },
             Self::Unit
             | Self::Empty
             | Self::Equivalent
             | Self::Judged(_)
             | Self::Gives
-            | Self::Former { .. }
+            | Self::Former { cells: None, .. }
             | Self::Layout
             | Self::Allocates
             | Self::StaticAddress

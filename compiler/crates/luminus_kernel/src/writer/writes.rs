@@ -456,24 +456,6 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.state.applied(&self.run, member, arguments)
     }
 
-    /// A value applied to values, as evaluation applies it. O(the values)
-    /// beside what the application computes.
-    ///
-    /// # Errors
-    ///
-    /// What applying it refuses.
-    pub fn applied_to(
-        &mut self,
-        function: Value<Unknown>,
-        values: &[Value<Unknown>],
-    ) -> Result<Value<Unknown>, Wrong> {
-        if values.is_empty() {
-            return Ok(function);
-        }
-        let arguments = self.values(values);
-        self.state.applied(&self.run, function, arguments)
-    }
-
     /// The tuple of values. O(the values).
     pub fn tuple_value(&mut self, fields: &[Value<Unknown>]) -> Value<Unknown> {
         let fields = self.values(fields);

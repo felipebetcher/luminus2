@@ -1897,6 +1897,71 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(Some(self.result(&telescope)?))
     }
 
+    /// The type a `match` takes a value that waits at: its type, where
+    /// an `Array(T, n)` is the list of its cells, `List(Content(T))`
+    /// (`language/memory.md`, Arrays), as the `match` on a list it is
+    /// given to reads it. Every reader of the constructors of what a
+    /// `match` waits on asks it. None where the type is not found.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn matched_type(
+        &mut self,
+        waiting: Value<R::Unknown>,
+    ) -> Answer<Option<Value<R::Unknown>>> {
+        let Some(type_) = self.type_of_waiting(waiting)? else {
+            return Ok(None);
+        };
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(Some(type_));
+        };
+        let node = self.state.region.rigids[rigid.0];
+        let (
+            Some(Known::Former {
+                cells: Some([list, content]),
+                ..
+            }),
+            Some(given),
+        ) = (self.known_name(node.global()), node.arguments)
+        else {
+            return Ok(Some(type_));
+        };
+        let held = self
+            .state
+            .region
+            .value(given.start)
+            .ok_or(Wrong::Malformed)?;
+        let reading = node.mention.reading();
+        let content = self.companion(node.global(), content)?;
+        let content = self.known_value(content, reading)?;
+        let list = self.companion(node.global(), list)?;
+        let list = self.known_value(list, reading)?;
+        let content = self.applied_to(content, &[held])?;
+        Ok(Some(self.applied_to(list, &[content])?))
+    }
+
+    /// A value applied to values, as evaluation applies it. O(the values)
+    /// beside what the application computes.
+    ///
+    /// # Errors
+    ///
+    /// What applying it refuses.
+    pub fn applied_to(
+        &mut self,
+        function: Value<R::Unknown>,
+        values: &[Value<R::Unknown>],
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        if values.is_empty() {
+            return Ok(function);
+        }
+        let given = self.state.region.reserve(values.len());
+        for (position, value) in values.iter().enumerate() {
+            self.state.region.give(given.start + position as u32, *value);
+        }
+        self.state.applied(&self.run, function, given)
+    }
+
     /// The type of a value that waits: a variable, a neutral, or what a
     /// declared member gives; none where it is not found.
     ///
@@ -2360,7 +2425,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if (constructor, &others, default) != (other_constructor, &other_others, other_default) {
             return Ok(Conversion::Different);
         }
-        let Some(type_) = self.type_of_waiting(waited)? else {
+        let Some(type_) = self.matched_type(waited)? else {
             return Ok(Conversion::Different);
         };
         let Value::Rigid(former) = self.weak_head(type_)? else {
@@ -2415,7 +2480,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if (branches.clone(), default) != self.state.match_branches(&self.run, right)? {
             return Ok(Conversion::Different);
         }
-        let Some(type_) = self.type_of_waiting(waited)? else {
+        let Some(type_) = self.matched_type(waited)? else {
             return Ok(Conversion::Different);
         };
         let Value::Rigid(former) = self.weak_head(type_)? else {
@@ -2423,16 +2488,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let former = self.state.region.rigids[former.0];
         let constructors = self.state.constructor_mentions(&self.run, former.mention);
-        // A scrutinee whose type is no `type` of the constructors the
-        // branches name, as an array a `match` on a list reads as the
-        // list of its cells (`language/memory.md`, Arrays): the two terms
-        // are not shown one.
-        if branches
-            .iter()
-            .any(|&(number, _)| constructors.get(number as usize).is_none())
-        {
-            return Ok(Conversion::Different);
-        }
         let scrutinee = self.state.region.local(type_);
         let mut arms = vec![(Arm::Motive, vec![scrutinee])];
         for (number, fields) in branches {

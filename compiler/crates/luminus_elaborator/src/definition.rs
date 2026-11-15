@@ -1068,7 +1068,11 @@ fn laid_out_former(name: Role) -> Known {
         Role::Shell => Some(luminus_terms::Memory::Shell),
         _ => None,
     };
-    Known::Former { table, memory }
+    Known::Former {
+        table,
+        memory,
+        cells: None,
+    }
 }
 
 /// The member `fraction` of the fraction type a name of it is of.
@@ -1253,8 +1257,14 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         Role::View => Some(Known::View),
         Role::Depth => companion(Role::Natural).map(|natural| Known::Depth { natural }),
         Role::Nodes => companion(Role::Natural).map(|natural| Known::Nodes { natural }),
+        Role::Array => companion(Role::List)
+            .zip(companion(Role::Content))
+            .map(|(list, content)| Known::Former {
+                table: Some(luminus_terms::Table::Array),
+                memory: None,
+                cells: Some([list, content]),
+            }),
         Role::Thread
-        | Role::Array
         | Role::Shell
         | Role::Access
         | Role::Pointer

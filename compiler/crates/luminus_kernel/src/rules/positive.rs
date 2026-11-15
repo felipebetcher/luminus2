@@ -481,7 +481,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         after: &[Elimination],
     ) -> Rule<'s, bool, R> {
         let node = self.state.region.closures[closure.0];
-        let former = match self.type_of_waiting(scrutinee)? {
+        let former = match self.matched_type(scrutinee)? {
             Some(type_) => match self.weak_head(type_)? {
                 Value::Rigid(former) => Some(self.state.region.rigids[former.0]),
                 _ => None,

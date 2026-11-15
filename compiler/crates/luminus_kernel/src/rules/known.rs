@@ -535,8 +535,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     && self.is_quotient(global, equivalent)?
             }
             Known::Judged(judgment) => self.reads_a_property(global, judgment)?,
-            Known::Former { table, memory } => {
-                self.is_table_former(global, table)? && self.is_memory_former(global, memory)?
+            Known::Former {
+                table,
+                memory,
+                cells,
+            } => {
+                let cells = match cells {
+                    Some([list, content]) => {
+                        let list = self.companion(global, list)?;
+                        let content = self.companion(global, content)?;
+                        self.is_known(list, |known| known == Known::List)
+                            && self.is_known(content, |known| known == Known::Content)
+                    }
+                    None => true,
+                };
+                // The cells are stated of the `Array` alone, and always.
+                cells
+                    && cells_stated(table, cells_given(known))
+                    && self.is_table_former(global, table)?
+                    && self.is_memory_former(global, memory)?
             }
             Known::Layout => self.is_layout(global)?,
             Known::Rep { layout } => {
@@ -2393,4 +2410,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // alone, `Some` of it and of one field.
         Ok(self.opened_binders(none, 1)?.is_some() && self.opened_binders(some, 2)?.is_some())
     }
+}
+
+/// Whether a former of the table states its cells where it is the
+/// `Array`, and only there.
+fn cells_stated(table: Option<luminus_terms::Table>, given: bool) -> bool {
+    given == (table == Some(luminus_terms::Table::Array))
+}
+
+/// Whether a known name states the cells of an array.
+fn cells_given(known: Known) -> bool {
+    matches!(known, Known::Former { cells: Some(_), .. })
 }

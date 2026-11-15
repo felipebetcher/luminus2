@@ -1014,7 +1014,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             return Ok(None);
         }
-        let scrutinee_type = self.type_of_waiting(value)?;
+        let scrutinee_type = self.matched_type(value)?;
         for (number, branch) in arms
             .iter()
             .copied()
@@ -1192,7 +1192,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             return Ok(None);
                         }
                         None => {
-                            let type_ = self.type_of_waiting(taken)?;
+                            let type_ = self.matched_type(taken)?;
                             for &(number, branch) in arms {
                                 let environment = self.under_new_fields(
                                     instance,

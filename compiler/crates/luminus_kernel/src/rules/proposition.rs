@@ -299,7 +299,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(scrutinee) = node.eliminated() else {
             return Ok(None);
         };
-        let Some(type_) = self.type_of_waiting(scrutinee)? else {
+        let Some(type_) = self.matched_type(scrutinee)? else {
             return Ok(None);
         };
         let Value::Rigid(former) = self.weak_head(type_)? else {

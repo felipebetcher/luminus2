@@ -2642,6 +2642,12 @@ public NoSize = function (T: Type) -> ghost Type { size_of(layout(T)) == 0 };
 // reduces them in types and proofs with the steps of lang.md 3.1, and the
 // lemmas after them are those steps, each with its conditions as hypotheses.
 
+#[role(Content)]
+public Content = ghost type (T: Type) {
+    public Uninitialized,
+    public Initialized(value: T),
+};
+
 // n values of T at consecutive addresses, of the class of T. The checker and
 // the backend know it, as they know Pointer (lang.md 2.10). [e; n] and [a, b, c]
 // are its values. In an erased position it is the list of the contents of its
@@ -2655,12 +2661,6 @@ public external Array: function (T: linear Type, n: Natural) -> linear Type;
 public no_size_of_array = function (T: linear Type, n: Natural, none: NoSize(T)) -> NoSize(Array(T, n)) {
     same: size_of(layout(Array(T, n))) == 0 = _;
     same
-};
-
-#[role(Content)]
-public Content = ghost type (T: Type) {
-    public Uninitialized,
-    public Initialized(value: T),
 };
 
 // Two contents `.Initialized` are one only where their values are: what a read of a

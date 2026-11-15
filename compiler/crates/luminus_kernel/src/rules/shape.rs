@@ -1553,7 +1553,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 // The fields of the constructor at the type of the value,
                 // where that type is found.
-                let mut telescope = match self.type_of_waiting(value)? {
+                let mut telescope = match self.matched_type(value)? {
                     Some(type_) => match self.weak_head(type_)? {
                         Value::Rigid(former) => {
                             let former = self.state.region.rigids[former.0];
