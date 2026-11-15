@@ -194,7 +194,16 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   read by its fields (`class_under_tracked`): a field or a binder marked
   so, a field a `match` takes out of such a value (`held_local`), and a
   part a value is built of where the value is held so (`count.rs`,
-  `held_inside`, and its replay in `held_position`).
+  `held_inside`, and its replay in `held_position`). A tracked function
+  holds every part but an argument of a callee that runs so, and an
+  argument of a tracked callee is held so from any caller
+  (`Given::TrackedBinder`).
+  Two binders are one where their marks hold the value alike at every
+  instance and the type can have both (`Check::marks_one`): conversion,
+  the telescopes, a function against its type and the row of `Equal`
+  ask it. A mark written inside a type is owed of its class
+  (`Check::mark_inside`, `TypeClass::changed_by`) and leaves no trace in
+  the term.
 - `count.rs` is the count of uses. A rule of typing says where each part
   stands before it asks its driver for the part, and logs what it binds
   and what is used; `Check::settle` replays the log of a member once the

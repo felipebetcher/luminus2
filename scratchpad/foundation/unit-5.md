@@ -3,6 +3,13 @@
 Rows: a2.29, a7.1, a7.2, a7.10, a5.27, and the library row beside a7.2
 (`tracked_argument.lus`, `tracked_binder_linear.lus`).
 
+## Where it stands
+
+Built on `unit/5-5wvfip`, every row passing, `check.sh` passing:
+`tests/levels/lowest.lus` (a7.10, a5.27), `tests/usage/marks_inside.lus`
+(a7.1), `tests/equality/marks.lus` (a2.29), `tests/usage/tracked_holds.lus`
+(a7.2 and the library row). Landing.
+
 ## What stands on main and is used
 
 - Kernel `class.rs`: `TypeClass` (two answers and `proposition`),
