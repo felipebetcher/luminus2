@@ -1484,15 +1484,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::Result => None,
     };
     if let Some(missing) = missing {
-        return Err(check.run_mut().error(
-            Code::UnknownName,
-            at_node(node),
-            Message::new(
-                "the role `{role}` reads the role `{missing}` beside it, which no declaration of this run plays",
-            )
-            .with("role", Named::Text(name.name().to_owned()))
-            .with("missing", Named::Text(missing.name().to_owned())),
-        ));
+        return Err(crate::roles::not_played(check, name, missing, node));
     }
     if known.is_some() {
         check.run_mut().writer.state_known(member, known);

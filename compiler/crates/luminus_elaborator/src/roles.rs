@@ -623,10 +623,10 @@ fn text(role: Role, part: Option<u32>) -> (Statement<'static>, Node) {
 /// (Agda's `BUILTIN`, `Agda.TypeChecking.Rules.Builtin`, checked against
 /// the type its table writes): the walk reads the text by role, the
 /// kernel converts it with the declared type, which fills its holes,
-/// and the binders of both agree in name and in whether a call writes
-/// them, which is how a call places its entries (`expression.rs`,
+/// and the binders of both agree in name, in mark and in whether a call
+/// writes them, which is how a call places its entries (`expression.rs`,
 /// `call_written`). A `type` is checked so at its former and at each
-/// constructor the text lists. What does not fit is LUS1015 at the
+/// constructor the text lists, a constructor binder by binder. What does not fit is LUS1015 at the
 /// attribute, and a role the text reads that the run does not play is
 /// LUS1004 there. Nothing the walk did stays.
 ///
@@ -656,21 +656,27 @@ pub(crate) fn fits_expected(
     for (part, written, of) in parts {
         let (fits, missing) = part_fits(check, (role, member), part, of)?;
         if let Some(missing) = missing {
-            return Err(check.run_mut().error(
-                Code::UnknownName,
-                at_node(attribute),
-                Message::new(
-                    "the role `{role}` reads the role `{missing}` beside it, which no declaration of this run plays",
-                )
-                .with("role", Named::Text(role.name().to_owned()))
-                .with("missing", Named::Text(missing.name().to_owned())),
-            ));
+            return Err(not_played(check, role, missing, attribute));
         }
         if !fits {
             return Err(differs(check, role, attribute, written));
         }
     }
     Ok(())
+}
+
+/// LUS1004 at the attribute of a role: it reads `missing` beside it,
+/// which the run does not play where it is declared.
+pub(crate) fn not_played(check: &mut Ck<'_>, role: Role, missing: Role, attribute: Node) -> Stop {
+    check.run_mut().error(
+        Code::UnknownName,
+        at_node(attribute),
+        Message::new(
+            "the role `{role}` reads the role `{missing}` beside it, which no declaration of this run plays",
+        )
+        .with("role", Named::Text(role.name().to_owned()))
+        .with("missing", Named::Text(missing.name().to_owned())),
+    )
 }
 
 /// LUS1015: the declaration is not of the type its role is read at.

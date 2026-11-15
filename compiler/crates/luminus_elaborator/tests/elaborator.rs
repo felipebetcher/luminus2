@@ -493,7 +493,7 @@ fn thousands_of_bindings_with_else_are_one_sequence() {
     let statements = 2_000;
     let mut text = String::from(
         "Color = free type { Red, Green };
-#[role(Option)] Option = free type (T: free Type) { None, Some(value: T) };
+Option = free type (T: free Type) { None, Some(value: T) };
 long = function (option: Option(Color)) -> Color {
     .Some(value = x0) = option else { .None { .Red } };
 ",
@@ -545,7 +545,7 @@ fn a_pattern_nested_many_deep_is_a_match_for_each_level() {
     }
     let text = format!(
         "Color = free type {{ Red, Green }};
-#[role(Option)] Option = free type (T: free Type) {{ None, Some(value: T) }};
+Option = free type (T: free Type) {{ None, Some(value: T) }};
 deep = function (option: {type_}) -> Color {{
     match option {{ {pattern} {{ found }} _ {{ .Green }} }}
 }};
@@ -1617,9 +1617,12 @@ fn a_string_where_nothing_runs_is_its_bytes_with_no_zero() {
 #[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
 #[role(List)] List = type (T: Type) { Nil, Prepend(head: T, tail: Self(T)) };
 #[role(Pointer)] external Pointer: function (T: Type) -> free Type;
+#[role(Sign)] Sign = ghost type { Unsigned, Signed };
+#[role(Width)] Width = ghost type { Bits8, Bits16, Bits32, Bits64 };
+#[role(FixedInteger)] external FixedInteger: function (sign: Sign, width: Width) -> free Type;
 #[role(Text)] external Text: free Type;
-#[role(text_of)] external text_of: ghost function (bytes: List(Natural)) -> Text;
-#[role(text_address)] external text_address: function (bytes: constant List(Natural)) -> Pointer(Text);
+#[role(text_of)] external text_of: ghost function (bytes: List(FixedInteger(.Unsigned, .Bits8))) -> Text;
+#[role(text_address)] external text_address: function (bytes: constant List(FixedInteger(.Unsigned, .Bits8))) -> Pointer(Text);
 ";
     let written = |bytes: &str| {
         format!("{declarations}same: Equal(T = Text, \"ab\", text_of([{bytes}])) = .Reflexivity;\n")
