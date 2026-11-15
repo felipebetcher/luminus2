@@ -66,9 +66,10 @@ PAUSE = int(os.environ.get("PAUSE", "15"))
 # Seconds the request at the bottom of the stack may take to say what its
 # test gave, before the queue takes its session for gone.
 PATIENCE = int(os.environ.get("PATIENCE", "2700"))
-# The paths a test or `check.sh` reads. Of `model/`, only the rows and the
-# script that reads them.
-READ = re.compile(r"^(compiler|tests|library)/|^model/(README\.md|rows\.sh)$|^rust-toolchain")
+# The paths a test or `check.sh` reads, which the commit hook also keeps
+# off a commit made on `main` by hand.
+with open(MAIN + "/.githooks/tested") as tested:
+    READ = re.compile(tested.read().strip())
 
 
 def git(where, *arguments):

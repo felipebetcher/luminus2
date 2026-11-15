@@ -3,6 +3,19 @@
 # model/README.md, or a row names one that is gone, and where rustfmt would
 # change a Rust file it holds. Only the files staged are read: other sessions
 # may have work in progress in the same tree.
+#
+# On `main` a commit is also refused where it holds a path a test reads
+# (`.githooks/tested`): those reach `main` by the queue, which lands only
+# what passed, and a commit made here by hand is tested by no one.
+if [ "$(git symbolic-ref --short -q HEAD)" = main ]; then
+    read=$(git diff --cached --name-only | grep -E -f .githooks/tested)
+    if [ -n "$read" ]; then
+        echo "a test reads these, so they land by the queue and not by a commit on main:" >&2
+        echo "$read" >&2
+        echo "commit them on a branch, push it, and tell the coordinator." >&2
+        exit 1
+    fi
+fi
 sh model/rows.sh --staged || exit 1
 
 files=$(git diff --cached --name-only --diff-filter=ACMR | grep '^compiler/.*\.rs$')
