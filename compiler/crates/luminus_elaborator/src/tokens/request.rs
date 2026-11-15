@@ -2,6 +2,17 @@
 //! type and the arguments the search reads by their type, the tokens of
 //! the scope by head and by the root of their address, and the comparison
 //! of two arguments, by conversion and then by decided equality.
+//!
+//! The comparison is VeriFast's and Silicon's: VeriFast compares the
+//! arguments of a heap chunk by physical equality, then an SMT query
+//! (`assertions.ml`, `definitely_equal`); Silicon by literal equality,
+//! then the solver (`ChunkSupporter.scala`, `findChunk`). Both take the
+//! first chunk that matches; the search takes the one that answers, and
+//! several are LUS4020, so the order of the scope never chooses.
+//!
+//! Time: O(the candidates times the arguments fixed) comparisons, a
+//! decided goal only where conversion does not answer; for a former with
+//! an address, only the candidates the address chose compare the rest.
 
 use super::*;
 

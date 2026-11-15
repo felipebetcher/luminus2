@@ -56,7 +56,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a field and its record a half each;
   - a mend takes the token the shell names.
 - **Compiler.**
-  - `tokens.rs` `read`, `content_taken` and the order of requests.
+  - `tokens/` `read`, `content_taken` and the order of requests.
   - The search support of `rules/count.rs` moves to `writer/` (`s1`,
     smaller points).
   - The defect of `s3` (end): a token a call gives back is found when
@@ -105,7 +105,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Why a unit of its own.** It is the most common cause in `arc`,
   `chain`, `mutex`, `array_list` and `logical`. With unit 16's eight rows
   it is more than one session.
-- **Compiler.** `tokens.rs` `read` takes the head after reduction, not
+- **Compiler.** `tokens/` `read` takes the head after reduction, not
   only `Shape::Rigid`. The unification of a request's open arguments
   reads them as one pattern.
 - **Rows** (from #965, `scratchpad/foundation/audit/library/findings.md`):
@@ -258,7 +258,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   With `s3 f7`, the elaborator asks the kernel's `Known` of memory
   formers.
 - **Compiler.**
-  - `tokens.rs`: `halved`, `part_taken`, `joined`, `emptied`,
+  - `tokens/`: `halved`, `part_taken`, `joined`, `emptied`,
     `content_taken` and `thawed` are each written once over an
     instance.
   - One `forgotten`.
@@ -291,7 +291,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     of a former that has none today).
 - **Needs.** Units 20 and 25.
 - **Size.** L, about 3,000 lines (`s3 f3`: small to medium, about 300
-  lines of `tokens.rs`; the library's instances come on top).
+  lines of `tokens/`; the library's instances come on top).
 
 #### 27. Casts
 
@@ -495,7 +495,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     operation the checker writes.
 - **Compiler.**
   - `addresses.rs` (`Step`, `relation`, `class`).
-  - `tokens.rs` `cut_down`, `mended_at` and `piece_at` become loops
+  - `tokens/` `cut_down`, `mended_at` and `piece_at` become loops
     over steps.
   - `form.rs` and its matches in the kernel.
 - **Rows.**
@@ -506,7 +506,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Library and model.** The range laws in `memory.lus`, as rules.
 - **Needs.** Units 26 and 31.
 - **Size.** M, about 2,500 lines (`s3 f2`: `addresses.rs` doubles from
-  200 lines, about 250 generalized in `tokens.rs`; `s1 f7` small to
+  200 lines, about 250 generalized in `tokens/`; `s1 f7` small to
   medium).
 
 #### 34. Arrays by range and by cell
@@ -1211,7 +1211,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | A use of a refined local sent along its fields to the branch's field local | kernel `count.rs` (`used`, `through_refined`) | 37 (done) |
 | Which fields of a record a write changes, one rule for the use whole and the mend | elab `pieces.rs` (`unwritten`) | 37 (done) | 38 | 19, 21, 40 |
 | A constant as the root of a place (`places::Root::Constant`, `At::Constant`); every read takes its equation apart in one place (`places::known_read`); the field of a record in a cell (`cells::field`: `Field::Cell` or `Field::Content`) | elab `places.rs`, `cells.rs` | 14 (done) | 36, 38, 46, 47 |
-| A `Frozen` at or above the address asked answers a request (`tokens::thawed`, through `addresses::relation`) | elab `tokens.rs` | 14 (done) | 16, 26, 33, 34 |
+| A `Frozen` at or above the address asked answers a request (`tokens::thawed`, through `addresses::relation`) | elab `tokens/frozen.rs` | 14 (done) | 16, 26, 33, 34 |
 | `outer` typed as the record's address (`Known::Outer`, `Wrong::NotAFieldAddress`); `pack` and `unpack` known to the kernel (`Known::Packing`, `Run::packing`, which unit 23 folds into `Stating::Packing`); the frame of `Unaligned(R)`; the value form `AddressAtOffset` | kernel `known.rs`, `cells.rs`, `run.rs` | 14 (done) | 23, 47, 48 |
 | What the checker computes and where: `Known::StaticAddress`, `Check::compiled_here`, `Check::computed_here`, the walk's `HoldsChosen`; a path the checker cannot decide is `StuckAt::Path`, read where a constant is computed (`stuck_at`); what is chosen at compile time is one rule, `Check::chooses_at_compile_time`, which the elaborator asks of a signature | kernel `known.rs`, `count.rs`, `walk.rs`, `constant.rs` | 9, 9b | 10, 40, 46 |
 | `Place { root, steps }`: a field, an index or `.dereference`, each step decided by its kind and the type it reaches; three consumers (read, write, `.pointer`) | elab `places.rs` | 13 (done) | 14, 26 (forgetting at an index), 36, 37, 38, 46 (a static root), 47 (bytes) |
@@ -1230,8 +1230,8 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | The atomic region: `Known::Opened`, `Known::Instruction`; `Check::called` with `(runs_action, runs)` and the instruction; `walk::Holds(Sought)`; `Check::jumps_to`; `Paths::never_returns` | kernel | 21 (done) | 19, 40, 44, 60 |
 | A proof as parts, written once (`deciders::proved`, `Goal::part`, `ProofStep.names`); proof by cases, a stage after any decider that fails, with the bounds of each atom before the product (`cases.rs`); a disjunction (`disjunction.rs`); `Check::constructors_split`; `decide(P)` (`decide.rs`, `decision_value`) | elab `deciders.rs`, `cases.rs`, `disjunction.rs`, `decide.rs`; kernel | 24 (done) | 25, 27, 28, 30, 31, 32 |
 | The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted. `Elaboration::instance(slot) -> InTable::{Declared(block or none, member), RestsOn(name, Failure), Absent}`, with `operators::slot_of(type)` and `operators::applied(target, at)`; every place that decides a hole asks the table first. Kernel: the instance's member states `Known::Instance { judgment, former }`, checked at admission; `Check::instance_at(judgment, former_block, former_member) -> Option<Value>`; the mention keyed by `Stating::Instance(judgment)`. `Judgment` is in `luminus_terms`: a unit that adds a judgment adds its variant there. `unit-25-instance-roles.py` rewrites `#[role(x_of_y), instance]` as `#[instance]` | elab `names.rs`, `operators.rs`; kernel `run.rs`, `known.rs`; `luminus_terms` | 25 | 19, 20, 26 (instances of judgments), 34, 47, 49 |
-| Moves of a token as calls through traits | elab `tokens.rs` (`halved`, `joined`, `emptied`, `thawed`) | 26 | 34, 35, 47 |
-| The search: candidates, fixed arguments, requests | elab `tokens.rs` (`read`) | 16, then 16b | 26, 33, 34, 35, 40, 41, 47 |
+| Moves of a token as calls through traits | elab `tokens/moves.rs`, `tokens/mod.rs` (`halved`, `joined`, `part_taken`), `tokens/mend.rs` (`emptied`), `tokens/frozen.rs` (`thawed`) | 26 | 34, 35, 47 |
+| The search: a request read (`request.rs`, `read`, `Asked { types }`), each fixed argument by conversion then decided equality (`same_argument`, `answering`), facts (`facts.rs`), the requests of a call planned before any move: one candidate first, fixed parts, shares (`mod.rs`, `search_call`, `shared`), a fixed part's rest `part_rest` of `memory.lus`, a token cast in front (`address.rs`, `cast_in_front`) | elab `tokens/` | 16 (done), then 16b | 26, 33, 34, 35, 40, 41, 47 |
 | Meetings: anti-unification at the ends of a block and a `match`, the read back over a variable; the destination of a block by its node (`loops::hand_on`, `ends_at`); a level of the writer (`loops::WriterLevel`) | elab `meetings.rs`, `paths.rs`, `loops.rs` | 15 (done) | 41 (a loop's head), 42 (logs) |
 | A part decided unless a loop carries it (`meetings::decided_unless_carried`); a branch no value reaches gives its result by refutation | elab `meetings.rs` | 15 (done) | 41, 42 |
 | `Check::inferable_term`, `Check::motive_matters`; the count's `splices` | kernel | 15 (done) | 19, 21, 40, 41 |
@@ -1267,7 +1267,7 @@ test, since it already works on the messages and what each code shows.
 "Stands on" is what exists that it can use instead of writing again. "Meets" is the units
 that change the same mechanism or the same large file:
 - elab: `equality.rs`, `rows.rs`, `loops.rs`,
-  `definition.rs`, `tokens.rs`, `unify.rs`;
+  `definition.rs`, `tokens/`, `unify.rs`;
 - kernel: `typing.rs`, `count.rs`, `convert.rs`, `layout.rs`.
 
 Unit 17's step 2 renames `Name` to `Role` across about 790 uses in 18
@@ -1285,8 +1285,8 @@ that rename, so it lands alone and early.
 | 12 loops | `Context`, `Logs` (11), places (13) | 13, 15, 41 (`loops.rs`); 21 (`count.rs`) |
 | 14 rest of paths | places (13) | 36, 38, 46 (`places.rs`); 37 (the fields of a value by its constructor, in `cells.rs`, `places.rs`) |
 | 15 meetings | `Context` (11) | 12, 41 (`loops.rs`); 42 (`meetings.rs`) |
-| 16 the search | `Unknowns` (11), entries (8) | 8, 18 (`unify.rs`); 16b, 26, 33 (`tokens.rs`) |
-| 16b any head | the search (16) | 26, 33, 34 (`tokens.rs`) |
+| 16 the search | `Unknowns` (11), entries (8) | 8, 18 (`unify.rs`); 16b, 26, 33 (`tokens/`) |
+| 16b any head | the search (16) | 26, 33, 34 (`tokens/`) |
 | 17b roles' types | roles (17) | 31, 47, 48 (the lemmas that become rules or instances) |
 | 18 deciders | roles (17), entries (8) | 8, 16, 28, 30 (`unify.rs`); 27, 28 (`equality.rs`) |
 | 19 judgments I | the walk (3), roles, deciders (18), the engine (21), what a mark changes (5), `Check::instance_at` (25) | 20 (`walk.rs`, `definition.rs`); 37, 40 (`count.rs`) |
@@ -1295,15 +1295,15 @@ that rename, so it lands alone and early.
 | 23 numbers | roles (17) | 3, 33 (`form.rs`); 17 (`state_known`); `typing.rs` |
 | 24 cases | deciders (18) | 30, 31 |
 | 25 instances | the attribute table (1), roles, numbers (23) | 26, 49 (`operators.rs`) |
-| 26 moves | `Elaboration::instance` and `Check::instance_at` (25), declared leaves (20), the search (16b) | 33, 34, 47 (`tokens.rs`) |
+| 26 moves | `Elaboration::instance` and `Check::instance_at` (25), declared leaves (20), the search (16b) | 33, 34, 47 (`tokens/`) |
 | 27 casts | deciders (18) | 28 (`equality.rs`); `casts.rs` |
 | 28 shared equalities | deciders, numbers (23) | 27 (`equality.rs`); 18, 30 (`unify.rs`) |
 | 29 views | numbers (23), the attribute table | 5, 52 (`convert.rs`) |
 | 30 literals at keys | numbers, cases (24) | 28 (`unify.rs`); 9 (`literals.rs`) |
 | 31 rules with conditions | roles, cases (24) | 32 (`contents.rs`) |
 | 32 `Full`, `Filled` | rules (31), deciders | 31, 48 |
-| 33 steps of an address | moves (26), rules (31) | 26, 34 (`tokens.rs`, `addresses.rs`); 23 (`form.rs`) |
-| 34 arrays | steps (33), instances (25) | 35, 47 (`tokens.rs`) |
+| 33 steps of an address | moves (26), rules (31) | 26, 34 (`tokens/`, `addresses.rs`); 23 (`form.rs`) |
+| 34 arrays | steps (33), instances (25) | 35, 47 (`tokens/`) |
 | 35 facts | arrays (34) | 34, 47 |
 | 36 some-types | places (13), steps (33), the layout decoder (39) | 14, 38 (`places.rs`); 37 (the fields of a value by its constructor) |
 | 37 records by branch | places (13), rule 5 (4): `Check::built` | 4, 38 (`rows.rs`) |
@@ -1316,7 +1316,7 @@ that rename, so it lands alone and early.
 | 44 waits I | the walk's property (20), measures (43), lambdas (40) | 43, 45 |
 | 45 waits II | logs (42), waits I (44) | 44 |
 | 46 static memory | places (13), roles (17) | 14 (`places.rs`) |
-| 47 bytes | moves (26), steps (33), rules (31) | 34, 35 (`tokens.rs`); 48 |
+| 47 bytes | moves (26), steps (33), rules (31) | 34, 35 (`tokens/`); 48 |
 | 48 the rest of `Valid` | the layout decoder (39), `Full` (32), bytes (47) | 47 |
 | 49 vectors | instances (25), the layout decoder (39), the C prototype (7) | 39 |
 | 50 the command | `Limits` (2), `FixRound` | none |
@@ -1347,7 +1347,7 @@ Until then every unit of stages 1 and 2 that can run, runs.
 
 These share a large file, so one after another saves rebases:
 - 16 and 18, both in `unify.rs`. 18 started first, so 16 waits for it.
-- 16, 16b, 26, 33, 34, 35 and 47, all in `tokens.rs`.
+- 16, 16b, 26, 33, 34, 35 and 47, all in `tokens/`.
 - 16, 19, 21 and 40, all in `count.rs`. 21's engine comes before 19 and
   40 extend it, and before 16 moves the search's support out of
   `count.rs`.
