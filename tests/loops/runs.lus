@@ -38,14 +38,18 @@ pick = function (flag: Flag, a: u64, b: u64) -> u64 {
 };
 
 // Loops nest: the inner one ends the outer one's body, so a call of
-// either is a jump, and `break` leaves the one it names.
+// either is a jump, and `break` leaves the one it names. The inner loop
+// writes `row`, so a call of `outer` from it knows of `row` what its
+// invariants state, and a `ghost` copy names `row` at the head of the
+// outer turn (values.md, How it ends).
 rows = function (height: u64, width: u64) -> u64 {
     row = height;
     seen: u64 = 0;
     loop outer {
         .Yes = 0 < row else { .No { outer.break(seen) } };
         column = width;
-        loop inner {
+        head_row: ghost u64 = row;
+        loop inner (same: row == head_row, positive: 0 < row) {
             .Yes = 0 < column else {
                 .No {
                     mutable row = row - 1;

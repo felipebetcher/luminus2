@@ -105,6 +105,18 @@ pub(crate) fn closed<'s, T>(check: &mut Ck<'s>, walk: impl FnOnce(&mut Ck<'s>) -
 
 /// Takes the sequence of the innermost front, to add a statement to it.
 /// The front is closed until `put` gives the sequence back.
+/// Whether a part walked where nothing runs may be bound in front of the
+/// statement in work of the innermost front: one where nothing runs, the
+/// part in no type of it (`Check::erased_in_front_of`).
+pub(crate) fn erased_statement_here(check: &Ck<'_>) -> bool {
+    let depth = match check.run().context.last::<Front>() {
+        Some(Front::Writing(writing)) => writing.statement,
+        Some(Front::Body(_, begun, _, _)) => *begun,
+        Some(Front::Closed) | None => return false,
+    };
+    check.erased_in_front_of(depth)
+}
+
 pub(crate) fn take<'s>(check: &mut Ck<'s>) -> Option<Writing<'s>> {
     let front = check.run_mut().context.last_mut::<Front>()?;
     match std::mem::replace(front, Front::Closed) {

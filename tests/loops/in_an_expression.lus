@@ -6,11 +6,15 @@
 counted = function (n: u64) -> Natural {
     m = n;
     c: Natural = 0;
+    // What the part writes it writes a fuel beside: the label after it
+    // knows of `m` only its type (values.md, How it ends).
+    fuel = every_natural_is_accessible(n = natural(m));
     loop again {
         mutable c = c + match 0 < m {
             .No { again.break(c) }
             .Yes {
                 mutable m = m - 1;
+                mutable fuel = fuel.below(_);
                 // The `c` before the `match` is the one before it ran.
                 mutable c = 10;
                 1
@@ -21,15 +25,19 @@ counted = function (n: u64) -> Natural {
 };
 same: Equal(counted(2), 2) = .Reflexivity;
 
-peel = function (n: u64) -> u64 { n };
+peel = function (T: free Type = _, x: T) -> T { x };
 in_an_argument = function (n: u64) -> u64 {
     m = n;
     loop again {
-        peeled = peel(n = match 0 < m {
+        // The value the label is given carries what the end knew.
+        peeled = peel(T = (value: u64, smaller: value < m), x = match 0 < m {
             .No { again.break(m) }
-            .Yes { m - 1 }
+            .Yes {
+                less = m - 1;
+                (value = less, smaller = _)
+            }
         });
-        mutable m = peeled;
+        mutable m = peeled.value;
         again()
     }
 };
@@ -38,8 +46,9 @@ in_an_argument = function (n: u64) -> u64 {
 first_zero = function (n: u64) -> Natural {
     m = n;
     k: Natural = 0;
+    fuel = every_natural_is_accessible(n = natural(m));
     loop again {
-        mutable k = { .No = 0 < m else { .Yes { mutable m = m - 1; 1 } }; again.break(k) } + k;
+        mutable k = { .No = 0 < m else { .Yes { mutable m = m - 1; mutable fuel = fuel.below(_); 1 } }; again.break(k) } + k;
         again()
     }
 };

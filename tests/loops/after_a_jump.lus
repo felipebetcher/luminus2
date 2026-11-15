@@ -1,6 +1,10 @@
 // A part that jumps out of itself, with code after it: the code after it
 // is a label, the rest of its sequence, called at each end of the part
 // that does not jump (`language/values.md`, `loop`, The translation).
+// The label is a function of the values it reads, so a fact the end
+// that calls it knew, as `0 < n`, reaches it in the type of a value it
+// is given, as `smaller`, or a part that writes a variable writes a fuel
+// beside it (values.md, How it ends).
 
 Token = linear type { Made };
 
@@ -11,12 +15,12 @@ skip = function (start: u64) -> u64 {
     n = start;
     total: u64 = 0;
     loop walk {
-        less = match 0 < n {
+        less: (value: u64, smaller: value < n) = match 0 < n {
             .No { walk.break(total) }
-            .Yes { n - 1 }
+            .Yes { (value = n - 1, smaller = _) }
         };
         mutable total = wrapping_sum(a = total, b = 1).sum;
-        mutable n = less;
+        mutable n = less.value;
         walk()
     }
 };
@@ -26,10 +30,14 @@ skip = function (start: u64) -> u64 {
 written = function (start: u64) -> u64 {
     n = start;
     seen: u64 = 0;
+    fuel = every_natural_is_accessible(n = natural(n));
     loop walk {
         match 0 < n {
             .No { walk.break(seen) }
-            .Yes { mutable n = n - 1; }
+            .Yes {
+                mutable n = n - 1;
+                mutable fuel = fuel.below(_);
+            }
         };
         mutable seen = wrapping_sum(a = seen, b = 1).sum;
         walk()
@@ -41,15 +49,15 @@ written = function (start: u64) -> u64 {
 twice = function (start: u64) -> u64 {
     n = start;
     loop walk {
-        first = match 0 < n {
+        first: (value: u64, smaller: value < n) = match 0 < n {
             .No { walk.break(0) }
-            .Yes { n - 1 }
+            .Yes { (value = n - 1, smaller = _) }
         };
-        second = match 0 < first {
+        second: (value: u64, smaller: value < n) = match 0 < first.value {
             .No { walk.break(1) }
-            .Yes { first - 1 }
+            .Yes { (value = first.value - 1, smaller = _) }
         };
-        mutable n = second;
+        mutable n = second.value;
         walk()
     }
 };
@@ -59,9 +67,9 @@ rows = function (height: u64, width: u64) -> u64 {
     row = height;
     seen: u64 = 0;
     loop outer {
-        above = match 0 < row {
+        above: (value: u64, smaller: value < row) = match 0 < row {
             .No { outer.break(seen) }
-            .Yes { row - 1 }
+            .Yes { (value = row - 1, smaller = _) }
         };
         column = width;
         loop inner {
@@ -78,7 +86,7 @@ rows = function (height: u64, width: u64) -> u64 {
                 }
             }
         };
-        mutable row = above;
+        mutable row = above.value;
         outer()
     }
 };
@@ -88,12 +96,12 @@ rows = function (height: u64, width: u64) -> u64 {
 carried = function (start: u64, token: Token) -> Token {
     n = start;
     loop walk {
-        less = match 0 < n {
+        less: (value: u64, smaller: value < n) = match 0 < n {
             .No { walk.break(token) }
-            .Yes { n - 1 }
+            .Yes { (value = n - 1, smaller = _) }
         };
         mutable token = pass(token);
-        mutable n = less;
+        mutable n = less.value;
         walk()
     }
 };

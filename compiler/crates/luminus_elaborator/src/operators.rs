@@ -1772,12 +1772,16 @@ fn machine_result(
     began: &luminus_kernel::Began,
     typed: Typed<Unknown>,
 ) -> Elab<Typed<Unknown>> {
-    // Where nothing runs, and in what the checker computes, the top
-    // level among it, the call stands in place.
-    let in_place = matches!(
-        check.standing(),
-        Standing::Erased | Standing::Constant { .. }
-    ) || !check.run().context.any::<crate::front::Front>();
+    // In what the checker computes, the top level among it, the call
+    // stands in place; and where nothing runs, but in a statement of its
+    // own there: in a type or an erased argument it is the call in
+    // place, and its equation is no hypothesis (`language/values.md`,
+    // Hoisting).
+    let in_place = match check.standing() {
+        Standing::Constant { .. } => true,
+        Standing::Erased => !crate::front::erased_statement_here(check),
+        _ => false,
+    } || !check.run().context.any::<crate::front::Front>();
     let typed = if in_place {
         typed
     } else {

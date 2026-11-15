@@ -252,9 +252,10 @@ pub enum StuckAt<U> {
 pub struct Subject(Option<u32>, Raised, std::marker::PhantomData<*const ()>);
 
 /// Where a statement of the sequence in work began: the event that marks
-/// it in the log, where something is counted (`Check::statement_depth`).
+/// it in the log, where something is counted (`Check::statement_depth`),
+/// and how many erased positions stood around it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct StatementDepth(Option<u32>);
+pub struct StatementDepth(Option<u32>, u32);
 
 /// A subject kept across the closures of a rule that takes it later,
 /// with the part it stands for (`Typed::kept`): whoever keeps one is
@@ -2122,10 +2123,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// keeps how many positions stand there. O(1).
     pub fn statement_depth(&mut self) -> StatementDepth {
         if self.count.erased > 0 {
-            return StatementDepth(None);
+            return StatementDepth(None, self.count.erased);
         }
         self.count.events.push(Event::Begins);
-        StatementDepth(Some(self.count.events.len() as u32 - 1))
+        StatementDepth(Some(self.count.events.len() as u32 - 1), 0)
+    }
+
+    /// Whether a part walked now, where nothing runs, may be bound in
+    /// front of the statement that began at `depth`: that statement is
+    /// one where nothing runs, and the part stands in no type it opened
+    /// since. A part in a type, or in an erased argument of a statement
+    /// that runs, has no statement there. O(1).
+    #[must_use]
+    pub fn erased_in_front_of(&self, depth: StatementDepth) -> bool {
+        depth.1 > 0 && self.count.types.is_none_or(|types| types <= depth.1)
     }
 
     /// Writes a statement bound in front of the statement in work, which
