@@ -110,7 +110,9 @@ elaborator's answers above it (`Failure::Refuted`, `Quietly`,
   final. `casts.rs`, `of_type`, answers yes where the type of a side is
   not known. Each says "no" or "yes" of something that may still change.
   **[read]** The programs below are what this review expects to show
-  each; **none was run**. Each uses the shape of
+  each. Unit 62 ran them on `78143195`: the three marked **run** show
+  the defect, each with its control, the unknown known in time, passing;
+  the others are marked as they stand. Each uses the shape of
   `tests/elaboration/waiting.lus`, `at_last`: `Sized(add(?n, 2))` against
   `Sized(add(k, 2))` waits, since the `match` of `add` looks at the
   unknown, and `?n` is solved only when the definition ends. Until then
@@ -118,9 +120,9 @@ elaborator's answers above it (`Failure::Refuted`, `Quietly`,
   `half_of(k)` and `step(k)` the number both branches give, and the
   hypothesis gives the rest.
 
-  `tokens/moves.rs:69`. Correct: accepted. Expected today: LUS4019 at
-  `keep`, the part asked found short of the part held before `big` can
-  be read.
+  `tokens/moves.rs:69`, **run**: LUS4019 at `keep`, the part asked
+  found short of the part held before `big` can be read; with
+  `at_most(n = k, ...)` it passes. Correct: accepted.
 
   ```lus
   (Pointer, Access, Part) = std.memory;
@@ -141,9 +143,12 @@ elaborator's answers above it (`Failure::Refuted`, `Quietly`,
   };
   ```
 
-  `measure.rs`. Correct: accepted, `count` goes down by `s`, which
-  `big` shows is at least one. Expected today: LUS5005 at the loop: the
-  measure is decided when the body is walked, before `?n` is solved.
+  `measure.rs`, not run as it stands. Correct: accepted, `count` goes
+  down by `s`, which `big` shows is at least one. Expected today:
+  LUS5005 at the loop: the measure is decided when the body is walked,
+  before `?n` is solved. The first version tested `0 < count` and was
+  refused at `count - s` (LUS3001, `s <= count` does not follow), which
+  shows nothing of the measure; the test is now `s <= count`.
 
   ```lus
   Sized = type (size: Natural) { Make };
@@ -157,21 +162,21 @@ elaborator's answers above it (`Failure::Refuted`, `Quietly`,
       big = at_least(n = _, sized = sized, s = s);
       count = s;
       loop again {
-          .Yes = 0 < count else { .No { count } };
+          .Yes = s <= count else { .No { count } };
           mutable count = count - s;
           again()
       }
   };
   ```
 
-  `rows.rs:2266`. The unknown here is the type of a number, fixed by a
-  later argument (`tests/literals/numbers.lus`, `waited`). Correct:
-  accepted, once `T` is `u16` the branch at two related values is one
-  value by the equation `Same` gives. Expected today: LUS2002 at the
-  `match`, since the proof that related values give one value is
-  decided quietly while `T` is open. With the arguments swapped,
-  `pair(first = high, second = match ...)`, `T` is known first and the
-  program is accepted: the answer follows the order.
+  `rows.rs:2266`, **run**: LUS2002 at the `match`, since the proof that
+  related values give one value is decided quietly while `T` is open;
+  with the arguments swapped, `pair(first = high, second = match ...)`,
+  `T` is known first and it passes: the answer follows the order. The
+  unknown here is the type of a number, fixed by a later argument
+  (`tests/literals/numbers.lus`, `waited`). Correct: accepted, once `T`
+  is `u16` the branch at two related values is one value by the
+  equation `Same` gives.
 
   ```lus
   Same = function (a: Natural, b: Natural) -> proposition Type { a == b };
@@ -183,13 +188,11 @@ elaborator's answers above it (`Failure::Refuted`, `Quietly`,
   };
   ```
 
-  `casts.rs`, `decided_equation`. `pick(k)` is 1 or 2 by `k`, so only
-  the hypothesis proves `pick(k) == 1`. Correct: accepted, `x` cast
-  along `same` once `?n` is `k`. Expected today: LUS2001 at `x`: the
+  `casts.rs`, `decided_equation`, **run**: LUS2001 at `x`: the
   hypothesis reads `?n` when the cast is asked, so the quiet goal fails
-  and no cast is made. Where the search of an equation in scope
-  (`equation_in_scope`) solves `?n` by comparing `pick(?n)` with
-  `pick(k)`, the program passes and shows nothing.
+  and no cast is made; with `one(n = k, ...)` it passes. `pick(k)` is 1
+  or 2 by `k`, so only the hypothesis proves `pick(k) == 1`. Correct:
+  accepted, `x` cast along `same` once `?n` is `k`.
 
   ```lus
   Sized = type (size: Natural) { Make };
@@ -212,36 +215,15 @@ elaborator's answers above it (`Failure::Refuted`, `Quietly`,
   outer goal wait. Latent: it holds only while the unknown is in the
   outer goal.
 
-  `casts.rs`, `of_type`. Not an unknown: a side whose type `type_of`
-  does not find (a tuple type, a function type) is taken as of the type
-  `of`. Correct: LUS2001 at `x`, as `two_types` in
-  `tests/equality/casts_of_one_type.lus`. Expected today: the goal
-  `Equal(free Type, (t: Type), G(a))` is stated though `(t: Type)` is no
-  `free Type`, the contradiction in scope proves it, and the kernel
-  refuses the cast: LUS7001 or a bare mismatch, unit 27's defect by
-  another side.
-
-  ```lus
-  Meeting = free type { Here, There };
-  external meeting_where: function () -> Meeting;
-
-  tuple_side = ghost function (
-      G: function (n: Natural) -> free Type,
-      a: Natural,
-      x: (t: Type),
-      y: G(a),
-  ) -> G(a) {
-      match meeting_where() {
-          .Here {
-              match meeting_where() {
-                  .Here { y }
-                  .There { x } //~ ERROR LUS2001
-              }
-          }
-          .There { y }
-      }
-  };
-  ```
+  `casts.rs`, `of_type`, no program. It answers yes where `type_of`
+  does not find the type of a side (a tuple type, a function type), so
+  an equation can be stated at a type one side does not have, unit 27's
+  defect by another side. The program written for it, a tuple type
+  `(t: Type)` against `G(a)` of type `free Type`, is refused for its
+  class before any equation is stated (LUS2019 at `x`, run by unit 62),
+  so it shows nothing. A side with no head type, of the class of `of`
+  but of another type, is what a program needs; none is known. Under
+  this cause's change `of_type` answers "not known" there, not yes.
 
 *An attempt given up.*
 - Unit 18: five sites gave up an attempt and passed its stop on, losing
