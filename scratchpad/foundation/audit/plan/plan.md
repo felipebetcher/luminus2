@@ -21,6 +21,50 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 ---
 
+## 0. The structure, before any unit
+
+The user's order: the defects of structure the reviews and the joining
+of the branches showed are fixed first, one at a time, in this order.
+The units of §1 start after them. Each piece ends with what refuses the
+defect written again (`units.md`), and starts from a program or a
+measure that shows it. `audit/s4/review.md` holds the causes with their
+instances.
+
+1. **An answer carries what it read** (cause 1): steps 2 and 3 of unit
+   62, below and in `scratchpad/foundation/unit-62.md`. The quiet
+   callers that take `Quietly::Blocked` for a failure (`measure.rs`,
+   `contents.rs`, `tokens/request.rs`) wait. Units 26, 33, 40 and 41
+   stand on it.
+2. **A use is counted where the value ends, not where it was walked.**
+   `only = function (count: ghost Natural) -> u64 { match count { other
+   { 0 } } };` is LUS4001 and `other = count; 0` passes, with one term
+   written for both: the scrutinee is walked before its rows are read,
+   its use logged at that position, and a row that only names it binds
+   the walked part (`rows.rs`, `bind_place` and `root`; the statement
+   binds inside its binder, `statements.rs`, `bound`). Units 40, 41 and
+   42 are in the count.
+3. **The cost follows what is read.**
+   - `Check::waits_whole` (`convert.rs`) marks one level of a spine
+     where any rule of computation is in force in the run, which is
+     every run: O(depth²). `two_values_that_wait_through_deep_spines_are_compared`
+     takes 85 s, and 10 s with the whole spine marked. "Whole" is to be
+     decided by the heads on the way, not by the run.
+   - Taking up a walk costs the body around it: 500 branches after
+     20,000 statements take 22 s
+     (`a_long_body_and_a_wide_match_are_counted_in_what_is_written`).
+   - The meetings net checks a whole program again for each rewrite:
+     most of the closing run. Measure first what repeats.
+4. **One decision in one place, enforced** (causes 2 and 3, and the
+   table of principles in the review, "What refuses each kind"). Known
+   today: three answers to "this value is closed" in the kernel
+   (`constant.rs` `is_constant`; `replay/closed.rs`; `replay.rs`
+   `closed_by_origin`); the stages of the end of a statement written
+   three times in `unify.rs` (step 2 of unit 62 takes these); the
+   places of `refusals.rs` numbered by hand. Each principle of
+   `CLAUDE.md` with nothing that fails when it is broken gets a type, a
+   lint or a row, or the reason none can be written.
+5. **Tables of the compiler that repeat the library** (cause 4).
+
 ## 1. The units, in order
 
 ### Stage 1: defects, and the structures their fixes need
@@ -974,11 +1018,11 @@ that rename, so it lands alone and early.
 
 ### What may run side by side
 
-Each lane is a chain: a unit starts when the unit before it in its lane
-has landed, and when its other needs have landed, named in brackets. Two
-units in different lanes do not rewrite the same large file at the same
-time. Done, and so out of the lanes: units with no section left. How
-many run at once is the user's to say.
+One piece of work runs at a time, on the Mac (`units.md`). The lanes
+below are the order within each subject: a unit starts when the unit
+before it in its lane has landed, and when its other needs have landed,
+named in brackets. Done, and so out of the lanes: units with no section
+left.
 
 1. **Copies and cells:** 36 [33] → 38 [33] → 49
 2. **The search:** 26 [62] → 33 → 34 → 35 → 47 → 48

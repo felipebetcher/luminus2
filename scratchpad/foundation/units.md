@@ -14,7 +14,7 @@ needs built first. `audit/` holds what the plan cites:
 - `owed.md`: what the phases before the plan owed.
 
 Session #494 coordinates: it starts the sessions, reads their plans, and
-lands what they build.
+reads the diff of what they land.
 
 ## How a unit runs
 
@@ -52,8 +52,8 @@ private to its one maker, a value a function must be given), a lint
 (`luminus_cli/tests/structure.rs`: `DECIDERS` lists each question that
 has one answerer and who may match its pattern). The report names, for
 each defect, which of these now refuses it; a defect with none is not
-fixed, and says why none can be written. #1011 reads the diff of each
-closing unit for this.
+fixed, and says why none can be written. The coordinator reads the diff
+of what lands for this.
 
 Where it is another
 unit's subject and too large to carry, tell the coordinator the cause
@@ -86,14 +86,8 @@ called by. What exists is in `compiler/architecture.md` and in the
 falls short, change it rather than write one beside it or work around
 it. Every part of the codebase is yours to change, whichever unit built
 it: the right change at its cause, in the kernel or in another unit's
-module, is the work. No one's leave is needed. What is needed is that
-the others hear of it: when you change the shape or the meaning of
-something another unit calls, tell the coordinator in a line as soon as
-you know, and it tells the sessions that build on it, so they meet a
-change they expect and not a conflict. The plan (`audit/plan/plan.md`,
-"What is shared") says which units build on each shared mechanism. What
-you add for others gets its line in those documents in the commit that
-lands it.
+module, is the work. No one's leave is needed. What you add for others
+gets its line in those documents in the commit that lands it.
 
 Send your plan to the coordinator (#494) when it is written, and go on
 building: it reads the plan, and writes only where something in it is
@@ -108,93 +102,35 @@ the unit closes, what is still true moves next to the code or the rule
 it is about, and the file is deleted. Every file here says what is true
 now: what was done, moved or tried is in git.
 
-Units run side by side, each on its own branch, `unit/N`, cut from
-`main`. Commit there as you go, and rebase often while you work
-(`sh scratchpad/foundation/ask.sh --stand`, on `main` with what is about
-to land), which costs no test and lets you meet the others' changes
-early. A list every unit adds to (`DECIDERS` and its like, a table of a
-document) is kept in order, and a new entry goes at its place in the
-order and not at the end: entries added at the end by two units conflict
-every time. Land once, when the rows of the unit pass: a landing takes 15 to
-40 minutes in which your machine tests and you build nothing, so a unit
-that lands in three steps spends most of its time waiting. A part lands
-before the rest only where another unit that is running waits for it,
-and the coordinator says so. A change that renames across files lands
-with the script that does it, beside its plan, runnable from the root
-and safe to run twice: a branch still open runs it on its own tip before
-it rebases over it.
+One piece of work runs at a time, on the Mac, in the worktree
+`/Users/me/dev/luminus2-wt/work`, which keeps its build from one piece
+to the next. Cut a branch there from `main` and commit as you go:
 
-A queue lands the work (`land.py` beside this file); no session and no
-coordinator moves `main` by hand. The queue only orders: every test runs
-on the machine of the session that asks. To land a step, with it
-committed:
+    cd /Users/me/dev/luminus2-wt/work
+    git switch -c <name> main
 
-    sh scratchpad/foundation/ask.sh unit N, <what lands>
+While you iterate, run the one test a change concerns. When the work is
+whole, run `compiler/check.sh`, about two minutes, and then the closing
+run (`tests/CLAUDE.md`), seven to ten, each once and one at a time, in
+the background. With both passing on the commit that is to land, and
+the tree clean, land it:
 
-Run it in the background, with the longest limit a background command
-takes (two hours: a request behind others can wait past one), and go on
-with what needs no build: it leaves your tree and your branch as they
-are, and its end wakes you with what happened. While it tests, the
-machine's cores are its own. A build or a test of yours beside it makes
-both several times slower, and a place whose result does not come in 45
-minutes is refused. It pushes
-the branch that is checked out; where the branch you were given to push
-has another name, give it (`BRANCH=unit/N-suffix sh ...`). It holds that
-branch on origin until it ends, so commit as you go and push nothing
-meanwhile: a push withdraws the request. Where the end of a turn counts
-commits not pushed while it runs, they are the request's: that is
-expected, and asks for no push and no report.
+    git -C /Users/me/dev/luminus2 merge --ff-only <name>
+    git -C /Users/me/dev/luminus2 push origin main
 
-It works in a tree of its own (`~/land-test`), with its logs in
-`~/land-check.log` and `~/land-closing.log`:
+Then report. A commit on `main` by hand of a path a test reads is
+refused by the hook: `main` moves only by this merge.
 
-1. It rebases your commit on the top of the stack (`origin/round`:
-   `main` with the requests ahead of yours) and runs `compiler/check.sh`
-   on it, which takes minutes. Where it does not rebase or does not
-   pass, it ends there, `refused here`: nothing was asked, and no other
-   session waited on it.
-2. It asks.
-3. The queue gives `ask.sh` the commit of its place to test: `main`
-   with the work of the requests ahead of yours and yours. The test of
-   a place is the closing run, after `check.sh` where the place holds
-   more than step 1 checked. A place that passes lands, with every place
-   under it. A place that fails over one that passed is refused, and
-   what was above it is stacked and tested again without it.
-
-So the closing run, which is most of a landing, runs once, and it is
-`ask.sh`'s: run it yourself only to find a failure it reported, and do
-not run `check.sh` before you ask, since step 1 is that.
-
-`landed` gives the commit `main` is at: rebase on it and go on. `refused`
-says why, a conflict with its files or the test that failed with its
-lines; both are yours to fix. A conflict is with `main` or with a
-request ahead of yours that has not landed yet, and you do not wait for
-that one to land:
-
-    sh scratchpad/foundation/ask.sh --stand
-
-rebases your branch on the top of the stack, where the other work is.
-Resolve there, reading what the other unit did before you choose, since
-both changes have to stand, and ask again: your work is then tested
-beside the requests it conflicts with. Under your commits it leaves an
-empty commit, `stand: ...`, which marks where your work begins: what is
-under it belongs to the others and lands with them, never through you.
-Rebase with `--stand` from then on, while you work as well. A branch
-refused for a conflict asks without `check.sh` first the next time, so
-ask again soon. When the last part has landed, report; the coordinator
-marks the unit done in the plan.
+A change that fixes a defect lands with what refuses it (above), in the
+same commit. A list every piece adds to (`DECIDERS` and its like, a
+table of a document) is kept in order.
 
 The report is read by someone who saw none of your work: what exists
 now, what you decided and why, what the plan has to change, and the
 defects you met with what in the structure let them be written.
 
-- In the cloud the machine is yours: 4 cores. A build from nothing takes
-  about a minute, `compiler/check.sh` about 3 and the closing run about 9,
-  so run those in the background; a command waited on in place stops at
-  10 minutes. There is no `/usr/bin/time`: time a step with `date`. A
-  session there pushes only the branch it was given, which may carry a
-  suffix after `unit/N`: push that one and name it in the report.
-- On the Mac other work runs beside you, so run one build or test at a
-  time there. `cargo` is in `~/.cargo/bin`.
+- The Mac has 10 cores, and other sessions share them: run one build or
+  test at a time. `cargo` is in `~/.cargo/bin`. A build from nothing
+  takes under a minute.
 - Research goes to in-process agents, not to other sessions: a session
   that starts sessions of its own pays two hand-offs for one question.
