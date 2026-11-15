@@ -1132,7 +1132,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             crate::rules::count::SubjectKind::Taken {
                 type_,
                 constructors: 1,
-                others: None,
+                environment: None,
             },
         );
     }

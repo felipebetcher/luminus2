@@ -24,10 +24,17 @@ Held = linear type (count: Natural) {
     More(n: Natural, token: Token): Self(.Successor(n)),
 };
 
-taken = function (n: Natural, held: Held(n)) -> Token {
-    match held {
-        .One(token) { token }
-        .More(n = _, token) { give(token) }
+// It has no tag, so a test that runs on its index tells which
+// constructor it holds.
+Size = free type { Small, Large };
+Sized = linear type (size: Size) {
+    Few(token: Token): Self(.Small),
+    Many(token: Token): Self(.Large),
+};
+taken = function (size: Size, held: Sized(size)) -> Token {
+    match size {
+        .Small { match held { .Few(token) { token } } }
+        .Large { match held { .Many(token) { give(token) } } }
     }
 };
 

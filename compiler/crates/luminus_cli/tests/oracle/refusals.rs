@@ -123,7 +123,7 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
             FaultKind::TokenWhereValueRuns => (43, Mutant),
             FaultKind::Captured => (44, Mutant),
             FaultKind::ErasedFunctionRuns => (45, Mutant),
-            FaultKind::MatchOnErased => (46, Mutant),
+            FaultKind::NothingToLookAt => (46, Mutant),
             FaultKind::NoTermWhereNothingRuns => (47, Mutant),
             FaultKind::CalledThroughNotKnown => (
                 48,
@@ -218,7 +218,7 @@ pub fn reasons() -> Vec<Wrong> {
         F::TokenWhereValueRuns,
         F::Captured,
         F::ErasedFunctionRuns,
-        F::MatchOnErased,
+        F::NothingToLookAt,
         F::NoTermWhereNothingRuns,
         F::CalledThroughNotKnown,
         F::MarkDoesNotFit,

@@ -34,7 +34,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
             Code::MayNotEndInErasedPosition
         }
         FaultKind::ErasedFunctionRuns => Code::ErasedDefinitionUsedAtRuntime,
-        FaultKind::MatchOnErased => Code::RuntimeMatchOnErasedValue,
+        FaultKind::NothingToLookAt => Code::MatchWithNothingToLookAt,
         FaultKind::NoTermWhereNothingRuns | FaultKind::CalledThroughNotKnown => Code::CallIsNoTerm,
         FaultKind::MarkDoesNotFit => Code::MarkDoesNotFit,
         FaultKind::FieldNotObjective => Code::FieldNotObjective,
@@ -96,8 +96,8 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         FaultKind::ErasedFunctionRuns => {
             "an erased function, or a declared value its name holds erased, is used here where code runs"
         }
-        FaultKind::MatchOnErased => {
-            "this value is not in the program, and its type has several constructors to tell apart"
+        FaultKind::NothingToLookAt => {
+            "no tag of this value is in the program, and two constructors of its type that can be built fit it"
         }
         FaultKind::NoTermWhereNothingRuns => {
             "this call is no term: it gives a new value each time it runs, and nothing runs here"

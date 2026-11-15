@@ -129,7 +129,7 @@ codes! {
     ArithmeticHoleNotDecided = 3008, Error, "an arithmetic hole is not decided", ["proofs.md#decided-arithmetic"];
     UsageDoesNotMatchClass = 4001, Error, "usage of a binder does not match its class", ["theory.md#classes", "values.md#loop", "library.md#main"];
     ErasedDefinitionUsedAtRuntime = 4002, Error, "an erased definition is used at runtime", ["theory.md#where-marks-are-written"];
-    RuntimeMatchOnErasedValue = 4003, Error, "a runtime match on an erased value", ["theory.md#rules"];
+    MatchWithNothingToLookAt = 4003, Error, "a match that runs has nothing to look at", ["theory.md#rules"];
     CaptureOfRuntimeVariable = 4004, Error, "a lambda or a local function captures a runtime variable", ["syntax.md#functions"];
     ReadOfCellNotFull = 4005, Error, "a read of a cell that is not full", ["memory.md"];
     CellCannotDie = 4006, Error, "a cell that cannot die", ["memory.md", "library.md#main", "library.md#the-stack"];

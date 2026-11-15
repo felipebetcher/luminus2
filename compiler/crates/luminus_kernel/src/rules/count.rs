@@ -130,7 +130,7 @@ pub enum FaultKind {
     ErasedFunctionRuns,
     /// A `match` that runs looks at a value that is not in the program,
     /// whose type has several constructors.
-    MatchOnErased,
+    NothingToLookAt,
     /// A call that is no term stands where nothing runs: in an erased
     /// position, at the top level, or, for an action that runs, in a
     /// tracked function.
@@ -415,14 +415,14 @@ pub(crate) enum SubjectKind<U> {
         mark: Option<Class>,
     },
     /// A value taken apart by a `match`, of a type of so many
-    /// constructors that fit. Where a default branch stood for
-    /// constructors that were not asked whether they fit, `others` is
-    /// the environment of the `match`: they are asked at the replay,
-    /// where rule 5 asks how many fit.
+    /// constructors that fit, a default branch counting as all those it
+    /// stands for. `environment` is that of the `match`: where rule 5
+    /// asks how many fit and can be built, the replay asks each
+    /// constructor there (`fitting`).
     Taken {
         type_: Value<U>,
         constructors: u32,
-        others: Option<crate::rules::value::Environment>,
+        environment: Option<crate::rules::value::Environment>,
     },
     /// A record a pattern opens.
     Opened { type_: Value<U> },
@@ -2259,24 +2259,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// Says that the constructors with no branch of their own of the
-    /// subject taken apart were not asked whether they fit, and that the
-    /// branch in work is the one that stands for them.
-    pub(crate) fn default_begins(
-        &mut self,
-        subject: Option<u32>,
-        environment: crate::rules::value::Environment,
-    ) {
+    /// Says that the branch in work is the default branch of the
+    /// subject taken apart.
+    pub(crate) fn default_begins(&mut self, subject: Option<u32>) {
         let Some(event) = subject else {
             return;
         };
-        if let Some(Event::EnterSubject {
-            kind: SubjectKind::Taken { others, .. },
-            ..
-        }) = self.count.events.get_mut(event as usize)
-        {
-            *others = Some(environment);
-        }
         self.log(Event::GivenBack { subject: event });
     }
 
@@ -3074,7 +3062,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         && let Some(at) = replay.runs_here()
                     {
                         self.count.place = at;
-                        self.fault(FaultKind::MatchOnErased, None, None);
+                        self.fault(FaultKind::NothingToLookAt, None, None);
                         self.count.place = place;
                     }
                 }
@@ -3367,7 +3355,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             && let Some(at) = replay.runs_here()
         {
             self.count.place = at;
-            self.fault(FaultKind::MatchOnErased, None, None);
+            self.fault(FaultKind::NothingToLookAt, None, None);
             self.count.place = place;
         }
         let closed = replay.slots[slot as usize].closed;
@@ -3543,12 +3531,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        let (type_, mut constructors, others) = match kind {
+        let (type_, mut constructors, environment) = match kind {
             SubjectKind::Taken {
                 type_,
                 constructors,
-                others,
-            } => (type_, constructors, others),
+                environment,
+            } => (type_, constructors, environment),
             SubjectKind::Opened { type_ } => (type_, 1, None),
             _ => return Err(Wrong::Malformed.into()),
         };
@@ -3564,27 +3552,40 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             At::Unheld => own == Held::Ghost,
             _ => false,
         };
+        // The constructors that fit counted, and those a default branch
+        // stood for: where the answer matters, each is asked whether it
+        // fits and can be built, once.
+        let mut counted = false;
+        let mut count = |check: &mut Self, constructors: &mut u32| -> Rule<'s, (), R> {
+            if let (false, true, Some(environment)) = (counted, *constructors > 1, environment) {
+                *constructors = check.fitting(type_, environment)?;
+                counted = true;
+            }
+            Ok(())
+        };
         // One on a value out of the program runs where its branches do,
         // which is known when they are read.
-        if let (At::Unheld, Held::Ghost, false) = (replay.flow(), own, replay.tracked())
-            && constructors > 1
-        {
-            replay.ghost_match = Some((replay.joins.len(), place));
+        if let (At::Unheld, Held::Ghost, false) = (replay.flow(), own, replay.tracked()) {
+            count(self, &mut constructors)?;
+            if constructors > 1 {
+                replay.ghost_match = Some((replay.joins.len(), place));
+            }
         }
         let held = if erased { Held::Ghost } else { own };
         if let Event::EnterSubject { held: taken, .. } = &mut events[event as usize] {
             *taken = Some(held);
         }
         let in_program = matches!(held, Held::Free | Held::Linear);
-        let asked = !in_program && !erased && !replay.tracked();
-        if let (true, true, Some(environment)) = (asked, constructors > 1, others) {
-            // The constructors the default branch stood for counted as
-            // fitting: here, where the answer matters, each is asked.
-            constructors = self.fitting(type_, environment)?;
+        // A value in the program of a type with no tag is taken apart as
+        // one out of it: no tag tells its constructors apart.
+        let untagged = in_program && constructors > 1 && !self.tagged(type_)?;
+        let asked = (!in_program || untagged) && !erased && !replay.tracked();
+        if asked {
+            count(self, &mut constructors)?;
         }
         if constructors > 1 && asked && !replay.decided.contains(&event) {
             self.count.place = place;
-            self.fault(FaultKind::MatchOnErased, None, None);
+            self.fault(FaultKind::NothingToLookAt, None, None);
         }
         Ok(())
     }

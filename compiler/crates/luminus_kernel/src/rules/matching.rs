@@ -353,7 +353,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             SubjectKind::Taken {
                 type_: scrutinee_type,
                 constructors: constructors.len() as u32,
-                others: None,
+                environment: Some(environment),
             },
         );
         // The motive, under one binder of the type of the scrutinee.
@@ -705,7 +705,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let expected = self.expected(expected);
         if others > 0 {
             self.branch_begins();
-            self.default_begins(taken, environment);
+            self.default_begins(taken);
         } else {
             self.unreached_branch_begins();
         }
@@ -1324,9 +1324,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// How many constructors of a type fit it, by the unification of its
-    /// indices alone: what rule 5 asks of a `match` whose default branch
-    /// stood for constructors that were not asked. Nothing stays
-    /// defined. O(the constructors), each one unification.
+    /// indices, and can be built (`built.rs`): what rule 5 asks of a
+    /// `match` that runs on a value with no tag. Nothing stays defined.
+    /// O(the constructors), each one unification, and the walk of their
+    /// fields.
     pub(crate) fn fitting(
         &mut self,
         type_: Value<R::Unknown>,
@@ -1336,8 +1337,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::NotAnInductive.into());
         };
         let former = self.state.region.rigids[rigid.0];
+        let built = self.constructors_built(former)?;
         let mut fitting = 0;
-        for constructor in self.state.constructor_mentions(&self.run, former.mention) {
+        let constructors = self.state.constructor_mentions(&self.run, former.mention);
+        for (constructor, built) in constructors.into_iter().zip(built) {
+            if built == crate::rules::built::Built::Never {
+                continue;
+            }
             let before = self.state.region.refined();
             let scrutinee = self.state.region.local(type_);
             let fits =
@@ -1346,6 +1352,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             fitting += u32::from(fits?.is_some());
         }
         Ok(fitting)
+    }
+
+    /// Whether the constructors of a `type` are told apart by a tag: its
+    /// indices leave several at some instance (`needs_tag`). One laid out
+    /// alone has none either, and a `match` on it has one constructor that
+    /// fits and can be built (`fitting`).
+    pub(crate) fn tagged(&mut self, type_: Value<R::Unknown>) -> Result<bool, Refusal<R::Unknown>> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let former = self.state.region.rigids[rigid.0];
+        self.needs_tag(former.global())
     }
 
     /// What a driver asks of a split before it writes one: whether the
@@ -1886,7 +1904,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             SubjectKind::Taken {
                 type_: value_type,
                 constructors: constructors.len() as u32,
-                others: None,
+                environment: Some(environment),
             },
         );
         self.branches_begin();

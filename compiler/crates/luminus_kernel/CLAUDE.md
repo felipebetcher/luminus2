@@ -443,9 +443,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   number of their constructor, with a default branch for the
   constructors that have none. The default branch does not take the
   value apart: the use the `match` made of a scrutinee used once is the
-  branch's to make (`count.rs`, `GivenBack`), and where rule 5 asks how
-  many constructors fit, those the default stood for are each asked at
-  the replay (`fitting`). A branch binds its fields, then one
+  branch's to make (`count.rs`, `GivenBack`). Where rule 5 asks how
+  many constructors fit, of a `match` that runs on a value out of the
+  program or of a `type` with no tag, the replay asks each whether it
+  fits and can be built (`fitting`, `built.rs`): LUS4003 where two do. A branch binds its fields, then one
   erased variable for each equation its unification left, of the type
   the term states for it, which the rule checks to be the known `Equal`
   of that equation; a branch for a constructor that does not fit binds
