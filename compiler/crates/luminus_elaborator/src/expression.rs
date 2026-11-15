@@ -1874,8 +1874,10 @@ pub(crate) fn call<'s>(
         check.call(Fresh::NEW, function, &subject, count, |check, parameter| {
             let position = parameter.position;
             // The fuel of a loop that reads a binder given last is given
-            // last too.
+            // last too. The ask where the other arguments ended is no
+            // binder's (`Parameter::before`).
             if filled[position].is_none()
+                && !parameter.before
                 && (parameter.last || !crate::tokens::goes_last(check, position))
                 && let Some(fuel) =
                     crate::measure::at_call(check, called, &parameter, at_node(node))
@@ -2056,8 +2058,10 @@ fn fill_and_call(
         check.call(Fresh::NEW, function, &subject, count, |check, parameter| {
             let position = parameter.position;
             // The fuel of a loop that reads a binder given last is given
-            // last too.
+            // last too. The ask where the other arguments ended is no
+            // binder's (`Parameter::before`).
             if filled[position].is_none()
+                && !parameter.before
                 && (parameter.last || !crate::tokens::goes_last(check, position))
                 && let Some(fuel) =
                     crate::measure::at_call(check, callee, &parameter, at_node(node))
