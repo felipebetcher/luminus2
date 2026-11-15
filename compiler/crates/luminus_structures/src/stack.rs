@@ -15,7 +15,10 @@
 //! Each stack is twice the one before, from `Stacks::first` up to `LARGEST`. A
 //! thread is kept until its `GrowingStack` is dropped, parked while its
 //! stack is not in use, so its pages are touched once and a walk that
-//! goes back to a depth it left finds the stack there.
+//! goes back to a depth it left finds the stack there. The limit bounds
+//! the stacks in use, never those kept: a stack kept is a memo of the
+//! thread made, and whether a level may run depends on its depth alone,
+//! whatever walks ran before under other limits.
 //!
 //! Time: one comparison for a level that has room. A level that crosses
 //! to another stack costs a hand-over and a hand-back, each a wake of a
@@ -24,8 +27,9 @@
 //! stack and nests below it at every turn pays that crossing at every
 //! turn, which is the worst case; a thread is started once for each
 //! stack, however often it is crossed to. Space: what the recursion
-//! uses, in stacks whose sizes sum to at most the limit given, each
-//! reserved when first reached and released when the owner is dropped.
+//! uses, in stacks whose sizes sum to at most the largest limit given,
+//! each reserved when first reached and released when the owner is
+//! dropped.
 //!
 //! This is the one module of the workspace with `unsafe`. It erases the
 //! lifetime of the work handed over, and runs on another thread work
@@ -129,10 +133,10 @@ pub struct GrowingStack {
     floors: Vec<usize>,
     /// The stacks grown so far, of which `floors.len()` are in use.
     segments: Vec<Segment>,
-    /// The bytes the stacks grown may sum to.
+    /// The bytes the stacks in use may sum to.
     limit: usize,
-    /// The bytes of the stacks grown so far.
-    grown: usize,
+    /// The bytes of the stacks in use.
+    in_use: usize,
     /// The size of the first stack grown.
     first: usize,
 }
@@ -155,13 +159,13 @@ impl GrowingStack {
             floors: Vec::new(),
             segments: Vec::new(),
             limit,
-            grown: 0,
+            in_use: 0,
             first: stacks.first.max(RED_ZONE),
         }
     }
 
-    /// From here on, the stacks grown may sum to `limit` bytes. The
-    /// stacks grown before stay.
+    /// From here on, the stacks in use may sum to `limit` bytes. The
+    /// stacks grown before are kept, and count only while in use.
     pub fn limit(&mut self, limit: usize) {
         self.limit = limit;
     }
@@ -172,20 +176,21 @@ impl GrowingStack {
         here() < self.floor
     }
 
-    /// Takes the next stack into use; none at the limit.
+    /// Takes the next stack into use; none where the stacks in use
+    /// would pass the limit.
     fn grow(&mut self) -> Option<Grown> {
         let level = self.floors.len();
-        if level == self.segments.len() {
-            let size = match self.segments.last() {
-                None => self.first,
-                Some(last) => (last.size * 2).min(LARGEST),
-            };
-            if self.grown.checked_add(size)? > self.limit {
-                return None;
-            }
-            self.segments.push(Segment::start(size)?);
-            self.grown += size;
+        let size = match level.checked_sub(1) {
+            None => self.first,
+            Some(below) => (self.segments[below].size * 2).min(LARGEST),
+        };
+        if self.in_use.checked_add(size)? > self.limit {
+            return None;
         }
+        if level == self.segments.len() {
+            self.segments.push(Segment::start(size)?);
+        }
+        self.in_use += size;
         let shared = Arc::clone(&self.segments[level].shared);
         self.floors.push(self.floor);
         // SAFETY: the thread wrote its floor before it first went idle,
@@ -198,6 +203,7 @@ impl GrowingStack {
     /// Goes back to the stack under the one in use.
     fn shrink(&mut self) {
         self.floor = self.floors.pop().expect("a stack was grown");
+        self.in_use -= self.segments[self.floors.len()].size;
     }
 }
 

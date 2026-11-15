@@ -13,7 +13,9 @@
 //!   definitions;
 //! - two values that each wait through a spine of `match`es, compared;
 //! - a rule of computation whose left side nests as deep, read for the
-//!   order that shows it ends.
+//!   order that shows it ends;
+//! - two definitions of one cycle, one under a larger budget that grows
+//!   the stack and one refused for the stack, the same in either order.
 //!
 //! The sizes are what a build that is not optimized checks in seconds;
 //! none fits the stack of the thread it starts on. Each is checked again
@@ -230,4 +232,67 @@ rule = function (w: Wrap) -> Computes(strip({nested}), strip(w)) {{ proved(w) }}
 "
     );
     assert_eq!(diagnostics("rule", &text), 0);
+}
+
+#[test]
+fn a_stack_one_definition_grew_is_not_spent_by_the_next() {
+    // `deep` and `shallow` are one cycle, so one check spends its budgets
+    // on each in turn. Each nests as deep; `deep` may grow the stack 256
+    // times as far. Stacks are kept from one definition to the next, but
+    // the bound counts only those in use, so `shallow` is refused in
+    // either order and `deep` never is.
+    const DEPTH: usize = 3_000;
+    let nested = format!("{}.Zero{}", ".Successor(".repeat(DEPTH), ")".repeat(DEPTH));
+    let deep = format!(
+        "#[budget(256)]\ndeep = function (n: Count) -> Count \
+         {{ match n {{ .Zero {{ {nested} }} .Successor(m) {{ shallow(m) }} }} }};\n"
+    );
+    let shallow = format!(
+        "shallow = function (n: Count) -> Count \
+         {{ match n {{ .Zero {{ {nested} }} .Successor(m) {{ deep(m) }} }} }};\n"
+    );
+    let count = "Count = type { Zero, Successor(predecessor: Self) };\n";
+    let limits = Limits {
+        stack: 1 << 20,
+        ..Limits::default()
+    };
+    for (name, text) in [
+        (
+            "deep-first",
+            format!("{count}shallow: function (n: Count) -> Count;\n{deep}{shallow}"),
+        ),
+        (
+            "shallow-first",
+            format!("{count}deep: function (n: Count) -> Count;\n{shallow}{deep}"),
+        ),
+    ] {
+        let folder =
+            std::env::temp_dir().join(format!("luminus-depth-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("a folder for the test");
+        let main = folder.join("main.lus");
+        std::fs::write(&main, &text).expect("a file is written");
+        let prelude = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/std");
+        let roots = vec![("std".to_owned(), prelude)];
+        let sources =
+            Sources::load(&roots, &[main], &HashMap::new(), 4).expect("the files are read");
+        let report = check_within(&sources, limits);
+        let _ = std::fs::remove_dir_all(&folder);
+        let shallow_at = text.find("shallow =").expect("`shallow` is defined") as u32;
+        let deep_at = text.find("deep =").expect("`deep` is defined") as u32;
+        let refused: Vec<(u16, &str)> = report
+            .diagnostics()
+            .iter()
+            .map(|diagnostic| {
+                let start = diagnostic.place.start;
+                let definition = [("deep", deep_at), ("shallow", shallow_at)]
+                    .into_iter()
+                    .filter(|(_, at)| *at <= start)
+                    .max_by_key(|(_, at)| *at)
+                    .map_or("neither", |(name, _)| name);
+                (diagnostic.code.number(), definition)
+            })
+            .collect();
+        assert_eq!(refused, [(9002, "shallow")], "{name}");
+    }
 }
