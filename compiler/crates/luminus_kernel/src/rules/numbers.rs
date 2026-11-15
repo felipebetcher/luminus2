@@ -563,6 +563,15 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         })
     }
 
+    /// The member of the number system a call computed in binary is of.
+    pub(crate) fn call_system<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        call: &Call<U>,
+    ) -> Result<Global, Wrong> {
+        self.companion(run, call.global, call.system)
+    }
+
     /// The argument of a call at an operand.
     /// An argument of a call, a number or not, by its place.
     /// How many arguments a call is given.

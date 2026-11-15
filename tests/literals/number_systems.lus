@@ -1,0 +1,18 @@
+// Two values of one number system convert where they are one linear form
+// (theory.md, Conversion and equality, Arithmetic), at the Integer, Part
+// and Rational as at the Natural: each operation is read by its role,
+// whatever its body.
+(Part) = std.memory;
+(Rational) = std.rationals;
+naturals = function (a: Natural, b: Natural) -> Equal(a + b, b + a) { .Reflexivity };
+integers = function (a: Integer, b: Integer) -> Equal(a + b, b + a) { .Reflexivity };
+parts = function (a: Part, b: Part) -> Equal(a + b, b + a) { .Reflexivity };
+rationals = function (a: Rational, b: Rational) -> Equal(a + b, b + a) { .Reflexivity };
+// The negation of the Integer twice is the value.
+negation = function (a: Integer) -> Equal(integer_negation(integer_negation(a)), a) { .Reflexivity };
+// A product by a closed factor is read; one of two values that are not is
+// an atom, and its two orders differ.
+scaled = function (a: Integer) -> Equal(a * 2, a + a) { .Reflexivity };
+unscaled = function (a: Integer, b: Integer) -> Equal(a * b, b * a) {
+    .Reflexivity //~ ERROR LUS2001
+};

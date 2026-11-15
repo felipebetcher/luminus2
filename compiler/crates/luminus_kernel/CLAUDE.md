@@ -581,15 +581,22 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   its equations in `stated_computed` (`known.rs`), its step in
   `operate`, and its role in `state_role` (`luminus_elaborator`,
   `definition.rs`).
-- `arithmetic.rs` is the arithmetic of conversion: two values of which
-  one has an arithmetic head are read as linear forms, a constant plus
-  atoms with coefficients, before they are compared by their parts. A
-  value that computes is read at its weak head, and a value still to
-  read is read once however many sums hold it.
-- `reading.rs` is how a hole of decided arithmetic is read into a
-  problem (`luminus_terms`, `arithmetic.rs`): one text that the
+- `arithmetic.rs` is the layers of a number: a value read through
+  every `.Successor` and closed number it is more than, two such with
+  their lesser closed part dropped, and the constructor of an `Integer`
+  a value is written with.
+- `reading.rs` is the one reader of numbers. Conversion asks it of two
+  values of which one has an arithmetic head, before they are compared
+  by their parts (`linear_one`, `Extent::Linear`): the two are one
+  where they are one linear form, a constant plus atoms with
+  coefficients, whatever the number system, a product read only by a
+  closed factor; it only accepts a pair. Decided arithmetic reads a
+  hole by the same text into a problem (`luminus_terms`,
+  `arithmetic.rs`, `Extent::Whole`): one text that the
   elaborator runs to search and the kernel runs to check, so both read
-  one problem with its unknowns numbered alike. A proposition is read by
+  one problem with its unknowns numbered alike. A value met again is
+  read once, and a term written twice in one environment is one value
+  (`Region::suspended`), so a shared term costs its one reading. A proposition is read by
   its head as it stands and opened one step where that is none of the
   goal forms; a number into a polynomial over atoms, which are told apart
   by conversion as they stand. A value that meets an unknown of whoever

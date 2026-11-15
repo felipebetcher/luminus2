@@ -7,6 +7,19 @@
 //! stored in the term: two readers, one to search and one to check, each
 //! with its own text, read two problems; one rule run by both reads one.
 //!
+//! **One reader, two extents.** Conversion reads a number by the same
+//! text (`linear_one`, `language/theory.md`, Arithmetic), at
+//! `Extent::Linear`: what keeps a form linear, sums, differences,
+//! negations and a product by a closed factor, each by the role of its
+//! operation whatever the system; anything else is an atom, and so is a
+//! product of two factors that are not closed, which are then tested
+//! apart so that no atom is compared with one of its own factors. Two
+//! values convert where their polynomials are one; a value of a fraction
+//! type only where the block states it read the one spelling of the
+//! type, and the ratio `fraction` keeps for a function of it. Decided
+//! arithmetic reads at `Extent::Whole`, all that follows. A value met
+//! again at a sort is read once (`Reader::read`).
+//!
 //! **A proposition** is read by its head as it stands, before it is
 //! computed: `m <= n` at the `Natural` (the member stated `LessOrEqual`)
 //! is the fact `n - m >= 0`, an `Equal` at the `Natural` or the `Integer`
@@ -192,6 +205,22 @@ pub struct FixedRelation<U> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Unread;
 
+/// How much of a number a reading reads (`Reader::extent`), the one
+/// parameter of the one reader: conversion and decided arithmetic read
+/// the same heads by the same text, and differ by this alone.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Extent {
+    /// What decided arithmetic reads: a product multiplied out, and a
+    /// call that a new unknown stands for with the facts it states.
+    Whole,
+    /// What conversion reads (`language/theory.md`, Arithmetic): what
+    /// keeps a form linear, sums, differences and negations, and a
+    /// product only where a factor is closed; anything else is an atom.
+    /// Where `opens`, a value is opened to find its head and atoms
+    /// convert as they stand; otherwise each is read as written.
+    Linear { opens: bool },
+}
+
 /// The sorts a number is read at: the `Natural`, the `Integer`, and a
 /// fraction type, by its place among the fractions the reading met.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -269,6 +298,8 @@ struct Reader<U> {
     differences: Vec<Source>,
     guarded: Vec<Source>,
     unknowns: Vec<StandsFor<U>>,
+    /// How much of a number it reads.
+    extent: Extent,
     /// The atoms met, each with its sort and its first unknown.
     atoms: Vec<(Value<U>, Sort, u32)>,
     /// What each value met was read as, at a sort: a value met again,
@@ -304,6 +335,7 @@ impl<U: Copy> Reader<U> {
             differences: Vec::new(),
             guarded: Vec::new(),
             unknowns: Vec::new(),
+            extent: Extent::Whole,
             atoms: Vec::new(),
             read: HashMap::new(),
             products: HashMap::new(),
@@ -496,6 +528,30 @@ fn ratio(value: Rational) -> Polynomial {
     polynomial
 }
 
+/// Whether a polynomial is a constant.
+fn is_constant(polynomial: &Polynomial) -> bool {
+    polynomial.keys().all(Vec::is_empty)
+}
+
+/// A product read linearly: of two polynomials where one is a constant,
+/// none otherwise, and the call is an atom.
+fn product_by_closed(left: &Polynomial, right: &Polynomial) -> Option<Polynomial> {
+    (is_constant(left) || is_constant(right)).then(|| multiplied(left, right))
+}
+
+/// The polynomial of an atom of a sort: its unknown, and for the
+/// `Integer` the difference of its two.
+fn atom_polynomial(unknown: u32, sort: Sort) -> Polynomial {
+    match sort {
+        Sort::Natural | Sort::Fraction(_) => single(unknown),
+        Sort::Integer => {
+            let mut difference = single(unknown);
+            add(&mut difference, single(unknown + 1), &Integer::from(-1));
+            difference
+        }
+    }
+}
+
 fn single(unknown: u32) -> Polynomial {
     let mut polynomial = Polynomial::new();
     polynomial.insert(vec![unknown], Rational::whole(Integer::ONE));
@@ -543,6 +599,236 @@ const EXACT_QUOTIENT: u8 = 4;
 const CASES: u8 = 5;
 
 impl<'s, R: Run<'s>> Check<'s, R> {
+    /// Whether two values are one linear form (`language/theory.md`,
+    /// Arithmetic): each read by the one reader at `Extent::Linear`, at
+    /// the sort a head of either gives, into one problem, and the two
+    /// polynomials the same. None where neither has a head the reading
+    /// reads linearly, where a reading meets an unknown, where a value of
+    /// a fraction type is read whose one spelling the block does not
+    /// state it read, and where each value is its one atom, which is
+    /// compared as any other. `opens` says a value may be opened to find
+    /// its head: without it each is read as written. Conversion asks it
+    /// to accept a pair, never to refuse one.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(crate) fn linear_one(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+        opens: bool,
+    ) -> Result<Option<bool>, Wrong> {
+        let mut reader = Reader::new(None);
+        reader.extent = Extent::Linear { opens };
+        let sort = match self.linear_sort(&mut reader, left)? {
+            Some(sort) => sort,
+            None => match self.linear_sort(&mut reader, right)? {
+                Some(sort) => sort,
+                None => return Ok(None),
+            },
+        };
+        if let Sort::Fraction(fraction) = sort
+            && !reader.fractions[fraction as usize].one_spelling
+        {
+            return Ok(None);
+        }
+        let lone = |check: &mut Self,
+                    reader: &Reader<R::Unknown>,
+                    value,
+                    read: &Polynomial|
+         -> Result<bool, Wrong> {
+            let met = check.state.force(&check.run, value)?;
+            Ok(reader.atoms.iter().any(|&(atom, of, unknown)| {
+                atom == met && of == sort && *read == atom_polynomial(unknown, of)
+            }))
+        };
+        let Ok(one) = self.read_number(&mut reader, left, sort)? else {
+            return Ok(None);
+        };
+        // Two values that are each their one atom are compared as any
+        // others, and not here again: so the right one is read apart
+        // first, before its atom is compared with the left one's, which
+        // would ask this of the same pair.
+        if lone(self, &reader, left, &one)? {
+            let mut apart = Reader::new(None);
+            apart.extent = reader.extent;
+            apart.fractions.clone_from(&reader.fractions);
+            match self.read_number(&mut apart, right, sort)? {
+                Ok(other) if !lone(self, &apart, right, &other)? => {}
+                _ => return Ok(None),
+            }
+        }
+        let Ok(other) = self.read_number(&mut reader, right, sort)? else {
+            return Ok(None);
+        };
+        Ok(Some(one == other))
+    }
+
+    /// Whether a value, as it stands, has a head the reading reads
+    /// linearly: a number, a constructor of a number, or a call of an
+    /// operation conversion reads (`linear_one`). O(1).
+    pub(crate) fn is_arithmetic(&mut self, value: Value<R::Unknown>) -> bool {
+        match value {
+            Value::Literal(_) => self.is_natural_literal(value),
+            Value::Rigid(_) => {
+                self.state.layer(&self.run, value).of.is_some()
+                    || self.integer_constructor(value).is_some()
+            }
+            Value::Neutral(neutral) => matches!(self.linear_operation(neutral), Ok(Some(_))),
+            _ => false,
+        }
+    }
+
+    /// The sort a value is read at by conversion, by its head; none where
+    /// its head is none the reading reads linearly.
+    fn linear_sort(
+        &mut self,
+        reader: &mut Reader<R::Unknown>,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<Sort>, Wrong> {
+        let value = self.state.force(&self.run, value)?;
+        Ok(match value {
+            Value::Literal(_) if self.is_natural_literal(value) => Some(Sort::Natural),
+            Value::Rigid(_) if self.state.layer(&self.run, value).of.is_some() => {
+                Some(Sort::Natural)
+            }
+            Value::Rigid(_) if self.integer_constructor(value).is_some() => Some(Sort::Integer),
+            Value::Neutral(neutral) => match self.linear_operation(neutral)? {
+                Some((Operation::SignedDifference { .. }, _)) => Some(Sort::Integer),
+                Some((_, of)) => match self.known_name(of) {
+                    Some(Known::Natural) => Some(Sort::Natural),
+                    Some(Known::Integer { .. }) => Some(Sort::Integer),
+                    Some(Known::Fraction { of: former, .. }) => {
+                        let former = self.companion(of, former)?;
+                        self.fraction_sort_of(reader, former)?.map(Sort::Fraction)
+                    }
+                    _ => None,
+                },
+                None => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// A call of an operation conversion reads, with every operand: the
+    /// operation and the member of the system it is stated of. Of the
+    /// `Natural`, a call the machine computes (`State::computed_call`),
+    /// which a check of its own equations does not. O(1).
+    fn linear_operation(
+        &mut self,
+        neutral: crate::rules::value::Neutral<R::Unknown>,
+    ) -> Result<Option<(Operation, Global)>, Wrong> {
+        if let Some(call) = self.state.computed_call(&self.run, neutral) {
+            return Ok(match call.computed {
+                Computed::Operation(
+                    operation @ (Operation::Sum
+                    | Operation::Product { .. }
+                    | Operation::SignedDifference { .. }),
+                ) => Some((operation, self.state.call_system(&self.run, &call)?)),
+                _ => None,
+            });
+        }
+        let node = self.state.region.neutrals[neutral.0];
+        let Some(Elimination::Apply(arguments)) = node.elimination else {
+            return Ok(None);
+        };
+        let global = match (node.head, node.of) {
+            (Head::Definition(mention), Some(of)) => {
+                let below = self.state.region.neutrals[of.0];
+                if below.of.is_some() || below.elimination.is_some() {
+                    return Ok(None);
+                }
+                mention.global()
+            }
+            _ => return Ok(None),
+        };
+        let Some(Known::Operation { operation, of }) = self.known_name(global) else {
+            return Ok(None);
+        };
+        let of = self.companion(global, of)?;
+        let operands = match (operation, self.known_name(of)) {
+            (Operation::Sum | Operation::Product { .. }, Some(Known::Integer { .. })) => 2,
+            (Operation::Negation, Some(Known::Integer { .. })) => 1,
+            (
+                Operation::Sum | Operation::Product { .. } | Operation::Difference,
+                Some(Known::Fraction { .. }),
+            ) => 2,
+            (Operation::Negation | Operation::Half, Some(Known::Fraction { .. })) => 1,
+            _ => return Ok(None),
+        };
+        Ok((arguments.count == operands).then_some((operation, of)))
+    }
+
+    /// A value read as a closed integer: whether it is below zero, and
+    /// its magnitude; none where it is not closed. O(what the reading
+    /// reads).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(crate) fn closed_integer(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<(bool, Vec<u32>)>, Wrong> {
+        let mut reader = Reader::new(None);
+        reader.extent = Extent::Linear { opens: true };
+        let Ok(read) = self.read_number(&mut reader, value, Sort::Integer)? else {
+            return Ok(None);
+        };
+        Ok(constant_of(&read).and_then(|constant| {
+            constant
+                .is_whole()
+                .then(|| constant.numerator().clone())
+                .map(|top| (top.is_negative(), top.magnitude()))
+        }))
+    }
+
+    /// Whether a factor of a product is closed, each read apart: so a
+    /// product conversion reads as an atom has registered no atom of its
+    /// own factors, which it would be compared with.
+    fn closed_factor(
+        &mut self,
+        reader: &Reader<R::Unknown>,
+        factors: &[Value<R::Unknown>],
+        sort: Sort,
+    ) -> Result<bool, Wrong> {
+        for &factor in factors {
+            let mut apart = Reader::new(None);
+            apart.extent = reader.extent;
+            apart.fractions.clone_from(&reader.fractions);
+            if let Ok(read) = self.nested(|check| check.read_number(&mut apart, factor, sort))?
+                && is_constant(&read)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// How two atoms of a reading compare: as they stand, solving nothing,
+    /// for decided arithmetic, where one that waits is not read; for
+    /// conversion, as they stand where it opens and as written where it
+    /// does not, one that waits being another atom.
+    fn atoms_one(
+        &mut self,
+        extent: Extent,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+    ) -> Result<Conversion<R::Unknown>, Wrong> {
+        Ok(match extent {
+            Extent::Whole => self.atoms_compared(left, right)?,
+            Extent::Linear { opens: true } => match self.atoms_compared(left, right)? {
+                Conversion::Equal => Conversion::Equal,
+                _ => Conversion::Different,
+            },
+            Extent::Linear { opens: false } => match self.as_written(left, right)? {
+                Conversion::Equal => Conversion::Equal,
+                _ => Conversion::Different,
+            },
+        })
+    }
+
     /// Reads a hole: the types of its hypotheses, in order, then its goal,
     /// negated. None where the goal is no goal form, or meets an unknown.
     ///
@@ -1143,7 +1429,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let node = self.state.region.rigids[rigid.0];
-        let former = node.global();
+        self.fraction_sort_of(reader, node.global())
+    }
+
+    /// The fraction type of a former a reading met, as `fraction_sort`.
+    fn fraction_sort_of(
+        &mut self,
+        reader: &mut Reader<R::Unknown>,
+        former: Global,
+    ) -> Result<Option<u32>, Wrong> {
         for (place, met) in reader.fractions.iter().enumerate() {
             if self.state.same_global(met.former, former) {
                 return Ok(Some(place as u32));
@@ -1305,11 +1599,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // an inverse of a type with a sign is read inside such a
             // quotient alone.
             && match function {
+                // Conversion reads no quotient and no inverse: each is a
+                // new unknown with what it states.
+                Operation::Quotient | Operation::Inverse if reader.extent != Extent::Whole => false,
                 Operation::Quotient => fraction.top_positive || fraction.signed,
                 Operation::Inverse => fraction.top_positive,
                 _ => true,
             }
         {
+            if reader.extent != Extent::Whole
+                && matches!(function, Operation::Product { .. })
+                && !self.closed_factor(reader, &operands, Sort::Fraction(sort))?
+            {
+                return self.fraction_atom(reader, met, sort);
+            }
             let mut read = Vec::with_capacity(operands.len());
             // The proof a quotient is given is no number.
             let numbers = operands.len().min(2);
@@ -1324,6 +1627,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let mut sum = read[0].clone();
                     add(&mut sum, read[1].clone(), &Integer::ONE);
                     sum
+                }
+                Operation::Product { .. } if reader.extent != Extent::Whole => {
+                    match product_by_closed(&read[0], &read[1]) {
+                        Some(product) => product,
+                        None => return self.fraction_atom(reader, met, sort),
+                    }
                 }
                 Operation::Product { .. } => multiplied(&read[0], &read[1]),
                 Operation::Inverse => {
@@ -1368,8 +1677,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let top = self.member_called(fraction.top, &[weak])?;
             let bottom = self.member_called(fraction.bottom, &[weak])?;
             // A closed ratio: the top and the bottom computed to numbers.
-            if let (Some((negative, top)), Some((false, bottom))) =
-                (self.closed_integer(top)?, self.closed_integer(bottom)?)
+            let top_closed = self.nested(|check| check.closed_integer(top))?;
+            let bottom_closed = self.nested(|check| check.closed_integer(bottom))?;
+            if let (Some((negative, top)), Some((false, bottom))) = (top_closed, bottom_closed)
                 && !bottom.is_empty()
             {
                 let mut top = Integer::from_natural(&top);
@@ -1387,12 +1697,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(Ok(field));
             }
         }
-        // An atom: the value as it was met.
+        self.fraction_atom(reader, met, sort)
+    }
+
+    /// A value of a fraction type as an atom: the value as it was met,
+    /// above zero where every top is.
+    fn fraction_atom(
+        &mut self,
+        reader: &mut Reader<R::Unknown>,
+        met: Value<R::Unknown>,
+        sort: u32,
+    ) -> Result<Result<Polynomial, Unread>, Wrong> {
+        let fraction = reader.fractions[sort as usize];
         for &(atom, of, unknown) in &reader.atoms {
             if of != Sort::Fraction(sort) {
                 continue;
             }
-            match self.atoms_compared(atom, met)? {
+            match self.atoms_one(reader.extent, atom, met)? {
                 Conversion::Equal => return Ok(Ok(single(unknown))),
                 Conversion::Stuck(_) => return Ok(Err(Unread)),
                 Conversion::Different => {}
@@ -2448,6 +2769,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let met = self.state.force(&self.run, value)?;
         let mut value = met;
+        let (linear, opens) = match reader.extent {
+            Extent::Whole => (false, true),
+            Extent::Linear { opens } => (true, opens),
+        };
+        // A value that computes is read at its weak head, which its cell
+        // keeps; one that waits is opened a step at a time below.
+        if linear && opens {
+            let weak = self.weak_head(value)?;
+            if !matches!(weak, Value::Neutral(_)) {
+                value = weak;
+            }
+        }
         loop {
             self.state.step()?;
             if self.state.flexible(value).is_some() {
@@ -2490,6 +2823,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     .map(|position| self.state.operand(&call, position))
                     .collect::<Result<_, _>>()?;
                 let mut read = Vec::with_capacity(operands.len());
+                // Conversion reads what keeps a form linear; the rest of
+                // what the `Natural` computes is an atom to it.
+                if linear
+                    && !matches!(
+                        call.computed,
+                        Computed::Operation(
+                            Operation::Sum
+                                | Operation::SignedDifference { .. }
+                                | Operation::Product { .. }
+                        )
+                    )
+                {
+                    break;
+                }
+                if linear
+                    && matches!(
+                        call.computed,
+                        Computed::Operation(Operation::Product { .. })
+                    )
+                    && !self.closed_factor(reader, &operands, Sort::Natural)?
+                {
+                    break;
+                }
                 if matches!(
                     call.computed,
                     Computed::Operation(Operation::Sum)
@@ -2523,9 +2879,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         return Ok(Ok(difference));
                     }
                     Computed::Operation(Operation::Product { .. }) => {
+                        let (left, right) = (next(), next());
+                        if linear {
+                            match product_by_closed(&left, &right) {
+                                Some(product) => return Ok(Ok(product)),
+                                None => break,
+                            }
+                        }
                         reader.calls.push(value);
-                        let left = next();
-                        return Ok(Ok(multiplied(&left, &next())));
+                        return Ok(Ok(multiplied(&left, &right)));
                     }
                     // On closed numbers each is the number it computes
                     // to, whether or not it was computed before.
@@ -2577,14 +2939,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 && let Some((operation, system, operands)) = self.operation_call(reader, neutral)?
                 && !matches!(operation, Operation::LessOrEqual { .. })
             {
-                if matches!(
+                let linear_operation = matches!(
                     operation,
-                    Operation::Product { .. }
-                        | Operation::Quotient
-                        | Operation::Remainder
-                        | Operation::FlooredQuotient
-                        | Operation::Modulo
-                ) {
+                    Operation::Sum | Operation::Negation | Operation::Product { .. }
+                );
+                if linear && !linear_operation {
+                    break;
+                }
+                if linear
+                    && matches!(operation, Operation::Product { .. })
+                    && !self.closed_factor(reader, &operands, system)?
+                {
+                    break;
+                }
+                if !linear
+                    && matches!(
+                        operation,
+                        Operation::Product { .. }
+                            | Operation::Quotient
+                            | Operation::Remainder
+                            | Operation::FlooredQuotient
+                            | Operation::Modulo
+                    )
+                {
                     reader.calls.push(value);
                 }
                 let mut read = Vec::with_capacity(operands.len());
@@ -2595,13 +2972,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         Err(unread) => return Ok(Err(unread)),
                     }
                 }
+                if linear && let Operation::Product { .. } = operation {
+                    match product_by_closed(&read[0], &read[1]) {
+                        Some(product) => return Ok(Ok(product)),
+                        None => break,
+                    }
+                }
                 return Ok(Ok(interpret(reader, operation, system, read)));
             }
-            if let Some(read) = self.read_depth(reader, value)? {
-                return Ok(read);
+            if !linear {
+                if let Some(read) = self.read_depth(reader, value)? {
+                    return Ok(read);
+                }
+                if let Some(read) = self.read_nodes(reader, value)? {
+                    return Ok(read);
+                }
             }
-            if let Some(read) = self.read_nodes(reader, value)? {
-                return Ok(read);
+            if !opens {
+                break;
             }
             match self.opened_value(value)? {
                 Some(next) => value = self.state.force(&self.run, next)?,
@@ -2614,7 +3002,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if of != sort {
                 continue;
             }
-            match self.atoms_compared(atom, met)? {
+            match self.atoms_one(reader.extent, atom, met)? {
                 Conversion::Equal => {
                     found = Some(unknown);
                     break;
