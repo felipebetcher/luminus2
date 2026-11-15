@@ -99,11 +99,15 @@ pub struct ProofCase {
 /// (`proof_binder`), its type and its mark.
 pub type ProofBinder = (Local<Unknown>, Value<Unknown>, Option<Class>);
 
-/// A step: the statement `name: type_ = value`.
+/// A step: the statement `name: type_ = value`. Where it `names` a
+/// variable (`proof_binder`), a value after it that mentions the variable
+/// is written as the step's name: a fact a proof found as parts stands so
+/// among the hypotheses of a value.
 #[derive(Clone, Debug)]
 pub struct ProofStep {
     pub type_: ProofPart,
     pub value: ProofPart,
+    pub names: Option<Local<Unknown>>,
 }
 
 impl<'s, R: Writes<'s>> Check<'s, R> {
@@ -300,10 +304,15 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let mut names: Vec<(Variable, Option<luminus_terms::Name>)> =
             Vec::with_capacity(steps.len());
         let mut variables = Vec::with_capacity(steps.len());
+        let mut naming = naming.to_vec();
         for step in steps {
-            let type_ = self.part(unknown, &step.type_, naming, &variables)?;
-            let value = self.part(unknown, &step.value, naming, &variables)?;
+            let type_ = self.part(unknown, &step.type_, &naming, &variables)?;
+            let value = self.part(unknown, &step.value, &naming, &variables)?;
             let variable = self.run.writing().builder.bind();
+            if let Some(local) = step.names {
+                let level = self.run.writing().builder.depth() - 1;
+                naming.push((local, level));
+            }
             variables.push(variable);
             names.push((variable, None));
             statements.push(Bound::Bind {
@@ -313,7 +322,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 value,
             });
         }
-        let result = self.part(unknown, result, naming, &variables)?;
+        let result = self.part(unknown, result, &naming, &variables)?;
         let builder = &mut self.run.writing().builder;
         Ok(if steps.is_empty() {
             result

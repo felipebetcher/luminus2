@@ -40,12 +40,24 @@
 //! deeper is written by hand: a `match` in the source gives fields no
 //! split made.
 //!
+//! **Bounds before the product.** Where the decider read atoms
+//! (`Failure::Refuted`, `read`), each atom that is a `match` on a
+//! variable and computes to a closed number in every case gives its least
+//! and greatest value as facts, each proved by cases, and the goal is
+//! asked once with them (`by_bounds`): ten independent `match`es of three
+//! cases cost thirty branches, not 3^10. The split of the product is
+//! asked only where those facts do not prove the goal. This is the
+//! theory propagation of an SMT solver: what holds in every case of one
+//! split is learned once, and the cases of different splits are not
+//! multiplied.
+//!
 //! **The budget.** `Limits::splits` counts the branches of the whole tree
 //! of one goal (`Goal::splits`); passed, the goal is LUS9002.
 //!
-//! Time: the walk, O(the values of the goal and of the hypotheses read);
-//! then a probe and the driver's question at each node, the nodes at most
-//! the budget. Space: the proof, one branch for each node.
+//! Time: the bounds, a probe and a weak head for each case of each atom
+//! read, and a part of the goal for each fact; the walk, O(the values
+//! read); then a probe and the driver's question at each node, the nodes
+//! at most the budget. Space: the proof, one branch for each node.
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -88,6 +100,10 @@ pub(crate) fn split(
             .collect(),
         read => read.to_vec(),
     };
+    let bounded = goal.within().is_some_and(|within| within.bounded);
+    if !bounded && let Some(answer) = by_bounds(check, goal, read)? {
+        return Ok(Some(answer));
+    }
     let found = waited(check, &roots)?;
     let (made, taken): (Vec<_>, Vec<_>) = match goal.within() {
         Some(within) => (within.made.clone(), within.taken.clone()),
@@ -115,6 +131,7 @@ pub(crate) fn split(
             hypotheses,
             made,
             taken,
+            bounded,
         };
         let split = Split {
             variable,
@@ -152,6 +169,7 @@ pub(crate) fn split(
             hypotheses: hypotheses.clone(),
             made: made.clone(),
             taken: taken.clone(),
+            bounded,
         };
         if let Some(answer) =
             generalized(check, goal, when, base, (scrutinee, type_, count, former))?
@@ -160,6 +178,136 @@ pub(crate) fn split(
         }
     }
     Ok(None)
+}
+
+/// The goal decided with the bounds of the atoms its decider read, where
+/// those are found by cases (`language/proofs.md`, Decided holes,
+/// Cases): an atom that is a `match` on a variable and computes to a
+/// closed number in every case is at least its least value and at most
+/// its greatest, each a part of the goal decided by cases, a step that
+/// names its proof; then the goal is asked again with them, and no bound
+/// is sought again under it. None where no atom has bounds or the goal
+/// is not proved with them. So independent `match`es cost the sum of
+/// their cases, not the product, where their bounds are enough.
+fn by_bounds(check: &mut Ck<'_>, goal: &Goal<'_>, read: &[Value<Unknown>]) -> Elab<Option<Answer>> {
+    let mut facts = Vec::new();
+    for &atom in read {
+        let Some((least, greatest)) = bounds(check, atom)? else {
+            continue;
+        };
+        if let Some(least) = least {
+            facts.extend(crate::contents::library_value(
+                check,
+                Role::NaturalLessOrEqual,
+                &[least, atom],
+            )?);
+        }
+        facts.extend(crate::contents::library_value(
+            check,
+            Role::NaturalLessOrEqual,
+            &[atom, greatest],
+        )?);
+    }
+    if facts.is_empty() {
+        return Ok(None);
+    }
+    let mut steps = Vec::new();
+    let mut more = Vec::with_capacity(facts.len());
+    for fact in facts {
+        if let Answer::Proved(proof) = goal.part_bounded(check, fact, &[], true)? {
+            let value = proof.placed(&mut steps);
+            let named = check.proof_binder(fact);
+            steps.push(ProofStep {
+                type_: ProofPart::Value(fact),
+                value,
+                names: Some(named),
+            });
+            more.push((Value::Local(named), fact));
+        }
+    }
+    if more.is_empty() {
+        return Ok(None);
+    }
+    Ok(match goal.part_bounded(check, goal.type_(), &more, true)? {
+        Answer::Proved(proof) => {
+            let result = proof.placed(&mut steps);
+            Some(Answer::Proved(Proof { steps, result }))
+        }
+        _ => None,
+    })
+}
+
+/// The least and the greatest value of an atom of the `Natural` that is
+/// a `match` on a variable and computes to a closed number under each
+/// constructor that fits: each the value in its case, the least none
+/// where it is zero. None for any other atom. O(the constructors), a
+/// probe and a weak head each.
+fn bounds(
+    check: &mut Ck<'_>,
+    atom: Value<Unknown>,
+) -> Elab<Option<(Option<Value<Unknown>>, Value<Unknown>)>> {
+    let weak = check.weak_head(atom)?;
+    let (Shape::Neutral(neutral), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    let shape = check.neutral(neutral);
+    let (Some(EliminationShape::Match(_)), None, HeadShape::Local(variable)) =
+        (shape.elimination, shape.of, shape.head)
+    else {
+        return Ok(None);
+    };
+    if check.local_value(variable).is_some() {
+        return Ok(None);
+    }
+    let type_ = check.local_type(variable);
+    let Some(count) = check.constructors_split(type_)? else {
+        return Ok(None);
+    };
+    let environment = check.run().writer.environment_now();
+    let mut least: Option<(Vec<u32>, Value<Unknown>)> = None;
+    let mut greatest: Option<(Vec<u32>, Value<Unknown>)> = None;
+    for number in 0..count as u32 {
+        let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {
+            continue;
+        };
+        let value = check.weak_head(atom);
+        let words = match value {
+            Ok(value) => check
+                .closed_natural(value)
+                .map(|words| words.map(|w| (w, value))),
+            Err(wrong) => Err(wrong),
+        };
+        check.unprobe(probe);
+        let Some((words, value)) = words? else {
+            return Ok(None);
+        };
+        if least.as_ref().is_none_or(|(at, _)| below(&words, at)) {
+            least = Some((words.clone(), value));
+        }
+        if greatest.as_ref().is_none_or(|(at, _)| below(at, &words)) {
+            greatest = Some((words, value));
+        }
+    }
+    let (Some((least_words, least)), Some((_, greatest))) = (least, greatest) else {
+        return Ok(None);
+    };
+    let zero = least_words.iter().all(|&word| word == 0);
+    Ok(Some(((!zero).then_some(least), greatest)))
+}
+
+/// Whether one number in words, the least first, is below another.
+fn below(left: &[u32], right: &[u32]) -> bool {
+    let length = |words: &[u32]| {
+        words
+            .iter()
+            .rposition(|&word| word != 0)
+            .map_or(0, |at| at + 1)
+    };
+    let (left, right) = (&left[..length(left)], &right[..length(right)]);
+    match left.len().cmp(&right.len()) {
+        std::cmp::Ordering::Equal => left.iter().rev().lt(right.iter().rev()),
+        ordering => ordering.is_lt(),
+    }
 }
 
 /// The former at the weak head of a type.
@@ -312,6 +460,7 @@ fn split_variable(
             hypotheses,
             made,
             taken: base.taken.clone(),
+            bounded: base.bounded,
         };
         let answer = check.nested(|check| {
             let (at_head, decider) = deciders::at_head(check, motive)?;
@@ -403,6 +552,7 @@ fn generalized(
         hypotheses: inside,
         made: base.made,
         taken,
+        bounded: base.bounded,
     };
     let split = Split {
         variable,
@@ -427,6 +577,7 @@ fn generalized(
         steps: vec![ProofStep {
             type_: function_type,
             value: function,
+            names: None,
         }],
         result: ProofPart::Apply(Box::new(ProofPart::Step(0)), arguments),
     })))

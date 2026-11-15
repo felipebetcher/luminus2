@@ -118,6 +118,67 @@ impl Proof {
     }
 }
 
+impl Proof {
+    /// The proof placed among the steps of another: its steps after
+    /// those there, each mention of a step moved by as many, and its
+    /// value.
+    pub(crate) fn placed(self, steps: &mut Vec<ProofStep>) -> ProofPart {
+        let offset = steps.len();
+        for mut step in self.steps {
+            moved(&mut step.type_, offset);
+            moved(&mut step.value, offset);
+            steps.push(step);
+        }
+        let mut result = self.result;
+        moved(&mut result, offset);
+        result
+    }
+}
+
+/// Moves each mention of a step in a part by `offset`, in place. The
+/// steps of a branch of a proof by cases are its own, and stay. O(the
+/// part), with a stack of its own.
+fn moved(part: &mut ProofPart, offset: usize) {
+    if offset == 0 {
+        return;
+    }
+    let mut work = vec![part];
+    while let Some(part) = work.pop() {
+        match part {
+            ProofPart::Step(place) => *place += offset,
+            ProofPart::Value(_) | ProofPart::Decided(_) => {}
+            ProofPart::Apply(callee, arguments) => {
+                work.push(callee);
+                work.extend(arguments.iter_mut());
+            }
+            ProofPart::Field(of, _) => work.push(of),
+            ProofPart::Function { binders, body } => {
+                work.extend(binders.iter_mut().map(|(_, type_)| type_));
+                work.push(body);
+            }
+            ProofPart::FunctionType { binders, result } => {
+                work.extend(binders.iter_mut().map(|(_, type_)| type_));
+                work.push(result);
+            }
+            ProofPart::Tuple(fields) => work.extend(fields.iter_mut()),
+            ProofPart::TupleType { binders } => {
+                work.extend(binders.iter_mut().map(|(_, type_)| type_));
+            }
+            ProofPart::NoBranch { scrutinee, motive } => {
+                work.push(scrutinee);
+                work.push(motive);
+            }
+            ProofPart::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => work.extend([&mut **from, &mut **to, &mut **proof, &mut **value]),
+            ProofPart::Cases { motive, .. } => work.push(motive),
+        }
+    }
+}
+
 /// Why a goal is not proved.
 pub(crate) enum Failure {
     /// It does not hold: its error, and the values under which it fails
@@ -208,6 +269,9 @@ pub(crate) struct Within {
     pub(crate) hypotheses: Vec<(Value<Unknown>, Value<Unknown>)>,
     pub(crate) made: Vec<(Local<Unknown>, Ancestry)>,
     pub(crate) taken: Vec<Value<Unknown>>,
+    /// Whether the facts of the atoms read are found by cases on this
+    /// path already (`cases.rs`, `bounded`).
+    pub(crate) bounded: bool,
 }
 
 impl Goal<'_> {
@@ -220,6 +284,19 @@ impl Goal<'_> {
         type_: Value<Unknown>,
         more: &[(Value<Unknown>, Value<Unknown>)],
     ) -> Elab<Answer> {
+        let bounded = self.within().is_some_and(|within| within.bounded);
+        self.part_bounded(check, type_, more, bounded)
+    }
+
+    /// A part of the goal, as `part`, where `bounded` says the facts of
+    /// its atoms are found by cases already.
+    pub(crate) fn part_bounded(
+        &self,
+        check: &mut Ck<'_>,
+        type_: Value<Unknown>,
+        more: &[(Value<Unknown>, Value<Unknown>)],
+        bounded: bool,
+    ) -> Elab<Answer> {
         let mut hypotheses = self.hypotheses(check)?;
         hypotheses.extend_from_slice(more);
         let (made, taken) = match self.within() {
@@ -230,6 +307,7 @@ impl Goal<'_> {
             hypotheses,
             made,
             taken,
+            bounded,
         };
         check.nested(|check| {
             let (at_head, decider) = at_head(check, type_)?;

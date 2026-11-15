@@ -1614,6 +1614,7 @@ impl Writing {
         self.steps.push(ProofStep {
             type_: Part::Value(type_),
             value,
+            names: None,
         });
         self.steps.len() - 1
     }
@@ -2593,6 +2594,7 @@ fn cycle_refuted(
     writing.steps.push(ProofStep {
         type_: function_type,
         value: function,
+        names: None,
     });
     let refutation = writing.steps.len() - 1;
     Ok(Part::Apply(
