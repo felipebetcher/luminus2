@@ -64,6 +64,18 @@
 //! read was open. A later phase gives its answer at its stage, and adds
 //! no other pass.
 //!
+//! **A default** is put in last, as Rust's fallbacks run after every
+//! obligation it can select, since a default given early fixes what the
+//! statement would fix otherwise. It is the equation of its binder with
+//! the default read at the call, as Lean's `optParam` is the default
+//! instantiated at the earlier arguments. Lean's term may hold a
+//! metavariable under a delayed assignment; ours holds no unknown under a
+//! substitution that is no renaming, so where the default reads such an
+//! unknown (a binder of an earlier field that the end of the definition
+//! fixes) the equation waits on it as any comparison, woken by its
+//! solution, as Agda wakes a constraint blocked on a metavariable. One
+//! comparison a call, asked again once for each unknown it waited on.
+//!
 //! **Where a stage stands.** Each unknown holds where it was made
 //! (`Standing`), and a stage that reads the hypotheses or the locals of a
 //! scope to decide one takes an `Own`, which only `in_own_scope` makes,
