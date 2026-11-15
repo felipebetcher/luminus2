@@ -1,0 +1,11 @@
+// A scrutinee that is no name is a binding with no name: its occurrences
+// in the type expected are read as it, so each branch has the type the
+// constructor makes of it, as the step of `time_in` in
+// `library/atomic.lus` asks (`language/syntax.md`, `match`, Refinement).
+call_scrutinee = function (a: Natural, b: Natural, x: Natural, less: x <= b)
+    -> x <= match a == b { .Yes { b } .No { x } } {
+    match a == b {
+        .Yes { _ }
+        .No { _ }
+    }
+};

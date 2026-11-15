@@ -276,10 +276,13 @@ pub fn quote_renamed<'s, R: Writes<'s>>(
 /// Writes a type as the motive of a `match`, in the scope as it is now:
 /// each value in it that converts with the scrutinee, which waits, is
 /// written as the binder of the motive, at `level`
-/// (`language/syntax.md`, Refinement). One comparison for each value of
-/// the type that waits. The comparison is untyped, so the
-/// caller gives a scrutinee whose type has more than one value: one that
-/// is a proof would convert with whatever it met.
+/// (`language/syntax.md`, Refinement). A `match` in the type on the
+/// scrutinee, or on a local whose value it is, is so a `match` on the
+/// variable, and its branches state no equation of the scrutinee
+/// (`match_written`). One comparison for each value of the type that
+/// waits. The comparison is untyped, so the caller gives a scrutinee whose
+/// type has more than one value: one that is a proof would convert with
+/// whatever it met.
 pub fn quote_abstracting<'s, R: Writes<'s>>(
     check: &mut Check<'s, R>,
     type_: Value<Unknown>,
@@ -1059,7 +1062,26 @@ impl Quote {
                 .ok_or(Wrong::Malformed)?;
             return self.match_over_variable(check, (index, taken), closure);
         }
+        // What the neutral eliminates is abstracted as any value is, so
+        // that a `match` on the scrutinee of a motive is a `match` on its
+        // variable (`quote_abstracting`).
+        let abstracted = match (shape.of, self.abstracted) {
+            (Some(of), Some((scrutinee, level))) => check
+                .occurs_as(Value::Neutral(of), scrutinee)?
+                .then_some(level),
+            _ => None,
+        };
+        // A local whose value is the scrutinee of the motive reads as its
+        // variable too: a `match` on it is on that variable.
+        let solved = abstracted.is_some()
+            || match (shape.of, &shape.head, self.abstracted) {
+                (None, HeadShape::Local(local), Some((scrutinee, _))) => {
+                    check.occurs_as(Value::Local(*local), scrutinee)?
+                }
+                _ => false,
+            };
         let inner = match shape.of {
+            Some(_) if let Some(level) = abstracted => Self::builder(check).at(level),
             Some(of) => check.nested(|check| self.of_neutral(check, of))?,
             None => match shape.head {
                 HeadShape::Local(local) => self.local(check, local)?,
@@ -1199,7 +1221,9 @@ impl Quote {
             Some(EliminationShape::Project(field)) => {
                 Ok(Self::builder(check).projection(inner, field))
             }
-            Some(EliminationShape::Match(closure)) => self.match_written(check, inner, closure),
+            Some(EliminationShape::Match(closure)) => {
+                self.match_written(check, (inner, solved), closure)
+            }
             Some(EliminationShape::Address(type_, field)) => {
                 let node = check.state.region.closures[type_.0];
                 let type_ =
@@ -1219,11 +1243,15 @@ impl Quote {
     }
 
     /// A `match` written back on a scrutinee already written, its motive
-    /// and its branches read from its closure.
+    /// and its branches read from its closure. Where the scrutinee was
+    /// written as the variable of a motive (`solved`), unification solves
+    /// the equation of the scrutinee against each constructor, which a
+    /// branch stated last: it is no hypothesis of the branch there, and a
+    /// branch that reads it is not written (`Escape`).
     fn match_written<'s, R: Writes<'s>>(
         &mut self,
         check: &mut Check<'s, R>,
-        scrutinee: Term,
+        (scrutinee, solved): (Term, bool),
         closure: Closure,
     ) -> Result<Term, Escape> {
         let bound = self.bound.len();
@@ -1241,7 +1269,11 @@ impl Quote {
         for (number, fields) in written {
             let (locals, variables): (Vec<_>, Vec<_>) =
                 (0..fields).map(|_| self.variable(check)).unzip();
-            let (body, stated) = check.branch_body(closure, Arm::Constructor(number), &locals)?;
+            let (body, mut stated) =
+                check.branch_body(closure, Arm::Constructor(number), &locals)?;
+            if solved {
+                stated.pop();
+            }
             let mut names: Vec<_> = variables.into_iter().map(|bound| (bound, None)).collect();
             let types = self.hypotheses(check, &stated, &mut names)?;
             let body = self.body(check, body)?;
@@ -1318,7 +1350,7 @@ impl Quote {
         // The function: the `match` on the variable.
         let variable = self.bind_local(check, local);
         let scrutinee = Self::builder(check).variable(variable);
-        let body = check.nested(|check| self.match_written(check, scrutinee, closure))?;
+        let body = check.nested(|check| self.match_written(check, (scrutinee, false), closure))?;
         self.bound.truncate(bound);
         let function = Self::builder(check).function(kind, &[(variable, binder)], body);
         // The value is written under the name of the function, where the
