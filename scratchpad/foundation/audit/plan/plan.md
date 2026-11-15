@@ -1204,10 +1204,10 @@ lanes: units with no section left.
 1. **Copies and cells:** 36 [33] → 38 [32, 33] → 49
 2. **The search:** 26 [20, 62, 63] → 33 → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 30 → 50
-4. **The count:** 11b → 11c; 20 → 64 → 40 [62] → 41b → 41 → 42 → 45 [44]
+4. **The count:** 11b → 11c; 20 → 40 [62] → 41b → 41 → 42 → 45 [44]
 5. **Numbers and roles:** 43 → 44 [20, 40] → 46 [45]
 6. **Rules:** 32
-7. **Causes:** 62 → 63
+7. **Causes:** 62 → 63 → 64 [20]
 
 Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
 code (56 to 61) start only once the user approves them, and not before.
