@@ -401,6 +401,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   in the prelude, `fixed_integers.lus`, `memory.lus`, `floats.lus` and
   `rationals.lus`.
 - **Needs.**
+  - 1b (what becomes of `instance`).
   - Units 17 and 23.
   - From section 3, the code of coherence.
 - **Size.** L, about 3,000 lines.
