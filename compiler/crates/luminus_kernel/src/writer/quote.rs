@@ -1141,6 +1141,18 @@ impl Quote {
         neutral: Neutral<Unknown>,
     ) -> Result<Term, Escape> {
         let shape = check.neutral(neutral);
+        // A `match` that waited where it was made may compute where it is
+        // written, under the refinements in force: its scrutinee reads a
+        // variable a branch has since learned the constructor of. It is
+        // written as what it computes to, since the rule of a `match`
+        // would read its scrutinee as that constructor and ask of each
+        // branch hypotheses other than those it was typed with.
+        if let Some(EliminationShape::Match(_)) = shape.elimination {
+            let now = check.weak_head(Value::Neutral(neutral))?;
+            if !matches!(now, Value::Neutral(same) if same == neutral) {
+                return self.value(check, now);
+            }
+        }
         // A `match` on a variable that now stands for a value is written
         // over the variable, before anything of the value is written.
         if let Some(EliminationShape::Match(closure)) = shape.elimination

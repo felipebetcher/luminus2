@@ -1,0 +1,42 @@
+// A `match` written in a type, whose scrutinee reads a variable a branch
+// later learns the constructor of (`language/syntax.md`, `match`): what is
+// found of that type inside the branch is written as what it computes to
+// there. `P` of `at_objective` is solved from the type of `turn`, and
+// `Objective(P)` is decided under the branch.
+atomic = std.atomic;
+(Pointer) = std.memory;
+(Name) = std.logical;
+(Phase, Write, View, Turn, At) = std.atomic;
+phase_of = function (value: u64 = _, zero: Decision(value == 0)) -> Phase {
+    match zero {
+        .Yes { .Final }
+        .No { .Open }
+    }
+};
+no_turn = tracked function (
+    at: ghost Pointer(u64),
+    id: Name,
+    value: ghost u64 = _,
+    w: Write,
+    v: View = _,
+    zero: ghost Decision(value == 0),
+    turn: At(match phase_of(zero) { .Held { Turn(at, id, w) } .Open { Unit } .Final { Unit } }, v) = _,
+) {
+    match zero {
+        .Yes { atomic.at_objective(kept = turn); }
+        .No { atomic.at_objective(kept = turn); }
+    }
+};
+plain_unit = tracked function (v: View = _, turn: At(Unit, v) = _) {
+    atomic.at_objective(kept = turn);
+};
+
+// The same with no judgment: a binder given its type from the binder's.
+external take: ghost function (P: Type = _, kept: P) -> Natural;
+truth = function (b: Bool) -> Phase { match b { .Yes { .Final } .No { .Open } } };
+taken = ghost function (b: Bool, held: match truth(b) { .Held { Unit } .Open { Unit } .Final { Unit } }) -> Natural {
+    match b {
+        .Yes { take(kept = held) }
+        .No { take(kept = held) }
+    }
+};
