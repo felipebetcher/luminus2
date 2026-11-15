@@ -851,17 +851,28 @@ impl TermBuilder {
     }
 
     /// A hole the checker decided (`language/proofs.md`, Proofs): a
-    /// goal, the hypotheses, and the words of the certificate
-    /// (`arithmetic.rs`).
-    pub fn decided(&mut self, goal: Term, hypotheses: &[Term], certificate: &[u32]) -> Term {
+    /// goal, the hypotheses, the type of each, and the words of the
+    /// certificate (`arithmetic.rs`).
+    ///
+    /// # Panics
+    ///
+    /// Where there are not as many types as hypotheses.
+    pub fn decided(
+        &mut self,
+        goal: Term,
+        hypotheses: &[Term],
+        types: &[Term],
+        certificate: &[u32],
+    ) -> Term {
+        assert_eq!(hypotheses.len(), types.len(), "a type for each hypothesis");
         let start = self.store.extra.len();
         let mut range = self.store.free_range(goal.0);
         self.store
             .extra
             .extend([goal.0.word(), count(hypotheses.len())]);
-        for hypothesis in hypotheses {
-            range = range.max(self.store.free_range(hypothesis.0));
-            self.store.extra.push(hypothesis.0.word());
+        for part in hypotheses.iter().chain(types) {
+            range = range.max(self.store.free_range(part.0));
+            self.store.extra.push(part.0.word());
         }
         self.store.extra.push(count(certificate.len()));
         self.store.extra.extend_from_slice(certificate);

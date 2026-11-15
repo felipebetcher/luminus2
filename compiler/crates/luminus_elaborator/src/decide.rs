@@ -69,13 +69,9 @@ fn decision_of(
 pub(crate) enum Head<'s> {
     /// `Not(Q)`, and `Q`.
     Not(Value<Unknown>),
-    /// A head the table decides: the decision, a member of a block, and
-    /// the proposition as read.
-    Decided(
-        &'s std::sync::Arc<luminus_terms::Block>,
-        luminus_terms::Member,
-        Value<Unknown>,
-    ),
+    /// A head the table decides: what decides it, and the proposition as
+    /// read.
+    Decided(crate::operators::Decides<'s>, Value<Unknown>),
     /// None the table decides, and it computes no further.
     Undecided,
 }
@@ -116,10 +112,10 @@ pub(crate) fn head<'s>(check: &mut Ck<'s>, proposition: Value<Unknown>) -> Elab<
             {
                 return Ok(Head::Not(check.argument_at(arguments, 0)?));
             }
-            if let Some((decision, its)) =
+            if let Some(decides) =
                 crate::operators::decision_by_head(check, block, member, arguments)?
             {
-                return Ok(Head::Decided(decision, its, value));
+                return Ok(Head::Decided(decides, value));
             }
         }
         let Some(neutral) = neutral else {
@@ -145,8 +141,8 @@ pub(crate) fn decision_value(
     _at: At,
     proposition: Value<Unknown>,
 ) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
-    let ((block, member), read) = match head(check, proposition)? {
-        Head::Decided(block, member, read) => ((block, member), read),
+    let (decides, read) = match head(check, proposition)? {
+        Head::Decided(decides, read) => (decides, read),
         Head::Not(inner) => match crate::operators::negated_equality(check, inner)? {
             Some(found) => (found, inner),
             None => return Ok(None),
@@ -156,8 +152,24 @@ pub(crate) fn decision_value(
     let Some(arguments) = decided_at(check, read)? else {
         return Ok(None);
     };
-    let target = check.run_mut().import(block, member);
-    let value = check.member_at(target, &arguments)?;
+    let value = match decides {
+        crate::operators::Decides::Member((block, member)) => {
+            let target = check.run_mut().import(block, member);
+            check.member_at(target, &arguments)?
+        }
+        // The instance at the first arguments, its keys, and its field at
+        // the rest, the operands.
+        crate::operators::Decides::Field(field) => {
+            let (block, member) = field.instance;
+            let Some((keys, operands)) = arguments.split_at_checked(field.binders) else {
+                return Ok(None);
+            };
+            let target = check.run_mut().import(block, member);
+            let instance = check.member_at(target, keys)?;
+            let decision = check.field_of(instance, field.index)?;
+            check.applied_to(decision, operands)?
+        }
+    };
     let Some(type_) = crate::contents::library_value(check, Role::Decision, &[proposition])? else {
         return Ok(None);
     };

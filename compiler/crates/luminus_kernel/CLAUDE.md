@@ -695,8 +695,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   multiplying integers, and two facts by multiplying their forms out over
   the table of products the problem states (`luminus_terms`,
   `Products`), and `decided.rs` is the rule of a `decided`
-  term: the goal and the hypotheses are typed where nothing runs, read,
-  and refuted by the certificate (`NotRefuted` otherwise). As a value a
+  term: the goal and the type stated for each hypothesis are typed where
+  nothing runs, each hypothesis is checked at its type, the types are
+  read, and refuted by the certificate (`NotRefuted` otherwise). As a value a
   decided hole is a proof nothing opens (`Head::Decided`, the closure of
   its term), which quote writes back from its closure. The decided term
   a writer solves a hole to is closed over the locals it reads, written

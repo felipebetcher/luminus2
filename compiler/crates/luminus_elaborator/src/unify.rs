@@ -599,12 +599,15 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
 ///    only a token as it stands answers here (`tokens/`);
 /// 3. the table of instances, for a binder at a slot the table fills,
 ///    then a hypothesis in scope, then the decisions of proofs;
-/// 4. its default.
+/// 4. its default, the equation of the binder with it, which waits as
+///    any comparison where the default reads an unknown not written yet,
+///    and is not asked of another stage at the end of the definition.
 ///
 /// Then a walk the statement left waiting that can choose for itself
 /// does: a tuple whose type nothing gave makes its own.
 ///
-/// A later statement never changes what a default gave, and an unknown
+/// A later statement never changes what a default gave, since it meets
+/// the equation, and an unknown
 /// that no stage fills stays open for a later statement to fix, until the
 /// definition ends. `since` is what `Statement::begin` answered when the
 /// statement began. Each unknown and each walk is looked at once, by the
@@ -809,6 +812,19 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         Ok(None) | Err(Refusal::Stuck(_)) => {}
         Err(Refusal::Wrong(wrong)) => return Err(blame(check, wrong.into(), at)),
     }
+    // A binder with a default was given it at the end of its statement,
+    // where its equation may still wait: no stage answers it again.
+    if at_last
+        && matches!(
+            role,
+            Purpose::Binder {
+                default: Some(_),
+                ..
+            }
+        )
+    {
+        return Ok(());
+    }
     // The table of instances, at the end of the statement and, where the
     // head was still open then, at the end of the definition.
     if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. })
@@ -860,18 +876,22 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
                     ),
             ));
         }
+        // The default is the equation of the binder with it, a comparison
+        // as any: where its value reads an unknown the binder's scope
+        // cannot write yet, it waits on that unknown and is taken up once
+        // it is solved (`language/syntax.md`, Defaults).
         Purpose::Binder {
             default: Some(default),
             ..
         } => {
-            return match check.solve_to(unknown, default, None)? {
-                Ok(()) => drain(check),
-                Err(_) => Err(check.run_mut().error(
-                    Code::DefaultDoesNotFit,
-                    at,
-                    Message::new("the default of a binder left out does not stand at this call"),
-                )),
-            };
+            let place = check.run().unknowns.entry(unknown).place;
+            let binder = in_own_scope(check, unknown, |check, _| check.unknown_read_here(unknown))
+                .map_err(|wrong| blame(check, wrong.into(), at))?;
+            let from = stand_under(check, refined);
+            let compared = compare(check, default, binder, place, None);
+            stand_under(check, from);
+            compared?;
+            return drain(check);
         }
         Purpose::Binder { owed, .. } => (owed, Code::WrongNumberOfArguments),
         Purpose::Hole { owed } => (owed, Code::HoleInRuntimePosition),

@@ -73,13 +73,15 @@ pub enum ProofPart {
     },
 }
 
-/// A decided hole (`rules/decided.rs`): its goal and its hypotheses, the
-/// words of its certificate, and the locals the term is closed over, each
-/// after those its type reads (`Check::closed_decided`).
+/// A decided hole (`rules/decided.rs`): its goal, its hypotheses with the
+/// type the reading read each at, the words of its certificate, and the
+/// locals the term is closed over, each after those its type reads
+/// (`Check::closed_decided`).
 #[derive(Clone, Debug)]
 pub struct DecidedPart {
     pub goal: Value<Unknown>,
     pub hypotheses: Vec<Value<Unknown>>,
+    pub types: Vec<Value<Unknown>>,
     pub certificate: Vec<u32>,
     pub closed_over: Vec<Local<Unknown>>,
 }

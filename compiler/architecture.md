@@ -110,6 +110,10 @@ statement ends, each unknown the statement made that unification left
 open is given to the first stage that answers for it: the value of its
 type where the type has one, the search for a token, the decisions of
 proofs with the instances and the hypotheses in scope, then its default.
+A default is the equation of the binder with it, a comparison as any:
+where its value reads an unknown the binder's scope cannot write yet,
+as a binder of an earlier field that the end of the definition fixes,
+it waits on that unknown and is taken up once it is solved.
 A stage that a later phase builds has its place there. What no stage
 fills stays open until the definition ends, and is then named in the
 error.
@@ -459,7 +463,10 @@ problems. A closed number is read as what it computes to, whatever was
 computed before, for the same reason.
 
 The hole is a `decided` term: the goal, the hypotheses the certificate
-names and the certificate. It is closed over the locals it reads: a
+names, the type each was read at, and the certificate. The kernel
+checks each hypothesis at its type, as a branch states the types of its
+hypotheses: a substitution may make a hypothesis a function or a
+tuple, which has no type of its own. It is closed over the locals it reads: a
 statement binds a function of them, under its function type, to the
 `decided` term written over its binders, and the hole is that function
 applied to the locals, so one structure serves wherever its shape
@@ -500,7 +507,8 @@ only the module of the trait or of the former may declare one, so a slot
 is read in at most two modules and coherence needs no check across the
 run. An operator is the member the field of the instance of its trait
 holds at the former of its operands, read from the instance admitted and
-kept for the run; so is a call of the function of an operation on its
+kept for the run, and the field of the instance itself where it calls no
+member of its own, as a default the trait writes; so is a call of the function of an operation on its
 operands alone, `Less(a, b)` being `a < b`. An instance counts from its
 statement on, as a name does, so the blocks of a file are found from its
 syntax before any type. An instance is given at the

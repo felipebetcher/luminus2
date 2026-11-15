@@ -73,7 +73,7 @@ pub(crate) fn judged(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
             let locals = crate::decided::read_locals(check, goal, (&values, &types), &[])?;
             Ok(Answer::Proved(Proof::decided(
                 type_,
-                values,
+                (values, types),
                 Vec::new(),
                 locals,
             )))

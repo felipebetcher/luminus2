@@ -952,10 +952,14 @@ fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
                 value,
             } => work.extend([from, to, proof, value]),
             Form::Decided {
-                goal, hypotheses, ..
+                goal,
+                hypotheses,
+                types,
+                ..
             } => {
                 work.push(goal);
                 work.extend(hypotheses.iter());
+                work.extend(types.iter());
             }
             Form::Ap {
                 family,

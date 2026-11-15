@@ -1252,6 +1252,7 @@ impl<'b> Copy<'b> {
             Form::Decided {
                 goal,
                 hypotheses,
+                types,
                 certificate,
             } => {
                 let goal = self.typed(|copy| copy.term(goal));
@@ -1259,8 +1260,11 @@ impl<'b> Copy<'b> {
                     .iter()
                     .map(|hypothesis| self.term(hypothesis))
                     .collect();
+                let mut types: Vec<Term> =
+                    self.typed(|copy| types.iter().map(|type_| copy.term(type_)).collect());
                 if edit == Some(Edit::FewerFacts) {
                     hypotheses.pop();
+                    types.pop();
                 }
                 let mut words = certificate.to_vec();
                 if edit == Some(Edit::ShorterCertificate) {
@@ -1270,7 +1274,7 @@ impl<'b> Copy<'b> {
                         words = read.to_words();
                     }
                 }
-                self.builder.decided(goal, &hypotheses, &words)
+                self.builder.decided(goal, &hypotheses, &types, &words)
             }
             Form::Ap {
                 family,

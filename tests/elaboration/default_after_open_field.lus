@@ -1,0 +1,42 @@
+// A default whose value reads a binder of an earlier field that only the
+// end of the definition fixes (`language/syntax.md`, Defaults). The
+// `irreflexive` law leaves out `a` of `pick_irreflexive`, which the type
+// of `less` fixes: two calls of `Pick`, a `match` that waits, unified by
+// their arguments at last. `decide_less` of `Order` reads `irreflexive`,
+// so its default is the equation of the binder with it, which waits for
+// `a` and is written once `a` is found.
+Pick = function (T: Type = _, item: Order(T), a: Option(T), b: Option(T)) -> proposition Type {
+    match a {
+        .None { Empty }
+        .Some(value = x) {
+            match b {
+                .None { Empty }
+                .Some(value = y) { item.Less(x, y) }
+            }
+        }
+    }
+};
+
+pick_irreflexive = function (T: Type = _, item: Order(T), a: Option(T) = _, less: Pick(item, a, a)) -> Empty {
+    match a {
+        .None { match less { } }
+        .Some(value = x) { item.irreflexive(x, less) }
+    }
+};
+
+wrap = function (
+    T: Type = _,
+    item: Order(T),
+    transitive: function (a: Option(T), b: Option(T), c: Option(T), ab: Pick(item, a, b), bc: Pick(item, b, c)) -> Pick(item, a, c),
+    trichotomy: ghost function (a: Option(T), b: Option(T)) -> Comparison(Pick(item, a, b), a == b, Pick(item, b, a)),
+) -> Order(Option(T)) {
+    .(
+        function (a, b) { Pick(item, a, b) },
+        LessOrEqual = function (a, b) { Not(Pick(item, b, a)) },
+        function (a, less) { pick_irreflexive(item, less) },
+        transitive,
+        trichotomy,
+        function (a, b, no_less) { no_less },
+        function (a, b, at_most) { at_most },
+    )
+};

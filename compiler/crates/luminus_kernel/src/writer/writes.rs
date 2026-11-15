@@ -206,6 +206,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let crate::writer::proof::DecidedPart {
             goal,
             hypotheses,
+            types: stated,
             certificate,
             closed_over: locals,
         } = decided;
@@ -228,13 +229,15 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             let level = self.run.writing().builder.depth() - 1;
             naming.push((*local, level));
         }
-        let mut parts = Vec::with_capacity(hypotheses.len() + 1);
-        for value in std::iter::once(&goal).chain(hypotheses) {
+        let count = hypotheses.len();
+        let mut parts = Vec::with_capacity(2 * count + 1);
+        for value in std::iter::once(&goal).chain(hypotheses).chain(stated) {
             parts.push(quote_closed(self, *value, &naming)?);
         }
+        let (goal, hypotheses, stated) = (parts[0], &parts[1..=count], &parts[1 + count..]);
         if locals.is_empty() {
             let builder = &mut self.run.writing().builder;
-            return Ok(builder.decided(parts[0], &parts[1..], certificate));
+            return Ok(builder.decided(goal, hypotheses, stated, certificate));
         }
         let binder = |type_| luminus_terms::Binder {
             type_,
@@ -249,7 +252,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             .zip(&types)
             .map(|(at, type_)| (*at, binder(*type_)))
             .collect();
-        let function_type = builder.function_type(luminus_terms::Kind::Erased, &binders, parts[0]);
+        let function_type = builder.function_type(luminus_terms::Kind::Erased, &binders, goal);
         // The same binders again, at the same levels, for the function.
         let opened: Vec<_> = types.iter().map(|_| builder.bind()).collect();
         let binders: Vec<_> = opened
@@ -257,7 +260,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             .zip(&types)
             .map(|(at, type_)| (*at, binder(*type_)))
             .collect();
-        let body = builder.decided(parts[0], &parts[1..], certificate);
+        let body = builder.decided(goal, hypotheses, stated, certificate);
         let function = builder.function(luminus_terms::Kind::Erased, &binders, body);
         let name = builder.bind();
         let mut arguments = Vec::with_capacity(locals.len());
@@ -332,6 +335,18 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let (unknown, term) = self.run.writing().builder.unknown();
         self.run.made_here(unknown, type_);
         Ok((unknown, term))
+    }
+
+    /// The value of an unknown made in the scope now, read here: what a
+    /// comparison that would solve it compares. O(1).
+    ///
+    /// # Errors
+    ///
+    /// None yet: reading an unknown refuses nothing.
+    pub fn unknown_read_here(&mut self, unknown: Unknown) -> Result<Value<Unknown>, Wrong> {
+        let term = self.run.writing().builder.unknown_mention(unknown);
+        let environment = self.run.writing().environment_now();
+        self.evaluate(term, environment)
     }
 
     /// A value a node states, written back in the scope now: the type of
@@ -439,6 +454,24 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         }
         let arguments = self.values(values);
         self.state.applied(&self.run, member, arguments)
+    }
+
+    /// A value applied to values, as evaluation applies it. O(the values)
+    /// beside what the application computes.
+    ///
+    /// # Errors
+    ///
+    /// What applying it refuses.
+    pub fn applied_to(
+        &mut self,
+        function: Value<Unknown>,
+        values: &[Value<Unknown>],
+    ) -> Result<Value<Unknown>, Wrong> {
+        if values.is_empty() {
+            return Ok(function);
+        }
+        let arguments = self.values(values);
+        self.state.applied(&self.run, function, arguments)
     }
 
     /// The tuple of values. O(the values).

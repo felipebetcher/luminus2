@@ -26,7 +26,7 @@
 //! | number | free range | start | type, whether it is negative, count, the words of its magnitude |
 //! | list | free range | start | type, count, items |
 //! | offset | free range | start | type, the value it is more than, count, the words of how much |
-//! | decided | free range | start | goal, count, hypotheses, count, the words of the certificate |
+//! | decided | free range | start | goal, count, hypotheses, their types, count, the words of the certificate |
 //!
 //! A statement of a sequence starts with a word whose low two bits say
 //! what it is. One that binds a name is five words: zero, its type, its
@@ -607,12 +607,17 @@ impl Store {
             },
             Tag::Decided => {
                 let count = self.extra[start + 1] as usize;
-                let words = start + 2 + count;
+                let types = start + 2 + count;
+                let words = types + count;
                 Form::Decided {
                     goal: term_at(0, 0),
                     hypotheses: Terms {
-                        words: &self.extra[start + 2..words],
+                        words: &self.extra[start + 2..types],
                         offsets: offsets.from(1),
+                    },
+                    types: Terms {
+                        words: &self.extra[types..words],
+                        offsets: offsets.from(1 + count),
                     },
                     certificate: &self.extra[words + 1..words + 1 + self.extra[words] as usize],
                 }

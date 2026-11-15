@@ -948,9 +948,6 @@ public order_of_natural: Order(Natural) = .(
     decide_order_of_natural,
     _,
     _,
-    decide_less = decide_natural_less,
-    decide_less_or_equal = decide_natural_less_or_equal,
-    decide_equal = decide_natural_equal,
 );
 #[instance]
 public addition_of_natural: Addition(Natural) = .(sum = function (a, b) { natural_sum(a, b) });
@@ -1566,9 +1563,6 @@ public order_of_integer: Order(Integer) = .(
     decide_order_of_integer,
     _,
     _,
-    decide_less = decide_integer_less,
-    decide_less_or_equal = decide_integer_less_or_equal,
-    decide_equal = decide_integer_equal,
 );
 #[instance]
 public addition_of_integer: Addition(Integer) = .(sum = function (a, b) { integer_sum(a, b) });

@@ -392,10 +392,10 @@ impl Sharer {
                 4
             }
             Tag::Decided => {
-                let count = extra[1] as usize;
+                let count = 2 * extra[1] as usize;
                 child(0, 0, false);
-                for hypothesis in 0..count {
-                    child(2 + hypothesis, 1 + hypothesis, false);
+                for part in 0..count {
+                    child(2 + part, 1 + part, false);
                 }
                 1 + count
             }
@@ -426,7 +426,7 @@ impl Sharer {
             Tag::Array => 3 + (extra[2] >> 1) as usize,
             Tag::Cast | Tag::Ap | Tag::Sized => 4,
             Tag::Decided => {
-                let words = 2 + extra[1] as usize;
+                let words = 2 + 2 * extra[1] as usize;
                 words + 1 + extra[words] as usize
             }
             // A leaf is its head and its payload.

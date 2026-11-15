@@ -206,7 +206,7 @@ fn from_hypotheses(
             // The proofs of the conditions the hypotheses made rest on,
             // each a step before it.
             let mut steps = conditions;
-            let result = Proof::decided(type_, values, words, locals).placed(&mut steps);
+            let result = Proof::decided(type_, (values, types), words, locals).placed(&mut steps);
             Ok(Answer::Proved(Proof { steps, result }))
         }
         Searched::Holds(values) => {

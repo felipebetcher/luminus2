@@ -1295,20 +1295,25 @@ impl Quote {
                         Self::builder(check).mend(written[0], written[1], &written[2..])
                     }
                 }
-                // Its goal and its hypotheses, evaluated where it stood,
-                // written back, with its certificate as it is.
+                // Its goal, its hypotheses and their types, evaluated
+                // where it stood, written back, with its certificate as it
+                // is.
                 HeadShape::Decided(closure) => {
                     let node = check.state.region.closures[closure.0];
                     let luminus_terms::Form::Decided {
                         goal,
                         hypotheses,
+                        types,
                         certificate,
                     } = check.state.form(&check.run, node.instance, node.term)
                     else {
                         return Err(Wrong::Malformed.into());
                     };
-                    let parts: Vec<luminus_terms::Term> =
-                        std::iter::once(goal).chain(hypotheses.iter()).collect();
+                    let count = hypotheses.len();
+                    let parts: Vec<luminus_terms::Term> = std::iter::once(goal)
+                        .chain(hypotheses.iter())
+                        .chain(types.iter())
+                        .collect();
                     let certificate = certificate.to_vec();
                     let mut written = Vec::with_capacity(parts.len());
                     for part in parts {
@@ -1320,7 +1325,12 @@ impl Quote {
                         )?;
                         written.push(check.nested(|check| self.value(check, value))?);
                     }
-                    Self::builder(check).decided(written[0], &written[1..], &certificate)
+                    Self::builder(check).decided(
+                        written[0],
+                        &written[1..=count],
+                        &written[1 + count..],
+                        &certificate,
+                    )
                 }
             },
         };

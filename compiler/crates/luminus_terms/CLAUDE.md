@@ -105,8 +105,8 @@ only way to make one, and the block a finished one is frozen into.
   words in its node. `Products` multiplies two forms out over that table
   and numbers a product it has none for: the kernel's check and the
   search that writes a `Multiply` both go through it. `Decided` is the
-  term of a hole the checker decided: a goal, the hypotheses and those
-  words.
+  term of a hole the checker decided: a goal, the hypotheses, the type
+  of each, and those words.
 - `Array` is the values of an array where code runs, at the type it
   states and the type of its cells, one item `repeated` or each;
   `Sized` is a list of cells seen as an array, with the proof of its

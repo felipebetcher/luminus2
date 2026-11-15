@@ -1,7 +1,10 @@
 //! The rule of a hole the checker decided (`language/proofs.md`,
 //! Proofs, The `decided` term): its goal is a type, each hypothesis is
-//! typed and read as a fact, and the certificate refutes what the goal
-//! and the types of the hypotheses read (`reading.rs`, `certificate.rs`).
+//! checked at the type the term states for it, which is read as a fact,
+//! and the certificate refutes what the goal and those types read
+//! (`reading.rs`, `certificate.rs`). The type is stated, as a branch
+//! states the types of its hypotheses: a substitution may make a
+//! hypothesis a function or a tuple, which has no type of its own.
 //! A hypothesis read as nothing is refused: the term names what its
 //! certificate may read, and nothing else stands in its list. A goal of a
 //! judgment read off a type, `Objective`, `Splits` or `Capturable`, has
@@ -31,24 +34,32 @@ use luminus_terms::arithmetic::Certificate;
 use crate::rules::check::Check;
 use crate::rules::judgment::Judgment;
 use crate::rules::run::{Refusal, Run, Wrong};
-use crate::rules::typed::{Over, Typed};
+use crate::rules::typed::{Expected, Over, Typed};
 use crate::rules::value::Value;
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// The rule of a decided hole: `goal` gives the goal, a type, and
-    /// `hypothesis` each of `count` hypotheses, all where nothing runs.
+    /// The rule of a decided hole: `goal` gives the goal, a type,
+    /// `stated` the type of each of `count` hypotheses, and `hypothesis`
+    /// each hypothesis at its type, all where nothing runs.
     ///
     /// # Errors
     ///
-    /// `NotAType` where the goal is none, and `NotRefuted` where the goal
-    /// is no goal form, where a hypothesis reads as no fact, or where the
+    /// `NotAType` where the goal or a stated type is none, what a
+    /// hypothesis refuses at its type, and `NotRefuted` where the goal is
+    /// no goal form, where a hypothesis reads as no fact, or where the
     /// certificate does not refute what the goal and the hypotheses read.
     pub fn decided<E: From<Refusal<R::Unknown>>>(
         &mut self,
         node: Over<'s, R>,
         goal: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
         count: usize,
-        mut hypothesis: impl FnMut(&mut Self, usize) -> Result<Typed<R::Unknown>, E> + Send,
+        mut stated: impl FnMut(&mut Self, usize) -> Result<Typed<R::Unknown>, E> + Send,
+        mut hypothesis: impl FnMut(
+            &mut Self,
+            usize,
+            Expected<R::Unknown>,
+        ) -> Result<Typed<R::Unknown>, E>
+        + Send,
         certificate: &[u32],
     ) -> Result<Typed<R::Unknown>, E> {
         self.enter_erased();
@@ -57,25 +68,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.take(&goal).map_err(Refusal::from)?;
             self.is_sort(goal.type_())?;
             let mut hypotheses = Vec::with_capacity(count);
+            let mut types = Vec::with_capacity(count);
+            let mut stated_types = Vec::with_capacity(count);
             for place in 0..count {
-                let part = hypothesis(self, place)?;
-                self.take(&part).map_err(Refusal::from)?;
+                let type_ = stated(self, place)?;
+                self.take(&type_).map_err(Refusal::from)?;
+                self.is_sort(type_.type_())?;
+                let stated = self.value(&type_).map_err(Refusal::from)?;
+                let asked = self.expected(stated);
+                let part = hypothesis(self, place, asked)?;
+                self.part_at::<E>(&part, asked)?;
+                stated_types.push(asked.type_());
+                types.push(type_);
                 hypotheses.push(part);
             }
-            Ok::<_, E>((goal, hypotheses))
+            Ok::<_, E>((goal, hypotheses, types, stated_types))
         })();
         self.leave();
-        let (goal, hypotheses) = parts?;
+        let (goal, hypotheses, written_types, types) = parts?;
         let goal_value = self.value(&goal).map_err(Refusal::from)?;
-        let types: Vec<_> = hypotheses.iter().map(Typed::type_).collect();
         if let Some((judgment, part)) = self.judgment_goal(goal_value).map_err(Refusal::from)? {
             if !certificate.is_empty() || !self.judged(judgment, part, &types)? {
                 return Err(Refusal::from(Wrong::NotRefuted).into());
             }
-            let goal_term = self.here(&goal);
-            let terms: Vec<Term> = hypotheses.iter().map(|part| self.here(part)).collect();
+            let (goal_term, terms, type_terms) =
+                self.decided_parts(&goal, &hypotheses, &written_types);
             return Ok(self.typed(node, goal_value, None, |builder| {
-                builder.decided(goal_term, &terms, certificate)
+                builder.decided(goal_term, &terms, &type_terms, certificate)
             }));
         }
         let reading = self
@@ -99,11 +118,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if !refuted {
             return Err(Refusal::from(Wrong::NotRefuted).into());
         }
-        let goal_term = self.here(&goal);
-        let terms: Vec<Term> = hypotheses.iter().map(|part| self.here(part)).collect();
+        let (goal_term, terms, type_terms) = self.decided_parts(&goal, &hypotheses, &written_types);
         Ok(self.typed(node, goal_value, None, |builder| {
-            builder.decided(goal_term, &terms, certificate)
+            builder.decided(goal_term, &terms, &type_terms, certificate)
         }))
+    }
+
+    /// The terms of a decided hole's parts where it stands.
+    fn decided_parts(
+        &mut self,
+        goal: &Typed<R::Unknown>,
+        hypotheses: &[Typed<R::Unknown>],
+        types: &[Typed<R::Unknown>],
+    ) -> (Term, Vec<Term>, Vec<Term>) {
+        let goal = self.here(goal);
+        let hypotheses = hypotheses.iter().map(|part| self.here(part)).collect();
+        let types = types.iter().map(|part| self.here(part)).collect();
+        (goal, hypotheses, types)
     }
 
     /// Whether `part` has the property `judgment` with the types of the

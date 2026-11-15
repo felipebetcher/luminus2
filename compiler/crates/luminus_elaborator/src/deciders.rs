@@ -98,11 +98,12 @@ impl Proof {
         }
     }
 
-    /// A decided term: the goal, the hypotheses it names, the words of
-    /// its certificate, closed over the locals it reads.
+    /// A decided term: the goal, the hypotheses it names with the types
+    /// it read them at, the words of its certificate, closed over the
+    /// locals it reads.
     pub(crate) fn decided(
         goal: Value<Unknown>,
-        hypotheses: Vec<Value<Unknown>>,
+        (hypotheses, types): (Vec<Value<Unknown>>, Vec<Value<Unknown>>),
         certificate: Vec<u32>,
         closed_over: Vec<Local<Unknown>>,
     ) -> Self {
@@ -111,6 +112,7 @@ impl Proof {
             result: ProofPart::Decided(Box::new(DecidedPart {
                 goal,
                 hypotheses,
+                types,
                 certificate,
                 closed_over,
             })),
@@ -1345,7 +1347,10 @@ fn mentioned(part: &ProofPart, values: &mut Vec<Value<Unknown>>) {
             ProofPart::TupleType { binders } => {
                 work.extend(binders.iter().map(|(_, type_)| type_));
             }
-            ProofPart::Decided(decided) => values.extend(&decided.hypotheses),
+            ProofPart::Decided(decided) => {
+                values.extend(&decided.hypotheses);
+                values.extend(&decided.types);
+            }
             ProofPart::Cast {
                 from,
                 to,

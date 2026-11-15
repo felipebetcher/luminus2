@@ -1227,10 +1227,13 @@ pub enum Form<'t, U> {
     /// proof of `goal` from the hypotheses, by the certificate
     /// (`arithmetic.rs`, in words). Only the checker writes one. Closed
     /// over the locals it reads, it is the body of a function of them,
-    /// applied to them.
+    /// applied to them. It states the type of each hypothesis, as a branch
+    /// does: a substitution may make a hypothesis a function or a tuple,
+    /// which is checked at a type and has none of its own.
     Decided {
         goal: Term,
         hypotheses: Terms<'t>,
+        types: Terms<'t>,
         certificate: &'t [u32],
     },
     /// The proof that `family` gives equal types at two equal values:
@@ -1479,11 +1482,17 @@ impl<'t, U> Form<'t, U> {
                 }
             }
             Self::Decided {
-                goal, hypotheses, ..
+                goal,
+                hypotheses,
+                types,
+                ..
             } => {
                 part(goal, 0);
                 for hypothesis in hypotheses.iter() {
                     part(hypothesis, 0);
+                }
+                for type_ in types.iter() {
+                    part(type_, 0);
                 }
             }
         }
@@ -1606,10 +1615,12 @@ impl<'t, U> Form<'t, U> {
             Self::Decided {
                 goal,
                 hypotheses,
+                types,
                 certificate,
             } => Form::Decided {
                 goal,
                 hypotheses,
+                types,
                 certificate,
             },
             Self::Unknown { unknown, under } => Form::Unknown {

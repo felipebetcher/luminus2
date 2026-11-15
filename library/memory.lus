@@ -844,9 +844,6 @@ public order_of_part: Order(Part) = .(
     decide_order_of_part,
     function (a, b, no_less) { part_not_below_gives_at_most(a, b, no_less) },
     function (a, b, at_most) { part_at_most_gives_not_below(a, b, at_most) },
-    decide_less = decide_part_less,
-    decide_less_or_equal = decide_part_less_or_equal,
-    decide_equal = decide_part_equal,
 );
 #[instance]
 public addition_of_part: Addition(Part) = .(sum = function (p, q) { part_sum(p, q) });

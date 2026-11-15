@@ -12,7 +12,10 @@
 //! the instance the table gives, read at its binders as variables, its
 //! field opened through the functions the instance wrote as members of its
 //! own block, to the first member outside it, `natural_sum` for the `sum`
-//! of `addition_of_natural`. A comparison that decides is the field of the
+//! of `addition_of_natural`. A field that calls no member of its own, as
+//! a default the trait writes, is read as the field: the operation is
+//! the instance's field, at the instance's binders left out (`Decides`,
+//! `Callee::Field`). A comparison that decides is the field of the
 //! `DecidableOrder` or `DecidableEquality` the table gives, and where it
 //! gives none, the `ghost` decision of the `Order` (`decision_at`). What a
 //! field holds is read where it is asked, from the instance admitted, and
@@ -494,13 +497,7 @@ fn field_member<'s>(
             None => break,
         }
     }
-    let Some((_, signs)) = crate::expression::field_signs(check, type_)? else {
-        return Ok(None);
-    };
-    let Some(index) = signs
-        .iter()
-        .position(|sign| sign.name.as_deref() == Some(field))
-    else {
+    let Some(index) = field_index(check, type_, field)? else {
         return Ok(None);
     };
     // The record is its constructor at the parameters of the trait, then
@@ -516,9 +513,85 @@ fn field_member<'s>(
     head_member(check, held, own)
 }
 
+/// The number of the field of that name of a record type.
+fn field_index(check: &mut Ck<'_>, type_: Value<Unknown>, field: &str) -> Elab<Option<usize>> {
+    let Some((_, signs)) = crate::expression::field_signs(check, type_)? else {
+        return Ok(None);
+    };
+    Ok(signs
+        .iter()
+        .position(|sign| sign.name.as_deref() == Some(field)))
+}
+
+/// The instance the table gives at the slot of a field's trait and a
+/// former, admitted, with the number of the field and how many binders
+/// the instance has: what decides where the field calls no member of its
+/// own, as a default the trait writes. None where the table gives none
+/// there. O(the binders of the instance and the fields of its trait).
+fn instance_field<'s>(check: &mut Ck<'s>, former: Key, held: Held) -> Elab<Option<Field<'s>>> {
+    let Some(&(role, field, _)) = HELD.iter().find(|(_, _, what)| *what == held) else {
+        return Ok(None);
+    };
+    let Some(trait_) = role_key(check, role) else {
+        return Ok(None);
+    };
+    let InTable::Declared(Some(block), member) = check.run().instance((trait_, former)) else {
+        return Ok(None);
+    };
+    let target = check.run_mut().import(block, member);
+    let trial = crate::elaboration::attempt(check);
+    let read = (|| {
+        let mut type_ = check.declared_type_of(target)?;
+        let mut binders = 0;
+        while let Value::FunctionType(_) = check.weak_head(type_)? {
+            let mut telescope = check.telescope(type_)?;
+            while telescope.given() < telescope.count() {
+                check.bind(&mut telescope)?;
+                binders += 1;
+            }
+            type_ = check.result(&telescope)?;
+        }
+        Ok::<_, Stop>(field_index(check, type_, field)?.map(|index| (index, binders)))
+    })();
+    crate::elaboration::give_up(check, trial);
+    Ok(read?.map(|(index, binders)| Field {
+        instance: (block, member),
+        binders,
+        index: index as u32,
+    }))
+}
+
+/// The field of an instance: the instance, how many binders it has, and
+/// the number of the field.
+#[derive(Clone, Copy)]
+pub(crate) struct Field<'s> {
+    pub(crate) instance: Admitted<'s>,
+    pub(crate) binders: usize,
+    pub(crate) index: u32,
+}
+
+/// What decides a relation at a former: the member the field of the
+/// instance holds where the field is a call of one, and the field itself
+/// otherwise.
+#[derive(Clone, Copy)]
+pub(crate) enum Decides<'s> {
+    Member(Admitted<'s>),
+    Field(Field<'s>),
+}
+
+/// What a field of the instance at a former decides, by the member it
+/// holds or as the field. None where the table gives no instance there.
+fn decides<'s>(check: &mut Ck<'s>, former: Key, held_: Held) -> Elab<Option<Decides<'s>>> {
+    if let Some(found) = held(check, former, held_)? {
+        return Ok(Some(Decides::Member(found)));
+    }
+    Ok(instance_field(check, former, held_)?.map(Decides::Field))
+}
+
 /// The member a value calls: itself where it is a member, the head of a
-/// call and of what a call is projected or taken apart to, and the body
-/// of a function at its binders as variables. A member of `own`, the
+/// call and of what a call is projected to, and the body of a function at
+/// its binders as variables. A value a `match` takes apart calls none: it
+/// is what a branch gives, not the call it matched. A member of `own`, the
 /// block of the instance, is one of the instance's own definitions, a
 /// function it wrote as a member of its own, and is opened: the member
 /// the instance holds is the first outside it. A loop over the steps.
@@ -537,6 +610,18 @@ fn head_member<'s>(
         match shape {
             Shape::Rigid(mentioned, _) => return Ok(Some((mentioned.block, mentioned.member))),
             Shape::Neutral(neutral) => {
+                let mut eliminated = Some(neutral);
+                while let Some(at) = eliminated {
+                    let read = check.neutral(at);
+                    if let Some(
+                        luminus_kernel::EliminationShape::Match(_)
+                        | luminus_kernel::EliminationShape::Take(..),
+                    ) = read.elimination
+                    {
+                        return Ok(None);
+                    }
+                    eliminated = read.of;
+                }
                 let found = match check.neutral(neutral).head {
                     luminus_kernel::HeadShape::Definition(mentioned) => {
                         Some((mentioned.block, mentioned.member))
@@ -1101,15 +1186,15 @@ fn decision_at<'s>(
     check: &mut Ck<'s>,
     former: Key,
     relation: Relation,
-) -> Elab<Option<(Admitted<'s>, bool)>> {
-    if let Some(found) = held(check, former, Held::Decision(relation))? {
+) -> Elab<Option<(Decides<'s>, bool)>> {
+    if let Some(found) = decides(check, former, Held::Decision(relation))? {
         return Ok(Some((found, false)));
     }
     let (relation, negated) = match relation {
         Relation::NotEqual => (Relation::Equal, true),
         other => (other, false),
     };
-    Ok(held(check, former, Held::Ghost(relation))?.map(|found| (found, negated)))
+    Ok(decides(check, former, Held::Ghost(relation))?.map(|found| (found, negated)))
 }
 
 /// The decision the table gives a proposition by the member at its head
@@ -1122,12 +1207,7 @@ pub(crate) fn decision_by_head<'s>(
     block: &'s std::sync::Arc<luminus_terms::Block>,
     member: luminus_terms::Member,
     arguments: Option<luminus_kernel::Arguments>,
-) -> Elab<
-    Option<(
-        &'s std::sync::Arc<luminus_terms::Block>,
-        luminus_terms::Member,
-    )>,
-> {
+) -> Elab<Option<Decides<'s>>> {
     if let Some(arguments) = arguments
         && arguments.count() == 3
         && plays(check, block, member, Role::Equal)
@@ -1166,12 +1246,7 @@ pub(crate) fn decision_by_head<'s>(
 pub(crate) fn negated_equality<'s>(
     check: &mut Ck<'s>,
     equal: Value<Unknown>,
-) -> Elab<
-    Option<(
-        &'s std::sync::Arc<luminus_terms::Block>,
-        luminus_terms::Member,
-    )>,
-> {
+) -> Elab<Option<Decides<'s>>> {
     let weak = check.weak_head(equal)?;
     let (Shape::Rigid(mentioned, Some(arguments)), _) = check.shape(weak)? else {
         return Ok(None);
@@ -1190,7 +1265,7 @@ pub(crate) fn negated_equality<'s>(
     if !is_former(check, &former) {
         return Ok(None);
     }
-    held(check, key_of(&former), Held::Decision(Relation::NotEqual))
+    decides(check, key_of(&former), Held::Decision(Relation::NotEqual))
 }
 
 /// What an operation is written as: a role of the library, where no
@@ -1203,6 +1278,9 @@ enum Callee<'s> {
         &'s std::sync::Arc<luminus_terms::Block>,
         luminus_terms::Member,
     ),
+    /// The field of an instance that calls no member of its own: the
+    /// instance, its binders left out, projected to the field.
+    Field(Field<'s>),
 }
 
 impl<'s> Callee<'s> {
@@ -1211,6 +1289,15 @@ impl<'s> Callee<'s> {
         match self {
             Self::Role(role) => library(check, node, role, form),
             Self::Member(block, member) => crate::resolve::member(check, block, member),
+            Self::Field(field) => {
+                let (block, member) = field.instance;
+                let instance = crate::resolve::member(check, block, member)?;
+                let instance = match field.binders {
+                    0 => instance,
+                    _ => call_written(check, node, instance, Vec::new())?,
+                };
+                field_written(check, instance, field.index)
+            }
         }
     }
 }
@@ -1259,8 +1346,13 @@ fn related<'s>(
             let Some(former) = domain.and_then(|domain| role_key(check, domain.former())) else {
                 return Ok(None);
             };
-            decision_at(check, former, relation)?
-                .map(|((block, member), negated)| (Callee::Member(block, member), negated))
+            decision_at(check, former, relation)?.map(|(decides, negated)| {
+                let callee = match decides {
+                    Decides::Member((block, member)) => Callee::Member(block, member),
+                    Decides::Field(field) => Callee::Field(field),
+                };
+                (callee, negated)
+            })
         }
     })
 }

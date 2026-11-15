@@ -1,0 +1,71 @@
+// A default of a record whose value reads earlier fields that are
+// holes: `decide_less_or_equal` of `Ranked`, a copy of the prelude's
+// `Order`, calls `to_less_or_equal` on a function, and here that law is a
+// `_`, a decided proof closed over its hypotheses. The default read at
+// this record applies it, so the decided proof stands with a function for
+// its hypothesis `no_less`, which it is checked against at the type it
+// states (`language/proofs.md`, The `decided` term).
+Ranked = ghost type (T: Type) {
+    public (
+        Less: function (a: T, b: T) -> proposition Type,
+        LessOrEqual: function (a: T, b: T) -> proposition Type = function (a, b) { Not(Less(b, a)) },
+        irreflexive: function (a: T, less: Less(a, a)) -> Empty,
+        transitive: function (a: T, b: T, c: T, ab: Less(a, b), bc: Less(b, c)) -> Less(a, c),
+        trichotomy: ghost function (a: T, b: T) -> Comparison(Less(a, b), a == b, Less(b, a)),
+        to_less_or_equal: function (a: T, b: T, no_less: Not(Less(b, a))) -> LessOrEqual(a, b),
+        from_less_or_equal: function (a: T, b: T, at_most: LessOrEqual(a, b)) -> Not(Less(b, a)),
+        decide_less: ghost function (a: T, b: T) -> Decision(Less(a, b)) = ghost function (a: T, b: T) -> Decision(Less(a, b)) {
+            match trichotomy(a, b) {
+                .Less(proof = below) { .Yes(proof = below) }
+                .Equal(proof = same) {
+                    .No(refutation = function (below) {
+                        irreflexive(b, cast(Family = function (x) { Less(x, b) }, value = below, equal = same))
+                    })
+                }
+                .Greater(proof = above) {
+                    .No(refutation = function (below) { irreflexive(a, transitive(a, b, a, below, above)) })
+                }
+            }
+        },
+        decide_less_or_equal: ghost function (a: T, b: T) -> Decision(LessOrEqual(a, b)) = ghost function (a: T, b: T) -> Decision(LessOrEqual(a, b)) {
+            match trichotomy(b, a) {
+                .Less(proof = below) {
+                    .No(refutation = function (at_most) { from_less_or_equal(a, b, at_most)(below) })
+                }
+                .Equal(proof = same) {
+                    .Yes(proof = to_less_or_equal(a, b, function (below) {
+                        irreflexive(a, cast(Family = function (x) { Less(x, a) }, value = below, equal = same))
+                    }))
+                }
+                .Greater(proof = above) {
+                    .Yes(proof = to_less_or_equal(a, b, function (below) { irreflexive(a, transitive(a, b, a, above, below)) }))
+                }
+            }
+        },
+        decide_equal: ghost function (a: T, b: T) -> Decision(a == b) = ghost function (a: T, b: T) -> Decision(a == b) {
+            match trichotomy(a, b) {
+                .Less(proof = below) {
+                    .No(refutation = function (same) {
+                        irreflexive(b, cast(Family = function (x) { Less(x, b) }, value = below, equal = same))
+                    })
+                }
+                .Equal(proof = same) { .Yes(proof = same) }
+                .Greater(proof = above) {
+                    .No(refutation = function (same) {
+                        irreflexive(b, cast(Family = function (x) { Less(b, x) }, value = above, equal = same))
+                    })
+                }
+            }
+        },
+    ),
+};
+
+ranked_natural: Ranked(Natural) = .(
+    function (a, b) { a < b },
+    LessOrEqual = function (a, b) { a <= b },
+    _,
+    _,
+    function (a, b) { order_of_natural.trichotomy(a, b) },
+    _,
+    _,
+);

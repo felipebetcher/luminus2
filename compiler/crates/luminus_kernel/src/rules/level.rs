@@ -1140,11 +1140,14 @@ pub fn places(block: &Block) -> Vec<Option<Place>> {
                 }
             }
             Form::Decided {
-                goal, hypotheses, ..
+                goal,
+                hypotheses,
+                types,
+                ..
             } => {
                 work.push((goal, Standing::Irrelevant, false));
-                for hypothesis in hypotheses.iter() {
-                    work.push((hypothesis, Standing::Irrelevant, false));
+                for part in hypotheses.iter().chain(types.iter()) {
+                    work.push((part, Standing::Irrelevant, false));
                 }
             }
             Form::Variable(_) | Form::Unknown { .. } | Form::Mention(_, None) => {}

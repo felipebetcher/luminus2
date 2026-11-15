@@ -3971,18 +3971,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Form::Decided {
             goal,
             hypotheses,
+            types,
             certificate,
         } = self.run.root().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
         let hypotheses: Vec<Term> = hypotheses.iter().collect();
+        let types: Vec<Term> = types.iter().collect();
         let certificate = certificate.to_vec();
         self.decided(
             Self::read_node(term, environment),
             |check| check.infer(goal, environment),
             hypotheses.len(),
-            |check, place| check.infer(hypotheses[place], environment),
+            |check, place| check.infer(types[place], environment),
+            |check, place, asked| check.check(hypotheses[place], environment, asked.type_()),
             &certificate,
         )
     }
