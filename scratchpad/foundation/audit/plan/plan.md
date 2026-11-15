@@ -25,25 +25,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 ### Stage 1: defects, and the structures their fixes need
 
-#### 11b. The oracle checks a mutant from the statement it changes
-
-- **Subject.** A mutant is checked again from the start of its member, so
-  the oracle costs the square of a member's size. With `library/` as the
-  root, a landing's oracle went from about 15 to 30 minutes, and unit 51a
-  shows only one mutant of each kind the programs lack. Here a member is
-  walked once, and each mutant is checked from the statement it changes,
-  under a mark that is rolled back, so it costs the distance from its
-  change to its refusal. The kernel's walk keeps its state in the
-  thread's frames today; that is what changes. Then the base is mutated
-  whole again; the full run had just found a kernel defect there.
-- **Where to look.** Mutation analysis that forks at the mutated point
-  (AccMut, Wang et al., ISSTA 2017; split-stream execution). The heap
-  machine of evaluation, whose stack is already off the thread.
-- **Rows.** The oracle over every block of the base, in about the time of
-  a landing before 51a.
-- **Needs.** 51a's step 2.
-- **Size.** L, unknown until its plan.
-
 #### 11c. Operators the oracle lacks
 
 - **Subject.** Mutants owed for LUS4024 (a step where an invariant is
@@ -52,6 +33,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   address, changing a declared result type, writing a mention of another
   local. Unit 19 added `Untracked`, which reaches `OpenedPassed`.
 - **Rows.** One mutant of each, refused by the kernel.
+- **From unit 11b.** About 27,700 mutants have no place to be tried (a
+  change to a whole member or at its root) and are checked whole.
 - **Needs.** 11b, which changes how a mutant is checked.
 - **Size.** M.
 
@@ -229,45 +212,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Needs.** Units 20 and 25.
 - **Size.** L, about 3,000 lines (`s3 f3`: small to medium, about 300
   lines of `tokens/`; the library's instances come on top).
-
-#### 29. Views and unfolding on demand
-
-- **Subject.** 1.7:
-  - a declared view into a number system, with its injectivity and
-    range;
-  - `#[unfolds_only_when_closed]`;
-  - `Not(Not(Q))` of words;
-  - `Aligned` deciding the low bits of an address.
-- **Compiler.**
-  - The views in decided arithmetic and decided equality.
-  - The attribute in conversion.
-  - `natural` and `integer` lose their names in `decided.rs`.
-- **Rows.**
-  - a6.6: `a6/p2/views.lus`.
-  - a7.13: a `Wrapping` with its own view.
-  - a6.7: `a6/p2/unfold_closed.lus`.
-  - a7.12: `a7/m2/unfold_closed.lus`.
-  - a1.16: `a1/p2/attribute_unfold_closed.lus`.
-  - a3.15: `a3/p2/not_not_word.lus`.
-  - a4.46: `a4/m2/aligned.lus`.
-- **From the library (#965).** Three programs:
-  - `library/programs/word_equation_as_numbers.lus` (bytes 1912), for a6.16: an
-    equation of two words read as one of their numbers, through the view;
-  - `library/programs/view_range_first_spelling.lus` (examples/bits 60): a view's
-    atom first met as `pattern(x)` states its range;
-  - `library/programs/constant_operation_number.lus` (examples/bits 156):
-    `natural(s)` of a constant operation's result is computed, not an atom.
-- **From unit 23.** The number of a fixed integer and `bits_of` are
-  stated as `Known::View`. Reading them as views, with their range, is
-  this unit's.
-- **From unit 25.** `fits_expected` compares binder names, so an expected
-  type written with operators failed. A comparison by shape removes it.
-- **Library and model.**
-  - The views `natural` and `integer`, with `integer_injective` and the
-    range laws, in `fixed_integers.lus`.
-  - `#[unfolds_only_when_closed]` on `bitwise` and `to_bytes`.
-- **Needs.** Unit 23.
-- **Size.** M, about 2,500 lines.
 
 #### 30. Literals at keys and where nothing runs
 
@@ -846,6 +790,8 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   programs that reduce them were run.
 - **From unit 25b.** A law written `_` that no decider proves now shows
   LUS2002, where the default's refusal hid it.
+- **From unit 11b.** In `check.sh`, cargo runs the test binaries one after
+  another; the elaborator's and the modules' take about 155 s.
 - **Needs.** Every unit of stage 2.
 - **Size.** Unknown: it is what is left when everything else passes.
 
@@ -891,6 +837,10 @@ each unit researches before it builds.
   and no option raises it. Its code and wording wait on the text, which
   names only budgets (section 2). The format's limits are this unit's,
   since it writes blocks as their words.
+- **From unit 11b, what a landing's time waits for.** The meetings net is
+  about 95% of the closing run (646 s): each of about 47,000 rewrites
+  checks its whole program again where one statement changed. Keeping
+  each elaborated block by its source and imports does the rest once.
 - **Rows.** A warm run of an unchanged program reads records and
   elaborates nothing. A change of one line redoes its block and its
   readers.
@@ -1084,8 +1034,10 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | A judgment's leaf at a ghost or tracked declared former is an instance: `Check::instance_premises(judgment, node)` in `known.rs`, called from `judgment.rs` `declared`; `Judgment::of_declared` says which judgment decides there; `Known::Instance` checked strictly (the former's binders in order, then the premises); `Known::Former { table, memory }`; `Declaration::External` has `depth: Option<u8>`; `Splits` reads instances of `Splits` until 26 swaps in `Fractional` | kernel `known.rs`, `judgment.rs` | 19 | 20, 26 |
 | A view: `Known::View` is the trait and `Known::ViewOf` its instance (five lemmas over any view; `view_of_fixed_integer`); `row_of_view` for `Equal` at a declared former with a view; `Known::NumberOf` is the number of a literal (`unit-29-number-of.py`); `views.rs` (`view_of`, `range_of`, `through_goal`, `lemma`); `Check::relation` → `Related` for any type; `#[unfolds_only_when_closed]`: the machine opens such a call only on arguments closed as they stand, and `constructor_written` opens a held call where a constructor is asked; a call the elaborator writes resolves its entry names against the role's expected text (`fits_expected` compares no binder names); the search first checks whether the equalities in force have a whole-number solution (`Bounded::fixed`) | elab `views.rs`; kernel `reading.rs`, `known.rs`; `luminus_decide` | 29 | 28, 30, 43 |
 | A condition a decider neither proved nor refuted (`deciders::Split::Condition(goal)`); `Failure::Refuted` with one list of splits; `split_decision(check, goal, when, base, proposition)`; a status per head for the order by which rules end | elab `deciders.rs`, `cases.rs`; kernel `computation.rs` | 31 (done) | 32, 33, 34, 47 |
-| A checkpoint of the whole check (`Check::checkpoint`, `rollback`, `Checkpoint<'s, U, P>`, `Attempt<'s>`), the marks of `Count`, `Recursion`, `State` and `Region` destructured with no rest; `Run::walks`, `Read::tag`, `Kernel::admit_trying`, `TermBuilder::freeze_keeping` | kernel; `luminus_terms` | 11b | 41 (rounds no longer needed), every unit that tries and gives up |
+| A block walked once, each alternative of a term walked in its place and rolled back (`Kernel::admit_trying`); `Check::checkpoint` and `rollback` with `Checkpoint<'s, U, P>`, each structure of the check naming every field a try restores, and the elaborator's `Attempt<'s>` on the same mechanism; the hook `Run::walks` at the start of `infer` and `check`; `Read::tag` with `Tag` public; `TermBuilder::freeze_keeping` | kernel; `luminus_terms`; elab `elaboration.rs` | 11b (done) | every unit that tries and gives up |
+| `luminus_structures::Map` and `Set`, ordered by insertion, in place of the standard ones, which clippy refuses (`unit-11b-maps.py` rewrites a branch cut before; it goes when no open branch needs it) | `luminus_structures` | 11b (done) | every unit |
 | A default is the equation of its binder with the default, stated at the end of the statement as a comparison that waits on what it reads; a `decided` term states the type of each hypothesis (`Form::Decided`, `TermBuilder::decided`, `Check::decided`, `DecidedPart`, `Proof::decided` with `types`), checked by the kernel; `Decides::Field` and `Callee::Field` where a field of an instance calls no member of its own | elab `unify.rs`; kernel; `luminus_terms` | 25b (done) | 26, 28, 30 |
+| One maker of each "no": `Conversion::Different(_)` only by `Check::different()` or `different_since(since)`, which give `Stuck` where the reading met an unsolved unknown; `Failure::refuted(..)` the only maker of a decider's failure, turned into a wait by the driver where its reading met an unknown; `Quietly::NoAnswer` and `Quietly::Blocked(Unknown)`; one list of stages in `unify.rs` (`Waits::Stages`) | kernel `convert.rs`; elab `deciders.rs`, `unify.rs` | 62 | every unit after it |
 | The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted. `Elaboration::instance(slot) -> InTable::{Declared(block or none, member), RestsOn(name, Failure), Absent}`, with `operators::slot_of(type)` and `operators::applied(target, at)`; every place that decides a hole asks the table first. Kernel: the instance's member states `Known::Instance { judgment, former }`, checked at admission; `Check::instance_at(judgment, former_block, former_member) -> Option<Value>`; the mention keyed by `Stating::Instance(judgment)`. `Judgment` is in `luminus_terms`: a unit that adds a judgment adds its variant there. `unit-25-instance-roles.py` rewrites `#[role(x_of_y), instance]` as `#[instance]` | elab `names.rs`, `operators.rs`; kernel `run.rs`, `known.rs`; `luminus_terms` | 25 (done) | 19, 20, 26 (instances of judgments), 34, 47, 49 |
 | The leaf of a judgment at a declared former of class `ghost` or `tracked`: the instance the table holds, its premises walked (`Check::instance_premises(judgment, node)`, called from `judgment.rs` `declared`; `Judgment::of_declared(class)` says which judgment's instance decides); `Known::Instance` checked to be the former's binders in order, each given to it as itself, then premises each a judgment at a type; the elaborator's `Run::stated` answers `Stating::Instance` from the table. `#[depth(binder)]` on `Declaration::External` (`depth`), read by `Check::depth_binder` | kernel `known.rs`, `judgment.rs`, `oracle/admit.rs`; elab `elaboration.rs` (`stated`); `luminus_terms` | 19 (done) | 20, 26 (`Splits` reads instances of `Splits` until 26 reads `Fractional`), 29 |
 | What a lambda captures: the count's stack of open lambdas (`Count::lambdas`, pushed by `function_begins` for a function that is no join point), the type positions (`Check::enter_type`), `Check::captured` at the rule of a variable, judged in `settle` (`replay/captured.rs`, LUS4028) | kernel `count.rs`, `replay/captured.rs` | 19 (done) | 40 (the environment of a lambda) |
@@ -1204,7 +1156,7 @@ lanes: units with no section left.
 1. **Copies and cells:** 36 [33] → 38 [32, 33] → 49
 2. **The search:** 26 [20, 62, 63] → 33 → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 30 → 50
-4. **The count:** 11b → 11c; 20 → 40 [62] → 41b → 41 → 42 → 45 [44]
+4. **The count:** 11c; 20 → 40 [62] → 41b → 41 → 42 → 45 [44]
 5. **Numbers and roles:** 43 → 44 [20, 40] → 46 [45]
 6. **Rules:** 32
 7. **Causes:** 62 → 63 → 64 [20]
@@ -1224,7 +1176,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 11b, 20, 30, 32 and 43 run; 62 starts first, then 63.
+Today 20, 30, 32, 43, 62 and 63 run.
 
 ### Where to start the research, by unit
 
