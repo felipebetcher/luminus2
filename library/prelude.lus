@@ -964,7 +964,7 @@ decide_integer_equal = ghost function (a: Integer = _, b: Integer = _) -> Decisi
         .NonNegative(m) {
             match b {
                 .NonNegative(n) {
-                    match m == n {
+                    match decide_natural_equal(a = m, b = n) {
                         .Yes(proof = same) { .Yes(proof = congruence(function (n) { Integer.NonNegative(n) }, same)) }
                         .No(refutation = differ) { .No(refutation = function (same) { differ(_) }) }
                     }
@@ -976,7 +976,7 @@ decide_integer_equal = ghost function (a: Integer = _, b: Integer = _) -> Decisi
             match b {
                 .NonNegative(n) { .No(refutation = function (same) { absurd() }) }
                 .Negative(q) {
-                    match p == q {
+                    match decide_natural_equal(a = p, b = q) {
                         .Yes(proof = same) { .Yes(proof = congruence(function (n) { Integer.Negative(n) }, same)) }
                         .No(refutation = differ) { .No(refutation = function (same) { differ(_) }) }
                     }
