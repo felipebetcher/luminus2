@@ -1,0 +1,262 @@
+# Unit 62: what an answer read
+
+Cause 1 of `audit/s4/review.md`, with the one driver of stages of cause 3.
+The aim: after this unit, a new index, memo, decider or stage that forgets
+what its answer read, or says "no" of something still open, does not
+compile or fails a test of structure. Paths are under `compiler/crates/`.
+
+## What was run first
+
+The review found some instances by reading only. #1011 wrote a program
+for each, and they were run on `main` 78143195. A control is the same
+program with the unknown given in time.
+
+| Instance | Today | Control | Verdict |
+|---|---|---|---|
+| `tokens/request.rs` `prove` read as no (`moves.rs`) | LUS4019 at `keep` | passes | a row |
+| `rows.rs` `hole_quietly` open read as no | LUS2002 at the `match` | arguments swapped: passes | a row |
+| `casts.rs` `decided_equation` open read as no | LUS2001 at `x` | `n = k`: passes | a row |
+| `measure.rs` open read as unproved | LUS5005 | LUS5005 too | shows nothing: the measure does not split `k` |
+| `casts.rs` `of_type` | LUS2019 before any goal | | withdrawn by #1011 |
+
+All three rows have the same shape: an answer that follows the order in
+which the unknowns are solved.
+
+## What the code holds today
+
+The record exists in pieces, each kept by hand:
+
+- `Check::rule_waits` (`rules/check.rs`) is an `Option<U>`: "a rule
+  waited on this unknown". Eleven sites set it by hand (`layout.rs` five,
+  `equation.rs` three, `computation.rs`, `floats.rs`). Three readers
+  save and restore it by hand (`compare_pairs`, `waits_on`, `copies.rs`).
+  `compare_pairs` turns a `Different` into `Stuck` where it is set. Unit
+  29's held call is a reader that met an unknown and did not set it
+  (`is_closed`); `630cd07` fixed that one case with a check before the
+  general path.
+- `Region::since`, `read_refined`, `keeps`: a counter of reads that rest
+  on a refinement, for the cells. The same shape is written a second
+  time as `cuts` in `equality.rs`, and a third time as the `stuck` list
+  with entry numbers in `unify.rs` `Hypotheses`.
+- `deciders::waiting_on` looks for an unknown after a failure, in the
+  goal and the hypotheses, in two places, and only `When::Statement`.
+  So a quiet goal splits a provisional failure by cases, which #1011
+  found.
+- `Conversion::Different` is a plain variant, built in 59 places of
+  `convert.rs` and 10 elsewhere, one of them in the elaborator
+  (`roles.rs`).
+- `Failure::Refuted { .. }` is a struct literal in 9 deciders.
+  `Quietly::Open` mixes "waits" with "no decider".
+
+## How established checkers hold it (read in their code)
+
+- **Agda.** `Blocked { theBlocker }` comes back with the value from
+  reduction (`Syntax/Internal/Blockers.hs`). Conversion turns any
+  `TypeError` raised under a head blocked on a meta into a postponement
+  (`Reduce.hs`, `blockOnError`). That is a check at the catch site, so a
+  "no" after an open read is hidden, never wrongly asserted.
+  `NotBlocked` costs one tag.
+- **rustc.** The old solver has `ProcessResult {Unchanged, Changed,
+  Error}`. `stalled_on` is derived from the obligation's free variables,
+  not from what selection read. The new solver has `Certainty::Maybe`
+  beside `NoSolution`, in the type. The search graph keeps an entry out
+  of the global cache while its `CycleHeads` are open. `probe` has no
+  barrier against a value leaving it: `fudge_inference_if_ok` repairs
+  that by hand.
+- **Lean 4.** The synthesis cache keeps `RecordedDeps` as a side log
+  merged into the parent query, checked on lookup, and rolled back by
+  stamps. A read that was not recorded panics, and a debug mode
+  recomputes on a hit and compares (`SynthInstance.lean`). Lean tried to
+  track meta-independence for `isDefEq` answers and gave it up for a
+  reset at each top-level call (`checkpointDefEq`). So the record has to
+  be cheap where nothing is open, or it loses to a reset.
+
+What is taken from them: the record is a side log in the region, not a
+field of every answer (Lean). It is read only where a "no" is made
+(Agda's catch site, made the one maker). The "no" and the "not yet" are
+two values of the type (rustc's `Certainty`). A memo keeps entries with
+the stamp of what they read and checks it on lookup (Lean's
+`RecordedDeps`). A net turns every memo off and compares (Lean's
+`checkHit`). None of the three keeps a value made in an attempt from
+leaving it; here the types do.
+
+## The design
+
+### The record: a log in the region, read where an answer ends
+
+The review proposes `Reads` on every answer. Conversion is the hottest
+path, so this design keeps the record where the kernel already keeps
+reads that can change: in the region, beside `dependent`.
+
+- `Region::met: Vec<U>` holds each unknown that a read found unsolved
+  where a rule needed its value. It is written in one place: `State::force`
+  and the machine where they give back a value whose head is an unsolved
+  unknown. Every rule reads values through them, so no rule notes
+  anything by hand. `rule_waits` goes with its eleven setters and three
+  save-and-restore sites.
+- A reading begins with `Region::since() -> Since`, now the counter of
+  refinement reads and the length of `met`, 8 bytes and `Copy`. It ends
+  with `Region::reads(since) -> Reads`: whether it read a refinement,
+  the deepest one in force it read, and the first unknown met since that
+  is still unsolved. A `Since` is a value, so nested readings need no
+  saving and restoring.
+- `met` is cut back at a rollback, by its length, and emptied by the
+  elaborator's driver at the head of a statement and of each stage,
+  where no reading is open. The kernel's own run has no unknown, so it
+  never writes `met`.
+
+**Cost.** Where nothing is open, which is nearly always: a reading costs
+two `u32` loads when it begins and one comparison when it ends. The
+kernel's run pays that and nothing else: the write into `met` is on a
+branch that is dead by type there (`Never`). Where something is open:
+one `u32` pushed per meeting, at most the meetings of one statement.
+Reading the record is O(the entries since), each one lookup of a
+solution.
+
+### One maker of each "no"
+
+- `Conversion::Different(No)`, where `No` is a struct with a private
+  field in `convert.rs`. Its one maker is `Check::different()`. That
+  maker reads the reading of the innermost step of conversion in work
+  (`Check::comparing`, set by each turn of `compare_pairs`, the one
+  place that saves and restores it). Where that reading met an unsolved
+  unknown, the maker gives `Stuck(unknown)` (not in `AsWritten` mode, as
+  today). A reading is one turn of the loop, so a difference found in a
+  later pair, which read nothing open, stays final: `(?a, 1)` against
+  `(2, 3)` is different. A site outside conversion
+  (`computation.rs`, `reading.rs`, `class.rs`, `equality.rs`,
+  `rule_stands.rs`, and `roles.rs` in the elaborator) calls
+  `Check::different_since(since)` with the reading it began.
+- `Failure::Refuted(Refutation)`. Its fields are private to
+  `deciders.rs`, and a decider makes one by `Failure::refuted(..)`. The
+  driver begins a reading where it asks a decider, a contradiction and
+  cases (`asked`, `proved`). Where the reading met an unsolved unknown
+  other than the hole, it turns `Fails` into `Waits(unknown)`, for every
+  `When`. `waiting_on` goes.
+- `Quietly::{Proved, Failed, Blocked(Unknown), NoAnswer}` replaces
+  `Open`. The callers of `quietly` and `hole_quietly` have to say what
+  they do with `Blocked`. Each waits (step 2).
+
+### One driver of stages (cause 3)
+
+- One list, in order: the one value of the type, the token, the table
+  of instances, a hypothesis, the deciders, the default. Each is a
+  function of an unknown in its own scope (`Own`) and a `When`, to
+  `Staged {Solved, Failed, Blocked(Unknown), NotMine}`.
+- One driver, `stages(check, unknown, when)`. It runs the list from the
+  end of a statement, from the end of the definition and from a wake,
+  and keeps a blocked answer as the wait. `Waits::Decision(hole)` becomes
+  `Waits::Stages(unknown)`, and a wake runs the list again. What differs
+  between the three entry points is `When` and nothing else. So
+  `from_table`, `hypothesis` and `decide` each have one caller.
+- A quiet caller that gets `Blocked` leaves the hole to the stages, with
+  what to report if it fails in the end:
+  - `rows.rs`: the proof that related values give one value is a hole
+    the stages decide. It reports LUS2002 where it fails at the end.
+  - `casts.rs`: the cast is written with its proof a hole the stages
+    decide. It reports LUS2001, with both types, where that fails.
+  - `tokens/request.rs`: the request answers `Blocked`, and the token
+    is a stage that waits.
+  - `measure.rs` and `contents.rs`: they wait the same way, with no
+    program of their own (the measure program above shows nothing).
+
+### One store of kept answers
+
+- `Kept<K, V>` (elaborator, `kept.rs`) is a table whose entries carry a
+  `Stamp` made from a `Reads`: the refinement in force that it read, and
+  whether it read a value stuck where a later refinement or solution may
+  move it (`Region::settled`, as `Region::stuck` uses). A lookup checks
+  the stamp, O(the refinements in force), as the prefix test of
+  `Hypotheses` does today. Its entries are a `Log` (`logs.rs`), so an
+  attempt given up drops them by length.
+- On `Kept`: the index of hypotheses, which loses its `stuck` list and
+  entry numbers; `Dependents` (`loops.rs`); the closure's memo, whose
+  `cuts` become the stamp; `held`; `premises`. `inversions` and `differ`
+  are logs. `run.refined` and `sync_refinement` go: the refinement is
+  read from the kernel where it is needed.
+- `luminus_cli/tests/structure.rs` refuses a map field of `Elaboration`
+  or `OfStatement` that holds a `Value` and is not a `Kept`.
+
+### A value made in an attempt does not leave it given up
+
+`attempt(check, |check| ..) -> Attempted<T>`. Giving it up returns only
+a `T: Leaves`, a trait implemented only by types that hold no value of
+the region (`Code`, `Message`, `String`, `Unknown` older than the mark,
+`Budget`). `Failure` given up becomes `GivenUp {code, message, values}`
+by type, not by `Failure::given_up` dropping fields by hand. This is
+checked when the code compiles, which none of the three checkers does.
+
+### A message is a function of the value
+
+`quote_settled` writes a field of a closed value as what it computes
+to, so unit 29's case (`903384e`) is held by the rule and not by one
+writer. The runner's shortcut net compares the data of each diagnostic,
+its code and its place, not only the verdict.
+
+## Rows
+
+1. `luminus_cli/tests/structure.rs`: `No(())` appears once, in
+   `Check::different`. A `Refutation` is made only in `deciders.rs`.
+2. The structure test refuses a map field of `Elaboration` or
+   `OfStatement` that holds a `Value` and is not a `Kept`.
+3. Two nets of the runner give the plain run's diagnostics over every
+   program. The first runs with every `Kept`, and every cell and memo of
+   the region, off. The second takes up each wait only at the end of the
+   definition, the woken ones in reverse order.
+4. `from_table`, `hypothesis` and `decide` are called from the driver
+   of stages alone (structure test).
+5. The three programs above, under `tests/` (`tokens/`, `matching/`,
+   `equality/`), accepted, with the order of the arguments swapped too.
+6. The items the unit closes:
+   - `Dependents` on `Kept`;
+   - a variable given to a stuck `rep(value)`, which comes from the
+     record's stuck reads;
+   - the OutOfScope field of a case, checked once `Kept` stands;
+   - `F(x).Owned` and `F(y).Owned`, a key that holds what it read;
+   - a call's fault at a part, the place read in the stamp;
+   - `roles_read`, and an absent instance recorded as a read of the
+     table for unit 54.
+
+   Each is first shown by a program, or reported as shown by none.
+
+## How it lands: three steps
+
+The coordinator allows steps here. Each step lands whole and passing.
+
+1. **One maker of each "no".** The log in the region, `Since` and
+   `Reads`; `rule_waits` gone; `Conversion::Different(No)` and its
+   maker; `Refutation` and the driver's reading; `waiting_on` gone;
+   `Quietly::Blocked`, with each caller doing today's thing explicitly
+   until step 2. It is wide and mostly mechanical, so it goes first and
+   alone. A pattern `Conversion::Different` becomes
+   `Conversion::Different(_)`, by
+   `scratchpad/foundation/unit-62-different.sh`, which a branch still
+   open runs on its tip before it rebases. A site that builds one calls
+   the maker. Rows 1 and part of 4.
+2. **The driver of stages, and the quiet callers wait.** Rows 4 and 5,
+   and the second net of row 3.
+3. **`Kept`, the attempt, the message.** Rows 2, the first net of 3,
+   and 6.
+
+## What other units meet
+
+- `Conversion::Different` takes `(_)` in a pattern, and is built only
+  by `Check::different` or `different_since`. `rule_waits` is gone: a
+  rule that waits needs to do nothing.
+- A decider builds a failure with `Failure::refuted(..)`, never with a
+  struct literal. A failure that read an unsolved unknown waits, by the
+  driver.
+- `Quietly` gains `Blocked`; `Open` becomes `NoAnswer`.
+- Step 2: `Waits::Decision` becomes `Waits::Stages`. A new stage is an
+  entry of the list in `unify.rs`, not a pass of its own (units 30, 32).
+- Step 3: an index that keeps values across statements is a `Kept`
+  (units 26, 33, 40, 41). `run.refined` is gone.
+
+## Mechanisms on `main` this stands on
+
+`Region::since` and `keep_step` (`rules/value.rs`), `Check::checkpoint`
+(`rules/check.rs`), `walk.rs` provisional answers, `deciders.rs` (one
+driver, `When`, `Searching`), `cases.rs`, `unknowns.rs` (waits and the
+trail), `logs.rs` (`Log`), `unify.rs` (`settle_statement`, `settle`,
+`drain`, `finish`, `Hypotheses`), and the runner's shortcut nets
+(`luminus_cli/tests/runner`).
