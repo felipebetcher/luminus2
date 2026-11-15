@@ -1225,6 +1225,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **From the library (#965).** Two programs of a6.16: `library/programs/part_sum_in_constructor.lus`
   (arc 93, 398) and `library/programs/equality_shared_through_call.lus` (arc 1213).
   Threads 103 and the arrays of `binary_search` are a1.29 and a4.38.
+- **From unit 23.** The memo of decided equality is skipped while a record
+  is being expanded, so the cost can still double inside a record that
+  reaches itself. The memo holds across the expansion, keyed as the
+  closure keys its terms.
 - **Library and model.** None.
 - **Needs.** Units 18 and 23.
 - **Size.** L, about 3,000 lines.
@@ -1259,6 +1263,9 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **From unit 1.** `attributes::read` checks `unfold_closed`'s place and arguments, then
   stops with LUS9004 (unit 2). This unit replaces that with the meaning,
   and checks the semantic half of the place: a definition of a `function`.
+- **From unit 23.** The number of a fixed integer and `bits_of` are
+  stated as `Known::View`. Reading them as views, with their range, is
+  this unit's.
 - **Library and model.**
   - The views `natural` and `integer`, with `integer_injective` and the
     range laws, in `fixed_integers.lus`.
@@ -1837,6 +1844,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - `read_after` off the syntax;
   - the brand of a value against a rollback.
 - **Rows.** a5.38: `luminus check --root std=library` on every file.
+- **From unit 23.** `rounding.lus` and `examples/error.lus` were said never
+  to end because a shared term was read once per occurrence. Unit 23 made
+  it read once, but could not confirm they end, since the library does
+  not check whole. The row: both end within the limit of a minute.
 - **Library and model.** Whatever the library is found to owe.
 - **Needs.** Every unit of stage 2.
 - **Size.** M to L, unknown, about 3 hours. Weak: it is what is left
@@ -2072,7 +2083,9 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | The renames of unit 17, for a branch cut before it: `Name` → `Role`; the unknowns' `Role` → `Purpose`; `known_name`, `knows`, `equal_in_file` → `role_mention`, `role_in_scope`, `equal_of_role`; `pointer_home` → `operators::is_pointer`; `cells::library_in(.., home)` → `cells::role`; `Header::knows` → `Header::library`, with `Header::role_module` new | `scratchpad/foundation/unit-17-rename.py` | 17 (done) | every branch cut before step 2 | every unit that reads a member of the library: 18 to 21, 23, 25, 26, 31, 32, 35, 42 to 47 |
 | The printer of core terms and `luminus dump core`; the `data` of a message and the test mark that reads it (`//~ ERROR LUS2001 expected="u32"`); `Run::fitted` and `Differ` (the two types a fit refused); `StuckAt::Call`; the test of one meaning per code | elab `printer.rs`, `luminus_diagnostics`, kernel `run.rs` | 22 (done) | every unit writes its messages through it |
 | The driver of deciders: `Decider`, `Answer { Proved, Fails, NotMine, Waits }`, the table `decider(Role)` | elab `deciders.rs`, `unify.rs` (`settle`) | 18 | 19, 20, 24, 27, 30, 32, 48 |
-| The one role of a number's operation, and the one reader of numbers: `Known::Operation`, `Known::View`; the one hook `Run::stated(Stating, block, member)` | `luminus_terms/src/form.rs`, kernel `reading.rs`, `arithmetic.rs`, `known.rs`, `run.rs` | 23 | 28, 29, 30, 43 |
+| The one role of a number's operation: `Known::Operation { operation, of }`, in place of `Computed`, `Interpreted`, `FractionFunction` and `FractionOrder`; `Known::View` for the number of a fixed integer and `bits_of` | `luminus_terms/src/form.rs`, kernel `known.rs` | 23 (done) | 28, 29 (the views), 30, 43 |
+| The one reader of numbers, `Reading::Linear` or `Reading::Whole`; `arithmetic.rs` keeps only the layers of a number. The rules of numbers are in `numbers.rs`, those of lists and arrays in `cells.rs` | kernel `reading.rs`, `arithmetic.rs`, `numbers.rs`, `cells.rs` | 23 (done) | 28, 29, 30, 31, 32 |
+| What a block states it read: the one hook `Run::stated(Stating, block, member)` and `Check::stated_mention`, in place of six hooks and maps; `Stating::Packing` is unit 14's `packing` | kernel `run.rs`, `oracle/admit.rs` | 23 (done) | 10 (the named member made optional for `layout` and `replicate`), 17b, 29, 31, 47, 54 (what a block depended on) |
 | The engine over the count's log, one analysis each | kernel `count.rs` (`replay`) | 21 | 12 (what may not end), 19 (LUS4028), 40 (captures), 44 |
 | The table of instances, an operator as an instance's field | elab `operators.rs` | 25 | 26, 34, 47, 49 |
 | Moves of a token as calls through traits | elab `tokens.rs` (`halved`, `joined`, `emptied`, `thawed`) | 26 | 34, 35, 47 |
