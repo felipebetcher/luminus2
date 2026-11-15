@@ -95,15 +95,22 @@ coordinator moves `main` by hand. To ask:
   branch `landing` of origin holds a file named as your branch with `-`
   for `/`, whose first line is the commit that asked.
 
-The queue takes the commit under the request, rebases it on `main`, runs
-`compiler/check.sh` and the closing run on the result, and moves `main`
-to it. The closing run is the queue's: run it yourself only to find a
-failure the queue reported. `landed` gives the commit `main` is at:
+The queue works in rounds. A round takes every request that waits,
+rebases the commit under each on the one before it, the first on `main`,
+runs `compiler/check.sh` and the closing run once over the whole, and
+moves `main` to it. The answer comes when the round ends, five to eleven
+minutes after it starts. The closing run is the queue's: run it yourself
+only to find a failure the queue reported. `landed` gives the commit
+`main` is at, which holds the work of the others of the round too:
 rebase on it, drop the request, and go on. `refused` says why, a
-conflict in the rebase or the run that failed with its lines; both are
-yours to fix, and for a conflict read what the other unit did before
-you choose, since both changes have to stand. When the last part has
-landed, report; the coordinator marks the unit done in the plan.
+conflict in the rebase on `main` or the run that failed with its lines;
+both are yours to fix, and for a conflict read what the other unit did
+before you choose, since both changes have to stand. A branch refused
+for a conflict goes first in the round after it asks again, so ask again
+soon. A request that conflicts only with one ahead of it in its round
+has no answer from that round, and its answer from the next. When the
+last part has landed, report; the coordinator marks the unit done in the
+plan.
 
 The report is read by someone who saw none of your work: what exists
 now, what you decided and why, what the plan has to change, and the
