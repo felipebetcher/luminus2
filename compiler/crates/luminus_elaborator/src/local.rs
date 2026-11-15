@@ -91,10 +91,13 @@ pub(crate) struct LocalMember<'s> {
 /// has is chosen at compile time, a result `constant U`, a key, or a
 /// binder whose type is a sort or a family of types (`language/values.md`,
 /// What is chosen at compile time). The kernel's rule says which binder
-/// is chosen (`Check::type_chooses_at_compile_time`), so the signature is
-/// read in an attempt that is given up, and read again where the function
-/// is written. A function type is a type, and no member. O(the
-/// signature).
+/// is chosen (`Check::type_chooses_at_compile_time`), so the binders are
+/// read in an attempt that is given up, and read again where the
+/// function is written. A log shrinks at the end of a block, which no
+/// attempt spans (`logs.rs`), so a binder whose type holds a block is
+/// not read ahead: the function is then no member, and a binder chosen
+/// there is LUS2018. A function type is a type, and no member. O(the
+/// binders).
 pub(crate) fn chooses_at_compile_time(check: &mut Ck<'_>, node: Node) -> Elab<bool> {
     let statement = check.run().statement;
     let Expression::Function {
@@ -105,9 +108,10 @@ pub(crate) fn chooses_at_compile_time(check: &mut Ck<'_>, node: Node) -> Elab<bo
     else {
         return Ok(false);
     };
+    let binders: Vec<Node> = binders.collect();
     let written = binders
-        .into_iter()
-        .any(|binder| match statement.binder(binder) {
+        .iter()
+        .any(|&binder| match statement.binder(binder) {
             BinderForm::Binder { declared_type, .. } => {
                 crate::constructors::marked_type(check, declared_type).1
             }
@@ -116,20 +120,50 @@ pub(crate) fn chooses_at_compile_time(check: &mut Ck<'_>, node: Node) -> Elab<bo
     if runs_in_checker(check, node) || written {
         return Ok(true);
     }
+    if binders
+        .iter()
+        .any(|&binder| holds_a_block(statement, binder))
+    {
+        return Ok(false);
+    }
+    let items = crate::signatures::of_signature(check, &binders);
     let depth = check.run().scope.len();
     let trial = crate::elaboration::attempt(check);
-    let read = crate::functions::signature(check, node, None, Vec::new());
-    let chooses = || -> Elab<bool> {
-        let (signature, _) = read?;
+    let chooses = (|| -> Elab<bool> {
+        let (signature, _) = crate::signatures::binders_to(
+            check,
+            Some(luminus_terms::Kind::Runs),
+            None,
+            &items,
+            |check| crate::statements::unit_typed(check, node),
+        )?;
         let type_ = check.value(&signature)?;
         Ok(check.type_chooses_at_compile_time(type_)?)
-    };
-    let chooses = chooses();
+    })();
     check.run_mut().leave(depth);
     crate::elaboration::give_up(check, trial);
-    // A signature that does not stand is said where the function is
-    // written.
+    // A binder that does not stand is said where the function is written.
     Ok(chooses.unwrap_or(false))
+}
+
+/// Whether a part of the source holds a block, a `match`, a loop, a
+/// lambda or a `type`, whose end shrinks the logs.
+fn holds_a_block(statement: luminus_syntax::Statement<'_>, node: Node) -> bool {
+    let mut work = vec![node];
+    while let Some(node) = work.pop() {
+        if matches!(
+            statement.kind(node),
+            luminus_syntax::NodeKind::Block
+                | luminus_syntax::NodeKind::Match
+                | luminus_syntax::NodeKind::Loop
+                | luminus_syntax::NodeKind::Lambda
+                | luminus_syntax::NodeKind::Type
+        ) {
+            return true;
+        }
+        work.extend(statement.children(node));
+    }
+    false
 }
 
 /// Whether a function is one the checker runs: its result is written

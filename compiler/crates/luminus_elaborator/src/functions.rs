@@ -80,7 +80,7 @@ pub(crate) fn function_over<'s>(
 
 /// The type the binders and the result of a function write, with its
 /// binders as its rule sees them, those it closes over first.
-pub(crate) fn signature(
+fn signature(
     check: &mut Ck<'_>,
     node: Node,
     kind: Option<Kind>,
