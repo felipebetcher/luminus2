@@ -55,8 +55,7 @@ use luminus_kernel::{
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
 use luminus_terms::{
-    Block, Computed, Declaration, FreezeError, Interpreted, Kind, Known, Member, Read, Site,
-    Unknown,
+    Block, Declaration, FreezeError, Kind, Known, Member, Operation, Read, Site, Unknown, View,
 };
 
 use crate::blocks::BlockSource;
@@ -1050,11 +1049,9 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         let (block, member) = found?;
         Some(run.import(block, member))
     };
-    let interpreted = |function, number: Option<luminus_terms::Target>| {
-        number.map(|number| Known::Interpreted { function, number })
-    };
-    let mut computed = |computed: &dyn Fn(luminus_terms::Target) -> Computed| {
-        companion(Role::Natural).map(|natural| Known::Computed(computed(natural)))
+    // An operation of the system `of`.
+    let operation = |operation, of: Option<luminus_terms::Target>| {
+        of.map(|of| Known::Operation { operation, of })
     };
     let known = match name {
         Role::Unit => Some(Known::Unit),
@@ -1106,7 +1103,10 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
             packs: name == Role::Pack,
             unaligned,
         }),
-        Role::BitsOf => computed(&|natural| Computed::BitsOf { natural }),
+        Role::BitsOf => companion(Role::Natural).map(|of| Known::View {
+            view: View::BitsOf,
+            of,
+        }),
         Role::FromBits => companion(Role::BitsOf).map(|bits_of| Known::FromBits { bits_of }),
         Role::Natural => Some(Known::Natural),
         Role::List => Some(Known::List),
@@ -1160,41 +1160,46 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
                 of,
             })
         }
-        Role::PartSum
-        | Role::PartQuotient
-        | Role::PartInverse
-        | Role::RationalDivided
-        | Role::RationalInverse
-        | Role::PartHalf
-        | Role::PartProduct
-        | Role::RationalSum
-        | Role::RationalProduct
-        | Role::RationalNegation
-        | Role::RationalDifference => {
-            let function = match name {
-                Role::PartSum | Role::RationalSum => luminus_terms::FractionFunction::Sum,
-                Role::PartHalf => luminus_terms::FractionFunction::Half,
-                Role::PartQuotient | Role::RationalDivided => {
-                    luminus_terms::FractionFunction::Quotient
-                }
-                Role::PartInverse | Role::RationalInverse => {
-                    luminus_terms::FractionFunction::Inverse
-                }
-                Role::RationalNegation => luminus_terms::FractionFunction::Negation,
-                Role::RationalDifference => luminus_terms::FractionFunction::Difference,
-                _ => luminus_terms::FractionFunction::Product,
+        Role::PartSum | Role::RationalSum => {
+            operation(Operation::Sum, companion(fraction_of(name)))
+        }
+        Role::PartHalf => operation(Operation::Half, companion(fraction_of(name))),
+        Role::PartQuotient | Role::RationalDivided => {
+            operation(Operation::Quotient, companion(fraction_of(name)))
+        }
+        Role::PartInverse | Role::RationalInverse => {
+            operation(Operation::Inverse, companion(fraction_of(name)))
+        }
+        Role::RationalNegation => operation(Operation::Negation, companion(fraction_of(name))),
+        Role::RationalDifference => operation(Operation::Difference, companion(fraction_of(name))),
+        Role::PartProduct | Role::RationalProduct => {
+            let sum = if name == Role::PartProduct {
+                Role::PartSum
+            } else {
+                Role::RationalSum
             };
-            companion(fraction_of(name)).map(|of| Known::FractionFunction { function, of })
+            let of = companion(fraction_of(name));
+            let sum = companion(sum);
+            sum.and_then(|sum| operation(Operation::Product { sum }, of))
         }
-        Role::PartLess | Role::PartLessOrEqual | Role::RationalLess | Role::RationalLessOrEqual => {
-            let strict = matches!(name, Role::PartLess | Role::RationalLess);
-            companion(fraction_of(name)).map(|of| Known::FractionOrder { strict, of })
+        Role::PartLess | Role::RationalLess => {
+            operation(Operation::Less, companion(fraction_of(name)))
         }
-        Role::NaturalSum => computed(&|natural| Computed::Sum { natural }),
-        Role::TruncatedDifference => computed(&|natural| Computed::TruncatedDifference { natural }),
-        Role::Half => computed(&|natural| Computed::Half { natural }),
-        Role::QuotientCount => computed(&|natural| Computed::QuotientCount { natural }),
-        Role::RemainderCount => computed(&|natural| Computed::RemainderCount { natural }),
+        Role::PartLessOrEqual | Role::RationalLessOrEqual | Role::IntegerLessOrEqual => {
+            let of = if name == Role::IntegerLessOrEqual {
+                companion(Role::Integer)
+            } else {
+                companion(fraction_of(name))
+            };
+            let (unit, empty) = (companion(Role::Unit), companion(Role::Empty));
+            unit.zip(empty)
+                .and_then(|(unit, empty)| operation(Operation::LessOrEqual { unit, empty }, of))
+        }
+        Role::NaturalSum => operation(Operation::Sum, companion(Role::Natural)),
+        Role::TruncatedDifference => operation(Operation::Difference, companion(Role::Natural)),
+        Role::Half => operation(Operation::Half, companion(Role::Natural)),
+        Role::QuotientCount => operation(Operation::QuotientCount, companion(Role::Natural)),
+        Role::RemainderCount => operation(Operation::RemainderCount, companion(Role::Natural)),
         Role::Equal => companion(Role::Unit)
             .zip(companion(Role::Empty))
             .map(|(unit, empty)| Known::Equal { unit, empty }),
@@ -1206,57 +1211,60 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         Role::FixedInteger => companion(Role::Sign)
             .zip(companion(Role::Width))
             .map(|(sign, width)| Known::FixedInteger { sign, width }),
-        Role::NaturalProduct => companion(Role::Natural)
-            .zip(companion(Role::NaturalSum))
-            .map(|(natural, sum)| Known::Computed(Computed::Product { natural, sum })),
-        Role::PowerOfTwo => companion(Role::Natural)
-            .zip(companion(Role::NaturalSum))
-            .map(|(natural, sum)| Known::Computed(Computed::PowerOfTwo { natural, sum })),
-        Role::NaturalLessOrEqual => companion(Role::Natural)
-            .zip(companion(Role::Unit))
-            .zip(companion(Role::Empty))
-            .map(|((natural, unit), empty)| {
-                Known::Computed(Computed::LessOrEqual {
-                    natural,
-                    unit,
-                    empty,
-                })
-            }),
+        Role::NaturalProduct | Role::PowerOfTwo | Role::IntegerProduct => {
+            let (of, sum) = if name == Role::IntegerProduct {
+                (Role::Integer, Role::IntegerSum)
+            } else {
+                (Role::Natural, Role::NaturalSum)
+            };
+            let (of, sum) = (companion(of), companion(sum));
+            sum.and_then(|sum| {
+                let made = if name == Role::PowerOfTwo {
+                    Operation::PowerOfTwo { sum }
+                } else {
+                    Operation::Product { sum }
+                };
+                operation(made, of)
+            })
+        }
+        Role::NaturalLessOrEqual => {
+            let (of, unit, empty) = (
+                companion(Role::Natural),
+                companion(Role::Unit),
+                companion(Role::Empty),
+            );
+            unit.zip(empty)
+                .and_then(|(unit, empty)| operation(Operation::LessOrEqual { unit, empty }, of))
+        }
         Role::SignedDifference => {
-            companion(Role::Natural)
-                .zip(companion(Role::Integer))
-                .map(|(natural, integer)| {
-                    Known::Computed(Computed::SignedDifference { natural, integer })
-                })
+            let (of, integer) = (companion(Role::Natural), companion(Role::Integer));
+            integer.and_then(|integer| operation(Operation::SignedDifference { integer }, of))
         }
-        Role::NaturalOf => companion(Role::Natural)
-            .zip(companion(Role::FixedInteger))
-            .map(|(natural, fixed)| Known::Computed(Computed::NaturalOf { natural, fixed })),
-        Role::IntegerNegation => interpreted(Interpreted::Negation, companion(Role::Integer)),
-        Role::IntegerSum => interpreted(Interpreted::Sum, companion(Role::Integer)),
-        Role::IntegerProduct => interpreted(Interpreted::Product, companion(Role::Integer)),
-        Role::IntegerLessOrEqual => interpreted(Interpreted::LessOrEqual, companion(Role::Integer)),
-        Role::NaturalTotalQuotient => {
-            interpreted(Interpreted::NaturalQuotient, companion(Role::Natural))
+        Role::NaturalOf | Role::IntegerOf => {
+            let (of, fixed) = if name == Role::NaturalOf {
+                (companion(Role::Natural), companion(Role::FixedInteger))
+            } else {
+                (companion(Role::Integer), companion(Role::FixedInteger))
+            };
+            of.zip(fixed).map(|(of, fixed)| Known::View {
+                view: if name == Role::NaturalOf {
+                    View::NaturalOf { fixed }
+                } else {
+                    View::IntegerOf { fixed }
+                },
+                of,
+            })
         }
-        Role::NaturalTotalRemainder => {
-            interpreted(Interpreted::NaturalRemainder, companion(Role::Natural))
-        }
-        Role::IntegerTotalQuotient => {
-            interpreted(Interpreted::IntegerQuotient, companion(Role::Integer))
-        }
-        Role::IntegerTotalRemainder => {
-            interpreted(Interpreted::IntegerRemainder, companion(Role::Integer))
-        }
-        Role::FlooredQuotient => {
-            interpreted(Interpreted::FlooredQuotient, companion(Role::Integer))
-        }
-        Role::Modulo => interpreted(Interpreted::Modulo, companion(Role::Integer)),
-        Role::IntegerMinimum => interpreted(Interpreted::Minimum, companion(Role::Integer)),
-        Role::IntegerMaximum => interpreted(Interpreted::Maximum, companion(Role::Integer)),
-        Role::IntegerOf => companion(Role::Integer)
-            .zip(companion(Role::FixedInteger))
-            .map(|(integer, fixed)| Known::Computed(Computed::IntegerOf { integer, fixed })),
+        Role::IntegerNegation => operation(Operation::Negation, companion(Role::Integer)),
+        Role::IntegerSum => operation(Operation::Sum, companion(Role::Integer)),
+        Role::NaturalTotalQuotient => operation(Operation::Quotient, companion(Role::Natural)),
+        Role::NaturalTotalRemainder => operation(Operation::Remainder, companion(Role::Natural)),
+        Role::IntegerTotalQuotient => operation(Operation::Quotient, companion(Role::Integer)),
+        Role::IntegerTotalRemainder => operation(Operation::Remainder, companion(Role::Integer)),
+        Role::FlooredQuotient => operation(Operation::FlooredQuotient, companion(Role::Integer)),
+        Role::Modulo => operation(Operation::Modulo, companion(Role::Integer)),
+        Role::IntegerMinimum => operation(Operation::Minimum, companion(Role::Integer)),
+        Role::IntegerMaximum => operation(Operation::Maximum, companion(Role::Integer)),
         // Names the compiler reads, that no rule of the kernel knows.
         Role::UnsignedValueIsBelowPowerOfTwo
         | Role::IntegerRangeLow

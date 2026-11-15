@@ -51,7 +51,7 @@
 //! within a check.
 
 use luminus_structures::natural;
-use luminus_terms::{Class, Computed, Declaration, Kind, Known, Table};
+use luminus_terms::{Class, Declaration, Kind, Known, Operation, Table};
 
 use crate::rules::built::Built;
 use crate::rules::check::Check;
@@ -877,8 +877,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         }
         if matches!(
-            self.known_name(mention.global()),
-            Some(Known::Computed(Computed::LessOrEqual { .. }))
+            self.operation_of(mention.global())?,
+            Some((Operation::LessOrEqual { .. }, Some(Known::Natural)))
         ) {
             let side = |check: &Self, at: u32| {
                 check

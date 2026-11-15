@@ -440,9 +440,11 @@ defined) that is no proof is no binder: it is written where it is
 mentioned as its value, so the closed term reads what the site reads. A
 proof is read by its type alone and stays a binder. With no local the hole is the `decided` term alone. As a
 value it is a proof nothing opens, so two decided holes with one goal are one value. A function of
-numbers the reading reads by its rule is stated by the block
-(`Known::Interpreted`), and the kernel checks the statement with the
-reading at each run of constructors of its operands.
+numbers the reading reads by its rule is stated by the block, one role
+whatever its number system (`Known::Operation`), and the kernel checks
+the statement: by the equations of the `Natural`, by the reading at each
+run of constructors of its operands, or by the body of a fraction type
+(`known.rs`, `stated_operation`).
 
 A hole of `Equal` at any type, or one the arithmetic does not refute,
 is decided by the congruence closure of the equations in scope

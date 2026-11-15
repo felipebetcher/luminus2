@@ -37,7 +37,7 @@
 //! binders before it its type names), per address; O(the values) for a
 //! list or an array, in a loop.
 
-use luminus_terms::{Class, Form, Known, Memory, Read, Stating, Term};
+use luminus_terms::{Class, Form, Known, Memory, Operation, Read, Stating, Term};
 
 use crate::rules::check::Check;
 use crate::rules::count::{Given, Obligation};
@@ -962,11 +962,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         };
         if !matches!(
-            self.known_name(mention.global()),
-            Some(Known::FractionFunction {
-                function: luminus_terms::FractionFunction::Product,
-                ..
-            })
+            self.operation_of(mention.global())?,
+            Some((Operation::Product { .. }, Some(Known::Fraction { .. })))
         ) || arguments.count != 2
         {
             return Ok(false);

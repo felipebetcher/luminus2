@@ -19,8 +19,8 @@
 use std::sync::Arc;
 
 use luminus_terms::{
-    Block, Class, Computed, Declaration, Judged, Known, Member, Memory, Reach, Read, Stating,
-    Table, Target,
+    Block, Class, Declaration, Judged, Known, Member, Memory, Operation, Reach, Read, Stating,
+    Table, Target, View,
 };
 
 use crate::rules::check::Check;
@@ -84,6 +84,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a member is stated to be `known`, companions aside.
     pub(crate) fn is_known(&self, global: Global, known: fn(Known) -> bool) -> bool {
         self.known_name(global).is_some_and(known)
+    }
+
+    /// The operation of a number system a member is stated to be, and
+    /// the name its system is stated to be. O(1).
+    ///
+    /// # Errors
+    ///
+    /// Where the block names its system wrongly.
+    pub(crate) fn operation_of(
+        &mut self,
+        global: Global,
+    ) -> Result<Option<(Operation, Option<Known>)>, Wrong> {
+        let Some(Known::Operation { operation, of }) = self.known_name(global) else {
+            return Ok(None);
+        };
+        let of = self.companion(global, of)?;
+        Ok(Some((operation, self.known_name(of))))
     }
 
     /// The member a known name names beside itself: `target` is written
@@ -244,7 +261,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Known::FromBits { bits_of } => {
                 let bits_of = self.companion(global, bits_of)?;
                 self.is_known(bits_of, |known| {
-                    matches!(known, Known::Computed(Computed::BitsOf { .. }))
+                    matches!(
+                        known,
+                        Known::View {
+                            view: View::BitsOf,
+                            ..
+                        }
+                    )
                 }) && self.is_from_bits(global)?
             }
             Known::Depth { natural } => {
@@ -295,14 +318,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let of = self.companion(global, of)?;
                 self.stated_law(global, law, of)?
             }
-            Known::FractionFunction { function, of } => {
-                let of = self.companion(global, of)?;
-                self.stated_fraction_function(global, function, of)?
-            }
-            Known::FractionOrder { strict, of } => {
-                let of = self.companion(global, of)?;
-                self.stated_fraction_order(global, strict, of)?
-            }
             Known::FixedInteger { sign, width } => {
                 let sign = self.companion(global, sign)?;
                 let width = self.companion(global, width)?;
@@ -310,50 +325,73 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     && self.is_known(width, |known| known == Known::Width)
                     && self.is_fixed_integer(global, sign, width)?
             }
-            Known::Interpreted { function, number } => {
-                let number = self.companion(global, number)?;
-                self.stated_interpreted(global, function, number)?
+            Known::Operation { operation, of } => {
+                let of = self.companion(global, of)?;
+                self.stated_operation(global, operation, of)?
             }
-            Known::Computed(computed) => {
-                // The definition alone answers for its equations.
-                let computing = std::mem::replace(&mut self.state.computing, false);
-                let holds = self.stated_computed(global, computed);
-                self.state.computing = computing;
-                holds?
+            Known::View { view, of } => {
+                let of = self.companion(global, of)?;
+                self.stated_view(global, view, of)?
             }
         })
     }
 
-    /// Whether a member stated to be a function the rules compute is
-    /// that function: its type, and the equations that define it on
-    /// `.Zero` and `.Successor` (`numbers.rs`), each compared on
-    /// variables by conversion while nothing is computed in binary.
-    fn stated_computed(&mut self, global: Global, computed: Computed) -> Rule<'s, bool, R> {
-        if let Computed::BitsOf { natural } = computed {
-            // Declared, from a precision and a float to the `Natural`.
-            let natural = self.companion(global, natural)?;
-            return Ok(self.is_known(natural, |known| known == Known::Natural)
-                && self.is_bits_of(global)?);
-        }
+    /// Whether a member stated to be an operation of the number system
+    /// `of` is that operation. The check follows how the system is
+    /// built: an operation the `Natural` computes in binary, by the
+    /// equations that define it (`stated_computed`); any other of the
+    /// `Natural` or the `Integer`, by the reading at each run of
+    /// constructors of its operands (`reading.rs`, `stated_by_reading`);
+    /// one of a fraction type, by its body (`stated_fraction_function`,
+    /// `stated_fraction_order`).
+    fn stated_operation(
+        &mut self,
+        global: Global,
+        operation: Operation,
+        of: Global,
+    ) -> Rule<'s, bool, R> {
+        Ok(match self.known_name(of) {
+            Some(Known::Natural)
+                if crate::rules::numbers::computed_operands(operation).is_some() =>
+            {
+                // The definition alone answers for its equations.
+                let computing = std::mem::replace(&mut self.state.computing, false);
+                let holds = self.stated_computed(global, operation, of);
+                self.state.computing = computing;
+                holds?
+            }
+            Some(Known::Natural | Known::Integer { .. }) => {
+                self.stated_by_reading(global, operation, of)?
+            }
+            Some(Known::Fraction { .. }) => match operation {
+                Operation::Less => self.stated_fraction_order(global, true, of)?,
+                Operation::LessOrEqual { .. } => self.stated_fraction_order(global, false, of)?,
+                _ => self.stated_fraction_function(global, operation, of)?,
+            },
+            _ => false,
+        })
+    }
+
+    /// Whether a member stated to be a view of a type into the number
+    /// system `result` is that view: declared, of the type its rule
+    /// reads.
+    fn stated_view(&mut self, global: Global, view: View, result: Global) -> Rule<'s, bool, R> {
+        let fixed = match view {
+            View::BitsOf => {
+                // Declared, from a precision and a float to the `Natural`.
+                return Ok(self.is_known(result, |known| known == Known::Natural)
+                    && self.is_bits_of(global)?);
+            }
+            View::NaturalOf { fixed } | View::IntegerOf { fixed } => fixed,
+        };
         let type_ = self.state.type_by_rule(&self.run, global)?;
-        if let Computed::NaturalOf { fixed, .. } | Computed::IntegerOf { fixed, .. } = computed {
+        let signed = matches!(view, View::IntegerOf { .. });
+        {
             // Declared, from an integer of a fixed type to its number.
-            let (result, of) = match computed {
-                Computed::NaturalOf { natural, .. } => {
-                    let natural = self.companion(global, natural)?;
-                    (
-                        natural,
-                        self.is_known(natural, |known| known == Known::Natural),
-                    )
-                }
-                Computed::IntegerOf { integer, .. } => {
-                    let integer = self.companion(global, integer)?;
-                    (
-                        integer,
-                        self.is_known(integer, |known| matches!(known, Known::Integer { .. })),
-                    )
-                }
-                _ => return Ok(false),
+            let of = if signed {
+                self.is_known(result, |known| matches!(known, Known::Integer { .. }))
+            } else {
+                self.is_known(result, |known| known == Known::Natural)
             };
             let fixed = self.companion(global, fixed)?;
             if !(of
@@ -374,7 +412,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(false);
             };
             let (sign, width) = (self.companion(fixed, sign)?, self.companion(fixed, width)?);
-            let signed = matches!(computed, Computed::IntegerOf { .. });
             let Some((types, variables, to)) = self.opened_binders(type_, 2 + u32::from(signed))?
             else {
                 return Ok(false);
@@ -406,25 +443,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             };
             let last = types[types.len() - 1];
-            return Ok(self.is_at(last, fixed, &keys)? && self.is_bare(to, result)?);
+            Ok(self.is_at(last, fixed, &keys)? && self.is_bare(to, result)?)
         }
-        let Some(natural) = computed.natural() else {
-            return Ok(false);
-        };
-        let natural = self.companion(global, natural)?;
-        if !self.is_known(natural, |known| known == Known::Natural)
-            || !matches!(
-                self.state.declaration(&self.run, global, Part::Body),
-                Some(Declaration::Definition { .. })
-            )
-        {
+    }
+
+    /// Whether a member stated to be an operation the `Natural` computes
+    /// in binary is that operation: its type, and the equations that
+    /// define it on `.Zero` and `.Successor` (`numbers.rs`), each
+    /// compared on variables by conversion while nothing is computed in
+    /// binary.
+    fn stated_computed(
+        &mut self,
+        global: Global,
+        operation: Operation,
+        natural: Global,
+    ) -> Rule<'s, bool, R> {
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Body),
+            Some(Declaration::Definition { .. })
+        ) {
             return Ok(false);
         }
-        let operands = match computed {
-            Computed::Half { .. } | Computed::PowerOfTwo { .. } => 1,
-            Computed::RemainderCount { .. } => 3,
-            Computed::QuotientCount { .. } => 4,
-            _ => 2,
+        let Some((_, operands)) = crate::rules::numbers::computed_operands(operation) else {
+            return Ok(false);
         };
         let Some((types, _, result)) = self.opened_binders(type_, operands)? else {
             return Ok(false);
@@ -438,7 +480,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // of this `Natural`.
         let sum_of = |check: &mut Self, sum: Target| -> Rule<'s, Option<Global>, R> {
             let sum = check.companion(global, sum)?;
-            let Some(Known::Computed(Computed::Sum { natural: of })) = check.known_name(sum) else {
+            let Some(Known::Operation {
+                operation: Operation::Sum,
+                of,
+            }) = check.known_name(sum)
+            else {
                 return Ok(None);
             };
             let of = check.companion(sum, of)?;
@@ -460,8 +506,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let (after_a, after_b) = (next(self, a)?, next(self, b)?);
         // Each equation is a pair of values that must convert.
         let mut equations = Vec::new();
-        match computed {
-            Computed::Sum { .. } => {
+        match operation {
+            Operation::Sum => {
                 if !self.is_bare(result, natural)? {
                     return Ok(false);
                 }
@@ -469,7 +515,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let inner = at(self, function, &[a, b])?;
                 equations.push((at(self, function, &[after_a, b])?, next(self, inner)?));
             }
-            Computed::TruncatedDifference { .. } => {
+            Operation::Difference => {
                 if !self.is_bare(result, natural)? {
                     return Ok(false);
                 }
@@ -480,7 +526,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     at(self, function, &[a, b])?,
                 ));
             }
-            Computed::Half { .. } => {
+            Operation::Half => {
                 if !self.is_bare(result, natural)? {
                     return Ok(false);
                 }
@@ -491,7 +537,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let inner = at(self, function, &[a])?;
                 equations.push((at(self, function, &[two_more])?, next(self, inner)?));
             }
-            Computed::Product { sum, .. } => {
+            Operation::Product { sum } => {
                 let Some(sum) = sum_of(self, sum)? else {
                     return Ok(false);
                 };
@@ -506,7 +552,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     at(self, sum, &[b, inner])?,
                 ));
             }
-            Computed::PowerOfTwo { sum, .. } => {
+            Operation::PowerOfTwo { sum } => {
                 let Some(sum) = sum_of(self, sum)? else {
                     return Ok(false);
                 };
@@ -521,7 +567,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     at(self, sum, &[inner, inner])?,
                 ));
             }
-            Computed::QuotientCount { .. } => {
+            Operation::QuotientCount => {
                 if !self.is_bare(result, natural)? {
                     return Ok(false);
                 }
@@ -538,7 +584,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     at(self, function, &[a, b, c, d])?,
                 ));
             }
-            Computed::RemainderCount { .. } => {
+            Operation::RemainderCount => {
                 if !self.is_bare(result, natural)? {
                     return Ok(false);
                 }
@@ -553,7 +599,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     at(self, function, &[a, b, c])?,
                 ));
             }
-            Computed::LessOrEqual { unit, empty, .. } => {
+            Operation::LessOrEqual { unit, empty } => {
                 let (unit, empty) = (
                     self.companion(global, unit)?,
                     self.companion(global, empty)?,
@@ -572,7 +618,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     at(self, function, &[a, b])?,
                 ));
             }
-            Computed::SignedDifference { integer, .. } => {
+            Operation::SignedDifference { integer } => {
                 let integer = self.companion(global, integer)?;
                 let Some(Known::Integer {
                     natural: of_integer,
@@ -600,9 +646,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     at(self, function, &[a, b])?,
                 ));
             }
-            Computed::NaturalOf { .. } | Computed::IntegerOf { .. } | Computed::BitsOf { .. } => {
-                return Ok(false);
-            }
+            Operation::Negation
+            | Operation::Quotient
+            | Operation::Remainder
+            | Operation::FlooredQuotient
+            | Operation::Modulo
+            | Operation::Minimum
+            | Operation::Maximum
+            | Operation::Inverse
+            | Operation::Less => return Ok(false),
         }
         for (left, right) in equations {
             if !self.same(left, right)? {

@@ -61,16 +61,14 @@ only way to make one, and the block a finished one is frozen into.
   (`Former`), `Computes` with its
   `Equal`, the types of numbers (`Natural`, `Integer`, `List`, `Sign`,
   `Width`, `FixedInteger`), `Content` and `array_length`
-  (`ArrayLength`), the functions the kernel computes in
-  binary (`Computed`, `bits_of` among them), `layout` (`Layout`), `rep`
+  (`ArrayLength`), `layout` (`Layout`), `rep`
   and the words of the library it gives (`Rep`, `RepWord`), an
   allocator (`Allocates`), a static address (`StaticAddress`), an address at a constant
   offset from another (`AddressAtOffset`), `outer` (`Outer`), `pack` and
-  `unpack` (`Packing`),
-  `from_bits` (`FromBits`), the functions of numbers decided arithmetic
-  reads by their rule (`Interpreted`), `Part`, and a fraction type with
-  its laws, functions and orders (`Fraction`, `FractionLaw`,
-  `FractionFunction`, `FractionOrder`). A member states whether
+  `unpack` (`Packing`), `from_bits` (`FromBits`), `Part`, a fraction type
+  with its laws (`Fraction`, `FractionLaw`), an operation of a number
+  system, whichever the system (`Operation`), and a view of a type into
+  one (`View`, `bits_of` among them). A member states whether
   it gives a proof at any arguments (`gives_proof`). Whoever writes the
   block says both, and the kernel checks the shape of the one and the
   type of the other.

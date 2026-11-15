@@ -41,7 +41,7 @@
 //! polynomial its definition gives of the magnitudes; one case is that
 //! polynomial, and several a new integer with a guarded fact for each.
 //! So where its operands are constructors it is one polynomial, which is
-//! what `stated_interpreted` compares with its definition. Anything
+//! what `stated_by_reading` compares with its definition. Anything
 //! else is opened one step; where it is stuck it is an atom, the value as
 //! it was met, and two atoms are one where they convert as they stand.
 //! An atom of the `Natural` is an unknown, one of the `Integer` two,
@@ -58,7 +58,7 @@
 //! the cross products (`Said::Same`), since the two say the same; with
 //! every top above zero each atom is an unknown above zero, and so is a
 //! product of those; with the ratio `fraction` keeps, a function of the
-//! type is its rule over its operands (`FractionFunction`, checked by its
+//! type is its rule over its operands (`Operation`, checked by its
 //! body), the half `x · 1/2`, a quotient by a number its inverse times the
 //! dividend and by another value a new unknown `d` with `d · y = x`, above
 //! zero where every top is, and of a type with a sign only where the call
@@ -98,12 +98,11 @@ use std::collections::HashMap;
 
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
-use luminus_terms::{
-    Computed, FractionFunction, FractionLaw, Interpreted, Known, LawKind, Stating,
-};
+use luminus_terms::{FractionLaw, Known, LawKind, Operation, Stating, View};
 
 use crate::rules::check::Check;
 use crate::rules::judgment::Bound;
+use crate::rules::numbers::Computed;
 use crate::rules::run::{Conversion, Run, Wrong};
 use crate::rules::value::{Elimination, Global, Head, Value};
 
@@ -252,9 +251,9 @@ enum Said {
     Nothing,
 }
 
-/// A call of a function of the `Integer` read by its rule, and its
-/// operands.
-type InterpretedCall<U> = (Interpreted, Vec<Value<U>>);
+/// A call of an operation of the `Natural` or the `Integer` read by its
+/// rule: the operation, the system, and its operands.
+type OperationCall<U> = (Operation, Sort, Vec<Value<U>>);
 
 /// A function type opened: the type of each binder, under a new
 /// variable for those before it, and the result.
@@ -283,7 +282,7 @@ struct Reader<U> {
     /// Where what is read now comes from.
     source: Source,
     /// A member that is not read by its rule: the one whose statement
-    /// is checked (`stated_interpreted`).
+    /// is checked (`stated_by_reading`).
     excluded: Option<Global>,
     /// The fraction types met.
     fractions: Vec<FractionSort>,
@@ -539,7 +538,8 @@ const HALF: u8 = 1;
 const QUOTIENT: u8 = 2;
 const REMAINDER: u8 = 3;
 const EXACT_QUOTIENT: u8 = 4;
-/// A function read in cases, by the tag of its `Interpreted` above this.
+/// A function read in cases, by its place among them above this
+/// (`cases_tag`).
 const CASES: u8 = 5;
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -771,8 +771,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let signed = match call.computed {
-            Computed::NaturalOf { .. } => false,
-            Computed::IntegerOf { .. } => true,
+            Computed::View(View::NaturalOf { .. }) => false,
+            Computed::View(View::IntegerOf { .. }) => true,
             _ => return Ok(None),
         };
         let arguments = (0..call.first + call.operands)
@@ -826,7 +826,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Value::Neutral(neutral) = value
             && let Some(call) = self.state.computed_call(&self.run, neutral)
         {
-            return Ok(matches!(call.computed, Computed::LessOrEqual { .. }));
+            return Ok(matches!(
+                call.computed,
+                Computed::Operation(Operation::LessOrEqual { .. })
+            ));
         }
         if let Value::Rigid(rigid) = value {
             let node = self.state.region.rigids[rigid.0];
@@ -856,7 +859,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         return Ok(said);
                     }
                     if let Some(call) = self.state.computed_call(&self.run, neutral)
-                        && matches!(call.computed, Computed::LessOrEqual { .. })
+                        && matches!(
+                            call.computed,
+                            Computed::Operation(Operation::LessOrEqual { .. })
+                        )
                     {
                         let (low, high) =
                             (self.state.operand(&call, 0)?, self.state.operand(&call, 1)?);
@@ -871,8 +877,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         add(&mut high, low, &Integer::from(-1));
                         return Ok(Ok(Said::Facts(vec![reader.form(high)])));
                     }
-                    if let Some((Interpreted::LessOrEqual, operands)) =
-                        self.interpreted_call(reader, neutral)?
+                    if let Some((Operation::LessOrEqual { .. }, Sort::Integer, operands)) =
+                        self.operation_call(reader, neutral)?
                     {
                         let low = match self.read_number(reader, operands[0], Sort::Integer)? {
                             Ok(low) => low,
@@ -1063,21 +1069,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A call, with every operand, of a member stated to be a function
     /// of the `Integer` read by its rule, but the member whose statement
     /// is checked. O(1).
-    fn interpreted_call(
+    fn operation_call(
         &mut self,
         reader: &Reader<R::Unknown>,
         neutral: crate::rules::value::Neutral<R::Unknown>,
-    ) -> Result<Option<InterpretedCall<R::Unknown>>, Wrong> {
+    ) -> Result<Option<OperationCall<R::Unknown>>, Wrong> {
         let Some((global, operands)) = self.defined_call(reader, neutral)? else {
             return Ok(None);
         };
-        let Some(Known::Interpreted { function, .. }) = self.known_name(global) else {
+        let Some(Known::Operation { operation, of }) = self.known_name(global) else {
             return Ok(None);
         };
-        if operands.len() != sorts(function).len() {
-            return Ok(None);
+        let of = self.companion(global, of)?;
+        let system = match self.known_name(of) {
+            Some(Known::Natural) => Sort::Natural,
+            Some(Known::Integer { .. }) => Sort::Integer,
+            _ => return Ok(None),
+        };
+        match sorts(operation, system) {
+            Some(sorts) if sorts.len() == operands.len() => Ok(Some((operation, system, operands))),
+            _ => Ok(None),
         }
-        Ok(Some((function, operands)))
     }
 
     /// A call of a definition at its operands, but of the member whose
@@ -1196,8 +1208,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((global, operands)) = self.defined_call(reader, neutral)? else {
             return Ok(None);
         };
-        let Some(Known::FractionOrder { strict, of }) = self.known_name(global) else {
-            return Ok(None);
+        let (strict, of) = match self.known_name(global) {
+            Some(Known::Operation {
+                operation: Operation::Less,
+                of,
+            }) => (true, of),
+            Some(Known::Operation {
+                operation: Operation::LessOrEqual { .. },
+                of,
+            }) => (false, of),
+            _ => return Ok(None),
         };
         let [low, high] = operands[..] else {
             return Ok(None);
@@ -1269,21 +1289,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         if let Value::Neutral(neutral) = met
             && let Some((global, operands)) = self.defined_call(reader, neutral)?
-            && let Some(Known::FractionFunction { function, of }) = self.known_name(global)
+            && let Some(Known::Operation {
+                operation: function,
+                of,
+            }) = self.known_name(global)
             && let of = self.companion(global, of)?
             && self.state.same_global(of, fraction.fraction)
-            && operands.len() == arity(function, fraction.signed)
+            && arity(function, fraction.signed) == Some(operands.len())
             // A negation keeps the bottom, and reads no ratio `fraction`
             // keeps; every other function does.
             && (fraction.functions
-                || (function == FractionFunction::Negation && fraction.bottom_positive))
+                || (function == Operation::Negation && fraction.bottom_positive))
             // A quotient and an inverse read the top of the divisor above
             // zero, but a quotient that is given its divisor is not zero;
             // an inverse of a type with a sign is read inside such a
             // quotient alone.
             && match function {
-                FractionFunction::Quotient => fraction.top_positive || fraction.signed,
-                FractionFunction::Inverse => fraction.top_positive,
+                Operation::Quotient => fraction.top_positive || fraction.signed,
+                Operation::Inverse => fraction.top_positive,
                 _ => true,
             }
         {
@@ -1297,35 +1320,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             }
             return Ok(Ok(match function {
-                FractionFunction::Sum => {
+                Operation::Sum => {
                     let mut sum = read[0].clone();
                     add(&mut sum, read[1].clone(), &Integer::ONE);
                     sum
                 }
-                FractionFunction::Product => multiplied(&read[0], &read[1]),
-                FractionFunction::Inverse => {
+                Operation::Product { .. } => multiplied(&read[0], &read[1]),
+                Operation::Inverse => {
                     let one = constant(Integer::ONE);
                     inverse_of(reader, &one, &read[0], true)
                 }
                 // Given its divisor is not zero: `q` with `q · y = x`.
-                FractionFunction::Quotient if fraction.signed => {
+                Operation::Quotient if fraction.signed => {
                     inverse_of(reader, &read[0], &read[1], false)
                 }
-                FractionFunction::Quotient => inverse_of(reader, &read[0], &read[1], true),
-                FractionFunction::Negation => {
+                Operation::Quotient => inverse_of(reader, &read[0], &read[1], true),
+                Operation::Negation => {
                     let mut negation = constant(Integer::ZERO);
                     add(&mut negation, read[0].clone(), &Integer::from(-1));
                     negation
                 }
-                FractionFunction::Difference => {
+                Operation::Difference => {
                     let mut difference = read[0].clone();
                     add(&mut difference, read[1].clone(), &Integer::from(-1));
                     difference
                 }
-                FractionFunction::Half => multiplied(
+                Operation::Half => multiplied(
                     &read[0],
                     &ratio(Rational::new(Integer::ONE, Integer::from(2))),
                 ),
+                // `arity` reads no other.
+                _ => return Ok(Err(Unread)),
             }));
         }
         // A value written with a constructor, of a closed ratio.
@@ -1490,24 +1515,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub(crate) fn stated_interpreted(
+    pub(crate) fn stated_by_reading(
         &mut self,
         global: Global,
-        function: Interpreted,
+        operation: Operation,
         number: Global,
     ) -> Result<bool, Wrong> {
-        let sorts = sorts(function);
-        // The `Integer` with its `Natural`, or the `Natural` alone where
-        // every operand is one.
-        let (natural, integer) = match self.known_name(number) {
+        // The `Integer` with its `Natural`, or the `Natural` alone.
+        let (natural, integer, system) = match self.known_name(number) {
             Some(Known::Integer { natural }) => match self.companion(number, natural) {
-                Ok(natural) => (natural, number),
+                Ok(natural) => (natural, number, Sort::Integer),
                 Err(_) => return Ok(false),
             },
-            Some(Known::Natural) if sorts.iter().all(|sort| *sort == Sort::Natural) => {
-                (number, number)
-            }
+            Some(Known::Natural) => (number, number, Sort::Natural),
             _ => return Ok(false),
+        };
+        let Some(sorts) = sorts(operation, system) else {
+            return Ok(false);
         };
         let integer = self.state.bare(integer)?;
         let natural = self.state.bare(natural)?;
@@ -1541,8 +1565,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let member = self.state.defined(global)?;
             let arguments = self.state.run_of(&values);
             let call = self.state.applied(&self.run, member, arguments)?;
-            let holds = match function {
-                Interpreted::LessOrEqual => {
+            let holds = match operation {
+                Operation::LessOrEqual { .. } => {
                     let mut fact = read[1].clone();
                     add(&mut fact, read[0].clone(), &Integer::from(-1));
                     let fact = reader.form(fact);
@@ -1556,8 +1580,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     }
                 }
                 _ => {
-                    let rule = interpret(&mut reader, function, read);
-                    match self.read_number(&mut reader, call, result_sort(function))? {
+                    let rule = interpret(&mut reader, operation, system, read);
+                    match self.read_number(&mut reader, call, result_sort(operation, system))? {
                         // A product is one unknown in either.
                         Ok(found) => reader.form(found) == reader.form(rule),
                         Err(Unread) => false,
@@ -1818,7 +1842,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a member is the function of a fraction type its rule says:
     /// its body, at new variables, is `fraction` of the cross products of
-    /// the rule (`luminus_terms`, `FractionFunction`). O(one reading of
+    /// the rule (`luminus_terms`, `Operation`). O(one reading of
     /// its body).
     ///
     /// # Errors
@@ -1827,7 +1851,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn stated_fraction_function(
         &mut self,
         global: Global,
-        function: FractionFunction,
+        function: Operation,
         of: Global,
     ) -> Result<bool, Wrong> {
         let fraction = of;
@@ -1835,22 +1859,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         };
         match function {
-            FractionFunction::Negation => return self.stated_negation(global, of),
-            FractionFunction::Difference => return self.stated_difference(global, of),
-            FractionFunction::Inverse if signed => return self.stated_signed_inverse(global, of),
-            FractionFunction::Quotient if signed => return self.stated_signed_quotient(global, of),
-            FractionFunction::Sum
-            | FractionFunction::Half
-            | FractionFunction::Product
-            | FractionFunction::Quotient
-            | FractionFunction::Inverse => {}
+            Operation::Negation => return self.stated_negation(global, of),
+            Operation::Difference => return self.stated_difference(global, of),
+            Operation::Inverse if signed => return self.stated_signed_inverse(global, of),
+            Operation::Quotient if signed => return self.stated_signed_quotient(global, of),
+            _ => {}
         }
-        if telescope_count(self, global)? != arity(function, signed) {
+        let Some(count) = arity(function, signed) else {
+            return Ok(false);
+        };
+        if telescope_count(self, global)? != count {
             return Ok(false);
         }
         let number = if signed { Sort::Integer } else { Sort::Natural };
         let mut reader = Reader::new(Some(global));
-        let count = arity(function, signed) as u32;
+        let count = count as u32;
         let Some((_, parts, opened)) = self.fraction_variables(&mut reader, global, of, count)?
         else {
             return Ok(false);
@@ -1874,31 +1897,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         };
         let (expected_top, expected_bottom) = match function {
-            FractionFunction::Sum => {
+            Operation::Sum => {
                 let ((top_x, bottom_x), (top_y, bottom_y)) = (&parts[0], &parts[1]);
                 let mut top = multiplied(top_x, bottom_y);
                 add(&mut top, multiplied(top_y, bottom_x), &Integer::ONE);
                 (top, multiplied(bottom_x, bottom_y))
             }
-            FractionFunction::Half => {
+            Operation::Half => {
                 let (top_x, bottom_x) = &parts[0];
                 let mut bottom = constant(Integer::ZERO);
                 add(&mut bottom, bottom_x.clone(), &Integer::from(2));
                 (top_x.clone(), bottom)
             }
-            FractionFunction::Product => {
+            Operation::Product { .. } => {
                 let ((top_x, bottom_x), (top_y, bottom_y)) = (&parts[0], &parts[1]);
                 (multiplied(top_x, top_y), multiplied(bottom_x, bottom_y))
             }
-            FractionFunction::Quotient => {
+            Operation::Quotient => {
                 let ((top_x, bottom_x), (top_y, bottom_y)) = (&parts[0], &parts[1]);
                 (multiplied(top_x, bottom_y), multiplied(bottom_x, top_y))
             }
-            FractionFunction::Inverse => {
+            Operation::Inverse => {
                 let (top_x, bottom_x) = &parts[0];
                 (bottom_x.clone(), top_x.clone())
             }
-            FractionFunction::Negation | FractionFunction::Difference => return Ok(false),
+            _ => return Ok(false),
         };
         Ok(reader.form(made_top) == reader.form(expected_top)
             && reader.form(made_bottom) == reader.form(expected_bottom))
@@ -1973,15 +1996,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((values, _, opened)) = self.fraction_variables(&mut reader, global, of, 2)? else {
             return Ok(false);
         };
-        let stated =
-            |check: &mut Self, value, function| check.stated_call(&reader, value, function, of);
-        let Some(sum) = stated(self, opened, FractionFunction::Sum)? else {
+        let stated = |check: &mut Self, value, is: fn(Operation) -> bool| {
+            check.stated_call(&reader, value, is, of)
+        };
+        let Some(sum) = stated(self, opened, |found| found == Operation::Sum)? else {
             return Ok(false);
         };
         let [first, second] = sum[..] else {
             return Ok(false);
         };
-        let Some(negation) = stated(self, second, FractionFunction::Negation)? else {
+        let Some(negation) = stated(self, second, |found| found == Operation::Negation)? else {
             return Ok(false);
         };
         let [negated] = negation[..] else {
@@ -1997,7 +2021,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         reader: &Reader<R::Unknown>,
         value: Value<R::Unknown>,
-        function: FractionFunction,
+        is: fn(Operation) -> bool,
         of: Global,
     ) -> Result<Option<Vec<Value<R::Unknown>>>, Wrong> {
         let Value::Neutral(neutral) = self.state.force(&self.run, value)? else {
@@ -2006,15 +2030,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((called, operands)) = self.defined_call(reader, neutral)? else {
             return Ok(None);
         };
-        let Some(Known::FractionFunction {
-            function: found,
+        let Some(Known::Operation {
+            operation: found,
             of: stated,
         }) = self.known_name(called)
         else {
             return Ok(None);
         };
         let stated = self.companion(called, stated)?;
-        Ok((found == function && self.state.same_global(stated, of)).then_some(operands))
+        Ok((is(found) && self.state.same_global(stated, of)).then_some(operands))
     }
 
     /// Whether a member is the quotient of a fraction type with a sign: of
@@ -2029,15 +2053,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((values, _, opened)) = self.fraction_variables(&mut reader, global, of, 2)? else {
             return Ok(false);
         };
-        let Some(product) = self.stated_call(&reader, opened, FractionFunction::Product, of)?
-        else {
+        let product = |found| matches!(found, Operation::Product { .. });
+        let Some(product) = self.stated_call(&reader, opened, product, of)? else {
             return Ok(false);
         };
         let [first, second] = product[..] else {
             return Ok(false);
         };
-        let Some(inverse) = self.stated_call(&reader, second, FractionFunction::Inverse, of)?
-        else {
+        let inverse = |found| found == Operation::Inverse;
+        let Some(inverse) = self.stated_call(&reader, second, inverse, of)? else {
             return Ok(false);
         };
         let [inverted] = inverse[..] else {
@@ -2125,8 +2149,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let Some((called, operands)) = self.defined_call(&reader, neutral)? else {
                 return Ok(false);
             };
-            let Some(Known::FractionFunction {
-                function: FractionFunction::Inverse,
+            let Some(Known::Operation {
+                operation: Operation::Inverse,
                 of: inner_of,
             }) = self.known_name(called)
             else {
@@ -2175,7 +2199,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a member is an order of a fraction type: its body, at two
     /// new variables, says the cross products are in that order
-    /// (`luminus_terms`, `Known::FractionOrder`). O(one reading of its
+    /// (`luminus_terms`, `Operation::Less`, `Operation::LessOrEqual`).
+    /// O(one reading of its
     /// body).
     ///
     /// # Errors
@@ -2467,13 +2492,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let mut read = Vec::with_capacity(operands.len());
                 if matches!(
                     call.computed,
-                    Computed::Sum { .. }
-                        | Computed::SignedDifference { .. }
-                        | Computed::Product { .. }
-                        | Computed::TruncatedDifference { .. }
-                        | Computed::Half { .. }
-                        | Computed::QuotientCount { .. }
-                        | Computed::RemainderCount { .. }
+                    Computed::Operation(Operation::Sum)
+                        | Computed::Operation(Operation::SignedDifference { .. })
+                        | Computed::Operation(Operation::Product { .. })
+                        | Computed::Operation(Operation::Difference)
+                        | Computed::Operation(Operation::Half)
+                        | Computed::Operation(Operation::QuotientCount)
+                        | Computed::Operation(Operation::RemainderCount)
                 ) {
                     for operand in &operands {
                         match self
@@ -2487,24 +2512,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let mut read = read.into_iter();
                 let mut next = || read.next().unwrap_or_default();
                 match call.computed {
-                    Computed::Sum { .. } => {
+                    Computed::Operation(Operation::Sum) => {
                         let mut sum = next();
                         add(&mut sum, next(), &Integer::ONE);
                         return Ok(Ok(sum));
                     }
-                    Computed::SignedDifference { .. } => {
+                    Computed::Operation(Operation::SignedDifference { .. }) => {
                         let mut difference = next();
                         add(&mut difference, next(), &Integer::from(-1));
                         return Ok(Ok(difference));
                     }
-                    Computed::Product { .. } => {
+                    Computed::Operation(Operation::Product { .. }) => {
                         reader.calls.push(value);
                         let left = next();
                         return Ok(Ok(multiplied(&left, &next())));
                     }
                     // On closed numbers each is the number it computes
                     // to, whether or not it was computed before.
-                    Computed::TruncatedDifference { .. } => {
+                    Computed::Operation(Operation::Difference) => {
                         let (left, right) = (next(), next());
                         let (left, right) = (reader.form(left), reader.form(right));
                         if left.is_constant() && right.is_constant() {
@@ -2518,7 +2543,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         let difference = truncated(reader, left, right);
                         return Ok(Ok(polynomial_of(reader, &difference)));
                     }
-                    Computed::Half { .. } => {
+                    Computed::Operation(Operation::Half) => {
                         let whole = reader.form(next());
                         if whole.is_constant() {
                             return Ok(Ok(constant(
@@ -2527,13 +2552,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         }
                         return Ok(Ok(single(half(reader, whole))));
                     }
-                    Computed::QuotientCount { .. } => {
+                    Computed::Operation(Operation::QuotientCount) => {
                         let forms: Vec<Form> = (0..4).map(|_| reader.form(next())).collect();
                         if let Some(read) = counted(reader, &forms, true) {
                             return Ok(Ok(read));
                         }
                     }
-                    Computed::RemainderCount { .. } => {
+                    Computed::Operation(Operation::RemainderCount) => {
                         let forms: Vec<Form> = (0..3).map(|_| reader.form(next())).collect();
                         let forms = [
                             forms[0].clone(),
@@ -2549,29 +2574,28 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             }
             if let Value::Neutral(neutral) = value
-                && let Some((function, operands)) = self.interpreted_call(reader, neutral)?
-                && function != Interpreted::LessOrEqual
+                && let Some((operation, system, operands)) = self.operation_call(reader, neutral)?
+                && !matches!(operation, Operation::LessOrEqual { .. })
             {
                 if matches!(
-                    function,
-                    Interpreted::Product
-                        | Interpreted::NaturalQuotient
-                        | Interpreted::NaturalRemainder
-                        | Interpreted::IntegerQuotient
-                        | Interpreted::IntegerRemainder
-                        | Interpreted::FlooredQuotient
-                        | Interpreted::Modulo
+                    operation,
+                    Operation::Product { .. }
+                        | Operation::Quotient
+                        | Operation::Remainder
+                        | Operation::FlooredQuotient
+                        | Operation::Modulo
                 ) {
                     reader.calls.push(value);
                 }
                 let mut read = Vec::with_capacity(operands.len());
-                for (operand, sort) in operands.into_iter().zip(sorts(function)) {
+                let sorts = sorts(operation, system).unwrap_or_default();
+                for (operand, sort) in operands.into_iter().zip(sorts) {
                     match self.nested(|check| check.read_number(reader, operand, *sort))? {
                         Ok(polynomial) => read.push(polynomial),
                         Err(unread) => return Ok(Err(unread)),
                     }
                 }
-                return Ok(Ok(interpret(reader, function, read)));
+                return Ok(Ok(interpret(reader, operation, system, read)));
             }
             if let Some(read) = self.read_depth(reader, value)? {
                 return Ok(read);
@@ -2714,15 +2738,17 @@ fn telescope_count<'s, R: Run<'s>>(
 
 /// How many operands a function of a fraction type takes: a quotient of a
 /// type with a sign takes the proof that its divisor is not zero too.
-fn arity(function: FractionFunction, signed: bool) -> usize {
-    match function {
-        FractionFunction::Half | FractionFunction::Negation | FractionFunction::Inverse => 1,
-        FractionFunction::Quotient if signed => 3,
-        FractionFunction::Sum
-        | FractionFunction::Product
-        | FractionFunction::Quotient
-        | FractionFunction::Difference => 2,
-    }
+/// None for an operation no fraction type has.
+fn arity(function: Operation, signed: bool) -> Option<usize> {
+    Some(match function {
+        Operation::Half | Operation::Negation | Operation::Inverse => 1,
+        Operation::Quotient if signed => 3,
+        Operation::Sum
+        | Operation::Product { .. }
+        | Operation::Quotient
+        | Operation::Difference => 2,
+        _ => return None,
+    })
 }
 
 /// One proposition read two ways as the last of them, what its definition
@@ -2759,81 +2785,101 @@ fn facts_of(said: Said) -> Said {
     Said::Facts(facts)
 }
 
-/// What a function read by its rule gives of the polynomials of its
-/// operands. A function of the `Integer` that reads a magnitude is read
-/// in a case for each sign of each operand that is not known: where one
-/// case is left it is that case's polynomial, and otherwise a new number
-/// with a guarded fact for each case.
+/// What an operation of the `Natural` or the `Integer` read by its rule
+/// gives of the polynomials of its operands.
 fn interpret<U: Copy>(
     reader: &mut Reader<U>,
-    function: Interpreted,
+    operation: Operation,
+    system: Sort,
     operands: Vec<Polynomial>,
 ) -> Polynomial {
     let mut operands = operands.into_iter();
     let mut next = || operands.next().unwrap_or_default();
-    match function {
-        Interpreted::Negation => {
+    match (operation, system) {
+        (Operation::Negation, _) => {
             let mut negated = Polynomial::new();
             add(&mut negated, next(), &Integer::from(-1));
             negated
         }
-        Interpreted::Sum => {
+        (Operation::Sum, _) => {
             let mut sum = next();
             add(&mut sum, next(), &Integer::ONE);
             sum
         }
-        Interpreted::Product => {
+        (Operation::Product { .. }, _) => {
             let left = next();
             multiplied(&left, &next())
         }
-        // Not a number: its fact is read where a proposition is.
-        Interpreted::LessOrEqual => Polynomial::new(),
-        Interpreted::NaturalQuotient => {
+        (Operation::Quotient, Sort::Natural) => {
             let (a, n) = (reader.form(next()), reader.form(next()));
             quotient(reader, a, n)
         }
-        Interpreted::NaturalRemainder => {
+        (Operation::Remainder, Sort::Natural) => {
             let (a, n) = (reader.form(next()), reader.form(next()));
             remainder(reader, a, n)
         }
-        Interpreted::IntegerQuotient
-        | Interpreted::IntegerRemainder
-        | Interpreted::FlooredQuotient
-        | Interpreted::Modulo
-        | Interpreted::Minimum
-        | Interpreted::Maximum => {
+        (
+            Operation::Quotient
+            | Operation::Remainder
+            | Operation::FlooredQuotient
+            | Operation::Modulo
+            | Operation::Minimum
+            | Operation::Maximum,
+            _,
+        ) => {
             let (x, y) = (reader.form(next()), reader.form(next()));
-            by_signs(reader, function, x, y)
+            by_signs(reader, operation, x, y)
         }
+        // An order is no number: its fact is read where a proposition is.
+        _ => Polynomial::new(),
     }
 }
 
-/// The sort of each operand of a function read by its rule.
-fn sorts(function: Interpreted) -> &'static [Sort] {
-    match function {
-        Interpreted::Negation => &[Sort::Integer],
-        Interpreted::Sum
-        | Interpreted::Product
-        | Interpreted::LessOrEqual
-        | Interpreted::IntegerQuotient
-        | Interpreted::IntegerRemainder
-        | Interpreted::Minimum
-        | Interpreted::Maximum => &[Sort::Integer, Sort::Integer],
-        Interpreted::NaturalQuotient | Interpreted::NaturalRemainder => {
+/// The sort of each operand of an operation of the `Natural` or the
+/// `Integer` read by its rule; none for one not read so.
+fn sorts(operation: Operation, system: Sort) -> Option<&'static [Sort]> {
+    Some(match (operation, system) {
+        (Operation::Quotient | Operation::Remainder, Sort::Natural) => {
             &[Sort::Natural, Sort::Natural]
         }
-        Interpreted::FlooredQuotient | Interpreted::Modulo => &[Sort::Integer, Sort::Natural],
+        (Operation::Negation, Sort::Integer) => &[Sort::Integer],
+        (
+            Operation::Sum
+            | Operation::Product { .. }
+            | Operation::LessOrEqual { .. }
+            | Operation::Quotient
+            | Operation::Remainder
+            | Operation::Minimum
+            | Operation::Maximum,
+            Sort::Integer,
+        ) => &[Sort::Integer, Sort::Integer],
+        (Operation::FlooredQuotient | Operation::Modulo, Sort::Integer) => {
+            &[Sort::Integer, Sort::Natural]
+        }
+        _ => return None,
+    })
+}
+
+/// The sort of what an operation read by its rule gives.
+fn result_sort(operation: Operation, system: Sort) -> Sort {
+    match (operation, system) {
+        (_, Sort::Natural) | (Operation::Modulo, _) => Sort::Natural,
+        _ => Sort::Integer,
     }
 }
 
-/// The sort of what a function read by its rule gives.
-fn result_sort(function: Interpreted) -> Sort {
-    match function {
-        Interpreted::NaturalQuotient | Interpreted::NaturalRemainder | Interpreted::Modulo => {
-            Sort::Natural
+/// The tag of an operation of the `Integer` read in cases (`by_signs`):
+/// two calls of one operation on the same forms are one unknown.
+fn cases_tag(operation: Operation) -> u8 {
+    CASES
+        + match operation {
+            Operation::Quotient => 0,
+            Operation::Remainder => 1,
+            Operation::FlooredQuotient => 2,
+            Operation::Modulo => 3,
+            Operation::Minimum => 4,
+            _ => 5,
         }
-        _ => Sort::Integer,
-    }
 }
 
 /// Whether a form is at least zero at every natural value of its
@@ -3013,12 +3059,7 @@ fn counted<U: Copy>(reader: &mut Reader<U>, forms: &[Form], count: bool) -> Opti
 /// remainders and truncated differences of those. One case is that
 /// polynomial; several are a new integer, `u - v`, with a guarded fact
 /// for each.
-fn by_signs<U: Copy>(
-    reader: &mut Reader<U>,
-    function: Interpreted,
-    x: Form,
-    y: Form,
-) -> Polynomial {
+fn by_signs<U: Copy>(reader: &mut Reader<U>, function: Operation, x: Form, y: Form) -> Polynomial {
     let signed = |form: &Form| -> Vec<(bool, Option<Form>)> {
         if never_negative(form) {
             vec![(true, None)]
@@ -3028,7 +3069,7 @@ fn by_signs<U: Copy>(
             vec![(true, Some(form.clone())), (false, Some(negation(form)))]
         }
     };
-    let natural_second = matches!(function, Interpreted::FlooredQuotient | Interpreted::Modulo);
+    let natural_second = matches!(function, Operation::FlooredQuotient | Operation::Modulo);
     let first = signed(&x);
     let second = if natural_second {
         vec![(true, None)]
@@ -3046,20 +3087,20 @@ fn by_signs<U: Copy>(
             let below = |form: &Form| minus_one.plus(&form.negated());
             let (a, n) = (magnitude(&x, *x_above), magnitude(&y, *y_above));
             let read = match function {
-                Interpreted::IntegerQuotient => {
+                Operation::Quotient => {
                     let mut read = Polynomial::new();
                     let sign = if x_above == y_above { 1 } else { -1 };
                     add(&mut read, quotient(reader, a, n), &Integer::from(sign));
                     read
                 }
-                Interpreted::IntegerRemainder => {
+                Operation::Remainder => {
                     let mut read = Polynomial::new();
                     let sign = if *x_above { 1 } else { -1 };
                     add(&mut read, remainder(reader, a, n), &Integer::from(sign));
                     read
                 }
-                Interpreted::FlooredQuotient if *x_above => quotient(reader, x.clone(), y.clone()),
-                Interpreted::FlooredQuotient => {
+                Operation::FlooredQuotient if *x_above => quotient(reader, x.clone(), y.clone()),
+                Operation::FlooredQuotient => {
                     let mut read = constant(Integer::from(-1));
                     add(
                         &mut read,
@@ -3068,8 +3109,8 @@ fn by_signs<U: Copy>(
                     );
                     read
                 }
-                Interpreted::Modulo if *x_above => remainder(reader, x.clone(), y.clone()),
-                Interpreted::Modulo => {
+                Operation::Modulo if *x_above => remainder(reader, x.clone(), y.clone()),
+                Operation::Modulo => {
                     let last = truncated_of(reader, y.clone(), Form::constant(Integer::ONE));
                     let left = remainder(reader, below(&x), y.clone());
                     let left = reader.form(left);
@@ -3078,8 +3119,8 @@ fn by_signs<U: Copy>(
                         polynomial_of(reader, &difference)
                     }
                 }
-                Interpreted::Minimum | Interpreted::Maximum => {
-                    let least = function == Interpreted::Minimum;
+                Operation::Minimum | Operation::Maximum => {
+                    let least = function == Operation::Minimum;
                     match (*x_above, *y_above) {
                         (true, false) => polynomial_of(reader, if least { &y } else { &x }),
                         (false, true) => polynomial_of(reader, if least { &x } else { &y }),
@@ -3106,7 +3147,7 @@ fn by_signs<U: Copy>(
     if let [(_, read)] = cases.as_slice() {
         return read.clone();
     }
-    let key = (CASES + function as u8, vec![x, y]);
+    let key = (cases_tag(function), vec![x, y]);
     let above = match reader.made.get(&key) {
         Some(above) => *above,
         None => {

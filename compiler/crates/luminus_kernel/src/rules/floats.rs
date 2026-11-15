@@ -8,7 +8,7 @@
 //!
 //! **What computes on one.** `bits_of` of a float literal is its bits,
 //! a step of the machine as the number of a word is
-//! (`Computed::BitsOf`, `numbers.rs`, `operate`). A declared function whose result is a float and an
+//! (`View::BitsOf`, `numbers.rs`, `operate`). A declared function whose result is a float and an
 //! equation that names its bits, `(r: Float(p), same: P(r))` with `P(r)`
 //! coming to `Equal(bits_of(r), n)` at a closed `n`, is the float literal
 //! of `n` and a new variable for the proof (`equation.rs`, as the result
@@ -24,7 +24,7 @@
 //! Time: O(1) to read a literal, beside the steps that open it. Space: the
 //! values of the call and of the projection.
 
-use luminus_terms::{Computed, Declaration, Known, Stating};
+use luminus_terms::{Declaration, Known, Stating, View};
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
@@ -115,7 +115,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let global = self.state.region.rigids[rigid.0].global();
         if !matches!(
             self.known_name(global),
-            Some(Known::Computed(Computed::BitsOf { .. }))
+            Some(Known::View {
+                view: View::BitsOf,
+                ..
+            })
         ) {
             return Ok(None);
         }

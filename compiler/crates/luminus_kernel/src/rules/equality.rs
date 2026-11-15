@@ -80,7 +80,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
 use luminus_terms::{
-    Binder, Block, Computed, Declaration, Default, Kind, Known, Read, Stating, Term, TermBuilder,
+    Binder, Block, Declaration, Default, Kind, Known, Read, Stating, Term, TermBuilder,
 };
 
 use crate::rules::check::Check;
@@ -728,8 +728,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let to = match self.known_name(read) {
-            Some(Known::Computed(Computed::NaturalOf { natural, .. })) => natural,
-            Some(Known::Computed(Computed::IntegerOf { integer, .. })) => integer,
+            Some(Known::View { of, .. }) => of,
             _ => return Err(Wrong::NoRule),
         };
         let to = self.companion(read, to)?;

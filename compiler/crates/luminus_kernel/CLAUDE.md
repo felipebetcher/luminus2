@@ -540,10 +540,18 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   field it is given and which converts to that address (`typing.rs`,
   `outer_result`; `equation.rs`), `from_bits` (`FromBits`), the types of numbers
   `Natural`, `Integer`,
-  `List`, `Sign`, `Width` and `FixedInteger`, and the functions computed
-  in binary (`Computed`), each with the members its rule produces, and
+  `List`, `Sign`, `Width` and `FixedInteger`, an operation of a number
+  system (`Operation`) and a view into one (`View`), each with the
+  members its rule produces, and
   `stated_known` checks the shape the rule reads: nothing is taken on
-  trust, and no table of the run holds them. A member of a role that a
+  trust, and no table of the run holds them. An operation is one role
+  whatever its system, and its check follows how the system is built
+  (`stated_operation`): the equations of an operation the `Natural`
+  computes in binary (`stated_computed`), the reading at each run of
+  constructors for any other of the `Natural` or the `Integer`
+  (`reading.rs`, `stated_by_reading`), and the body for one of a
+  fraction type (`stated_fraction_function`, `stated_fraction_order`).
+  A member of a role that a
   rule asks for by the member the role names (`Known::stating`) is one
   the block in work states it read beside its terms (`Block::rules`),
   and so is the lemma of a rule of computation: one key, the kind of
@@ -556,8 +564,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   integer of a fixed type, a list. The magnitudes are in one table of
   words of the region, which the collection slides. `constructor_parts`
   and `constructor_form` are the one place a literal is read as the
-  constructor it stands for. A call of a function stated `Computed` is
-  one step of the machine: its operands are opened on the machine's own
+  constructor it stands for. A call of an operation of the `Natural` the
+  machine computes (`computed_operands`), or of a view, is one step of
+  the machine: its operands are opened on the machine's own
   stack, each through every layer of it, so `.Successor` over a number
   is the number, and `operate` gives the answer from the routines of
   `luminus_structures::natural`, or says that the definition goes on.
@@ -567,10 +576,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   why the equations fix the function.
   A new literal is a variant of `LiteralNode`, with its fields shown to
   the collection (`each`) and its reading as a constructor in
-  `constructor_parts`. A new function computed in binary is a variant of
-  `Computed` (`luminus_terms`), its equations in `stated_computed`
-  (`known.rs`), its step in `operate`, and its name in `state_known`
-  (`luminus_elaborator`, `definition.rs`).
+  `constructor_parts`. A new operation computed in binary is a variant
+  of `Operation` (`luminus_terms`), its operands in `computed_operands`,
+  its equations in `stated_computed` (`known.rs`), its step in
+  `operate`, and its role in `state_role` (`luminus_elaborator`,
+  `definition.rs`).
 - `arithmetic.rs` is the arithmetic of conversion: two values of which
   one has an arithmetic head are read as linear forms, a constant plus
   atoms with coefficients, before they are compared by their parts. A
@@ -585,14 +595,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   by conversion as they stand. A value that meets an unknown of whoever
   runs the rules is not read. A closed number is read as the number it
   computes to, whether or not it was computed before, so what a cell
-  holds changes no reading. A member stated `Interpreted` is read by its
-  rule; its statement is checked by the reading itself at each run of
-  constructors of its operands, of the `Integer` or the `Natural`
-  (`stated_interpreted`). A fraction type is read at the rational sort,
+  holds changes no reading. An operation is read by its rule, whatever
+  its body (`Known::Operation`). A fraction type is read at the rational sort,
   by the laws the block states its holes read (`Check::stated_mention`),
-  each checked by reading its
-  type (`stated_law`), and its functions and orders by their bodies
-  (`stated_fraction_function`, `stated_fraction_order`). `depth(P)`
+  each checked by reading its type (`stated_law`). `depth(P)`
   (`Known::Depth`) is the nested maximum of the bounds `P` reaches
   (`judgment.rs`, `reach`), and an atom where `P` reaches only itself, a
   mask at `.Top` or a bound under a binder of `P`. `nodes(T, v)`
@@ -679,7 +685,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - `floats.rs` is floats as values. A float literal is `from_bits(p,
   bits).x` at a closed word (`Known::FromBits`), a value form nothing
   opens; `bits_of` of one is its bits, a step of the machine
-  (`Computed::BitsOf`). A declared function whose result is a float
+  (`View::BitsOf`). A declared function whose result is a float
   named by its bits at a closed number is the float literal of them
   (`equation.rs`), with `from_bits` found as the block states it read
   (`Run::literal_of_bits`). The row of `Equal` at two literals is `Unit` or
@@ -956,7 +962,7 @@ arithmetic of conversion and the row of `Equal` at an integer type.
 A declared function whose result names its value computes on literals.
 Decided arithmetic over the `Natural` and the `Integer` is there: the
 goal forms, sums, products as monomials, truncated differences and
-halves as guarded facts, the functions of numbers stated `Interpreted`, quotients and
+halves as guarded facts, the operations of the `Integer`, quotients and
 remainders by a literal and by a term, the minimum and the maximum of
 the `Integer` in their cases, the facts of products as a step of the
 certificate with the products it names first, and records of facts.

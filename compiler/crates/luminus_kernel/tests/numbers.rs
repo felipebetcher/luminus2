@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use luminus_kernel::{Kernel, LeastRanks, Limits, Refused, Wrong};
 use luminus_terms::{
-    Binder, Block, Class, Computed, Default, Kind, Known, Measure, Member, Target, Term,
+    Binder, Block, Class, Default, Kind, Known, Measure, Member, Operation, Target, Term,
     TermBuilder, Variable,
 };
 
@@ -209,7 +209,7 @@ fn stated(
     parameters: &[&'static str],
     result: Option<&Named>,
     body: &Body,
-    known: &dyn Fn(&mut TermBuilder) -> Computed,
+    known: &dyn Fn(&mut TermBuilder) -> Known,
 ) -> Result<Named, Refused> {
     let mut builder = TermBuilder::new();
     let itself = builder.reserve();
@@ -247,7 +247,7 @@ fn stated(
     builder.define(itself, type_, function);
     builder.close_cycle(&[(itself, &[Measure::Parameter(0)], Box::default())]);
     let known = known(&mut builder);
-    builder.state_known(itself, Some(Known::Computed(known)));
+    builder.state_known(itself, Some(known));
     admit(kernel, builder).map(|block| Named(block, itself))
 }
 
@@ -274,13 +274,14 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
     // The sum, and three functions that are not it: one more, the
     // recursion on the other operand, and the first operand alone.
     let sum_body = |base: Body| matched("a", base, "p", next(Itself(vec![Name("p"), Name("b")])));
-    let as_sum = |builder: &mut TermBuilder| Computed::Sum {
-        natural: of(builder),
+    let as_sum = |builder: &mut TermBuilder| Known::Operation {
+        operation: Operation::Sum,
+        of: of(builder),
     };
     let mut state = |parameters: &[&'static str],
                      result: Option<&Named>,
                      body: &Body,
-                     known: &dyn Fn(&mut TermBuilder) -> Computed| {
+                     known: &dyn Fn(&mut TermBuilder) -> Known| {
         stated(&mut kernel, lib, parameters, result, body, known)
     };
     let sum = state(&["a", "b"], natural, &sum_body(Name("b")), &as_sum).unwrap();
@@ -315,9 +316,11 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
     let add = |left: Body, right: Body| At(sum.clone(), vec![left, right]);
     let product_body = |step: Body| matched("a", zero(), "p", step);
     let product = product_body(add(Name("b"), Itself(vec![Name("p"), Name("b")])));
-    let as_product = |builder: &mut TermBuilder| Computed::Product {
-        natural: of(builder),
-        sum: sum.target(builder),
+    let as_product = |builder: &mut TermBuilder| Known::Operation {
+        operation: Operation::Product {
+            sum: sum.target(builder),
+        },
+        of: of(builder),
     };
     state(&["a", "b"], natural, &product, &as_product).unwrap();
     assert!(is_refused(state(&["a", "b"], natural, &product, &as_sum)));
@@ -342,8 +345,9 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
             matched("a", zero(), "p", Itself(vec![Name("p"), Name("q")])),
         )
     };
-    let as_difference = |builder: &mut TermBuilder| Computed::TruncatedDifference {
-        natural: of(builder),
+    let as_difference = |builder: &mut TermBuilder| Known::Operation {
+        operation: Operation::Difference,
+        of: of(builder),
     };
     // It goes down on both operands: the list names the first.
     state(
@@ -375,8 +379,9 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
             matched("m", of_one, "k", next(Itself(vec![Name("k")]))),
         )
     };
-    let as_half = |builder: &mut TermBuilder| Computed::Half {
-        natural: of(builder),
+    let as_half = |builder: &mut TermBuilder| Known::Operation {
+        operation: Operation::Half,
+        of: of(builder),
     };
     state(&["n"], natural, &half_body(zero()), &as_half).unwrap();
     assert!(is_refused(state(
@@ -395,9 +400,11 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
             add(Itself(vec![Name("v")]), Itself(vec![Name("v")])),
         )
     };
-    let as_power = |builder: &mut TermBuilder| Computed::PowerOfTwo {
-        natural: of(builder),
-        sum: sum.target(builder),
+    let as_power = |builder: &mut TermBuilder| Known::Operation {
+        operation: Operation::PowerOfTwo {
+            sum: sum.target(builder),
+        },
+        of: of(builder),
     };
     state(&["w"], natural, &power_body(next(zero())), &as_power).unwrap();
     assert!(is_refused(state(
@@ -421,8 +428,9 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
             ),
         )
     };
-    let as_quotient = |builder: &mut TermBuilder| Computed::QuotientCount {
-        natural: of(builder),
+    let as_quotient = |builder: &mut TermBuilder| Known::Operation {
+        operation: Operation::QuotientCount,
+        of: of(builder),
     };
     let parameters = ["a", "d", "q", "u"];
     state(
@@ -454,8 +462,9 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
             ),
         )
     };
-    let as_remainder = |builder: &mut TermBuilder| Computed::RemainderCount {
-        natural: of(builder),
+    let as_remainder = |builder: &mut TermBuilder| Known::Operation {
+        operation: Operation::RemainderCount,
+        of: of(builder),
     };
     let parameters = ["a", "d", "u"];
     state(
@@ -487,10 +496,12 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
             matched("n", of_zero, "q", Itself(vec![Name("p"), Name("q")])),
         )
     };
-    let as_order = |builder: &mut TermBuilder| Computed::LessOrEqual {
-        natural: of(builder),
-        unit: lib.unit.target(builder),
-        empty: lib.empty.target(builder),
+    let as_order = |builder: &mut TermBuilder| Known::Operation {
+        operation: Operation::LessOrEqual {
+            unit: lib.unit.target(builder),
+            empty: lib.empty.target(builder),
+        },
+        of: of(builder),
     };
     let empty = || At(lib.empty.clone(), vec![]);
     state(&["m", "n"], None, &order_body(empty()), &as_order).unwrap();
@@ -527,9 +538,11 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
             ),
         )
     };
-    let as_signed = |builder: &mut TermBuilder| Computed::SignedDifference {
-        natural: of(builder),
-        integer: lib.integer.target(builder),
+    let as_signed = |builder: &mut TermBuilder| Known::Operation {
+        operation: Operation::SignedDifference {
+            integer: lib.integer.target(builder),
+        },
+        of: of(builder),
     };
     state(
         &["a", "b"],

@@ -10,7 +10,7 @@
 //! those routines compute the sum, the difference, the product, the
 //! quotient and the shifts of natural numbers, and nothing of the
 //! library: a block states which of its members is which function
-//! (`luminus_terms`, `Computed`), and `stated_computed` checks, by
+//! (`luminus_terms`, `Known::Operation` of the `Natural`), and `stated_computed` checks, by
 //! conversion on variables and with nothing computed in binary, the
 //! equations that define the function:
 //!
@@ -78,7 +78,7 @@
 //! and O(1) for a list. Space: the result.
 
 use luminus_structures::natural;
-use luminus_terms::{Computed, Declaration, Form, Known, Read, Target};
+use luminus_terms::{Declaration, Form, Known, Operation, Read, Target, View};
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
@@ -110,10 +110,46 @@ impl<U> Layer<U> {
     }
 }
 
+/// What a function computed in binary is: an operation of the `Natural`
+/// or a view (`Known::Operation`, `Known::View`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Computed {
+    Operation(Operation),
+    View(View),
+}
+
+/// The operands of an operation of the `Natural` computed in binary: the
+/// first argument that is one, and how many are; none for an operation
+/// the rules read and do not compute.
+pub(crate) fn computed_operands(operation: Operation) -> Option<(u32, u32)> {
+    Some(match operation {
+        Operation::Sum
+        | Operation::Difference
+        | Operation::Product { .. }
+        | Operation::LessOrEqual { .. }
+        | Operation::SignedDifference { .. } => (0, 2),
+        Operation::Half | Operation::PowerOfTwo { .. } => (0, 1),
+        Operation::QuotientCount => (0, 4),
+        Operation::RemainderCount => (0, 3),
+        Operation::Negation
+        | Operation::Quotient
+        | Operation::Remainder
+        | Operation::FlooredQuotient
+        | Operation::Modulo
+        | Operation::Minimum
+        | Operation::Maximum
+        | Operation::Inverse
+        | Operation::Less => return None,
+    })
+}
+
 /// A call of a function the rules compute, as the machine met it.
 #[derive(Clone, Copy)]
 pub(crate) struct Call<U> {
     pub(crate) computed: Computed,
+    /// The number system the function is of: the `Natural`, or the
+    /// `Integer` of `IntegerOf`, as its block writes it.
+    system: Target,
     /// The function, where it is a definition: the neutral of its
     /// mention, which a call on other arguments eliminates.
     function: Option<Neutral<U>>,
@@ -500,24 +536,25 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
             }
             _ => return None,
         };
-        let Some(Known::Computed(computed)) = self.known(run, global) else {
-            return None;
+        let (computed, system) = match self.known(run, global)? {
+            Known::Operation { operation, of } => (Computed::Operation(operation), of),
+            Known::View { view, of } => (Computed::View(view), of),
+            _ => return None,
         };
         let (first, operands) = match computed {
-            Computed::Sum { .. }
-            | Computed::TruncatedDifference { .. }
-            | Computed::Product { .. }
-            | Computed::LessOrEqual { .. }
-            | Computed::SignedDifference { .. } => (0, 2),
-            Computed::Half { .. } | Computed::PowerOfTwo { .. } => (0, 1),
-            Computed::QuotientCount { .. } => (0, 4),
-            Computed::RemainderCount { .. } => (0, 3),
-            Computed::NaturalOf { .. } | Computed::IntegerOf { .. } | Computed::BitsOf { .. } => {
-                (arguments.count.checked_sub(1)?, 1)
+            // Only the `Natural` is computed in binary.
+            Computed::Operation(operation) => {
+                let natural = self.companion(run, global, system).ok()?;
+                if self.known(run, natural) != Some(Known::Natural) {
+                    return None;
+                }
+                computed_operands(operation)?
             }
+            Computed::View(_) => (arguments.count.checked_sub(1)?, 1),
         };
         (arguments.count == first + operands).then_some(Call {
             computed,
+            system,
             function,
             global,
             arguments,
@@ -622,16 +659,18 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 .region
                 .value(opened.start + position)
                 .ok_or(Wrong::Malformed)?;
-            if let (Computed::NaturalOf { .. } | Computed::IntegerOf { .. }, Value::Literal(word)) =
-                (call.computed, value)
+            if let (
+                Computed::View(View::NaturalOf { .. } | View::IntegerOf { .. }),
+                Value::Literal(word),
+            ) = (call.computed, value)
             {
                 return self.number_of_word(run, call, word);
             }
-            if let Computed::BitsOf { natural } = call.computed {
+            if call.computed == Computed::View(View::BitsOf) {
                 // The bits of a float literal; any other float waits.
                 return Ok(match self.float_bits(run, value) {
                     Some(bits) => {
-                        let natural = self.companion(run, call.global, natural)?;
+                        let natural = self.companion(run, call.global, call.system)?;
                         let of = self.bare(natural)?;
                         Some(self.number(of, &bits))
                     }
@@ -640,9 +679,8 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
             }
             layers.push(self.layer(run, value));
         }
-        let natural = match call.computed.natural() {
-            Some(natural) => natural,
-            None => return Ok(None),
+        let (Computed::Operation(operation), natural) = (call.computed, call.system) else {
+            return Ok(None);
         };
         let of = match layers.iter().find_map(|layer| layer.of) {
             Some(of) => of,
@@ -651,8 +689,8 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 self.bare(natural)?
             }
         };
-        Ok(match call.computed {
-            Computed::Sum { .. } => {
+        Ok(match operation {
+            Operation::Sum => {
                 // The sum goes down on its first operand alone; the
                 // second is opened so that a number under the sum is
                 // one node with it.
@@ -670,35 +708,31 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                     }
                 }
             }
-            Computed::TruncatedDifference { .. }
-            | Computed::LessOrEqual { .. }
-            | Computed::SignedDifference { .. } => {
+            Operation::Difference
+            | Operation::LessOrEqual { .. }
+            | Operation::SignedDifference { .. } => {
                 let dropped = self.drop_common(&mut layers);
                 let (left, right) = (&layers[0], &layers[1]);
-                match call.computed {
-                    Computed::TruncatedDifference { .. } if right.is_zero() => {
-                        Some(self.rebuilt(left, of))
-                    }
-                    Computed::TruncatedDifference { .. }
-                        if left.is_zero() && right.is_positive() =>
-                    {
+                match operation {
+                    Operation::Difference if right.is_zero() => Some(self.rebuilt(left, of)),
+                    Operation::Difference if left.is_zero() && right.is_positive() => {
                         Some(self.number(of, &[]))
                     }
-                    Computed::LessOrEqual { unit, .. } if left.is_zero() => {
+                    Operation::LessOrEqual { unit, .. } if left.is_zero() => {
                         let unit = self.companion(run, call.global, unit)?;
                         Some(Value::Rigid(self.bare(unit)?))
                     }
-                    Computed::LessOrEqual { empty, .. }
+                    Operation::LessOrEqual { empty, .. }
                         if right.is_zero() && left.is_positive() =>
                     {
                         let empty = self.companion(run, call.global, empty)?;
                         Some(Value::Rigid(self.bare(empty)?))
                     }
-                    Computed::SignedDifference { integer, .. } if right.is_zero() => {
+                    Operation::SignedDifference { integer } if right.is_zero() => {
                         let value = self.rebuilt(left, of);
                         Some(self.signed(run, call, integer, 0, value)?)
                     }
-                    Computed::SignedDifference { integer, .. }
+                    Operation::SignedDifference { integer }
                         if left.is_zero() && right.is_positive() =>
                     {
                         let before = Layer {
@@ -716,7 +750,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                     _ => None,
                 }
             }
-            Computed::Half { .. } => {
+            Operation::Half => {
                 let layer = &layers[0];
                 let half = natural::shifted_right(&layer.closed, 1);
                 match layer.rest {
@@ -730,7 +764,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                     }
                 }
             }
-            Computed::Product { .. } => {
+            Operation::Product { .. } => {
                 let (left, right) = (&layers[0], &layers[1]);
                 if left.is_zero() {
                     Some(self.number(of, &[]))
@@ -740,7 +774,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                     None
                 }
             }
-            Computed::PowerOfTwo { .. } => {
+            Operation::PowerOfTwo { .. } => {
                 let layer = &layers[0];
                 if layer.rest.is_some() {
                     return Ok(None);
@@ -751,7 +785,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                     .ok_or(Wrong::Bound(crate::Budget::Space))?;
                 Some(self.number(of, &natural::shifted_left(&[1], exponent)))
             }
-            Computed::QuotientCount { .. } | Computed::RemainderCount { .. } => {
+            Operation::QuotientCount | Operation::RemainderCount => {
                 if layers.iter().any(|layer| layer.rest.is_some()) {
                     return Ok(None);
                 }
@@ -761,9 +795,9 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 // The units taken after the countdown first reaches
                 // zero and starts again.
                 let after = natural::difference(dividend, &natural::sum(countdown, &[1]));
-                let words = match (call.computed, after) {
-                    (Computed::QuotientCount { .. }, None) => layers[2].closed.clone(),
-                    (Computed::QuotientCount { .. }, Some(after)) => {
+                let words = match (operation, after) {
+                    (Operation::QuotientCount, None) => layers[2].closed.clone(),
+                    (Operation::QuotientCount, Some(after)) => {
                         let (quotient, _) = natural::quotient_and_remainder(&after, &divisor);
                         natural::sum(&natural::sum(&layers[2].closed, &[1]), &quotient)
                     }
@@ -775,9 +809,15 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 };
                 Some(self.number(of, &words))
             }
-            Computed::NaturalOf { .. } | Computed::IntegerOf { .. } | Computed::BitsOf { .. } => {
-                None
-            }
+            Operation::Negation
+            | Operation::Quotient
+            | Operation::Remainder
+            | Operation::FlooredQuotient
+            | Operation::Modulo
+            | Operation::Minimum
+            | Operation::Maximum
+            | Operation::Inverse
+            | Operation::Less => None,
         })
     }
 
@@ -827,15 +867,16 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         };
         let words = self.region.words(magnitude).to_vec();
         match call.computed {
-            Computed::NaturalOf { natural, .. } => {
+            Computed::View(View::NaturalOf { .. }) => {
                 if negative {
                     return Err(Wrong::Malformed);
                 }
-                let natural = self.companion(run, call.global, natural)?;
+                let natural = self.companion(run, call.global, call.system)?;
                 let of = self.bare(natural)?;
                 Ok(Some(self.number(of, &words)))
             }
-            Computed::IntegerOf { integer, .. } => {
+            Computed::View(View::IntegerOf { .. }) => {
+                let integer = call.system;
                 let former = self.companion(run, call.global, integer)?;
                 let Some(Known::Integer { natural }) = self.known(run, former) else {
                     return Err(Wrong::Malformed);

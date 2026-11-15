@@ -529,7 +529,7 @@ pub enum Known {
     Packing { packs: bool, unaligned: Target },
     /// `from_bits(precision, bits)` of `floats.lus`: a declared function
     /// of a precision and an unsigned word to the tuple of a float and a
-    /// proof, whose bits `bits_of` (`Computed::BitsOf`) reads. A call of it at a closed word, projected to
+    /// proof, whose bits `bits_of` (`View::BitsOf`) reads. A call of it at a closed word, projected to
     /// its float, is a float literal (`language/values.md`, Literals).
     FromBits { bits_of: Target },
     /// `layout(T)`, a declared function of one type to `Layout`, a `type`
@@ -612,25 +612,16 @@ pub enum Known {
     /// which decided arithmetic reads where a hole states it read it.
     /// Checked by reading its type.
     FractionLaw { law: FractionLaw, of: Target },
-    /// A function of the fraction type of the member `of` that decided
-    /// arithmetic reads by its rule: its body is `of` at the cross
-    /// products the rule says.
-    FractionFunction {
-        function: FractionFunction,
-        of: Target,
-    },
-    /// An order of the fraction type of the member `of`: its body is the
-    /// order of the cross products, strict or not.
-    FractionOrder { strict: bool, of: Target },
-    /// A function the rules compute in binary on closed numbers.
-    Computed(Computed),
-    /// A function of numbers that decided arithmetic reads by its rule
-    /// (`luminus_kernel`, `reading.rs`), with the `Integer` its operands
-    /// are read at, or the `Natural` where every operand is one.
-    Interpreted {
-        function: Interpreted,
-        number: Target,
-    },
+    /// An operation of the number system `of`: the `Natural`, the
+    /// `Integer`, or the member `fraction` of a fraction type. Conversion
+    /// and decided arithmetic read it as that operation, whatever its
+    /// body (`luminus_kernel`, `reading.rs`), and the kernel checks the
+    /// body computes it (`Operation`).
+    Operation { operation: Operation, of: Target },
+    /// A view of a type into the number system `of`, the `Natural` or
+    /// the `Integer`: a declared function computed in binary on a
+    /// literal (`luminus_kernel`, `numbers.rs`).
+    View { view: View, of: Target },
 }
 
 /// The words `rep` gives by a definition of the library (`Known::RepWord`).
@@ -706,38 +697,6 @@ pub enum Reach {
     Trade(u8),
 }
 
-/// A function of the `Natural` or the `Integer` that decided arithmetic
-/// reads by its rule. A member stated to be one is checked to compute, at
-/// each run of constructors of its operands, what the rule says
-/// (`luminus_kernel`, `reading.rs`, `stated_interpreted`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Interpreted {
-    /// `-x`.
-    Negation,
-    /// `x + y`.
-    Sum,
-    /// `x * y`.
-    Product,
-    /// `x <= y`, a proposition.
-    LessOrEqual,
-    /// `a / b` of two `Natural`, rounded down, and `0` by zero.
-    NaturalQuotient,
-    /// What `a / b` leaves, and `a` by zero.
-    NaturalRemainder,
-    /// `x / y`, rounded towards zero, and `0` by zero.
-    IntegerQuotient,
-    /// What `x / y` leaves, of the sign of `x`.
-    IntegerRemainder,
-    /// `x / m` by a `Natural`, rounded down.
-    FlooredQuotient,
-    /// What `x / m` rounded down leaves, a `Natural`.
-    Modulo,
-    /// The lesser of two integers.
-    Minimum,
-    /// The greater of two integers.
-    Maximum,
-}
-
 impl Known {
     /// The same name with each member its rule produces renamed.
     #[must_use]
@@ -766,7 +725,14 @@ impl Known {
                 sign: target(sign),
                 width: target(width),
             },
-            Self::Computed(computed) => Self::Computed(computed.renamed(target)),
+            Self::Operation { operation, of } => Self::Operation {
+                operation: operation.renamed(&mut *target),
+                of: target(of),
+            },
+            Self::View { view, of } => Self::View {
+                view: view.renamed(&mut *target),
+                of: target(of),
+            },
             Self::FromBits { bits_of } => Self::FromBits {
                 bits_of: target(bits_of),
             },
@@ -780,10 +746,6 @@ impl Known {
             Self::RepWord { word, rep } => Self::RepWord {
                 word,
                 rep: target(rep),
-            },
-            Self::Interpreted { function, number } => Self::Interpreted {
-                function,
-                number: target(number),
             },
             Self::Unit
             | Self::Empty
@@ -821,14 +783,6 @@ impl Known {
             },
             Self::FractionLaw { law, of } => Self::FractionLaw {
                 law,
-                of: target(of),
-            },
-            Self::FractionFunction { function, of } => Self::FractionFunction {
-                function,
-                of: target(of),
-            },
-            Self::FractionOrder { strict, of } => Self::FractionOrder {
-                strict,
                 of: target(of),
             },
         }
@@ -892,8 +846,14 @@ impl Known {
     #[must_use]
     pub fn stating(self) -> Option<(Stating, Target)> {
         Some(match self {
-            Self::Computed(Computed::NaturalOf { fixed, .. }) => (Stating::NaturalOf, fixed),
-            Self::Computed(Computed::IntegerOf { fixed, .. }) => (Stating::IntegerOf, fixed),
+            Self::View {
+                view: View::NaturalOf { fixed },
+                ..
+            } => (Stating::NaturalOf, fixed),
+            Self::View {
+                view: View::IntegerOf { fixed },
+                ..
+            } => (Stating::IntegerOf, fixed),
             Self::FromBits { bits_of } => (Stating::FromBits, bits_of),
             Self::RepWord { word, rep } => (Stating::RepWord(word), rep),
             Self::Fraction { of, .. } => (Stating::Fraction, of),
@@ -920,147 +880,113 @@ pub enum FractionLaw {
     OneSpelling,
 }
 
-/// A function of a fraction type read by its rule.
+/// An operation of a number system (`Known::Operation`), whatever the
+/// system. A variant names a member beside the system where a rule
+/// writes it: the sum the equations of a product are written with, the
+/// `Unit` and the `Empty` an order of the `Natural` computes to, the
+/// `Integer` a signed difference gives.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum FractionFunction {
-    /// `x + y`: `fraction(top(x)·bottom(y) + top(y)·bottom(x),
-    /// bottom(x)·bottom(y))`.
+pub enum Operation {
+    /// `a + b`.
     Sum,
-    /// `x / 2`: `fraction(top(x), 2·bottom(x))`.
-    Half,
-    /// `x · y`: `fraction(top(x)·top(y), bottom(x)·bottom(y))`.
-    Product,
-    /// `x / y`. Of a type whose every top is above zero, `fraction(top(x)·
-    /// bottom(y), bottom(x)·top(y))`; of a type with a sign, it owes `y` not
-    /// zero, a third binder, and its body is the product of the type at `x`
-    /// and its inverse at `y`.
-    Quotient,
-    /// `1 / x`. Of a type whose every top is above zero, `fraction(bottom(x),
-    /// top(x))`; of a type with a sign, at each constructor over a field of
-    /// another fraction type, the same constructor over the inverse of that
-    /// field, and anything at zero, where it is never read.
-    Inverse,
-    /// `-x`: at each constructor of the type, the top of the result is
-    /// the negated top of the operand and its bottom the same bottom.
-    Negation,
-    /// `x - y`: its body is the sum of the type at `x` and the negation
-    /// of the type at `y`.
+    /// `a - b`: of the `Natural`, zero where `b` is above `a`.
     Difference,
-}
-
-/// A function of the library that the rules compute in binary. A member
-/// stated to be one is checked to satisfy the equations that define the
-/// function on `.Zero` and `.Successor`, so what is computed is what its
-/// definition gives (`luminus_kernel`, `numbers.rs`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Computed {
-    /// `a + b` of two `natural`.
-    Sum { natural: Target },
-    /// `a - b`, zero where `b` is above `a`.
-    TruncatedDifference { natural: Target },
-    /// `n / 2`, rounded down.
-    Half { natural: Target },
-    /// `a * b`, by `sum`.
-    Product { natural: Target, sum: Target },
+    /// `a - b` of two `Natural`, an `integer`.
+    SignedDifference { integer: Target },
+    /// `-x`.
+    Negation,
+    /// `a · b`, with the `sum` of the system.
+    Product { sum: Target },
+    /// `x / 2`: of the `Natural`, rounded down.
+    Half,
+    /// `a / b`: of the `Natural`, rounded down, and 0 by zero; of the
+    /// `Integer`, rounded towards zero, and 0 by zero; of a fraction
+    /// type, exact, and of one with a sign owing `b` not zero, a third
+    /// binder.
+    Quotient,
+    /// What `a / b` leaves: of the `Natural`, `a` by zero; of the
+    /// `Integer`, of the sign of `a`.
+    Remainder,
+    /// `x / m` of the `Integer` by a `Natural`, rounded down.
+    FlooredQuotient,
+    /// What `x / m` rounded down leaves, a `Natural`.
+    Modulo,
+    /// The lesser of two values.
+    Minimum,
+    /// The greater of two values.
+    Maximum,
+    /// `1 / x` of a fraction type.
+    Inverse,
     /// Two to the power `w`, by `sum`.
-    PowerOfTwo { natural: Target, sum: Target },
+    PowerOfTwo { sum: Target },
     /// The quotients counted by a division that takes one unit of its
     /// dividend a step (`library/prelude.lus`, `quotient_count`).
-    QuotientCount { natural: Target },
+    QuotientCount,
     /// What is left of the countdown of that division.
-    RemainderCount { natural: Target },
-    /// `m <= n`, which is `unit` or `empty`.
-    LessOrEqual {
-        natural: Target,
-        unit: Target,
-        empty: Target,
-    },
-    /// `a - b` of two `natural`, an `integer`.
-    SignedDifference { natural: Target, integer: Target },
-    /// The number of an unsigned integer of a fixed width, a declared
-    /// function to `natural`.
-    NaturalOf { natural: Target, fixed: Target },
-    /// The number of an integer of a fixed sign and width, a declared
-    /// function to `integer`.
-    IntegerOf { integer: Target, fixed: Target },
-    /// The number the bits of a float spell, `bits_of` of `floats.lus`, a
-    /// declared function of a precision and a float to `natural`: the
-    /// bits of a float literal (`luminus_kernel`, `floats.rs`).
-    BitsOf { natural: Target },
+    RemainderCount,
+    /// `a <= b`, a proposition: of the `Natural`, `unit` or `empty`.
+    LessOrEqual { unit: Target, empty: Target },
+    /// `a < b`, a proposition.
+    Less,
 }
 
-impl Computed {
-    /// The same function with each member it names renamed.
+impl Operation {
+    /// The same operation with each member it names renamed.
     #[must_use]
     pub fn renamed(self, mut target: impl FnMut(Target) -> Target) -> Self {
         match self {
-            Self::Sum { natural } => Self::Sum {
-                natural: target(natural),
+            Self::SignedDifference { integer } => Self::SignedDifference {
+                integer: target(integer),
             },
-            Self::TruncatedDifference { natural } => Self::TruncatedDifference {
-                natural: target(natural),
-            },
-            Self::Half { natural } => Self::Half {
-                natural: target(natural),
-            },
-            Self::Product { natural, sum } => Self::Product {
-                natural: target(natural),
-                sum: target(sum),
-            },
-            Self::PowerOfTwo { natural, sum } => Self::PowerOfTwo {
-                natural: target(natural),
-                sum: target(sum),
-            },
-            Self::QuotientCount { natural } => Self::QuotientCount {
-                natural: target(natural),
-            },
-            Self::RemainderCount { natural } => Self::RemainderCount {
-                natural: target(natural),
-            },
-            Self::LessOrEqual {
-                natural,
-                unit,
-                empty,
-            } => Self::LessOrEqual {
-                natural: target(natural),
+            Self::Product { sum } => Self::Product { sum: target(sum) },
+            Self::PowerOfTwo { sum } => Self::PowerOfTwo { sum: target(sum) },
+            Self::LessOrEqual { unit, empty } => Self::LessOrEqual {
                 unit: target(unit),
                 empty: target(empty),
             },
-            Self::SignedDifference { natural, integer } => Self::SignedDifference {
-                natural: target(natural),
-                integer: target(integer),
-            },
-            Self::NaturalOf { natural, fixed } => Self::NaturalOf {
-                natural: target(natural),
-                fixed: target(fixed),
-            },
-            Self::IntegerOf { integer, fixed } => Self::IntegerOf {
-                integer: target(integer),
-                fixed: target(fixed),
-            },
-            Self::BitsOf { natural } => Self::BitsOf {
-                natural: target(natural),
-            },
+            Self::Sum
+            | Self::Difference
+            | Self::Negation
+            | Self::Half
+            | Self::Quotient
+            | Self::Remainder
+            | Self::FlooredQuotient
+            | Self::Modulo
+            | Self::Minimum
+            | Self::Maximum
+            | Self::Inverse
+            | Self::QuotientCount
+            | Self::RemainderCount
+            | Self::Less => self,
         }
     }
+}
 
-    /// The `Natural` the function is of; none for the number of an
-    /// integer of either sign.
+/// A view of a type into a number system (`Known::View`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum View {
+    /// The number of an unsigned integer of the fixed former `fixed`.
+    NaturalOf { fixed: Target },
+    /// The number of an integer of a fixed sign and width.
+    IntegerOf { fixed: Target },
+    /// The number the bits of a float spell, `bits_of` of `floats.lus`, a
+    /// declared function of a precision and a float: the bits of a float
+    /// literal (`luminus_kernel`, `floats.rs`).
+    BitsOf,
+}
+
+impl View {
+    /// The same view with each member it names renamed.
     #[must_use]
-    pub fn natural(self) -> Option<Target> {
+    pub fn renamed(self, mut target: impl FnMut(Target) -> Target) -> Self {
         match self {
-            Self::Sum { natural }
-            | Self::TruncatedDifference { natural }
-            | Self::Half { natural }
-            | Self::Product { natural, .. }
-            | Self::PowerOfTwo { natural, .. }
-            | Self::QuotientCount { natural }
-            | Self::RemainderCount { natural }
-            | Self::LessOrEqual { natural, .. }
-            | Self::SignedDifference { natural, .. }
-            | Self::NaturalOf { natural, .. }
-            | Self::BitsOf { natural } => Some(natural),
-            Self::IntegerOf { .. } => None,
+            Self::NaturalOf { fixed } => Self::NaturalOf {
+                fixed: target(fixed),
+            },
+            Self::IntegerOf { fixed } => Self::IntegerOf {
+                fixed: target(fixed),
+            },
+            Self::BitsOf => self,
         }
     }
 }

@@ -6,7 +6,7 @@
 //! an equation that names it, `(r: FixedInteger(s, w), same: P(r))`, and
 //! `P(r)`, with `r` a new variable, comes to `Equal(T, number(r), n)` or
 //! `Equal(T, n, number(r))`, where `number` is the number of an integer
-//! of a fixed type (`natural` or `integer`, stated `Computed`) and `n` is
+//! of a fixed type (`natural` or `integer`, stated a `View`) and `n` is
 //! a closed number, the call is `(k, p)`: `k` the integer of the type of
 //! `r` whose number is `n`, where the type has one, and `p` a new
 //! variable of the type `P(k)`, a proof, which nothing reads. The
@@ -42,7 +42,7 @@
 //! Time: the binders of the declared type, and the steps that read the
 //! equation. Space: the values those make.
 
-use luminus_terms::{Computed, Declaration, Known};
+use luminus_terms::{Declaration, Known, Operation, View};
 
 use crate::rules::check::Check;
 use crate::rules::numbers::Numeric;
@@ -759,11 +759,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         }
         if !matches!(
-            self.known_name(global),
-            Some(Known::Interpreted {
-                function: luminus_terms::Interpreted::Modulo,
-                ..
-            })
+            self.operation_of(global)?,
+            Some((Operation::Modulo, Some(Known::Integer { .. })))
         ) {
             return Ok(false);
         }
@@ -804,9 +801,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let global = self.state.region.rigids[rigid.0].global();
         if !matches!(
             self.known_name(global),
-            Some(Known::Computed(
-                Computed::NaturalOf { .. } | Computed::IntegerOf { .. }
-            ))
+            Some(Known::View {
+                view: View::NaturalOf { .. } | View::IntegerOf { .. },
+                ..
+            })
         ) || arguments.count == 0
         {
             return Ok(false);

@@ -27,10 +27,10 @@
 use std::cmp::Ordering;
 
 use luminus_structures::natural;
-use luminus_terms::{Computed, Declaration, Known};
+use luminus_terms::{Declaration, Known, Operation};
 
 use crate::rules::check::Check;
-use crate::rules::numbers::Layer;
+use crate::rules::numbers::{Computed, Layer};
 use crate::rules::run::{Conversion, Part, Run, Wrong};
 use crate::rules::value::{LiteralNode, Value};
 
@@ -283,9 +283,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     .computed_call(&self.run, neutral)
                     .map(|call| call.computed),
                 Some(
-                    Computed::Sum { .. }
-                        | Computed::Product { .. }
-                        | Computed::SignedDifference { .. }
+                    Computed::Operation(Operation::Sum)
+                        | Computed::Operation(Operation::Product { .. })
+                        | Computed::Operation(Operation::SignedDifference { .. })
                 )
             ),
             _ => false,
@@ -329,9 +329,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         self.state.computed_call(&self.run, neutral).filter(|call| {
                             matches!(
                                 call.computed,
-                                Computed::Sum { .. }
-                                    | Computed::Product { .. }
-                                    | Computed::SignedDifference { .. }
+                                Computed::Operation(Operation::Sum)
+                                    | Computed::Operation(Operation::Product { .. })
+                                    | Computed::Operation(Operation::SignedDifference { .. })
                             )
                         })
                     }
@@ -367,19 +367,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 continue;
             }
             match call.map(|call| (call.computed, call)) {
-                Some((Computed::Sum { .. }, call)) => {
+                Some((Computed::Operation(Operation::Sum), call)) => {
                     for position in 0..2 {
                         let operand = self.state.operand(&call, position)?;
                         waits(&mut work, operand, coefficient.clone());
                     }
                 }
-                Some((Computed::SignedDifference { .. }, call)) => {
+                Some((Computed::Operation(Operation::SignedDifference { .. }), call)) => {
                     let (left, right) =
                         (self.state.operand(&call, 0)?, self.state.operand(&call, 1)?);
                     waits(&mut work, left, coefficient.clone());
                     waits(&mut work, right, coefficient.negated());
                 }
-                Some((Computed::Product { .. }, call)) => {
+                Some((Computed::Operation(Operation::Product { .. }), call)) => {
                     let factors = [self.state.operand(&call, 0)?, self.state.operand(&call, 1)?];
                     let mut read = false;
                     for (factor, other) in [(0, 1), (1, 0)] {
