@@ -385,7 +385,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Needs.** Nothing.
 - **Size.** S, about 1,500 lines.
 
-#### 8. Entries of calls, tuples and patterns
+#### 8. Entries of calls, tuples and patterns (done)
 
 - **Subject.** One order of entries at every callee, and names where the
   callee runs (`call.rs`):
