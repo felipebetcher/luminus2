@@ -1,0 +1,17 @@
+// theory.md, Where marks are written: a mark that changes nothing changes no
+// class, wherever it stands; one that changes a class stands at the head of
+// the type of a binder or of a field of a result tuple (LUS2018).
+external Token: tracked Type;
+
+option = function (o: Option(ghost Natural), n: u64) -> u64 { n };
+result = function (n: u64) -> free u64 { n };
+token = function (o: Option(tracked Token)) -> Option(Token) { o };
+sorted = function (T: ghost Type, o: Option(ghost T), n: u64) -> u64 { n };
+found = function (n: u64) -> u64 { x: Option(free _) = .Some(value = n); n };
+
+erased = function (o: Option(ghost u64), n: u64) -> u64 { n }; //~ ERROR LUS2018
+erased_result = function (n: u64) -> ghost u64 { n }; //~ ERROR LUS2018
+not_known = function (T: free Type, o: Option(linear T), n: u64) -> u64 { n }; //~ ERROR LUS2018
+tracked_free = function (o: Option(tracked u64), n: u64) -> u64 { n }; //~ ERROR LUS2018
+not_free = function (o: Option(free Natural), n: u64) -> u64 { n }; //~ ERROR LUS2018
+found_erased = function (n: u64) -> u64 { x: Option(ghost _) = .Some(value = n); n }; //~ ERROR LUS2018

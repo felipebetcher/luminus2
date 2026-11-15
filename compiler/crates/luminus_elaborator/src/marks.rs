@@ -6,7 +6,10 @@
 //! kind the function states, before a `type` the class the `type`
 //! states, and before any other type the class of the binder or the
 //! statement whose type it heads. `constant` before a type makes the
-//! binder a key, and before a value asks the checker to compute it. Each
+//! binder a key, and before a value asks the checker to compute it. A
+//! mark before a type anywhere else is that type where the class of the
+//! type holds a value as the mark does (`Check::mark_inside`, the kernel's
+//! rule), and LUS2018 otherwise. Each
 //! reader asks `marking` and branches on its answer, so no two readers
 //! can take one mark for two things.
 //!

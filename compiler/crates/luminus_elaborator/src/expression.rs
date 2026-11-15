@@ -285,6 +285,18 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
     }
 }
 
+/// A mark that changes a class, out of the head of the type of a binder
+/// or of a field of a result tuple (LUS2018).
+fn holding_out_of_place(check: &mut Ck<'_>, node: Node) -> crate::elaboration::Stop {
+    check.run_mut().error(
+                Code::MarkDoesNotFit,
+                at_node(node),
+                Message::new(
+                    "a mark that changes a class stands at the head of the type of a binder or of a field of a result tuple",
+                ),
+            )
+}
+
 /// The other forms of `infer_form`, apart so that the frame of that walk
 /// holds none of them.
 #[inline(never)]
@@ -293,18 +305,33 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
     match statement.expression(node) {
         Expression::Marked { .. } => match marking(statement, node) {
             Marking::Kind(kind, function_node) => {
-                function(check, function_node, Some(kind), Before::Nothing).map(|written| written.typed)
+                function(check, function_node, Some(kind), Before::Nothing)
+                    .map(|written| written.typed)
             }
             Marking::Constant(operand) => computed(check, node, operand, None),
             // A `type` that nothing binds, marked with its class.
-            Marking::Type(class, operand) => crate::local::unbound_type(check, Some(class), operand),
-            Marking::Holding { .. } => Err(check.run_mut().error(
-                Code::MarkDoesNotFit,
-                at_node(node),
-                Message::new(
-                    "a mark that changes a class stands at the head of the type of a binder or of a field of a result tuple",
-                ),
-            )),
+            Marking::Type(class, operand) => {
+                crate::local::unbound_type(check, Some(class), operand)
+            }
+            // A mark that changes nothing is the type it stands on.
+            Marking::Holding {
+                class,
+                constant: false,
+                operand,
+            } => {
+                let typed = match statement.expression(operand) {
+                    Expression::Hole => written_type(check, operand)?,
+                    _ => infer(check, operand)?,
+                };
+                if !matches!(check.weak_head(typed.type_())?, Value::Sort(..)) {
+                    return Err(holding_out_of_place(check, node));
+                }
+                let type_ = check.value(&typed)?;
+                stand_at(check, at_node(node));
+                check.mark_inside(class, type_)?;
+                Ok(typed)
+            }
+            Marking::Holding { .. } => Err(holding_out_of_place(check, node)),
             Marking::Plain | Marking::Sort(..) => Err(luminus_kernel::Wrong::Malformed.into()),
         },
         Expression::Hole => hole(check, node, None),

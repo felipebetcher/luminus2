@@ -213,6 +213,20 @@ impl TypeClass {
         }
     }
 
+    /// Whether a mark changes how a value of the type is held at some
+    /// instance: it holds the value otherwise than the class does, or
+    /// the type cannot have it. `ghost Natural` and `free u64` change
+    /// nothing; `ghost T` with `T: Type` does.
+    #[must_use]
+    pub fn changed_by(self, mark: Class) -> bool {
+        let marked = self.marked(Some(mark));
+        (marked.in_program, marked.used_once) != (self.in_program, self.used_once)
+            || matches!(
+                self.refuses(mark),
+                Some(crate::rules::count::FaultKind::MarkDoesNotFit)
+            )
+    }
+
     /// Why a mark does not stand on a type of this class; none where it
     /// does.
     #[must_use]

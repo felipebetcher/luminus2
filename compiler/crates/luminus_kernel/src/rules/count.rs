@@ -146,7 +146,8 @@ pub enum FaultKind {
     /// A binder its function's type calls through is given what may not
     /// end (`holds.rs`): the type would run it.
     CalledThroughMayNotEnd,
-    /// A mark the type cannot have.
+    /// A mark the type cannot have, or one inside a type that changes
+    /// its class.
     MarkDoesNotFit,
     /// A field of a constructor of a proposition is no proposition, is
     /// not fixed by the indices, and is of no type known to be objective
@@ -451,6 +452,14 @@ pub(crate) enum SubjectKind<U> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Obligation<U> {
     Fits {
+        mark: Class,
+        type_: Value<U>,
+    },
+    /// A mark inside a type, or at the head of a result, holds a value
+    /// as the class of its type does: it changes nothing, and leaves no
+    /// trace in the term (`language/theory.md`, Where marks are
+    /// written). Only an elaborator owes it.
+    Unchanged {
         mark: Class,
         type_: Value<U>,
     },
@@ -1252,6 +1261,17 @@ pub type Faults<'s, R> = Vec<Fault<<R as Run<'s>>::Unknown, <R as Run<'s>>::Plac
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// Says where what the driver walks next stands in the source: the
     /// place a use, a binder or the end of a path is blamed at.
+    /// A mark written inside a type, or at the head of a result, on
+    /// `type_`: refused where it changes the class, judged at the replay
+    /// where the class waits.
+    ///
+    /// # Errors
+    ///
+    /// What the class refuses.
+    pub fn mark_inside(&mut self, mark: Class, type_: Value<R::Unknown>) -> Result<(), Wrong> {
+        self.oblige(Obligation::Unchanged { mark, type_ })
+    }
+
     pub fn at(&mut self, place: R::Place) {
         self.count.place = place;
     }
@@ -2450,6 +2470,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn judge(&mut self, obligation: Obligation<R::Unknown>) -> Rule<'s, Option<FaultKind>, R> {
         Ok(match obligation {
             Obligation::Fits { mark, type_ } => self.class_of(type_)?.refuses(mark),
+            Obligation::Unchanged { mark, type_ } => self
+                .class_of(type_)?
+                .changed_by(mark)
+                .then_some(FaultKind::MarkDoesNotFit),
             Obligation::Belongs { type_, sort } => {
                 (!self.class_of(type_)?.belongs(sort)).then_some(FaultKind::ClassDoesNotBelong)
             }

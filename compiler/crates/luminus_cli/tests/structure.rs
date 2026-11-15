@@ -615,6 +615,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
             "UNBOUNDED",
             "VALUE",
             "MARK",
+            "LOWEST",
         ],
         "the flags of a node of the tree",
     ),
