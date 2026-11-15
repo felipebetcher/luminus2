@@ -389,7 +389,17 @@ former it meets. Finding it is
 one lookup by the head of the type, with no search and no backtracking. The
 lookup runs after unification and before a default; where the head is still
 open, at the end of the definition. A binder given by the call takes what is
-given.
+given. An instance that is a function, `function (T: Type, measured:
+Measured(T)) -> Measured(Pair(T))`, is applied with each binder left out:
+its result type fixes the binders it mentions, and each other is a premise
+the table fills in turn. Each slot has one instance, so the premises are one
+path: a premise whose goal is one before it on the path is LUS2001, and a
+path that does not end stops at the budget of steps
+([Limits](errors.md#limits)). An `#[instance]` whose type is no trait at a
+type whose head is a declared former, or that stands in another module than
+the trait's and the former's, is LUS1015. An instance whose definition
+failed keeps its slot at its declared type, assumed, so no other value takes
+its place.
 
 **Coherence.** Modules form no cycle (LUS1003), and an `#[instance]` names
 both its trait and its former. So at most one module may write it: the one of

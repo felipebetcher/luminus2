@@ -920,22 +920,22 @@ public external to_precision: function (from: constant Precision = _, precision:
 // with the precision open as well as at `f64`. A float operation rounds and
 // owes nothing. Floats have no order trait: the `<=` of IEEE 754 is no order.
 
-#[role(addition_of_float)]
+#[role(addition_of_float), instance]
 public addition_of_float = function (precision: constant Precision) -> Addition(Float(precision)) {
     .(sum = function (a, b) { a + b })
 };
 
-#[role(subtraction_of_float)]
+#[role(subtraction_of_float), instance]
 public subtraction_of_float = function (precision: constant Precision) -> Subtraction(Float(precision)) {
     .(difference = function (a, b) { a - b })
 };
 
-#[role(multiplication_of_float)]
+#[role(multiplication_of_float), instance]
 public multiplication_of_float = function (precision: constant Precision) -> Multiplication(Float(precision)) {
     .(product = function (a, b) { a * b })
 };
 
-#[role(division_of_float)]
+#[role(division_of_float), instance]
 public division_of_float = function (precision: constant Precision) -> Division(Float(precision)) {
     .(quotient = function (a, b) { a / b })
 };

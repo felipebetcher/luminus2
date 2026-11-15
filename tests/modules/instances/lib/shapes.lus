@@ -1,0 +1,6 @@
+// A trait, and an instance of it at a former of this module.
+public Shown = type (T: Type) { public (show: function (item: T) -> u32) };
+public Square = free type { public (side: u32) };
+#[instance]
+public shown_square: Shown(Square) = .(show = function (item) { item.side });
+public display = function (T: Type = _, shown: constant Shown(T) = _, item: T) -> u32 { shown.show(item) };

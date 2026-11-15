@@ -86,7 +86,7 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `names`: the names of a file, the module a file is once checked, and
   the modules of a run.
 - `operators`: the one table from an operation to a name of the library,
-  and the table of instances.
+  and the table of instances: its slots, its lookup and its stage.
 - `paths`: the one point where a path leaves a block.
 - `places`: a path of the source as one place, a root and its steps,
   read, written and addressed; and which binders have a cell.

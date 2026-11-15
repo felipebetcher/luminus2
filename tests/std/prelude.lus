@@ -884,7 +884,7 @@ external natural_not_below_gives_at_most: function (a: Natural, b: Natural, no_l
 external natural_at_most_gives_not_below: function (a: Natural, b: Natural, at_most: NaturalLessOrEqual(a, b))
     -> Not(NaturalLess(b, a));
 
-#[role(order_of_natural)]
+#[role(order_of_natural), instance]
 public order_of_natural: Order(Natural) = .(
     NaturalLess,
     LessOrEqual = NaturalLessOrEqual,
@@ -895,9 +895,9 @@ public order_of_natural: Order(Natural) = .(
     natural_at_most_gives_not_below,
 );
 
-#[role(addition_of_natural)]
+#[role(addition_of_natural), instance]
 public addition_of_natural: Addition(Natural) = .(sum = function (a, b) { natural_sum(a, b) });
-#[role(multiplication_of_natural)]
+#[role(multiplication_of_natural), instance]
 public multiplication_of_natural: Multiplication(Natural) = .(product = function (a, b) { natural_product(a, b) });
 
 // One function for each operation, which reads an instance of its trait.

@@ -212,6 +212,11 @@ pub fn elaborate<'s>(
     let names_read = run.names_read();
     let roles_read = std::mem::take(&mut run.roles_read);
     let roles = std::mem::take(&mut run.roles_in_work);
+    let instances = std::mem::take(&mut run.instances_in_work);
+    let instances_failed = std::mem::take(&mut run.instances_failed)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     let reads = run
         .reads()
         .into_iter()
@@ -410,6 +415,8 @@ pub fn elaborate<'s>(
         names_read,
         roles,
         roles_read,
+        instances,
+        instances_failed,
         rules,
     };
     (elaborated, region)
@@ -740,6 +747,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             }
             let member = member.map(|(member, _)| member);
             let declared = declared.and_then(|_| state_role(check, attributes.role, member));
+            let declared = state_instance(check, attributes.instance, name, member, declared);
             exports.push(export(written, public, member));
             untyped(check, written, declared)
         }
@@ -875,6 +883,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 // It keeps its declared type, and is assumed.
                 check.run_mut().writer.keep_declared(member);
             }
+            let outcome = state_instance(check, attributes.instance, name, member, outcome);
             check.run_mut().own.insert(
                 written,
                 Own {
@@ -1082,6 +1091,79 @@ fn fraction_of(name: Role) -> Role {
         | Role::RationalLessOrEqual => Role::RationalFraction,
         _ => Role::PartFraction,
     }
+}
+
+/// Puts a declaration written `#[instance]` in the table of instances at
+/// its slot (`language/tokens.md`, The table of instances), whether its
+/// definition stood or failed: a failed one keeps its declared type, and
+/// is assumed there, so no other instance takes its place. The slot is
+/// read off the result of its type, past the binders of a function type:
+/// a trait at a type whose head is a declared former, LUS1015 otherwise.
+/// The declaration stands in the module of the trait or of the former,
+/// LUS1015 otherwise, and a second one at a slot is LUS1007. One whose
+/// type failed has no slot and is kept by its name: a hole that finds no
+/// instance rests on it (`operators.rs`, `Elaboration::instance`).
+///
+/// Time: the binders of the type, and three lookups.
+fn state_instance(
+    check: &mut Ck<'_>,
+    attribute: Option<Node>,
+    name: luminus_syntax::Token,
+    member: Option<Member>,
+    outcome: Elab<()>,
+) -> Elab<()> {
+    let Some(node) = attribute else {
+        return outcome;
+    };
+    let Some(member) = member else {
+        let run = check.run_mut();
+        let written = run.statement.token_text(name);
+        run.instances_failed.push(written);
+        return outcome;
+    };
+    let does_not_fit = |check: &mut Ck<'_>, text: &'static str| {
+        check
+            .run_mut()
+            .error(Code::AttributeDoesNotFit, at_node(node), Message::new(text))
+    };
+    let mut type_ = check.declared_type_of(luminus_terms::Target::Own(member))?;
+    while let luminus_kernel::Value::FunctionType(_) = check.weak_head(type_)? {
+        let mut telescope = check.telescope(type_)?;
+        for _ in 0..telescope.count() {
+            check.bind(&mut telescope)?;
+        }
+        type_ = check.result(&telescope)?;
+    }
+    let slot = match crate::operators::slot_of(check, type_) {
+        Ok(Some(slot)) => slot,
+        Ok(None) | Err(luminus_kernel::Refusal::Stuck(_)) => {
+            return Err(does_not_fit(
+                check,
+                "`instance` stands before a definition or an `external` whose type is a trait at a type whose head is a declared former",
+            ));
+        }
+        Err(luminus_kernel::Refusal::Wrong(wrong)) => return Err(wrong.into()),
+    };
+    let names = check.run().names;
+    let own = |address: usize| address == 0 || names.holds(address);
+    if !own(slot.0.0) && !own(slot.1.0) {
+        return Err(does_not_fit(
+            check,
+            "an instance is declared in the module of its trait or in the module of its former",
+        ));
+    }
+    let run = check.run();
+    if run.instances_in_work.iter().any(|(at, _)| *at == slot)
+        || names.instances.contains_key(&slot)
+    {
+        return Err(check.run_mut().error(
+            Code::NameDefinedTwice,
+            at_node(node),
+            Message::new("this module declares the instance of this trait at this former twice"),
+        ));
+    }
+    check.run_mut().instances_in_work.push((slot, member));
+    outcome
 }
 
 /// States what the rules know of a member that plays a role

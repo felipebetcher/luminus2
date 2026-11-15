@@ -1,0 +1,18 @@
+// The table of instances across modules (`language/tokens.md`, The table
+// of instances, Coherence): an instance stands in the module of its trait
+// or of its former, and is found from any module that reaches both.
+(Shown, Square, display) = lib.shapes;
+(Circle) = lib.other;
+
+// The instance at `Square` is found where the module of `Square` declares it.
+shows = function (s: Square) -> u32 { display(item = s) };
+
+// A module that is neither the trait's nor the former's declares nothing.
+#[instance] //~ ERROR LUS1015
+shown_circle: Shown(Circle) = .(show = function (item) { item.radius });
+
+// The program's own former: its module may declare the instance.
+Triangle = free type { (base: u32) };
+#[instance]
+shown_triangle: Shown(Triangle) = .(show = function (item) { item.base });
+shows_triangle = function (t: Triangle) -> u32 { display(item = t) };

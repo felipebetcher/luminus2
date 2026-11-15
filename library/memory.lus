@@ -2078,7 +2078,7 @@ public external placed: tracked function (
 // The laws of the order are holes: a hole reads a claim on parts as one on
 // rationals (lang.md 3.1).
 
-#[role(order_of_part)]
+#[role(order_of_part), instance]
 public order_of_part: Order(Part) = .(
     PartLess,
     LessOrEqual = PartLessOrEqual,
@@ -2088,9 +2088,9 @@ public order_of_part: Order(Part) = .(
     function (a, b, no_less) { part_not_below_gives_at_most(a, b, no_less) },
     function (a, b, at_most) { part_at_most_gives_not_below(a, b, at_most) },
 );
-#[role(addition_of_part)]
+#[role(addition_of_part), instance]
 public addition_of_part: Addition(Part) = .(sum = function (p, q) { p + q });
-#[role(multiplication_of_part)]
+#[role(multiplication_of_part), instance]
 public multiplication_of_part: Multiplication(Part) = .(product = function (p, q) { p * q });
-#[role(division_of_part)]
+#[role(division_of_part), instance]
 public division_of_part: Division(Part) = .(quotient = function (p, q) { p / q });

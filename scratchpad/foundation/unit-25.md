@@ -70,12 +70,11 @@ statement fills again, one link further down the chain of its goal.
 How the chain ends. One candidate per slot makes resolution
 deterministic: the chain from a hole is one path of goals, and a goal
 met again on it loops for certain. So a goal that repeats one of its
-ancestors is refused as a cycle (LUS2001, naming the cycle), and a chain
-that grows stops at the bound of the stack, which only refuses
-(`errors.md`, Limits; `budget(n)` raises it). This is what the kernel's
-walk of a judgment already does with the premises of a former (the
-bound of the stack, `judgment.rs`), so the elaborator's lookup and the
-kernel's walk follow the same chains with the same end.
+ancestors is refused as a cycle (LUS2001), and a chain that grows stops
+at the budget of steps, which only refuses (`errors.md`, Limits;
+`budget(n)` raises it): each link is a lookup and a comparison, which
+spend steps. The kernel's walk of a judgment ends the premises of a
+former the same way, at a bound that only refuses (`judgment.rs`).
 
 Weighed:
 - **Paterson's conditions** (GHC's rule without `UndecidableInstances`):

@@ -27,16 +27,27 @@
 //! Standing unapplied, the name is the row too (`expression.rs`,
 //! `unapplied`).
 //!
-//! **The stage of instances.** At the end of a statement, an unknown for
-//! a binder whose type is a trait of the table at a number of it is
-//! solved with the instance (`from_table`, from `unify.rs`), and again at
-//! the end of the definition where the number was open then. The table
-//! is a function of the trait and of the head of the number, so two
-//! fillings at one type give one term, and one copy of what reads it.
-//! There is no search and no coherence to check: two instances at one
-//! type are two values, and the call says which. The kernel is shown the
-//! instance as the argument it is, and checks it as any argument; a
-//! trait a program declares is never filled.
+//! **The table of instances** (`language/tokens.md`, The table of
+//! instances). A declaration written `#[instance]` is at a slot: the
+//! trait its type is, and the former at the head of the type the trait is
+//! at (`slot_of`). Each module holds the instances its blocks declare by
+//! slot (`Names::instances`). Only the module of the trait or of the
+//! former may declare one, and modules form no cycle, so only the one of
+//! the two that reaches the other can name both: a slot is read in the
+//! file and in the modules of the two (`Elaboration::instance`), and two
+//! declarations at a slot can only meet in one module, where the second
+//! is LUS1007. This is Rust's orphan rule, with a slot keyed by the whole
+//! former, so no two instances overlap; Lean's discrimination tree is
+//! here its first level, a hash of the head, since a slot has one
+//! candidate and there is nothing to backtrack.
+//!
+//! At the end of a statement, an unknown whose type is at a slot the
+//! table fills is solved with the instance, its binders left out
+//! (`from_table`, from `unify.rs`), and again at the end of the
+//! definition where the head was open then. Each binder the result type
+//! does not fix is a premise, filled the same way. Resolution is one path
+//! of goals, so a goal met again on it loops for certain and is LUS2001;
+//! a path that grows stops at the budget of steps.
 //!
 //! **What an operator is.** An operator of arithmetic is the function
 //! of the `Natural` or of the `Integer` where that type is expected, or
@@ -95,6 +106,7 @@ use crate::expression::{
     Operand, call_written, check_against, checked, field_written, not_built, walked,
 };
 use crate::literals::library;
+use crate::names::{Key, Slot};
 use crate::roles::Role;
 
 /// What the operands of an operation are: a number of the table. A
@@ -361,182 +373,214 @@ pub(crate) fn at_number<'s>(
     Ok(row(operation, domain).map(|name| (name, domain)))
 }
 
-/// A trait of the table of instances (`language/tokens.md`, The table).
-/// A trait a program declares is none of these.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Trait {
-    Order,
-    DecidableOrder,
-    DecidableEquality,
-    Addition,
-    Subtraction,
-    Multiplication,
-    Division,
-    Remainder,
+/// The key of a member a rigid head mentions: its block, zero for the
+/// block in work, and its number.
+fn key_of(mentioned: &luminus_kernel::Mentioned<'_>) -> Key {
+    (
+        mentioned
+            .block
+            .map_or(0, |block| std::sync::Arc::as_ptr(block) as usize),
+        mentioned.member,
+    )
 }
 
-/// The type of the library each trait is. One list, read both ways.
-const TRAITS: [(Trait, Role); 8] = [
-    (Trait::Order, Role::Order),
-    (Trait::DecidableOrder, Role::DecidableOrder),
-    (Trait::DecidableEquality, Role::DecidableEquality),
-    (Trait::Addition, Role::Addition),
-    (Trait::Subtraction, Role::Subtraction),
-    (Trait::Multiplication, Role::Multiplication),
-    (Trait::Division, Role::Division),
-    (Trait::Remainder, Role::Remainder),
-];
-
-impl Trait {
-    /// The trait a former of the library is, where it is one.
-    pub(crate) fn of_former(
-        check: &mut Ck<'_>,
-        block: &std::sync::Arc<luminus_terms::Block>,
-        member: luminus_terms::Member,
-    ) -> Option<Self> {
-        TRAITS.iter().find_map(|(trait_, name)| {
-            let (found, its) = check.run_mut().role(*name)?;
-            (std::sync::Arc::ptr_eq(found, block) && its == member).then_some(*trait_)
-        })
+/// The slot of the table a type is at (`language/tokens.md`, The table
+/// of instances): its head, a declared former, which is the trait, and
+/// the former at the head of its first argument. None where the type is
+/// no such application; the unknown it waits on where the head of its
+/// first argument is still open.
+///
+/// # Errors
+///
+/// What reading the type refuses.
+pub(crate) fn slot_of(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+) -> Result<Option<Slot>, luminus_kernel::Refusal<Unknown>> {
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(trait_, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    if arguments.count() == 0 {
+        return Ok(None);
+    }
+    let trait_ = key_of(&trait_);
+    let argument = check.argument_at(arguments, 0)?;
+    if let Some(unknown) = check.waits_on(argument)? {
+        return Err(luminus_kernel::Refusal::Stuck(unknown));
+    }
+    let weak = check.weak_head(argument)?;
+    match check.shape(weak)? {
+        (Shape::Rigid(former, _), _) => Ok(Some((trait_, key_of(&former)))),
+        _ => Ok(None),
     }
 }
 
-/// The instance the table gives a trait at a number, a member of the
-/// library: a value at the `Natural` and the `Integer`, and a function
-/// of the keys of the type at the integer types, which the table applies
-/// to them. None where it gives none.
-pub(crate) fn instance(trait_: Trait, domain: Domain) -> Option<Role> {
-    match domain {
-        Domain::Natural => match trait_ {
-            Trait::Order => Some(Role::OrderOfNatural),
-            Trait::Addition => Some(Role::AdditionOfNatural),
-            Trait::Subtraction => Some(Role::SubtractionOfNatural),
-            Trait::Multiplication => Some(Role::MultiplicationOfNatural),
-            Trait::Division => Some(Role::DivisionOfNatural),
-            Trait::Remainder => Some(Role::RemainderOfNatural),
-            Trait::DecidableOrder | Trait::DecidableEquality => None,
-        },
-        Domain::Integer => match trait_ {
-            Trait::Order => Some(Role::OrderOfInteger),
-            Trait::Addition => Some(Role::AdditionOfInteger),
-            Trait::Subtraction => Some(Role::SubtractionOfInteger),
-            Trait::Multiplication => Some(Role::MultiplicationOfInteger),
-            Trait::Division => Some(Role::DivisionOfInteger),
-            Trait::Remainder => Some(Role::RemainderOfInteger),
-            Trait::DecidableOrder | Trait::DecidableEquality => None,
-        },
-        Domain::Part => match trait_ {
-            Trait::Order => Some(Role::OrderOfPart),
-            Trait::Addition => Some(Role::AdditionOfPart),
-            Trait::Multiplication => Some(Role::MultiplicationOfPart),
-            Trait::Division => Some(Role::DivisionOfPart),
-            Trait::DecidableOrder
-            | Trait::DecidableEquality
-            | Trait::Subtraction
-            | Trait::Remainder => None,
-        },
-        Domain::Rational => match trait_ {
-            Trait::Addition => Some(Role::AdditionOfRational),
-            Trait::Subtraction => Some(Role::SubtractionOfRational),
-            Trait::Multiplication => Some(Role::MultiplicationOfRational),
-            Trait::Division => Some(Role::DivisionOfRational),
-            Trait::Order | Trait::DecidableOrder | Trait::DecidableEquality | Trait::Remainder => {
-                None
+/// What the table holds at a slot.
+pub(crate) enum InTable<'s> {
+    /// The instance: a member of a block admitted, or of the block in
+    /// work.
+    Declared(
+        Option<&'s std::sync::Arc<luminus_terms::Block>>,
+        luminus_terms::Member,
+    ),
+    /// None, where an instance whose type failed, which has no slot, may
+    /// be the one: what asked rests on that definition.
+    RestsOn(&'s str),
+    Absent,
+}
+
+impl<'s> crate::elaboration::Elaboration<'s> {
+    /// The instance at a slot (`language/tokens.md`, The table of
+    /// instances). Only the module of the trait or of the former may
+    /// declare it (`definition.rs`, `state_instance`), and the one of the
+    /// two that reaches the other is the only one that can name both, so
+    /// the slot is read in the block in work, the file, and the modules of
+    /// the two: no other module may hold it. A failed instance with a type
+    /// keeps its slot, its member assumed at its declared type, so no
+    /// other instance takes its place. O(1) expected: three lookups.
+    pub(crate) fn instance(&self, slot: Slot) -> InTable<'s> {
+        if let Some((_, member)) = self.instances_in_work.iter().find(|(at, _)| *at == slot) {
+            return InTable::Declared(None, *member);
+        }
+        let names: &'s crate::names::Names = self.names;
+        if let Some((block, member)) = names.instances.get(&slot) {
+            return InTable::Declared(Some(block), *member);
+        }
+        let own = |address: usize| address == 0 || names.holds(address);
+        let mut rests = None;
+        if own(slot.0.0) || own(slot.1.0) {
+            rests = self
+                .instances_failed
+                .first()
+                .copied()
+                .or(names.instances_failed.first().map(String::as_str));
+        }
+        let program: &'s crate::names::Program = self.program;
+        for address in [slot.0.0, slot.1.0] {
+            if own(address) {
+                continue;
             }
-        },
-        // IEEE 754's `<=` is no order: floats have no order trait.
-        Domain::Float => match trait_ {
-            Trait::Addition => Some(Role::AdditionOfFloat),
-            Trait::Subtraction => Some(Role::SubtractionOfFloat),
-            Trait::Multiplication => Some(Role::MultiplicationOfFloat),
-            Trait::Division => Some(Role::DivisionOfFloat),
-            Trait::Order | Trait::DecidableOrder | Trait::DecidableEquality | Trait::Remainder => {
-                None
+            if let Some((found, failed)) = program.instance(address, slot) {
+                if let Some((block, member)) = found {
+                    return InTable::Declared(Some(block), *member);
+                }
+                rests = rests.or(failed.first().map(String::as_str));
             }
-        },
-        Domain::Machine => Some(match trait_ {
-            Trait::Order => Role::OrderOfFixedInteger,
-            Trait::DecidableOrder => Role::DecidableOrderOfFixedInteger,
-            Trait::DecidableEquality => Role::DecidableEqualityOfFixedInteger,
-            Trait::Addition => Role::AdditionOfFixedInteger,
-            Trait::Subtraction => Role::SubtractionOfFixedInteger,
-            Trait::Multiplication => Role::MultiplicationOfFixedInteger,
-            Trait::Division => Role::DivisionOfFixedInteger,
-            Trait::Remainder => Role::RemainderOfFixedInteger,
-        }),
+        }
+        match rests {
+            Some(name) => InTable::RestsOn(name),
+            None => InTable::Absent,
+        }
     }
 }
 
-/// Whether a type is a trait of the table, which the table fills at a
-/// number of it: a binder of it that writes `= _` is found there.
+/// Whether the table may fill a binder of a type: a declared former
+/// applied to a type, whose head a call may fix at any former. A binder
+/// of it that writes `= _` is found there, at a call whose former has an
+/// instance.
 pub(crate) fn of_the_table(check: &mut Ck<'_>, type_: Value<Unknown>) -> bool {
     let Ok(weak) = check.weak_head(type_) else {
         return false;
     };
-    match check.shape(weak) {
-        Ok((Shape::Rigid(mentioned, Some(_)), _)) => mentioned
-            .block
-            .is_some_and(|block| Trait::of_former(check, block, mentioned.member).is_some()),
-        _ => false,
-    }
+    matches!(check.shape(weak), Ok((Shape::Rigid(_, Some(arguments)), _)) if arguments.count() > 0)
 }
 
-/// The stage of the table of instances (`language/tokens.md`, The
-/// table): an unknown whose type is a trait of the table at a number the
-/// table gives it at is solved with that instance, applied to the
-/// arguments of the type of the number, the keys of an integer type.
-/// False where its type is no such trait, or its number is still open.
-/// The instance is a term of the block like any argument, which the
-/// kernel types and asks to be closed where it is a key; nothing of the
-/// table is the kernel's.
+/// The stage of the table of instances (`language/tokens.md`, The table
+/// of instances): an unknown whose type is at a slot the table fills is
+/// solved with that instance, each of its binders left out. Its result
+/// type fixes those it mentions, and each other is a premise, an unknown
+/// the end of the statement fills as it fills any, the table included,
+/// one link further down the chain of this one. A goal that repeats one
+/// of its ancestors loops for certain, since each slot has one instance,
+/// and is refused; a chain that grows stops at the budget of steps,
+/// which only refuses. False where the type is at no slot the table
+/// fills, or the head of its first argument is still open. Run in the
+/// scope the unknown was made in.
 ///
-/// Time: O(1): a former, one row of each table, and the arguments of the
-/// number.
+/// Time: three lookups, the binders of the instance, one comparison of
+/// its result type, and one for each ancestor of the goal.
 pub(crate) fn from_table(
     check: &mut Ck<'_>,
     unknown: Unknown,
     type_: Value<Unknown>,
 ) -> Elab<bool> {
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(mentioned, Some(arguments)), _) = check.shape(weak)? else {
-        return Ok(false);
-    };
-    let Some(block) = mentioned.block else {
-        return Ok(false);
-    };
-    let Some(trait_) = Trait::of_former(check, block, mentioned.member) else {
-        return Ok(false);
-    };
-    if arguments.count() != 1 {
-        return Ok(false);
-    }
-    let number = check.argument_at(arguments, 0)?;
-    let numeric = match check.numeric(number) {
-        Ok(numeric) => numeric,
-        Err(luminus_kernel::Refusal::Stuck(_)) => return Ok(false),
+    let slot = match slot_of(check, type_) {
+        Ok(Some(slot)) => slot,
+        Ok(None) | Err(luminus_kernel::Refusal::Stuck(_)) => return Ok(false),
         Err(luminus_kernel::Refusal::Wrong(wrong)) => return Err(wrong.into()),
     };
-    let Some(domain) = Domain::of(numeric) else {
+    let (block, member) = match check.run().instance(slot) {
+        InTable::Absent => return Ok(false),
+        InTable::RestsOn(name) => return Err(crate::resolve::untyped(check.run_mut(), name)),
+        InTable::Declared(block, member) => (block, member),
+    };
+    let at = check.run().unknowns.entry(unknown).place.at;
+    // The chain of goals above this one.
+    let mut above = check.run().premises.get(&unknown).copied();
+    while let Some((parent, parent_slot, parent_type)) = above {
+        if parent_slot == slot {
+            let trial = crate::elaboration::attempt(check);
+            let same =
+                check.fits(type_, parent_type).is_ok() && check.fits(parent_type, type_).is_ok();
+            crate::elaboration::give_up(check, trial);
+            if same {
+                return Err(check.run_mut().error(
+                    Code::TypeMismatch,
+                    at,
+                    Message::new(
+                        "the instance the table gives here asks, through its premises, for itself: the chain of instances does not end",
+                    ),
+                ));
+            }
+        }
+        above = check.run().premises.get(&parent).copied();
+    }
+    let target = match block {
+        Some(block) => check.run_mut().import(block, member),
+        None => luminus_terms::Target::Own(member),
+    };
+    let trial = crate::elaboration::attempt(check);
+    let mut instance_type = check.declared_type_of(target)?;
+    let mut arguments = Vec::new();
+    while let Value::FunctionType(_) = check.weak_head(instance_type)? {
+        let mut telescope = check.telescope(instance_type)?;
+        for _ in 0..telescope.count() {
+            let name = check.binder_shape(&telescope)?.name;
+            let expected = check.parameter_expected(&telescope)?;
+            let role = crate::unknowns::Purpose::Binder {
+                name,
+                default: None,
+                owed: None,
+            };
+            let (premise, typed) = crate::expression::unknown_at(check, expected, at, role)?;
+            let value = check.value(&typed)?;
+            check.give(&mut telescope, value)?;
+            arguments.push(value);
+            check
+                .run_mut()
+                .premises
+                .insert(premise, (unknown, slot, expected.type_()));
+        }
+        instance_type = check.result(&telescope)?;
+    }
+    if check.fits(instance_type, type_).is_err() {
+        crate::elaboration::give_up(check, trial);
+        let written = crate::printer::printed(check, type_);
+        return Err(check.run_mut().error(
+            Code::TypeMismatch,
+            at,
+            Message::new("the instance the table gives at the head of `{type}` is of another type")
+                .with("type", Named::Text(written)),
+        ));
+    }
+    let offered = check.member_at(target, &arguments)?;
+    if check.solve_to(unknown, offered, None)?.is_err() {
+        crate::elaboration::give_up(check, trial);
         return Ok(false);
-    };
-    let Some(name) = instance(trait_, domain) else {
-        return Ok(false);
-    };
-    let Some((block, member)) = check.run_mut().role(name) else {
-        return Ok(false);
-    };
-    // The arguments of the type of the number: the keys of an integer
-    // type, none of the `Natural` and the `Integer`.
-    let weak = check.weak_head(number)?;
-    let keys = match check.shape(weak)? {
-        (Shape::Rigid(_, Some(arguments)), _) => (0..arguments.count())
-            .map(|position| check.argument_at(arguments, position))
-            .collect::<Result<Vec<_>, _>>()?,
-        _ => Vec::new(),
-    };
-    let target = check.run_mut().import(block, member);
-    let offered = check.member_at(target, &keys)?;
-    Ok(check.solve_to(unknown, offered, None)?.is_ok())
+    }
+    crate::elaboration::keep(check, trial);
+    Ok(true)
 }
 
 /// The function that decides a comparison of two numbers where it is no
@@ -862,6 +906,12 @@ fn arithmetic<'s>(
             } else {
                 Domain::Natural
             }
+        }
+        // The function of an operation over any instance of its trait,
+        // whose type a later statement may fix: its instance is found at
+        // the end of the definition.
+        None if let Spelling::Function(block, member) = spelling => {
+            return function_called(check, node, block, member, left, right);
         }
         None => {
             return Err(check.run_mut().error(

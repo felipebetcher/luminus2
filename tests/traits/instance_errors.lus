@@ -1,0 +1,30 @@
+// What the table of instances refuses (`language/tokens.md`, The table of
+// instances, Coherence).
+Fixed = free type { (raw: u32) };
+Shown = type (T: Type) { public (show: function (item: T) -> u32) };
+display = function (T: Type = _, shown: constant Shown(T) = _, item: T) -> u32 { shown.show(item) };
+
+// Two declarations of one trait at one former in one module.
+#[instance]
+one: Shown(Fixed) = .(show = function (item) { item.raw });
+#[instance] //~ ERROR LUS1007
+two: Shown(Fixed) = .(show = function (item) { 0 });
+
+// An instance is of a trait at a type whose head is a declared former.
+#[instance] //~ ERROR LUS1015
+number: u32 = 3;
+
+// A chain of instances that asks for its own goal does not end.
+Wrap = free type (T: free Type) { (inner: T) };
+#[instance]
+loops = function (T: free Type, shown: constant Shown(Wrap(T))) -> Shown(Wrap(T)) { shown };
+asks = function (w: Wrap(Fixed)) -> u32 { display(item = w) }; //~ ERROR LUS2001
+
+// An instance whose definition failed keeps its slot, assumed at its
+// declared type: the hole that finds it is filled with it, and says
+// nothing more.
+Count = type (T: Type) { public (count: function (item: T) -> u32) };
+#[instance]
+counted: Count(Fixed) = .(count = function (item) { item.missing }); //~ ERROR LUS2011
+counts = function (T: Type = _, count: constant Count(T) = _, item: T) -> u32 { count.count(item) };
+how_many = function (f: Fixed) -> u32 { counts(item = f) };

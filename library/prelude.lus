@@ -1651,43 +1651,43 @@ public decided_is_double_negation = function (P: proposition Type = _, decision:
 // The instances of the numbers of the prelude, which the table gives. A
 // program never writes one: where the table fills the binder, writing its
 // instance is LUS2046 (lang.md 4.7).
-#[role(order_of_natural)]
+#[role(order_of_natural), instance]
 public order_of_natural: Order(Natural) = .(NaturalLess, LessOrEqual = NaturalLessOrEqual, _, _, decide_order_of_natural, _, _);
-#[role(order_of_integer)]
+#[role(order_of_integer), instance]
 public order_of_integer: Order(Integer) = .(IntegerLess, LessOrEqual = IntegerLessOrEqual, _, _, decide_order_of_integer, _, _);
 
-#[role(addition_of_natural)]
+#[role(addition_of_natural), instance]
 public addition_of_natural: Addition(Natural) = .(sum = function (a, b) { a + b });
-#[role(subtraction_of_natural)]
+#[role(subtraction_of_natural), instance]
 public subtraction_of_natural: Subtraction(Natural) = .(
     Owes = function (a, b) { b <= a },
     difference = function (a, b, owes = fits) { a - b },
 );
-#[role(multiplication_of_natural)]
+#[role(multiplication_of_natural), instance]
 public multiplication_of_natural: Multiplication(Natural) = .(product = function (a, b) { a * b });
-#[role(division_of_natural)]
+#[role(division_of_natural), instance]
 public division_of_natural: Division(Natural) = .(
     Owes = function (a, b) { b != 0 },
     quotient = function (a, b, owes = nonzero) { a / b },
 );
-#[role(remainder_of_natural)]
+#[role(remainder_of_natural), instance]
 public remainder_of_natural: Remainder(Natural) = .(
     Owes = function (a, b) { b != 0 },
     remainder = function (a, b, nonzero) { a % b },
 );
 
-#[role(addition_of_integer)]
+#[role(addition_of_integer), instance]
 public addition_of_integer: Addition(Integer) = .(sum = function (a, b) { a + b });
-#[role(subtraction_of_integer)]
+#[role(subtraction_of_integer), instance]
 public subtraction_of_integer: Subtraction(Integer) = .(difference = function (a, b) { a - b });
-#[role(multiplication_of_integer)]
+#[role(multiplication_of_integer), instance]
 public multiplication_of_integer: Multiplication(Integer) = .(product = function (a, b) { a * b });
-#[role(division_of_integer)]
+#[role(division_of_integer), instance]
 public division_of_integer: Division(Integer) = .(
     Owes = function (a, b) { b != 0 },
     quotient = function (a, b, owes = nonzero) { a / b },
 );
-#[role(remainder_of_integer)]
+#[role(remainder_of_integer), instance]
 public remainder_of_integer: Remainder(Integer) = .(
     Owes = function (a, b) { b != 0 },
     remainder = function (a, b, nonzero) { a % b },

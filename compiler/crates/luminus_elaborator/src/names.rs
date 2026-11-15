@@ -178,6 +178,18 @@ pub struct NameRead {
     pub found: Found,
 }
 
+/// A member as the table of instances keys it: the address of its block,
+/// zero for the block in work, and its number there.
+pub type Key = (usize, Member);
+
+/// The slot of an instance: its trait, and the former at the head of the
+/// type the trait is at.
+pub type Slot = (Key, Key);
+
+/// What a module holds at a slot: the instance, and the names of its
+/// instances whose type failed.
+pub(crate) type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [String]);
+
 /// What elaborating a block gives.
 pub struct Elaborated {
     /// The block proposed; none where no member has a type.
@@ -214,6 +226,13 @@ pub struct Elaborated {
     /// The roles it read of other modules, each once: with `reads` and
     /// `names_read`, what it depended on outside its file.
     pub roles_read: Vec<Role>,
+    /// The instances its members are, each by its slot (`operators.rs`,
+    /// The table of instances), a former of the block itself at the
+    /// address zero.
+    pub instances: Vec<(Slot, Member)>,
+    /// The names of the instances of the block whose type failed, which
+    /// have no slot: a hole that finds none rests on them.
+    pub instances_failed: Vec<String>,
     /// The externals that cross to C, in the order they are written.
     pub symbols: Vec<ExternalSymbol>,
 }
@@ -345,6 +364,11 @@ pub struct Names {
     /// address of its block and its member, for a copy that calls it
     /// (`copies.rs`).
     pub(crate) external_symbols: HashMap<(usize, Member), Vec<u8>, WordBuildHasher>,
+    /// The instances the blocks added declare, by their slot: the table of
+    /// instances of the file (`operators.rs`).
+    pub(crate) instances: HashMap<Slot, (Arc<Block>, Member)>,
+    /// The instances whose type failed, which have no slot.
+    pub(crate) instances_failed: Vec<String>,
     /// The place of each block added among them, by its address: a
     /// definition is above those of the blocks before its own in the
     /// order of the rules.
@@ -397,6 +421,8 @@ impl Names {
             played: HashMap::default(),
             stated: HashMap::new(),
             external_symbols: HashMap::default(),
+            instances: HashMap::new(),
+            instances_failed: Vec::new(),
             order: HashMap::default(),
             blocks: Vec::new(),
             shapes: HashMap::default(),
@@ -509,6 +535,16 @@ impl Names {
                 }
             }
         }
+        if let Some(block) = &elaborated.block {
+            let address = Arc::as_ptr(block) as usize;
+            for ((trait_, former), member) in &elaborated.instances {
+                let own = |(at, member): Key| (if at == 0 { address } else { at }, member);
+                self.instances
+                    .insert((own(*trait_), own(*former)), (Arc::clone(block), *member));
+            }
+        }
+        self.instances_failed
+            .extend(elaborated.instances_failed.iter().cloned());
         for export in &elaborated.exports {
             let stands = match (&export.gives, &elaborated.block) {
                 (Gives::Own(Some(member)), Some(block)) => {
@@ -743,6 +779,21 @@ impl Program {
     /// The module of a block of another file.
     pub(crate) fn home(&self, block: usize) -> Option<&Arc<Module>> {
         self.homes.get(&block)
+    }
+
+    /// The instance a module of the run declares at a slot, and the names
+    /// of its instances whose type failed: the module of a block, by its
+    /// address. O(1) expected.
+    pub(crate) fn instance(
+        &self,
+        address: usize,
+        slot: Slot,
+    ) -> Option<InModule<'_>> {
+        let module = self.home(address)?;
+        Some((
+            module.names.instances.get(&slot),
+            &module.names.instances_failed,
+        ))
     }
 
     /// The rules on a head of another module.

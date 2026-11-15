@@ -475,25 +475,24 @@ rule it has already, the rows of `Equal` and the unification of a
 
 ## Traits and instances
 
-A trait is a `type` of the library, and an instance a value of it,
-given as a key; there is no search and no coherence to check, since two
-instances at one type are two values and the call says which. The
-compiler fills a binder of a trait of the prelude where the number its
-type is at is one of a fixed table (`language/tokens.md`, The table),
-and nothing else: a trait a program declares is never filled. The
-table is the elaborator's (`luminus_elaborator`, `operators.rs`): a
-trait and the head of a number give an instance, a member of the
-library applied to the keys of the type of the number, and an
-operation and the head of a number give the definition that instance
-holds there. The operators are rows of the same table, and so is a call
-of the function of an operation on its operands alone, `Less(a, b)`
-being `a < b`. An instance is given at the end of the statement of the
-binder, after unification and before a default, and at the end of the
-definition where the number was open then; the block states it as the
-argument of the key, and the kernel checks it as it checks any key: of
-its type, closed, computed. So the kernel holds no table and searches
-nothing, and two fillings at one type are one term, which phase 27
-compiles once. What a key's argument is asked, that it holds no action
+A trait is a `type`, and an instance a value of it, given as a key.
+Two instances at one type are two values, and a call that names one runs
+that one. A binder of a trait left out takes the instance of the table
+(`language/tokens.md`, The table of instances): the declaration written
+`#[instance]` at the slot of the trait and the former at the head of the
+type. The table is the elaborator's (`luminus_elaborator`,
+`operators.rs`). Each module holds the instances it declares by slot, and
+only the module of the trait or of the former may declare one, so a slot
+is read in at most two modules and coherence needs no check across the
+run. The operators are rows of a table of the library's numbers in the
+same module, and so is a call of the function of an operation on its
+operands alone, `Less(a, b)` being `a < b`. An instance is given at the
+end of the statement of the binder, after unification and before a
+default, and at the end of the definition where the head was open then;
+the block states it as the argument of the key, and the kernel checks it
+as it checks any key: of its type, closed, computed. So the kernel holds
+no table and searches nothing, and two fillings at one type are one
+term, which phase 27 compiles once. What a key's argument is asked, that it holds no action
 where the callee's type calls through it, is asked at the replay of the
 count where the argument was filled later (`count.rs`, `CalledThrough`).
 

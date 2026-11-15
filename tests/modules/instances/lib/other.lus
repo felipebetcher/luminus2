@@ -1,0 +1,2 @@
+// A former of another module than the trait's.
+public Circle = free type { public (radius: u32) };

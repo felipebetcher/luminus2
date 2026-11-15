@@ -372,9 +372,8 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
 /// 1. the value of its type, where the type has one;
 /// 2. the search, for a token that waited where its call ended, which
 ///    only a token as it stands answers here (`tokens.rs`);
-/// 3. the table of instances, for a binder of a trait of the table at a
-///    number of it, then a hypothesis in scope; the decisions of proofs
-///    are not built, so such an unknown stays open;
+/// 3. the table of instances, for a binder at a slot the table fills,
+///    then a hypothesis in scope, then the decisions of proofs;
 /// 4. its default.
 ///
 /// Then a walk the statement left waiting that can choose for itself
@@ -556,7 +555,9 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     // number was still open then, at the end of the definition.
     if matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. }) {
         let from = stand_under(check, refined);
-        let filled = crate::operators::from_table(check, unknown, type_);
+        let filled = in_own_scope(check, unknown, |check, _| {
+            crate::operators::from_table(check, unknown, type_)
+        });
         stand_under(check, from);
         if filled.map_err(|stop| blame(check, stop, at))? {
             return drain(check);

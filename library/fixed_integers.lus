@@ -1060,7 +1060,7 @@ decide_order_of_fixed_integer = function (
 
 // The order and the decidable order write the same `Order`, so that the
 // claims of `decide` are those of the order inside it as written.
-#[role(order_of_fixed_integer)]
+#[role(order_of_fixed_integer), instance]
 public order_of_fixed_integer = function (sign: constant Sign = _, width: constant Width = _) -> Order(FixedInteger(sign, width)) {
     .(
         Less,
@@ -1073,7 +1073,7 @@ public order_of_fixed_integer = function (sign: constant Sign = _, width: consta
     )
 };
 
-#[role(decidable_order_of_fixed_integer)]
+#[role(decidable_order_of_fixed_integer), instance]
 public decidable_order_of_fixed_integer = function (sign: constant Sign, width: constant Width)
     -> DecidableOrder(FixedInteger(sign, width)) {
     .(
@@ -1090,13 +1090,13 @@ public decidable_order_of_fixed_integer = function (sign: constant Sign, width: 
     )
 };
 
-#[role(decidable_equality_of_fixed_integer)]
+#[role(decidable_equality_of_fixed_integer), instance]
 public decidable_equality_of_fixed_integer = function (sign: constant Sign, width: constant Width)
     -> DecidableEquality(FixedInteger(sign, width)) {
     .(decide = function (a, b) { a == b })
 };
 
-#[role(addition_of_fixed_integer)]
+#[role(addition_of_fixed_integer), instance]
 public addition_of_fixed_integer = function (sign: constant Sign, width: constant Width) -> Addition(FixedInteger(sign, width)) {
     .(
         Owes = function (a, b) { (fits: Fits(.Sum, a, b), under: Under(.Sum, a, b)) },
@@ -1104,7 +1104,7 @@ public addition_of_fixed_integer = function (sign: constant Sign, width: constan
     )
 };
 
-#[role(subtraction_of_fixed_integer)]
+#[role(subtraction_of_fixed_integer), instance]
 public subtraction_of_fixed_integer = function (sign: constant Sign, width: constant Width) -> Subtraction(FixedInteger(sign, width)) {
     .(
         Owes = function (a, b) { (fits: Fits(.Difference, a, b), under: Under(.Difference, a, b)) },
@@ -1112,7 +1112,7 @@ public subtraction_of_fixed_integer = function (sign: constant Sign, width: cons
     )
 };
 
-#[role(multiplication_of_fixed_integer)]
+#[role(multiplication_of_fixed_integer), instance]
 public multiplication_of_fixed_integer = function (sign: constant Sign, width: constant Width)
     -> Multiplication(FixedInteger(sign, width)) {
     .(
@@ -1146,7 +1146,7 @@ exact_remainder = function (
     fixed_integer_remainder(a, b, not_zero = nonzero, divides).remainder
 };
 
-#[role(division_of_fixed_integer)]
+#[role(division_of_fixed_integer), instance]
 public division_of_fixed_integer = function (sign: constant Sign, width: constant Width) -> Division(FixedInteger(sign, width)) {
     .(
         Owes = function (a, b) { (nonzero: NotZero(b), divides: Divides(a, b)) },
@@ -1154,7 +1154,7 @@ public division_of_fixed_integer = function (sign: constant Sign, width: constan
     )
 };
 
-#[role(remainder_of_fixed_integer)]
+#[role(remainder_of_fixed_integer), instance]
 public remainder_of_fixed_integer = function (sign: constant Sign, width: constant Width) -> Remainder(FixedInteger(sign, width)) {
     .(
         Owes = function (a, b) { (nonzero: NotZero(b), divides: Divides(a, b)) },

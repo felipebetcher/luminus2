@@ -31,7 +31,9 @@
 //! kernel reads. `role(name)` names the role the declaration plays
 //! (`language/library.md`, Roles), and a name that is no role is LUS1015;
 //! whether the declaration has the role's shape is checked once it is
-//! declared (`definition.rs`, `state_role`). `instance`,
+//! declared (`definition.rs`, `state_role`). `instance` puts the
+//! declaration in the table of instances at its slot, which its type
+//! gives once it is declared (`definition.rs`, `state_instance`).
 //! `unfolds_only_when_closed`, `depth` and `log` are checked by the form
 //! of the statement and their arguments, and are then not built yet
 //! (LUS9004, with the section of the rule of each).
@@ -75,6 +77,8 @@ enum Reading {
     Role,
     /// The polarity of each binder of a declared former.
     Polarity,
+    /// The instance the table gives at its slot.
+    Instance,
     /// Not built yet (LUS9004), with the section of the rule.
     NotBuilt(&'static str),
 }
@@ -158,7 +162,7 @@ const TABLE: &[Entry] = &[
         name: "instance",
         arguments: Shape::None,
         place: Place::DefinitionOrExternal,
-        reading: Reading::NotBuilt("tokens.md#traits-and-instances"),
+        reading: Reading::Instance,
         says: "`instance` takes no arguments and stands before a definition or an `external` of an instance",
     },
     Entry {
@@ -242,6 +246,8 @@ pub(crate) struct Attributes {
     /// The role `role(name)` says the declaration plays, and where it is
     /// written.
     pub(crate) role: Option<(Role, Node)>,
+    /// `instance`, where it is written.
+    pub(crate) instance: Option<Node>,
 }
 
 /// The attributes of a statement, checked against the table and against
@@ -303,6 +309,7 @@ pub(crate) fn read(
                 ));
             }
             Reading::Code => read.runs = Some(node),
+            Reading::Instance => read.instance = Some(node),
             Reading::Tag => {
                 let bytes = match argument {
                     Argument::Name("u8") => 1,

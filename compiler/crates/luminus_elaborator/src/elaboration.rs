@@ -284,6 +284,22 @@ pub(crate) struct Elaboration<'s> {
     /// The roles the block in work plays, each once a statement declared
     /// it and it stood (`definition.rs`, `state_role`).
     pub(crate) roles_in_work: Vec<(crate::roles::Role, Member)>,
+    /// The instances the block in work declares, by their slot, each once
+    /// its statement declared it (`definition.rs`, `state_instance`).
+    pub(crate) instances_in_work: Vec<(crate::names::Slot, Member)>,
+    /// The names of the instances of the block in work whose type failed.
+    pub(crate) instances_failed: Vec<&'s str>,
+    /// Each premise of an instance the table gave, an unknown, with the
+    /// unknown the instance was given to and the slot and the type of
+    /// that one's goal: the chain of goals (`operators.rs`, `from_table`).
+    pub(crate) premises: HashMap<
+        luminus_terms::Unknown,
+        (
+            luminus_terms::Unknown,
+            crate::names::Slot,
+            Value<luminus_terms::Unknown>,
+        ),
+    >,
     /// The role whose expected type the walk reads, where it reads one
     /// (`roles.rs`, `fits_expected`): its names are roles.
     pub(crate) reading_role: Option<crate::roles::Reading>,
@@ -444,6 +460,9 @@ impl<'s> Elaboration<'s> {
             names_seen: HashSet::new(),
             roles_read: Vec::new(),
             roles_in_work: Vec::new(),
+            instances_in_work: Vec::new(),
+            instances_failed: Vec::new(),
+            premises: HashMap::new(),
             reading_role: None,
             writer: Writer::new(),
             statement,
