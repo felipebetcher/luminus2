@@ -55,6 +55,8 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::CheckerMemoryEscapes => Code::ComputedValueCannotReachRuntime,
         FaultKind::UndecidedPath => Code::ConstantDependsOnInput,
         FaultKind::ChosenInProgram => Code::MarkDoesNotFit,
+        FaultKind::StepWhereOpened | FaultKind::OpenedPassed => Code::StepInvariantDoesNotAdmit,
+        FaultKind::InstructionNotAdmitted => Code::InstructionInvariantDoesNotAdmit,
     }
 }
 
@@ -142,6 +144,15 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         FaultKind::ChosenInProgram => {
             "a function type with a key or a `Type` binder has no value in the program: a binder or a result in the program holds none, at any depth; hold it `ghost`, or make it a key"
         }
+        FaultKind::StepWhereOpened => {
+            "an invariant is open here, and this runs: while its `Opened` is held, what runs is one atomic instruction, operations on values and calls of tracked functions; close it before, or open it after"
+        }
+        FaultKind::OpenedPassed => {
+            "a function that runs takes or gives an `Opened`: only a tracked function passes one on"
+        }
+        FaultKind::InstructionNotAdmitted => {
+            "a sequential invariant is open here, and this instruction is not a sequential one at one of its cells"
+        }
         FaultKind::UndecidedPath => {
             "this stands on a path the checker does not decide, a branch on a value of the program or the body of a loop: write the constant, or call the function the checker runs, before the `match` or the loop"
         }
@@ -153,6 +164,9 @@ fn note(kind: FaultKind) -> &'static str {
     match kind {
         FaultKind::UsedTwice => "it was used here before",
         FaultKind::NeverUsed => "the path that ends here does not use it",
+        FaultKind::StepWhereOpened | FaultKind::InstructionNotAdmitted => {
+            "the `Opened` held here was given here"
+        }
         _ => "the branch that ends here does not use it",
     }
 }

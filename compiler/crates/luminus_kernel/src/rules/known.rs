@@ -19,11 +19,12 @@
 use std::sync::Arc;
 
 use luminus_terms::{
-    Block, Class, Declaration, Judged, Known, Member, Memory, Operation, Reach, Read, Stating,
-    Table, Target, View,
+    Block, Class, Declaration, Instruction, Judged, Known, Member, Memory, Operation, Reach, Read,
+    Stating, Table, Target, View,
 };
 
 use crate::rules::check::Check;
+use crate::rules::class::Held;
 
 /// A known name applied: the name, and its arguments.
 pub type KnownApplied<U> = (Known, Vec<Value<U>>);
@@ -300,6 +301,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.state.declaration(&self.run, global, Part::Kind),
                 Some(Declaration::External { .. })
             ),
+            Known::Opened => self.is_opened(global)?,
+            Known::Instruction(instruction) => self.is_instruction(global, instruction)?,
             Known::Sign => self.is_enumeration(global, 2)?,
             Known::Width => self.is_enumeration(global, 4)?,
             Known::Part | Known::Rational => self.is_part(global)?,
@@ -919,9 +922,47 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Whether a type holds the mark of a cell in the frame: the property
-    /// of the walk of a type (`walk.rs`, `HoldsFrame`).
+    /// of the walk of a type (`walk.rs`, `Holds`).
     pub(crate) fn holds_frame(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
-        self.walk(&mut crate::rules::walk::HoldsFrame, type_)
+        self.walk(
+            &mut crate::rules::walk::Holds(crate::rules::walk::Sought::Frame),
+            type_,
+        )
+    }
+
+    /// The instruction of the target a callee is, where it is one, with
+    /// the address a sequential one is given (`Known::Instruction`). O(1).
+    pub(crate) fn instruction(
+        &mut self,
+        function: Value<R::Unknown>,
+        telescope: &crate::rules::typing::Telescope,
+    ) -> Result<Option<crate::rules::count::Instructed<R::Unknown>>, Wrong> {
+        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
+            return Ok(None);
+        };
+        let global = self.state.region.rigids[rigid.0].global();
+        let Some(Known::Instruction(instruction)) = self.known_name(global) else {
+            return Ok(None);
+        };
+        let at = match instruction {
+            Instruction::Sequential { at } => {
+                let given = self.given(telescope);
+                (u32::from(at) < given.count)
+                    .then(|| self.state.region.value(given.start + u32::from(at)))
+                    .flatten()
+            }
+            Instruction::Value | Instruction::Atomic => None,
+        };
+        Ok(Some((instruction, at)))
+    }
+
+    /// Whether a type holds the token of an invariant that is open, which
+    /// only tracked functions pass on (`walk.rs`, `Holds`).
+    pub(crate) fn holds_opened(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+        self.walk(
+            &mut crate::rules::walk::Holds(crate::rules::walk::Sought::Opened),
+            type_,
+        )
     }
 
     /// The known name at the weak head of a value, with its arguments;
@@ -968,6 +1009,120 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         Ok(true)
+    }
+
+    /// `Opened`: a declared former to a `tracked` sort of two binders or
+    /// more, the one at 1 of a `type` of no binder and three
+    /// constructors, the first of no field, the second of one, and the
+    /// third of one `List`: the kinds `.Atomic`, `.Local(thread)` and
+    /// `.Sequential(cells)` of an invariant.
+    fn is_opened(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
+            return Ok(false);
+        }
+        let count = self.telescope(type_)?.count();
+        if count < 2 {
+            return Ok(false);
+        }
+        let Some((types, _, result)) = self.opened_binders(type_, count)? else {
+            return Ok(false);
+        };
+        if !matches!(
+            self.weak_head(result)?,
+            Value::Sort(Some(Class::Tracked), _)
+        ) {
+            return Ok(false);
+        }
+        let Value::Rigid(rigid) = self.weak_head(types[1])? else {
+            return Ok(false);
+        };
+        let kind = self.state.region.rigids[rigid.0].global();
+        let Some((_, 0)) = self.former_type(kind)? else {
+            return Ok(false);
+        };
+        if !self.is_bare(types[1], kind)? {
+            return Ok(false);
+        }
+        let [atomic, local, sequential] = self.constructor_types(kind)?[..] else {
+            return Ok(false);
+        };
+        if !self.is_bare(atomic, kind)? {
+            return Ok(false);
+        }
+        for (constructor, list) in [(local, false), (sequential, true)] {
+            let Some((fields, _, result)) = self.opened_binders(constructor, 1)? else {
+                return Ok(false);
+            };
+            if !self.is_bare(result, kind)?
+                || (list && self.known_head(fields[0])? != Some(Known::List))
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// An instruction of the target: a declared function that runs. One on
+    /// values takes and gives no token; one on a sequential cell takes an
+    /// address at its binder `at`.
+    fn is_instruction(&mut self, global: Global, instruction: Instruction) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.closures[closure.0];
+        if self.kind_read(node)? != luminus_terms::Kind::Runs {
+            return Ok(false);
+        }
+        let mut telescope = self.telescope_of(closure)?;
+        let mut address = false;
+        while telescope.given() < telescope.count() {
+            let position = telescope.given();
+            let mark = self.next_binder(&telescope)?.mark;
+            let type_ = self.parameter(&telescope)?;
+            match instruction {
+                Instruction::Value => {
+                    if self.held(mark, type_, Held::Linear)? == Held::Tracked {
+                        return Ok(false);
+                    }
+                }
+                Instruction::Sequential { at } if position == u32::from(at) => {
+                    address = matches!(
+                        self.known_applied(type_)?,
+                        Some((
+                            Known::Former {
+                                table: Some(Table::Address),
+                                ..
+                            },
+                            _
+                        ))
+                    );
+                }
+                Instruction::Atomic | Instruction::Sequential { .. } => {}
+            }
+            self.bind(&mut telescope)?;
+        }
+        Ok(match instruction {
+            Instruction::Value => {
+                let result = self.result(&telescope)?;
+                self.held(None, result, Held::Linear)? != Held::Tracked
+            }
+            Instruction::Sequential { .. } => address,
+            Instruction::Atomic => true,
+        })
     }
 
     /// A declared former of a `sign` and a `width`.

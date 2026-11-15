@@ -87,6 +87,7 @@ public external Mask: function (thread: ThreadId, bound: Bound) -> tracked Type;
 // The token of an invariant that is open. It records the Mask that its `open`
 // took, so `close` gives that one back and no other. So a Mask is at .Top
 // again only when every invariant of its thread is closed.
+#[role(Opened)]
 public external Opened: function (name: Name, kind: Kind, thread: ThreadId, bound: Bound)
     -> tracked Type;
 
@@ -197,11 +198,11 @@ public external create: tracked function (
 // as it is: there is no later.
 //
 // While the Opened of an .Atomic or of a .Sequential invariant is held, the
-// code admits calls of tracked functions and at most one atomic instruction,
-// and nothing else: no other call that runs, no `match` on a value in the
-// program, and no loop. An invariant of the kind .Local(thread) is opened
-// with the Mask of that thread and of no other, and stays open across any
-// number of instructions. Under the Opened of a .Sequential(cells) invariant
+// code admits calls of tracked functions, operations on values and at most
+// one atomic instruction, and nothing else: no other call that runs, no read
+// or write of a cell, and no loop (concurrency.md, Invariants). An invariant
+// of the kind .Local(thread) is opened with the Mask of that thread and of no
+// other, and stays open across any number of instructions. Under the Opened of a .Sequential(cells) invariant
 // the one instruction is over a sequential cell at an address of `cells`.
 public external open: tracked function (
     name: Name = _,

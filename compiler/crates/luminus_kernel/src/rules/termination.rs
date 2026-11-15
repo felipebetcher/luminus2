@@ -513,6 +513,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Says that the entry of a label is walked until `label_entered`:
     /// what a call of it gives each parameter is kept.
+    /// Whether a callee is a label whose entry is walked: a call of it is
+    /// a jump to the rest of its sequence, and no call of a function.
+    /// O(the labels in work).
+    pub(crate) fn jumps_to(&self, function: Value<R::Unknown>) -> bool {
+        matches!(function, Value::Local(local)
+            if self.recursion.labels.iter().any(|(label, _)| *label == local))
+    }
+
     pub(crate) fn label_entry_begins(&mut self, label: Local<R::Unknown>) {
         self.recursion.labels.push((label, Vec::new()));
     }

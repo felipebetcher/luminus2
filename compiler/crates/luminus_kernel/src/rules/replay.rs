@@ -35,7 +35,8 @@
 //! - `closed.rs`: what the checker computes, closed, and on a path it
 //!   decides;
 //! - `runs.rs`: what runs, and where nothing does;
-//! - `uses.rs`: the count of uses.
+//! - `uses.rs`: the count of uses;
+//! - `region.rs`: what an atomic region admits.
 //!
 //! This is the structure of `rustc_mir_dataflow`: one engine, and the
 //! initialized places, the borrows and liveness as separate analyses.
@@ -46,6 +47,7 @@
 //! analyses' own.
 
 mod closed;
+mod region;
 mod runs;
 mod uses;
 
@@ -61,6 +63,7 @@ use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::value::{Holding, Local, Origin, Refinement, Value};
 
 use closed::Closed;
+use region::Region;
 use runs::Runs;
 use uses::Uses;
 
@@ -347,6 +350,9 @@ trait Analysis<'s, R: Run<'s>> {
     ) {
     }
 
+    /// A branch of the innermost `match` begins.
+    fn branch_begins(&mut self, _paths: &Paths<R::Unknown, R::Place>) {}
+
     /// The branch in work ends, at `place`: the engine still stands in it,
     /// and has counted it among those that return where it does.
     fn branch_ends(
@@ -379,13 +385,20 @@ struct Replay<U, P> {
     closed: Closed<U>,
     runs: Runs<P>,
     uses: Uses<P>,
+    region: Region<U, P>,
 }
 
 /// Calls a hook of each analysis that refuses nothing, in their order.
 macro_rules! each {
     ($replay:expr, $hook:ident($($argument:expr),*)) => {{
-        let Replay { paths, closed, runs, uses } = &mut *$replay;
-        let analyses: [&mut dyn Analysis<'s, R>; 3] = [closed, runs, uses];
+        let Replay {
+            paths,
+            closed,
+            runs,
+            uses,
+            region,
+        } = &mut *$replay;
+        let analyses: [&mut dyn Analysis<'s, R>; 4] = [closed, runs, uses, region];
         for analysis in analyses {
             analysis.$hook(paths $(, $argument)*);
         }
@@ -396,8 +409,14 @@ macro_rules! each {
 /// order, up to the first that stops the replay.
 macro_rules! each_checked {
     ($replay:expr, $check:expr, $hook:ident($($argument:expr),*)) => {{
-        let Replay { paths, closed, runs, uses } = &mut *$replay;
-        let analyses: [&mut dyn Analysis<'s, R>; 3] = [closed, runs, uses];
+        let Replay {
+            paths,
+            closed,
+            runs,
+            uses,
+            region,
+        } = &mut *$replay;
+        let analyses: [&mut dyn Analysis<'s, R>; 4] = [closed, runs, uses, region];
         let mut outcome = Ok(());
         for analysis in analyses {
             outcome = analysis.$hook($check, paths $(, $argument)*);
@@ -425,6 +444,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             closed: Closed::new(events.len()),
             runs: Runs::new(),
             uses: Uses::new(),
+            region: Region::new(),
         };
         let mut outcome = Ok(());
         let refined = self.state.region.refined();
@@ -714,6 +734,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let branches = paths.matches.last_mut().ok_or(Wrong::Malformed)?;
                 paths.never_returns = branches.never_returns;
                 branches.refined = refined;
+                each!(replay, branch_begins());
             }
             Event::Unreached => replay.paths.never_returns = true,
             Event::JoinEnds { local } => {

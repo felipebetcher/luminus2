@@ -1,0 +1,59 @@
+// concurrency.md, Orders: an instruction takes its order as a key and a
+// proposition that the key admits it, which computes on the key. A call at
+// an order its instruction does not admit fails that hole: the proposition
+// is `Empty` there, a goal of decided arithmetic (LUS3001).
+(Pointer, Part) = std.memory;
+(Name) = std.logical;
+(Mask, ThreadId, Bound) = std.invariant;
+(View, In, At, Seen, Cell, Phase, Write, load) = std.atomic;
+loaded = function (
+    at: Pointer(u64),
+    thread: ThreadId,
+    bound: Bound,
+    mask: Mask(thread, bound),
+    id: Name,
+    rule: function (value: u64) -> Phase,
+    value: ghost u64,
+    w: Write,
+    part: Part,
+    before: View,
+    cell: Cell(at, id, rule, value, w),
+    seen: Seen(at, id, part),
+    saw: In(before),
+) -> (
+    mask: Mask(thread, bound),
+    now: View,
+    cell: Cell(at, id, rule, value, w),
+    seen: At(Seen(at, id, part), now),
+    saw: In(now),
+    got: u64,
+) {
+    (got = got, now = now) = load(at = at, order = .Acquire);
+    (mask = _, now = now, cell = _, seen = _, saw = _, got = got)
+};
+// A load does not release.
+released = function (
+    at: Pointer(u64),
+    thread: ThreadId,
+    bound: Bound,
+    mask: Mask(thread, bound),
+    id: Name,
+    rule: function (value: u64) -> Phase,
+    value: ghost u64,
+    w: Write,
+    part: Part,
+    before: View,
+    cell: Cell(at, id, rule, value, w),
+    seen: Seen(at, id, part),
+    saw: In(before),
+) -> (
+    mask: Mask(thread, bound),
+    now: View,
+    cell: Cell(at, id, rule, value, w),
+    seen: At(Seen(at, id, part), now),
+    saw: In(now),
+    got: u64,
+) {
+    (got = got, now = now) = load(at = at, order = .Release); //~ ERROR LUS3001
+    (mask = _, now = now, cell = _, seen = _, saw = _, got = got)
+};

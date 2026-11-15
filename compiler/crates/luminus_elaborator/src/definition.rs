@@ -55,7 +55,8 @@ use luminus_kernel::{
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
 use luminus_terms::{
-    Block, Declaration, FreezeError, Kind, Known, Member, Operation, Read, Site, Unknown, View,
+    Block, Declaration, FreezeError, Instruction, Kind, Known, Member, Operation, Read, Site,
+    Unknown, View,
 };
 
 use crate::blocks::BlockSource;
@@ -1096,6 +1097,36 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
             companion(Role::Rep).map(|rep| Known::RepWord { word, rep })
         }
         Role::Allocate => Some(Known::Allocates),
+        Role::Opened => Some(Known::Opened),
+        Role::Fence
+        | Role::Load
+        | Role::Store
+        | Role::CompareExchange
+        | Role::ReadModifyWrite
+        | Role::RiseLoad
+        | Role::RiseStore => Some(Known::Instruction(Instruction::Atomic)),
+        Role::SequentialLoad
+        | Role::SequentialStore
+        | Role::SequentialCompareExchange
+        | Role::SequentialReadModifyWrite => {
+            Some(Known::Instruction(Instruction::Sequential { at: 0 }))
+        }
+        Role::FixedIntegerSum
+        | Role::FixedIntegerDifference
+        | Role::FixedIntegerProduct
+        | Role::FixedIntegerQuotient
+        | Role::FixedIntegerRemainder
+        | Role::DecideFixedIntegerLess
+        | Role::DecideFixedIntegerLessOrEqual
+        | Role::DecideFixedIntegerEqual
+        | Role::DecideFixedIntegerNotEqual
+        | Role::FloatSum
+        | Role::FloatDifference
+        | Role::FloatProduct
+        | Role::FloatQuotient
+        | Role::AddressOf
+        | Role::DecideAddressEqual
+        | Role::DecideAddressNotEqual => Some(Known::Instruction(Instruction::Value)),
         Role::TextAddress | Role::ConstantAddress => Some(Known::StaticAddress),
         Role::AtOffset | Role::Retype => Some(Known::AddressAtOffset),
         Role::Outer => Some(Known::Outer),
@@ -1377,11 +1408,6 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::IntegerQuotient
         | Role::IntegerRemainder
         | Role::IntegerLess
-        | Role::FixedIntegerSum
-        | Role::FixedIntegerDifference
-        | Role::FixedIntegerProduct
-        | Role::FixedIntegerQuotient
-        | Role::FixedIntegerRemainder
         | Role::FixedIntegerMinimum
         | Role::FixedIntegerMaximum
         | Role::FixedIntegerLess
@@ -1392,22 +1418,11 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::DecideIntegerLess
         | Role::DecideIntegerLessOrEqual
         | Role::DecideIntegerEqual
-        | Role::DecideFixedIntegerLess
-        | Role::DecideFixedIntegerLessOrEqual
-        | Role::DecideFixedIntegerEqual
-        | Role::DecideFixedIntegerNotEqual
         | Role::Full
         | Role::Filled
         | Role::Read
         | Role::MoveOut
         | Role::Write
-        | Role::AddressOf
-        | Role::DecideAddressEqual
-        | Role::DecideAddressNotEqual
-        | Role::FloatSum
-        | Role::FloatDifference
-        | Role::FloatProduct
-        | Role::FloatQuotient
         | Role::Before
         | Role::BeforeOrSame
         | Role::Same

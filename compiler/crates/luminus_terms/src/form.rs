@@ -622,6 +622,29 @@ pub enum Known {
     /// the `Integer`: a declared function computed in binary on a
     /// literal (`luminus_kernel`, `numbers.rs`).
     View { view: View, of: Target },
+    /// `Opened(name, kind, thread, bound)` of `invariant.lus`, the token of
+    /// an invariant that is open: a declared former to a `tracked` sort
+    /// whose binder at 1 is of a `type` of three constructors, `.Atomic`
+    /// of no field, `.Local` of one and `.Sequential` of one, a `List` of
+    /// addresses. While one is held whose kind is not `.Local`, what runs
+    /// is one instruction (`luminus_kernel`, `replay/region.rs`).
+    Opened,
+    /// A declared function that runs and is one instruction of the target
+    /// (`language/compilation.md`, Declared functions).
+    Instruction(Instruction),
+}
+
+/// What an instruction of the target is to an atomic region
+/// (`Known::Instruction`; `language/concurrency.md`, Invariants).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Instruction {
+    /// An operation on values that touches no memory and no token.
+    Value,
+    /// One atomic instruction on memory (`atomic.lus`).
+    Atomic,
+    /// One instruction on a sequential cell, at the address its binder at
+    /// this position takes.
+    Sequential { at: u8 },
 }
 
 /// The words `rep` gives by a definition of the library (`Known::RepWord`).
@@ -769,7 +792,9 @@ impl Known {
             | Self::Sign
             | Self::Width
             | Self::Part
-            | Self::Rational => self,
+            | Self::Rational
+            | Self::Opened
+            | Self::Instruction(_) => self,
             Self::Fraction {
                 of,
                 top,

@@ -118,6 +118,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
     ) -> Rule<'s, (), R> {
         let Event::Call {
             erased,
+            checked,
             no_term,
             runs_action,
             place,
@@ -126,6 +127,10 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
         else {
             return Err(Wrong::Malformed.into());
         };
+        // A call that runs and is a term asks nothing here.
+        if !erased && !checked && !no_term {
+            return Ok(());
+        }
         // A new value made here runs.
         if no_term
             && !matches!(paths.flow(), At::Erased)

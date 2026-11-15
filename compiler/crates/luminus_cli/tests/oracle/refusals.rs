@@ -208,6 +208,29 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
                      checker's memory: no operator writes a call of an allocator",
                 ),
             ),
+            FaultKind::StepWhereOpened => (
+                79,
+                Owed(
+                    "a call of a function that runs, moved between the call that gives an \
+                     `Opened` of an `.Atomic` invariant and the one that takes it: no operator \
+                     moves a statement",
+                ),
+            ),
+            FaultKind::OpenedPassed => (
+                80,
+                Owed(
+                    "the kind of a function type that holds an `Opened` changed from tracked \
+                     to one that runs: `Kind` changes the kind of a function, not of its type",
+                ),
+            ),
+            FaultKind::InstructionNotAdmitted => (
+                81,
+                Owed(
+                    "the address of a sequential instruction, under a `.Sequential(cells)` \
+                     invariant, swapped for another of the same type: no program of `tests/` \
+                     holds two",
+                ),
+            ),
             FaultKind::Stuck => (
                 63,
                 Owed(
@@ -306,6 +329,9 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::Mend);
     reasons.push(Wrong::Fault(F::ChosenInProgram));
     reasons.push(Wrong::NotAFieldAddress);
+    reasons.push(Wrong::Fault(F::StepWhereOpened));
+    reasons.push(Wrong::Fault(F::OpenedPassed));
+    reasons.push(Wrong::Fault(F::InstructionNotAdmitted));
     reasons
 }
 

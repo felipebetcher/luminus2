@@ -56,7 +56,7 @@ use crate::oracle::facts::{Facts, Ranks};
 use crate::rules::action::Reason;
 use crate::rules::check::Check;
 use crate::rules::class::{Answer, Held};
-use crate::rules::count::FaultKind;
+use crate::rules::count::{FaultKind, Obligation};
 use crate::rules::level::{Level, check_table};
 use crate::rules::rules_in_force::{Rule, Rules, Symbol};
 use crate::rules::run::{Conversion, Limits, Refusal, Run, Wrong};
@@ -245,13 +245,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .signature(&telescope)?
                 .into_iter()
                 .map(|sign| sign.name);
+            // Only tracked functions pass on the token of an invariant that
+            // is open (`language/concurrency.md`, Invariants): a binder in
+            // the program of one that runs, and its result, hold none.
+            let runs = kind == Some(luminus_terms::Kind::Runs);
             for name in names {
+                let binder = self.next_binder(&telescope)?;
                 let parameter = self.parameter(&telescope)?;
                 let sort = matches!(self.weak_head(parameter)?, Value::Sort(..));
                 binders.push((name, sort));
+                if runs && !binder.constant {
+                    self.oblige(Obligation::NoOpened {
+                        mark: binder.mark,
+                        type_: parameter,
+                    })?;
+                }
                 self.bind(&mut telescope)?;
             }
             let under = self.result(&telescope)?;
+            if runs {
+                self.oblige(Obligation::NoOpened {
+                    mark: None,
+                    type_: under,
+                })?;
+            }
             result = self.weak_head(under)?;
         }
         if let Value::Sort(class, _) = result {

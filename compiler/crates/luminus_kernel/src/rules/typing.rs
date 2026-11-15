@@ -1391,7 +1391,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.called_through_may_not_end();
             }
         }
-        self.called(kind, verdict, &members, runs_action);
+        let instruction = self.instruction(function, &telescope).map_err(refusal)?;
+        let callee = self.state.force(&self.run, function).map_err(refusal)?;
+        let runs = kind == Kind::Runs && !self.jumps_to(callee);
+        self.called(kind, verdict, &members, (runs_action, runs), instruction);
         self.held_in_hand(function, &telescope).map_err(refusal)?;
         let result = match self.outer_result(function, &telescope)? {
             Some(result) => result,

@@ -142,7 +142,6 @@ codes! {
     TokensDifferWherePathsMeet = 4023, Error, "tokens differ where paths meet, or a loop cannot tell which token comes back", ["syntax.md#match", "values.md#loop", "tokens.md#the-search-for-tokens", "syntax.md#where-paths-meet"];
     StepInvariantDoesNotAdmit = 4024, Error, "a step that an open atomic invariant does not admit", ["concurrency.md#invariants"];
     MaskStored = 4025, Error, "a mask, an open invariant or a `Blocking` is stored", ["concurrency.md#invariants"];
-    OrderNotAdmitted = 4026, Error, "an order that its instruction does not admit", ["concurrency.md#atomics"];
     CaptureOfFactNotObjective = 4028, Error, "a lambda captures a fact that is not objective", ["syntax.md#functions"];
     InstructionInvariantDoesNotAdmit = 4029, Error, "an instruction that a sequential invariant does not admit", ["concurrency.md#invariants"];
     ErasedWriteToOuterLocal = 4030, Error, "a write in an erased position to a local bound outside it", ["syntax.md#blocks"];

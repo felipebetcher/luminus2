@@ -139,9 +139,9 @@ pub(crate) struct Part<U> {
 pub(crate) enum Asked {
     /// Whether a value of the type may hold a code address (`action.rs`).
     Code,
-    /// Whether a value of the type holds the mark of a cell in the frame
-    /// (`known.rs`).
-    Frame,
+    /// Whether a value of the type holds a declared former the rules
+    /// look for (`Sought`).
+    Holds(Sought),
     /// Whether a value of the type holds a function type with what is
     /// chosen at compile time (`typing.rs`).
     Chosen,
@@ -1057,16 +1057,26 @@ impl<'s, R: Run<'s>> Property<'s, R> for HoldsCode {
     }
 }
 
-/// Whether a value of a type holds the mark of a cell in the frame
-/// (`language/memory.md`, Locals with an address): the type is a `Frame`,
-/// or a field, or a `strict` argument of a declared former, holds one.
-pub(crate) struct HoldsFrame;
+/// A declared former the rules look for in a type.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Sought {
+    /// The mark of a cell in the frame (`language/memory.md`, Locals with
+    /// an address), which leaves the frame only by `end_cell`.
+    Frame,
+    /// The token of an invariant that is open (`language/concurrency.md`,
+    /// Invariants), which only tracked functions pass on.
+    Opened,
+}
 
-impl<'s, R: Run<'s>> Property<'s, R> for HoldsFrame {
+/// Whether a value of a type holds a declared former: the type is one,
+/// or a field, or a `strict` argument of a declared former, holds one.
+pub(crate) struct Holds(pub(crate) Sought);
+
+impl<'s, R: Run<'s>> Property<'s, R> for Holds {
     type Answer = bool;
 
     fn asked(&self) -> Asked {
-        Asked::Frame
+        Asked::Holds(self.0)
     }
 
     fn assumed(&self) -> bool {
@@ -1081,7 +1091,11 @@ impl<'s, R: Run<'s>> Property<'s, R> for HoldsFrame {
     ) -> Rule<'s, Option<bool>, R> {
         Ok(match shape {
             Shape::Declared(..)
-                if check.known_head(type_)? == Some(luminus_terms::Known::Frame) =>
+                if check.known_head(type_)?
+                    == Some(match self.0 {
+                        Sought::Frame => luminus_terms::Known::Frame,
+                        Sought::Opened => luminus_terms::Known::Opened,
+                    }) =>
             {
                 Some(true)
             }

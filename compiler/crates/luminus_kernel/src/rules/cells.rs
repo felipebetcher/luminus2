@@ -1116,11 +1116,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let shell = self.parameter(&telescope).map_err(refusal)?;
         self.shell_stands(shell, parts, &named)?;
+        // It gives a new value, and emits no code: it moves tokens, as a
+        // tracked function does.
         self.called(
-            luminus_terms::Kind::Runs,
+            luminus_terms::Kind::Tracked,
             crate::rules::action::Verdict::NoTerm,
             &[],
-            false,
+            (false, false),
+            None,
         );
         let parts = [&access, &pieces].map(|part| self.here(part));
         Ok(self.typed(node, stated, None, |builder| {
@@ -1257,11 +1260,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             parts.push(given);
         }
+        // It gives a new value, and emits no code: it moves tokens, as a
+        // tracked function does.
         self.called(
-            luminus_terms::Kind::Runs,
+            luminus_terms::Kind::Tracked,
             crate::rules::action::Verdict::NoTerm,
             &[],
-            false,
+            (false, false),
+            None,
         );
         let type_here = self.here(&type_);
         let shell_here = self.here(&shell);

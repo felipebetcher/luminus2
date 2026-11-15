@@ -1,0 +1,63 @@
+// concurrency.md, An atomic invariant: while the `Opened` of an `.Atomic`
+// invariant is held, what runs is one atomic instruction, operations on
+// values and calls of tracked functions (LUS4024).
+(Pointer, Access) = std.memory;
+(Name) = std.logical;
+(Invariant, Opened, Mask, ThreadId, Stake, open, close) = std.invariant;
+
+Count = free type {
+    None,
+    More(less: Self),
+};
+external work: function (n: u64) -> u64;
+read_inside = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    handle: Invariant(name, P, .Atomic, 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    at: Pointer(u64),
+    v: ghost u64,
+    h: Access(at, v),
+) -> (stake: Stake(name, 1), mask: Mask(thread, .Top), h: Access(at, v), x: u64) {
+    (inside, opened) = open(handle = handle);
+    x = at.dereference; //~ ERROR LUS4024
+    y = work(n = x); //~ ERROR LUS4024
+    z = y / 2;
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, h = _, x = z)
+};
+loop_inside = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    handle: Invariant(name, P, .Atomic, 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    at: Pointer(u64),
+    v: ghost u64,
+    h: Access(at, v),
+    count: Count,
+) -> (stake: Stake(name, 1), mask: Mask(thread, .Top), h: Access(at, v), x: u64) {
+    (inside, opened) = open(handle = handle);
+    n = count;
+    // A `match` on a value in the program runs nothing here; a loop does.
+    loop walk { //~ ERROR LUS4024
+        match n {
+            .None { }
+            .More(less) {
+                // Each turn runs with the `Opened` held: the loop carries it.
+                mutable n = less; //~ ERROR LUS4024
+                walk()
+            }
+        }
+    };
+    z = 0;
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, h = _, x = z)
+};
+// Only a tracked function passes an `Opened` on.
+passes = function (name: Name, t: ThreadId, o: Opened(name, .Atomic, t, .Top)) -> Opened(name, .Atomic, t, .Top) { o }; //~ ERROR LUS4024

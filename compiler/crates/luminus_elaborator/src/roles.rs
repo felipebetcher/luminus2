@@ -132,6 +132,20 @@ roles! {
     Mask = "Mask",
     Trade = "Trade",
     Invariant = "Invariant",
+    // The token of an invariant that is open, and the instructions of the
+    // target an atomic region admits (`luminus_kernel`, `replay/region.rs`).
+    Opened = "Opened",
+    Fence = "fence",
+    Load = "load",
+    Store = "store",
+    CompareExchange = "compare_exchange",
+    ReadModifyWrite = "read_modify_write",
+    RiseLoad = "rise_load",
+    RiseStore = "rise_store",
+    SequentialLoad = "sequential_load",
+    SequentialStore = "sequential_store",
+    SequentialCompareExchange = "sequential_compare_exchange",
+    SequentialReadModifyWrite = "sequential_read_modify_write",
     // The formers of the backend's table, which `layout` reads
     // (`language/compilation.md`, Layout), and `layout` itself.
     Pointer = "Pointer",

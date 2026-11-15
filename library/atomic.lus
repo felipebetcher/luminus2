@@ -35,12 +35,10 @@
 
 // ---- Orders ----------------------------------------------------------------
 // The orders of C11: .AcquireRelease is acq_rel and .Sequential is seq_cst.
-//   load              .Relaxed, .Acquire, .Sequential
-//   store             .Relaxed, .Release, .Sequential
-//   compare_exchange  `success`: any order; `failure`: .Relaxed, .Acquire,
-//                     .Sequential
-//   rmw               any order
-//   fence             .Acquire, .Release, .Sequential
+// Each instruction takes, after its order, a proposition that the order is
+// one it admits, which computes on the key: a call at another order fails that
+// hole (concurrency.md, Orders). `success` of compare_exchange and the order of
+// read_modify_write admit any order.
 
 public MemoryOrder = ghost type { public Relaxed, public Acquire, public Release, public AcquireRelease, public Sequential };
 
@@ -64,6 +62,63 @@ public Writes = function (order: MemoryOrder) -> Bool {
         .Release { .Yes }
         .AcquireRelease { .Yes }
         .Sequential { .Yes }
+    }
+};
+
+// The orders a load admits: it reads, so it does not release.
+public LoadOrder = function (order: MemoryOrder) -> proposition Type {
+    match order {
+        .Relaxed { Unit }
+        .Acquire { Unit }
+        .Release { Empty }
+        .AcquireRelease { Empty }
+        .Sequential { Unit }
+    }
+};
+
+// The orders a store admits: it writes, so it does not acquire.
+public StoreOrder = function (order: MemoryOrder) -> proposition Type {
+    match order {
+        .Relaxed { Unit }
+        .Acquire { Empty }
+        .Release { Unit }
+        .AcquireRelease { Empty }
+        .Sequential { Unit }
+    }
+};
+
+// The orders the read of a compare and exchange that fails admits: it reads
+// and writes nothing, so it does not release.
+public FailureOrder = function (order: MemoryOrder) -> proposition Type {
+    match order {
+        .Relaxed { Unit }
+        .Acquire { Unit }
+        .Release { Empty }
+        .AcquireRelease { Empty }
+        .Sequential { Unit }
+    }
+};
+
+// The orders a fence admits: one that acquires, releases, or both.
+public FenceOrder = function (order: MemoryOrder) -> proposition Type {
+    match order {
+        .Relaxed { Empty }
+        .Acquire { Unit }
+        .Release { Unit }
+        .AcquireRelease { Empty }
+        .Sequential { Unit }
+    }
+};
+
+// The orders the one writer of a rising cell stores at: it publishes what it
+// has seen.
+public RiseStoreOrder = function (order: MemoryOrder) -> proposition Type {
+    match order {
+        .Relaxed { Empty }
+        .Acquire { Empty }
+        .Release { Unit }
+        .AcquireRelease { Empty }
+        .Sequential { Unit }
     }
 };
 
@@ -460,8 +515,10 @@ public released_unpair = tracked function (
 // and gives nothing: the call leaves it out. Nothing of the call fixes its `P`
 // or its `Q` then, so each has the default Unit.
 
+#[role(fence)]
 public external fence: function (
     order: constant MemoryOrder,
+    admitted: FenceOrder(order) = _,
     P: tracked Type = Unit,
     Q: tracked Type = Unit,
     thread: ThreadId = _,
@@ -682,9 +739,11 @@ public Acquired = function (order: MemoryOrder, seen: View, now: View, thread: T
 // invariant is open: one instruction, among calls of tracked functions.
 
 // A load. It gives the value of some write `r`, and not the state of the cell.
+#[role(load)]
 public external load: function (
     at: Pointer(u64),
     order: constant MemoryOrder,
+    admitted: LoadOrder(order) = _,
     id: Name = _,
     rule: function (value: u64) -> Phase = _,
     value: ghost u64 = _,
@@ -713,10 +772,12 @@ public external load: function (
 // A store, by the holder of the Turn. The new write, `next`, is the last. A
 // store does not read: its write does not carry the view of the write before
 // it, and what the old value guarded stays under its old stamp.
+#[role(store)]
 public external store: function (
     at: Pointer(u64),
     value: u64,
     order: constant MemoryOrder,
+    admitted: StoreOrder(order) = _,
     id: Name = _,
     rule: function (value: u64) -> Phase = _,
     old: ghost u64 = _,
@@ -798,12 +859,14 @@ public Exchanged = function (
 
 // A compare and exchange, from an .Open value: `open`. It gives `found`, the
 // value that was there, and `ok`, whether it is the one expected.
+#[role(compare_exchange)]
 public external compare_exchange: function (
     at: Pointer(u64),
     expected: u64,
     desired: u64,
     success: constant MemoryOrder,
     failure: constant MemoryOrder,
+    admitted: FailureOrder(failure) = _,
     id: Name = _,
     rule: function (value: u64) -> Phase = _,
     value: ghost u64 = _,
@@ -884,6 +947,7 @@ public ReadModifyWriteFits = function (operation: ReadModifyWrite, value: Natura
 // .Held value every write that is not the last has a write right after it, so
 // the update read the last. `count_rule_is_never_held` is erased, and the checker
 // proves it by a split on what the rule decides (lang.md 3.2).
+#[role(read_modify_write)]
 public external read_modify_write: function (
     at: Pointer(u64),
     by: u64,
@@ -999,6 +1063,7 @@ public external sequential_unshare: tracked function (
 // write: a sequential cell publishes nothing.
 
 // A load. It gives the state of the cell.
+#[role(sequential_load)]
 public external sequential_load: function (
     at: Pointer(u64),
     id: Name = _,
@@ -1024,6 +1089,7 @@ public external sequential_load: function (
 
 // A store, by any thread: its write is put after the last write, so the cell
 // holds `value`.
+#[role(sequential_store)]
 public external sequential_store: function (
     at: Pointer(u64),
     value: u64,
@@ -1063,6 +1129,7 @@ public swapped = function (
 
 // A compare and exchange. It gives `found`, which is the state, and `ok`,
 // whether it is the one expected.
+#[role(sequential_compare_exchange)]
 public external sequential_compare_exchange: function (
     at: Pointer(u64),
     expected: u64,
@@ -1092,6 +1159,7 @@ public external sequential_compare_exchange: function (
 // An update in place by `operation`. It gives the value that was there, which is the
 // state, and the cell holds `read_modify_write_value` of the state and `by`. `fits` is what
 // `read_modify_write` owes. There is no rule and no Turn, so nothing is asked of one.
+#[role(sequential_read_modify_write)]
 public external sequential_read_modify_write: function (
     at: Pointer(u64),
     by: u64,
@@ -1219,9 +1287,11 @@ public external risen: tracked function (
 
 // A load, as `load` of a Cell: the value of some write `r`, which is at most
 // the state.
+#[role(rise_load)]
 public external rise_load: function (
     at: Pointer(u64),
     order: constant MemoryOrder,
+    admitted: LoadOrder(order) = _,
     id: Name = _,
     value: ghost u64 = _,
     w: Write = _,
@@ -1252,10 +1322,12 @@ public external rise_load: function (
 // the view of the thread after it. .Sequential gives what .Release gives, and
 // the machine's order of a sequential store, which a load at .Sequential
 // after it in the thread does not pass.
+#[role(rise_store)]
 public external rise_store: function (
     at: Pointer(u64),
     value: u64,
     order: constant MemoryOrder,
+    admitted: RiseStoreOrder(order) = _,
     id: Name = _,
     old: ghost u64 = _,
     w: Write = _,

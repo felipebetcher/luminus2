@@ -61,7 +61,7 @@
 //! uses of its local (`spent`). Space: one event for each part
 //! written in a counted position, and each use by its local.
 
-use luminus_terms::{Class, Kind, Kinded, Member};
+use luminus_terms::{Class, Instruction, Kind, Kinded, Member};
 
 use crate::rules::action::{FunctionMark, Leaned, Ran, Reason, Verdict};
 use crate::rules::check::Check;
@@ -176,6 +176,18 @@ pub enum FaultKind {
     /// `held` stands on a value that is no name held in the program: the
     /// value is not known filled (`language/memory.md`, Arrays, in hand).
     NotInHand,
+    /// While the `Opened` of an invariant that is not `.Local` is held,
+    /// something runs that is no instruction on values and no one
+    /// atomic instruction: another call that runs, a second instruction,
+    /// a loop; or a call that runs takes one (`language/concurrency.md`,
+    /// Invariants). `other` is where the `Opened` was given.
+    StepWhereOpened,
+    /// A function type that runs takes or gives an `Opened`: only tracked
+    /// functions pass one on.
+    OpenedPassed,
+    /// While the `Opened` of a `.Sequential(cells)` invariant is held, an
+    /// instruction on memory is not a sequential one at one of `cells`.
+    InstructionNotAdmitted,
 }
 
 impl FaultKind {
@@ -442,6 +454,12 @@ pub(crate) enum Obligation<U> {
         mark: Option<Class>,
         type_: Value<U>,
     },
+    /// A binder in the program of a function type that runs, or its
+    /// result, holds no `Opened` (`language/concurrency.md`, Invariants).
+    NoOpened {
+        mark: Option<Class>,
+        type_: Value<U>,
+    },
     /// A binder written `linear` holds a value that is in the program.
     InProgram {
         type_: Value<U>,
@@ -475,6 +493,10 @@ pub(crate) enum Obligation<U> {
         given: bool,
     },
 }
+
+/// An instruction of the target a call is, with the address a
+/// sequential one is given (`Known::Instruction`).
+pub(crate) type Instructed<U> = (Instruction, Option<Value<U>>);
 
 /// What a part is given to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -611,6 +633,11 @@ pub(crate) enum Event<U, P> {
         no_term: bool,
         /// Whether what is called is an action that runs.
         runs_action: bool,
+        /// Whether the callee is a function that runs.
+        runs: bool,
+        /// The instruction of the target the callee is, where it is one,
+        /// with the address a sequential one takes.
+        instruction: Option<Instructed<U>>,
         place: P,
     },
     /// A reason the member in work is an action, where this runs.
@@ -1770,13 +1797,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// rule: a call that is no term gives a new value, and stands only
     /// where code runs. `members` are those not decided yet that the
     /// verdict leans on; `runs_action` says the callee is an action that
-    /// runs.
+    /// runs, and `runs` that it is a function that runs and no label it
+    /// jumps to.
     pub(crate) fn called(
         &mut self,
         kind: Kind,
         verdict: Verdict,
         members: &[Leaned<R::Unknown>],
-        runs_action: bool,
+        (runs_action, runs): (bool, bool),
+        instruction: Option<Instructed<R::Unknown>>,
     ) {
         let place = self.count.place;
         match verdict {
@@ -1801,12 +1830,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let no_term = verdict == Verdict::NoTerm;
         let erased = kind == Kind::Erased;
         let checked = kind == Kind::Checked;
-        if erased || no_term || checked {
+        if erased || no_term || checked || runs {
             self.log(Event::Call {
                 erased,
                 checked,
                 no_term,
                 runs_action,
+                runs,
+                instruction,
                 place,
             });
         }
@@ -2222,6 +2253,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Obligation::Unchosen { mark, type_ } => (self.holds_chosen(type_)?
                 && self.held(mark, type_, Held::Linear)? != Held::Ghost)
                 .then_some(FaultKind::ChosenInProgram),
+            Obligation::NoOpened { mark, type_ } => (self.holds_opened(type_)?
+                && self.held(mark, type_, Held::Linear)? != Held::Ghost)
+                .then_some(FaultKind::OpenedPassed),
             Obligation::InProgram { type_ } => (self.class_of(type_)?.in_program
                 == crate::rules::class::Answer::No)
                 .then_some(FaultKind::ClassDoesNotBelong),

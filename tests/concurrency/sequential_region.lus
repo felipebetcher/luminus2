@@ -1,0 +1,135 @@
+// concurrency.md, A sequential invariant: while the `Opened` of a
+// `.Sequential(cells)` invariant is held, its one instruction is a
+// sequential one at an address of `cells` (LUS4029).
+(Pointer, Part) = std.memory;
+(Name) = std.logical;
+(Invariant, Mask, ThreadId, Stake, open, close) = std.invariant;
+(View, In, At, Seen, SequentialCell, Cell, Phase, Write, Wrote, Acquired, ViewLessOrEqual, sequential_load, load, at_elimination) = std.atomic;
+load_inside = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    at: Pointer(u64),
+    handle: Invariant(name, P, .Sequential([at]), 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    id: Name,
+    value: ghost u64,
+    part: Part,
+    before: View,
+    cell: SequentialCell(at, id, value),
+    seen: Seen(at, id, part),
+    saw: In(before),
+) -> (
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    now: View,
+    cell: SequentialCell(at, id, value),
+    seen: At(Seen(at, id, part), now),
+    saw: In(now),
+    got: u64,
+) {
+    (inside, opened) = open(handle = handle);
+    (got = got, now = now) = sequential_load(at = at);
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, now = now, cell = _, seen = _, saw = _, got = got)
+};
+// One instruction for the region.
+load_twice = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    at: Pointer(u64),
+    handle: Invariant(name, P, .Sequential([at]), 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    id: Name,
+    value: ghost u64,
+    part: Part,
+    before: View,
+    cell: SequentialCell(at, id, value),
+    seen: Seen(at, id, part),
+    saw: In(before),
+) -> (
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    now: View,
+    cell: SequentialCell(at, id, value),
+    seen: At(Seen(at, id, part), now),
+    saw: In(now),
+    got: u64,
+) {
+    (inside, opened) = open(handle = handle);
+    (got = first, now = middle) = sequential_load(at = at);
+    at_elimination();
+    (got = got, now = now) = sequential_load(at = at); //~ ERROR LUS4024
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, now = now, cell = _, seen = _, saw = _, got = got)
+};
+// The address is not one of the cells.
+load_elsewhere = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    at: Pointer(u64),
+    other: Pointer(u64),
+    handle: Invariant(name, P, .Sequential([at]), 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    id: Name,
+    value: ghost u64,
+    part: Part,
+    before: View,
+    cell: SequentialCell(other, id, value),
+    seen: Seen(other, id, part),
+    saw: In(before),
+) -> (
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    now: View,
+    cell: SequentialCell(other, id, value),
+    seen: At(Seen(other, id, part), now),
+    saw: In(now),
+    got: u64,
+) {
+    (inside, opened) = open(handle = handle);
+    (got = got, now = now) = sequential_load(at = other); //~ ERROR LUS4029
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, now = now, cell = _, seen = _, saw = _, got = got)
+};
+// An atomic load is no sequential instruction.
+load_atomic = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    at: Pointer(u64),
+    handle: Invariant(name, P, .Sequential([at]), 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    id: Name,
+    rule: function (value: u64) -> Phase,
+    value: ghost u64,
+    w: Write,
+    part: Part,
+    before: View,
+    cell: Cell(at, id, rule, value, w),
+    seen: Seen(at, id, part),
+    saw: In(before),
+) -> (
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    now: View,
+    cell: Cell(at, id, rule, value, w),
+    seen: At(Seen(at, id, part), now),
+    saw: In(now),
+    got: u64,
+) {
+    (inside, opened) = open(handle = handle);
+    (got = got, now = now) = load(at = at, order = .Sequential); //~ ERROR LUS4029
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, now = now, cell = _, seen = _, saw = _, got = got)
+};

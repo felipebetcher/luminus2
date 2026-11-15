@@ -163,6 +163,8 @@ A test of what the compiler says of a program is a program of
   and decided equality.
 - `tests/constants/`: keys, constants and what the checker computes.
 - `tests/memory/`: layouts, addresses and cells.
+- `tests/concurrency/`: invariants, what an atomic region admits and the
+  orders of the atomic instructions.
 - `tests/externals/`: what crosses to C, and one C type for each
   symbol.
 - `tests/traits/`: the table of instances, the functions of operations
