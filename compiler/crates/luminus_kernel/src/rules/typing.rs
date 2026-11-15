@@ -679,6 +679,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let former = self.state.region.rigids[rigid.0];
+        // A class of a quotient has no field: only a `match` reads it.
+        if self.is_known(former.global(), |known| {
+            matches!(known, luminus_terms::Known::Quotient { .. })
+        }) {
+            return Ok(None);
+        }
         let Some(Declaration::Former { parameters, .. }) =
             self.state
                 .declaration(&self.run, former.global(), Part::Kind)

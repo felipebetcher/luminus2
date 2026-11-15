@@ -25,10 +25,11 @@ both = function (counted: Counted) -> Counted {
     counted
 };
 
-// The error is at the use whole.
+// A fact of it that the fields as they are do not hold is decided at
+// the use whole, and refused there.
 wrong = function (counted: Counted) -> Counted {
     mutable counted.size = 7;
-    counted //~ ERROR LUS2001
+    counted //~ ERROR LUS3001
 };
 
 // A part that writes a field gives the record on its way out.

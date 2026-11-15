@@ -747,14 +747,18 @@ fn a_record_is_taken_apart_by_its_fields_alone() {
         refused(member, Wrong::RecordMatched)
     );
 
-    // A field of what is no record, and a tuple where no tuple type is
-    // expected.
+    // A field of a value whose constructor nothing tells: a variable of a
+    // type of several, which no branch refined; and a tuple where no
+    // tuple type is expected.
     let mut builder = TermBuilder::new();
     let member = builder.reserve();
     let natural = naturals.type_(&mut builder);
-    let two = naturals.number(&mut builder, 2);
-    let field = builder.projection(two, 0);
-    builder.define(member, natural, field);
+    let type_ = arrow(&mut builder, &[natural], natural);
+    let made = builder.bind();
+    let variable = builder.variable(made);
+    let field = builder.projection(variable, 0);
+    let body = builder.function(Kind::Erased, &[(made, binder(natural))], field);
+    builder.define(member, type_, body);
     assert_eq!(
         admit(&mut kernel, builder),
         refused(member, Wrong::NotARecord)
