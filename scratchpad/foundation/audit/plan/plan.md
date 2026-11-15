@@ -215,31 +215,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **Size.** L, about 3,000 lines (`s3 f3`: small to medium, about 300
   lines of `tokens/`; the library's instances come on top).
 
-#### 27. Casts
-
-- **Subject.** 1.5:
-  - a cast along any function, a variable or a stuck call included;
-  - a cast along a decided equation, in code that runs;
-  - a later argument cast along a differing position;
-  - `.Reflexivity` accepted by the hole;
-  - an equation at `List(Content(T))` proves nothing at `Array(T, n)`.
-- **Compiler.** The casts of `casts.rs` (`transport`, `cast_over`,
-  `family_of`) and `equality.rs`.
-- **Rows.**
-  - a6.23, a6.24: `a6/p2/casts.lus`.
-  - a6.15: `a6/p2/dependent.lus`.
-  - a6.14: `a6/p2/reflexive.lus`.
-  - a6.18: `a6/p2/arrays_as_lists.lus`.
-- **From the library (#965).** Two more rows:
-  - a token whose type goes through a definition (`Token` unfolding to
-    `Own`), cast inside a tracked function, is LUS4002 (logical 271):
-    `library/programs/tracked_cast.lus`;
-  - a constructor value is cast along a hypothesis as a variable is
-    (linked_list 456): `library/programs/cast_of_a_constructor.lus`.
-- **Library and model.** None.
-- **Needs.** Unit 18.
-- **Size.** L, about 3,000 lines.
-
 #### 28. Shared equalities and inversion
 
 - **Subject.** 1.5:
@@ -1158,7 +1133,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | The engine over the count's log: one walk, an `Analysis` at fixed hooks (`uses.rs`, `closed.rs`, `runs.rs`, `region.rs`) | kernel `rules/replay.rs` | 21 (done) | 12 (what may not end), 19 (LUS4028), 40 (captures), 44 |
 | The atomic region: `Known::Opened`, `Known::Instruction`; `Check::called` with `(runs_action, runs)` and the instruction; `walk::Holds(Sought)`; `Check::jumps_to`; `Paths::never_returns` | kernel | 21 (done) | 19, 40, 44, 60 |
 | A proof as parts, written once (`deciders::proved`, `Goal::part`, `ProofStep.names`); proof by cases, a stage after any decider that fails, with the bounds of each atom before the product (`cases.rs`); a disjunction (`disjunction.rs`); `Check::constructors_split`; `decide(P)` (`decide.rs`, `decision_value`) | elab `deciders.rs`, `cases.rs`, `disjunction.rs`, `decide.rs`; kernel | 24 (done) | 25, 27, 28, 30, 31, 32 |
-| Where a part meets its expected type, one place (`expression::checked`); any value read as a function applied to its arguments (`Check::application`), with a path of `Step`s (`Unfold`, `Function`, `Argument`) for `at_path` and `replaced`; a decided equation decided once, apart, and written back where the cast reads it | elab `expression.rs`, `casts.rs`; kernel | 27 | every form; 28, 30, 38 |
+| Where a part meets its expected type, one place (`expression::checked`); any value read as a function applied to its arguments (`Check::application`), with a path of `Step`s (`Unfold`, `Function`, `Argument`) for `at_path` and `replaced`; a decided equation decided once, apart, and written back where the cast reads it; an equation goal stated in one place, only where both sides are of the type (`casts::equation_goal`, with the kernel's `Check::converts_levels_aside`) | elab `expression.rs`, `casts.rs`; kernel | 27 (done) | every form; 28, 30, 38 |
 | One budget for a goal and every goal asked under it (`Searching`), spent by the questions of cases and every arithmetic search; `luminus_decide::decide(problem, &mut budget)`, measured in word operations (`Limits::operations`, `Integer::words`, `Rational::words`); a failure that reads an unsolved unknown waits and is not split | elab `elaboration.rs`; `luminus_decide`; kernel `run.rs` | 24 (done) | 28, 30, 31, 32, 43 |
 | What a run reports: an error of a file reached only through a root is reported where a definition of the paths that failed rests on it (a mention, a role a form reads, a lemma whose rule is on a head it mentions), once, at its place, with a note (`errors.md`, What a run reports) | `luminus_cli/src/check.rs` (`reached_failures`) | 51a (done) | 25 (a hole rests on the failed instances it searched), 51 |
 | `Head`: a declared former, or a value that does not reduce (a variable, a chain of fields and calls such as `A.Owned`), in `Asked`, `unify::Token` and `addresses::Root::Head`; `candidates` and `at_class` take `asked.key()`; `role_head(check, Role)`; the open arguments of a request matched as one pattern (`request.rs`, `matching`); the kernel's `given_last` and `fill` (a key binder is not given last) | elab `tokens/`, `unify.rs`, `addresses.rs`; kernel | 16b (done) | 26, 33, 34, 35, 47 |
@@ -1267,11 +1242,12 @@ lane is a chain: a unit starts when the unit before it in its lane has
 landed, and when its other needs have landed, named in brackets. Two
 units in different lanes do not rewrite the same large file at the same
 time. Where they meet, it is in a few lines. Done, and so out of the
-lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
+lanes: units with no section left.
 
 1. **Copies and cells:** 39 → 36 [33] → 38 [32, 33] → 49 [25]
 2. **The search:** 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
-3. **Decisions:** 28 → 30 → 31 → 32 → 50
+3. **Decisions:** 28 → 30 → 50
+6. **Rules:** 31 → 32 (31 needs only 17 and 24, both done, so it can start now)
 4. **The count:** 11b → 19 [25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
 5. **Numbers and roles:** 25 → 29 → 43 → 44 [20, 40] → 46 [45]
 
@@ -1290,7 +1266,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 11b, 25, 27, 28 and 39 run.
+Today 11b, 25, 28 and 39 run; 31 can start.
 
 ### Where to start the research, by unit
 
