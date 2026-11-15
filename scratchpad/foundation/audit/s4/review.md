@@ -503,11 +503,17 @@ the stages around them were not made one.
   (`Plain`), filing the instance under the wrong slot and writing it as
   one call with too many arguments. Fixed in that walk
   (`operators.rs`, a judgment read by `judgment_goal` before its
-  definition unfolds, one call for each function type). **[code]** One
-  case: the head of a goal is read a step at a time by the driver of
-  deciders (`deciders.rs`, `at_head`), and one function type is one
-  function in `solve_proof` (unit 18's fix); the table holds a third
-  copy of each.
+  definition unfolds, one call for each function type). **[code]** That
+  fix was a third copy of a reading the driver of deciders (`at_head`)
+  and the kernel's `judgment_goal` each held. Unit 20 then made one
+  reader (`2d13d55`, in its landing): `Check::goal_head` (kernel
+  `shape.rs`) reads a goal a step at a time, gives each function type on
+  the way to the caller and stops at the head the caller names, and
+  answers `GoalHead::{Stopped, Waits, Result}`; the loops of
+  `judgment_goal`, `reading.rs` `goal_function`, the deciders' `opened`,
+  `at_head` and `answers`, `decide::head`, `operators` `applied` and
+  `state_instance` call it. **[report]** Reached the mechanism; to read
+  once it is on `main`.
 - Open, unit 32 (`library/programs/filled_slice_kernel.lus`, traced by
   unit 63): `Check::is_closed` counts a local that has a value as a
   variable, and `quote_closed` writes it as its value, so the search
