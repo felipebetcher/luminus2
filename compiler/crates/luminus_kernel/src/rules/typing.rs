@@ -1763,7 +1763,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // A key of a call that is compiled, and a binder chosen at
         // compile time, is given a value the checker computes
         // (`constant.rs`).
-        let compiled = !erased && to == Given::Binder && self.compiled_here(telescope.kind());
+        let compiled = !erased && to == Given::Binder && self.compiled_here();
         // Each argument in the program of a function the checker runs is
         // a value it computes (`language/values.md`, Functions the
         // checker runs).

@@ -2276,17 +2276,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.fault(FaultKind::CalledThroughMayNotEnd, None, None);
     }
 
-    /// Whether a call here of a callee of `kind` is compiled
-    /// (`language/values.md`, Keys): its callee runs, and it stands where
-    /// code runs, which the positions around say. A value held `ghost` by
-    /// the class of its type alone is no position where nothing is
-    /// compiled. A tracked function emits no code, and nothing in its body
-    /// or in that of a function the checker runs is compiled. O(1).
-    pub(crate) fn compiled_here(&self, kind: Option<Kind>) -> bool {
-        kind != Some(Kind::Tracked)
-            && self.count.erased == 0
-            && self.count.checked == 0
-            && self.count.tracked == 0
+    /// Whether a call here is compiled where its callee runs
+    /// (`language/values.md`, Keys): it stands where code runs, which the
+    /// positions around say. A value held `ghost` by the class of its type
+    /// alone is no position where nothing is compiled. Nothing in the body
+    /// of a tracked function or of a function the checker runs is
+    /// compiled. A tracked callee, which emits no code, is told by where
+    /// its arguments go (`Given::TrackedBinder`). O(1).
+    pub(crate) fn compiled_here(&self) -> bool {
+        self.count.erased == 0 && self.count.checked == 0 && self.count.tracked == 0
     }
 
     /// `join` says the function is that of a join point: its body may
