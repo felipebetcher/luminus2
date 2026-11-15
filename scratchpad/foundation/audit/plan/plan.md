@@ -2155,7 +2155,7 @@ but none of these builds the compiler.
 
 | Stage | Units | Hours |
 |---|---|---|
-| 1. Defects | 19 (1 to 16, 6b, 16b, and 22) | about 48.5 |
+| 1. Defects | 19 (1 to 16, 6b, 16b, and 22) | about 48 |
 | 2. The checker whole | 34 (17 to 51, less 22) | about 94 |
 | 3. The cache | 4 (52 to 55) | about 12 |
 | 4. Code generation | 6 (56 to 61) | about 18 |
