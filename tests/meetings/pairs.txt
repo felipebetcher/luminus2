@@ -16,14 +16,14 @@ indexed-type      p p r p p p p p r r p p p p
 some-type         p r r r p r . p r r . r p p p
 cast              p r r r r r p p r r p r r p p r
 hypothesis        p p r p p r p p r . p r p p p . r
-quotient          p r r r r r . r r . . r r p . . r .
+quotient          p r r p r r . r r . . r r p . . r .
 computation       p r r r r r . p r r p . r p . . p . .
 proposition       p p p p p p p p p p p p p p p r p p p .
 level             p r r p p p p p p p p p p p p p p p p p p
 used-once         p p p p p p p p p r p p p p p p r p . . p p
 ghost             p p p p p p p p p r p p p p p p p p p . p p p
 action            p p p p p p p p p p p p p p p r p p p p p p p p
-number            p p p p p p p p p p p p p p p . p p . p p p p p p
+number            p p p p p p p p p p p p p p p . p p p p p p p p p
 constant          p r r p p r p p p r p p p p p . r . . . p p p p p p
 trait             p r r p p r p p r r p p p p p . r p . r p p p p p p p
 loop              p r r p r p p p r r p r p p r r r r r r p p p p p p p p
