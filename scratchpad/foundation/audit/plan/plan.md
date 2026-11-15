@@ -175,6 +175,17 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   bytes, and no message says so. Unit 7's session lost time to it. A
   message that refuses such a value where bytes are asked names its class
   and why.
+- **From units 12 and 4.**
+  - Where a call of a loop does not fit the telescope, its LUS2001 is
+    blamed on an end of the `match` (the `.Zero` branch), not on the call.
+    The mark in `tests/loops/telescope.lus` follows where it is reported
+    today, and turns with this unit.
+  - LUS5002 for a misplaced `break` where nothing runs still says "in code
+    that runs".
+  - One fault kind, `MatchWithNothingToLookAt`, now covers both cases of
+    LUS4003 (unit 4). Its message keeps this unit's `type_` field, and the
+    "ghost" sentence only where the value is not in the program, as the two
+    units agreed.
 - **Library and model.** None.
 - **Needs.** Nothing.
 - **Why it comes third.** Every later unit pays for it. In #965's first
@@ -544,6 +555,9 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
     promote, and it crosses. Unit 7 refuses a variant there with
     LUS6013 (`luminus_kernel/src/rules/crossing.rs`,
     `tests/externals/variadic.lus`), and the test changes with the rule.
+- **From unit 4.** `Check::alone` keeps the old answer for a `type` of one
+  constructor even where that constructor is never built. It should give
+  none, as `Check::built` does. This unit is its first new caller.
 - **Library and model.** None.
 - **Needs.** Unit 9.
 - **Size.** L, about 3,000 lines. No precedent: it is a new pass.
@@ -696,6 +710,15 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **From unit 13.** A token that a call inside a nested block gives back
   is lost (LUS4018): `a2/p2/meet_tokens_leave.lus`, `by_call`, part of
   a2.16. Twenty lines of `tests/meetings/waits.txt` wait on it.
+- **From unit 12.**
+  - `loops::label` now takes a part from anywhere in its statement.
+  - The meeting's result type named its fields by the elaborator's scope
+    depth, one binder short of the writer's depth before a join point
+    enters. Unit 12 fixed the instance in `meetings.rs`. Nothing makes the
+    two depths agree, so the same mistake can be written again. This unit
+    gives the depth a type, so that one cannot be passed where the other is
+    asked. Its program is unit 12's `tests/loops/telescope.lus`, which
+    stands.
 - **Library and model.** None.
 - **Needs.** Unit 11.
 - **Size.** M, about 2,500 lines. Phase 24c, the same mechanism, was
@@ -728,6 +751,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a4.29, a defect: `a4/m2/mend_named.lus`.
   - Also: `s3/probes/made4.lus`, and the program of a call that takes no
     token.
+- **From unit 4.** The search opens a `tracked` value only where its
+  constructor holds the token directly as a field. A deeper token is
+  reached only when each level is itself opened so. One walk down the
+  fields reaches it at any depth.
 - **Library and model.** None.
 - **Needs.**
   - Unit 11.
@@ -951,6 +978,9 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a5.29: a `.Sequential(cells)` invariant using the wrong
     instruction.
   - a5.35: `a5/m2/orders_hole.lus`.
+- **From unit 4.** No operator of the oracle's mutants targets the excuse of
+  an ended path in the count. The engine over the log is where such an
+  operator is written.
 - **Library and model.**
   - The roles of the atomic and sequential instructions in `atomic.lus`.
   - `LoadOrder` and the other order propositions.
@@ -1458,6 +1488,18 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   `Logs` because it holds no values. It goes with the split of
   `loops.rs`: it is read from the `Context` of frames, or kept in `Logs`
   if an attempt can change it.
+- **From unit 12.**
+  - Possible defect, untested: inside a loop, a plain binding `i = q`
+    that shadows a written variable is passed at a call as the current
+    value. `syntax.md`, Blocks, says a binding hides a name and does not
+    write it. The unit writes the program first.
+  - Not built: a call that comes back (`values.md`, `loop`, Where nothing
+    runs; a3.23) inside a `tracked` function.
+  - The kernel lets the next function rule claim a join point's binders,
+    and decides which function is "the body awaited" by order. Unit 12
+    fixed the instance (`read_back` in `writer/writes.rs` holds the
+    awaited body). The awaited body becomes a value the rule is given,
+    not a position, so a function written back cannot claim it.
 - **Library and model.** None.
 - **Needs.** Units 15, 16 and 28 (for `fill`).
 - **Size.** L+, about 4,000 lines (`s3 f5`: "large, but it replaces the
@@ -1898,13 +1940,20 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | The table of attributes: names, places, arguments | elab `attributes.rs` | 1 (done) | 2 `budget`, 3 `polarity`, 17 `role`, 19 `property` and `reaches`, 25 `instance`, 29 `unfold_closed`, 42 `log` |
 | `not_built` (LUS9004 with its section) | elab `expression.rs` | 2 | every unit that builds a form removes its call |
 | `Limits` and the budgets of the run | kernel `run.rs` | 2 | 24 (splits), 43 (measures), 50 (options of the command) |
-| `Context` (frames), `Unknowns` (trail), `Logs` (absorb, truncate) | elab `context.rs`, `unknowns.rs`, `logs.rs` | 11 (done) | 12, 13, 15, 16, 18 (the attempt's mark), 40, 41 |
+| `Context` (frames, `FunctionBody` hiding the loops around), `Unknowns` (trail), `Logs` (absorb, truncate) | elab `context.rs`, `unknowns.rs`, `logs.rs` | 11 (done), 12 (`FunctionBody`) | 13, 15, 16, 18 (the attempt's mark), 40, 41 |
+| A label's entry taking a part from anywhere in its statement; what a part hands out (`read_after`, with the written names its types mention) | elab `loops.rs` (`label`, `read_after`) | 12 (done) | 15, 41 |
+| A value taking its type where nothing is asked: a block's value and a `break`'s | elab `expression.rs` (`takes_its_type`) | 12 (done) | 15, 41 |
+| `Run::bound_as`; `holds_bound` (a `Result`, not for a binding in front) | kernel `run.rs`, `typing.rs` | 12 (done) | 15, 41 |
 | The table of shapes of a `type` nothing binds; `Elaborated::types` | elab `local.rs`, `elaboration.rs` (`shapes`), `names.rs` | 6 (done) | 6b, 55 (a verdict kept by shape) |
 | The C prototype and what does not cross | kernel `crossing.rs` (`Prototype::refusals`), elab `crossing.rs` (symbols) | 7 (done) | 10 (at each copy), 49 (LUS6015), 54 (symbols in the block), 59, 60 |
 | The walk of a type: decomposition, driver, memo, polarity | kernel `walk.rs` | 3 | 4 (can be built), 5 (holds a type), 19 and 20 (declared leaves), 39 (layout), 44 (`Obligations` of its thread) |
 | `needs_tag`, with its own memo | kernel `matching.rs` | 3 | 4, 38 |
-| What can be built: `Check::built(type)`, `Check::constructors_built(node)`, `Check::alone(type) -> Option<u32>` | kernel | 4 | 10, 37, 39 |
-| The one reader of entries | elab `call.rs` | 8 | 16 (binders the search fills), 25 (instance binders), 40 (lambdas) |
+| What can be built, a property of the walk (never, waits, yes; `Property::either`): `Check::built`, `Check::constructors_built`, `Check::constructor_built`, `Check::alone` | kernel `built.rs`, `matching.rs` (`alone`) | 4 (done) | 10, 16, 37, 39 |
+| A value taken apart in front of its statement, any constructor | elab `front.rs` (`taken_apart`) | 4 (done) | 16, 26, 34 |
+| The one reader of entries, by place; LUS2058, LUS2059 and their fixes | elab `call.rs` | 8 (done) | 16 (binders the search fills), 25 (instance binders), 40 (lambdas) |
+| Bringing an older program in line with the rule of entries | `scratchpad/foundation/fix_entries.py` (`tests/CLAUDE.md`) | 8 (done) | every unit that moves an audit program into `tests/` |
+| A site read whole: `Read::of_site` gives `OfSite { path, mentioned }` | `luminus_terms`, kernel `level.rs` | 6b (done) | every reader of a site, the oracle's copy |
+| The stack's limit bounds the stacks in use, reset with the budgets at each definition (`Check::within`) | `luminus_structures/src/stack.rs` | 6b (done) | 52 |
 | `Place { root, steps }` and its three consumers | elab `places.rs` | 13 | 14, 26 (forgetting at an index), 36, 37, 38, 46 (a static root), 47 (bytes) |
 | The registry of roles: `Role`, `Elaboration::role`; the expected type of a role (17b) | elab `library.rs`, `names.rs`, `definition.rs` (`state_known`) | 17, 17b | every unit that reads a member of the library: 18 to 21, 23, 25, 26, 31, 32, 35, 42 to 47 |
 | The printer of core terms, and `data` a test reads | `luminus_diagnostics`, kernel `writer/quote.rs` | 22 | every unit after it writes its messages through it |
