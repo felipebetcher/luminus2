@@ -1,7 +1,7 @@
 // tokens.md, The search: the head of a request is what its type reduces
 // to: a declared former, a type variable, or a projection of a key record
 // that does not reduce. Each request below is answered.
-(Pointer, Part, Access) = std.memory;
+(Pointer, Access, Allocator) = std.memory;
 (Name) = std.logical;
 (Invariant, Kind) = std.invariant;
 
@@ -24,14 +24,8 @@ built = tracked function (x: Tok(0), y: Tok(1)) {
     publish(P = (a: Tok(0), b: Tok(1)));
 };
 
-// A field of a key record with an address and a part, chosen by its
-// address as an `Allocation` is.
-Allocator = free type {
-    public (
-        Instance: ghost Type,
-        Owned: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> tracked Type,
-    ),
-};
+// A field of a key record with an address and a part, `Owned` of the
+// library's `Allocator`, chosen by its address as an `Allocation` is.
 take = function (
     A: constant Allocator,
     instance: A.Instance,
