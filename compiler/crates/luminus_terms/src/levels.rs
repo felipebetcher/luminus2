@@ -14,7 +14,22 @@
 //!   one at most the other, by the variance of each;
 //! - the **defined** sites: the sort of a `type` stands at the `max` of the
 //!   levels of its fields and is no level of its own;
-//! - the **place** of each site, which gives the variance of its level.
+//! - the **place** of each site a term of a member writes, which gives
+//!   the variance of its level.
+//!
+//! **What a mention reads.** A mention of a member reads its block's
+//! sites only through the terms of its members: their sorts and
+//! mentions, and the paths under those, each made where a rule reads it.
+//! A site that only the check of the block writes beside its terms (what
+//! it states it read, `Block::rules`, and a value a proposer offered and
+//! did not write) is the block's own: no mention reads it but through a
+//! fact that ties it to a site a term writes, which names its path under
+//! that mention as any other. So a block has a level for its mentions
+//! only where a term of a member writes a site that is no constant
+//! (`has_levels`), and a mention of a block with none writes no site.
+//! This is Rocq's universes private to an opaque constant (Sozeau and
+//! Tabareau, "Universe polymorphism in Coq", ITP 2014): checked once with
+//! the constant, and no part of its instance.
 //!
 //! Whoever proposes a block writes the table and the kernel checks it. A
 //! lookup is O(log) of the entries of its kind; the space is the entries.
@@ -109,19 +124,23 @@ pub struct Levels {
     /// Sorted by site: the site, and its atoms as a range of `atoms`.
     defined: Vec<(Site, u32, u32)>,
     atoms: Vec<Atom>,
-    /// By the index of the site.
-    places: Vec<Place>,
+    /// By the index of the site; none for a site no term of a member
+    /// writes.
+    places: Vec<Option<Place>>,
+    /// Whether a term of a member writes a site that is no constant.
+    has_levels: bool,
 }
 
 impl Levels {
-    /// The table of these entries. `places` is by the index of the site.
+    /// The table of these entries. `places` is by the index of the site,
+    /// none for a site no term of a member writes.
     #[must_use]
     pub fn new(
         mut edges: Vec<Edge>,
         mut ranks: Vec<(Site, u32)>,
         pairs: &[One],
         defined_sites: Vec<(Site, Vec<Atom>)>,
-        places: Vec<Place>,
+        places: Vec<Option<Place>>,
     ) -> Self {
         edges.sort_unstable();
         // Of two edges between one pair of levels, the one that asks more.
@@ -161,6 +180,16 @@ impl Levels {
             defined.push((site, atoms.len() as u32, parts.len() as u32));
             atoms.extend(parts);
         }
+        // A sort defined as the `max` of nothing is the lowest level.
+        let constant = |index: usize| {
+            defined
+                .binary_search_by_key(&index, |defined| defined.0.index())
+                .is_ok_and(|found| defined[found].2 == 0)
+        };
+        let has_levels = places
+            .iter()
+            .enumerate()
+            .any(|(index, place)| place.is_some() && !constant(index));
         Self {
             edges,
             ranks,
@@ -168,6 +197,7 @@ impl Levels {
             defined,
             atoms,
             places,
+            has_levels,
         }
     }
 
@@ -221,21 +251,24 @@ impl Levels {
         Some(&self.atoms[start as usize..(start + count) as usize])
     }
 
-    /// Where a site stands.
+    /// Where a site stands; `Place::NOWHERE` for one no term writes.
     #[must_use]
     pub fn place(&self, site: Site) -> Place {
         self.places
             .get(site.index())
             .copied()
+            .flatten()
             .unwrap_or(Place::NOWHERE)
     }
 
-    pub fn places(&self) -> &[Place] {
+    pub fn places(&self) -> &[Option<Place>] {
         &self.places
     }
 
-    /// How many sites are defined at the lowest level alone.
-    pub(crate) fn constants(&self) -> usize {
-        self.defined.iter().filter(|defined| defined.2 == 0).count()
+    /// Whether a mention of a member of the block reads a level: a term
+    /// of a member writes a site that is no constant. O(1).
+    #[must_use]
+    pub fn has_levels(&self) -> bool {
+        self.has_levels
     }
 }

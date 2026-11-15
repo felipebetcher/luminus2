@@ -874,19 +874,18 @@ impl<'s> Elaboration<'s> {
     }
 
     /// The mention of a member of another block that the block states
-    /// it read beside its terms (`Block::rules`), once for each member.
-    pub(crate) fn stated_read(
-        &mut self,
-        block: &'s Arc<Block>,
-        member: Member,
-        sited: bool,
-    ) -> Term {
+    /// it read beside its terms (`Block::rules`), once for each member,
+    /// at a site of its own where that block has levels: it is typed at
+    /// its levels where it is read. No term of a member writes the site,
+    /// so it is no level a mention of this block reads (`luminus_terms`,
+    /// `Levels`).
+    pub(crate) fn stated_read(&mut self, block: &'s Arc<Block>, member: Member) -> Term {
         let key = (Arc::as_ptr(block) as usize, member);
         if let Some(mention) = self.rule_mentions.get(&key) {
             return *mention;
         }
         let target = self.import(block, member);
-        let (mention, site) = self.writer.state_read(target, sited && block.has_levels());
+        let (mention, site) = self.writer.state_read(target, block.has_levels());
         if let Some(site) = site {
             self.site_made(site);
         }
@@ -1124,21 +1123,15 @@ impl<'s> Run<'s> for Elaboration<'s> {
         stating: luminus_terms::Stating,
         named: Option<(&'s Arc<Block>, Member)>,
     ) -> Option<Term> {
-        // The lemma of a rule names itself; the block mentions it, at a
-        // site of its own where the lemma's block has levels, and states
-        // the mention: the kernel reads the rules stated and no other.
+        // The lemma of a rule names itself; any other read is of the member
+        // of the role the rule asks for. The kernel reads what is stated
+        // and nothing else.
         if let (luminus_terms::Stating::Rule, Some((block, member))) = (stating, named) {
-            return Some(self.stated_read(block, member, true));
+            return Some(self.stated_read(block, member));
         }
         let role = self.stating_role(stating, named)?;
         let (block, member) = self.role(role)?;
-        // `layout` is only evaluated, so its read instantiates no level: at
-        // a site of its own, it would be a level of the block that its
-        // members never read and every mention of them carries, which
-        // nothing ties, so that two mentions of one member are not shown
-        // one. Every other read is typed at its levels where it is read.
-        let sited = stating != luminus_terms::Stating::Layout;
-        Some(self.stated_read(block, member, sited))
+        Some(self.stated_read(block, member))
     }
 
     fn decided(&self, leaned: crate::front::Leaned) -> Option<bool> {

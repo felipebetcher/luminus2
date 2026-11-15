@@ -698,6 +698,17 @@ sorts at a path: the sites of the mentions on the way, then the site of
 the sort. A path is the level a full instance would write at the mention,
 named by where it is and made only where a rule reads it.
 
+A mention reads of a block what the terms of its members write: their
+sorts and mentions, and the paths under those. A site only the check of
+a block writes beside its terms, a member it states it read
+(`Block::rules`) or a value offered and not written, is the block's
+own, as the universes only an opaque proof names are in Rocq: no mention
+reads it but through a fact that ties it to a site a term writes. So a
+block has a level for its mentions only where a term of a member writes
+a site that is no constant (`luminus_terms`, `Levels::has_levels`), and
+a mention of a block with none writes no site: two mentions of one
+member are then one term.
+
 A site is no part of a structure. A builder writes it in the node of its
 mention or of its sort, so that the elaborator reads a site where it
 wrote one. A frozen block holds each structure once and the sites in a

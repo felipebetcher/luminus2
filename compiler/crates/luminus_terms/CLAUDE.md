@@ -91,7 +91,8 @@ only way to make one, and the block a finished one is frozen into.
   integer of a fixed type, `from_bits`, the words of `rep`, a fraction
   type and its laws; and `layout`, which names no member. Each is a mention, copied by `freeze` as any term,
   so the member is an import and has a site where its block has
-  levels.
+  levels. No term of a member writes that site, so it is no level a
+  mention of the block reads (`levels.rs`).
 - `arithmetic.rs` is the problem a decided hole is read into (unknowns
   of two sorts, facts strict or not, differences, guarded facts, which
   unknowns stand for products)
@@ -153,9 +154,12 @@ only way to make one, and the block a finished one is frozen into.
 - A block states its universe levels in a table (`levels.rs`): the facts
   `lower + steps <= upper` between its sites, a rank for each level it
   raised, the pairs of mentions that are one, the sort of each `type`
-  defined as a `max`, and where each site stands. Whoever proposes the
-  block writes the table after freezing and before sharing the block; the
-  kernel checks it.
+  defined as a `max`, and where each site a term of a member writes
+  stands. Whoever proposes the block writes the table after freezing and
+  before sharing the block; the kernel checks it. A mention of a member
+  reads a level only where a term of a member writes a site that is no
+  constant (`Block::has_levels`): a site only the check writes beside
+  the terms is the block's own.
 
 - A function type and a function hold their kind (`Kinded`): where the
   body runs, in the program, nowhere, as a token, or in the checker

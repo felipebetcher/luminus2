@@ -117,11 +117,12 @@ impl Block {
     }
 
     /// Whether a mention of a member of the block has a level to read: a
-    /// sort that is no constant, or a mention that has one. A mention of a
-    /// block with none writes no site.
+    /// term of a member writes a sort that is no constant, or a mention
+    /// that has one (`Levels::has_levels`). A mention of a block with none
+    /// writes no site. Read once the block states its levels.
     #[must_use]
     pub fn has_levels(&self) -> bool {
-        self.store.sites as usize > self.levels.constants()
+        self.levels.has_levels()
     }
 
     /// The blocks this one mentions, once for each member mentioned.

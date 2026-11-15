@@ -992,10 +992,11 @@ impl Standing {
 
 /// Where each site of a block stands, by the index of the site
 /// (`language/theory.md`, Variance): one walk of the declared types and
-/// the bodies, each term once for each way it stands. O(the terms) in
-/// time and in space.
+/// the bodies, each term once for each way it stands; none for a site no
+/// term of a member writes, which no mention reads (`luminus_terms`,
+/// `Levels`). O(the terms) in time and in space.
 #[must_use]
-pub fn places(block: &Block) -> Vec<Place> {
+pub fn places(block: &Block) -> Vec<Option<Place>> {
     let mut places: Vec<Option<Place>> = Vec::new();
     let mut seen = HashSet::new();
     let mut work: Vec<(Term, Standing, bool)> = Vec::new();
@@ -1318,13 +1319,6 @@ pub fn places(block: &Block) -> Vec<Place> {
             }
         }
     }
-    (0..block.sites() as usize)
-        .map(|index| {
-            places
-                .get(index)
-                .copied()
-                .flatten()
-                .unwrap_or(Place::NOWHERE)
-        })
-        .collect()
+    places.resize(block.sites() as usize, None);
+    places
 }

@@ -2,7 +2,7 @@
 
 use luminus_terms::{
     Atom, Binder, Declaration, Default, Edge, Form, FreezeError, Kind, Levels, One, OneKind, Place,
-    Read, Target, TermBuilder,
+    Read, Target, TermBuilder, Variance,
 };
 
 fn binder(type_: luminus_terms::Term) -> Binder {
@@ -376,7 +376,6 @@ fn a_block_states_its_levels_by_its_sites() {
     builder.define(kind, type_, body);
     let (mut block, sites) = builder.freeze_with_sites().expect("the block is closed");
     let (above, below) = (sites[0].unwrap(), sites[1].unwrap());
-    assert!(block.has_levels());
     let edge = Edge {
         lower: Some(below),
         upper: Some(above),
@@ -387,19 +386,41 @@ fn a_block_states_its_levels_by_its_sites() {
         upper: Some(below),
         steps: 0,
     };
-    block.set_levels(Levels::new(
-        vec![edge, lowest, Edge { steps: 0, ..edge }],
-        vec![(above, 1)],
-        &[],
+    let invariant = Place {
+        variance: Variance::Invariant,
+        called: true,
+    };
+    let constant = || {
         vec![(
             below,
             vec![Atom {
                 level: None,
                 steps: 0,
             }],
-        )],
-        Vec::new(),
+        )]
+    };
+    // A mention reads a level only where a term writes a site that is no
+    // constant: with `below` the lowest level, `above` is the only level,
+    // and where no term writes it the block has none.
+    let read = |written: &[luminus_terms::Site]| {
+        let mut places = vec![None; 2];
+        for site in written {
+            places[site.index()] = Some(invariant);
+        }
+        // `below` defined as the `max` of nothing.
+        let constant = vec![(below, Vec::new())];
+        Levels::new(Vec::new(), Vec::new(), &[], constant, places)
+    };
+    assert!(!read(&[below]).has_levels());
+    assert!(read(&[above, below]).has_levels());
+    block.set_levels(Levels::new(
+        vec![edge, lowest, Edge { steps: 0, ..edge }],
+        vec![(above, 1)],
+        &[],
+        constant(),
+        vec![Some(invariant), Some(invariant)],
     ));
+    assert!(block.has_levels());
     // Of two edges between one pair of levels, the one that asks more.
     let levels = block.levels();
     let from_below = levels.edges_from(Some(below));
@@ -409,7 +430,7 @@ fn a_block_states_its_levels_by_its_sites() {
     assert_eq!(levels.edges_from(None), [lowest]);
     assert_eq!((levels.rank(above), levels.rank(below)), (Some(1), None));
     assert_eq!(levels.defined(below).map(<[Atom]>::len), Some(1));
-    assert_eq!(levels.place(above), Place::NOWHERE);
+    assert_eq!(levels.place(above), invariant);
     let kinds = std::sync::Arc::new(block);
 
     let mut builder = TermBuilder::new();

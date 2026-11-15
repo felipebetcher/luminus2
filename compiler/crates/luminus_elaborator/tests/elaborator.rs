@@ -671,6 +671,16 @@ categories: Category = .Category(
 );
 S0 = ghost type (T: Type) { S0(operation: ghost function (a: T, b: T) -> T) };
 i0: S0(Natural) = .S0(function (a, b) { a });
+#[role(Unit)] Unit = proposition type { () };
+#[role(Empty)] Empty = proposition type { };
+#[role(Equal)] Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
+#[role(Computes)] Computes = function (T: Type = _, from: T, to: T) -> proposition Type { Equal(from, to) };
+add = function (a: Natural, b: Natural) -> Natural {
+    match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
+};
+external add_zero_proved: function (n: Natural) -> Equal(add(n, .Zero), n);
+add_zero = function (n: Natural) -> Computes(add(n, .Zero), n) { add_zero_proved(n) };
+Sized = type (size: Natural) { Make };
 ";
 
 /// Two values that wait through a spine of `match`es, each over a call
@@ -801,6 +811,36 @@ fn family(name: &str, n: usize) -> String {
                 line(format!("p{k}: Pack = .Pack(Category, a{k});"));
                 line(format!(
                     "l{k}: List(Type) = .Prepend(head = Pack, tail = .Prepend(head = Category, tail = .Nil));"
+                ));
+            }
+        }
+        // One block of `n` members that call one another around a cycle,
+        // each with a level of its own in its body, and `n` uses that each
+        // show two calls of one member to be one.
+        "a block of many members" => {
+            for k in 0..n {
+                line(format!("m{k}: function (a: Natural) -> Natural;"));
+            }
+            for k in 0..n {
+                line(format!(
+                    "m{k} = function (a) {{ T: Type = List(Natural); \
+                     match a {{ .Zero {{ .Zero }} .Successor(p) {{ m{}(p) }} }} }};",
+                    (k + 1) % n
+                ));
+            }
+            for k in 0..n {
+                line(format!(
+                    "e{k} = function (a: Natural) -> Equal(m{k}(a), m{k}(a)) {{ .Reflexivity }};"
+                ));
+            }
+        }
+        // A definition whose check reads a rule of computation and whose
+        // terms write no level, called twice by each of `n` uses.
+        "uses of a block whose only site is a read" => {
+            line("g = function (a: Natural, s: Sized(add(a, .Zero))) -> Sized(a) { s };".into());
+            for k in 0..n {
+                line(format!(
+                    "u{k} = function (a: Natural, s: Sized(a)) -> Sized(a) {{ g(a, g(a, s)) }};"
                 ));
             }
         }
@@ -1002,6 +1042,8 @@ fn what_a_program_states_of_its_levels_grows_with_what_it_reads() {
         "tower of structures",
         "packs in one body",
         "independent uses",
+        "a block of many members",
+        "uses of a block whose only site is a read",
     ];
     let base = stated(STRUCTURES).0;
     println!(
@@ -1034,6 +1076,11 @@ fn what_a_program_states_of_its_levels_grows_with_what_it_reads() {
             // A body that writes one mention many times holds its
             // structure once: what a step adds is a few nodes, where it
             // adds a node for each site with the sites in the nodes.
+            // A site only the check of a block writes is no level of its
+            // mentions: two calls of `g` are one term.
+            if name.ends_with("only site is a read") {
+                assert_eq!(own.mentions, own.targets, "{name}: mentions apart by site");
+            }
             if name.ends_with("in one body") {
                 assert!(
                     own.structures <= 4 * n + 16,
