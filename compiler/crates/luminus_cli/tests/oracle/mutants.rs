@@ -132,6 +132,7 @@ impl Part {
             | Edit::Lambda
             | Edit::Applied
             | Edit::Tupled
+            | Edit::Grown
             | Edit::TakeConstructor { .. }
             | Edit::OpenToTake { .. }
             | Edit::BindType { .. }
@@ -265,6 +266,11 @@ pub enum Operator {
     /// with no mark, no key and of a type whose values exist where code
     /// runs, is given the default the checker finds.
     Default,
+    /// A call of a definition in its own body, where code runs, that
+    /// gives a binder of a sort its own binder of a sort, gives `Grow` of
+    /// it: an instance binder that grows around a cycle of the block, so
+    /// the copies never end (`language/values.md`, Keys).
+    Grown,
     /// A binder of a definition that runs, of no mark and no key, of a
     /// type whose values exist where code runs, that its body never reads
     /// and that no member of its block calls, is of `Poison` in its type
@@ -882,6 +888,16 @@ fn variable(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &m
         return;
     }
     term(found, block, Operator::Tupled, seen, Edit::Tupled);
+    if let (Some(member), Some((origin, from)), Some((callee, position))) =
+        (seen.member, variable.entry.origin, seen.argument_of)
+        && origin == member
+        && let Form::Mention(Target::Own(called), _) = block.form(callee)
+        && called == member
+        && binder_of_a_sort(block, member, from)
+        && binder_of_a_sort(block, member, position)
+    {
+        term(found, block, Operator::Grown, seen, Edit::Grown);
+    }
     let counted = is_counted_place(block, seen) && seen.argument_of.is_some();
     if counted
         && let Some(origin) = variable.entry.origin
@@ -1003,6 +1019,23 @@ fn callee_binders(block: &Block, callee: Term) -> Option<(Vec<Held>, &Block)> {
         })
         .collect();
     Some((binders, other))
+}
+
+/// Whether the binder at `position` of the declared type of a member, a
+/// function type that runs, is of a sort.
+fn binder_of_a_sort(block: &Block, member: Member, position: usize) -> bool {
+    let Some(declaration) = block.declaration(member) else {
+        return false;
+    };
+    let Form::FunctionType {
+        kind: Kinded::Is(Kind::Runs),
+        binders,
+        ..
+    } = block.form(declaration.type_())
+    else {
+        return false;
+    };
+    position < binders.len() && matches!(block.form(binders.get(position).type_), Form::Sort(..))
 }
 
 /// The former of the constructor an argument mentions, by the address of

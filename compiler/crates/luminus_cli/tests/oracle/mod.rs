@@ -344,8 +344,9 @@ fn plain() -> Limits {
 }
 
 /// The block that declares `Poison`, a `free Type`, `poison`, its one
-/// value, and `Once`, a `linear Type`, admitted: the members the edits
-/// write. Each member is by its place: `Poison`, `poison`, `Once`.
+/// value, `Once`, a `linear Type`, and `Grow`, a declared former of one
+/// type, admitted: the members the edits write. Each member is by its
+/// place: `Poison`, `poison`, `Once`, `Grow`.
 pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
     let mut builder = TermBuilder::new();
     let (type_, value, once) = (builder.reserve(), builder.reserve(), builder.reserve());
@@ -364,6 +365,22 @@ pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
     let site = builder.site();
     let sort = builder.sort(Some(Class::Linear), Some(site));
     builder.external(once, sort);
+    // `Grow: function (T: Type) -> free Type`.
+    let grow = builder.reserve();
+    let site = builder.site();
+    let of = builder.sort(None, Some(site));
+    let variable = builder.bind();
+    let site = builder.site();
+    let result = builder.sort(Some(Class::Free), Some(site));
+    let binder = luminus_terms::Binder {
+        type_: of,
+        name: None,
+        mark: None,
+        constant: false,
+        default: luminus_terms::Default::Written,
+    };
+    let grows = builder.function_type(luminus_terms::Kind::Erased, &[(variable, binder)], result);
+    builder.external(grow, grows);
     let shown = kernel.admit(
         builder.freeze().expect("poison freezes"),
         LeastRanks::new(Limits::default()),
@@ -398,12 +415,13 @@ pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options)
         poison
             .members()
             .nth(index)
-            .expect("poison has three members")
+            .expect("poison has four members")
     };
     let others = Arc::new(Others {
         poison_type: (Arc::clone(poison), member(0)),
         poison: (Arc::clone(poison), member(1)),
         once: (Arc::clone(poison), member(2)),
+        grow: (Arc::clone(poison), member(3)),
         unit: unit_of(&kernel.admitted()).or_else(|| unit_of(&kernel.beneath().blocks())),
     });
     let kernel = Arc::new(kernel);

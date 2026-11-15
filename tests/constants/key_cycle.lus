@@ -20,3 +20,8 @@ local = function (c: Count) -> u8 {
     };
     grow(n = 0, d = c)
 };
+// A binder of a sort handed on as it is does not grow.
+same: function (T: free Type, c: Count) -> Count;
+same = function (T: free Type, c: Count) -> Count {
+    match c { .None { .None } .More(less) { same(T = T, c = less) } }
+};

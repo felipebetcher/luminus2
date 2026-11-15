@@ -116,18 +116,14 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
         Wrong::CopyFails => (
             84,
             Owed(
-                "the key of a call of a keyed definition written again as a value its copy \
-                 is stuck at: no operator writes a value of a binder's own type",
+                "a `Type` argument of a call written `Poison` where the callee binds a value \
+                 of that type that runs and that the call does not give, a local or a \
+                 binder of a lambda: the walk does not say whether such a binder runs, and \
+                 a binder the call gives takes a value of the type written before, since \
+                 `poison` is held `ghost`",
             ),
         ),
-        Wrong::InstanceGrows => (
-            82,
-            Owed(
-                "an argument of a key at a call of the block's own cycle written again as a \
-                 call of a function of that key: no operator writes an argument from its \
-                 parameter",
-            ),
-        ),
+        Wrong::InstanceGrows => (82, Mutant),
         Wrong::MayNotEnd => (66, Mutant),
         Wrong::Fault(fault) => match fault {
             FaultKind::UsedTwice => (37, Mutant),

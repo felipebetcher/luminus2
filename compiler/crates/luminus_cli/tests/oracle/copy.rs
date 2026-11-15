@@ -34,6 +34,8 @@ pub enum Other {
     PoisonType,
     /// `Once`, a `linear Type`.
     Once,
+    /// `Grow`, a declared former of one type.
+    Grow,
 }
 
 /// A change at one occurrence of a term.
@@ -56,6 +58,8 @@ pub enum Edit {
     Default { binder: usize },
     /// A binder of a function or a function type of type `Poison`.
     BinderType { binder: usize },
+    /// The term is `Grow` of it.
+    Grown,
     /// A function with one binder more than it has, of type `Poison`.
     ExtraBinder,
     /// The branch of a `match` for one constructor given to another.
@@ -167,6 +171,7 @@ pub struct Others {
     pub poison: (Arc<Block>, Member),
     pub poison_type: (Arc<Block>, Member),
     pub once: (Arc<Block>, Member),
+    pub grow: (Arc<Block>, Member),
     pub unit: Option<(Arc<Block>, Member)>,
 }
 
@@ -630,6 +635,7 @@ impl<'b> Copy<'b> {
         let member = match other {
             Other::PoisonType => self.others.poison_type.clone(),
             Other::Once => self.others.once.clone(),
+            Other::Grow => self.others.grow.clone(),
         };
         self.mention_of(member)
     }
@@ -759,6 +765,11 @@ impl<'b> Copy<'b> {
             Some(Edit::Applied) => {
                 let function = self.form(form, None, None);
                 return self.builder.application(function, &[]);
+            }
+            Some(Edit::Grown) => {
+                let inner = self.form(form, None, None);
+                let grow = self.other(Other::Grow);
+                return self.builder.application(grow, &[inner]);
             }
             Some(Edit::Tupled) => {
                 let field = self.form(form, None, None);
