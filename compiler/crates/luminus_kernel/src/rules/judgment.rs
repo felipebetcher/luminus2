@@ -173,10 +173,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if let (Head::Definition(mention), Some(of), Some(Elimination::Apply(arguments))) =
                 (node.head, node.of, node.elimination)
                 && self.state.region.neutrals[of.0].elimination.is_none()
+                && let Some(judgment) = self.known_name(mention.global()).and_then(Judgment::of)
             {
-                if let Some(judgment) = self.known_name(mention.global()).and_then(Judgment::of) {
-                    return self.judgment_of(judgment, Some(arguments));
-                }
+                return self.judgment_of(judgment, Some(arguments));
             }
             value = match self.unfold(neutral)? {
                 Some(opened) => self.force(opened)?,
