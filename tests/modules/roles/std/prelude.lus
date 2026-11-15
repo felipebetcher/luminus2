@@ -1,6 +1,7 @@
 // A prelude of the program's own whose declarations play the roles under
 // other names: a form reads the declaration that plays its role, not a
-// name (library.md, Roles).
+// name (library.md, Roles). `Equal` keeps its name, which the test of
+// meetings writes in a proof it adds.
 
 #[role(Unit)]
 public Nothing = proposition type { public () };
@@ -9,7 +10,7 @@ public Nothing = proposition type { public () };
 public Never = proposition type { };
 
 #[role(Equal)]
-public Same = proposition type (T: Type = _, left: T, right: T) {
+public Equal = proposition type (T: Type = _, left: T, right: T) {
     public Reflexivity: Self(left, left),
 };
 

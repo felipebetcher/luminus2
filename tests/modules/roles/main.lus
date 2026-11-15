@@ -7,7 +7,7 @@ Unit = type { Other };
 List = type { Other };
 
 three: Count = 1 + 2;
-sum: Same(1 + 2, 3) = .Reflexivity;
+sum: std.prelude.Equal(1 + 2, 3) = .Reflexivity;
 equal: 1 + 2 == 3 = .Reflexivity;
 items: std.sequences.Sequence(Count) = [1, 2];
 nothing = function (n: Count) { };
@@ -21,7 +21,7 @@ double = function (n: Count) -> Count {
         .Successor(predecessor = p) { .Successor(.Successor(self(p))) }
     }
 };
-is_zero = function (n: Count, proof: Same(double(n), Count.Zero) = _) -> Count { n };
+is_zero = function (n: Count, proof: std.prelude.Equal(double(n), Count.Zero) = _) -> Count { n };
 of_a_call = function (a: Count) -> Count {
     match double(a) {
         .Zero { is_zero(a) }
