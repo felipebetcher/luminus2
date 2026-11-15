@@ -1161,6 +1161,15 @@ pub(crate) fn sort(check: &mut Ck<'_>, class: Option<Class>, lowest: bool) -> El
 
 /// A mention of a member of the block in work.
 pub(crate) fn own(check: &mut Ck<'_>, member: Member) -> Elab<Typed<Unknown>> {
+    // A definition of a cycle walked again stands for the definition
+    // with a fuel there (`measure.rs`, `again_part`).
+    let member = check
+        .run()
+        .cycles
+        .renamed
+        .iter()
+        .find(|(of, _)| *of == member)
+        .map_or(member, |(_, fueled)| *fueled);
     Ok(check.mention(Fresh::NEW, Target::Own(member))?)
 }
 

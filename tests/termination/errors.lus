@@ -97,14 +97,14 @@ grows = function (n: Natural) -> Equal(growing(.Successor(n)), growing(.Successo
 // A cycle in which no call goes down.
 pong: function (n: Natural) -> Natural;
 
-ping = function (n: Natural) -> Natural { pong(n) }; //~ ERROR LUS5001
+ping = function (n: Natural) -> Natural { pong(n) }; //~ ERROR LUS5005
 
 pong = function (n) { ping(n) };
 
 // A cycle with a call that goes up.
 down: function (n: Natural) -> Natural;
 
-up = function (n: Natural) -> Natural { down(.Successor(n)) }; //~ ERROR LUS5001
+up = function (n: Natural) -> Natural { down(.Successor(n)) }; //~ ERROR LUS5005
 
 down = function (n) {
     match n {

@@ -217,13 +217,17 @@ impl TermBuilder {
     }
 
     /// Gives a definition a new body, at the same type: the body its
-    /// checker rewrote once its cycle closed (`luminus_elaborator`,
-    /// `measure.rs`). What was stated of it stays.
+    /// checker rewrote before its cycle closed (`luminus_elaborator`,
+    /// `measure.rs`). It is defined now, on the clock of the block, since
+    /// the new body may mention members declared since. What was stated
+    /// of it stays.
     ///
     /// # Panics
     ///
     /// When the member is no definition.
     pub fn rewrite_body(&mut self, member: Member, body: Term) {
+        self.clock += 1;
+        let clock = self.clock;
         let Some(entry) = &mut self.store.members[member.index()] else {
             panic!("a body is rewritten of a definition");
         };
@@ -231,6 +235,7 @@ impl TermBuilder {
             panic!("a body is rewritten of a definition");
         };
         entry.declaration = Declaration::Definition { type_, body };
+        entry.written.defined = clock;
     }
 
     /// Declares a member with a type and no body. One declared ahead keeps

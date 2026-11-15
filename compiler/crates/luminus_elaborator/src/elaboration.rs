@@ -444,10 +444,6 @@ pub(crate) struct OfStatement<'s> {
     /// lambda or a function written there too (`language/syntax.md`,
     /// Recursion).
     pub(crate) self_label: Option<(&'s str, Member)>,
-    /// The function of a definition walked again with a fuel, with the
-    /// definition's name: it is walked as a function in a body that calls
-    /// itself, by `self` or by that name (`measure.rs`, `again`).
-    pub(crate) again: Option<(luminus_syntax::Node, &'s str)>,
     /// The binders `Self` is applied to first, inside a `type` a block
     /// binds.
     pub(crate) self_closed: Option<Vec<crate::signatures::Item>>,

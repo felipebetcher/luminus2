@@ -79,28 +79,49 @@ pub(crate) struct Candidate {
     value: Value<Unknown>,
 }
 
-/// A call of the join point in its body. It stood where its fuel was
-/// made.
+/// What a fuel is the fuel of: a join point, or a definition of a cycle
+/// walked again (`again_part`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Callee {
+    Join(Local<Unknown>),
+    Member(Member),
+}
+
+/// A call of a definition of the part in a body of the part. It stood
+/// where its fuel was made.
 struct Call {
     /// What it passes for the fuel.
     fuel: Unknown,
     at: At,
     refined: Option<luminus_kernel::Refinement<Unknown>>,
+    /// The definition it calls, by its place in the part.
+    callee: usize,
 }
 
-/// The fuel of a join point whose body is in work.
-pub(crate) struct Fuel {
-    join: Local<Unknown>,
+/// One definition of a part in work, with its fuel.
+struct Measured {
+    callee: Callee,
     /// The position of the fuel among its binders.
     position: usize,
     /// Its type, `Accessible(T, less, m)` over three unknowns, in the
-    /// scope of the join point's type, and `T`, an unknown of that scope.
+    /// scope of the definition's type, and `T`, an unknown of that
+    /// scope.
     fuel_type: Value<Unknown>,
     scope: Unknown,
     candidates: Vec<Candidate>,
     /// The fuel binder of its function, once its body is walked.
     binder: Option<Local<Unknown>>,
+    /// The calls its body makes of the part.
     calls: Vec<Call>,
+}
+
+/// A part whose bodies are in work, each definition with a fuel: a join
+/// point alone, or the definitions of a cycle walked again, which share
+/// one order (`language/values.md`, How it ends). `current` is the one
+/// whose body is walked.
+pub(crate) struct Fuel {
+    members: Vec<Measured>,
+    current: usize,
 }
 
 /// What the binder of the fuel is made of, in the scope of a join
@@ -595,75 +616,127 @@ fn library_applied(
     Ok(check.member_applied(target, values)?)
 }
 
+impl Measured {
+    fn of(callee: Callee, position: usize, made: Made) -> Self {
+        Self {
+            callee,
+            position,
+            fuel_type: made.fuel_type,
+            scope: made.scope,
+            candidates: made.candidates,
+            binder: None,
+            calls: Vec::new(),
+        }
+    }
+}
+
 /// The body of a join point with a fuel begins: its calls are kept from
 /// here on.
 pub(crate) fn begins(check: &mut Ck<'_>, join: Local<Unknown>, position: usize, made: Made) {
     let run = check.run_mut();
     run.logs.fueled.push((join, position));
     run.context.push(Fuel {
-        join,
-        position,
-        fuel_type: made.fuel_type,
-        scope: made.scope,
-        candidates: made.candidates,
-        binder: None,
-        calls: Vec::new(),
+        members: vec![Measured::of(Callee::Join(join), position, made)],
+        current: 0,
     });
 }
 
-/// The fuel binder of the function of the join point whose body is
-/// walked next.
+/// The fuel binder of the function whose body is walked next.
 pub(crate) fn binder_entered(check: &mut Ck<'_>, local: Value<Unknown>) {
     if let (Some(fuel), Value::Local(local)) = (check.run_mut().context.last_mut::<Fuel>(), local) {
-        fuel.binder = Some(local);
+        fuel.members[fuel.current].binder = Some(local);
     }
 }
 
 /// What a call passes for a binder it leaves out, where the binder is
-/// the fuel of a join point: inside its body, an unknown kept with where
-/// the call stands; anywhere else, `every_natural_is_accessible(n = m)`
-/// at the measure the binder's type reads at the call. None for any other
-/// binder.
+/// the fuel of a definition of a part in work, or of a join point: inside
+/// the part, an unknown kept with where the call stands; at a join point
+/// from outside its body, `every_natural_is_accessible(n = m)` at the
+/// measure the binder's type reads at the call. None for any other
+/// binder. A definition of a cycle walked again is known by the unknown
+/// `T` of its fuel's type, which the binder's type holds while the part
+/// is in work.
 pub(crate) fn at_call(
     check: &mut Ck<'_>,
     function: Value<Unknown>,
     parameter: &Parameter<Unknown>,
     at: At,
 ) -> Option<Elab<Typed<Unknown>>> {
-    let Value::Local(join) = function else {
-        return None;
-    };
     let position = parameter.position;
-    let run = check.run();
-    if !run.logs.fueled.contains(&(join, position)) {
+    if let Value::Local(join) = function
+        && check.run().logs.fueled.contains(&(join, position))
+    {
+        let inside = check.run().context.iter::<Fuel>().find_map(|(at, fuel)| {
+            fuel.members
+                .iter()
+                .position(|measured| {
+                    measured.callee == Callee::Join(join) && measured.position == position
+                })
+                .map(|callee| (at, callee))
+        });
+        return Some(match inside {
+            Some(inside) => inner_call(check, inside, parameter, at),
+            None => entry(check, join, parameter, at),
+        });
+    }
+    let members_in_work = check.run().context.iter::<Fuel>().any(|(_, fuel)| {
+        fuel.members
+            .iter()
+            .any(|measured| matches!(measured.callee, Callee::Member(_)))
+    });
+    if !members_in_work {
         return None;
     }
-    let inside = run
-        .context
-        .iter::<Fuel>()
-        .find(|(_, fuel)| fuel.join == join && fuel.position == position)
-        .map(|(at, _)| at);
-    Some(match inside {
-        Some(inside) => inner_call(check, inside, parameter, at),
-        None => entry(check, join, parameter, at),
-    })
+    match member_callee(check, parameter) {
+        Ok(Some(inside)) => Some(inner_call(check, inside, parameter, at)),
+        Ok(None) => None,
+        Err(stop) => Some(Err(stop)),
+    }
+}
+
+/// The definition of a cycle in work whose fuel a binder is: its type is
+/// `Accessible(T, ...)` with `T` the unknown of that fuel's type.
+fn member_callee(
+    check: &mut Ck<'_>,
+    parameter: &Parameter<Unknown>,
+) -> Elab<Option<(usize, usize)>> {
+    let weak = check.weak_head(parameter.expected.type_())?;
+    let Some(of) = type_argument(check, weak, 0)? else {
+        return Ok(None);
+    };
+    let Some(of) = check.unknown_held(of)? else {
+        return Ok(None);
+    };
+    Ok(check.run().context.iter::<Fuel>().find_map(|(at, fuel)| {
+        fuel.members
+            .iter()
+            .position(|measured| {
+                matches!(measured.callee, Callee::Member(_))
+                    && measured.scope == of
+                    && measured.position == parameter.position
+            })
+            .map(|callee| (at, callee))
+    }))
 }
 
 fn inner_call(
     check: &mut Ck<'_>,
-    inside: usize,
+    (inside, callee): (usize, usize),
     parameter: &Parameter<Unknown>,
     at: At,
 ) -> Elab<Typed<Unknown>> {
     let (fuel, typed) =
-        crate::expression::unknown_at(check, parameter.expected, at, Purpose::Made)?;
+        crate::expression::unknown_at(check, parameter.expected, at, Purpose::Fuel)?;
     let run = check.run_mut();
     let call = Call {
         fuel,
         at,
         refined: run.refined,
+        callee,
     };
-    run.context.get_mut::<Fuel>(inside).calls.push(call);
+    let part = run.context.get_mut::<Fuel>(inside);
+    let current = part.current;
+    part.members[current].calls.push(call);
     Ok(typed)
 }
 
@@ -707,9 +780,9 @@ fn measure_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Value<Unknown>>
 }
 
 /// The body of a join point with a fuel is walked: the list its calls go
-/// down by, its binders where they do, else the fuel of the first
-/// candidate decided at every call. `calls` is what each call passes,
-/// as the rules read it, and `place` where the loop is written.
+/// down by, its binders where they do, else the fuel of the measure
+/// found (`decide`). `calls` is what each call passes, as the rules read
+/// it, and `place` where the loop is written.
 pub(crate) fn ends(
     check: &mut Ck<'_>,
     calls: &[Box<[Passed]>],
@@ -717,46 +790,91 @@ pub(crate) fn ends(
     what: &str,
 ) -> Elab<Vec<u32>> {
     let fuel = check.run_mut().context.pop::<Fuel>();
-    let binder = fuel.binder.ok_or(luminus_kernel::Wrong::Malformed)?;
-    let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
+    let measured = &fuel.members[0];
+    let Callee::Join(join) = measured.callee else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let binder = measured.binder.ok_or(luminus_kernel::Wrong::Malformed)?;
     if let Some(order) = crate::termination::join_order(calls, place) {
         // The list goes down: the fuel is passed as it is.
-        let zero = zero(check)?;
-        fitted(check, &fuel, every_type, zero)?;
-        for call in &fuel.calls {
+        let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
+        let zero = natural(check, 0)?;
+        fitted(check, measured, every_type, zero)?;
+        for call in &measured.calls {
             solve(check, call.fuel, Value::Local(binder))?;
         }
-        check.run_mut().logs.fuel_makers.push((fuel.join, every));
+        check.run_mut().logs.fuel_makers.push((join, every));
         return Ok(order);
     }
+    let maker = decide(check, &fuel, place, what)?;
+    check.run_mut().logs.fuel_makers.push((join, maker));
+    Ok(vec![measured.position as u32])
+}
+
+/// What a definition of a part takes as its measure in one column of an
+/// order: one of its candidates, or the part's rank, `1` for the one
+/// ranked and `0` for every other, which goes down from that one to
+/// another and stays among the others (Lean's `MutualMeasure.func`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Choice {
+    Candidate(usize),
+    Rank(usize),
+}
+
+/// The columns a part is tried at, one choice for each definition, at
+/// most this many: past it the search stops, and says so (a limit only
+/// refuses). Across a cycle the choice is NP-complete (Bulwahn, Krauss
+/// and Nipkow, TPHOLs 2007, 4.3); Lean stops at 32 combinations.
+const MOST_COLUMNS: usize = 64;
+
+/// The measure of a part, found and written: each call of it passes
+/// `fuel.below(m', smaller)` with `smaller` decided where the call
+/// stands, and the answer is the maker of the entry's fuel. First a
+/// column decided at every call, each column tried in order; else an
+/// order of columns chosen greedily from the table of what each call
+/// does under each (`order`). Else LUS5005, with what was tried and the
+/// counterexample of the column decided at the most calls, or the limit
+/// a search stopped at. Time: for C columns and K calls, C · K decisions
+/// for the first, and the table's for the order. Space: the table.
+fn decide(check: &mut Ck<'_>, part: &Fuel, place: Place, what: &str) -> Elab<Value<Unknown>> {
+    let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
+    let Some(columns) = columns(part) else {
+        return Err(check.run_mut().error(
+            Code::BudgetPassed,
+            place.at,
+            crate::elaboration::passed(
+                &format!("the search for a measure of this {what} among {MOST_COLUMNS} columns of its candidates"),
+                Budget::Operations,
+            ),
+        ));
+    };
     let mut best: Option<(usize, String, String)> = None;
     let mut stopped = None;
-    for candidate in &fuel.candidates {
+    for column in &columns {
         let trial = crate::elaboration::attempt(check);
-        let decided = goes_down(check, &fuel, binder, every_type, candidate.value);
+        let decided = measures(check, part, column)
+            .and_then(|measures| goes_down(check, part, every_type, &measures));
         match decided {
             Ok(Down::Every) => {
                 crate::elaboration::keep(check, trial);
-                check.run_mut().logs.fuel_makers.push((fuel.join, every));
-                return Ok(vec![fuel.position as u32]);
+                return Ok(every);
             }
             Ok(Down::Until { decided, fails }) => {
                 crate::elaboration::give_up(check, trial);
                 if best.as_ref().is_none_or(|(most, ..)| decided > *most) {
-                    best = Some((decided, candidate.text.clone(), fails));
+                    best = Some((decided, column_text(part, column), fails));
                 }
             }
             Ok(Down::Stopped(budget)) => {
                 crate::elaboration::give_up(check, trial);
-                stopped = stopped.or(Some((candidate.text.clone(), budget)));
+                stopped = stopped.or(Some((column_text(part, column), budget)));
             }
             Err(stop) => return Err(crate::elaboration::stopped(check, trial, stop)),
         }
     }
-    // Else an order of the measures, the first counting most.
-    if let Some(maker) = order(check, &fuel, binder, (every, every_type), place)? {
-        check.run_mut().logs.fuel_makers.push((fuel.join, maker));
-        return Ok(vec![fuel.position as u32]);
+    // Else an order of the columns, the first counting most.
+    if let Some(maker) = order(check, part, &columns, (every, every_type), place)? {
+        return Ok(maker);
     }
     // A candidate a limit kept undecided is not ruled out.
     if let Some((measure, budget)) = stopped {
@@ -769,9 +887,10 @@ pub(crate) fn ends(
             crate::elaboration::passed(&what, budget),
         ));
     }
-    let tried: Vec<String> = fuel
-        .candidates
+    let tried: Vec<String> = part
+        .members
         .iter()
+        .flat_map(|measured| measured.candidates.iter())
         .map(|candidate| format!("`{}`", candidate.text))
         .collect();
     let tried = match tried.is_empty() {
@@ -794,7 +913,64 @@ pub(crate) fn ends(
     ))
 }
 
-/// Whether a candidate goes down at every call.
+/// Every column of a part, in order: each definition's candidates, and
+/// for a cycle each rank; none past `MOST_COLUMNS`.
+fn columns(part: &Fuel) -> Option<Vec<Vec<Choice>>> {
+    let count = part.members.len();
+    let mut columns: Vec<Vec<Choice>> = vec![Vec::new()];
+    for measured in &part.members {
+        let mut choices: Vec<Choice> = (0..measured.candidates.len()).map(Choice::Candidate).collect();
+        if count > 1 {
+            choices.extend((0..count).map(Choice::Rank));
+        }
+        let mut next = Vec::with_capacity(columns.len() * choices.len());
+        for column in &columns {
+            for &choice in &choices {
+                let mut longer = column.clone();
+                longer.push(choice);
+                next.push(longer);
+            }
+        }
+        if next.len() > MOST_COLUMNS {
+            return None;
+        }
+        columns = next;
+    }
+    // A rank alone is the same for each definition, or no measure.
+    columns.retain(|column| {
+        let ranks: Vec<usize> = column
+            .iter()
+            .filter_map(|choice| match choice {
+                Choice::Rank(of) => Some(*of),
+                Choice::Candidate(_) => None,
+            })
+            .collect();
+        ranks.is_empty() || (ranks.len() == column.len() && ranks.iter().all(|of| *of == ranks[0]))
+    });
+    Some(columns)
+}
+
+/// How a reader would write a column.
+fn column_text(part: &Fuel, column: &[Choice]) -> String {
+    let texts: Vec<String> = column
+        .iter()
+        .zip(&part.members)
+        .map(|(choice, measured)| match choice {
+            Choice::Candidate(at) => measured.candidates[*at].text.clone(),
+            Choice::Rank(_) => "the rank in the cycle".to_string(),
+        })
+        .collect();
+    texts.join(", ")
+}
+
+/// The measure of each definition of a part in a column.
+fn measures(check: &mut Ck<'_>, part: &Fuel, column: &[Choice]) -> Elab<Vec<Value<Unknown>>> {
+    (0..column.len())
+        .map(|at| measures_of(check, part, column, at))
+        .collect()
+}
+
+/// Whether a measure goes down at every call.
 enum Down {
     Every,
     /// It went down at the first `decided` calls and not at the next,
@@ -807,33 +983,38 @@ enum Down {
     Stopped(Budget),
 }
 
-/// The measure is `measure`, the fuel's type what `maker_type` gives at
-/// it, and each call passes `fuel.below(m', smaller)`, `smaller` decided
-/// where the call stands: until one is not.
+/// Each definition's measure is the one given, its fuel's type what
+/// `maker_type` gives at it, and each call passes `fuel.below(m',
+/// smaller)`, `smaller` decided where the call stands: until one is not.
 fn goes_down(
     check: &mut Ck<'_>,
-    fuel: &Fuel,
-    binder: Local<Unknown>,
+    part: &Fuel,
     maker_type: Value<Unknown>,
-    measure: Value<Unknown>,
+    measures: &[Value<Unknown>],
 ) -> Elab<Down> {
-    fitted(check, fuel, maker_type, measure)?;
-    for (decided, call) in fuel.calls.iter().enumerate() {
-        let there = crate::elaboration::Surroundings {
-            standing: check.run().unknowns.entry(call.fuel).standing,
-            depth: check.run().writer.unknown_depth(call.fuel),
-            parts: crate::elaboration::Parts::Apart,
-        };
-        let below = crate::elaboration::elsewhere(check, there, |check| {
-            let from = crate::elaboration::stand_under(check, call.refined);
-            let below = below(check, binder, call);
-            crate::elaboration::stand_under(check, from);
-            below
-        })?;
-        match below {
-            Ok(()) => {}
-            Err(Err(fails)) => return Ok(Down::Until { decided, fails }),
-            Err(Ok(budget)) => return Ok(Down::Stopped(budget)),
+    for (measured, measure) in part.members.iter().zip(measures) {
+        fitted(check, measured, maker_type, *measure)?;
+    }
+    let mut decided = 0;
+    for measured in &part.members {
+        let binder = measured.binder.ok_or(luminus_kernel::Wrong::Malformed)?;
+        for call in &measured.calls {
+            let there = crate::elaboration::Surroundings {
+                standing: check.run().unknowns.entry(call.fuel).standing,
+                depth: check.run().writer.unknown_depth(call.fuel),
+                parts: crate::elaboration::Parts::Apart,
+            };
+            let below = crate::elaboration::elsewhere(check, there, |check| {
+                let from = crate::elaboration::stand_under(check, call.refined);
+                let below = below(check, binder, call);
+                crate::elaboration::stand_under(check, from);
+                below
+            })?;
+            match below {
+                Ok(()) => decided += 1,
+                Err(Err(fails)) => return Ok(Down::Until { decided, fails }),
+                Err(Ok(budget)) => return Ok(Down::Stopped(budget)),
+            }
         }
     }
     Ok(Down::Every)
@@ -885,7 +1066,7 @@ fn below(
 /// solves through.
 fn fitted(
     check: &mut Ck<'_>,
-    fuel: &Fuel,
+    fuel: &Measured,
     maker_type: Value<Unknown>,
     measure: Value<Unknown>,
 ) -> Elab<()> {
@@ -917,59 +1098,95 @@ enum Step {
     Other,
 }
 
-/// An order of the candidates, the first counting most, by which every
-/// call goes down: at each call one goes down and each before it stays
-/// the same (`language/values.md`, How it ends). The table of what each
-/// candidate does at each call is filled first, then the order is chosen
-/// greedily, as Lean's `GuessLex` does
-/// (`Lean/Elab/PreDefinition/WF/GuessLex.lean`, after Bulwahn, Krauss and
-/// Nipkow, "Finding lexicographic orders for termination proofs in
-/// Isabelle/HOL", TPHOLs 2007): a candidate that goes down or stays at
-/// every call left and goes down at one is taken, and the calls where it
-/// goes down are left out; where any order of the candidates exists, this
-/// finds one. The fuel is then nested pairs of the chosen measures,
-/// `natural_first_pairs_are_accessible` over each, and each call passes
-/// `fuel.below` with its `Lexicographic` decided. The maker of the
-/// entry's fuel where one is found. Time: C · K decisions for C
-/// candidates and K calls, then K for the order. Space: the table.
+/// An order of columns, the first counting most, by which every call
+/// goes down: at each call one goes down and each before it stays the
+/// same (`language/values.md`, How it ends). What each call does under
+/// each pair of choices, its caller's and its callee's, is decided once
+/// and kept; then the order is chosen greedily, as Lean's `GuessLex`
+/// does (`Lean/Elab/PreDefinition/WF/GuessLex.lean`, after Bulwahn,
+/// Krauss and Nipkow, "Finding lexicographic orders for termination
+/// proofs in Isabelle/HOL", TPHOLs 2007): a column where every call left
+/// goes down or stays and one goes down is taken, and the calls where it
+/// goes down are left out; for each choice of one candidate a definition,
+/// where any order exists this finds one (their Lemma 2). The fuel is
+/// then nested pairs of the chosen measures, `natural_first_pairs_are_accessible`
+/// over each, and each call passes `fuel.below` with its
+/// `Lexicographic` decided. The maker of the entry's fuel where one is
+/// found. Time: a decision for each call and each pair of choices it
+/// meets, then the columns for each step of the order. Space: those
+/// steps.
 fn order(
     check: &mut Ck<'_>,
-    fuel: &Fuel,
-    binder: Local<Unknown>,
+    part: &Fuel,
+    columns: &[Vec<Choice>],
     every: (Value<Unknown>, Value<Unknown>),
     place: Place,
 ) -> Elab<Option<Value<Unknown>>> {
-    let count = fuel.candidates.len();
-    if count < 2 || fuel.calls.is_empty() {
+    let calls: Vec<(usize, &Call)> = part
+        .members
+        .iter()
+        .enumerate()
+        .flat_map(|(caller, measured)| measured.calls.iter().map(move |call| (caller, call)))
+        .collect();
+    if columns.len() < 2 || calls.is_empty() {
         return Ok(None);
     }
-    let mut table = Vec::with_capacity(count);
-    for candidate in &fuel.candidates {
+    let mut table: luminus_structures::Map<(usize, Choice, Choice), Step> = luminus_structures::Map::default();
+    let mut step_of = |check: &mut Ck<'_>, call: usize, column: &[Choice]| -> Elab<Step> {
+        let (caller, at) = calls[call];
+        let key = (call, column[caller], column[at.callee]);
+        if let Some(step) = table.get(&key) {
+            return Ok(*step);
+        }
         let trial = crate::elaboration::attempt(check);
-        let row = steps(check, fuel, binder, every.1, candidate.value);
+        let step = steps_at(check, part, (caller, at), column);
         crate::elaboration::give_up(check, trial);
-        table.push(row?);
-    }
-    let mut left: Vec<usize> = (0..fuel.calls.len()).collect();
-    let mut chosen: Vec<usize> = Vec::new();
+        let step = step?;
+        table.insert(key, step);
+        Ok(step)
+    };
+    let mut left: Vec<usize> = (0..calls.len()).collect();
+    let mut chosen: Vec<&Vec<Choice>> = Vec::new();
     while !left.is_empty() {
-        let next = (0..count).find(|candidate| {
-            let row: &[Step] = &table[*candidate];
-            !chosen.contains(candidate)
-                && left.iter().all(|&call| row[call] != Step::Other)
-                && left.iter().any(|&call| row[call] == Step::Down)
-        });
+        let mut next = None;
+        for column in columns {
+            if chosen.contains(&column) {
+                continue;
+            }
+            let mut fits = true;
+            let mut down = false;
+            for &call in &left {
+                match step_of(check, call, column)? {
+                    Step::Down => down = true,
+                    Step::Stays => {}
+                    Step::Other => {
+                        fits = false;
+                        break;
+                    }
+                }
+            }
+            if fits && down {
+                next = Some(column);
+                break;
+            }
+        }
         let Some(next) = next else {
             return Ok(None);
         };
         chosen.push(next);
-        left.retain(|&call| table[next][call] != Step::Down);
+        let mut kept = Vec::with_capacity(left.len());
+        for call in left {
+            if step_of(check, call, next)? != Step::Down {
+                kept.push(call);
+            }
+        }
+        left = kept;
     }
     if chosen.len() < 2 {
         return Ok(None);
     }
     let trial = crate::elaboration::attempt(check);
-    match ordered(check, fuel, binder, every, &chosen, place) {
+    match ordered(check, part, &chosen, every, place) {
         Ok(Some(maker)) => {
             crate::elaboration::keep(check, trial);
             Ok(Some(maker))
@@ -982,35 +1199,37 @@ fn order(
     }
 }
 
-/// What a candidate does at each call, with the fuel of it alone.
-fn steps(
+/// What a column does at a call, with the fuel of it alone: the caller's
+/// measure and the callee's fitted, then the step where the call stands.
+fn steps_at(
     check: &mut Ck<'_>,
-    fuel: &Fuel,
-    binder: Local<Unknown>,
-    every_type: Value<Unknown>,
-    measure: Value<Unknown>,
-) -> Elab<Vec<Step>> {
-    fitted(check, fuel, every_type, measure)?;
-    // The measure at the head of the turn, over the binders of the
-    // function, as each call's is over what it passes.
+    part: &Fuel,
+    (caller, call): (usize, &Call),
+    column: &[Choice],
+) -> Elab<Step> {
+    let (_, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
+    let measures = measures(check, part, column)?;
+    let measured = &part.members[caller];
+    fitted(check, measured, every_type, measures[caller])?;
+    if call.callee != caller {
+        fitted(check, &part.members[call.callee], every_type, measures[call.callee])?;
+    }
+    // The measure at the head of the body, over the binders of the
+    // caller, as the call's is over what it passes.
+    let binder = measured.binder.ok_or(luminus_kernel::Wrong::Malformed)?;
     let fuel_type = check.local_type(binder);
     let measure = measure_of(check, fuel_type)?;
-    let mut steps = Vec::with_capacity(fuel.calls.len());
-    for call in &fuel.calls {
-        let there = crate::elaboration::Surroundings {
-            standing: check.run().unknowns.entry(call.fuel).standing,
-            depth: check.run().writer.unknown_depth(call.fuel),
-            parts: crate::elaboration::Parts::Apart,
-        };
-        let step = crate::elaboration::elsewhere(check, there, |check| {
-            let from = crate::elaboration::stand_under(check, call.refined);
-            let step = step_at(check, binder, call, measure);
-            crate::elaboration::stand_under(check, from);
-            step
-        })?;
-        steps.push(step);
-    }
-    Ok(steps)
+    let there = crate::elaboration::Surroundings {
+        standing: check.run().unknowns.entry(call.fuel).standing,
+        depth: check.run().writer.unknown_depth(call.fuel),
+        parts: crate::elaboration::Parts::Apart,
+    };
+    crate::elaboration::elsewhere(check, there, |check| {
+        let from = crate::elaboration::stand_under(check, call.refined);
+        let step = step_at(check, binder, call, measure);
+        crate::elaboration::stand_under(check, from);
+        step
+    })
 }
 
 /// What the measure does at a call, where it stands: it stays where the
@@ -1058,41 +1277,62 @@ fn below_goal(
     Ok(check.parameter(&binders)?)
 }
 
-/// The fuel of an order of measures, nested pairs from the last: the
-/// last a `Natural` with `every_natural_is_accessible`, and each before
-/// it `natural_first_pairs_are_accessible` over the rest, its `Objective`
-/// decided. Its maker where every call goes down by it.
+/// The fuel of an order of columns, nested pairs from the last: the last
+/// a `Natural` with `every_natural_is_accessible`, and each before it
+/// `natural_first_pairs_are_accessible` over the rest, its `Objective`
+/// decided. Each definition's measure is the tuple of its choices, made
+/// where its fuel's type is, so that its unknowns may be solved to it.
+/// Its maker where every call goes down by it.
 fn ordered(
     check: &mut Ck<'_>,
-    fuel: &Fuel,
-    binder: Local<Unknown>,
+    part: &Fuel,
+    chosen: &[&Vec<Choice>],
     (every, every_type): (Value<Unknown>, Value<Unknown>),
-    chosen: &[usize],
     place: Place,
 ) -> Elab<Option<Value<Unknown>>> {
-    let values: Vec<Value<Unknown>> = chosen
-        .iter()
-        .map(|&candidate| fuel.candidates[candidate].value)
-        .collect();
-    let Some((&last, before)) = values.split_last() else {
+    let mut maker = None;
+    let mut measures = Vec::with_capacity(part.members.len());
+    for (at, measured) in part.members.iter().enumerate() {
+        let mut values = Vec::with_capacity(chosen.len());
+        for column in chosen {
+            values.push(measures_of(check, part, column, at)?);
+        }
+        let Some((&last, before)) = values.split_last() else {
+            return Ok(None);
+        };
+        let there = crate::elaboration::Surroundings {
+            standing: check.run().unknowns.entry(measured.scope).standing,
+            depth: check.run().writer.unknown_depth(measured.scope),
+            parts: crate::elaboration::Parts::Apart,
+        };
+        let built = crate::elaboration::elsewhere(check, there, |check| {
+            nested_fuel(check, (every, every_type), last, before, place)
+        })?;
+        let Some((made, made_type, measure)) = built else {
+            return Ok(None);
+        };
+        maker.get_or_insert((made, made_type));
+        measures.push(measure);
+    }
+    let Some((maker, maker_type)) = maker else {
         return Ok(None);
     };
-    // Made where the fuel's type is, so that its unknowns may be solved
-    // to it.
-    let there = crate::elaboration::Surroundings {
-        standing: check.run().unknowns.entry(fuel.scope).standing,
-        depth: check.run().writer.unknown_depth(fuel.scope),
-        parts: crate::elaboration::Parts::Apart,
-    };
-    let built = crate::elaboration::elsewhere(check, there, |check| {
-        nested_fuel(check, (every, every_type), last, before, place)
-    })?;
-    let Some((maker, maker_type, measure)) = built else {
-        return Ok(None);
-    };
-    Ok(match goes_down(check, fuel, binder, maker_type, measure)? {
+    Ok(match goes_down(check, part, maker_type, &measures)? {
         Down::Every => Some(maker),
         Down::Until { .. } | Down::Stopped(_) => None,
+    })
+}
+
+/// The measure of one definition of a part in a column.
+fn measures_of(
+    check: &mut Ck<'_>,
+    part: &Fuel,
+    column: &[Choice],
+    at: usize,
+) -> Elab<Value<Unknown>> {
+    Ok(match column[at] {
+        Choice::Candidate(candidate) => part.members[at].candidates[candidate].value,
+        Choice::Rank(of) => natural(check, u32::from(of == at))?,
     })
 }
 
@@ -1135,12 +1375,13 @@ fn nested_fuel(
     Ok(Some((maker, maker_type, measure)))
 }
 
-/// The `Natural` zero.
-fn zero(check: &mut Ck<'_>) -> Elab<Value<Unknown>> {
+/// A closed `Natural`.
+fn natural(check: &mut Ck<'_>, number: u32) -> Elab<Value<Unknown>> {
     let natural = library_value(check, Role::Natural, &[])?;
     let written = check.written_typed(natural)?;
     let expected = check.as_expected(&written)?;
-    let typed = check.number(luminus_kernel::Fresh::NEW, expected, false, &[])?;
+    let magnitude: &[u32] = if number == 0 { &[] } else { &[number] };
+    let typed = check.number(luminus_kernel::Fresh::NEW, expected, false, magnitude)?;
     Ok(check.value(&typed)?)
 }
 
@@ -1152,97 +1393,83 @@ fn solve(check: &mut Ck<'_>, unknown: Unknown, value: Value<Unknown>) -> Elab<()
 }
 
 /// The function a definition is, as its statement wrote it with its
-/// body: the statement, the value and the name of the definition.
+/// body: the statement and the value of the definition.
 #[derive(Clone, Copy)]
 pub(crate) struct Source {
     pub(crate) statement: u32,
     pub(crate) value: luminus_syntax::Node,
-    pub(crate) name: luminus_syntax::Token,
     /// Whether it was walked again already.
     walked: bool,
 }
 
 impl Source {
-    pub(crate) fn new(statement: u32, value: luminus_syntax::Node, name: luminus_syntax::Token) -> Self {
-        Self {
-            statement,
+    /// The source of a definition whose value, under its mark, is a
+    /// function written with its binders and its body; none for any
+    /// other value, which is not walked again.
+    pub(crate) fn of(
+        statement: luminus_syntax::Statement<'_>,
+        index: u32,
+        value: luminus_syntax::Node,
+    ) -> Option<Self> {
+        own_function(statement, value)?;
+        Some(Self {
+            statement: index,
             value,
-            name,
             walked: false,
-        }
+        })
     }
 }
 
-/// Whether a cycle whose calls go down by no list is walked again with
-/// a fuel: a definition alone in it, whose statement wrote its function
-/// and which was not walked again, where the library gives a fuel.
+/// Whether a part whose calls go down by no list is walked again with a
+/// fuel: each of its definitions was written by its statement as a
+/// function and was not walked again, and the library gives a fuel.
 pub(crate) fn walks_again(run: &mut Elaboration<'_>, members: &[Member]) -> bool {
-    let [member] = members else {
-        return false;
-    };
-    run.cycles
-        .sources
-        .get(member)
-        .is_some_and(|source| !source.walked)
-        && run.role(Role::EveryNaturalIsAccessible).is_some()
+    members.iter().all(|member| {
+        run.cycles
+            .sources
+            .get(member)
+            .is_some_and(|source| !source.walked)
+            && !type_names_any(run, *member, members)
+    }) && run.role(Role::EveryNaturalIsAccessible).is_some()
 }
 
-/// Walks again each definition owed it (`walks_again`), each in a
-/// statement of its own. Whether every one stands.
+/// Whether the declared type of a definition names one of `members`,
+/// through the solutions of the unknowns it holds: a type is no body,
+/// and a name of the cycle there is not walked again, so such a cycle
+/// goes down by its lists or not at all. O(the nodes of the type).
+fn type_names_any(run: &Elaboration<'_>, member: Member, members: &[Member]) -> bool {
+    use luminus_terms::{Declaration, Form, Read, Target};
+    let writer = &run.writer;
+    let type_ = match writer.declaration(member) {
+        Some(Declaration::Definition { type_, .. } | Declaration::Declared { type_ }) => type_,
+        _ => return false,
+    };
+    let mut work = vec![type_];
+    while let Some(term) = work.pop() {
+        match writer.form(term) {
+            Form::Mention(Target::Own(named), _) if members.contains(&named) => return true,
+            Form::Unknown { unknown, .. } => work.extend(writer.solution(unknown)),
+            form => form.parts(|branch| writer.branch_form(branch), &mut |part, _| work.push(part)),
+        }
+    }
+    false
+}
+
+/// Walks again each part owed it (`walks_again`). Whether every one
+/// stands.
 pub(crate) fn again_owed<'s>(check: &mut Ck<'s>, statements: &[luminus_syntax::Statement<'s>]) -> bool {
     let mut whole = true;
     while !check.run().cycles.again.is_empty() {
-        let member = check.run_mut().cycles.again.remove(0);
-        whole &= again(check, statements, member);
+        let part = check.run_mut().cycles.again.remove(0);
+        whole &= again_part(check, statements, &part);
     }
     whole
 }
 
-/// A definition alone in its cycle whose calls go down by no list,
-/// walked again from its source: its function as a function in a body
-/// that calls itself, whose body is a join point with a fuel, its
-/// measure found from that body (`language/values.md`, How it ends).
-/// Its first body was never read: it unfolds only once its cycle is
-/// whole (`Run::whole`), which it is not until now. The new body
-/// replaces it, and the statement ends as any does. What the walk says
-/// beside the measure the first walk said already; a refusal the first
-/// walk did not meet is a fault of the compiler. Time: one walk of the
-/// function, and the measure's decisions.
-fn again<'s>(check: &mut Ck<'s>, statements: &[luminus_syntax::Statement<'s>], member: Member) -> bool {
-    let Some(source) = check.run_mut().cycles.sources.get_mut(&member) else {
-        return false;
-    };
-    source.walked = true;
-    let source = *source;
-    let statement = statements[source.statement as usize];
-    let run = check.run_mut();
-    run.start(statement, source.statement);
-    let limits = run.kernel.limits();
-    check.within(limits);
-    let run = check.run_mut();
-    let diagnostics = run.logs.diagnostics.len();
-    let declared = run.places.len();
-    // What the first body ran is no reason of the definition now.
-    run.logs.reasons.retain(|(of, _)| *of != member);
-    let Some(function) = own_function(statement, source.value) else {
-        return false;
-    };
-    run.of_statement.again = Some((function, statement.token_text(source.name)));
-    run.of_statement.defining = Some(member);
-    check.caller_begins(member, true);
-    check.signature_first();
-    let first = check.run().unknowns.len();
-    let value = source.value;
-    let body = check
-        .body_of(member, |check, expected| {
-            crate::expression::check_against(check, value, expected)
-        })
-        .and_then(|body| crate::unify::finish(check, first).map(|()| body));
-    check.caller_ends();
-    let outcome = body.map(|body| check.run_mut().writer.rewrite_body(member, &body));
-    let whole = crate::definition::statement_ends(check, outcome, diagnostics, declared);
-    // The first walk said what the source says; this one adds the
-    // measure's verdict, and any other error is the compiler's.
+/// What a second walk said since `diagnostics`: the measure's verdict
+/// stands, the first walk said the rest of what the source says, and an
+/// error the first walk did not give is a fault of the compiler.
+fn verdicts_only(check: &mut Ck<'_>, diagnostics: usize) {
     let run = check.run_mut();
     let said = run.logs.diagnostics.split_off(diagnostics);
     for diagnostic in said {
@@ -1255,23 +1482,360 @@ fn again<'s>(check: &mut Ck<'s>, statements: &[luminus_syntax::Statement<'s>], m
             run.logs.diagnostics.push(luminus_diagnostics::Diagnostic::new(
                 Code::CompilerFault,
                 place,
-                Message::new("a fault of the compiler: a definition walked again with a fuel is refused where its first walk was not"),
+                Message::new("a definition walked again with a fuel is refused where its first walk was not"),
             ));
         }
+    }
+}
+
+/// A definition of a cycle walked again, as the second walk sees it.
+struct Again<'s> {
+    member: Member,
+    /// The definition with a fuel it is rewritten to.
+    fueled: Member,
+    source: Source,
+    function: luminus_syntax::Node,
+    names: Vec<Option<&'s str>>,
+    /// The type of the definition with a fuel, and the position of its
+    /// fuel.
+    typed: Typed<Unknown>,
+    position: usize,
+}
+
+/// A part whose calls go down by no list, a definition alone or a
+/// cycle, walked again from its source
+/// (`language/values.md`, How it ends): each definition `f` gets a
+/// definition with a fuel, its type with a last binder `fuel:
+/// Accessible(T, less, m)`, whose body is `f`'s function walked again,
+/// in one statement for the cycle, where a name of the cycle stands for
+/// its definition with a fuel (`expression.rs`, `own`). Each call leaves
+/// the fuel out and is kept where it stands (`at_call`), and once every
+/// body is walked the cycle's measure is found, one order for all of it,
+/// each definition's measure a value over its binders (`decide`). The
+/// definitions with a fuel close as a cycle of their own, which goes
+/// down by the fuel, a piece at each call. Then each `f` is its function
+/// calling its definition with a fuel at the fuel of its measure, in a
+/// statement of its own. The first bodies were never read: they unfold
+/// only once the cycle is whole. Time: one walk of each function, the
+/// measure's decisions, and a call for each definition.
+fn again_part<'s>(
+    check: &mut Ck<'s>,
+    statements: &[luminus_syntax::Statement<'s>],
+    members: &[Member],
+) -> bool {
+    let mut sources = Vec::with_capacity(members.len());
+    for member in members {
+        let Some(source) = check.run_mut().cycles.sources.get_mut(member) else {
+            return false;
+        };
+        source.walked = true;
+        sources.push(*source);
+    }
+    let first = sources[0].statement;
+    let run = check.run_mut();
+    run.start(statements[first as usize], first);
+    let limits = run.kernel.limits();
+    check.within(limits);
+    let run = check.run_mut();
+    let diagnostics = run.logs.diagnostics.len();
+    let declared = run.places.len();
+    run.logs.reasons.retain(|(of, _)| !members.contains(of));
+    let walked = walk_part(check, statements, members, &sources);
+    let (outcome, part) = match walked {
+        Ok((part, maker)) => (Ok(()), Some((part, maker))),
+        Err(stop) => (Err(stop), None),
+    };
+    check.run_mut().cycles.renamed.clear();
+    let mut whole = crate::definition::statement_ends(check, outcome, diagnostics, declared);
+    verdicts_only(check, diagnostics);
+    let Some((part, maker)) = part else {
+        for &member in members {
+            check.run_mut().writer.assume(member);
+        }
+        return false;
+    };
+    for again in &part {
+        whole &= rewritten(check, statements, again, maker);
+    }
+    whole
+}
+
+/// The walk of a cycle again, in the statement of its first definition:
+/// each definition with a fuel declared and walked, then the measure.
+fn walk_part<'s>(
+    check: &mut Ck<'s>,
+    statements: &[luminus_syntax::Statement<'s>],
+    members: &[Member],
+    sources: &[Source],
+) -> Elab<(Vec<Again<'s>>, Value<Unknown>)> {
+    let first_unknown = check.run().unknowns.len();
+    let mut part = Vec::with_capacity(members.len());
+    let mut measured = Vec::with_capacity(members.len());
+    for (&member, &source) in members.iter().zip(sources) {
+        let statement = in_statement(check, statements, source.statement);
+        let function = own_function(statement, source.value).ok_or(luminus_kernel::Wrong::Malformed)?;
+        let names = binder_names(statement, function);
+        let type_ = declared_type(check, member)?;
+        let (typed, made, position) = fueled_type(check, function, type_, &names)?;
+        let fueled = crate::definition::reserve(check, At::Node(function));
+        check.run_mut().writer.declare(fueled, &typed);
+        let value = check.value(&typed)?;
+        crate::definition::decide_by_type(check, fueled, value);
+        check.run_mut().cycles.renamed.push((member, fueled));
+        measured.push(Measured::of(Callee::Member(fueled), position, made));
+        part.push(Again {
+            member,
+            fueled,
+            source,
+            function,
+            names,
+            typed,
+            position,
+        });
+    }
+    check.run_mut().context.push(Fuel {
+        members: measured,
+        current: 0,
+    });
+    let walked = (|| {
+        for (at, again) in part.iter().enumerate() {
+            check.run_mut().context.last_mut::<Fuel>().ok_or(luminus_kernel::Wrong::Malformed)?.current = at;
+            let function = walk_fueled(check, statements, again)?;
+            check.run_mut().logs.lifted.push((again.fueled, function));
+        }
+        Ok::<_, crate::elaboration::Stop>(())
+    })();
+    let fuel = check.run_mut().context.pop::<Fuel>();
+    walked?;
+    let place = check.run().place(At::Node(part[0].function));
+    let what = if part.len() == 1 { "function" } else { "cycle" };
+    let maker = decide(check, &fuel, place, what)?;
+    crate::unify::finish(check, first_unknown)?;
+    Ok((part, maker))
+}
+
+/// Stands the walk in a statement of the block: its syntax, the places
+/// it says, and none of what was read off the syntax of the one before,
+/// whose nodes are numbered in that statement.
+fn in_statement<'s>(
+    check: &mut Ck<'s>,
+    statements: &[luminus_syntax::Statement<'s>],
+    index: u32,
+) -> luminus_syntax::Statement<'s> {
+    let statement = statements[index as usize];
+    let run = check.run_mut();
+    if run.statement_index != index {
+        run.of_statement.uses = None;
+        run.of_statement.name_places = None;
+        run.of_statement.ends_at = luminus_structures::Map::default();
+    }
+    run.statement = statement;
+    run.statement_index = index;
+    statement
+}
+
+/// The declared type of a definition, as a value.
+fn declared_type(check: &mut Ck<'_>, member: Member) -> Elab<Value<Unknown>> {
+    use luminus_terms::Read;
+    let type_ = match check.run().writer.declaration(member) {
+        Some(luminus_terms::Declaration::Definition { type_, .. } | luminus_terms::Declaration::Declared { type_ }) => type_,
+        _ => return Err(luminus_kernel::Wrong::Malformed.into()),
+    };
+    Ok(check.evaluate(type_, luminus_kernel::Environment::EMPTY)?)
+}
+
+/// The names of the binders a function writes.
+fn binder_names<'s>(
+    statement: luminus_syntax::Statement<'s>,
+    function: luminus_syntax::Node,
+) -> Vec<Option<&'s str>> {
+    match statement.expression(function) {
+        luminus_syntax::Expression::Function { binders, .. } => binders
+            .map(|binder| match statement.binder(binder) {
+                luminus_syntax::BinderForm::Binder { name, .. } => Some(statement.token_text(name)),
+                _ => None,
+            })
+            .collect(),
+        luminus_syntax::Expression::Lambda { parameters, .. } => parameters
+            .map(|parameter| match statement.pattern(parameter) {
+                luminus_syntax::Pattern::Name(name) => Some(statement.token_text(name)),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The body of a definition with a fuel: the function of its
+/// definition, walked under its binders and the fuel, as the member in
+/// work.
+fn walk_fueled<'s>(
+    check: &mut Ck<'s>,
+    statements: &[luminus_syntax::Statement<'s>],
+    again: &Again<'s>,
+) -> Elab<Typed<Unknown>> {
+    let statement = in_statement(check, statements, again.source.statement);
+    let body = function_body(statement, again.function).ok_or(luminus_kernel::Wrong::Malformed)?;
+    let label = match statement.expression(again.function) {
+        luminus_syntax::Expression::Function { name, .. } => name,
+        _ => None,
+    };
+    let run = check.run_mut();
+    run.of_statement.self_value = Some(again.member);
+    run.of_statement.self_label = label.map(|label| (statement.token_text(label), again.member));
+    check.member_begins(again.fueled);
+    check.caller_begins(again.fueled, true);
+    check.signature_first();
+    let expected = check.as_expected(&again.typed);
+    let depth = check.run().scope.len();
+    let names = &again.names;
+    let count = again.position + 1;
+    let walked = expected.map_err(Into::into).and_then(|expected| {
+        check.definition_walked(|check| {
+            check.function(
+                luminus_kernel::Fresh::NEW,
+                expected,
+                None,
+                count,
+                |check, position, _, _| {
+                    let name = names
+                        .get(position)
+                        .copied()
+                        .flatten()
+                        .map(|name| check.run_mut().writer.name(name));
+                    Ok::<_, crate::elaboration::Stop>(luminus_kernel::Binds::Stated { name })
+                },
+                |check, position, local, mark| match names.get(position) {
+                    Some(name) => check.run_mut().enter(*name, local),
+                    None => {
+                        binder_entered(check, local);
+                        check.run_mut().enter_marked(None, local, mark);
+                    }
+                },
+                |check, _, asked| {
+                    crate::front::body(check, (asked, None), |check| {
+                        crate::loops::body(check, body, asked)
+                    })
+                },
+            )
+        })
+        .map_err(Into::into)
+    });
+    check.run_mut().leave(depth);
+    check.caller_ends();
+    check.member_ends();
+    let run = check.run_mut();
+    run.of_statement.self_value = None;
+    run.of_statement.self_label = None;
+    walked
+}
+
+/// A definition of a cycle walked again, rewritten in a statement of its
+/// own: its function calling its definition with a fuel, with its
+/// binders and the fuel of its measure, which `maker` makes. Whether it
+/// stands.
+fn rewritten<'s>(
+    check: &mut Ck<'s>,
+    statements: &[luminus_syntax::Statement<'s>],
+    again: &Again<'s>,
+    maker: Value<Unknown>,
+) -> bool {
+    let index = again.source.statement;
+    let run = check.run_mut();
+    run.start(statements[index as usize], index);
+    let limits = run.kernel.limits();
+    check.within(limits);
+    let run = check.run_mut();
+    let diagnostics = run.logs.diagnostics.len();
+    let declared = run.places.len();
+    run.of_statement.defining = Some(again.member);
+    let first_unknown = check.run().unknowns.len();
+    check.caller_begins(again.member, true);
+    check.signature_first();
+    let names = &again.names;
+    let count = again.position;
+    let node = again.function;
+    let fueled = again.fueled;
+    let body = check
+        .body_of(again.member, |check, expected| {
+            let depth = check.run().scope.len();
+            let function = check.function(
+                luminus_kernel::Fresh::NEW,
+                expected,
+                None,
+                count,
+                |check, position, _, _| {
+                    let name = names
+                        .get(position)
+                        .copied()
+                        .flatten()
+                        .map(|name| check.run_mut().writer.name(name));
+                    Ok::<_, crate::elaboration::Stop>(luminus_kernel::Binds::Stated { name })
+                },
+                |check, position, local, mark| {
+                    let name = names.get(position).copied().flatten();
+                    check.run_mut().enter_marked(name, local, mark);
+                },
+                |check, _, asked| {
+                    let locals: Vec<Value<Unknown>> = check.run().scope[depth..]
+                        .iter()
+                        .map(|entry| entry.local)
+                        .collect();
+                    let callee = check.mention(luminus_kernel::Fresh::NEW, luminus_terms::Target::Own(fueled))?;
+                    let subject = check.subject();
+                    let called = check.call(luminus_kernel::Fresh::NEW, callee, &subject, count + 1, |check, parameter| {
+                        if parameter.position < count {
+                            let Value::Local(local) = locals[parameter.position] else {
+                                return Err(luminus_kernel::Wrong::Malformed.into());
+                            };
+                            let typed = check.variable(luminus_kernel::Fresh::NEW, local)?;
+                            return crate::expression::checked(check, node, typed, parameter.expected);
+                        }
+                        let measure = measure_of(check, parameter.expected.type_())?;
+                        let value = check.value_applied(maker, &[measure])?;
+                        let typed = check.written_typed(value)?;
+                        crate::expression::checked(check, node, typed, parameter.expected)
+                    })?;
+                    crate::expression::checked(check, node, called, asked)
+                },
+            );
+            check.run_mut().leave(depth);
+            function
+        })
+        .and_then(|body| crate::unify::finish(check, first_unknown).map(|()| body));
+    check.caller_ends();
+    let outcome = body.map(|body| check.run_mut().writer.rewrite_body(again.member, &body));
+    let failed = outcome.is_err();
+    let whole = crate::definition::statement_ends(check, outcome, diagnostics, declared);
+    verdicts_only(check, diagnostics);
+    if failed {
+        check.run_mut().writer.assume(again.member);
     }
     whole
 }
 
 /// The function a value is, under its mark, where it is one written
-/// with its body.
+/// with its body: a function with its binders, or a lambda whose
+/// parameters are names.
 fn own_function(statement: luminus_syntax::Statement<'_>, value: luminus_syntax::Node) -> Option<luminus_syntax::Node> {
     let form = match crate::marks::marking(statement, value) {
         crate::marks::Marking::Kind(_, operand) => operand,
         _ => value,
     };
-    matches!(
-        statement.expression(form),
-        luminus_syntax::Expression::Function { body: Some(_), .. }
-    )
-    .then_some(form)
+    let walked = match statement.expression(form) {
+        luminus_syntax::Expression::Function { body: Some(_), .. } => true,
+        luminus_syntax::Expression::Lambda { mut parameters, .. } => parameters
+            .all(|parameter| matches!(statement.pattern(parameter), luminus_syntax::Pattern::Name(_))),
+        _ => false,
+    };
+    walked.then_some(form)
+}
+
+/// The body of the function a definition is (`own_function`).
+fn function_body(statement: luminus_syntax::Statement<'_>, function: luminus_syntax::Node) -> Option<luminus_syntax::Node> {
+    match statement.expression(function) {
+        luminus_syntax::Expression::Function { body, .. } => body,
+        luminus_syntax::Expression::Lambda { body, .. } => Some(body),
+        _ => None,
+    }
 }

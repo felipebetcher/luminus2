@@ -82,9 +82,12 @@ pub(crate) struct Cycles {
     /// The function each definition is, where its statement wrote one
     /// with its body: what a second walk reads (`measure.rs`, `again`).
     pub(crate) sources: Map<Member, crate::measure::Source>,
-    /// The definitions alone in their cycle whose calls go down by no
-    /// list, each owed a second walk, in the order found.
-    pub(crate) again: Vec<Member>,
+    /// The parts whose calls go down by no list, each owed a second
+    /// walk, in the order found.
+    pub(crate) again: Vec<Vec<Member>>,
+    /// While a cycle is walked again, each of its definitions with the
+    /// definition with a fuel that its name stands for there.
+    pub(crate) renamed: Vec<(Member, Member)>,
 }
 
 impl Cycles {
@@ -235,8 +238,11 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
         }
     }
     // An instance binder that grows around the cycle makes copies
-    // without end (`language/values.md`, Keys).
+    // without end (`language/values.md`, Keys): the part is refused so,
+    // and how it ends is not asked.
+    let mut grows = false;
     for place in instances.growing() {
+        grows = true;
         run.cycles.copies_without_end = true;
         run.logs.diagnostics.push(Diagnostic::new(
             Code::InstanceGrows,
@@ -250,16 +256,17 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
     calls.sort_by_key(|call| call.place.statement);
     let lists = if failed {
         None
+    } else if grows {
+        lists(members.len(), &calls).ok()
     } else {
         match lists(members.len(), &calls) {
             Ok(lists) => Some(lists),
-            // A definition alone in its cycle is walked again with a
-            // fuel, as a function that calls itself (`measure.rs`), once
-            // and where its statement wrote its function. It stays open
-            // and unfolds nowhere meanwhile.
+            // A part is walked again with a fuel (`measure.rs`), once and
+            // where the statements wrote its functions. It stays open and
+            // unfolds nowhere meanwhile.
             Err(_) if crate::measure::walks_again(run, members) => {
-                run.cycles.again.push(members[0]);
-                run.cycles.open.retain(|member| *member != members[0]);
+                run.cycles.again.push(members.to_vec());
+                run.cycles.open.retain(|member| !members.contains(member));
                 return;
             }
             Err(left) => {

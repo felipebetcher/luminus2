@@ -1806,7 +1806,11 @@ fn body(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -> Elab<(
         .and_then(|body| finish(check, first).map(|()| body));
     check.caller_ends();
     let body = body?;
-    check.run_mut().writer.define(member, &body);
+    let run = check.run_mut();
+    run.writer.define(member, &body);
+    if let Some(source) = crate::measure::Source::of(run.statement, run.statement_index, value) {
+        run.cycles.sources.insert(member, source);
+    }
     Ok(())
 }
 
@@ -1846,7 +1850,7 @@ fn definition<'s>(
     // of a member of its own cycle is one of its own
     // (`language/syntax.md`, Termination).
     let reserved = reserve(check, at_token(name));
-    let defined = definition_of(check, reserved, name, declared_type, value, first, member);
+    let defined = definition_of(check, reserved, declared_type, value, first, member);
     if member.is_none() {
         check.run_mut().writer.failed(reserved);
     }
@@ -1856,7 +1860,6 @@ fn definition<'s>(
 fn definition_of<'s>(
     check: &mut Ck<'s>,
     reserved: Member,
-    name: Token,
     declared_type: Option<Node>,
     value: Node,
     first: usize,
@@ -1922,8 +1925,9 @@ fn definition_of<'s>(
         }
         let run = check.run_mut();
         run.writer.define(reserved, &written.typed);
-        let source = crate::measure::Source::new(run.statement_index, value, name);
-        run.cycles.sources.insert(reserved, source);
+        if let Some(source) = crate::measure::Source::of(run.statement, run.statement_index, value) {
+            run.cycles.sources.insert(reserved, source);
+        }
         return top_level_class(check, written.typed.type_(), false, None, value);
     }
     let subject = check.subject();
