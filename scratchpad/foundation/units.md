@@ -86,27 +86,35 @@ small change early and not a large one late.
 
 A queue lands the work (`land.py` beside this file); no session and no
 coordinator moves `main` by hand. The queue only orders: every test runs
-on the machine of the session that asks. To ask, with the step committed,
-rebased on `origin/main` and passing `compiler/check.sh`:
+on the machine of the session that asks. To land a step, with it
+committed:
 
     sh scratchpad/foundation/ask.sh unit N, <what lands>
 
 Run it in the background and go on working: it leaves your tree and your
-branch as they are, and its end wakes you with the answer. It pushes the
-branch that is checked out; where the branch you were given to push has
-another name, give it (`BRANCH=unit/N-suffix sh ...`). It holds that
+branch as they are, and its end wakes you with what happened. It pushes
+the branch that is checked out; where the branch you were given to push
+has another name, give it (`BRANCH=unit/N-suffix sh ...`). It holds that
 branch on origin until it ends, so commit as you go and push nothing
 meanwhile: a push withdraws the request.
 
-The queue stacks the requests that wait, each rebased on the one before
-it, and gives each session the commit of its place to test: `main` with
-the work ahead of yours and yours. `ask.sh` tests it in a tree of its own
-(`~/land-test`) with `compiler/check.sh` and the closing run, and tells
-the queue. A place that passes lands, with every place under it. A place
-that fails over one that passed is refused, and what was above it is
-stacked and tested again without it. So the closing run is `ask.sh`'s:
-run it yourself only to find a failure it reported, whose logs are
-`~/land-check.log` and `~/land-closing.log`.
+It works in a tree of its own (`~/land-test`), and every test there is
+`compiler/check.sh` and the closing run, with its logs in
+`~/land-check.log` and `~/land-closing.log`:
+
+1. It rebases your commit on `origin/main` and tests it. Where it does not
+   rebase or does not pass, it ends there, `refused here`: nothing was
+   asked, and no other session waited on it.
+2. It asks, with that test. With no request ahead of yours, the work
+   lands on it.
+3. With requests ahead, the queue stacks yours on them and gives `ask.sh`
+   the commit of its place to test: `main` with their work and yours. A
+   place that passes lands, with every place under it. A place that fails
+   over one that passed is refused, and what was above it is stacked and
+   tested again without it.
+
+So the closing run is `ask.sh`'s: run it yourself only to find a failure
+it reported.
 
 `landed` gives the commit `main` is at: rebase on it and go on. `refused`
 says why, a conflict in the rebase on `main` with its files, or the test

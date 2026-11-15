@@ -1,23 +1,29 @@
 #!/bin/sh
-# Asks the queue to land the commit HEAD is at, and ends when the queue has
-# answered `landed` or `refused`, printing the answer. `land.py` beside
-# this file says what the queue does and what goes over origin.
+# Tests the commit HEAD is at and asks the queue to land it, and ends when
+# the work has landed or was refused, printing which. `land.py` beside this
+# file says what the queue does and what goes over origin.
 #
 #     sh scratchpad/foundation/ask.sh unit 12, the name of a loop
 #
 # Run it in the background: its end wakes you. It leaves your tree and your
-# branch as they are, so you go on working and committing while it waits.
-# The request is the commit HEAD was at when it started. It holds the
-# branch on origin until it ends: a push of the branch withdraws the
-# request.
+# branch as they are, so you go on working and committing while it runs.
+# Every test runs on this machine, in a tree of its own ($HOME/land-test,
+# built in $HOME/land-target), with `compiler/check.sh` and the closing
+# run. The logs of the last test are $HOME/land-check.log and
+# $HOME/land-closing.log.
 #
-# While it waits, the queue gives it commits to test: `main` with the work
-# ahead of yours and yours. It tests each on this machine, in a tree of its
-# own ($HOME/land-test, built in $HOME/land-target), with
-# `compiler/check.sh` and the closing run, and tells the queue. The logs
-# of the last test are $HOME/land-check.log and $HOME/land-closing.log.
+# 1. It rebases the commit on `origin/main` in that tree and tests it.
+#    Where it does not rebase or does not pass, it ends there: nothing was
+#    asked, and no other session waited on it.
+# 2. It pushes the request with what the test gave. With no request ahead
+#    of it, the work lands on that test.
+# 3. With requests ahead of it, the queue gives it the commit of its place,
+#    `main` with their work and this one. It tests that and tells the
+#    queue, again where the queue stacks the requests anew.
 #
-# BRANCH names the branch to push, where it is not the one checked out.
+# It holds the branch on origin until it ends: a push of the branch
+# withdraws the request. BRANCH names the branch to push, where it is not
+# the one checked out.
 set -u
 
 if [ "${1:-}" = --test ]; then
@@ -54,43 +60,42 @@ file=$(echo "$branch" | tr / -)
 group=""
 command -v setsid >/dev/null && group="setsid -w"
 
-work=$(git rev-parse HEAD) || exit 2
-asked=$(git commit-tree "$work^{tree}" -p "$work" -m "land: $*") || exit 2
-git push -q -f origin "$asked:refs/heads/$branch" || exit 2
-echo "asked: $asked asks for $work on $branch"
-# The top of the branch on origin, and the commit last tested.
-top=$asked
-tested=""
-
-# The second line of the queue's answer to this request; fails where it
-# has none yet.
+# The second line of the queue's answer to the request; fails where it has
+# none yet.
 answer() {
     git fetch -q origin "+refs/heads/landing:refs/remotes/origin/landing" 2>/dev/null || return 1
     [ "$(git show "origin/landing:$file" 2>/dev/null | sed -n 1p)" = "$asked" ] || return 1
     git show "origin/landing:$file" | sed -n 2p
 }
 
-# try COMMIT: tests it and tells the queue, unless the queue moves on first.
-try() {
-    git fetch -q origin "+refs/heads/round:refs/remotes/origin/round" || return
+# hold COMMIT: the tree holds the commit.
+hold() {
     if [ -d "$tree" ]; then
-        git -C "$tree" checkout -q --detach "$1" || return
+        git -C "$tree" rebase --abort >/dev/null 2>&1
+        git -C "$tree" checkout -q --detach "$1"
     else
-        git worktree add -q --detach "$tree" "$1" || return
+        git worktree add -q --detach "$tree" "$1"
     fi
+}
+
+# try COMMIT [LINE]: tests what the tree holds, which is COMMIT, and leaves
+# in `said` what the test gave, as the queue reads it. With LINE, it stops
+# and fails as soon as the queue's answer is no longer LINE.
+try() {
     echo "testing $1"
     rm -f "$logs/land-test.status" "$logs/land-test.pid"
     $group sh "$0" --test "$tree" "$target" "$logs" &
     test=$!
     while [ ! -e "$logs/land-test.status" ] && kill -0 "$test" 2>/dev/null; do
         sleep "$pause"
+        [ $# -gt 1 ] || continue
         now=$(answer) || continue
-        [ "$now" = "test: $1" ] && continue
+        [ "$now" = "$2" ] && continue
         leader=$(cat "$logs/land-test.pid" 2>/dev/null)
         kill -- "-$leader" 2>/dev/null || kill "$leader" "$test" 2>/dev/null
         wait "$test" 2>/dev/null
         echo "the queue moved on from $1, and its test is stopped"
-        return
+        return 1
     done
     wait "$test" 2>/dev/null
     case $(cat "$logs/land-test.status" 2>/dev/null) in
@@ -115,15 +120,48 @@ $(grep -E -A3 '^FAILED' "$logs/land-closing.log" | head -60)
 $(grep -E '^(oracle|meetings|programs):' "$logs/land-closing.log")"
         ;;
     esac
+    echo "$said" | sed -n 1p
+}
+
+# tell: what the last test gave goes on top of the branch on origin.
+tell() {
     top=$(echo "$said" | git commit-tree "$asked^{tree}" -p "$top" -F -) || exit 2
     git push -q origin "$top:refs/heads/$branch" || {
         echo "$branch moved on origin under the request: the request is gone"
         exit 1
     }
-    tested=$1
-    echo "$said" | sed -n 1p
 }
 
+# 1. The work alone, on `main`.
+work=$(git rev-parse HEAD) || exit 2
+git fetch -q origin "+refs/heads/main:refs/remotes/origin/main" || exit 2
+hold "$work" || exit 2
+if ! git -C "$tree" rebase -q origin/main >/dev/null 2>&1; then
+    echo "refused here, nothing was asked: $work does not rebase on origin/main at $(git rev-parse origin/main)"
+    echo "conflicts: $(git -C "$tree" diff --name-only --diff-filter=U | tr '\n' ' ')"
+    git -C "$tree" rebase --abort >/dev/null 2>&1
+    exit 1
+fi
+mine=$(git -C "$tree" rev-parse HEAD)
+try "$mine"
+case "$said" in
+*" passed") ;;
+*)
+    echo "refused here, nothing was asked: the test of $work on origin/main fails"
+    echo "$said" | sed 1,2d
+    echo "the logs: $logs/land-check.log $logs/land-closing.log"
+    exit 1
+    ;;
+esac
+
+# 2. The request, with that test.
+asked=$(git commit-tree "$mine^{tree}" -p "$mine" -m "land: $*") || exit 2
+top=$(echo "$said" | git commit-tree "$asked^{tree}" -p "$asked" -F -) || exit 2
+git push -q -f origin "$top:refs/heads/$branch" || exit 2
+echo "asked: $asked asks for $mine on $branch"
+tested=$mine
+
+# 3. The places the queue gives.
 while :; do
     there=$(git ls-remote origin "refs/heads/$branch" 2>/dev/null | cut -f1)
     if [ -n "$there" ] && [ "$there" != "$top" ]; then
@@ -133,7 +171,14 @@ while :; do
     if now=$(answer); then
         case "$now" in
         "test: $tested") ;;
-        "test: "*) try "${now#test: }" ;;
+        "test: "*)
+            place=${now#test: }
+            if git fetch -q origin "+refs/heads/round:refs/remotes/origin/round" &&
+                hold "$place" && try "$place" "$now"; then
+                tell
+                tested=$place
+            fi
+            ;;
         landed:* | refused:*)
             git show "origin/landing:$file"
             exit 0

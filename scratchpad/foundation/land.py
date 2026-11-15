@@ -15,8 +15,10 @@ The queue runs on the Mac and runs git alone: no build and no test.
 
 What goes over origin:
 
-- A session asks with `ask.sh` beside this file, which pushes its branch
-  with an empty commit on top whose subject starts with `land:`.
+- A session asks with `ask.sh` beside this file. It first tests its work
+  rebased on `main`, on its machine, and asks only where that passes. It
+  then pushes its branch with an empty commit on top whose subject starts
+  with `land:`, and what that test gave above it.
 - The queue answers in the branch `landing`, in a file named as the branch
   with `-` for `/`. The first line is the commit that asked. The second is
   `test: COMMIT` (test that commit and say), `waits: ...` (it does not
@@ -27,14 +29,21 @@ What goes over origin:
   request: `tested: COMMIT passed` or `tested: COMMIT failed`, with the
   lines of the failure as its body.
 
+So a request with none ahead of it lands on the test it came with, and
+the stack tests only what a session could not test alone: its work with
+the work of others.
+
 A request that does not rebase on `main` is refused with the files in
 conflict. When its branch asks again it is placed under the requests it
 conflicts with, which are stacked again above it, so that no branch is
 refused twice in a row for what landed ahead of it.
 
 `main` is checked out in $MAIN, where other sessions commit documents on
-it. A test stands for what lands as long as the two differ only by paths
-no test reads.
+it. A test of a commit stands for another commit as long as the two differ
+only by paths no test reads.
+
+A rebase gives the same commit each time it is done, so a queue that
+starts again builds the stack the sessions are testing.
 
 Cost of a turn of the loop: one fetch, and a few git commands for each
 branch of a unit on origin.
@@ -101,12 +110,14 @@ class Request:
 
 class Place:
     """A request in the stack: `commit` is its work rebased on the place
-    under it, and `since` when it was given that commit."""
+    under it, `alone` whether a test of the work stands for it, and
+    `since` when it was given that commit."""
 
-    def __init__(self, request, commit):
+    def __init__(self, request):
         self.branch = request.branch
         self.asked = request.asked
-        self.commit = commit
+        self.commit = None
+        self.alone = False
         self.since = time.time()
 
 
@@ -207,21 +218,41 @@ class Queue:
         conflict."""
         git(LAND, "rebase", "--abort")
         read(LAND, "checkout", "-q", "--detach", work)
-        if git(LAND, "rebase", "-q", onto).returncode == 0:
+        # The date of the commits it makes is the date of the work, so the
+        # same rebase gives the same commit.
+        date = read(MAIN, "log", "-1", "--format=%cI", work)
+        done = subprocess.run(
+            ["git", "-C", LAND, "rebase", "-q", onto],
+            capture_output=True, env={**os.environ, "GIT_COMMITTER_DATE": date},
+        )
+        if done.returncode == 0:
             return read(LAND, "rev-parse", "HEAD"), ""
         files = read(LAND, "diff", "--name-only", "--diff-filter=U").split()
         git(LAND, "rebase", "--abort")
         return None, " ".join(files)
+
+    def put(self, place, onto):
+        """Gives the place its commit on `onto`; where the work does not
+        rebase there, the files in conflict."""
+        work = place.asked + "^"
+        commit, files = self.rebase(work, onto)
+        if commit and commit != place.commit:
+            place.commit = commit
+            place.alone = self.stands_for(work, commit)
+            place.since = time.time()
+        return "" if commit else files or "?"
+
+    def stands_for(self, one, other):
+        """Whether a test of `one` is a test of `other`."""
+        differ = read(MAIN, "diff", "--name-only", one, other).splitlines()
+        return not any(READ.search(path) for path in differ)
 
     def stack_again(self, keep, rest):
         """The stack is `keep` and, above it, each of `rest` that still
         rebases there. One that does not is a request that waits again."""
         self.stack = list(keep)
         for place in rest:
-            commit, _ = self.rebase(place.asked + "^", self.top())
-            if commit:
-                place.commit = commit
-                place.since = time.time()
+            if not self.put(place, self.top()):
                 self.stack.append(place)
 
     def leave(self, requests):
@@ -242,8 +273,7 @@ class Queue:
         it could not, for now."""
         tested = self.stack[count - 1].commit
         commit, _ = self.rebase(tested, self.main())
-        differ = read(LAND, "diff", "--name-only", tested, commit).splitlines() if commit else []
-        if commit is None or any(READ.search(path) for path in differ):
+        if commit is None or not self.stands_for(tested, commit):
             say("main moved by what a test reads: the stack is built again on it")
             self.stack_again([], self.stack)
             return False
@@ -259,9 +289,17 @@ class Queue:
         del self.stack[:count]
         return True
 
+    def result(self, request, place):
+        """What the session said of the place: whether it passed, and the
+        lines of a failure."""
+        said = request.results.get(place.commit)
+        if said is None and place.alone:
+            said = request.results.get(read(MAIN, "rev-parse", place.asked + "^"))
+        return said
+
     def settle_results(self, requests):
         while self.stack:
-            results = [requests[place.branch].results.get(place.commit) for place in self.stack]
+            results = [self.result(requests[place.branch], place) for place in self.stack]
             passed = [index for index, result in enumerate(results) if result and result[0]]
             if passed:
                 if not self.land(passed[-1] + 1):
@@ -284,23 +322,22 @@ class Queue:
         ]
         waiting.sort(key=lambda request: (request.branch not in self.first, request.date))
         for request in waiting:
-            place = Place(request, None)
-            work = request.asked + "^"
-            if git(MAIN, "rev-parse", "-q", "--verify", work).returncode:
+            place = Place(request)
+            if git(MAIN, "rev-parse", "-q", "--verify", request.asked + "^").returncode:
                 self.settle(place, "refused: the commit under the request is not there")
                 continue
-            place.commit, files = self.rebase(work, self.top())
-            if place.commit:
+            files = self.put(place, self.top())
+            if not files:
                 self.stack.append(place)
                 say(f"{place.branch}: place {len(self.stack)} of the stack, {place.commit}")
                 continue
             main = self.main()
             if self.stack:
-                place.commit, files = self.rebase(work, main)
-            if place.commit and request.branch in self.first:
+                files = self.put(place, main)
+            if not files and request.branch in self.first:
                 say(f"{place.branch}: it was refused for a conflict, and goes under the stack")
                 self.stack_again([place], self.stack)
-            elif place.commit:
+            elif not files:
                 ahead = " ".join(other.branch for other in self.stack)
                 self.answer(place, f"waits: it does not rebase on what is ahead of it ({ahead})")
             else:
@@ -315,6 +352,9 @@ class Queue:
         self.leave(requests)
         self.settle_results(requests)
         self.enter(requests)
+        # A request that came with the test of its place lands in the turn
+        # it enters.
+        self.settle_results(requests)
         self.publish()
 
 
