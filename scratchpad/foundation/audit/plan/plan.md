@@ -1249,7 +1249,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | What a block states it read: the one hook `Run::stated(Stating, block, member)` and `Check::stated_mention`, in place of six hooks and maps; `Stating::Packing` is unit 14's `packing` | kernel `run.rs`, `oracle/admit.rs` | 23 (done) | 10 (the named member made optional for `layout` and `replicate`), 17b, 29, 31, 47, 54 (what a block depended on) |
 | The engine over the count's log: one walk, an `Analysis` at fixed hooks (`uses.rs`, `closed.rs`, `runs.rs`, `region.rs`) | kernel `rules/replay.rs` | 21 (done) | 12 (what may not end), 19 (LUS4028), 40 (captures), 44 |
 | The atomic region: `Known::Opened`, `Known::Instruction`; `Check::called` with `(runs_action, runs)` and the instruction; `walk::Holds(Sought)`; `Check::jumps_to`; `Paths::never_returns` | kernel | 21 (done) | 19, 40, 44, 60 |
-| The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted; `Elaboration::instance(trait, former) -> Slot::{Declared, Failed, Absent}` reads the module in work, the trait's home and the former's. In the kernel, `Run::stated(Stating::Instance(Judgment), ..)` and `Check::instance(judgment, former)`, which types the mention and checks its result; `Judgment` in `luminus_terms`. An operator is an instance's field | elab `names.rs`, `operators.rs`; kernel `run.rs` | 25 | 19, 20, 26 (instances of judgments), 34, 47, 49 |
+| The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted. `Elaboration::instance(slot) -> InTable::{Declared(block or none, member), RestsOn(name, Failure), Absent}`, with `operators::slot_of(type)` and `operators::applied(target, at)`; every place that decides a hole asks the table first. Kernel: the instance's member states `Known::Instance { judgment, former }`, checked at admission; `Check::instance_at(judgment, former_block, former_member) -> Option<Value>`; the mention keyed by `Stating::Instance(judgment)`. `Judgment` is in `luminus_terms`: a unit that adds a judgment adds its variant there. `unit-25-instance-roles.py` rewrites `#[role(x_of_y), instance]` as `#[instance]` | elab `names.rs`, `operators.rs`; kernel `run.rs`, `known.rs`; `luminus_terms` | 25 | 19, 20, 26 (instances of judgments), 34, 47, 49 |
 | Moves of a token as calls through traits | elab `tokens.rs` (`halved`, `joined`, `emptied`, `thawed`) | 26 | 34, 35, 47 |
 | The search: candidates, fixed arguments, requests | elab `tokens.rs` (`read`) | 16, then 16b | 26, 33, 34, 35, 40, 41, 47 |
 | Meetings: anti-unification at the ends of a block and a `match`, the read back over a variable; the destination of a block by its node (`loops::hand_on`, `ends_at`); a level of the writer (`loops::WriterLevel`) | elab `meetings.rs`, `paths.rs`, `loops.rs` | 15 (done) | 41 (a loop's head), 42 (logs) |
@@ -1309,13 +1309,13 @@ that rename, so it lands alone and early.
 | 16b any head | the search (16) | 26, 33, 34 (`tokens.rs`) |
 | 17b roles' types | roles (17) | 31, 47, 48 (the lemmas that become rules or instances) |
 | 18 deciders | roles (17), entries (8) | 8, 16, 28, 30 (`unify.rs`); 27, 28 (`equality.rs`) |
-| 19 judgments I | the walk (3), roles, deciders (18), the engine (21), what a mark changes (5), `Check::instance` (25) | 20 (`walk.rs`, `definition.rs`); 37, 40 (`count.rs`) |
-| 20 judgments II | as 19, `Check::instance` (25) | 19, 44 |
+| 19 judgments I | the walk (3), roles, deciders (18), the engine (21), what a mark changes (5), `Check::instance_at` (25) | 20 (`walk.rs`, `definition.rs`); 37, 40 (`count.rs`) |
+| 20 judgments II | as 19, `Check::instance_at` (25) | 19, 44 |
 | 21 atomic regions | roles (17), the lowest sort (5) | 12, 19, 37, 40 (`count.rs`) |
 | 23 numbers | roles (17) | 3, 33 (`form.rs`); 17 (`state_known`); `typing.rs` |
 | 24 cases | deciders (18) | 30, 31 |
 | 25 instances | the attribute table (1), roles, numbers (23) | 26, 49 (`operators.rs`) |
-| 26 moves | `Elaboration::instance` and `Check::instance` (25), declared leaves (20), the search (16b) | 33, 34, 47 (`tokens.rs`) |
+| 26 moves | `Elaboration::instance` and `Check::instance_at` (25), declared leaves (20), the search (16b) | 33, 34, 47 (`tokens.rs`) |
 | 27 casts | deciders (18) | 28 (`equality.rs`); `casts.rs` |
 | 28 shared equalities | deciders, numbers (23) | 27 (`equality.rs`); 18, 30 (`unify.rs`) |
 | 29 views | numbers (23), the attribute table | 5, 52 (`convert.rs`) |
