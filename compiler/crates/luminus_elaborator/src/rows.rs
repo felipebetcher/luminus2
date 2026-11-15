@@ -366,6 +366,16 @@ pub(crate) fn bind_rows<'s>(
 }
 
 impl Rows {
+    /// The part in work each branch ends: what the `match` ends, and for a
+    /// binding with `else`, what the block around it ends, whose value a
+    /// branch after `else` gives (`loops.rs`, `hand_on`).
+    fn ends(&self, check: &Ck<'_>) -> Option<usize> {
+        match self.block {
+            Some((_, ends)) => ends,
+            None => crate::loops::ends_at(check, self.node),
+        }
+    }
+
     /// The term of a place where the walk stands, and the place as a
     /// subject: a name is mentioned there.
     fn mention(&mut self, check: &mut Ck<'_>, place: usize) -> Elab<(Typed<Unknown>, Subject)> {
@@ -1095,7 +1105,7 @@ impl Rows {
         let dead = u32::from(offer.dead);
         self.dead += dead;
         check.run_mut().unreached += dead;
-        let ends = crate::loops::ends_at(check, self.node);
+        let ends = self.ends(check);
         let body = front::body(check, (expected, ends), |check| {
             check.nested(|check| self.tree(check, inner, expected))
         });
@@ -1138,7 +1148,7 @@ impl Rows {
                 _ => {
                     self.name_places(check, row)?;
                     // A branch ends what the `match` ends.
-                    if let Some(ends) = crate::loops::ends_at(check, self.node) {
+                    if let Some(ends) = self.ends(check) {
                         crate::loops::hand_on(check, body, ends);
                     }
                     match self.block {
@@ -1250,7 +1260,7 @@ impl Rows {
         // A join point's type is written before its body is walked: where
         // the ends meet and the meeting is not decided, its result is an
         // unknown under its binders that the meeting solves.
-        let ends = crate::loops::ends_at(check, self.node);
+        let ends = self.ends(check);
         let meeting = ends
             .and_then(|ends| {
                 check
@@ -1823,7 +1833,7 @@ impl Rows {
                 carried: carried.iter().map(|handed| handed.origin).collect(),
                 gives: expected.type_(),
             });
-            let ends = crate::loops::ends_at(check, self.node);
+            let ends = self.ends(check);
             let entry = front::body(check, (expected, ends), |check| {
                 self.tree(check, rows, expected)
             });

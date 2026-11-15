@@ -276,9 +276,10 @@ pub(crate) fn ended_with_statement<'s>(check: &mut Ck<'s>, node: Node, depth: us
 /// The ends of the cells bound since the scope stood at `depth`, the last
 /// first, written where a path leaves their scope by a jump or an end of
 /// a part: they stay cells on the other paths. A cell of a statement
-/// bound in front of the statement around a block with no statement of
-/// its own (`Writing::lent`) is that statement's, and ends with it. The
-/// answer is the addresses ended. O(the binders since `depth`).
+/// bound while a block with no statement of its own is walked
+/// (`Writing::lent`) is that block's, on its one path: where the block
+/// ends, it is no cell after, and its statement does not end it again.
+/// The answer is the addresses ended. O(the binders since `depth`).
 pub(crate) fn ended_at<'s>(
     check: &mut Ck<'s>,
     node: Node,
@@ -296,10 +297,7 @@ pub(crate) fn ended_at<'s>(
             Value::Local(local) => cell_of(check, local).map(|cell| (local, cell)),
             _ => None,
         })
-        .filter(|(_, cell)| match cell.of_statement {
-            true => of_statement || !lent,
-            false => !of_statement,
-        })
+        .filter(|(_, cell)| cell.of_statement || !of_statement)
         .collect();
     let mut ended = Vec::with_capacity(ending.len());
     for (at, cell) in ending {
@@ -329,6 +327,9 @@ pub(crate) fn ended_at<'s>(
         let since = crate::unify::Since::begin(check);
         crate::statements::bind_walked(check, node, &mut walk)?;
         crate::unify::settle_statement(check, since)?;
+        if lent && cell.of_statement && !of_statement {
+            check.run_mut().logs.cells.remove(&at);
+        }
         ended.push(at);
     }
     Ok(ended)
