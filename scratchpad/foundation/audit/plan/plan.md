@@ -73,16 +73,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     `library/programs/token_open_inside_argument.lus`;
   - one candidate answers: `library/programs/one_answers_no_mend.lus` (memory
     1495).
-- **Left open by unit 16, unless its report says otherwise:**
-  - **From unit 4.** The search opens a `tracked` value only where its
-    constructor holds the token directly as a field. A deeper token is
-    reached only when each level is itself opened so. One walk down the
-    fields reaches it at any depth.
-  - **From unit 37.** `Check::spent` misses a use through `b.one` as a use of
-    the field the branch's pattern names. A search for that field after
-    `b.one` would offer it again, and the count would then refuse with
-    LUS4001. No program reaches it yet; it is the next search inside a
-    branch.
 - **Library and model.** None. `Allocator` and the library's locks
   depend on it.
 - **Needs.** Unit 16.
