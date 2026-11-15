@@ -197,9 +197,12 @@ pub(super) fn natural(
     Ok(Some(check.value(&typed)?))
 }
 
-/// The content asked of a token: the token where its content is that one,
-/// and where `.Uninitialized` is asked of a content of class `free`, the
-/// token after `forget`.
+/// The content asked of a token: the token where its content is that one;
+/// where `.Uninitialized` is asked of a content of class `free`, the token
+/// after `forget`; where a full content is asked of a full one, the token
+/// cast to it along the proof that the two are the same, which is
+/// LUS3002 where decided equality does not prove it
+/// (`language/tokens.md`, The address).
 pub(super) fn content_taken(
     check: &mut Ck<'_>,
     node: Node,
@@ -207,15 +210,27 @@ pub(super) fn content_taken(
     address: Value<Unknown>,
     held: Held,
     position: usize,
-    moves: bool,
+    (moves, meeting): (bool, bool),
 ) -> Elab<Held> {
     let wanted = asked.arguments[position];
     let has = argument_of(check, held.type_, position)?;
     if is_open(check, wanted)? || check.converts_as_it_stands(wanted, has)? {
         return Ok(held);
     }
-    if !is_empty(check, wanted)? || is_empty(check, has)? {
+    if is_empty(check, has)? {
         return Ok(held);
+    }
+    if !is_empty(check, wanted)? {
+        // A value the call leaves open inside the content is fixed by
+        // the token found, which nothing compares.
+        let open = match check.content_value(wanted)? {
+            Some(Some(value)) => is_open(check, value)?,
+            _ => false,
+        };
+        if meeting || open {
+            return Ok(held);
+        }
+        return content_proved(check, node, asked, held, position, has, moves);
     }
     let Some(of) = pointed(check, asked)? else {
         return Ok(held);
@@ -248,6 +263,28 @@ pub(super) fn content_taken(
     held_local(check, made[0])
 }
 
+/// A full content asked of a token that holds another: the token cast to
+/// it where decided equality proves the two the same, and LUS3002 where
+/// it does not.
+fn content_proved(
+    check: &mut Ck<'_>,
+    node: Node,
+    asked: &Asked,
+    held: Held,
+    position: usize,
+    has: Value<Unknown>,
+    moves: bool,
+) -> Elab<Held> {
+    let wanted = asked.arguments[position];
+    match same_argument(check, node, asked.types[position], has, wanted, false)? {
+        Same::Converts => Ok(held),
+        Same::Proved(_) if moves => cast_to(check, node, held, asked, &[position]),
+        Same::Proved(_) => Err(no_room(check, node)),
+        Same::Stopped(spent) => Err(budget(check, node, spent)),
+        Same::Apart | Same::Doubt(_) => Err(content_differs(check, node, wanted, has, &held)),
+    }
+}
+
 /// Whether a content is `.Uninitialized`.
 pub(super) fn is_empty(check: &mut Ck<'_>, content: Value<Unknown>) -> Elab<bool> {
     let weak = check.weak_head(content)?;
@@ -267,10 +304,10 @@ pub(super) fn is_empty(check: &mut Ck<'_>, content: Value<Unknown>) -> Elab<bool
 
 /// What the address of a request points to: `T` of its `Pointer(T)`.
 pub(super) fn pointed(check: &mut Ck<'_>, asked: &Asked) -> Elab<Option<Value<Unknown>>> {
-    let Some(of) = asked.address_type else {
+    let Some(at) = asked.roles.address else {
         return Ok(None);
     };
-    let weak = check.weak_head(of)?;
+    let weak = check.weak_head(asked.types[at])?;
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
         return Ok(None);
     };

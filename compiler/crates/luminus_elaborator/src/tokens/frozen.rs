@@ -54,7 +54,7 @@ pub(super) fn thawed(
             Relation::Same => Vec::new(),
             Relation::Below(steps) => steps,
             Relation::Other if asked_address.steps.is_empty() && held_address.steps.is_empty() => {
-                match same_address(check, node, asked, theirs, address)? {
+                match same_argument(check, node, asked.types[at], theirs, address, true)? {
                     Same::Converts => Vec::new(),
                     Same::Stopped(spent) => return Err(budget(check, node, spent)),
                     _ => continue,

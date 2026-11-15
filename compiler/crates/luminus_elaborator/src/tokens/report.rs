@@ -134,3 +134,27 @@ pub(crate) fn no_room(check: &mut Ck<'_>, node: Node) -> Stop {
         ),
     )
 }
+
+/// LUS3002 where the content a request fixes is not proved the same as
+/// the one the token its address chose holds.
+pub(super) fn content_differs(
+    check: &mut Ck<'_>,
+    node: Node,
+    wanted: Value<Unknown>,
+    has: Value<Unknown>,
+    held: &Held,
+) -> Stop {
+    let wanted = crate::printer::printed(check, wanted);
+    let has = crate::printer::printed(check, has);
+    let token = named(check, held);
+    check.run_mut().error(
+        Code::EqualityHoleFails,
+        at_node(node),
+        Message::new(
+            "the content `{asked}` is asked, and {token} at that address holds `{held}`, not proved the same",
+        )
+        .with("asked", Named::Text(wanted))
+        .with("token", Named::Text(token))
+        .with("held", Named::Text(has)),
+    )
+}

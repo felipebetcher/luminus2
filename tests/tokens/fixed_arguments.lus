@@ -1,0 +1,39 @@
+// The search (`language/tokens.md`): each argument a request fixes, of
+// any type, is proved the same as the candidate's by conversion, then by
+// decided equality, and the token is cast along the proof. A content the
+// address chose that is not proved the same is LUS3002.
+
+(Pointer, Access) = std.memory;
+
+external Count: function (n: Natural) -> tracked Type;
+external take: function (n: Natural, c: Count(n) = _) -> (c: Count(n));
+
+// By an equation in scope.
+by_equal = function (a: Natural, b: Natural, same: Equal(a, b), c: Count(a), x: u64) -> (c: Count(b), x: u64) {
+    take(n = b);
+    (c = _, x = x)
+};
+
+// By decided arithmetic.
+by_bounds = function (a: Natural, b: Natural, low: a <= b, high: b <= a, c: Count(a), x: u64) -> (c: Count(b), x: u64) {
+    take(n = b);
+    (c = _, x = x)
+};
+
+// Nothing proves them the same: no token answers.
+unproved = function (a: Natural, b: Natural, c: Count(a), x: u64) -> (c: Count(a), x: u64) {
+    take(n = b); //~ ERROR LUS4018
+    (c = _, x = x)
+};
+
+external needs_five: function (at: Pointer(u64), h: Access(at, 5) = _) -> (r: u64, h);
+
+// A content compared as any argument.
+by_hypothesis = function (at: Pointer(u64), v: ghost u64, five: Equal(v, 5), h: Access(at, v)) -> (r: u64, h: Access(at, 5)) {
+    (r) = needs_five(at = at);
+    (r = r, h = _)
+};
+unknown = function (at: Pointer(u64), v: ghost u64, h: Access(at, v)) -> (r: u64, h: Access(at, v)) {
+    (r) = needs_five(at = at); //~ ERROR LUS3002
+    (r = r, h = _)
+};

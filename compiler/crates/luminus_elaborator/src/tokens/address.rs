@@ -9,8 +9,13 @@ pub(super) fn by_address(
     node: Node,
     asked: &Asked,
     at: usize,
-    (moves, given): (bool, Option<luminus_kernel::Local<Unknown>>),
+    asking: Asking,
 ) -> Elab<Found> {
+    let Asking {
+        moves,
+        given,
+        meeting,
+    } = asking;
     let address = asked.arguments[at];
     if is_open(check, address)? {
         return Ok(Found::Waits);
@@ -122,7 +127,7 @@ pub(super) fn by_address(
     for (held, proof, _) in same {
         pieces.push(match proof {
             None => held,
-            Some(_) => cast_to(check, node, held, at, address)?,
+            Some(_) => cast_to(check, node, held, asked, &[at])?,
         });
     }
     let mut pieces = pieces.into_iter();
@@ -134,7 +139,7 @@ pub(super) fn by_address(
         held = part_taken(check, node, asked, address, held, part, moves)?;
     }
     if let Some(content) = asked.roles.content {
-        held = content_taken(check, node, asked, address, held, content, moves)?;
+        held = content_taken(check, node, asked, address, held, content, (moves, meeting))?;
     }
     Ok(Found::Token(held))
 }
@@ -182,7 +187,7 @@ pub(super) fn compare(
         }
         Relation::Other => {}
     }
-    match same_address(check, node, asked, theirs, address)? {
+    match same_argument(check, node, asked.types[at], theirs, address, true)? {
         Same::Converts => same.push((held, None, true)),
         Same::Proved(proof) => same.push((held, Some(proof), linked)),
         Same::Apart => {}
@@ -220,16 +225,20 @@ pub(super) fn cut_down(
     Ok(held)
 }
 
-/// A piece cast to the address asked, along the proof that the two are
-/// the same, bound in front with no name.
+/// A token cast to the arguments a request fixes at `positions`, along
+/// the proofs that each is the same as its own, bound in front with no
+/// name.
 pub(super) fn cast_to(
     check: &mut Ck<'_>,
     node: Node,
     held: Held,
-    at: usize,
-    address: Value<Unknown>,
+    asked: &Asked,
+    positions: &[usize],
 ) -> Elab<Held> {
-    let expected = check.replaced(held.type_, &[at as u32], address)?;
+    let mut expected = held.type_;
+    for &position in positions {
+        expected = check.replaced(expected, &[position as u32], asked.arguments[position])?;
+    }
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
     };

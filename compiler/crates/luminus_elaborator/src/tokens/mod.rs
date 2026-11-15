@@ -139,13 +139,25 @@ pub(super) struct Roles {
     pub(super) content: Option<usize>,
 }
 
+/// How a request is asked: whether moves may be written in front of its
+/// statement, the local a meeting is given and does not search for, and
+/// whether it is a meeting's, where what each path leaves is compared by
+/// `meetings.rs` and the content asked chooses nothing.
+#[derive(Clone, Copy)]
+pub(super) struct Asking {
+    pub(super) moves: bool,
+    pub(super) given: Option<Local<Unknown>>,
+    pub(super) meeting: bool,
+}
+
 /// A token type read by its former.
 pub(super) struct Asked {
     pub(super) head: (usize, u32),
     pub(super) arguments: Vec<Value<Unknown>>,
     pub(super) roles: Roles,
-    /// The type of the address, `Pointer(T)`, where there is one.
-    pub(super) address_type: Option<Value<Unknown>>,
+    /// The type of each argument, as the former's binder reads it under
+    /// the arguments before it: the type a comparison of it is decided at.
+    pub(super) types: Vec<Value<Unknown>>,
 }
 
 /// A token in hand: the local and the fields read of it to reach it, and
@@ -375,11 +387,21 @@ pub(crate) fn answer(
         return Ok(None);
     };
     let found = match asked.roles.address {
-        Some(at) => by_address(check, node, &asked, at, (true, given))?,
+        Some(at) => by_address(
+            check,
+            node,
+            &asked,
+            at,
+            Asking {
+                moves: true,
+                given,
+                meeting: true,
+            },
+        )?,
         None => {
             let (mut live, spent) = candidates(check, asked.head)?;
             live.retain(|held| Some(held.local) != given);
-            by_arguments(check, node, &asked, live, &spent)?
+            by_arguments(check, node, &asked, live, &spent, true)?
         }
     };
     Ok(match found {
@@ -408,10 +430,20 @@ pub(super) fn find(
         return Ok(Found::Waits);
     };
     let answer = |check: &mut Ck<'_>| match asked.roles.address {
-        Some(at) => by_address(check, node, &asked, at, (moves, None)),
+        Some(at) => by_address(
+            check,
+            node,
+            &asked,
+            at,
+            Asking {
+                moves,
+                given: None,
+                meeting: false,
+            },
+        ),
         None => {
             let (live, spent) = candidates(check, asked.head)?;
-            by_arguments(check, node, &asked, live, &spent)
+            by_arguments(check, node, &asked, live, &spent, moves)
         }
     };
     let mut found = answer(check)?;

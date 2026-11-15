@@ -21,13 +21,14 @@ pub(super) fn read(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Ask
             values.push(check.argument_at(arguments, position)?);
         }
     }
-    let (mut roles, mut address_type) = (Roles::default(), None);
+    let mut roles = Roles::default();
+    let mut types = Vec::with_capacity(values.len());
     if values.is_empty() {
         return Ok(Some(Asked {
             head,
             arguments: values,
             roles,
-            address_type,
+            types,
         }));
     }
     let Some(declared) = check.head_type(forced)? else {
@@ -36,24 +37,24 @@ pub(super) fn read(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Ask
     let mut telescope = check.telescope(declared)?;
     for (position, &value) in values.iter().enumerate() {
         if telescope.given() >= telescope.count() {
-            break;
+            return Ok(None);
         }
         let binder = check.parameter(&telescope)?;
         if roles.address.is_none() && former_is(check, binder, Role::Pointer)? {
             roles.address = Some(position);
-            address_type = Some(binder);
         } else if roles.part.is_none() && former_is(check, binder, Role::Part)? {
             roles.part = Some(position);
         } else if roles.content.is_none() && former_is(check, binder, Role::Content)? {
             roles.content = Some(position);
         }
+        types.push(binder);
         check.give(&mut telescope, value)?;
     }
     Ok(Some(Asked {
         head,
         arguments: values,
         roles,
-        address_type,
+        types,
     }))
 }
 
@@ -175,37 +176,67 @@ pub(super) fn sorted(
 }
 
 /// The answer of a former with no address: the one candidate each
-/// argument of whose type the request fixes is the same, by conversion;
-/// the open ones the token fixes.
+/// argument of whose type the request fixes is proved the same
+/// (`same_argument`), cast to the arguments asked where one is proved
+/// so and does not convert; the open ones the token fixes. Several that
+/// answer are LUS4020, and none leaves the request missing, with where a
+/// token of the former went. O(the candidates times the arguments fixed)
+/// comparisons, each a decided goal only where conversion does not
+/// answer.
 pub(super) fn by_arguments(
     check: &mut Ck<'_>,
     node: Node,
     asked: &Asked,
     live: Vec<Held>,
     spent: &[Spent],
+    moves: bool,
 ) -> Elab<Found> {
+    let fitting = answering(check, node, asked, live)?;
+    match <[Fit; 1]>::try_from(fitting) {
+        Ok([(held, proved)]) if proved.is_empty() => Ok(Found::Token(held)),
+        Ok(_) if !moves => Err(no_room(check, node)),
+        Ok([(held, proved)]) => Ok(Found::Token(cast_to(check, node, held, asked, &proved)?)),
+        Err(fitting) if fitting.is_empty() => {
+            Ok(Found::Missing(spent.first().and_then(|(_, place)| *place)))
+        }
+        Err(fitting) => Err(several(check, node, fitting.iter().map(|(held, _)| held))),
+    }
+}
+
+/// A candidate that answers a request, with the positions of the
+/// arguments proved the same that do not convert.
+pub(super) type Fit = (Held, Vec<usize>);
+
+/// The candidates that answer a request, innermost first: those each
+/// argument of whose type the request fixes is proved the same.
+pub(super) fn answering(
+    check: &mut Ck<'_>,
+    node: Node,
+    asked: &Asked,
+    live: Vec<Held>,
+) -> Elab<Vec<Fit>> {
     let mut fixed = Vec::with_capacity(asked.arguments.len());
     for &argument in &asked.arguments {
         fixed.push(!is_open(check, argument)?);
     }
     let mut fitting = Vec::new();
     'candidates: for held in live {
+        let mut proved = Vec::new();
         for (position, &argument) in asked.arguments.iter().enumerate() {
             if !fixed[position] {
                 continue;
             }
             let theirs = argument_of(check, held.type_, position)?;
-            if !check.converts_as_it_stands(theirs, argument)? {
-                continue 'candidates;
+            match same_argument(check, node, asked.types[position], theirs, argument, false)? {
+                Same::Converts => {}
+                Same::Proved(_) => proved.push(position),
+                Same::Stopped(spent) => return Err(budget(check, node, spent)),
+                Same::Apart | Same::Doubt(_) => continue 'candidates,
             }
         }
-        fitting.push(held);
+        fitting.push((held, proved));
     }
-    match fitting.len() {
-        0 => Ok(Found::Missing(spent.first().and_then(|(_, place)| *place))),
-        1 => Ok(Found::Token(fitting.swap_remove(0))),
-        _ => Err(several(check, node, fitting.iter())),
-    }
+    Ok(fitting)
 }
 
 /// An argument of a token type, by its position.
@@ -221,7 +252,7 @@ pub(super) fn argument_of(
     Ok(check.argument_at(arguments, position)?)
 }
 
-/// Two addresses compared.
+/// Two arguments compared.
 pub(super) enum Same {
     /// One converts with the other.
     Converts,
@@ -234,45 +265,50 @@ pub(super) enum Same {
     Stopped(Budget),
 }
 
-/// Compares the address of a candidate with the one asked: by conversion,
-/// then by decided equality, which proves them the same or apart.
-pub(super) fn same_address(
-    check: &mut Ck<'_>,
-    node: Node,
-    asked: &Asked,
-    theirs: Value<Unknown>,
-    address: Value<Unknown>,
-) -> Elab<Same> {
-    if check.converts_as_it_stands(theirs, address)? {
-        return Ok(Same::Converts);
-    }
-    let Some(of) = asked.address_type else {
-        return Ok(Same::Apart);
-    };
-    // What the decision logs stands nowhere: only its answer is read.
-    check
-        .apart(|check| decided_address(check, node, of, theirs, address))
-        .0
-}
-
-/// Two addresses that do not convert, compared by decided equality.
-pub(super) fn decided_address(
+/// Compares an argument a candidate holds with the one a request fixes,
+/// of the type `of`, whatever it is: by conversion, then by decided
+/// equality (`language/tokens.md`, The search). Where `apart` asks it, a
+/// pair not proved the same is decided apart or left in doubt, as an
+/// address is; otherwise it is in doubt. What the decision logs stands
+/// nowhere: only its answer is read.
+pub(super) fn same_argument(
     check: &mut Ck<'_>,
     node: Node,
     of: Value<Unknown>,
     theirs: Value<Unknown>,
-    address: Value<Unknown>,
+    asked: Value<Unknown>,
+    apart: bool,
 ) -> Elab<Same> {
-    let goal = crate::expression::equal_of_role(check, node, [of, theirs, address])?;
+    if check.converts_as_it_stands(theirs, asked)? {
+        return Ok(Same::Converts);
+    }
+    check
+        .apart(|check| decided(check, node, of, theirs, asked, apart))
+        .0
+}
+
+/// Two arguments that do not convert, compared by decided equality.
+fn decided(
+    check: &mut Ck<'_>,
+    node: Node,
+    of: Value<Unknown>,
+    theirs: Value<Unknown>,
+    asked: Value<Unknown>,
+    apart: bool,
+) -> Elab<Same> {
+    let goal = crate::expression::equal_of_role(check, node, [of, theirs, asked])?;
     let why = match prove(check, node, goal)? {
         Proved::Yes(proof) => return Ok(Same::Proved(proof)),
         Proved::Stopped(budget) => return Ok(Same::Stopped(budget)),
         Proved::No(why) => why,
     };
-    let Some(apart) = crate::contents::library_value(check, Role::Not, &[goal])? else {
+    if !apart {
+        return Ok(Same::Doubt(why));
+    }
+    let Some(not) = crate::contents::library_value(check, Role::Not, &[goal])? else {
         return Ok(Same::Doubt(why));
     };
-    Ok(match prove(check, node, apart)? {
+    Ok(match prove(check, node, not)? {
         Proved::Yes(_) => Same::Apart,
         Proved::Stopped(budget) => Same::Stopped(budget),
         Proved::No(_) => Same::Doubt(why),
