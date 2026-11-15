@@ -1013,8 +1013,8 @@ fn waiting_on(
 }
 
 /// The error of a failure, where the hole stands. Where the checker
-/// computes the part that owes the hole, the part is stuck at the
-/// operation that owes it, and that is the one error
+/// computes the part that owes a goal of arithmetic or of equality, the
+/// part is stuck at the operation that owes it, and that is the one error
 /// (`language/values.md`, Computing): LUS2029 and not the code of the
 /// hole.
 fn reported(
@@ -1035,8 +1035,16 @@ fn reported(
         .unknowns
         .get(hole)
         .is_some_and(|entry| entry.computed);
-    let (code, message) = match (computed, code) {
-        (true, code) if code != Code::BudgetPassed => (
+    // What an operation owes is a goal of arithmetic or of equality.
+    let owed = matches!(
+        code,
+        Code::ArithmeticHoleFails
+            | Code::ArithmeticHoleNotDecided
+            | Code::DepthNotBelowLevel
+            | Code::EqualityHoleFails
+    );
+    let (code, message) = match (computed && owed, code) {
+        (true, _) => (
             Code::ConstantIsStuck,
             Message::new(
                 "the checker computes this, and it is stuck at an operation whose result does not fit: what the operation owes does not hold",
