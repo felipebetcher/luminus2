@@ -109,6 +109,14 @@ impl Message {
         self
     }
 
+    /// The same values under another template, where what is known of
+    /// them says more.
+    #[must_use]
+    pub fn reworded(mut self, template: &'static str) -> Self {
+        self.template = template;
+        self
+    }
+
     /// The values the message names, in the order they were given.
     #[must_use]
     pub fn data(&self) -> &[(&'static str, Value)] {

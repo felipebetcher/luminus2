@@ -1,0 +1,5 @@
+// A value of a `type` written with no mark is `ghost` and has no bytes: a
+// message that refuses it where a value must exist names its class and why.
+Choice = type { First, Second };
+external show: function (c: free Choice); //~ ERROR LUS2018
+keep = function (c: Choice) { show(c = c) }; //~ ERROR LUS4001 type="Choice"

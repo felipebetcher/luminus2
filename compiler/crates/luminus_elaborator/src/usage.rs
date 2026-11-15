@@ -237,6 +237,21 @@ fn report(check: &mut Ck<'_>, faults: Vec<Fault<Unknown, Option<Place>>>, whole:
         let name = named(check, &fault);
         let place = fault.place.unwrap_or(whole);
         let mut message = Message::new(text(fault.kind)).with("name", Named::Text(name));
+        // A local of a type with no mark: its class is why it has no bytes.
+        if let (FaultKind::ErasedUsed, Some(local)) = (fault.kind, fault.local) {
+            let type_ = check.local_type(local);
+            if check
+                .class_of(type_)
+                .is_ok_and(|class| class == luminus_kernel::TypeClass::GHOST)
+            {
+                let type_ = crate::printer::printed(check, type_);
+                message = message
+                    .with("type", Named::Text(type_))
+                    .reworded(
+                        "`{name}` is of `{type}`, whose class is `ghost`, and is used here where a value must exist: a `type` written with no mark is `ghost`, and its values have no bytes; `free type` or `linear type` puts them in the program",
+                    );
+            }
+        }
         if let (FaultKind::NothingToLookAt, Some(type_)) = (fault.kind, fault.type_) {
             let type_ = crate::printer::printed(check, type_);
             message = Message::new(

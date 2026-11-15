@@ -46,16 +46,14 @@ constructor's field; and the test that holds each code to one meaning.
 
 ## Left to a later unit
 
-- Every error of a definition, one per statement (the design is in the
-  report of unit 22): a failed statement's flow is not known, so the
-  count and the tokens after it are not read.
-- From phase 33: the class a declaration owes blamed on its own member;
-  LUS2024 where LUS2025 is given for a type that reads a value decided
-  late; LUS2053 asked of a default on a constructor's field.
-- A call of a loop that does not fit its telescope is blamed on an end
-  of the `match` (`tests/loops/telescope.lus`), not on the call: the walk
-  of the loop keeps no record of which call fixed the types of its
-  written variables. The message now tells the two `i` apart (`i✝`).
+- A call of a loop that does not fit its telescope is blamed on an exit
+  of the loop (`tests/loops/telescope.lus`), not on the call. The types
+  of the loop's head are decided by the meeting of its entry and its
+  jumps, so a call fits whatever the meeting chose, and the first place
+  the misfit shows is an exit: `count` and `early` there have the same
+  `.Zero` branch, and only `early` fails at it. Blaming the call needs the
+  head decided over the entry and each call before they are checked,
+  which is unit 41's subject (a loop's head by `meetings::differing`).
 - The printer names a field read off a value whose type is not at hand
   by its number, and a branch of a `match` by the number of its
   constructor.
