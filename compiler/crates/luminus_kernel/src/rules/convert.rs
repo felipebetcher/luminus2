@@ -89,20 +89,23 @@
 //! proof.
 //!
 //! **Held definitions** (`#[unfolds_only_when_closed]`, `language/theory.md`,
-//! Conversion and equality). The machine never opens a call of one; a
-//! rule that compares opens it one step where its arguments are closed,
-//! and keeps that step as one a comparison made, since it reads nothing
+//! Conversion and equality). The machine opens a call of one only where
+//! its arguments are closed as they stand (`State::closed_as_they_stand`).
+//! A rule that compares opens it where they are closed once computed
+//! (`Check::is_closed`), keeping its weak head, since it reads nothing
 //! but what is closed; and against a value of another head whatever its
 //! arguments, a step it does not keep (`held_step`), as Lean's lazy delta
 //! opens a definition against another; but not against a value the
 //! reading of numbers reads (`is_arithmetic`): there a held call on open
 //! arguments is an atom, compared as the linear forms are
-//! (`language/theory.md`, Arithmetic). Two calls of one held definition on open arguments are
-//! compared by their arguments, as two calls of a declared function are.
-//! Lean's `Nat.reduceBin` takes a step on literals only, guarded by a
-//! bit that says a term has no free variable; here the guard is the walk
-//! of the arguments (`Check::is_closed`), O(their size), since a value
-//! holds no such bit.
+//! (`language/theory.md`, Arithmetic), and one whose arguments hold an
+//! unknown not solved yet waits on it (`held_against_number`), since it
+//! may be closed once the unknown is. Two calls of one held definition on
+//! open arguments are compared by their arguments, as two calls of a
+//! declared function are. Lean's `Nat.reduceBin` takes a step on literals
+//! only, guarded by a bit that says a term has no free variable; here the
+//! guard is the walk of the arguments, O(their size), since a value holds
+//! no such bit.
 //!
 //! **Bindings.** A binding, a local that has a value, is compared as a
 //! definition is: as written first, and opened where that does not show
@@ -537,6 +540,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(Next::Answer(Conversion::Stuck(unknown)));
             }
             return Ok(Next::Answer(R::flexible(self, unknown, flexible, other)?));
+        }
+        // A held call whose arguments wait on an unknown, against a number,
+        // where it is an atom until they are closed: it waits on the
+        // unknown, as a call stuck on one does.
+        if mode != Mode::AsWritten
+            && let Some(unknown) = self.held_against_number(left, right)?
+        {
+            return Ok(Next::Answer(Conversion::Stuck(unknown)));
         }
         // What a member with no body gives is read by a rule on it.
         if mode != Mode::AsWritten {
@@ -1163,6 +1174,65 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// Time: the walk of the arguments, to the first that is not closed,
     /// then one step and one elimination for each level of the spine.
+    /// The unknown not solved yet that an argument of the held call at the
+    /// bottom of the spine of `neutral` holds: once it is solved the call
+    /// may be closed, so what read it as open waits on it. O(the
+    /// arguments).
+    fn held_waits(&mut self, neutral: Neutral<R::Unknown>) -> Result<Option<R::Unknown>, Wrong> {
+        let mut at = neutral;
+        loop {
+            let node = self.state.region.neutrals[at.0];
+            let (Some(of), Some(elimination)) = (node.of, node.elimination) else {
+                return Ok(None);
+            };
+            let below = self.state.region.neutrals[of.0];
+            if let (Head::Definition(mention), None, None, Elimination::Apply(arguments)) =
+                (below.head, below.of, below.elimination, elimination)
+            {
+                if !self.state.only_when_closed(&self.run, mention.global()) {
+                    return Ok(None);
+                }
+                for position in 0..arguments.count {
+                    let argument = self
+                        .state
+                        .region
+                        .value(arguments.start + position)
+                        .ok_or(Wrong::Malformed)?;
+                    if let Some(unknown) = self.unknown_held(argument)? {
+                        return Ok(Some(unknown));
+                    }
+                }
+                return Ok(None);
+            }
+            at = of;
+        }
+    }
+
+    /// The unknown a held call on one side waits on, where the other side
+    /// is a number: none where neither side is such a call, or its
+    /// arguments hold none. O(1) where no head is held.
+    fn held_against_number(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+    ) -> Result<Option<R::Unknown>, Wrong> {
+        for (one, other) in [(left, right), (right, left)] {
+            let Value::Neutral(neutral) = one else {
+                continue;
+            };
+            let Head::Definition(held) = self.state.region.neutrals[neutral.0].head else {
+                continue;
+            };
+            if self.state.only_when_closed(&self.run, held.global())
+                && self.is_arithmetic(other)
+                && let Some(unknown) = self.held_waits(neutral)?
+            {
+                return Ok(Some(unknown));
+            }
+        }
+        Ok(None)
+    }
+
     pub(crate) fn held_step(
         &mut self,
         neutral: Neutral<R::Unknown>,

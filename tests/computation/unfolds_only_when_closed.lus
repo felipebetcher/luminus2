@@ -13,3 +13,8 @@ same = function (n: Natural) -> Equal(double(n), double(n)) { .Reflexivity };
 pair = function (n: Natural) -> List(Natural) { [n, n] };
 against_a_list = function (n: Natural) -> Equal(pair(n), [n, n]) { .Reflexivity };
 against_a_number = function (n: Natural) -> Equal(double(n), 2 * n) { .Reflexivity }; //~ ERROR LUS2001
+
+// Where an argument is an unknown not solved yet, the comparison waits on it:
+// once `n` is 2 the call is closed and computes.
+asks = function (n: Natural, p: Equal(double(n), 4), q: Equal(n, 2)) -> Natural { n };
+solved_later: Natural = asks(_, .Reflexivity, .Reflexivity);
