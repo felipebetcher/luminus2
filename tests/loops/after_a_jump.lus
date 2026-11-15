@@ -2,25 +2,20 @@
 // is a label, the rest of its sequence, called at each end of the part
 // that does not jump (`language/values.md`, `loop`, The translation).
 
-Count = free type {
-    None,
-    More(less: Self),
-};
-
 Token = linear type { Made };
 
 pass = function (token: Token) -> Token { token };
 
 // A `match` whose one branch leaves the loop, with code after it.
-skip = function (start: Count) -> Count {
+skip = function (start: u64) -> u64 {
     n = start;
-    total: Count = .None;
+    total: u64 = 0;
     loop walk {
-        less = match n {
-            .None { walk.break(total) }
-            .More(less) { less }
+        less = match 0 < n {
+            .No { walk.break(total) }
+            .Yes { n - 1 }
         };
-        mutable total = .More(less = total);
+        mutable total = wrapping_sum(a = total, b = 1).sum;
         mutable n = less;
         walk()
     }
@@ -28,31 +23,31 @@ skip = function (start: Count) -> Count {
 
 // A `match` that writes, jumps, and is followed by code that reads what
 // it wrote.
-written = function (start: Count) -> Count {
+written = function (start: u64) -> u64 {
     n = start;
-    seen: Count = .None;
+    seen: u64 = 0;
     loop walk {
-        match n {
-            .None { walk.break(seen) }
-            .More(less) { mutable n = less; }
+        match 0 < n {
+            .No { walk.break(seen) }
+            .Yes { mutable n = n - 1; }
         };
-        mutable seen = .More(less = seen);
+        mutable seen = wrapping_sum(a = seen, b = 1).sum;
         walk()
     }
 };
 
 // Two parts that jump, one after the other, in one sequence: each is a
 // label of the same sequence, and nothing nests.
-twice = function (start: Count) -> Count {
+twice = function (start: u64) -> u64 {
     n = start;
     loop walk {
-        first = match n {
-            .None { walk.break(.None) }
-            .More(less) { less }
+        first = match 0 < n {
+            .No { walk.break(0) }
+            .Yes { n - 1 }
         };
-        second = match first {
-            .None { walk.break(.More(less = .None)) }
-            .More(less) { less }
+        second = match 0 < first {
+            .No { walk.break(1) }
+            .Yes { first - 1 }
         };
         mutable n = second;
         walk()
@@ -60,25 +55,25 @@ twice = function (start: Count) -> Count {
 };
 
 // An inner loop that jumps to the outer one, with code after it.
-rows = function (height: Count, width: Count) -> Count {
+rows = function (height: u64, width: u64) -> u64 {
     row = height;
-    seen: Count = .None;
+    seen: u64 = 0;
     loop outer {
-        above = match row {
-            .None { outer.break(seen) }
-            .More(less = above) { above }
+        above = match 0 < row {
+            .No { outer.break(seen) }
+            .Yes { row - 1 }
         };
         column = width;
         loop inner {
-            match column {
-                .None { }
-                .More(less = left) {
-                    match seen {
-                        .None { outer.break(.None) }
-                        .More(less = _) { }
+            match 0 < column {
+                .No { }
+                .Yes {
+                    match seen == 0 {
+                        .Yes { outer.break(0) }
+                        .No { }
                     };
-                    mutable seen = .More(less = seen);
-                    mutable column = left;
+                    mutable seen = wrapping_sum(a = seen, b = 1).sum;
+                    mutable column = column - 1;
                     inner()
                 }
             }
@@ -90,12 +85,12 @@ rows = function (height: Count, width: Count) -> Count {
 
 // A value used once that the code after the part uses goes to the
 // label as one of its parameters.
-carried = function (start: Count, token: Token) -> Token {
+carried = function (start: u64, token: Token) -> Token {
     n = start;
     loop walk {
-        less = match n {
-            .None { walk.break(token) }
-            .More(less) { less }
+        less = match 0 < n {
+            .No { walk.break(token) }
+            .Yes { n - 1 }
         };
         mutable token = pass(token);
         mutable n = less;
@@ -105,14 +100,14 @@ carried = function (start: Count, token: Token) -> Token {
 
 // A label computes where a type reads it: a call of it is the rest of
 // its sequence at the values given, and nothing of the call runs again.
-Is = type (count: Count) { Shown };
-before = function (n: Count) -> Count {
+Is = type (count: u64) { Shown };
+before = function (n: u64) -> u64 {
     loop walk {
-        less = match n {
-            .None { walk.break(.None) }
-            .More(less) { less }
+        less = match 0 < n {
+            .No { walk.break(0) }
+            .Yes { n - 1 }
         };
         walk.break(less)
     }
 };
-computed: Is(before(n = .More(less = .More(less = .None)))) = Is(.More(less = .None)).Shown;
+computed: Is(before(n = 2)) = Is(1).Shown;

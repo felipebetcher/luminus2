@@ -1,23 +1,23 @@
 // A `match` whose value nothing keeps, a `Unit`, still runs where what it
 // takes apart is in the program: its fields are values of the program.
 
-Count = free type { None, More(less: Self) };
+Choice = free type { None, Some(value: u64) };
 
-use_it = function (c: Count) { };
+use_it = function (value: u64) { };
 
 // At the end of a function that gives a `Unit`.
-at_the_end = function (c: Count) {
+at_the_end = function (c: Choice) {
     match c {
         .None { }
-        .More(less) { use_it(c = less) }
+        .Some(value) { use_it(value) }
     }
 };
 
 // As a statement, whose value is dropped.
-dropped = function (c: Count) -> Count {
+dropped = function (c: Choice) -> Choice {
     match c {
         .None { }
-        .More(less) { use_it(c = less) }
+        .Some(value) { use_it(value) }
     };
     c
 };
@@ -28,9 +28,9 @@ spend = function (c: Coin) { match c { .Heads { } .Tails { } } };
 
 // Its branches use a value used once: the `match` runs, and reads its
 // scrutinee, which is in the program.
-pays = function (n: Count, c: Coin) {
+pays = function (n: Choice, c: Coin) {
     match n {
         .None { spend(c); }
-        .More(less) { spend(c); }
+        .Some(value) { spend(c); }
     };
 };

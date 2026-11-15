@@ -1,28 +1,23 @@
 // A function written in a body that calls itself, by `self` or by its
 // label: its body is a join point, called with its binders.
 
-Count = free type {
-    None,
-    More(less: Self),
-};
-
 // By `self`, in a value that runs.
-double = function (start: Count) -> Count {
-    twice = function (n: Count) -> Count {
-        match n {
-            .None { .None }
-            .More(less) { .More(less = .More(less = self(n = less))) }
+double = function (start: u64) -> u64 {
+    twice = function (n: u64) -> u64 {
+        match 0 < n {
+            .No { 0 }
+            .Yes { wrapping_sum(a = self(n = n - 1), b = 2).sum }
         }
     };
     twice(n = start)
 };
 
 // By its label.
-add = function (a: Count, b: Count) -> Count {
-    sum = function walk(left: Count, right: Count) -> Count {
-        match left {
-            .None { right }
-            .More(less) { .More(less = walk(left = less, right)) }
+add = function (a: u64, b: u64) -> u64 {
+    sum = function walk(left: u64, right: u64) -> u64 {
+        match 0 < left {
+            .No { right }
+            .Yes { wrapping_sum(a = walk(left = left - 1, right), b = 1).sum }
         }
     };
     sum(left = a, right = b)
@@ -30,8 +25,8 @@ add = function (a: Count, b: Count) -> Count {
 
 // A call of itself that goes down by nothing: no list and no measure
 // (`values.md`, How it ends).
-spin = function (start: Count) -> Count {
-    again = function (n: Count) -> Count { //~ ERROR LUS5005
+spin = function (start: u64) -> u64 {
+    again = function (n: u64) -> u64 { //~ ERROR LUS5005
         self(n)
     };
     again(start)

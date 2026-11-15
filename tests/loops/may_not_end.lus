@@ -1,13 +1,8 @@
 // What may not end: an `unbounded` loop, and a definition that holds one
 // or mentions such a definition. It runs, and nothing erased reaches it.
 
-Count = free type {
-    None,
-    More(less: Self),
-};
-
 // An `unbounded` loop owes no measure, and its definition may not end.
-wait = function (start: Count) -> Count {
+wait = function (start: u64) -> u64 {
     n = start;
     loop spin unbounded {
         spin()
@@ -15,24 +10,24 @@ wait = function (start: Count) -> Count {
 };
 
 // A definition that mentions it may not end either, and runs.
-waits_too = function (start: Count) -> Count {
+waits_too = function (start: u64) -> u64 {
     wait(start)
 };
 
 // A mention is enough: one bound to a local, never called, counts.
-binds = function (start: Count) -> Count {
+binds = function (start: u64) -> u64 {
     f = wait;
     start
 };
-erased_binds = ghost function (start: Count) -> Count { binds(start) }; //~ ERROR LUS5003
+erased_binds = ghost function (start: u64) -> u64 { binds(start) }; //~ ERROR LUS5003
 
 // Where nothing runs, it is refused.
-erased = ghost function (start: Count) -> Count {
+erased = ghost function (start: u64) -> u64 {
     wait(start) //~ ERROR LUS5003
 };
 
 // An `unbounded` loop where nothing runs is refused where it stands.
-erased_loop = ghost function (start: Count) -> Count {
+erased_loop = ghost function (start: u64) -> u64 {
     n = start;
     loop spin unbounded { //~ ERROR LUS5003
         spin()
@@ -44,57 +39,57 @@ erased_loop = ghost function (start: Count) -> Count {
 // as an argument of a type former and as the base of a field that
 // ends; a field that may not end, or the record anywhere else, is a
 // mention.
-Ops = type { (forge: function (start: Count) -> Count, size: Count) };
-make = function (start: Count) -> Ops { Ops.(forge = wait, size = start) };
-sized = ghost function (start: Count) -> Count { make(start).size };
-forged = ghost function (start: Count) -> Count {
+Ops = type { (forge: function (start: u64) -> u64, size: u64) };
+make = function (start: u64) -> Ops { Ops.(forge = wait, size = start) };
+sized = ghost function (start: u64) -> u64 { make(start).size };
+forged = ghost function (start: u64) -> u64 {
     make(start).forge(start) //~ ERROR LUS5003
 };
-whole = ghost function (start: Count) -> Ops {
+whole = ghost function (start: u64) -> Ops {
     make(start) //~ ERROR LUS5003
 };
 
 // The record unfolds where a type reads a field that ends, and what
 // may not end in it is never opened.
-Is = type (count: Count) { Shown };
-computed: Is(make(start = .More(less = .None)).size) = Is(.More(less = .None)).Shown;
+Is = type (count: u64) { Shown };
+computed: Is(make(start = 1).size) = Is(1).Shown;
 
 // Where code runs, a call through such a field is a call of what may
 // not end.
-called = function (start: Count) -> Count { make(start).forge(start) };
-not_erased = ghost function (start: Count) -> Count {
+called = function (start: u64) -> u64 { make(start).forge(start) };
+not_erased = ghost function (start: u64) -> u64 {
     called(start) //~ ERROR LUS5003
 };
 
 // At any depth.
-Outer = type { (inner: Ops, count: Count) };
-nest = function (start: Count) -> Outer { Outer.(inner = make(start), count = start) };
-deep = ghost function (start: Count) -> Count { nest(start).inner.size };
-deeper = ghost function (start: Count) -> Count {
+Outer = type { (inner: Ops, count: u64) };
+nest = function (start: u64) -> Outer { Outer.(inner = make(start), count = start) };
+deep = ghost function (start: u64) -> u64 { nest(start).inner.size };
+deeper = ghost function (start: u64) -> u64 {
     nest(start).inner.forge(start) //~ ERROR LUS5003
 };
 
 // A record nested in a field of itself, as deep as a count: what it
 // holds is `below` repeated, then `forge`, at any depth, and a field
 // that ends stands at every depth.
-Layer = type (Below: Type) { (below: Below, forge: function (start: Count) -> Count, size: Count) };
-Nest = function (count: Count) -> Type {
+Layer = type (Below: Type) { (below: Below, forge: function (start: u64) -> u64, size: u64) };
+Nest = function (count: Natural) -> Type {
     match count {
-        .None { Count }
-        .More(less) { Layer(self(less)) }
+        .Zero { u64 }
+        .Successor(less) { Layer(self(less)) }
     }
 };
-nested = function (count: constant Count) -> Nest(count) {
+nested = function (count: constant Natural) -> Nest(count) {
     match count {
-        .None { .None }
-        .More(less) { Layer(Nest(less)).(below = self(count = less), forge = wait, size = less) }
+        .Zero { 0 }
+        .Successor(less) { Layer(Nest(less)).(below = self(count = less), forge = wait, size = 0) }
     }
 };
-inside = ghost function (start: Count) -> Count {
-    nested(count = .More(less = .More(less = start))).below.size
+inside = ghost function (start: Natural) -> u64 {
+    nested(count = .Successor(.Successor(start))).below.size
 };
-inside_forge = ghost function (start: Count) -> Count {
-    nested(count = .More(less = .More(less = start))).below.forge(start) //~ ERROR LUS5003
+inside_forge = ghost function (start: Natural) -> u64 {
+    nested(count = .Successor(.Successor(start))).below.forge(start = 0) //~ ERROR LUS5003
 };
 
 // A field of a function type that runs and takes or gives a value used
@@ -102,61 +97,61 @@ inside_forge = ghost function (start: Count) -> Count {
 // nothing there, and reading the field itself is still a mention.
 Resource = linear type { Made };
 consume = function (resource: Resource) -> Resource {
-    wait(start = .None);
+    wait(start = 0);
     resource
 };
-Acting = type { (act: function (resource: Resource) -> Resource, size: Count) };
-acting = function (start: Count) -> Acting { Acting.(act = consume, size = start) };
-kept = ghost function (start: Count) -> Acting { acting(start) };
-set_aside = ghost function (act: function (resource: Resource) -> Resource) -> Count { .None };
-acted = ghost function (start: Count) -> Count {
+Acting = type { (act: function (resource: Resource) -> Resource, size: u64) };
+acting = function (start: u64) -> Acting { Acting.(act = consume, size = start) };
+kept = ghost function (start: u64) -> Acting { acting(start) };
+set_aside = ghost function (act: function (resource: Resource) -> Resource) -> u64 { 0 };
+acted = ghost function (start: u64) -> u64 {
     set_aside(acting(start).act) //~ ERROR LUS5003
 };
 
 // In a cycle, what a member holds is known when the cycle closes, and a
 // mention where code has to end is refused then.
-second: function (start: Count) -> Ops;
-first = function (start: Count) -> Ops {
-    match start {
-        .None { Ops.(forge = wait, size = start) }
-        .More(less) { second(start = less) }
+second: function (start: u64) -> Ops;
+first = function (start: u64) -> Ops {
+    match 0 < start {
+        .No { Ops.(forge = wait, size = start) }
+        .Yes { second(start = start - 1) }
     }
 };
-kept_aside = ghost function (forge: function (start: Count) -> Count) -> Count { .None };
-early = ghost function (start: Count) -> Count {
+kept_aside = ghost function (forge: function (start: u64) -> u64) -> u64 { 0 };
+early = ghost function (start: u64) -> u64 {
     kept_aside(second(start).forge) //~ ERROR LUS5003
 };
-second = function (start: Count) -> Ops { first(start) };
-late_size = ghost function (start: Count) -> Count { second(start).size };
+second = function (start: u64) -> Ops { first(start) };
+late_size = ghost function (start: u64) -> u64 { second(start).size };
 
 // What may not end is followed through the values that hold it: a record
 // bound to a name first, and a field read of that name.
-bound = function (start: Count) -> Ops {
+bound = function (start: u64) -> Ops {
     ops = Ops.(forge = wait, size = start);
     ops
 };
-bound_size = ghost function (start: Count) -> Count {
+bound_size = ghost function (start: u64) -> u64 {
     ops = bound(start);
     ops.size
 };
-bound_forge = ghost function (start: Count) -> Count {
+bound_forge = ghost function (start: u64) -> u64 {
     ops = bound(start);
     kept_aside(ops.forge) //~ ERROR LUS5003
 };
 
 // The type of `apply` calls through `step`, so what `step` is given has
 // to end: the type runs it.
-apply = function (step: function (start: Count) -> Count, start: Count) -> (value: Count, same: Equal(value, step(start))) {
+apply = function (step: function (start: u64) -> u64, start: u64) -> (value: u64, same: Equal(value, step(start))) {
     value = step(start);
     (value = value, same = .Reflexivity)
 };
-ends = function (start: Count) -> Count { start };
-applied = function (start: Count) -> Count { apply(step = ends, start).value };
-never_applied = function (start: Count) -> Count { apply(step = wait, start).value }; //~ ERROR LUS5003
+ends = function (start: u64) -> u64 { start };
+applied = function (start: u64) -> u64 { apply(step = ends, start).value };
+never_applied = function (start: u64) -> u64 { apply(step = wait, start).value }; //~ ERROR LUS5003
 
 // A record that holds it in a field is passed on to the local, and
 // ends.
-holds_in_record = ghost function (start: Count) -> Count {
+holds_in_record = ghost function (start: u64) -> u64 {
     ops = make(start);
     ops.size
 };

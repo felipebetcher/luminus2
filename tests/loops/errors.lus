@@ -1,60 +1,47 @@
 // What a loop and a write refuse.
 
-Count = free type {
-    None,
-    More(less: Self),
-};
-
-top: Count = .None;
+top: u64 = 0;
 
 // A top-level definition is never written.
-writes_top = function () -> Count {
-    mutable top = .None; //~ ERROR LUS2040
+writes_top = function () -> u64 {
+    mutable top = 0; //~ ERROR LUS2040
     top
 };
 
 // A write gives a value of the type of the local it hides.
-wrong_type = function (n: Count) -> Count {
+wrong_type = function (n: u64) -> u64 {
     m = n;
     mutable m = .Yes; //~ ERROR LUS2024
     m
 };
 
 // No written variable goes down: it cannot be shown to end.
-never_down = function (n: Count) -> Count {
+never_down = function (n: u64) -> u64 {
     m = n;
     loop again { //~ ERROR LUS5005
-        match m {
-            .None { m }
-            .More(less) { again() }
-        }
+        .Yes = 0 < m else { .No { m } };
+        again()
     }
 };
 
 // A call of a loop that is no jump.
-not_last = function (n: Count) -> Count {
+not_last = function (n: u64) -> u64 {
     m = n;
     loop again {
-        match m {
-            .None { m }
-            .More(less) {
-                mutable m = less;
-                kept = again(); //~ ERROR LUS5002
-                kept
-            }
-        }
+        .Yes = 0 < m else { .No { m } };
+        mutable m = m - 1;
+        kept = again(); //~ ERROR LUS5002
+        kept
     }
 };
 
 // An invariant runs nothing.
-runs = function (n: Count) -> Count {
+runs = function (n: u64) -> u64 {
     m = n;
-    loop again (copy: Count = .None) { //~ ERROR LUS2022
+    loop again (copy: u64 = 0) { //~ ERROR LUS2022
         m
     }
 };
-
-wrap = function (n: Count) -> Count { .More(less = n) };
 
 // No order of measures: each turn makes one of the two go down and the
 // other grow past where it was.

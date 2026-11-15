@@ -1,27 +1,26 @@
 // In a cycle, an instance argument that grows from a binder it reaches again is LUS6004.
-Count = free type { None, More(less: Self) };
-f: function (n: constant u8, c: Count) -> u8;
-f = function (n: constant u8, c: Count) -> u8 {
-    match c { .None { n } .More(less) { f(n = wrapping_sum(a = n, b = 1).sum, c = less) } } //~ ERROR LUS6004
+f: function (n: constant u8, c: u64) -> u8;
+f = function (n: constant u8, c: u64) -> u8 {
+    match 0 < c { .No { n } .Yes { f(n = wrapping_sum(a = n, b = 1).sum, c = c - 1) } } //~ ERROR LUS6004
 };
 Pair = type (A: Type, B: Type) { Both(a: A, b: B) };
-g: function (T: free Type, x: T, c: Count) -> T;
-g = function (T: free Type, x: T, c: Count) -> T {
-    match c { .None { x } .More(less) { g(T = Pair(T, T), x = .Both(a = x, b = x), c = less).a } } //~ ERROR LUS6004
+g: function (T: free Type, x: T, c: u64) -> T;
+g = function (T: free Type, x: T, c: u64) -> T {
+    match 0 < c { .No { x } .Yes { g(T = Pair(T, T), x = .Both(a = x, b = x), c = c - 1).a } } //~ ERROR LUS6004
 };
-k: function (n: constant u8, c: Count) -> u8;
-k = function (n: constant u8, c: Count) -> u8 {
-    match c { .None { n } .More(less) { k(n = 3, c = less) } }
+k: function (n: constant u8, c: u64) -> u8;
+k = function (n: constant u8, c: u64) -> u8 {
+    match 0 < c { .No { n } .Yes { k(n = 3, c = c - 1) } }
 };
 // A function a block binds that calls itself is a cycle of one.
-local = function (c: Count) -> u8 {
-    grow = function (n: constant u8, d: Count) -> u8 {
-        match d { .None { n } .More(less) { self(n = wrapping_sum(a = n, b = 1).sum, d = less) } } //~ ERROR LUS6004
+local = function (c: u64) -> u8 {
+    grow = function (n: constant u8, d: u64) -> u8 {
+        match 0 < d { .No { n } .Yes { self(n = wrapping_sum(a = n, b = 1).sum, d = d - 1) } } //~ ERROR LUS6004
     };
     grow(n = 0, d = c)
 };
 // A binder of a sort handed on as it is does not grow.
-same: function (T: free Type, c: Count) -> Count;
-same = function (T: free Type, c: Count) -> Count {
-    match c { .None { .None } .More(less) { same(T = T, c = less) } }
+same: function (T: free Type, c: u64) -> u64;
+same = function (T: free Type, c: u64) -> u64 {
+    match 0 < c { .No { 0 } .Yes { same(T = T, c = c - 1) } }
 };

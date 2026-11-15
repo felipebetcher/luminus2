@@ -2,12 +2,10 @@
 // mentions, before its declared parameters; its name and `Self` are the
 // former at those names (`language/syntax.md`, A `type` in a block).
 
-Natural = free type { Zero, Successor(predecessor: Self) };
-
 // A type that mentions nothing of the scope.
-plain = function (n: Natural) -> Natural {
-    Pair = free type { (first: Natural, second: Natural) };
-    pair: Pair = .(first = n, second = .Zero);
+plain = function (n: u64) -> u64 {
+    Pair = free type { (first: u64, second: u64) };
+    pair: Pair = .(first = n, second = 0);
     pair.first
 };
 
@@ -18,8 +16,9 @@ boxed = function (T: free Type, x: T) -> T {
     box.value
 };
 
-// `Self` is the former at the names it closes over.
-chained = function (T: free Type, x: T) -> T {
+// `Self` is the former at the names it closes over. A type that holds
+// itself has no layout, so nothing of it runs.
+chained = ghost function (T: free Type, x: T) -> T {
     Chain = free type { End(last: T), More(head: T, rest: Self) };
     chain: Chain = .More(head = x, rest = .End(last = x));
     match chain {

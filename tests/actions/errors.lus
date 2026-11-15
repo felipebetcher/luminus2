@@ -5,7 +5,6 @@ Word = free type { Of(bits: u64) };
 external Token: tracked Type;
 Resource = linear type { Of(bits: u64) };
 
-Natural = free type { Zero, Successor(predecessor: Self) };
 Same = ghost type (left: Word, right: Word) { Refl };
 
 external make: function (word: Word) -> Resource;
@@ -72,11 +71,12 @@ i = tracked function (token: Token, word: Word) -> Token {
 
 // A member of a cycle that its body makes an action, where a proof read
 // the value of its call.
-count: function (n: Natural, word: Word) -> Word;
-count = function (n: Natural, word: Word) -> Word {
-    match n {
-        .Zero { word }
-        .Successor(predecessor = m) {
+count: function (n: u64, word: Word) -> Word;
+count = function (n: u64, word: Word) -> Word {
+    match 0 < n {
+        .No { word }
+        .Yes {
+            m = n - 1;
             rest = count(n = m, word);
             other = count(n = m, word);
             proof: Same(rest, other) = reflexive(rest); //~ ERROR LUS2001

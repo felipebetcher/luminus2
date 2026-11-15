@@ -7,11 +7,10 @@ external no_mask_of_token: NoMask(Token);
 external give: function (token: Token) -> Token;
 
 // A function that calls itself hands the token on.
-Steps = free type { Done, Next(rest: Self) };
-passed = function (steps: Steps, token: Token) -> Token {
-    match steps {
-        .Done { token }
-        .Next(rest) { self(steps = rest, token = give(token)) }
+passed = function (steps: u64, token: Token) -> Token {
+    match 0 < steps {
+        .No { token }
+        .Yes { self(steps = steps - 1, token = give(token)) }
     }
 };
 

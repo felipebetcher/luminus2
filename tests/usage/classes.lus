@@ -62,11 +62,11 @@ open = function (handle: Handle) -> Word {
 many = function (count: Count) -> (first: Count, second: Count) { (first = count, second = count) };
 
 // A recursive type has the least class its fields allow, at its
-// arguments.
-j = function (list: List(Word)) -> (first: List(Word), second: List(Word)) {
+// arguments. It holds itself, so it has no layout and nothing of it runs.
+j = ghost function (list: List(Word)) -> (first: List(Word), second: List(Word)) {
     free_one(T = List(Word), value = list)
 };
-k = function (list: List(Token)) -> List(Token) { in_program(T = List(Token), value = list) };
+k = ghost function (list: ghost List(Token)) -> List(Token) { in_program(T = List(Token), value = list) };
 
 // A type that waits on a value has the class its branches share.
 Kind = free type { Small, Large };

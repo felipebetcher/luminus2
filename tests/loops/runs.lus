@@ -1,47 +1,34 @@
-// Loops in code that runs, over a type of the program.
-
-Count = free type {
-    None,
-    More(less: Self),
-};
+// Loops in code that runs, over machine words.
 
 Flag = free type { Yes, No };
 
 // The value of a loop, given by `break`.
-last_more = function (start: Count) -> Count {
+last_left = function (start: u64) -> u64 {
     n = start;
-    found: Count = .None;
+    found: u64 = 0;
     loop walk {
-        match n {
-            .None { walk.break(found) }
-            .More(less) {
-                mutable found = n;
-                mutable n = less;
-                walk()
-            }
-        }
+        .Yes = 0 < n else { .No { walk.break(found) } };
+        mutable found = n;
+        mutable n = n - 1;
+        walk()
     }
 };
 
 // What a loop writes is read after it.
-length = function (start: Count) -> Count {
+twice = function (start: u64) -> u64 {
     n = start;
-    total: Count = .None;
+    total: u64 = 0;
     loop walk {
-        match n {
-            .None { }
-            .More(less) {
-                mutable n = less;
-                mutable total = .More(less = total);
-                walk()
-            }
-        }
+        .Yes = 0 < n else { .No { walk.break() } };
+        mutable n = n - 1;
+        mutable total = wrapping_sum(a = total, b = 2).sum;
+        walk()
     };
     total
 };
 
 // A write in a branch reaches the block around the `match`.
-pick = function (flag: Flag, a: Count, b: Count) -> Count {
+pick = function (flag: Flag, a: u64, b: u64) -> u64 {
     chosen = a;
     match flag {
         .Yes { mutable chosen = b; }
@@ -52,28 +39,22 @@ pick = function (flag: Flag, a: Count, b: Count) -> Count {
 
 // Loops nest: the inner one ends the outer one's body, so a call of
 // either is a jump, and `break` leaves the one it names.
-rows = function (height: Count, width: Count) -> Count {
+rows = function (height: u64, width: u64) -> u64 {
     row = height;
-    seen: Count = .None;
+    seen: u64 = 0;
     loop outer {
-        match row {
-            .None { outer.break(seen) }
-            .More(less = above) {
-                column = width;
-                loop inner {
-                    match column {
-                        .None {
-                            mutable row = above;
-                            outer()
-                        }
-                        .More(less = left) {
-                            mutable seen = .More(less = seen);
-                            mutable column = left;
-                            inner()
-                        }
-                    }
+        .Yes = 0 < row else { .No { outer.break(seen) } };
+        column = width;
+        loop inner {
+            .Yes = 0 < column else {
+                .No {
+                    mutable row = row - 1;
+                    outer()
                 }
-            }
+            };
+            mutable seen = wrapping_sum(a = seen, b = 1).sum;
+            mutable column = column - 1;
+            inner()
         }
     }
 };

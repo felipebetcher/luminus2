@@ -2,7 +2,9 @@
 // binders out, in a branch of a `match`: the binders are solved with the
 // calls of `has` that unification met, as written, and a stuck `match`
 // written back binds the hypotheses its branch states, none here. With
-// the two binders written by hand the definition stands the same.
+// the two binders written by hand the definition stands the same. A
+// `Layout` holds itself, so no code that runs holds one: the functions
+// over it are `ghost`.
 
 Flag = free type { Yes, No };
 Layout = free type { Scalar, Field(layout: Self, rest: Self) };
@@ -22,21 +24,21 @@ both_no = function (a: Flag = _, b: Flag = _, none: Equal(either(a, b), .No))
     }
 };
 
-has = function (layout: Layout) -> Flag {
+has = ghost function (layout: Layout) -> Flag {
     match layout {
         .Scalar { .No }
         .Field(layout, rest) { either(a = self(layout), b = self(layout = rest)) }
     }
 };
 
-written = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
+written = ghost function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
     match layout {
         .Scalar { 0 }
         .Field(layout = inner, rest) { self(inner, both_no(a = has(layout = inner), b = has(layout = rest), none).left) }
     }
 };
 
-left_out = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
+left_out = ghost function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
     match layout {
         .Scalar { 0 }
         .Field(layout = inner, rest) { self(inner, both_no(none).left) }

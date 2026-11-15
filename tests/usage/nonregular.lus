@@ -1,5 +1,8 @@
 // A `type` that mentions itself at other arguments: the mention adds
-// nothing where the arguments that differ are types of one class.
+// nothing where the arguments that differ are types of one class. Such a
+// type holds itself, so it has no layout and no value of it runs: a value
+// of a class used once is held `tracked`, counted and never run, and the
+// class of one that is copied is shown by a sort, where nothing runs.
 
 Resource = linear type { Of(bits: u64) };
 Word = free type { Of(bits: u64) };
@@ -10,14 +13,20 @@ Nest = type (T: Type) {
     Deep(inner: Self((first: T, second: T))),
 };
 
+// A sort selects types by their class: what a `free Type` takes is
+// copied.
+copy = ghost function (T: free Type, value: T) -> (first: T, second: T) {
+    (first = value, second = value)
+};
+
 // At a type that is copied, the whole is copied.
-copied = function (nest: Nest(Word)) -> (first: Nest(Word), second: Nest(Word)) {
-    (first = nest, second = nest)
+copied = ghost function (nest: Nest(Word)) -> (first: Nest(Word), second: Nest(Word)) {
+    copy(T = Nest(Word), value = nest)
 };
 
 // At a type used once, it is used once.
-moved = function (nest: Nest(Resource)) -> Nest(Resource) { nest };
-twice = function (nest: Nest(Resource)) -> (first: Nest(Resource), second: Nest(Resource)) {
+moved = function (nest: tracked Nest(Resource)) -> (nest: tracked Nest(Resource)) { (nest = nest) };
+twice = function (nest: tracked Nest(Resource)) -> (first: tracked Nest(Resource), second: tracked Nest(Resource)) {
     (first = nest, second = nest) //~ ERROR LUS4001
 };
 
@@ -30,15 +39,15 @@ Calls = type (T: Type) {
     Here(call: function (word: Word) -> T),
     There(inner: Self((first: T, second: T))),
 };
-calls_copied = function (calls: Calls(Word)) -> (first: Calls(Word), second: Calls(Word)) {
-    (first = calls, second = calls)
+calls_copied = ghost function (calls: Calls(Word)) -> (first: Calls(Word), second: Calls(Word)) {
+    copy(T = Calls(Word), value = calls)
 };
 
 // A type that reaches its own former through the argument of another.
 List = type (T: Type) { Nil, Prepend(head: T, tail: Self(T)) };
 Tree = type { Leaf(word: Word), Fork(children: List(List(Self))) };
-tree_copied = function (tree: Tree) -> (first: Tree, second: Tree) {
-    (first = tree, second = tree)
+tree_copied = ghost function (tree: Tree) -> (first: Tree, second: Tree) {
+    copy(T = Tree, value = tree)
 };
 
 // A `type` at an argument that holds the same `type` is expanded: the
@@ -48,6 +57,6 @@ Box = type (T: Type) { (value: T) };
 boxed = function (box: Box(Box(Resource))) -> (first: Box(Box(Resource)), second: Box(Box(Resource))) {
     (first = box, second = box) //~ ERROR LUS4001
 };
-lists = function (lists: List(List(Resource))) -> (first: List(List(Resource)), second: List(List(Resource))) {
+lists = function (lists: tracked List(List(Resource))) -> (first: tracked List(List(Resource)), second: tracked List(List(Resource))) {
     (first = lists, second = lists) //~ ERROR LUS4001
 };

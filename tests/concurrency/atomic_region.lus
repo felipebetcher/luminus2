@@ -5,10 +5,6 @@
 (Name) = std.logical;
 (Invariant, Opened, Mask, ThreadId, Stake, open, close) = std.invariant;
 
-Count = free type {
-    None,
-    More(less: Self),
-};
 external work: function (n: u64) -> u64;
 read_inside = function (
     name: Name,
@@ -40,20 +36,16 @@ loop_inside = function (
     at: Pointer(u64),
     v: ghost u64,
     h: Access(at, v),
-    count: Count,
+    count: u64,
 ) -> (stake: Stake(name, 1), mask: Mask(thread, .Top), h: Access(at, v), x: u64) {
     (inside, opened) = open(handle = handle);
     n = count;
-    // A `match` on a value in the program runs nothing here; a loop does.
+    // A test on a value in the program runs nothing here; a loop does.
     loop walk { //~ ERROR LUS4024
-        match n {
-            .None { }
-            .More(less) {
-                // Each turn runs with the `Opened` held: the loop carries it.
-                mutable n = less; //~ ERROR LUS4024
-                walk()
-            }
-        }
+        .Yes = 0 < n else { .No { } };
+        // Each turn runs with the `Opened` held: the loop carries it.
+        mutable n = n - 1; //~ ERROR LUS4024
+        walk()
     };
     z = 0;
     close(handle = handle, opened = opened, inside = inside);

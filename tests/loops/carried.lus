@@ -1,65 +1,48 @@
 // A loop carries a value used once from around it: it passes it on at
 // each call and gives it back at each exit.
 
-Count = free type {
-    None,
-    More(less: Self),
-};
-
 Token = linear type { Made };
 
-Same = type (a: Count, b: Count) { Shown };
+Same = type (a: u64, b: u64) { Shown };
 
 pass = function (token: Token) -> Token { token };
 
 // The token goes through every turn and comes back after the loop.
-keep = function (start: Count, token: Token) -> Token {
+keep = function (start: u64, token: Token) -> Token {
     n = start;
     loop walk {
-        match n {
-            .None { }
-            .More(less) {
-                mutable n = less;
-                mutable token = pass(token);
-                walk()
-            }
-        }
+        .Yes = 0 < n else { .No { } };
+        mutable n = n - 1;
+        mutable token = pass(token);
+        walk()
     };
     token
 };
 
 // A loop that does not name a token leaves it as it was.
-untouched = function (start: Count, token: Token) -> Token {
+untouched = function (start: u64, token: Token) -> Token {
     n = start;
     loop walk {
-        match n {
-            .None { }
-            .More(less) {
-                mutable n = less;
-                walk()
-            }
-        }
+        .Yes = 0 < n else { .No { } };
+        mutable n = n - 1;
+        walk()
     };
     token
 };
 
 // An invariant is a fact over the written variables, found at the entry
 // and at each call.
-held = function (start: Count) -> Count {
+held = function (start: u64) -> u64 {
     n = start;
     loop walk (same: ghost Same(n, n) = .Shown) {
-        match n {
-            .None { n }
-            .More(less) {
-                mutable n = less;
-                walk()
-            }
-        }
+        .Yes = 0 < n else { .No { n } };
+        mutable n = n - 1;
+        walk()
     }
 };
 
 // An `unbounded` loop owes no measure.
-forever = function (start: Count) -> Count {
+forever = function (start: u64) -> u64 {
     n = start;
     loop spin unbounded {
         spin()

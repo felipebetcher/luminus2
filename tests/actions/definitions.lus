@@ -4,7 +4,6 @@
 Word = free type { Of(bits: u64) };
 Resource = linear type { Of(bits: u64) };
 
-Natural = free type { Zero, Successor(predecessor: Self) };
 Same = ghost type (left: Word, right: Word) { Refl };
 
 external make: function (word: Word) -> Resource;
@@ -33,46 +32,48 @@ term = function (word: Word) -> Word {
 
 // A cycle whose action is found late: `odd` is read before the body of
 // `even`, which is what makes both actions.
-even: function (n: Natural, word: Word) -> Word;
-odd = function (n: Natural, word: Word) -> Word {
-    match n {
-        .Zero { word }
-        .Successor(predecessor = m) { even(n = m, word) }
+even: function (n: u64, word: Word) -> Word;
+odd = function (n: u64, word: Word) -> Word {
+    match 0 < n {
+        .No { word }
+        .Yes { even(n = n - 1, word) }
     }
 };
-even = function (n: Natural, word: Word) -> Word {
-    match n {
-        .Zero { fresh(word) }
-        .Successor(predecessor = m) { odd(n = m, word) }
+even = function (n: u64, word: Word) -> Word {
+    match 0 < n {
+        .No { fresh(word) }
+        .Yes { odd(n = n - 1, word) }
     }
 };
 
 // A cycle that runs no action stays one of terms: a call of a member
 // stands in a type inside its own cycle.
-left: function (n: Natural, word: Word) -> Word;
-right = function (n: Natural, word: Word) -> Word {
-    match n {
-        .Zero { word }
-        .Successor(predecessor = m) {
+left: function (n: u64, word: Word) -> Word;
+right = function (n: u64, word: Word) -> Word {
+    match 0 < n {
+        .No { word }
+        .Yes {
+            m = n - 1;
             value = left(n = m, word);
             proof: Same(value, left(n = m, word)) = reflexive(value);
             value
         }
     }
 };
-left = function (n: Natural, word: Word) -> Word {
-    match n {
-        .Zero { double(word) }
-        .Successor(predecessor = m) { right(n = m, word) }
+left = function (n: u64, word: Word) -> Word {
+    match 0 < n {
+        .No { double(word) }
+        .Yes { right(n = n - 1, word) }
     }
 };
 
 // A function that calls itself and runs an action after the call.
-count: function (n: Natural, word: Word) -> Word;
-count = function (n: Natural, word: Word) -> Word {
-    match n {
-        .Zero { word }
-        .Successor(predecessor = m) {
+count: function (n: u64, word: Word) -> Word;
+count = function (n: u64, word: Word) -> Word {
+    match 0 < n {
+        .No { word }
+        .Yes {
+            m = n - 1;
             rest = count(n = m, word);
             add(left = rest, right = fresh(word))
         }
@@ -82,11 +83,11 @@ count = function (n: Natural, word: Word) -> Word {
 // The name of an action given as a field runs nothing: the record is no
 // action, its fields compute, and a call through the field is the call
 // of the action.
-Operations = type { (run: function (word: Word) -> Word, size: Natural) };
-SameNatural = ghost type (left: Natural, right: Natural) { ReflNatural };
-external reflexive_natural: function (n: ghost Natural) -> SameNatural(n, n);
-operations: Operations = .(run = fresh, size = .Zero);
-sized: SameNatural(operations.size, .Zero) = reflexive_natural(.Zero);
+Operations = type { (run: function (word: Word) -> Word, size: u64) };
+SameCount = ghost type (left: u64, right: u64) { Reflu64 };
+external reflexive_count: function (n: ghost u64) -> SameCount(n, n);
+operations: Operations = .(run = fresh, size = 0);
+sized: SameCount(operations.size, 0) = reflexive_count(0);
 through = function (word: Word) -> Word { operations.run(word) };
 
 // A mention in an erased position runs nothing.
@@ -101,10 +102,10 @@ still_a_term = function (word: Word, kept: ghost Kept(fresh)) -> Word {
 // A function written in place as a field of a record at the top level is
 // a definition of its own: where it runs an action, the record is still
 // no action, and its other fields compute.
-written: Operations = .(run = function (word) { fresh(word) }, size = .Successor(predecessor = .Zero));
-written_size: SameNatural(written.size, .Successor(predecessor = .Zero)) = reflexive_natural(written.size);
+written: Operations = .(run = function (word) { fresh(word) }, size = 1);
+written_size: SameCount(written.size, 1) = reflexive_count(written.size);
 through_written = function (word: Word) -> Word { written.run(word) };
-declared: Operations = .(run = function (word: Word) -> Word { double(word) }, size = .Zero);
+declared: Operations = .(run = function (word: Word) -> Word { double(word) }, size = 0);
 through_declared = function (word: Word) -> Word {
     value = declared.run(word);
     proof: Same(value, double(word)) = reflexive(value);
@@ -114,11 +115,12 @@ through_declared = function (word: Word) -> Word {
 // A member of a cycle not decided yet, whose call a proof reads: the
 // value of the binding waits for the end of the block, which finds the
 // member no action, and the proof stands.
-calm: function (n: Natural, word: Word) -> Word;
-calm = function (n: Natural, word: Word) -> Word {
-    match n {
-        .Zero { word }
-        .Successor(predecessor = m) {
+calm: function (n: u64, word: Word) -> Word;
+calm = function (n: u64, word: Word) -> Word {
+    match 0 < n {
+        .No { word }
+        .Yes {
+            m = n - 1;
             rest = calm(n = m, word);
             other = calm(n = m, word);
             proof: Same(rest, other) = reflexive(rest);
@@ -130,23 +132,23 @@ calm = function (n: Natural, word: Word) -> Word {
 // A type that reads the value of such a binding is not computed, and is
 // refused as the call written in place is: the call is of a member whose
 // cycle reaches the body in work, so it does not unfold there.
-Chosen = function (n: Natural) -> Type {
-    match n { .Zero { Natural } .Successor(predecessor = m) { Word } }
+Chosen = function (n: u64) -> Type {
+    match 0 < n { .No { Word } .Yes { u64 } }
 };
-Seen = ghost type (f: function (n: Natural) -> Natural) { Shown };
-chooses: function (n: Natural) -> Natural;
-chooses_in_place: function (n: Natural) -> Natural;
-zero = function (n: Natural) -> Natural {
+Seen = ghost type (f: function (n: u64) -> u64) { Shown };
+chooses: function (n: u64) -> u64;
+chooses_in_place: function (n: u64) -> u64;
+zero = function (n: u64) -> u64 {
     seen: ghost Seen(chooses) = .Shown;
     seen_in_place: ghost Seen(chooses_in_place) = .Shown;
-    .Zero
+    0
 };
-chooses = function (n: Natural) -> Natural {
+chooses = function (n: u64) -> u64 {
     bound = zero(n);
-    kept: Chosen(bound) = .Successor(.Zero); //~ ERROR LUS2024 type="Chosen(bound)"
+    kept: Chosen(bound) = .Of(bits = 1); //~ ERROR LUS2024 type="Chosen(bound)"
     n
 };
-chooses_in_place = function (n: Natural) -> Natural {
-    kept: Chosen(zero(n)) = .Successor(.Zero); //~ ERROR LUS2024
+chooses_in_place = function (n: u64) -> u64 {
+    kept: Chosen(zero(n)) = .Of(bits = 1); //~ ERROR LUS2024
     n
 };

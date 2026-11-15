@@ -42,13 +42,12 @@ through = ghost function (T: ghost Type, n: Natural, row: Row(T, .Successor(n)))
 
 // Two definitions that call one another, one by an or-pattern.
 Three = free type { A, B, C };
-Steps = free type { Done, Next(rest: Self) };
 
-ping: function (three: Three, steps: Steps) -> Three;
-pong = function (three: Three, steps: Steps) -> Three {
-    match steps {
-        .Done { three }
-        .Next(rest) { ping(three, steps = rest) }
+ping: function (three: Three, steps: u64) -> Three;
+pong = function (three: Three, steps: u64) -> Three {
+    match 0 < steps {
+        .No { three }
+        .Yes { ping(three, steps = steps - 1) }
     }
 };
 ping = function (three, steps) {

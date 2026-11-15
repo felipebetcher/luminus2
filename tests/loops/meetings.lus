@@ -2,40 +2,36 @@
 // leaves it, a function that calls itself around it, a function written
 // in place, and an invariant that is a proposition.
 
-Count = free type {
-    None,
-    More(less: Self),
-};
-
 Choice = free type { Yes, No };
 
-Same = type (a: Count, b: Count) { Shown };
+Same = type (a: u64, b: u64) { Shown };
 
 // A binding with `else` whose other branch leaves the loop.
-walked = function (start: Count) -> Count {
+walked = function (start: u64) -> u64 {
     n = start;
-    total: Count = .None;
+    total: u64 = 0;
     loop walk {
-        .More(less) = n else {
-            .None { walk.break(total) }
+        .Yes = 0 < n else {
+            .No { walk.break(total) }
         };
-        mutable n = less;
-        mutable total = .More(less = total);
+        mutable n = n - 1;
+        mutable total = wrapping_sum(a = total, b = 1).sum;
         walk()
     }
 };
 
 // A loop inside a function that calls itself.
-outer = function (rounds: Count, start: Count) -> Count {
-    match rounds {
-        .None { start }
-        .More(less = fewer) {
+outer = function (rounds: u64, start: u64) -> u64 {
+    match 0 < rounds {
+        .No { start }
+        .Yes {
+            fewer = rounds - 1;
             n = start;
             loop walk {
-                match n {
-                    .None { self(rounds = fewer, start) }
-                    .More(less) {
-                        mutable n = less;
+                match 0 < n {
+                    .No { self(rounds = fewer, start) }
+                    .Yes {
+                        mutable n = n - 1;
                         walk()
                     }
                 }
@@ -45,14 +41,14 @@ outer = function (rounds: Count, start: Count) -> Count {
 };
 
 // A loop in a function written in place.
-in_place = function (start: Count) -> Count {
-    counted = function (from: Count) -> Count {
+in_place = function (start: u64) -> u64 {
+    counted = function (from: u64) -> u64 {
         n = from;
         loop walk {
-            match n {
-                .None { n }
-                .More(less) {
-                    mutable n = less;
+            match 0 < n {
+                .No { n }
+                .Yes {
+                    mutable n = n - 1;
                     walk()
                 }
             }
@@ -63,13 +59,13 @@ in_place = function (start: Count) -> Count {
 
 // An invariant that is a proposition, found at the entry and at each
 // call.
-same_all_along = function (start: Count, held: Same(start, start)) -> Count {
+same_all_along = function (start: u64, held: Same(start, start)) -> u64 {
     n = start;
     loop walk (same: Same(n, n) = .Shown) {
-        match n {
-            .None { n }
-            .More(less) {
-                mutable n = less;
+        match 0 < n {
+            .No { n }
+            .Yes {
+                mutable n = n - 1;
                 walk()
             }
         }

@@ -2,16 +2,15 @@
 // expression, is bound in front of its statement in the order the
 // statement runs: what is written before it reads what was there before
 // it ran, and the rest of the statement goes on with its value.
-Count = free type { None, More(less: Self) };
 
-counted = function (n: Count) -> Natural {
+counted = function (n: u64) -> Natural {
     m = n;
     c: Natural = 0;
     loop again {
-        mutable c = c + match m {
-            .None { again.break(c) }
-            .More(less) {
-                mutable m = less;
+        mutable c = c + match 0 < m {
+            .No { again.break(c) }
+            .Yes {
+                mutable m = m - 1;
                 // The `c` before the `match` is the one before it ran.
                 mutable c = 10;
                 1
@@ -20,15 +19,15 @@ counted = function (n: Count) -> Natural {
         again()
     }
 };
-same: Equal(counted(.More(less = .More(less = .None))), 2) = .Reflexivity;
+same: Equal(counted(2), 2) = .Reflexivity;
 
-peel = function (n: Count) -> Count { n };
-in_an_argument = function (n: Count) -> Count {
+peel = function (n: u64) -> u64 { n };
+in_an_argument = function (n: u64) -> u64 {
     m = n;
     loop again {
-        peeled = peel(n = match m {
-            .None { again.break(m) }
-            .More(less) { less }
+        peeled = peel(n = match 0 < m {
+            .No { again.break(m) }
+            .Yes { m - 1 }
         });
         mutable m = peeled;
         again()
@@ -36,11 +35,11 @@ in_an_argument = function (n: Count) -> Count {
 };
 
 // A block that leaves the loop, inside the operand of an operator.
-first_none = function (n: Count) -> Natural {
+first_zero = function (n: u64) -> Natural {
     m = n;
     k: Natural = 0;
     loop again {
-        mutable k = { .None = m else { .More(less) { mutable m = less; 1 } }; again.break(k) } + k;
+        mutable k = { .No = 0 < m else { .Yes { mutable m = m - 1; 1 } }; again.break(k) } + k;
         again()
     }
 };
