@@ -1,0 +1,14 @@
+// Two constructors at different fields differ: the closure of equality
+// reads `n == m` off `same` by injectivity, and the hole is refuted with
+// it. `differ` says the goal negated, so the certificate may weigh it
+// too; the decided term names only the hypotheses its kernel reads as
+// facts (`luminus_kernel`, `decided.rs`).
+
+Signed = type {
+    Up(n: Natural),
+    Down(n: Natural),
+};
+
+apart = ghost function (m: Natural, n: Natural, differ: Not(m == n)) -> Not(Signed.Up(m) == Signed.Up(n)) {
+    function (same) { differ(_) }
+};

@@ -1,7 +1,9 @@
 //! The rule of a hole the checker decided (`language/proofs.md`,
 //! Proofs, The `decided` term): its goal is a type, each hypothesis is
-//! typed, and the certificate refutes what the goal and the types of the
-//! hypotheses read (`reading.rs`, `certificate.rs`). A goal of a
+//! typed and read as a fact, and the certificate refutes what the goal
+//! and the types of the hypotheses read (`reading.rs`, `certificate.rs`).
+//! A hypothesis read as nothing is refused: the term names what its
+//! certificate may read, and nothing else stands in its list. A goal of a
 //! judgment read off a type, `Objective`, `Splits` or `Capturable`, has
 //! no certificate: the type is read again with the types of the
 //! hypotheses as the facts (`judgment.rs`), each an instance `J(X)` that
@@ -39,8 +41,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `NotAType` where the goal is none, and `NotRefuted` where the goal
-    /// is no goal form or the certificate does not refute what it and
-    /// the hypotheses read.
+    /// is no goal form, where a hypothesis reads as no fact, or where the
+    /// certificate does not refute what the goal and the hypotheses read.
     pub fn decided<E: From<Refusal<R::Unknown>>>(
         &mut self,
         node: Over<'s, R>,
@@ -80,6 +82,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .read_hole(&types, goal_value)
             .map_err(Refusal::from)?
             .ok_or(Refusal::from(Wrong::NotRefuted))?;
+        // A hypothesis names a fact the certificate may read: one the
+        // reading reads nothing of has no place in the term.
+        let read = |place: usize| {
+            let source = crate::rules::reading::Source::Hypothesis(place);
+            reading.facts.contains(&source)
+                || reading.differences.contains(&source)
+                || reading.guarded.contains(&source)
+        };
+        if !(0..hypotheses.len()).all(read) {
+            return Err(Refusal::from(Wrong::NotRefuted).into());
+        }
         let refuted = Certificate::from_words(certificate).is_some_and(|read| {
             crate::rules::certificate::refutes(&reading.problem, &read).is_ok()
         });
