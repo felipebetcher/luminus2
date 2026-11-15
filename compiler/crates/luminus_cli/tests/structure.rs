@@ -205,20 +205,16 @@ const DECIDERS: &[Decider] = &[
                 "luminus_kernel/src/rules/typing.rs method outer_result",
                 "the type of a record whose field an address names",
             ),
+            (
+                "luminus_kernel/src/writer/applied.rs method type_of_value",
+                "the type of a value a proposer applies or fits to a binder",
+            ),
         ],
     ),
     (
         "type_of_waiting(",
         "luminus_elaborator/",
         &[
-            (
-                "luminus_elaborator/src/casts.rs free function_type",
-                "the type of a value cast, a function type",
-            ),
-            (
-                "luminus_elaborator/src/casts.rs free type_of",
-                "the type of a value cast",
-            ),
             (
                 "luminus_elaborator/src/contents.rs free filled_cells",
                 "the array type of cells in hand, which `held` is at",
