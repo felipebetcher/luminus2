@@ -696,7 +696,7 @@ pub(crate) fn held_by<'s>(
 
 /// The key of a member a rigid head mentions: its block, zero for the
 /// block in work, and its number.
-fn key_of(mentioned: &luminus_kernel::Mentioned<'_>) -> Key {
+pub(crate) fn key_of(mentioned: &luminus_kernel::Mentioned<'_>) -> Key {
     (
         mentioned
             .block
@@ -707,7 +707,7 @@ fn key_of(mentioned: &luminus_kernel::Mentioned<'_>) -> Key {
 
 /// Whether a rigid head is a declared former: a `type`, or an `external`
 /// that gives a sort. A constructor is none.
-fn is_former(check: &Ck<'_>, mentioned: &luminus_kernel::Mentioned<'_>) -> bool {
+pub(crate) fn is_former(check: &Ck<'_>, mentioned: &luminus_kernel::Mentioned<'_>) -> bool {
     use luminus_terms::Read as _;
     matches!(
         match mentioned.block {

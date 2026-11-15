@@ -37,10 +37,12 @@
 //! `depth(binder)` names the binder whose value is the level a declared
 //! former reaches, which the declaration states beside its polarities
 //! (`Declaration::External`) and the reach of a type reads
-//! (`luminus_kernel`, `judgment.rs`). `unfolds_only_when_closed` and
-//! `log` are checked by the form of the statement and their arguments,
-//! and are then not built yet (LUS9004, with the section of the rule of
-//! each).
+//! (`luminus_kernel`, `judgment.rs`). `unfolds_only_when_closed` is stated
+//! on the member the statement defines, before its body is walked
+//! (`definition.rs`, `defining`), so every comparison reads it as the
+//! kernel's does. `log` is checked by the form of the statement and its
+//! arguments, and is then not built yet (LUS9004, with the section of its
+//! rule).
 //!
 //! Time: O(the attributes and their arguments), and the binders of the
 //! type where `polarity` or `depth` names some.
@@ -85,6 +87,8 @@ enum Reading {
     Depth,
     /// The instance the table gives at its slot.
     Instance,
+    /// The definition unfolds only on closed arguments.
+    OnlyWhenClosed,
     /// Not built yet (LUS9004), with the section of the rule.
     NotBuilt(&'static str),
 }
@@ -175,7 +179,7 @@ const TABLE: &[Entry] = &[
         name: "unfolds_only_when_closed",
         arguments: Shape::None,
         place: Place::Function,
-        reading: Reading::NotBuilt("theory.md#conversion-and-equality"),
+        reading: Reading::OnlyWhenClosed,
         says: "`unfolds_only_when_closed` takes no arguments and stands before a definition of a `function`",
     },
     Entry {
@@ -325,6 +329,7 @@ pub(crate) fn read(
                 };
                 read.depth = Some((node, binder));
             }
+            Reading::OnlyWhenClosed => check.run_mut().of_statement.only_when_closed = true,
             Reading::Tag => {
                 let bytes = match argument {
                     Argument::Name("u8") => 1,

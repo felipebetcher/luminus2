@@ -1,0 +1,8 @@
+// proofs.md, Decided arithmetic, Terms: a definition written
+// `#[unfolds_only_when_closed]` is read on closed arguments, and is an atom
+// on open ones.
+#[unfolds_only_when_closed]
+twice = function (n: Natural) -> Natural { n + n };
+closed = function () -> twice(3) == 6 { _ };
+open = function (n: Natural, h: twice(n) < 4) -> twice(n) <= 3 { _ };
+not_read = function (n: Natural) -> twice(n) == n + n { _ }; //~ ERROR LUS3001

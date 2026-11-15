@@ -7,9 +7,9 @@
 #[rarely_called] external quit: function (status: i32) -> u64;
 #[rarely_called, budget(0x10)] rare = function (x: u64) -> u64 { x };
 #[budget(2)] checked_longer: u64 = 1;
+#[unfolds_only_when_closed] opened_on_closed = function (x: u64) -> u64 { x };
 
 // Checked, and then not built yet: LUS9004 names the section of its rule.
-#[unfolds_only_when_closed] opened_on_closed = function (x: u64) -> u64 { x }; //~ ERROR LUS9004
 #[instance] external assumed: function (x: u64) -> u64; //~ ERROR LUS1015
 #[depth(level)] external Held: function (level: Natural) -> tracked Type;
 #[depth(level)] external Wide: function (level: u64) -> tracked Type; //~ ERROR LUS1015

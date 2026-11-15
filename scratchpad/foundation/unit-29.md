@@ -111,22 +111,19 @@ where a class holds values of a type with a view.
 
 ### 2. `#[unfolds_only_when_closed]`
 
-A definition stated so (`Stated`, one bit, set from the attribute) is
-opened by the machine only where its arguments are closed: they mention
-no variable, and an unknown not solved makes the call wait on it. A
-comparison opens it one step where the other side is, at its weak head,
-written with a constructor or a literal (`compared_step`), and that cell
-is one a comparison filled, so no reading opens through it. Decided
-arithmetic reads it as conversion does: an atom on open arguments.
+A definition stated so (`Stated::only_when_closed`, set from the
+attribute before its body is walked) is never opened by the machine. A
+rule that compares opens it one step where its arguments are closed
+(`Check::is_closed`: no variable, no unknown), and keeps that step; and
+against a value of another head whatever its arguments, a step not kept
+(`convert.rs`, `held_step`). A number is no such value: two numbers are
+one linear form or not, and a held call on open arguments is an atom
+there, so `double(n)` does not convert with `n + n` (a7.12), while
+`to_bytes(item)` converts with `fit(size(T), serialize(...))`, which the
+lemmas of `bytes.lus` need. theory.md says so.
 
-theory.md says "a value of another head"; the program of a7.12 needs
-"written with a constructor": `double(n)` against `n + n` must stay
-LUS2001, and `n + n` has a head of its own. The text is changed.
-
-Cost per opening: the walk of the arguments to the first variable,
-O(their size) at most. Lean's smart unfolding and `@[irreducible]`, Agda's
-`opaque` and Rocq's `Strategy` cost one lookup of the head; the walk is
-what "closed" asks.
+Cost per opening: the walk of the arguments to the first that is not
+closed.
 
 The library writes it on `bitwise` and `to_bytes`.
 
@@ -159,5 +156,27 @@ are.
 
 ## Research
 
-To be completed with the findings on SMT int-blasting, Lean's `omega`,
-Rocq's `zify`, and the unfolding attributes.
+- **A view.** Rocq's `zify`: `InjTyp` holds the injection, a range
+  predicate and its proof (`inj`, `pred`, `cstr`), looked up by the head of
+  the source type; injectivity is a separate `BinRel (@eq S)`; operations
+  (`BinOp`) are optional; an unknown head is an opaque atom, and `cstr` of
+  each leaf is asserted once. Lean's `grind` (`ToInt`, cutsat) is the
+  closest: `toInt`, `toInt_inj` and `toInt_mem` are mandatory, operations
+  optional, the class found once per type and memoized, and two bounds
+  asserted per atom. Lean's `omega` adds `isLt` for each `BitVec.toNat` or
+  `Fin.val` atom it meets. cvc5's int-blasting (Zohar et al., VMCAI 2022)
+  adds `0 <= x < 2^w` per variable and maps `+ - *` modulo `2^w`; integer
+  reasoning wins over bit-blasting as widths grow. What a view must give is
+  the function, injectivity and the range; operations only add
+  completeness. Taken: `ToInt`'s three mandatory fields, with the range a
+  predicate as `zify`'s, so a range that is not an interval can be stated.
+  Cost per atom: one lookup of the view of its argument's type, one
+  conversion, one hypothesis.
+- **Unfolding.** Lean's `@[irreducible]` and Rocq's `Opaque` and `Strategy`
+  steer only the elaborator or the order of unfolding; their kernels unfold
+  anyway. Agda's `opaque` is a set per block, checked at each lookup of a
+  definition. Lean's `Nat.reduceBin` computes only where neither side has
+  a free variable, an O(1) bit on a term. No system has the declared form;
+  here the kernel honours it, the guard is a walk of the arguments, since
+  a value holds no such bit, and lazy delta (open against another head)
+  keeps lemmas about the definition provable.

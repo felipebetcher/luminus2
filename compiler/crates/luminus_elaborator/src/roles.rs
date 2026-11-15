@@ -192,18 +192,14 @@ roles! {
     AddressOf = "address": "function (T: Type = _, at: Pointer(T)) -> FixedInteger(.Unsigned, .Bits64)",
     DecideAddressEqual = "decide_address_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) == address(at = b))",
     DecideAddressNotEqual = "decide_address_not_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) != address(at = b))",
-    // The facts the checker states of the number of a fixed integer.
-    UnsignedValueIsBelowPowerOfTwo = "unsigned_value_is_below_power_of_two": "ghost function (width: Width = _, x: FixedInteger(.Unsigned, width)) -> natural(x) < power_of_two(_)",
-    IntegerRangeLow = "integer_range_low": "ghost function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width)) -> _ <= integer(x)",
-    IntegerRangeHigh = "integer_range_high": "ghost function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width)) -> integer(x) < _",
-    IntegerNatural = "integer_natural": "function (width: Width = _, x: FixedInteger(.Unsigned, width)) -> integer(x) == .NonNegative(x)",
-    // The facts the checker makes of two values of a fixed integer type.
-    DifferingUnsigned = "differing_unsigned_have_differing_naturals": "function (width: Width = _, a: FixedInteger(.Unsigned, width), b: FixedInteger(.Unsigned, width), differ: a != b) -> natural(a) != natural(b)",
-    DifferingValues = "differing_values_have_differing_integers": "function (sign: Sign = _, width: Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), differ: a != b) -> integer(a) != integer(b)",
-    NotDifferingUnsigned = "not_differing_unsigned_are_equal_naturals": "function (width: Width = _, a: FixedInteger(.Unsigned, width), b: FixedInteger(.Unsigned, width), same: Not(a != b)) -> natural(a) == natural(b)",
-    NotDifferingValues = "not_differing_values_are_equal_integers": "function (sign: Sign = _, width: Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), same: Not(a != b)) -> integer(a) == integer(b)",
-    EqualUnsigned = "equal_unsigned_have_equal_naturals": "function (width: Width = _, a: FixedInteger(.Unsigned, width), b: FixedInteger(.Unsigned, width), same: a == b) -> natural(a) == natural(b)",
-    EqualValues = "equal_values_have_equal_integers": "function (sign: Sign = _, width: Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), same: a == b) -> integer(a) == integer(b)",
+    // A view of a type into a number system, and the facts the checker
+    // makes through one (`views.rs`).
+    View = "View": "ghost function (T: Type, N: Type) -> ghost Type",
+    ViewEqual = "equal_have_equal_numbers": "function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, same: a == b) -> view.number(a) == view.number(b)",
+    ViewDiffer = "differing_have_differing_numbers": "function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, differ: a != b) -> view.number(a) != view.number(b)",
+    ViewNotDiffer = "not_differing_have_numbers_not_differing": "function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, same: Not(a != b)) -> Not(view.number(a) != view.number(b))",
+    ViewInRange = "number_in_range": "function (T: Type = _, N: Type = _, view: View(T, N), x: T) -> view.Range(view.number(x))",
+    ViewInjective = "equal_numbers_give_equal_values": "function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, same: view.number(a) == view.number(b)) -> a == b",
     // The lemmas a proof of decided equality is written with.
     Symmetry = "symmetry": "function (T: Type = _, a: T = _, b: T = _, equal: a == b) -> b == a",
     Transitivity = "transitivity": "function (T: Type = _, a: T = _, b: T = _, c: T = _, ab: a == b, bc: b == c) -> a == c",

@@ -708,6 +708,15 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   argument at a position declared of a proposition is never forced. The
   type of a value that waits is asked last, where the answer would be
   that two values differ.
+- A definition stated to unfold only on closed arguments
+  (`Stated::only_when_closed`) is opened by the machine where they are
+  closed as they stand (`State::closed_as_they_stand`, nothing
+  computed); else by a rule that compares, where they are closed once
+  computed (`Check::is_closed`), keeping its weak head, or against a
+  value of another head whatever they are, keeping nothing
+  (`convert.rs`, `held_step`); and where a value is asked for its
+  constructor (`constructor_written`). Against a number it is an atom
+  of the linear forms.
 - Two `match`es that wait are compared by the value each waits on and by
   what the term reads of its environment (`reads.rs`): a variable read
   only through fields at those fields; two of two terms by their motives
@@ -1066,10 +1075,10 @@ halves as guarded facts, the operations of the `Integer`, quotients and
 remainders by a literal and by a term, the minimum and the maximum of
 the `Integer` in their cases, the facts of products as a step of the
 certificate with the products it names first, and records of facts.
-The built-in facts of the fixed
-integers and the hypotheses the checker makes of their equalities are
-hypotheses it writes into the term, calls of lemmas, which the rule
-types as any other. The hypotheses the checker makes by the closure of decided equality are
+The range of a number of a view and
+the hypotheses the checker makes of two values of a type with a view are
+hypotheses it writes into the term, calls of lemmas over the view, which
+the rule types as any other. The hypotheses the checker makes by the closure of decided equality are
 proofs it writes into the term, typed as any other. Decided
 arithmetic over a fraction type, `Part` and `Rational`, is there: its
 atoms, orders, equations, the functions of it stated, closed values and

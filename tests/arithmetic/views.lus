@@ -1,0 +1,29 @@
+// proofs.md, Decided arithmetic, Terms: a type is read in a number system
+// through its view, with its injectivity and its range. The fixed integers
+// have one view each, `natural` unsigned and `integer` signed.
+
+// An equation or a difference of two words is one of their numbers.
+unsigned = function (x: u8, y: u8, h: Not(Not(Equal(x, y)))) -> natural(x) == natural(y) { _ };
+signed = function (x: i16, y: i16, h: Not(Not(Equal(x, y)))) -> integer(x) == integer(y) { _ };
+
+// An equation of two words is one of their numbers, through the view.
+external number_of: function (x: u64) -> u64;
+numbers = function (a: u64, b: u64, c: u64, same: number_of(x = a) == number_of(x = b), there: natural(c) == natural(number_of(x = a)))
+    -> natural(c) == natural(number_of(x = b)) {
+    _
+};
+
+// Each atom of a view is stated in its range, whatever spelling the
+// procedure meets first: `pattern(x)` of an unsigned word is `natural(x)`.
+first_spelling = function (x: u32, l: Natural, h: l == pattern(x)) -> natural(x) < 4294967296 { _ };
+
+// The number of a word a constant operation gives is computed.
+constant_operation = function () -> u16 {
+    (result = s) = constant swap_bytes(sign = .Unsigned, width = .Bits16, a = 4660);
+    alone: s == 13330 = _;
+    summed: natural(s) + 1 == 13331 = _;
+    s
+};
+
+// Nothing is stated past the range.
+past = function (x: u8) -> natural(x) < 255 { _ }; //~ ERROR LUS3001

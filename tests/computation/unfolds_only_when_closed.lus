@@ -1,0 +1,15 @@
+// theory.md, Conversion and equality: a definition written
+// `#[unfolds_only_when_closed]` unfolds only on closed arguments, or against
+// a value written with a constructor.
+#[unfolds_only_when_closed]
+double = function (n: Natural) -> Natural { n + n };
+closed: Equal(double(2), 4) = .Reflexivity;
+open = function (n: Natural) -> Equal(double(n), n + n) { .Reflexivity }; //~ ERROR LUS2001
+same = function (n: Natural) -> Equal(double(n), double(n)) { .Reflexivity };
+
+// Against a value of another head it opens whatever its arguments: a list
+// written out. A number is no such value: there a held call is an atom.
+#[unfolds_only_when_closed]
+pair = function (n: Natural) -> List(Natural) { [n, n] };
+against_a_list = function (n: Natural) -> Equal(pair(n), [n, n]) { .Reflexivity };
+against_a_number = function (n: Natural) -> Equal(double(n), 2 * n) { .Reflexivity }; //~ ERROR LUS2001

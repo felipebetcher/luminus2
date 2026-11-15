@@ -475,6 +475,127 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
+    /// Whether a definition is stated to unfold only on closed arguments
+    /// (`language/theory.md`, Conversion and equality). O(1).
+    pub(crate) fn only_when_closed<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        global: Global,
+    ) -> bool {
+        match self.sources[global.source.0 as usize].block {
+            None => run.root().only_when_closed(global.member),
+            Some(block) => block.only_when_closed(global.member),
+        }
+    }
+
+    /// Whether values mention no variable and no unknown as they stand,
+    /// nothing computed: a literal, a former or a constructor, a tuple or
+    /// a call of a member on such values, a binding of one, and a
+    /// suspension, a closure or a `match` that waits whose environment
+    /// holds only such values. A variable, an unknown and any other form
+    /// answer no, which may be wrong only that way: a rule that compares
+    /// computes what is suspended and asks again (`Check::is_closed`).
+    ///
+    /// Time and space: O(the values reached), each once, on a stack of
+    /// its own.
+    pub(crate) fn closed_as_they_stand(&mut self, arguments: Arguments) -> Result<bool, Wrong> {
+        use crate::rules::value::Elimination;
+        let mut stack = Vec::new();
+        let mut seen: std::collections::HashSet<Value<U>> = std::collections::HashSet::new();
+        let environment = |region: &crate::rules::value::Region<U>,
+                           stack: &mut Vec<Value<U>>,
+                           mut at: Environment|
+         -> Result<(), Wrong> {
+            while let Some(frame) = at.frame {
+                let node = region.frames[frame.0];
+                for position in 0..at.visible {
+                    stack.push(
+                        region
+                            .value(node.start + position)
+                            .ok_or(Wrong::Malformed)?,
+                    );
+                }
+                at = node.parent;
+            }
+            Ok(())
+        };
+        let push = |region: &crate::rules::value::Region<U>,
+                    stack: &mut Vec<Value<U>>,
+                    given: Arguments|
+         -> Result<(), Wrong> {
+            for position in 0..given.count {
+                stack.push(
+                    region
+                        .value(given.start + position)
+                        .ok_or(Wrong::Malformed)?,
+                );
+            }
+            Ok(())
+        };
+        push(&self.region, &mut stack, arguments)?;
+        while let Some(value) = stack.pop() {
+            if !seen.insert(value) {
+                continue;
+            }
+            match value {
+                Value::Literal(_) | Value::Sort(..) => {}
+                Value::Rigid(rigid) => {
+                    if let Some(given) = self.region.rigids[rigid.0].arguments {
+                        push(&self.region, &mut stack, given)?;
+                    }
+                }
+                Value::Tuple(tuple) => {
+                    push(&self.region, &mut stack, self.region.tuples[tuple.0].fields)?;
+                }
+                Value::Local(local) => match self.opened_local(local) {
+                    Some(bound) => stack.push(bound),
+                    None => return Ok(false),
+                },
+                Value::Suspended(suspended) => {
+                    let node = self.region.suspensions[suspended.0];
+                    match node.forced {
+                        Some(forced) => stack.push(forced),
+                        None => environment(&self.region, &mut stack, node.closure.environment)?,
+                    }
+                }
+                Value::Function(closure)
+                | Value::FunctionType(closure)
+                | Value::TupleType(closure) => {
+                    let environment_of = self.region.closures[closure.0].environment;
+                    environment(&self.region, &mut stack, environment_of)?;
+                }
+                Value::Neutral(start) => {
+                    let mut at = Some(start);
+                    while let Some(here) = at {
+                        let node = self.region.neutrals[here.0];
+                        match node.elimination {
+                            None => {}
+                            Some(Elimination::Apply(given)) => {
+                                push(&self.region, &mut stack, given)?
+                            }
+                            Some(Elimination::Project(_)) => {}
+                            Some(Elimination::Match(closure) | Elimination::Take(closure, _)) => {
+                                let environment_of = self.region.closures[closure.0].environment;
+                                environment(&self.region, &mut stack, environment_of)?;
+                            }
+                            Some(Elimination::Address(..)) => return Ok(false),
+                        }
+                        if node.of.is_none() {
+                            match node.head {
+                                Head::Definition(_) | Head::Member(_) => {}
+                                Head::Local(local) => stack.push(Value::Local(local)),
+                                _ => return Ok(false),
+                            }
+                        }
+                        at = node.of;
+                    }
+                }
+                Value::Unknown(_) | Value::Over(_) => return Ok(false),
+            }
+        }
+        Ok(true)
+    }
+
     /// A reading of a block that no block of the program imports: the
     /// types the rules write themselves (`equality.rs`). The block is one
     /// source of the check, however often it is asked. O(those blocks),
@@ -2547,6 +2668,22 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             });
             self.pending.push(self.opening());
             return Ok(Control::Return(self.operand(&call, 0)?));
+        }
+        // A call of a definition that unfolds only on closed arguments
+        // opens here where they are closed as they stand; otherwise a rule
+        // that compares, which computes them, opens it (`convert.rs`,
+        // `held_step`).
+        if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
+            && let crate::rules::value::NeutralNode {
+                head: Head::Definition(mention),
+                of: None,
+                elimination: None,
+                ..
+            } = self.region.neutrals[of.0]
+            && self.only_when_closed(run, mention.global())
+            && !self.closed_as_they_stand(arguments)?
+        {
+            return Ok(Control::Kept(neutral));
         }
         if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
             && let crate::rules::value::NeutralNode {

@@ -21,9 +21,9 @@
 //! **What the checker adds to the scope.** The hypotheses of the hole
 //! are those of its scope, then what the checker makes of them, each a
 //! call of a lemma of the library, in this order: of two values of a
-//! fixed integer type, that their numbers differ or are equal
-//! (`of_fixed_values`); of each atom read, the built-in facts of its
-//! range (`built_in`) and the bounds of a `depth`
+//! type with a view, that their numbers differ or are equal
+//! (`through_views`); of each atom read that is the number of a view, its
+//! range (`ranges`), and the bounds of a `depth`
 //! (`judgment.rs`, `depth_bounds`); the step of each `length` of a
 //! content that the problem reads as an atom, in the order found
 //! (`contents.rs`, `length_steps`). The problem is read again with them
@@ -67,8 +67,8 @@ use luminus_decide::{Answer as Searched, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Reading, Source, StandsFor, Value};
 use luminus_structures::{Integer, Rational};
+use luminus_terms::Unknown;
 use luminus_terms::arithmetic::{Certificate, FactRef, Step};
-use luminus_terms::{Read as _, Unknown};
 
 use crate::elaboration::{Ck, Elab, Stop};
 use crate::names::At;
@@ -79,7 +79,15 @@ use crate::names::At;
 /// names.
 pub(crate) fn arithmetic(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     let hypotheses = goal.hypotheses(check)?;
-    from_hypotheses(check, goal, hypotheses)
+    let answer = from_hypotheses(check, goal, hypotheses)?;
+    // An equation of a type with a view the reading does not read is
+    // read through the view (`views.rs`, `through_goal`).
+    if matches!(answer, Answer::NotMine)
+        && let Some(through) = crate::views::through_goal(check, goal)?
+    {
+        return Ok(through);
+    }
+    Ok(answer)
 }
 
 /// The arithmetic of a goal, from hypotheses, each a value and its type.
@@ -93,7 +101,7 @@ fn from_hypotheses(
     // What the checker makes of the equalities of fixed integers in
     // scope, after them.
     let mut hypotheses = hypotheses;
-    let of_values = of_fixed_values(check, &hypotheses)?;
+    let of_values = through_views(check, &hypotheses)?;
     hypotheses.extend(of_values);
     let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
     let Some(reading) = check.read_hole(&types, type_)? else {
@@ -108,7 +116,7 @@ fn from_hypotheses(
     // scope, and the problem read again with them. A step of a length
     // brings atoms of its own, which are stepped in turn: each is a part
     // of the list before it, so the steps end.
-    let mut made = built_in(check, &reading)?;
+    let mut made = ranges(check, &reading)?;
     made.extend(crate::judgment::depth_bounds(check, goal.own(), &reading)?);
     // The steps of the atoms: the length of a list seen as an array, and
     // the rules with a condition (`conditional.rs`), whose right sides
@@ -281,61 +289,33 @@ pub(crate) fn from_given(
     crate::deciders::quietly(check, goal, None, Some(hypotheses))
 }
 
-/// The built-in facts of the numbers of fixed integers a reading met as
-/// atoms (`language/proofs.md`, Decided arithmetic, Built in): of each
-/// `natural(x)`, `unsigned_value_is_below_power_of_two(x)`; of each
-/// `integer(x)`, `integer_range_low(x)` and `integer_range_high(x)`, and
-/// `integer_natural(x)` where its type is unsigned. Each is the lemma at
-/// the arguments of the atom, which are its own binders, and it stands as
+/// The range of each atom a reading met that is the number of a view
+/// (`language/proofs.md`, Decided arithmetic, Terms; `views.rs`,
+/// `range_of`): `in_range` of the view at the value the atom is called on,
 /// a hypothesis whose proof is that call. O(the atoms).
-fn built_in(
+fn ranges(
     check: &mut Ck<'_>,
     reading: &Reading<Unknown>,
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
-    use crate::roles::Role;
     let mut made = Vec::new();
     for stands in &reading.unknowns {
         let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
             continue;
         };
-        let Some(luminus_kernel::NumberRead { signed, arguments }) = check.number_read(*atom)?
-        else {
-            continue;
-        };
-        let mut lemmas: Vec<(Role, &[Value<Unknown>])> = Vec::new();
-        if signed {
-            lemmas.push((Role::IntegerRangeLow, &arguments));
-            lemmas.push((Role::IntegerRangeHigh, &arguments));
-            if let Some(sign) = arguments.first()
-                && is_unsigned(check, *sign)?
-            {
-                lemmas.push((Role::IntegerNatural, &arguments[1..]));
-            }
-        } else {
-            lemmas.push((Role::UnsignedValueIsBelowPowerOfTwo, &arguments));
-        }
-        for (name, at) in lemmas {
-            let Some((block, member)) = check.run_mut().role(name) else {
-                continue;
-            };
-            let target = check.run_mut().import(block, member);
-            if let Ok(applied) = check.member_applied(target, at) {
-                made.push(applied);
-            }
+        if let Some(range) = crate::views::range_of(check, *atom)? {
+            made.push(range);
         }
     }
     Ok(made)
 }
 
-/// The hypotheses the checker makes of two values of a fixed integer type
-/// (`language/proofs.md`, Hypotheses the checker makes, group 1), read by
-/// `natural` on an unsigned type and by `integer` on a signed one, in the
-/// order of the scope: of `Not(a == b)` that their numbers differ, of
-/// `Not(Not(a == b))` and of `a == b` with exactly one side a literal
-/// that they are equal. Each is a call of a lemma of
-/// `fixed_integers.lus` at the sign, the width, the two values and the
-/// hypothesis. O(the hypotheses).
-fn of_fixed_values(
+/// The hypotheses the checker makes of two values of a type with a view
+/// (`language/proofs.md`, Hypotheses the checker makes, group 1), in the
+/// order of the scope: of `a == b` that their numbers are equal, of
+/// `Not(a == b)` that they differ, and of `Not(Not(a == b))` that they do
+/// not differ, which the reading takes as the equation. Each is a call of
+/// a lemma of the prelude over the view (`views.rs`). O(the hypotheses).
+fn through_views(
     check: &mut Ck<'_>,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
@@ -343,65 +323,24 @@ fn of_fixed_values(
     use luminus_kernel::Relation;
     let mut made = Vec::new();
     for (value, type_) in hypotheses {
-        let Some(found) = check.fixed_relation(*type_)? else {
+        let Some(found) = check.relation(*type_)? else {
             continue;
         };
-        if found.relation == Relation::Equal && !found.one_literal {
-            continue;
-        }
-        let unsigned = is_unsigned(check, found.sign)?;
-        if !unsigned && !is_signed(check, found.sign)? {
-            continue;
-        }
-        let name = match (found.relation, unsigned) {
-            (Relation::Equal, true) => Role::EqualUnsigned,
-            (Relation::Equal, false) => Role::EqualValues,
-            (Relation::Differ, true) => Role::DifferingUnsigned,
-            (Relation::Differ, false) => Role::DifferingValues,
-            (Relation::NotDiffer, true) => Role::NotDifferingUnsigned,
-            (Relation::NotDiffer, false) => Role::NotDifferingValues,
-        };
-        let arguments: Vec<Value<Unknown>> = if unsigned {
-            vec![found.width, found.left, found.right, *value]
-        } else {
-            vec![found.sign, found.width, found.left, found.right, *value]
-        };
-        let Some((block, member)) = check.run_mut().role(name) else {
+        let Some(view) = crate::views::view_of(check, found.of)? else {
             continue;
         };
-        let target = check.run_mut().import(block, member);
-        if let Ok(applied) = check.member_applied(target, &arguments) {
-            made.push(applied);
+        let role = match found.relation {
+            Relation::Equal => Role::ViewEqual,
+            Relation::Differ => Role::ViewDiffer,
+            Relation::NotDiffer => Role::ViewNotDiffer,
+        };
+        if let Some(lemma) =
+            crate::views::lemma(check, role, view, &[found.left, found.right, *value])?
+        {
+            made.push(lemma);
         }
     }
     Ok(made)
-}
-
-/// Whether a sign is `.Signed`, the second constructor of the `Sign`.
-fn is_signed(check: &mut Ck<'_>, sign: Value<Unknown>) -> Elab<bool> {
-    Ok(constructor_of(check, sign)? == Some(1))
-}
-
-/// Whether a sign is `.Unsigned`, the first constructor of the `Sign`
-/// (`library/fixed_integers.lus`).
-fn is_unsigned(check: &mut Ck<'_>, sign: Value<Unknown>) -> Elab<bool> {
-    Ok(constructor_of(check, sign)? == Some(0))
-}
-
-/// The number of the constructor a value of no field is, where it is one.
-fn constructor_of(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<u32>> {
-    let weak = check.weak_head(value)?;
-    let (luminus_kernel::Shape::Rigid(mentioned, None), _) = check.shape(weak)? else {
-        return Ok(None);
-    };
-    let declaration = match mentioned.block {
-        Some(block) => block.declaration(mentioned.member),
-        None => check.run().writer.declaration(mentioned.member),
-    };
-    Ok(match declaration {
-        Some(luminus_terms::Declaration::Constructor { number, .. }) => Some(number),
-        _ => None,
-    })
 }
 
 /// The locals of the scope that the goal, the hypotheses and their types

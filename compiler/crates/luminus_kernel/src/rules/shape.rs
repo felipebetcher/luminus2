@@ -395,7 +395,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A value at its weak head, a literal as the constructor it stands
     /// for: a number of the `Natural` and a list one constructor at a
-    /// time. O(1) beside the weak head, the words of a number aside.
+    /// time. A value is asked for a constructor here, so a held definition
+    /// opens whatever its arguments, as against a value of another head
+    /// (`convert.rs`, `held_step`). O(1) beside the weak head, the words
+    /// of a number aside.
     ///
     /// # Errors
     ///
@@ -404,7 +407,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         value: Value<R::Unknown>,
     ) -> Result<Value<R::Unknown>, crate::rules::run::Wrong> {
-        let weak = self.weak_head(value)?;
+        let mut weak = self.weak_head(value)?;
+        while let Value::Neutral(neutral) = weak
+            && let Some(step) = self.held_step(neutral, true)?
+        {
+            weak = self.weak_head(step)?;
+        }
         self.state.constructor_form(&self.run, weak)
     }
 

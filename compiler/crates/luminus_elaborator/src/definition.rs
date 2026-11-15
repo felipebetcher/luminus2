@@ -1456,16 +1456,12 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         Role::IntegerMinimum => operation(Operation::Minimum, companion(Role::Integer)),
         Role::IntegerMaximum => operation(Operation::Maximum, companion(Role::Integer)),
         // Names the compiler reads, that no rule of the kernel knows.
-        Role::UnsignedValueIsBelowPowerOfTwo
-        | Role::IntegerRangeLow
-        | Role::IntegerRangeHigh
-        | Role::IntegerNatural
-        | Role::DifferingUnsigned
-        | Role::DifferingValues
-        | Role::NotDifferingUnsigned
-        | Role::NotDifferingValues
-        | Role::EqualUnsigned
-        | Role::EqualValues
+        Role::View
+        | Role::ViewEqual
+        | Role::ViewDiffer
+        | Role::ViewNotDiffer
+        | Role::ViewInRange
+        | Role::ViewInjective
         | Role::Symmetry
         | Role::Transitivity
         | Role::Congruence
@@ -1741,6 +1737,9 @@ fn body(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -> Elab<(
         }
     });
     run.of_statement.defining = Some(member);
+    if run.of_statement.only_when_closed {
+        run.writer.state_only_when_closed(member);
+    }
     // The calls of a part walked when the statement ends are of this
     // body too. A function that writes its signature is walked as one
     // with its type declared: the signature first, then the body.
@@ -1838,6 +1837,9 @@ fn definition_of<'s>(
             run.of_statement.self_value = Some(reserved);
             run.of_statement.self_label = label.map(|label| (label, reserved));
             run.of_statement.defining = Some(reserved);
+            if run.of_statement.only_when_closed {
+                run.writer.state_only_when_closed(reserved);
+            }
             let type_ = check.value(signature)?;
             decide_by_type(check, reserved, type_);
             *member = Some(reserved);
@@ -1890,6 +1892,9 @@ fn definition_of<'s>(
     run.writer.declare(reserved, &signature);
     run.writer.define(reserved, &typed);
     run.of_statement.defining = Some(reserved);
+    if run.of_statement.only_when_closed {
+        run.writer.state_only_when_closed(reserved);
+    }
     *member = Some(reserved);
     top_level_class(check, found, false, None, value)
 }

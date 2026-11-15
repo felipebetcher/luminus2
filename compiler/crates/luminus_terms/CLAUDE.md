@@ -72,7 +72,9 @@ only way to make one, and the block a finished one is frozen into.
   with its laws (`Fraction`, `FractionLaw`), an operation of a number
   system, whichever the system (`Operation`), and a view of a type into
   one (`View`, `bits_of` among them). A member states whether
-  it gives a proof at any arguments (`gives_proof`). Whoever writes the
+  it gives a proof at any arguments (`gives_proof`), and whether a
+  definition unfolds only on closed arguments (`only_when_closed`,
+  `#[unfolds_only_when_closed]`). Whoever writes the
   block says both, and the kernel checks the shape of the one and the
   type of the other.
 - What a block states of a member beside its terms is one `Stated`:

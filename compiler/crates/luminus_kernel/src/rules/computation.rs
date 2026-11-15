@@ -180,6 +180,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let node = self.state.region.neutrals[neutral.0];
             match (node.of, node.elimination, node.head) {
                 (None, Some(elimination), Head::Member(rigid)) => {
+                    // A member alone is called by the elimination nearest
+                    // it, as a call of one the machine computes stands.
+                    if let (None, Elimination::Apply(arguments)) =
+                        (self.state.region.rigids[rigid.0].arguments, elimination)
+                    {
+                        let global = self.state.region.rigids[rigid.0].global();
+                        eliminations.reverse();
+                        return Some((
+                            Call {
+                                global,
+                                arguments,
+                                call: Value::Neutral(neutral),
+                                eliminations,
+                            },
+                            tree,
+                        ));
+                    }
                     eliminations.push(elimination);
                     eliminations.reverse();
                     return rigid_call(self, rigid, eliminations);

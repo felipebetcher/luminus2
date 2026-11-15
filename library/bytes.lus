@@ -291,8 +291,9 @@ public serialize = function (layout: Layout, value: Rep(layout), at: Natural) ->
 
 // The bytes that a value is: a list of size(T) contents of Byte, with .Uninitialized
 // for each byte of padding (lang.md 3.5). The checker reads a call of it by
-// the layout of T, as it is written: it does not unfold it.
-#[role(to_bytes)]
+// the layout of T, as it is written: it unfolds only where its arguments are
+// closed, or against a list written out.
+#[role(to_bytes), unfolds_only_when_closed]
 public to_bytes = function (T: Type = _, item: T) -> List(Content(Byte)) {
     fit(size(T), serialize(layout(T), rep(item), 0))
 };

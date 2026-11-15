@@ -448,9 +448,13 @@ impl<'b> Copy<'b> {
                 known,
                 gives_proof,
                 budget,
+                only_when_closed,
             } = &stated[&member];
             if let Some(budget) = budget {
                 self.builder.state_budget(member, *budget);
+            }
+            if *only_when_closed {
+                self.builder.state_only_when_closed(member);
             }
             let acts = match self.change {
                 Change::Acts(changed, acts) if changed == member => acts,

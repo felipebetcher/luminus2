@@ -1,0 +1,9 @@
+// values.md, Operators: `Not(Not(Q))` in scope is read as `Q`, of words too:
+// the `.No` of `a != b` keeps `Equal(a, b)`, through the view.
+neq = function (a: u8, b: u8) -> u8 {
+    match a != b {
+        .Yes { 0 }
+        .No { same: Equal(a, b) = _; 1 }
+    }
+};
+signed = function (a: i32, b: i32, h: Not(a != b)) -> Equal(a, b) { _ };

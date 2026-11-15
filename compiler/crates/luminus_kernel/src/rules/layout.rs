@@ -46,7 +46,7 @@
 //! at the arguments of its type; a fact or a difference of one unknown,
 //! `natural` of an unsigned field, bounds that field or puts a value out,
 //! and an `Equal` or its negation at the field's own type with a literal
-//! is the same comparison through the view (`fixed_relation`). The values
+//! is the same comparison through the view (`relation`). The values
 //! left are an interval less some points (`Values`), and the niche leaves
 //! out the longest run of the others, around the end where it must. A
 //! fact the reading cannot read, as one that holds an unknown of the run,
@@ -984,7 +984,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let side = check.state.force(&check.run, side)?;
             Ok(variables.iter().position(|&variable| variable == side))
         };
-        if let Some(relation) = self.fixed_relation(fact)? {
+        if let Some(relation) = self.relation(fact)? {
             let sides = [
                 (relation.left, relation.right),
                 (relation.right, relation.left),

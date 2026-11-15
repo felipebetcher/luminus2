@@ -217,6 +217,10 @@ impl Writer {
         self.builder.state_budget(member, budget);
     }
 
+    pub fn state_only_when_closed(&mut self, member: Member) {
+        self.builder.state_only_when_closed(member);
+    }
+
     pub fn state_known(&mut self, member: Member, known: Option<Known>) {
         self.builder.state_known(member, known);
     }

@@ -88,6 +88,22 @@
 //! compared by their two types and their value, and never by their
 //! proof.
 //!
+//! **Held definitions** (`#[unfolds_only_when_closed]`, `language/theory.md`,
+//! Conversion and equality). The machine never opens a call of one; a
+//! rule that compares opens it one step where its arguments are closed,
+//! and keeps that step as one a comparison made, since it reads nothing
+//! but what is closed; and against a value of another head whatever its
+//! arguments, a step it does not keep (`held_step`), as Lean's lazy delta
+//! opens a definition against another; but not against a value the
+//! reading of numbers reads (`is_arithmetic`): there a held call on open
+//! arguments is an atom, compared as the linear forms are
+//! (`language/theory.md`, Arithmetic). Two calls of one held definition on open arguments are
+//! compared by their arguments, as two calls of a declared function are.
+//! Lean's `Nat.reduceBin` takes a step on literals only, guarded by a
+//! bit that says a term has no free variable; here the guard is the walk
+//! of the arguments (`Check::is_closed`), O(their size), since a value
+//! holds no such bit.
+//!
 //! **Bindings.** A binding, a local that has a value, is compared as a
 //! definition is: as written first, and opened where that does not show
 //! the two equal. A binding is opened before a definition, and of two
@@ -1123,6 +1139,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some(stepped) = self.cast_step(neutral)? {
             return Ok(Some(stepped));
         }
+        if let Some(stepped) = self.held_step(neutral, false)? {
+            return Ok(Some(stepped));
+        }
         if let Some(stepped) = self.nested(|check| check.match_step(neutral))? {
             return Ok(Some(stepped));
         }
@@ -1133,6 +1152,69 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(Some(stepped));
         }
         self.nested(|check| check.operands_step(neutral))
+    }
+
+    /// A call of a definition stated to unfold only on closed arguments,
+    /// at the bottom of the spine of `neutral`, opened one step and
+    /// eliminated again by what waits on it: where its arguments are
+    /// closed, to its weak head, kept in the cell of the call, or, where
+    /// `anyway`, whatever its arguments, a step not kept. None where the bottom is
+    /// no such call or its arguments are not closed.
+    ///
+    /// Time: the walk of the arguments, to the first that is not closed,
+    /// then one step and one elimination for each level of the spine.
+    pub(crate) fn held_step(
+        &mut self,
+        neutral: Neutral<R::Unknown>,
+        anyway: bool,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let mut eliminations = Vec::new();
+        let mut at = neutral;
+        let (call, of, arguments) = loop {
+            let node = self.state.region.neutrals[at.0];
+            let (Some(of), Some(elimination)) = (node.of, node.elimination) else {
+                return Ok(None);
+            };
+            let below = self.state.region.neutrals[of.0];
+            if let (Head::Definition(mention), None, None, Elimination::Apply(arguments)) =
+                (below.head, below.of, below.elimination, elimination)
+            {
+                if !self.state.only_when_closed(&self.run, mention.global()) {
+                    return Ok(None);
+                }
+                break (at, of, arguments);
+            }
+            eliminations.push(elimination);
+            at = of;
+        };
+        if !anyway {
+            for position in 0..arguments.count {
+                let argument = self
+                    .state
+                    .region
+                    .value(arguments.start + position)
+                    .ok_or(Wrong::Malformed)?;
+                if !self.is_closed(argument)? {
+                    return Ok(None);
+                }
+            }
+        }
+        let Some(function) = self.state.unfolded(&self.run, of)? else {
+            return Ok(None);
+        };
+        let mut value =
+            self.state
+                .eliminate_value(&self.run, function, Elimination::Apply(arguments))?;
+        if !anyway {
+            // Its weak head is kept, not its step: a closed call met
+            // again, as `rest` twice in `bitwise`, is then computed once.
+            value = self.weak_head(value)?;
+            self.state.region.unfold_compared(call, value);
+        }
+        while let Some(elimination) = eliminations.pop() {
+            value = self.state.eliminate_value(&self.run, value, elimination)?;
+        }
+        Ok(Some(value))
     }
 
     /// A call of a function the rules compute whose operand a rule that
@@ -1380,6 +1462,42 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.matches_alike(left, right, mode)?
             }));
         }
+        // A held definition opens against a value of another head,
+        // whatever its arguments.
+        if !same {
+            for (one, one_head, other, left_side) in [
+                (left, left_head, right, true),
+                (right, right_head, left, false),
+            ] {
+                if let (Value::Neutral(neutral), Head::Definition(held)) = (one, one_head)
+                    && self.state.only_when_closed(&self.run, held.global())
+                {
+                    // Against a number the call is an atom, and the
+                    // linear forms, read before, have answered.
+                    if self.is_arithmetic(other) {
+                        if self.held_step(neutral, false)?.is_none() {
+                            return Ok(Next::Answer(Conversion::Different));
+                        }
+                        break;
+                    }
+                    let Some(step) = self.held_step(neutral, true)? else {
+                        continue;
+                    };
+                    let (left, right) = if left_side {
+                        (step, right)
+                    } else {
+                        (left, step)
+                    };
+                    return Ok(Next::Pair {
+                        before: Conversion::Equal,
+                        left,
+                        right,
+                        mode,
+                        keeps: true,
+                    });
+                }
+            }
+        }
         if left_order.is_none() && right_order.is_none() {
             // Neither head opens, but a `match` on a proof may be its
             // branch by its indices.
@@ -1522,7 +1640,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // once: a step at a time would run each level of its spine
         // again at every step of the head (`evaluate.rs`,
         // `towards_weak_head`).
-        let opened = self.weak_head(waiting)?;
+        let mut opened = self.weak_head(waiting)?;
+        // A held definition opens against a value that does not wait,
+        // whatever its arguments, but a number, where it is an atom.
+        if opened == waiting
+            && let Value::Neutral(neutral) = waiting
+            && !self.is_arithmetic(other)
+            && let Some(step) = self.held_step(neutral, true)?
+        {
+            opened = step;
+        }
         if opened != waiting {
             let (left, right) = if right {
                 (other, opened)

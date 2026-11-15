@@ -358,9 +358,11 @@ impl Termination {
 
 /// What a block states of a member beside its terms, which the kernel
 /// checks: whether it is an action, how it ends, the name of the
-/// language it is, and whether it gives a proof; and the `n` of
+/// language it is, and whether it gives a proof; the `n` of
 /// `budget(n)` it is checked within, which the kernel reads and need not
-/// check, since a budget only refuses. It names members by
+/// check, since a budget only refuses; and whether it unfolds only on
+/// closed arguments (`#[unfolds_only_when_closed]`), which only holds a
+/// definition back and so needs no check either. It names members by
 /// the imports of its block, so a copy into another block goes through
 /// `renamed`, which takes each table apart whole: a table added here,
 /// or a member named in one, does not compile until the copy renames
@@ -372,6 +374,7 @@ pub struct Stated {
     pub known: Option<Known>,
     pub gives_proof: bool,
     pub budget: Option<std::num::NonZeroU64>,
+    pub only_when_closed: bool,
 }
 
 impl Stated {
@@ -384,6 +387,7 @@ impl Stated {
             known,
             gives_proof,
             budget,
+            only_when_closed,
         } = self;
         Self {
             acts: *acts,
@@ -393,6 +397,7 @@ impl Stated {
             known: known.map(|known| known.renamed(target)),
             gives_proof: *gives_proof,
             budget: *budget,
+            only_when_closed: *only_when_closed,
         }
     }
 }
@@ -2099,6 +2104,13 @@ pub trait Read {
         self.stated(member)
             .and_then(|stated| stated.budget)
             .map_or(1, std::num::NonZeroU64::get)
+    }
+
+    /// Whether a definition is stated to unfold only where its arguments
+    /// are closed (`language/theory.md`, Conversion and equality).
+    fn only_when_closed(&self, member: Member) -> bool {
+        self.stated(member)
+            .is_some_and(|stated| stated.only_when_closed)
     }
 
     /// The name of the language a member is stated to be.

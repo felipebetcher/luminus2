@@ -140,6 +140,70 @@ public Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
     from == to
 };
 
+// ---- Views -------------------------------------------------------------------
+
+// A view reads a type in a number system (proofs.md, Decided arithmetic,
+// Terms): the number of each value, which tells two values apart, and the
+// range every number of a value is in. A type has the view the table of
+// instances holds at its former. Decided arithmetic and decided equality read
+// an equation or a difference of two values of the type as one of their
+// numbers, and state the range of each number of a value they meet.
+#[role(View)]
+public View = ghost type (T: Type, N: Type) {
+    public (
+        number: ghost function (x: T) -> N,
+        injective: function (a: T, b: T, same: number(a) == number(b)) -> a == b,
+        Range: function (n: N) -> proposition Type,
+        in_range: function (x: T) -> Range(number(x)),
+    ),
+};
+
+// The hypotheses the checker makes through a view (proofs.md, Hypotheses the
+// checker makes): two equal values have equal numbers, two that differ have
+// numbers that differ, and two that do not differ have numbers that do not
+// differ, which decided arithmetic reads as their equation. And the range of
+// a number. None has a hole: a hole would read the lemma by itself.
+#[role(equal_have_equal_numbers)]
+public equal_have_equal_numbers = function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, same: a == b)
+    -> view.number(a) == view.number(b) {
+    congruence(function (x) { view.number(x) }, same)
+};
+
+#[role(differing_have_differing_numbers)]
+public differing_have_differing_numbers = function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, differ: a != b)
+    -> view.number(a) != view.number(b) {
+    function (same) { differ(view.injective(a, b, same)) }
+};
+
+#[role(not_differing_have_numbers_not_differing)]
+public not_differing_have_numbers_not_differing = function (
+    T: Type = _,
+    N: Type = _,
+    view: View(T, N),
+    a: T,
+    b: T,
+    same: Not(a != b),
+) -> Not(view.number(a) != view.number(b)) {
+    function (differ) { same(function (equal) { differ(congruence(function (x) { view.number(x) }, equal)) }) }
+};
+
+#[role(number_in_range)]
+public number_in_range = function (T: Type = _, N: Type = _, view: View(T, N), x: T) -> view.Range(view.number(x)) {
+    view.in_range(x)
+};
+
+#[role(equal_numbers_give_equal_values)]
+public equal_numbers_give_equal_values = function (
+    T: Type = _,
+    N: Type = _,
+    view: View(T, N),
+    a: T,
+    b: T,
+    same: view.number(a) == view.number(b),
+) -> a == b {
+    view.injective(a, b, same)
+};
+
 // ---- Option and decisions --------------------------------------------------
 // Option and Result have the class of what they hold: Option(u64) is copied,
 // Option(a < b) is erased, and an Option of a token is used once and is in
@@ -649,8 +713,9 @@ bit = function (operation: Bitwise, a: Natural, b: Natural) -> Natural {
 };
 
 // The operation on the low `w` bits of two numbers, bit by bit. It is the spec
-// of `&`, `|` and `^`. It is an atom to a hole: what a program needs of it is
-// a lemma.
+// of `&`, `|` and `^`. On numbers that are not closed it is an atom to a hole:
+// what a program needs of it is a lemma.
+#[unfolds_only_when_closed]
 public bitwise = function (operation: Bitwise, w: Natural, a: Natural, b: Natural) -> Natural {
     match w {
         .Zero { .Zero }

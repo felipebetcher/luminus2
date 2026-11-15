@@ -590,8 +590,11 @@ is named are not compared; a mark is part of a type. A comparison works
 within the budgets of [Limits](errors.md#limits).
 
 A definition written `#[unfolds_only_when_closed]` unfolds only where its
-arguments are closed, or where conversion compares it with a value of
-another head: `bitwise` and `to_bytes` of the library are such definitions.
+arguments are closed, mentioning no variable and no unknown, or where
+conversion compares it with a value of another head. A number is no such
+value: two numbers are one linear form or not (**Arithmetic**), and a call
+on open arguments is an atom there, so `double(n)` does not convert with
+`n + n`. `bitwise` and `to_bytes` of the library are such definitions.
 
 **Eta.** `f` converts with `function (x) { f(x) }`. A value of a tuple type,
 or of a `type` of one constructor and no index other than a quotient,

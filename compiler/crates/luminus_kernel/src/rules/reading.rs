@@ -113,7 +113,7 @@ use std::collections::HashMap;
 
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
-use luminus_terms::{FractionLaw, Known, LawKind, Operation, Stating, View};
+use luminus_terms::{FractionLaw, Known, LawKind, Operation, Stating};
 
 use crate::rules::check::Check;
 use crate::rules::judgment::Bound;
@@ -169,16 +169,7 @@ pub struct Reading<U> {
     pub depth: bool,
 }
 
-/// A call of the number of an integer of a fixed type: whether it is
-/// `integer`, and its arguments, sign and width first and the integer
-/// last.
-#[derive(Clone, Debug)]
-pub struct NumberRead<U> {
-    pub signed: bool,
-    pub arguments: Vec<Value<U>>,
-}
-
-/// How a hypothesis relates two values of a fixed integer type.
+/// How a hypothesis relates two values of one type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Relation {
     /// `a == b`.
@@ -189,17 +180,14 @@ pub enum Relation {
     NotDiffer,
 }
 
-/// A hypothesis of two values of a fixed integer type: how it relates
-/// them, the sign and the width of their type, the two values, and
-/// whether exactly one of them is a literal.
+/// A hypothesis of two values of one type: how it relates them, their
+/// type and the two values.
 #[derive(Clone, Copy, Debug)]
-pub struct FixedRelation<U> {
+pub struct Related<U> {
     pub relation: Relation,
-    pub sign: Value<U>,
-    pub width: Value<U>,
+    pub of: Value<U>,
     pub left: Value<U>,
     pub right: Value<U>,
-    pub one_literal: bool,
 }
 
 /// What the reading of a value met: an unknown of whoever runs the
@@ -989,30 +977,35 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(Some(reader.reading()))
     }
 
-    /// What a hypothesis says of two values of a fixed integer type, for
-    /// the hypotheses the checker makes of it (`language/proofs.md`,
-    /// Hypotheses the checker makes, group 1): an `Equal`, its negation,
-    /// or the negation of that, with the sign, the width and the two
+    /// What a hypothesis says of two values of one type, for the
+    /// hypotheses the checker makes through a view (`language/proofs.md`,
+    /// Hypotheses the checker makes, group 1) and for a niche: an `Equal`,
+    /// its negation, or the negation of that, with the type and the two
     /// sides. None for any other type.
     ///
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn fixed_relation(
+    pub fn relation(
         &mut self,
         type_: Value<R::Unknown>,
-    ) -> Result<Option<FixedRelation<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Related<R::Unknown>>, Wrong> {
         let mut negations = 0;
         let mut at = type_;
         loop {
-            if let Some(found) = self.fixed_equal(at)? {
+            if let Some(equality) = self.equality(at)? {
                 let relation = match negations {
                     0 => Relation::Equal,
                     1 => Relation::Differ,
                     2 => Relation::NotDiffer,
                     _ => return Ok(None),
                 };
-                return Ok(Some(FixedRelation { relation, ..found }));
+                return Ok(Some(Related {
+                    relation,
+                    of: equality.of,
+                    left: equality.left,
+                    right: equality.right,
+                }));
             }
             match self.negated(at)? {
                 Some(inner) if negations < 2 => {
@@ -1048,88 +1041,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let node = self.state.region.rigids[rigid.0];
         Ok(matches!(self.known_name(node.global()), Some(Known::Empty)).then_some(binder))
-    }
-
-    /// An `Equal` of two values of a fixed integer type.
-    fn fixed_equal(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Result<Option<FixedRelation<R::Unknown>>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
-            return Ok(None);
-        };
-        let node = self.state.region.rigids[rigid.0];
-        let (Some(Known::Equal { .. }), Some(arguments)) =
-            (self.known_name(node.global()), node.arguments)
-        else {
-            return Ok(None);
-        };
-        if arguments.count != 3 {
-            return Ok(None);
-        }
-        let argument = |check: &Self, at: u32| {
-            check
-                .state
-                .region
-                .value(arguments.start + at)
-                .ok_or(Wrong::Malformed)
-        };
-        let (of, left, right) = (argument(self, 0)?, argument(self, 1)?, argument(self, 2)?);
-        let Value::Rigid(former) = self.weak_head(of)? else {
-            return Ok(None);
-        };
-        let former = self.state.region.rigids[former.0];
-        let (Some(Known::FixedInteger { .. }), Some(keys)) =
-            (self.known_name(former.global()), former.arguments)
-        else {
-            return Ok(None);
-        };
-        let key = |check: &Self, at: u32| {
-            check
-                .state
-                .region
-                .value(keys.start + at)
-                .ok_or(Wrong::Malformed)
-        };
-        let left_literal = matches!(self.state.force(&self.run, left)?, Value::Literal(_));
-        let right_literal = matches!(self.state.force(&self.run, right)?, Value::Literal(_));
-        Ok(Some(FixedRelation {
-            relation: Relation::Equal,
-            sign: key(self, 0)?,
-            width: key(self, 1)?,
-            left,
-            right,
-            one_literal: left_literal != right_literal,
-        }))
-    }
-
-    /// The arguments of a call of the number of an integer of a fixed
-    /// type, `natural` or `integer`, where a value is one, and whether it
-    /// is `integer`: what the checker states built-in facts of
-    /// (`language/proofs.md`, Decided arithmetic, Built in).
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn number_read(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Option<NumberRead<R::Unknown>>, Wrong> {
-        let Value::Neutral(neutral) = self.state.force(&self.run, value)? else {
-            return Ok(None);
-        };
-        let Some(call) = self.state.computed_call(&self.run, neutral) else {
-            return Ok(None);
-        };
-        let signed = match call.computed {
-            Computed::View(View::NaturalOf { .. }) => false,
-            Computed::View(View::IntegerOf { .. }) => true,
-            _ => return Ok(None),
-        };
-        let arguments = (0..call.first + call.operands)
-            .map(|position| self.state.argument_of(&call, position))
-            .collect::<Result<_, _>>()?;
-        Ok(Some(NumberRead { signed, arguments }))
     }
 
     /// Whether a type is a goal the checker decides, as it stands.

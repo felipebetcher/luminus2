@@ -55,6 +55,7 @@ mod unify;
 mod unknowns;
 mod usage;
 mod valid;
+mod views;
 mod walk;
 
 pub use blocks::{BlockSource, PathWritten, blocks, exported, reaches, written};

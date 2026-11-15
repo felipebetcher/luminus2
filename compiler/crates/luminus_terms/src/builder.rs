@@ -377,6 +377,20 @@ impl TermBuilder {
             .budget = Some(budget);
     }
 
+    /// States that a definition unfolds only where its arguments are
+    /// closed (`#[unfolds_only_when_closed]`).
+    ///
+    /// # Panics
+    ///
+    /// When the member is not declared.
+    pub fn state_only_when_closed(&mut self, member: Member) {
+        self.store.members[member.index()]
+            .as_mut()
+            .expect("a member is declared before it is stated to unfold only when closed")
+            .stated
+            .only_when_closed = true;
+    }
+
     /// States that a member is a name the rules know, or none. The
     /// kernel checks its shape.
     ///

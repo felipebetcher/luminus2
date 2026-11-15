@@ -428,6 +428,9 @@ pub(crate) struct OfStatement<'s> {
     /// The `n` of `budget(n)` on the statement, which the block states
     /// on what it defines.
     pub(crate) budget: Option<std::num::NonZeroU64>,
+    /// Whether the statement is written `#[unfolds_only_when_closed]`,
+    /// which the block states on the member it defines.
+    pub(crate) only_when_closed: bool,
     /// The member `self` names, inside the function of a definition.
     pub(crate) self_value: Option<Member>,
     /// The function that is the value of a definition whose type is

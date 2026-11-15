@@ -128,6 +128,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `usage`: what the classes and the count of uses refuse of a statement,
   as diagnostics.
 - `valid`: the deciders of `Valid(T, bytes)` and `Kept`.
+- `views`: the view of a type into a number system, an instance of
+  `View` the table holds at its former, and the facts the checker makes
+  through it: ranges, equations and differences of numbers, and a goal
+  `a == b` read as one of numbers.
 - `walk`: a step of the walk that reads a type not known yet, kept on the
   unknown it waits on.
 
