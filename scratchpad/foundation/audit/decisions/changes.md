@@ -90,8 +90,8 @@ run them from the root of the repository with
 |---|---|---|---|---|---|---|
 | 45 | Two allocations | "Two addresses of two allocations are never equal." | Only two cells with a size; a cell of no size is at any address. | not run (the library already says so) | no | 2.2 |
 | 46 | An address after its cell | Not stated. | Its number may be that of a cell made since. | not run | no | 6 |
-| 47 | An index of a value in no place | `make()[0]` is LUS2038. | Bound to a cell for its statement: accepted. | neither (LUS9003) | no | 3.1 |
-| 48 | Which binder has a cell | A local whose `.pointer` is taken, or whose type holds an `Array`. | Any binder (parameter, pattern field, loop variable) whose address is taken or that is indexed; an `Array` alone gives none. | neither (a parameter: LUS9003) | no | 1.11 |
+| 47 | An index of a value in no place | `make()[0]` is LUS2038. | Bound to a cell for its statement: accepted. | new (unit 13: `tests/memory/paths.lus`) | no | 3.1 |
+| 48 | Which binder has a cell | A local whose `.pointer` is taken, or whose type holds an `Array`. | Any binder (parameter, pattern field, loop variable) whose address is taken or that is indexed; an `Array` alone gives none. | new (unit 13: `tests/memory/binders.lus`) | no | 1.11 |
 | 49 | Rebinding a local | `mutable x = e` "takes the type of the new value, whatever it is" (`memory.md`), against `syntax.md`. | The type of the local (LUS2001). | new | **yes**: "a local with no address is a value, with no cell to fit" | 2.2 |
 | 50 | Naming an access | "A call never names an access." | A call need not, and may. | new | no | 2.2 |
 | 51 | Which `match` makes a value a record | Any `match` that makes the type of `v` a record, one on its index too. | A `match` on `v` itself. | neither | no | 2.2 (medium) |
@@ -214,6 +214,12 @@ library itself.
 | 91 | A polarity the library states | An assumption with nothing beside it. | Each is paired with a lemma on the reading of its former in `model/README.md`, as each `external` is. | (the library and the model) | no | unit 3 (`790a07c`) |
 | 92 | A function type into a type of one value (`theory.md`, Eta) | Not said: one walk answered it has one value (for eta), another that it has none (to build the value) (`s1 f1`). | It has one value, by eta; "has one value" is one property, read the same wherever it is asked. | new (unit 3) | no | unit 3; 1.2, 1.9 |
 
+## Unit 2: limits and what is not built
+
+| # | Rule | Before | Now | Compiler | Argued | Decision |
+|---|---|---|---|---|---|---|
+| 93 | A pattern binding that takes a class of a quotient apart into data (`syntax.md`, A `match` on a quotient) | Refused with no code: "where the block gives data, the class is read by a `match`", and the compiler reported a fault. | The same binding is LUS2060. | new (unit 2) | no | unit 2 (`deae1c1`) |
+
 ## Only the code changed
 
 The same programs are refused, under another code: a budget passed is
@@ -221,7 +227,11 @@ LUS9002 everywhere (LUS9003 for the facts of the arithmetic, LUS9005 for a
 `constant` go); a wrong memory order is LUS3001 (LUS4026 goes); a lambda
 binding one name twice is LUS1007 (LUS2009 for it goes); `(e)` is LUS0001;
 the length of a local array that is not closed is LUS6002 where the
-compiler says LUS2001; a form not built yet is LUS9004.
+compiler says LUS2001; a form not built yet is LUS9004. After unit 2, a rule of computation whose
+check passes a budget is LUS9002, where it was LUS2051, and a budget that
+stops decided equality inside decided arithmetic is LUS9002, where the goal
+was refused as LUS3001; `luminus check --budget NAME=N` sets a budget of the
+run, which `errors.md`, Limits, already makes a setting of the run.
 
 ## What this shows
 
@@ -234,6 +244,6 @@ compiler says LUS2001; a form not built yet is LUS9004.
   narrower words than the text. The rule that an element of filled
   contents is filled, lost in the rewrite, is back in `proofs.md`,
   `Filled`, as a rule the library states.
-- Of the 91 rows, the compiler follows the old text in 43, the new in 18,
-  neither in 23, part of the new in 1, 4 could not be run, and 1 is not
+- Of the 92 rows, the compiler follows the old text in 43, the new in 21,
+  neither in 21, part of the new in 1, 4 could not be run, and 1 is not
   built; row 91 is of the library and the model.
