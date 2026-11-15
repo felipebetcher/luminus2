@@ -26,22 +26,6 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 ### Stage 1: defects, and the structures their fixes need
 
-#### 10b. A mention instantiates the levels its member reaches
-
-- **Subject.** A mention instantiates every level of its block, not only
-  those its member reaches. So a member a block states it read, with a
-  site of its own, made a level nothing tied down, and two mentions of one
-  member were never shown equal; the kernel then refused a `mend`. Unit 10
-  fixed `layout` in `Run::stated` by reading it with no site. The same leak
-  can return for every stated read that needs its sites: rule lemmas,
-  `pack` and `unpack`, the words of `rep`.
-- **Where to look.** `scratchpad/foundation/levels.md` holds the scheme;
-  Lean's and Agda's instantiation of universe-polymorphic constants.
-- **Rows.** A program for each stated read that needs its sites, beside
-  unit 10's `layout`.
-- **Needs.** Nothing.
-- **Size.** M, unknown until its plan.
-
 #### 11b. The oracle checks a mutant from the statement it changes
 
 - **Subject.** A mutant is checked again from the start of its member, so
@@ -175,6 +159,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From #965, by way of unit 18.** `library/programs/objective_under_refinement.lus`:
   against `library/`, its LUS2008 with an empty message comes from the
   call rule of `at_objective`, not from a decider.
+- **From unit 10b.** `Stating::Instance` gets a site by the one rule of
+  stated reads. The first of 19, 20 and 26 to call `Check::instance_at`
+  adds its program to `tests/levels/stated_reads.lus`.
 - **Library and model.**
   - An instance of `Objective` at `Stake`, `At`, `Invariant`,
     `Permanent`, `Own`, `Allocation`, `Cell`, `SequentialCell`, `Wrote`
@@ -201,6 +188,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - a5.26: `library/memory.lus:1503`, the `NoMask` hole of `malloc`'s
     law `plain`.
 - **From unit 21.** `create` of `atomic.lus` needs `NoMask` decided.
+- **From unit 10b.** `Stating::Instance` gets a site by the one rule of
+  stated reads. The first of 19, 20 and 26 to call `Check::instance_at`
+  adds its program to `tests/levels/stated_reads.lus`.
 - **Library and model.**
   - An instance of `Plain` at the integer types and `Byte`.
   - "Of its thread" is `NoMask`, held only where an instance states it: an
@@ -288,6 +278,9 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 - **From unit 13.** The writes of a4.8 at an index over a full `free`
   cell need forgetting by the equation form (a4.6, a4.7). Their lines of
   `a4/m2/paths.lus` stand in `tests/meetings/waits.txt` for this unit.
+- **From unit 10b.** `Stating::Instance` gets a site by the one rule of
+  stated reads. The first of 19, 20 and 26 to call `Check::instance_at`
+  adds its program to `tests/levels/stated_reads.lus`.
 - **Library and model.**
   - The three traits and the cut by field in `memory.lus`.
   - Instances for `Access`, `Allocation`, `Stake`, `Device`, `Seen`
@@ -1342,7 +1335,7 @@ units in different lanes do not rewrite the same large file at the same
 time. Where they meet, it is in a few lines. Done, and so out of the
 lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 
-1. **Copies and cells:** 10b → 39 → 36 [33] → 38 [32, 33] → 49 [25]
+1. **Copies and cells:** 39 → 36 [33] → 38 [32, 33] → 49 [25]
 2. **The search:** 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 27 → 28 [23] → 30 → 31 → 32 → 50
 4. **The count:** 11b → 19 [25] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
@@ -1363,7 +1356,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 10b, 16, 25, 27 and 51a run.
+Today 16, 24 (a regression), 25, 27 and 39 run; 51a waits for 24.
 
 ### Where to start the research, by unit
 
