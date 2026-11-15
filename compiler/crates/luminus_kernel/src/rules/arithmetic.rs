@@ -101,9 +101,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(form.rest.is_none().then_some(form.closed))
     }
 
+    /// A value read through every `.Successor` and closed number it is
+    /// more than, as `natural_form`, with what it is more than kept as it
+    /// was met, not opened: what a message writes of a number, the same
+    /// whether the machine computed it in binary or by its definition.
+    /// O(the layers, each costing the words of its closed part).
+    pub(crate) fn natural_as_met(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Layer<R::Unknown>, Wrong> {
+        self.layers(value, true)
+    }
+
     pub(crate) fn natural_form(
         &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Layer<R::Unknown>, Wrong> {
+        self.layers(value, false)
+    }
+
+    /// The layers of a value, the rest kept as met or opened.
+    fn layers(
+        &mut self,
         mut value: Value<R::Unknown>,
+        as_met: bool,
     ) -> Result<Layer<R::Unknown>, Wrong> {
         let mut form = Layer {
             closed: Vec::new(),
@@ -118,7 +139,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             match (layer.of, layer.rest) {
                 // No number: it is what the rest is more than.
                 (None, _) => {
-                    form.rest = Some(head);
+                    form.rest = Some(if as_met { value } else { head });
                     return Ok(form);
                 }
                 (Some(_), None) => {

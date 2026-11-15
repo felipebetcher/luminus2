@@ -1082,7 +1082,8 @@ fn binders_of<R: Read>(terms: &R, declaration: Option<Declaration>) -> Vec<(bool
 /// A value written as a term where the walk stands, to name it in a
 /// message: `_` where it does not write back in the scope.
 pub(crate) fn printed(check: &mut Ck<'_>, value: Value<Unknown>) -> String {
-    let Ok(term) = luminus_kernel::quote(check, value, luminus_kernel::QuoteTarget::Here) else {
+    let Ok(term) = luminus_kernel::quote_settled(check, value, luminus_kernel::QuoteTarget::Here)
+    else {
         return "_".to_owned();
     };
     let fields = local_fields(check, term);
@@ -1105,7 +1106,7 @@ pub(crate) fn printed(check: &mut Ck<'_>, value: Value<Unknown>) -> String {
 /// may have closed since: `_` where it does not write back there.
 pub(crate) fn printed_in(check: &mut Ck<'_>, value: Value<Unknown>, unknown: Unknown) -> String {
     let target = luminus_kernel::QuoteTarget::ScopeOf(unknown);
-    let Ok(term) = luminus_kernel::quote(check, value, target) else {
+    let Ok(term) = luminus_kernel::quote_settled(check, value, target) else {
         return "_".to_owned();
     };
     let run = check.run();
@@ -1149,7 +1150,7 @@ pub(crate) fn mismatch(
     at: crate::names::At,
 ) -> crate::elaboration::Stop {
     let quoted = |check: &mut Ck<'_>, value| {
-        luminus_kernel::quote(check, value, luminus_kernel::QuoteTarget::Here).ok()
+        luminus_kernel::quote_settled(check, value, luminus_kernel::QuoteTarget::Here).ok()
     };
     let (found_term, expected_term) = (quoted(check, found), quoted(check, expected));
     let mut fields = Vec::new();

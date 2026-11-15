@@ -98,7 +98,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `pieces`: the cut and the mend of an access to a record by field.
 - `printer`: a core term written as the source writes it, resolved where
   the error stands, for messages and `luminus dump core`; and LUS2001,
-  both sides of a mismatch.
+  both sides of a mismatch. A value of a message is written as it
+  computes (`quote_settled` of the kernel).
 - `records`: a write to a field of a local with no address, at any
   depth, and the local used whole after it.
 - `resolve`: what a name and a path of the source stand for.

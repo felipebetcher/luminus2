@@ -154,6 +154,10 @@ struct Quote {
     escaped: HashSet<Value<Unknown>, WordBuildHasher>,
     /// How many definitions stand opened one inside another.
     unfolding: u32,
+    /// Whether the term is for a message, where every neutral that
+    /// computes to a value form is written as that form
+    /// (`quote_settled`).
+    settled: bool,
 }
 
 /// Writes a value as a term of a scope.
@@ -163,6 +167,36 @@ pub fn quote<'s, R: Writes<'s>>(
     target: Target,
 ) -> Result<Term, Escape> {
     quote_naming(check, value, target, &[], &mut Vec::new())
+}
+
+/// Writes a value as a term of a scope for a message: as `quote`, and
+/// every neutral that computes to a value form written as that form, so
+/// that what a message names of a value is the same whatever an earlier
+/// step opened. O(the value as a term, and a weak head of each neutral).
+///
+/// # Errors
+///
+/// What writing the value refuses.
+pub fn quote_settled<'s, R: Writes<'s>>(
+    check: &mut Check<'s, R>,
+    value: Value<Unknown>,
+    target: Target,
+) -> Result<Term, Escape> {
+    let mut state = Quote {
+        target,
+        hidden: Vec::new(),
+        read: None,
+        bound: Vec::new(),
+        naming: 0,
+        named: Vec::new(),
+        abstracted: None,
+        defines: false,
+        in_place: false,
+        escaped: HashSet::default(),
+        unfolding: 0,
+        settled: true,
+    };
+    state.write(check, value)
 }
 
 /// Writes a value as a term of a scope, where each of the locals of
@@ -188,6 +222,7 @@ pub fn quote_naming<'s, R: Writes<'s>>(
         in_place: false,
         escaped: HashSet::default(),
         unfolding: 0,
+        settled: false,
     };
     let term = state.write(check, value);
     named.append(&mut state.named);
@@ -217,6 +252,7 @@ pub fn quote_within<'s, R: Writes<'s>>(
         in_place: true,
         escaped: HashSet::default(),
         unfolding: 0,
+        settled: false,
     }
     .write(check, value)
 }
@@ -244,6 +280,7 @@ pub fn quote_closed<'s, R: Writes<'s>>(
         in_place: false,
         escaped: HashSet::default(),
         unfolding: 0,
+        settled: false,
     }
     .write(check, value)
 }
@@ -269,6 +306,7 @@ pub fn quote_renamed<'s, R: Writes<'s>>(
         in_place: false,
         escaped: HashSet::default(),
         unfolding: 0,
+        settled: false,
     }
     .write(check, value)
 }
@@ -304,6 +342,7 @@ pub fn quote_over_spine<'s, R: Writes<'s>>(
         in_place: false,
         escaped: HashSet::default(),
         unfolding: 0,
+        settled: false,
     };
     let builder = Quote::builder(check);
     let depth = builder.unknown_depth(unknown);
@@ -345,6 +384,7 @@ pub fn quote_abstracting<'s, R: Writes<'s>>(
         in_place: false,
         escaped: HashSet::default(),
         unfolding: 0,
+        settled: false,
     }
     .write(check, type_)
 }
@@ -631,6 +671,42 @@ impl Quote {
         self.bound.clear();
         let kind = check.kind_written(&telescope)?;
         Ok(Self::builder(check).function(kind, &binders, body))
+    }
+
+    /// A neutral of a message as what it computes to where that is a
+    /// variable or a number of the `Natural` (`Check::natural_as_met`):
+    /// its closed part a literal, more than what it was met as, so `0 + x`
+    /// is `x`, `b + 1` is `b` and one, and a sum of closed numbers its
+    /// literal, as the machine computing in binary gives them. None where
+    /// it computes to nothing of that, or at the bound: it is written as
+    /// it stands. O(its layers).
+    fn settled_number<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        neutral: Neutral<Unknown>,
+    ) -> Result<Option<Term>, Escape> {
+        let value = Value::Neutral(neutral);
+        let Ok(form) = check.natural_as_met(value) else {
+            return Ok(None);
+        };
+        let Some(of) = form.of else {
+            // No number: a variable it computes to is that variable.
+            return Ok(match check.weak_head(value) {
+                Ok(now @ Value::Local(_)) => Some(self.value(check, now)?),
+                _ => None,
+            });
+        };
+        let zero = form.closed.iter().all(|&word| word == 0);
+        let type_ = self.value(check, Value::Rigid(of))?;
+        Ok(match form.rest {
+            None => Some(Self::builder(check).number(type_, false, &form.closed)),
+            Some(rest) if zero && rest != value => Some(self.value(check, rest)?),
+            Some(_) if zero => None,
+            Some(rest) => {
+                let rest = self.value(check, rest)?;
+                Some(Self::builder(check).offset(type_, &form.closed, rest))
+            }
+        })
     }
 
     /// A body: its value, or where it is a sequence its statements in a
@@ -1150,6 +1226,8 @@ impl Quote {
         // it takes a branch: a weak head that is the same `match` over its
         // scrutinee opened a step took none, and writing that would open
         // a definition that calls itself once for each branch it writes.
+        // In a message, a number is written by its layers
+        // (`settled_number`); a call still stuck is written as the call.
         if let Some(EliminationShape::Match(closure)) = shape.elimination {
             let now = check.weak_head(Value::Neutral(neutral))?;
             let same_match = |check: &mut Check<'s, R>, now: Value<Unknown>| {
@@ -1166,6 +1244,11 @@ impl Quote {
             if !same_match(check, now) {
                 return self.value(check, now);
             }
+        }
+        if self.settled
+            && let Some(term) = self.settled_number(check, neutral)?
+        {
+            return Ok(term);
         }
         // A `match` on a variable that now stands for a value is written
         // over the variable, before anything of the value is written.

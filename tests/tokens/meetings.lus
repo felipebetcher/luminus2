@@ -40,7 +40,7 @@ lost = function (choice: Choice, count: Count(0)) -> Count(0) {
         .Left { step(); }
         .Right { }
     };
-    _ //~ ERROR LUS4018 request="Count(0)" candidates="`Count(match choice { .0() { 0 + 1 } .1() { 0 } })`"
+    _ //~ ERROR LUS4018 request="Count(0)" candidates="`Count(match choice { .0() { 1 } .1() { 0 } })`"
 };
 read_back = function (choice: Choice, count: Count(0)) {
     match choice {

@@ -574,32 +574,9 @@ fn atoms(
             StandsFor::Above(atom) => (*atom, values[unknown].minus(&values[unknown + 1])),
             StandsFor::Below(_) | StandsFor::Made | StandsFor::Product(_) => continue,
         };
-        let written = written_atom(check, atom).unwrap_or(atom);
-        atoms.push((crate::printer::printed(check, written), value.to_string()));
+        atoms.push((crate::printer::printed(check, atom), value.to_string()));
     }
     atoms
-}
-
-/// An atom that is a call, written as its head at its arguments each
-/// computed as decided equality reads it (`equality.rs`, `computed`): the
-/// same value whatever an earlier step opened, so a message names it the
-/// same way however the check ran. None for any other atom. O(the
-/// arguments, each computed).
-fn written_atom(check: &mut Ck<'_>, atom: Value<Unknown>) -> Option<Value<Unknown>> {
-    let (luminus_kernel::Shape::Neutral(neutral), _) = check.shape(atom).ok()? else {
-        return None;
-    };
-    let (block, member, arguments) = crate::equality::called(check, neutral)?;
-    let mut values = Vec::with_capacity(arguments.count());
-    for position in 0..arguments.count() {
-        let argument = check.argument_at(arguments, position).ok()?;
-        values.push(crate::equality::computed(check, argument).ok()?);
-    }
-    let import = match block {
-        Some(block) => check.run_mut().import(block, member),
-        None => luminus_terms::Target::Own(member),
-    };
-    Some(check.member_applied(import, &values).ok()?.0)
 }
 
 /// What a failed goal of arithmetic names (`language/proofs.md`,

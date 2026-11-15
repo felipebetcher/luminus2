@@ -1,0 +1,7 @@
+// A message writes a value as it computes, whatever an earlier step
+// opened: `0 + n` is `n` and `n + 1` is `n` and one whether the machine
+// computes the sum in binary or by its definition.
+Box = type (n: Natural) { Made };
+shifted = function (n: Natural, b: Box(0 + n)) -> Box(n + 1) {
+    b //~ ERROR LUS2001 expected="Box(n + 1)" found="Box(n)"
+};

@@ -60,6 +60,7 @@ pub use writer::builder::{Fresh, Writer};
 pub use writer::proof::{DecidedPart, ProofBinder, ProofCase, ProofPart, ProofStep};
 pub use writer::quote::{
     Escape, Renaming, Target as QuoteTarget, quote, quote_abstracting, quote_naming, quote_renamed,
+    quote_settled,
 };
 pub use writer::ranks::LeastRanks;
 pub use writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};
