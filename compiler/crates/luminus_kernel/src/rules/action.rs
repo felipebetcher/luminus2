@@ -97,6 +97,8 @@ pub(crate) struct FunctionMark {
     pub(crate) surely: u32,
     pub(crate) leans: u32,
     pub(crate) raised: Raised,
+    /// Whether the function is a lambda, which captures.
+    pub(crate) lambda: bool,
 }
 
 /// What the body of a function ran, where it runs.

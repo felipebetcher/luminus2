@@ -350,7 +350,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // The motive, under one binder of the type of the scrutinee.
         let motive_variable = self.run.writing().bind(node);
         self.run.writing().stand_in(node, with_variable);
-        self.enter_erased();
+        self.enter_type();
         let answered = motive(self, with_variable, variable).and_then(|answered| {
             if let Motive::Family(family) = &answered {
                 self.take(family).map_err(refusal)?;
@@ -778,7 +778,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 scrutinee_type,
             };
             let inside = Environment::of(environment, frame, position as u32);
-            self.enter_erased();
+            self.enter_type();
             let stated = hypothesis(
                 self,
                 Hypothesis {
@@ -1118,7 +1118,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.state.region.give(start + position as u32, *name);
         }
         let inside = Environment::of(environment, frame, 3);
-        self.enter_erased();
+        self.enter_type();
         let stated = (|| {
             for name in names {
                 self.bound(name, Some(Class::Ghost), None, 0);
@@ -1251,7 +1251,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Hypothesis<'_, R::Unknown>,
         ) -> Result<Option<Value<R::Unknown>>, E>,
     ) -> Result<Value<R::Unknown>, E> {
-        self.enter_erased();
+        self.enter_type();
         let stated = hypothesis(
             self,
             Hypothesis {
@@ -1870,7 +1870,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         // The type of the sequence the statement states.
         let before_names = sequence.inside();
-        self.enter_erased();
+        self.enter_type();
         let stated = stated(self, before_names, expected).and_then(|stated| {
             self.take(&stated).map_err(refusal)?;
             Ok(stated)

@@ -596,7 +596,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(of) = self.pointed(at.type_()).map_err(refusal)? else {
             return Err(Refusal::from(Wrong::Mismatch).into());
         };
-        self.enter_erased();
+        self.enter_type();
         let stated = (|| {
             let type_ = type_(self)?;
             self.take(&type_).map_err(Refusal::from)?;
@@ -1075,7 +1075,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         pieces: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
         access: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
-        self.enter_erased();
+        self.enter_type();
         let stated = (|| {
             let pieces = pieces(self)?;
             self.take(&pieces).map_err(Refusal::from)?;
@@ -1174,7 +1174,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         count: usize,
         mut piece: impl FnMut(&mut Self, usize) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
-        self.enter_erased();
+        self.enter_type();
         let stated = (|| {
             let type_ = type_(self)?;
             self.take(&type_).map_err(Refusal::from)?;
@@ -1484,7 +1484,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         cells: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
         length: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
-        self.enter_erased();
+        self.enter_type();
         let stated = (|| {
             let type_ = type_(self)?;
             self.take(&type_).map_err(Refusal::from)?;

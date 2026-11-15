@@ -1129,7 +1129,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         proof: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
         value: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
-        self.enter_erased();
+        self.enter_type();
         let types = (|| {
             let from = from(self)?;
             self.take(&from).map_err(Refusal::from)?;

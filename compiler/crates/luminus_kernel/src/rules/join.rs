@@ -155,7 +155,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         declared: impl FnOnce(&mut Self, Environment) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<JoinBinding<R::Unknown>, E> {
         let inside = self.run.writing().environment(node);
-        self.enter_erased();
+        self.enter_type();
         let written = declared(self, inside).and_then(|written| {
             self.take(&written).map_err(refusal)?;
             Ok(written)
@@ -277,7 +277,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .ok_or(refusal::<_, E>(Wrong::SequenceUnexpected))?
             .type_();
         let inside = self.run.writing().environment(node);
-        self.enter_erased();
+        self.enter_type();
         let written = declared(self, inside).and_then(|written| {
             self.take(&written).map_err(refusal)?;
             Ok(written)

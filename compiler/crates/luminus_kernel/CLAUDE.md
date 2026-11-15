@@ -256,7 +256,15 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   decided, `runs.rs` what runs and where nothing does, and `region.rs`
   the atomic region: while an `Opened` (`Known::Opened`) of an
   invariant that is not `.Local` is held, a call that runs is one
-  instruction (`Known::Instruction`), LUS4024 and LUS4029.
+  instruction (`Known::Instruction`), LUS4024 and LUS4029. What a lambda
+  captures is kept beside the log, erased or not, since a fact is
+  mentioned where nothing is logged: the count keeps the lambdas open
+  (`Lambda`, pushed by `function_begins` for a function that is no join
+  point) and the type positions (`enter_type`, where a mention is no
+  capture), the rule of a variable notes a local made before the
+  innermost lambda began (`Check::captured`), and `settle` judges each by
+  `Capturable` with the facts of its environment (`replay/captured.rs`,
+  LUS4028), but where an erased lambda's result is objective.
 - `action.rs` is rule 6 of Rules. A block states on each definition
   whether it is an action, with a rank; the rule of a mention and the rule
   of a call log the reasons a body gives, the replay of the count keeps

@@ -141,6 +141,14 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
             FaultKind::ErasedUsed => (42, Mutant),
             FaultKind::TokenWhereValueRuns => (43, Mutant),
             FaultKind::Captured => (44, Mutant),
+            FaultKind::CaptureOfFactNotObjective => (
+                85,
+                Owed(
+                    "a mention, in a lambda, of a local of `In(v)` outside it, put where the \
+                     lambda mentions a local of another type: no operator writes a mention of \
+                     another local",
+                ),
+            ),
             FaultKind::ErasedFunctionRuns => (45, Mutant),
             FaultKind::NothingToLookAt => (46, Mutant),
             FaultKind::NoTermWhereNothingRuns => (47, Mutant),
@@ -348,6 +356,7 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::InstanceGrows);
     reasons.push(Wrong::Fault(F::NoLayout));
     reasons.push(Wrong::CopyFails);
+    reasons.push(Wrong::Fault(F::CaptureOfFactNotObjective));
     reasons
 }
 

@@ -94,6 +94,9 @@ pub enum FaultKind {
     TokenWhereValueRuns,
     /// A lambda that runs mentions a variable of the program around it.
     Captured,
+    /// A lambda captures a local whose type `Capturable` refutes or does
+    /// not decide: a fact of one thread (`replay/captured.rs`).
+    CaptureOfFactNotObjective,
     /// An erased function is mentioned where it would run.
     ErasedFunctionRuns,
     /// A `match` that runs looks at a value that is not in the program,
@@ -841,6 +844,45 @@ pub(crate) struct Count<U, P> {
     /// member in work and the place of its call, walked when the block
     /// ends (`copies.rs`).
     pub(crate) demanded: Vec<crate::rules::copies::Demanded<U, P>>,
+    /// The lambdas open around what is typed now, innermost last, erased
+    /// or not: what a mention inside one captures (`Check::captured`).
+    lambdas: Vec<Lambda<U>>,
+    /// How many erased positions stood where the outermost type position
+    /// around what is typed now was entered (`Check::enter_type`); none
+    /// outside one. A lambda opens with none.
+    types: Option<u32>,
+    /// What the lambdas of the member captured, judged when it is whole
+    /// (`replay/captured.rs`).
+    pub(crate) captures: Vec<Capture<U, P>>,
+}
+
+/// A lambda open around what is typed now: how many locals the region
+/// held where it began, so that a local made before is one it captures,
+/// its kind, the type of its body once the rule has it, and the type
+/// position around it, which its body stands outside of.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Lambda<U> {
+    locals: usize,
+    kind: Kinded<U>,
+    result: Option<Value<U>>,
+    types: Option<u32>,
+}
+
+/// A mention, inside a lambda, of a local bound outside it, in no type
+/// position (`language/syntax.md`, What no lambda captures): the
+/// environment it stands in, whose facts answer for a part its type
+/// leaves open, the refinement in force there, under which it is judged,
+/// the kind and the result of the innermost lambda it crosses, and how
+/// long the log was, for an attempt given up.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Capture<U, P> {
+    pub(crate) local: Local<U>,
+    pub(crate) place: P,
+    pub(crate) environment: crate::rules::value::Environment,
+    pub(crate) refinement: Option<crate::rules::value::Refinement<U>>,
+    pub(crate) kind: Kinded<U>,
+    pub(crate) result: Option<Value<U>>,
+    written: u32,
 }
 
 /// A function type that states no kind, read while a `type` of the block
@@ -887,6 +929,9 @@ impl<U, P: Default> Count<U, P> {
             paths: Vec::new(),
             reading_at: None,
             demanded: Vec::new(),
+            lambdas: Vec::new(),
+            types: None,
+            captures: Vec::new(),
         }
     }
 
@@ -903,6 +948,8 @@ impl<U, P: Default> Count<U, P> {
         self.new_values = 0;
         self.undecided.clear();
         self.tracked = 0;
+        self.lambdas.clear();
+        self.types = None;
     }
 
     pub(crate) fn written(&self) -> usize {
@@ -920,6 +967,7 @@ impl<U, P: Default> Count<U, P> {
         self.splices
             .retain(|&start, &mut splice| start < written && splice < written);
         self.open_branches.retain(|(began, _)| *began < written);
+        self.captures.retain(|capture| capture.written < written);
         for (_, branches) in &mut self.open_branches {
             branches.retain(|&branch| branch < written);
         }
@@ -1234,6 +1282,48 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.count.erased += 1;
     }
 
+    /// Enters an erased position that is a type: the type of a binder, a
+    /// result, a motive, a hypothesis, what a statement or a `cast`
+    /// states. A mention there is no capture (`language/syntax.md`, What
+    /// no lambda captures).
+    pub(crate) fn enter_type(&mut self) {
+        self.count.erased += 1;
+        self.count.types.get_or_insert(self.count.erased);
+    }
+
+    /// A mention of a local, at the rule of a variable that stands in
+    /// `environment`: where a lambda is open around it, the local was made
+    /// before the innermost began, and it stands in no type position, it
+    /// is a capture, erased or not, judged when the member is whole.
+    pub(crate) fn captured(
+        &mut self,
+        local: Local<R::Unknown>,
+        environment: crate::rules::value::Environment,
+    ) {
+        let Some(&lambda) = self.count.lambdas.last() else {
+            return;
+        };
+        if self.count.types.is_some() || local.0.index() >= lambda.locals {
+            return;
+        }
+        self.count.captures.push(Capture {
+            local,
+            place: self.count.place,
+            environment,
+            refinement: self.state.region.refined(),
+            kind: lambda.kind,
+            result: lambda.result,
+            written: self.count.events.len() as u32,
+        });
+    }
+
+    /// The type of the body of the lambda opened last, under its binders.
+    pub(crate) fn lambda_result(&mut self, result: Value<R::Unknown>) {
+        if let Some(lambda) = self.count.lambdas.last_mut() {
+            lambda.result = Some(result);
+        }
+    }
+
     /// Enters the position of a part given to a binder.
     pub(crate) fn enter_held(
         &mut self,
@@ -1502,6 +1592,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Leaves the position entered last.
     pub(crate) fn leave(&mut self) {
         if self.count.erased > 0 {
+            if self.count.types == Some(self.count.erased) {
+                self.count.types = None;
+            }
             self.count.erased -= 1;
         } else {
             self.count.events.push(Event::Leave);
@@ -1922,10 +2015,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if kind == Kinded::Is(Kind::Checked) {
             self.count.checked += 1;
         }
+        // A lambda captures; the function of a join point is code of the
+        // one around it.
+        let lambda = framed == Framed::Function;
+        if lambda {
+            let types = self.count.types.take();
+            self.count.lambdas.push(Lambda {
+                locals: self.state.region.locals.len(),
+                kind,
+                result: None,
+                types,
+            });
+        }
         FunctionMark {
             surely: self.count.acted,
             leans: self.count.leans.len() as u32,
             raised: self.raised(),
+            lambda,
         }
     }
 
@@ -1935,6 +2041,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn function_ends(&mut self, kind: Kinded<R::Unknown>, begun: FunctionMark) -> Ran {
         let place = self.count.place;
         self.log(Event::EndFunction { place });
+        if begun.lambda
+            && let Some(lambda) = self.count.lambdas.pop()
+        {
+            self.count.types = lambda.types;
+        }
         if kind == Kinded::Is(Kind::Tracked) {
             self.count.tracked -= 1;
         }

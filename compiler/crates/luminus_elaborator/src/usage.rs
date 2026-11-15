@@ -58,6 +58,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::StepWhereOpened | FaultKind::OpenedPassed => Code::StepInvariantDoesNotAdmit,
         FaultKind::InstructionNotAdmitted => Code::InstructionInvariantDoesNotAdmit,
         FaultKind::NoLayout => Code::NoLayout,
+        FaultKind::CaptureOfFactNotObjective => Code::CaptureOfFactNotObjective,
     }
 }
 
@@ -81,6 +82,9 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::Captured => {
             "`{name}` is a variable of the program around this function: take it as a binder"
+        }
+        FaultKind::CaptureOfFactNotObjective => {
+            "`{name}` is a fact that `Capturable` does not say any thread holds, as an `In`: take it as a binder of the lambda"
         }
         FaultKind::JoinCaptured => {
             "`{name}` is used once, and is used here from around a function that calls itself: take it as a binder"

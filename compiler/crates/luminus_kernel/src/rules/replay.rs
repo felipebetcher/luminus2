@@ -40,6 +40,11 @@
 //! - `compiled.rs`: what is compiled: a layout for each binder that
 //!   runs, and the copies the calls demand.
 //!
+//! What the lambdas captured (`captured.rs`) is no analysis of the log:
+//! a fact is mentioned in erased positions, where the log keeps nothing,
+//! so the count keeps each capture as the rule of a variable meets it,
+//! and `settle` judges them once the paths are replayed.
+//!
 //! rustc's borrow checker came to the same shape: its three analyses
 //! (borrows, places maybe uninitialized, places ever initialized) run as
 //! one walk over a tuple of their states (`BorrowckDomain`), where each
@@ -55,6 +60,7 @@
 //! the positions open, one binder for each local bound, and the
 //! analyses' own.
 
+mod captured;
 mod closed;
 mod compiled;
 mod region;
@@ -452,6 +458,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The bound of the check, and a type no typed term has.
     pub fn settle(&mut self) -> Result<Faults<'s, R>, Wrong> {
         let mut events = std::mem::take(&mut self.count.events);
+        let captures = std::mem::take(&mut self.count.captures);
         self.count.restart();
         let mut replay = Replay {
             paths: Paths::new(),
@@ -505,6 +512,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.restore(refined);
         events.clear();
         self.count.events = events;
+        if outcome.is_ok() {
+            match self.judge_captures(captures) {
+                Ok(()) => {}
+                Err(Refusal::Stuck(_)) => self.fault(FaultKind::Waits, None, None),
+                Err(Refusal::Wrong(wrong)) => outcome = Err(wrong),
+            }
+        }
         let faults = std::mem::take(&mut self.count.faults);
         outcome.map(|()| faults)
     }

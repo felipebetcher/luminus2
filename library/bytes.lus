@@ -1239,6 +1239,8 @@ public value_reads_from_its_window = function (
             inside = window_of_fit_part_matches_part(_, _, drop(at, bytes), chosen, at_most_yes_gives_at_most(_, _, p2.left), window);
             long: length(word) == width =
                 transitivity(contents_keep_length(digits(taken, width)), length_of_digits_is_count(taken));
+            // The lambda below holds `value`, of a layout it does not know.
+            objective = rep_objective(constructors);
             niche_value_reads_from_window(is_held(constructors, value, held), bytes, at, niche, _, records, word, apart_in(constructors, value, 0, size), Held = Reads(constructors, value, bytes, at), long, at_most_yes_gives_at_most(_, _, p3.left), p3.right, function (fits, slice) { self(constructors, value, bytes, at, 0, size, fits, slice) }, inside)
         }
     }

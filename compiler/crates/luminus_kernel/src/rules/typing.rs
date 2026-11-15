@@ -2295,7 +2295,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Value<R::Unknown>, E> {
-        self.enter_erased();
+        self.enter_type();
         let walked = walk(self).and_then(|typed| {
             self.take(&typed).map_err(refusal)?;
             Ok(typed)
@@ -2331,7 +2331,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         declared: impl FnOnce(&mut Self, Environment) -> Result<Option<Typed<R::Unknown>>, E> + Send,
     ) -> Result<Binding<R::Unknown>, E> {
         let inside = self.run.writing().environment(node);
-        self.enter_erased();
+        self.enter_type();
         let written = declared(self, inside).and_then(|declared| {
             if let Some(declared) = &declared {
                 self.take(declared).map_err(refusal)?;
@@ -2884,7 +2884,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut defaults = Vec::new();
         let mut levels = Vec::with_capacity(count);
         let mut written = Vec::with_capacity(count);
-        self.enter_erased();
+        self.enter_type();
         let ghost = stated == Some(Kind::Erased);
         // The binders of the declared type of a member in work are the
         // parameters the calls in it are read against.
@@ -2998,7 +2998,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let environment = self.run.writing().environment(node);
         let mut levels = Vec::with_capacity(count);
         let mut written = Vec::with_capacity(count);
-        self.enter_erased();
+        self.enter_type();
         let typed = self.binders(
             node,
             environment,
@@ -3339,7 +3339,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let local = self.state.region.local(asked);
                 self.give(&mut telescope, local).map_err(refusal)?;
                 self.run.writing().stand_in(node, inside(position));
-                self.enter_erased();
+                self.enter_type();
                 let asked_at = self.expected(asked);
                 let written_binder = binder(
                     self,
@@ -3392,6 +3392,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             self.run.writing().stand_in(node, inside(count));
             let result = self.result(&telescope).map_err(refusal)?;
+            self.lambda_result(result);
             let mark = self.positions_entered();
             self.enter_result(result);
             // The result of the function that is the value of a
@@ -3578,7 +3579,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Form::List { type_, items } => (type_, None, items.iter().collect()),
             _ => return Err(Wrong::Malformed.into()),
         };
-        self.enter_erased();
+        self.enter_type();
         let sort = self.infer(stated, environment).map(|typed| typed.type_());
         self.leave();
         self.is_sort(sort?)?;
@@ -3665,7 +3666,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let items: Vec<Term> = items.iter().collect();
         let mut stated = [type_, cells].map(|_| Value::sort(None));
-        self.enter_erased();
+        self.enter_type();
         let walked = (|| {
             for (place, written) in [type_, cells].into_iter().enumerate() {
                 let sort = self.infer(written, environment)?.type_();
@@ -3767,6 +3768,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed.into());
         }
         let type_ = self.mention_local(local);
+        let environment = self.run.writing().environment(node);
+        self.captured(local, environment);
         let level = level.unwrap_or_default();
         let holding = self.local_holding(local);
         let mut typed = self.typed(node, type_, holding, |builder| builder.at(level));
