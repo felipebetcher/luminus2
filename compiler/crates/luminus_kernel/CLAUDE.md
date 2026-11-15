@@ -835,7 +835,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`value.rs`, `Seen`), the constructors
   read off the type of its cells it states; one item repeated is one
   literal of the list, read a copy at a time (`LiteralNode::List`,
-  `repeated`).
+  `repeated`), where its count is a closed number as it stands, and a
+  value nothing opens otherwise, its term kept as a move's is
+  (`Head::Unopened`): a count a key gives is closed in each copy.
 - The cell of a local with an address is the call of `cell` and
   `end_cell` of `memory.lus`, and its mark is of type `Frame(at)`
   (`Known::Frame`, `Known::EndCell`): a part that holds a mark (a
@@ -865,7 +867,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   part, each token not single the one the shell names; to another
   content it is at the whole. The tokens a move takes are held as the
   arguments of a `tracked function` are (`token_given`). A move is a new
-  value, which nothing opens (`Head::Move`). `Known::Former` states which
+  value, which nothing opens (`Head::Unopened`). `Known::Former` states which
   former of `memory.lus` is `Pointer`, `Access` and `Shell` (`Memory`).
 - `layout.rs` is `layout(T)` (`Known::Layout`): the layout of a type as
   a value of `Layout`, read where a rule that compares opens the call,

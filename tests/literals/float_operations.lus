@@ -1,0 +1,16 @@
+// values.md, What the checker evaluates: the externals of floats.lus compute
+// on float literals, the precision a key found from an operand.
+(f64, square_root, to_precision, from_bits, negation, to_integer) = std.floats;
+half: f64 = 0.5;
+single = to_precision(precision = .Single, x = half).result;
+minus_one: f64 = -1.0;
+root = square_root(x = minus_one).result; //~ ERROR LUS2029
+// Nothing gives the precision of the result.
+open = to_precision(x = half).result; //~ ERROR LUS2002
+// A float an external gave is the literal of its bits, so another external
+// computes on it: to_integer of -2.0 at u8 saturates to 0.
+chained = function () -> u8 {
+    (n = cut) = constant to_integer(sign = .Unsigned, width = .Bits8, x = negation(x = from_bits(precision = .Double, bits = 4611686018427387904).x).result);
+    k: natural(cut) == 0 = _;
+    cut
+};

@@ -1,0 +1,21 @@
+// values.md, Literals and Propositions over numbers: where nothing runs, a
+// literal nothing gives a type is a number of the checker, in a comparison
+// too; arguments that meet in one binder whose type is open meet by the rule
+// of numbers, whichever comes first; a block with no statement only groups.
+side = ghost function () -> Natural {
+    match 1 < 2 { .Yes { 1 } .No { 0 } }
+};
+below = ghost function () -> Natural {
+    match -1 < 2 { .Yes { 1 } .No { 0 } }
+};
+pick = ghost function (T: Type = _, a: T, b: T) -> Unit { .() };
+meet = ghost function (c: u8, n: Natural) -> Unit { pick(c, n) };
+meet_reversed = ghost function (c: u8, n: Natural) -> Unit { pick(n, c) };
+meet_integer = ghost function (c: i8, n: Natural) -> Unit { pick(n, c) };
+meet_two_words = ghost function (c: u8, d: u16) -> Unit { pick(c, d) };
+braced = function (a: u64, b: u64, c: u64) -> Type {
+    a + b * power_of_two(64) == c + { a + b * power_of_two(64) }
+};
+words_alone = function (a: u64, b: u64, c: u64) -> Type {
+    a + b * power_of_two(64) == power_of_two(64) * b + { a + c }
+};

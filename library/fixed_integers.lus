@@ -841,7 +841,9 @@ public external difference_with_borrow: function (
 //
 // `convert` keeps the value, and owes that it fits the target: `fits`, that it
 // is not below the lowest value, and `under`, that it is below one past the
-// highest. Both are decided at the call, from the bounds of the source where
+// highest. A literal at a type whose sign or width is open, or that it does
+// not fit, is `convert` of it at `u64`, or `i64` below zero (values.md,
+// Literals). Both are decided at the call, from the bounds of the source where
 // the target holds every value of it. `checked_convert` decides them when the
 // program runs: its `.Error` carries the refutation, as a checked form's does,
 // so on literals the checker reduces it to one side or the other with no rule

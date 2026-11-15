@@ -1,17 +1,31 @@
 //! Literals (`language/values.md`, Literals): a number, a float, a list,
 //! a value repeated, a string, and the address of a constant.
 //!
-//! A number is typed by the type expected of it. At the `Natural` and at
-//! an integer type of a closed sign and width it is one node that
+//! A number is typed by the type expected of it, and its fit is a hole
+//! that computation answers first. At the `Natural` and at an integer
+//! type of a closed sign and width that it fits it is one node that
 //! states its type, which the kernel's rule checks it against: a number
-//! below zero at the `Natural` is a value of another type (LUS2001), and
-//! one that is no value of its integer type does not fit (LUS2015). At
-//! the `Integer` it is the constructor of its sign over a number. Where
-//! the type expected is an unknown the number waits, as any part whose
-//! walk reads a type (`walk.rs`), and is decided when its definition
-//! ends, before anything else: it is a `Natural`, or an `Integer` below
-//! zero, where nothing runs, and cannot be inferred where code runs,
-//! since no integer type is the default.
+//! below zero at the `Natural` is a value of another type (LUS2001). At
+//! an integer type whose sign or width is open (a key, or any variable),
+//! or that it does not fit, it is `convert(x = n).to` of
+//! `fixed_integers.lus`, `n` the literal at its word, `u64` or `i64`
+//! below zero (`converted`): the two holes `convert` owes are the fit,
+//! decided at the end of the statement as any hole is, by computation,
+//! decided arithmetic, a contradiction in scope and cases on the key, and
+//! one that fails is LUS2015 at the literal (`deciders.rs`, `reported`,
+//! through `Logs::literal_fits`). In each copy the sign and the width are
+//! closed and the call computes to the literal (`luminus_kernel`,
+//! `equation.rs`): one immediate. Go checks a constant converted to a
+//! type parameter against each type of its type set at the definition;
+//! this is that with a proposition, so a hypothesis or a contradiction
+//! settles a case. A kernel form of a number with a proof would need a
+//! statement of the fit the kernel trusts; `convert` is one, with its
+//! lemma in `model/`. At the `Integer` it is the constructor of its sign
+//! over a number. Where the type expected is an unknown the number
+//! waits, as any part whose walk reads a type (`walk.rs`), and is decided
+//! when its definition ends, before anything else: it is a `Natural`, or
+//! an `Integer` below zero, where nothing runs, and cannot be inferred
+//! where code runs, since no integer type is the default.
 //!
 //! Where a `Part` or a `Rational` is expected, a number is `fraction(n,
 //! 1)` of the module of its type (`fraction_of`, with `Role::PartFraction`
@@ -23,7 +37,9 @@
 //! A float is `from_bits(p, bits).x`, a value form, at the precision `p`
 //! of its type: the bits are those Rust's reading of the decimal gives at
 //! `f32` or `f64` (`float_at`), so the kernel reads nothing of the
-//! decimal.
+//! decimal. At a precision that is a key it is `float_literal(p, single,
+//! double)` of `floats.lus`, a `match` on the precision, one literal for
+//! each of its values, each the decimal rounded once.
 //!
 //! A list is one node whatever its length, and its values are walked in
 //! a loop, each against the type of the values of the list expected.
@@ -37,13 +53,14 @@
 //! The `Frozen` of each, of `text_frozen` and `constant_frozen`, is read
 //! by the search where no access answers (`tokens/`, `thawed`).
 //!
-//! Not read yet: a number at an integer type whose sign or width is a
-//! key, which stands as a `match` on the key (Constants and keys); a
-//! float at a precision that is a key; and a vector. An array is read in
-//! `arrays.rs`.
+//! Not read yet: a vector. An array is read in `arrays.rs`. A number of
+//! more than 64 bits fits no word, so it is LUS2015 even where a
+//! contradiction is in scope.
 //!
 //! Time: O(d²/81) for a number of d decimal digits
-//! (`luminus_structures::natural`), and O(the values) for a list.
+//! (`luminus_structures::natural`), and O(the values) for a list. A
+//! number its type does not show fitting costs a call and two holes, a
+//! hole what its deciders cost, cases the values of the keys it splits.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Expected, Fresh, Numeric, Standing, Typed, Value};

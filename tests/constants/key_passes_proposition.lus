@@ -1,0 +1,15 @@
+// values.md, Keys: a proof a keyed term owes is decided at the definition,
+// by cases where the key's type is finite. A proposition false at some value
+// of the key is the wrapper's to owe, as its own binder.
+Order = ghost type { Relaxed, Acquire, Release };
+Loads = function (order: Order) -> proposition Type {
+    match order { .Relaxed { Unit } .Acquire { Unit } .Release { Empty } }
+};
+Ordered = function (order: Order) -> proposition Type {
+    match order { .Relaxed { Unit } .Acquire { Unit } .Release { Unit } }
+};
+load = function (order: constant Order, loads: Loads(order)) -> u8 { 0 };
+ordered = function (order: constant Order, holds: Ordered(order)) -> u8 { 0 };
+wrapped = function (order: constant Order, loads: Loads(order)) -> u8 { load(order = order) };
+unwrapped = function (order: constant Order) -> u8 { load(order = order) }; //~ ERROR LUS2002
+by_cases = function (order: constant Order) -> u8 { ordered(order = order) };

@@ -1,0 +1,11 @@
+// values.md, Literals, Floats: at `Float(precision)` with the precision a
+// key, one literal for each value of the key.
+(f64, f32, Float, Precision, bits_of) = std.floats;
+keyed = function (precision: constant Precision) -> Float(precision) { 1.5 };
+keyed_integer = function (precision: constant Precision) -> Float(precision) { 3 };
+used: f64 = keyed(precision = .Double);
+single: f32 = keyed(precision = .Single);
+// Each is rounded from the decimal once: 0.1 at each precision.
+tenth = function (precision: constant Precision) -> Float(precision) { 0.1 };
+at_single: f32 = tenth(precision = .Single);
+rounded_once: bits_of(at_single) == 1036831949 = .Reflexivity;

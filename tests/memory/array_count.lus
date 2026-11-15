@@ -1,5 +1,14 @@
 // memory.md, Arrays: as a local, the count of an array is a closed term or
-// a key, LUS6002 otherwise.
+// a key, LUS6002 otherwise. At a key, each copy has the array of its count.
+keyed = function (n: constant Natural) -> u8 {
+    a: Array(u8, n) = [0; n];
+    0
+};
+used = function () -> u8 { keyed(n = 4) };
+table = function (n: constant Natural) -> Array(u8, n) { [7; n] };
+four: Array(u8, 4) = table(n = 4);
+same: Equal(four, [7, 7, 7, 7]) = .Reflexivity;
+computed = function (n: constant Natural) -> Array(u8, n) { constant [7; n] };
 open_local = function (n: Natural) -> u8 {
     a: Array(u8, n) = [0; n]; //~ ERROR LUS6002
     0

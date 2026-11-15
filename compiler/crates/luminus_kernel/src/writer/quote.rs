@@ -1359,7 +1359,7 @@ impl Quote {
                 }
                 // A cut or a mend: its parts, evaluated where it stood,
                 // written back.
-                HeadShape::Move(closure) => {
+                HeadShape::Unopened(closure) => {
                     let node = check.state.region.closures[closure.0];
                     let (parts, cut) = match check.state.form(&check.run, node.instance, node.term)
                     {

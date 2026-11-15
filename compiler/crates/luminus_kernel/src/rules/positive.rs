@@ -441,7 +441,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             | Head::Decided(_)
             | Head::Member(_)
             | Head::Join(..)
-            | Head::Move(_) => Ok(!self.occurs(reading, whole, false)?),
+            | Head::Unopened(_) => Ok(!self.occurs(reading, whole, false)?),
             Head::Local(local) => {
                 if self.state.region.locals[local.0].value.is_some()
                     && let Some(opened) = self.state.unfolded(&self.run, neutral)?

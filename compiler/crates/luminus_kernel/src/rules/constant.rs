@@ -431,8 +431,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (Head::Member(rigid), Some(_)) if matches!(subject, Subject::Node(neutral) if self.fields_of_address(neutral)) => {
                 Stops::Reads(rigid)
             }
-            // A move of tokens, which no constant holds.
-            (Head::Move(_), _) => Stops::At(StuckAt::Unknown),
+            // A move of tokens, which no constant holds; an array whose
+            // count is no closed number, which each copy computes where
+            // what it reads is constants of the definition alone.
+            (Head::Unopened(_), _) => {
+                let value = self.subject_value(subject);
+                match self.stuck_only_at_constants(value)? {
+                    true => Stops::Not,
+                    false => Stops::At(StuckAt::Unknown),
+                }
+            }
             (Head::Local(local), _) if self.is_constant(local) => Stops::Not,
             (Head::Local(local), _) => Stops::At(StuckAt::Local(local)),
             // A call that does not unfold here, but names constants of

@@ -1595,7 +1595,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     }
                     None => {
                         let closure = self.region.closure(inside(term));
-                        self.region.neutral(Head::Move(closure), None, None)
+                        self.region.neutral(Head::Unopened(closure), None, None)
                     }
                 }
             }
@@ -1641,7 +1641,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             // A move of tokens nothing opens.
             Form::Cut { .. } | Form::Mend { .. } => {
                 let closure = self.region.closure(inside(term));
-                self.region.neutral(Head::Move(closure), None, None)
+                self.region.neutral(Head::Unopened(closure), None, None)
             }
             // A proof nothing opens.
             Form::Decided { .. } => {
@@ -2863,7 +2863,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             // A cast computes by rules that compare (`cast.rs`), which
             // keep what they find in this cell.
-            (None, Head::Move(_)) => Control::Kept(neutral),
+            (None, Head::Unopened(_)) => Control::Kept(neutral),
             (None, Head::Cast(_) | Head::Ap(_) | Head::Decided(_) | Head::Member(_)) => {
                 Control::Kept(neutral)
             }

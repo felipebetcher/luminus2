@@ -826,7 +826,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Ok(self.state.gives_proof(&self.run, global))
             }
             Head::Ap(_) | Head::Decided(_) => Ok(true),
-            Head::Unknown(_) | Head::Cast(_) | Head::Join(..) | Head::Move(_) => Ok(false),
+            Head::Unknown(_) | Head::Cast(_) | Head::Join(..) | Head::Unopened(_) => Ok(false),
         }
     }
 
@@ -1492,7 +1492,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Head::Cast(_) => Some((2, 0)),
             // A join point opens as a binding of its scope does.
             Head::Join(..) => Some((1, 0)),
-            Head::Unknown(_) | Head::Ap(_) | Head::Decided(_) | Head::Member(_) | Head::Move(_) => {
+            Head::Unknown(_) | Head::Ap(_) | Head::Decided(_) | Head::Member(_) | Head::Unopened(_) => {
                 None
             }
         }
@@ -1520,7 +1520,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             | (Head::Ap(_), Head::Ap(_))
             | (Head::Decided(_), Head::Decided(_)) => true,
             // Two moves are one where they are one term in one place.
-            (Head::Move(left), Head::Move(right)) => {
+            (Head::Unopened(left), Head::Unopened(right)) => {
                 let (left, right) = (
                     self.state.region.closures[left.0],
                     self.state.region.closures[right.0],
@@ -2072,7 +2072,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         (type_, Value::Neutral(neutral))
                     }
                     // A move is of the type its term states.
-                    Head::Move(closure) => {
+                    Head::Unopened(closure) => {
                         let node = self.state.region.closures[closure.0];
                         let stated = match self.state.form(&self.run, node.instance, node.term) {
                             luminus_terms::Form::Cut { pieces, .. } => pieces,

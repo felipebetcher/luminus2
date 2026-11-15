@@ -1,0 +1,7 @@
+// values.md, Literals and Propositions over numbers: in code that runs, a
+// comparison says nothing of its operands, and two types stay two.
+side = function () -> u8 {
+    match 1 < 2 { .Yes { 1 } .No { 0 } } //~ ERROR LUS2002
+};
+pick = function (T: free Type = _, a: T, b: T) -> T { a };
+meet = function (c: u8, d: u16) -> u16 { pick(a = c, b = d) }; //~ ERROR LUS2001
