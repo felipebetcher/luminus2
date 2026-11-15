@@ -139,7 +139,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Size.** S, about 1,200 lines: one code at some thirty sites, options
   in `arguments.rs`, and the factor where budgets are read.
 
-#### 22. The printer and the messages
+#### 22. The printer and the messages (done)
 
 - **Subject.** `errors.md`:
   - one printer of a core term, written to resolve where the error
