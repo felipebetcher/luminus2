@@ -444,7 +444,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Where a reading begins, for `rests_on` and `different_since`.
-    pub fn reading_starts(&self) -> crate::rules::value::ReadingStart {
+    pub fn reading_starts(&mut self) -> crate::rules::value::ReadingStart {
         self.state.region.reading_starts()
     }
 

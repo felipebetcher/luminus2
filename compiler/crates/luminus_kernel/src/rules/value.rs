@@ -1002,10 +1002,16 @@ pub struct Region<U> {
     /// own run has no unknown and never writes it.
     met: Vec<U>,
     /// The refinement each read that rests on one read, in the order
-    /// read, one read again in a row noted once; none for one made in
-    /// an attempt given up. A reading reads it from where it began
-    /// (`read_under`), and it is emptied where `met` is.
+    /// read; none for one made in an attempt given up. A reading reads
+    /// it from where it began (`read_under`), and it is emptied where
+    /// `met` is.
     refined_reads: Vec<Option<Refinement<U>>>,
+    /// Where the latest reading began in `refined_reads`. A read of the
+    /// refinement noted last is noted again where that note stands
+    /// before it: every reading open began there or before, so none
+    /// misses a read, and one read again in a row inside them all is
+    /// noted once.
+    latest_reading: u32,
     /// Every refinement made, each under the one it was made under.
     refinements: Table<RefinementNode<U>>,
     /// Those in force, outermost first.
@@ -1081,6 +1087,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             dependent: 0,
             met: Vec::new(),
             refined_reads: Vec::new(),
+            latest_reading: 0,
             refinements: Table::new(),
             in_force: Vec::new(),
         }
@@ -1112,6 +1119,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.dependent = 0;
         self.met.clear();
         self.refined_reads.clear();
+        self.latest_reading = 0;
         self.refinements.truncate(0);
         self.in_force.clear();
     }
@@ -1237,6 +1245,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             dependent,
             met: _,
             refined_reads,
+            latest_reading: _,
             refinements,
             in_force: _,
         } = self;
@@ -1342,7 +1351,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     }
 
     /// Where a reading begins (`ReadingStart`). O(1).
-    pub(crate) fn reading_starts(&self) -> ReadingStart {
+    pub(crate) fn reading_starts(&mut self) -> ReadingStart {
+        self.latest_reading = self.refined_reads.len() as u32;
         ReadingStart {
             dependent: self.dependent,
             met: self.met.len() as u32,
@@ -1357,17 +1367,15 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     }
 
     /// The deepest refinement in force a reading that began at `start`
-    /// read, or one the reading may have read. O(the refinements it read,
-    /// each noted once in a row, times those in force).
+    /// read. O(the refinements it read, each noted once in a row, times
+    /// those in force).
     pub(crate) fn read_under(&self, start: ReadingStart) -> ReadUnder<U> {
-        if self.dependent == start.dependent {
-            return ReadUnder::Nothing;
-        }
-        // A read of the refinement noted last is not noted again, so the
-        // one noted just before the reading began may be among its reads.
-        let from = (start.refined as usize).saturating_sub(1);
         let mut deepest = None;
-        for read in self.refined_reads.get(from..).unwrap_or(&[]) {
+        for read in self
+            .refined_reads
+            .get(start.refined as usize..)
+            .unwrap_or(&[])
+        {
             let Some(depth) = read.and_then(|refinement| {
                 self.in_force
                     .iter()
@@ -1412,6 +1420,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     pub(crate) fn forget_met(&mut self) {
         self.met.clear();
         self.refined_reads.clear();
+        self.latest_reading = 0;
     }
 
     /// Keeps of what was met the unknowns `keep` answers for: those that
@@ -1437,8 +1446,9 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             })
             .or(self.in_force.last())
             .map(|in_force| in_force.refinement);
+        let noted_inside = self.refined_reads.len() > self.latest_reading as usize;
         if let Some(refinement) = refinement
-            && self.refined_reads.last() != Some(&Some(refinement))
+            && !(noted_inside && self.refined_reads.last() == Some(&Some(refinement)))
         {
             self.refined_reads.push(Some(refinement));
         }

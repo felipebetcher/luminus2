@@ -1650,26 +1650,124 @@ fn integer_constants(text: &str) -> Vec<String> {
     found
 }
 
-/// The tables the elaborator keeps across steps of the walk that hold a
-/// value of the region, each with why what it holds is read where it
-/// still holds: an answer read again carries a `Stamp` of what its
-/// reading read (`luminus_elaborator`, `kept.rs`), and a table that is
-/// no answer says what it is. A table added fails here until it says
-/// which (`scratchpad/foundation/unit-62.md`, row 2). The test reads the
-/// type as written: a value inside a struct the field names is not seen.
-const TABLES: &[(&str, &str)] = &[(
-    "luminus_elaborator/src/elaboration.rs Elaboration premises",
-    "no answer: the chain of goals the table of instances gave, by the unknown of each \
-     premise, which a goal that repeats an ancestor reads (`operators.rs`, `from_table`); \
-     an unknown is made once in a block, and one an attempt gave up is dead and never \
-     asked again",
-)];
+/// Every table the elaborator keeps across steps of the walk, the
+/// fields of `Elaboration`, `OfStatement`, `Logs` and its two indices that
+/// are a `Map`, a `Set` or a `Keyed`, each with what it is: an answer read
+/// again, with what keeps it where it holds (a `Stamp` of what its reading
+/// read, `luminus_elaborator`, `kept.rs`), or no answer and what it is. A
+/// table added fails here until it says which
+/// (`scratchpad/foundation/unit-62.md`, row 2).
+const TABLES: &[(&str, &str)] = &[
+    (
+        "luminus_elaborator/src/elaboration.rs Elaboration alias_versions",
+        "no answer: the names a block binds to a module, a version for each state of the walk",
+    ),
+    (
+        "luminus_elaborator/src/elaboration.rs Elaboration names_seen",
+        "no answer: the names of other modules looked up, each once, which a module never changes",
+    ),
+    (
+        "luminus_elaborator/src/elaboration.rs Elaboration held",
+        "an answer read again, off with `Shortcuts::kept`: the member a field of an instance holds, read off the table of instances, which no refinement gives",
+    ),
+    (
+        "luminus_elaborator/src/elaboration.rs Elaboration own",
+        "no answer: the members the block binds by name",
+    ),
+    (
+        "luminus_elaborator/src/elaboration.rs Elaboration own_types",
+        "no answer: the constructors of each `type` of the block",
+    ),
+    (
+        "luminus_elaborator/src/elaboration.rs Elaboration fields",
+        "no answer: where each constructor of the block was written",
+    ),
+    (
+        "luminus_elaborator/src/elaboration.rs Elaboration innermost",
+        "no answer: the innermost entry of the scope of each name",
+    ),
+    (
+        "luminus_elaborator/src/elaboration.rs Elaboration innermost_of",
+        "no answer: the innermost entry of the scope of each origin",
+    ),
+    (
+        "luminus_elaborator/src/elaboration.rs Elaboration locals",
+        "no answer: the place of each local in scope",
+    ),
+    (
+        "luminus_elaborator/src/elaboration.rs Elaboration premises",
+        "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`operators.rs`, `from_table`); an unknown is made once in a block, and one an attempt gave up is dead and never asked again",
+    ),
+    (
+        "luminus_elaborator/src/elaboration.rs Elaboration rule_mentions",
+        "no answer: the mention of the lemma of each rule of computation a comparison read, written once into the block",
+    ),
+    (
+        "luminus_elaborator/src/elaboration.rs Elaboration decided",
+        "no answer: the members decided while the block is written, which the block states",
+    ),
+    (
+        "luminus_elaborator/src/elaboration.rs OfStatement ends_at",
+        "no answer: the part in work each block, `match` or loop ends, by its node",
+    ),
+    (
+        "luminus_elaborator/src/logs.rs Logs as_written",
+        "no answer: the text a local bound with no name was written as",
+    ),
+    (
+        "luminus_elaborator/src/logs.rs Logs kept_decisions",
+        "no answer: the hypotheses of the scope a hole that waits is decided again from, kept when it waited",
+    ),
+    (
+        "luminus_elaborator/src/logs.rs Logs hole_fails",
+        "no answer: what a hole a part left to the stages says where it fails",
+    ),
+    (
+        "luminus_elaborator/src/logs.rs Logs reserved",
+        "no answer: what the part of a statement reserved in front gave once walked",
+    ),
+    (
+        "luminus_elaborator/src/logs.rs Logs cells",
+        "no answer: the cell of each local with an address in scope",
+    ),
+    (
+        "luminus_elaborator/src/unify.rs Hypotheses by_head",
+        "an answer read again: each hypothesis under the binder it was entered for, read where that binder's `Stamp` holds (`Indexed`)",
+    ),
+    (
+        "luminus_elaborator/src/unify.rs Hypotheses by_side",
+        "an answer read again, as `by_head`",
+    ),
+    (
+        "luminus_elaborator/src/unify.rs Hypotheses by_result_head",
+        "an answer read again, as `by_head`",
+    ),
+    (
+        "luminus_elaborator/src/unify.rs Hypotheses by_token_head",
+        "an answer read again, as `by_head`",
+    ),
+    (
+        "luminus_elaborator/src/unify.rs Hypotheses by_root",
+        "an answer read again, as `by_head`",
+    ),
+    (
+        "luminus_elaborator/src/unify.rs Hypotheses defined_by",
+        "an answer read again, as `by_head`",
+    ),
+    (
+        "luminus_elaborator/src/unify.rs Hypotheses defined_under",
+        "an answer read again, as `by_head`",
+    ),
+    (
+        "luminus_elaborator/src/loops.rs Dependents of",
+        "an answer read again: the locals whose types name a local, read off the mentions as written, which no refinement gives; read while its binder stands (`indexed`)",
+    ),
+];
 
 /// The fields of a struct, or of the list of the `logs!` macro, whose
-/// type is a table (`Map`, `Set`, `Keyed`) that names `Value`: each as
-/// `file struct field`. Field types are read at depth zero of their
+/// type is a table (`Map`, `Set`, `Keyed`): each as `file struct field`. Field types are read at depth zero of their
 /// brackets, so one written over several lines is one.
-fn tables_of_values(name: &str, owner: &str, body: &str) -> Vec<String> {
+fn tables_of(name: &str, owner: &str, body: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut depth = 0_i32;
     let mut field = String::new();
@@ -1684,7 +1782,6 @@ fn tables_of_values(name: &str, owner: &str, body: &str) -> Vec<String> {
             if ["Map<", "Set<", "Keyed<"]
                 .iter()
                 .any(|table| type_.contains(table))
-                && type_.contains("Value")
             {
                 found.push(format!("{name} {owner} {field_name}"));
             }
@@ -1717,7 +1814,7 @@ fn body_of<'t>(text: &'t str, opening: &str) -> Option<&'t str> {
 }
 
 #[test]
-fn every_table_of_values_of_the_elaborator_is_listed() {
+fn every_table_of_the_elaborator_is_listed() {
     let mut found = Vec::new();
     for file in sources() {
         let name = name_of(&file);
@@ -1729,9 +1826,11 @@ fn every_table_of_values_of_the_elaborator_is_listed() {
             ("Elaboration", "pub(crate) struct Elaboration<'s>"),
             ("OfStatement", "pub(crate) struct OfStatement<'s>"),
             ("Logs", "logs! "),
+            ("Hypotheses", "pub(crate) struct Hypotheses"),
+            ("Dependents", "pub(crate) struct Dependents"),
         ] {
             if let Some(body) = body_of(&text, opening) {
-                found.extend(tables_of_values(&name, owner, body));
+                found.extend(tables_of(&name, owner, body));
             }
         }
     }
