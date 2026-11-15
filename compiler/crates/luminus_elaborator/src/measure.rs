@@ -83,7 +83,7 @@ use luminus_kernel::{
 };
 use luminus_terms::{Member, Unknown};
 
-use crate::deciders::Failure;
+use crate::deciders::{Failure, Quietly};
 use crate::elaboration::{Ck, Elab, Elaboration};
 use crate::names::{At, Place};
 use crate::roles::Role;
@@ -1073,10 +1073,13 @@ fn below(
     let goal = check.parameter(&binders)?;
     let (hole, typed) = check.hole_of(goal)?;
     match crate::deciders::hole_quietly(check, hole, goal, call.at)? {
-        Ok(()) => {}
-        Err(Some(Failure::Refuted { values, .. })) => return Ok(Err(Err(values))),
-        Err(None) => return Ok(Err(Err(String::new()))),
-        Err(Some(Failure::Stopped(budget))) => return Ok(Err(Ok(budget))),
+        Quietly::Proved(()) => {}
+        Quietly::Failed(Failure::Refuted(refutation)) => {
+            return Ok(Err(Err(refutation.values().to_owned())));
+        }
+        // Not read yet: a blocked answer is taken as none.
+        Quietly::Blocked | Quietly::NoAnswer => return Ok(Err(Err(String::new()))),
+        Quietly::Failed(Failure::Stopped(budget)) => return Ok(Err(Ok(budget))),
     }
     let smaller = check.value(&typed)?;
     let passed = check
@@ -1289,8 +1292,9 @@ fn step_at(
     let (hole, _) = check.hole_of(goal)?;
     Ok(
         match crate::deciders::hole_quietly(check, hole, goal, call.at)? {
-            Ok(()) => Step::Down,
-            Err(_) => Step::Other,
+            Quietly::Proved(()) => Step::Down,
+            // Not read yet: a blocked answer is taken as none.
+            Quietly::Failed(_) | Quietly::Blocked | Quietly::NoAnswer => Step::Other,
         },
     )
 }
@@ -1397,7 +1401,10 @@ fn nested_fuel(
         };
         let goal = library_value(check, Role::Objective, &[rest_type])?;
         let (hole, typed) = check.hole_of(goal)?;
-        if crate::deciders::hole_quietly(check, hole, goal, place.at)?.is_err() {
+        if !matches!(
+            crate::deciders::hole_quietly(check, hole, goal, place.at)?,
+            Quietly::Proved(())
+        ) {
             return Ok(None);
         }
         let objective = check.value(&typed)?;

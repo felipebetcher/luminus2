@@ -976,13 +976,16 @@ pub struct Region<U> {
     /// `Pending::Opening`). Read only through `since` and `keeps`.
     dependent: u32,
     /// Each unknown a read found unsolved where a rule needed its value,
-    /// in the order met, the same one met again in a row noted once. It
+    /// in the order met: one met again is noted again, since a reading
+    /// that began between the two reads it too. It
     /// is written in one place, where evaluation gives back a value whose
     /// head is such an unknown (`State::force`, `machine`), so no rule
     /// notes one by hand; a reading reads it from where it began
-    /// (`Check::reads`). Cut back by a rollback, and emptied by whoever
-    /// drives the rules where no reading is open (`forget_met`). The
-    /// kernel's own run has no unknown and never writes it.
+    /// (`Check::rests_on`). A rollback leaves it: what an attempt given up
+    /// read is what its answer, which leaves it, rests on; whoever drives
+    /// the rules drops the unknowns the attempt made (`keep_met`), and
+    /// empties it where no reading is open (`forget_met`). The kernel's
+    /// own run has no unknown and never writes it.
     met: Vec<U>,
     /// Every refinement made, each under the one it was made under.
     refinements: Table<RefinementNode<U>>,
@@ -997,7 +1000,6 @@ pub(crate) struct RegionMark<U> {
     ran: usize,
     settled: u64,
     dependent: u32,
-    met: usize,
     refined: Option<Refinement<U>>,
     refinements: usize,
     provisional: Vec<crate::rules::action::Leaned<U>>,
@@ -1211,7 +1213,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             written,
             collecting: _,
             dependent,
-            met,
+            met: _,
             refinements,
             in_force: _,
         } = self;
@@ -1221,7 +1223,6 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             ran: ran_before.len(),
             settled: *settled,
             dependent: *dependent,
-            met: met.len(),
             refined: self.in_force.last().map(|in_force| in_force.refinement),
             refinements: refinements.len(),
             provisional: provisional.clone(),
@@ -1274,7 +1275,6 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.release(&mark.lengths);
         self.settled = mark.settled;
         self.dependent = mark.dependent;
-        self.met.truncate(mark.met);
         self.refinements.truncate(mark.refinements);
         self.provisional = mark.provisional;
         self.written.truncate(mark.written);
@@ -1329,18 +1329,34 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.met.get(start.met as usize..).unwrap_or(&[])
     }
 
+    /// How many unknowns were noted, for a trial of conversion to take
+    /// back what it read (`unmet`).
+    pub(crate) fn met_length(&self) -> usize {
+        self.met.len()
+    }
+
+    /// Takes back the unknowns noted since `length`: a trial of
+    /// conversion given up, whose reads no answer rests on.
+    pub(crate) fn unmet(&mut self, length: usize) {
+        self.met.truncate(length);
+    }
+
     /// Notes an unknown a read found unsolved where a rule needed its
     /// value. O(1).
     pub(crate) fn met(&mut self, unknown: U) {
-        if self.met.last() != Some(&unknown) {
-            self.met.push(unknown);
-        }
+        self.met.push(unknown);
     }
 
     /// Forgets what was met: no reading is open, as at the head of a
     /// statement of whoever drives the rules.
     pub(crate) fn forget_met(&mut self) {
         self.met.clear();
+    }
+
+    /// Keeps of what was met the unknowns `keep` answers for: those that
+    /// outlive an attempt given up. O(what was met).
+    pub(crate) fn keep_met(&mut self, keep: impl Fn(U) -> bool) {
+        self.met.retain(|&unknown| keep(unknown));
     }
 
     /// Notes that an opening read what may rest on a refinement: a

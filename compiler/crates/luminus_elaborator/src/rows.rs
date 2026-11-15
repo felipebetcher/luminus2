@@ -2262,8 +2262,13 @@ fn respected(
     // A hole the checker decides, under the two values and the proof
     // that they are related (`language/proofs.md`, Decided equality).
     let (hole, typed) = check.hole_of(goal)?;
-    if crate::deciders::hole_quietly(check, hole, goal, at_node(node))?.is_ok() {
-        return Ok(typed);
+    match crate::deciders::hole_quietly(check, hole, goal, at_node(node))? {
+        crate::deciders::Quietly::Proved(()) => return Ok(typed),
+        // What it read waits on an unknown: the hole is left to the
+        // stages of the end of the statement, which decide it once the
+        // unknown is solved, or report it when the definition ends.
+        crate::deciders::Quietly::Blocked => return Ok(typed),
+        crate::deciders::Quietly::Failed(_) | crate::deciders::Quietly::NoAnswer => {}
     }
     check.run_mut().unknowns.entry_mut(hole).dead = true;
     Err(check.run_mut().error(

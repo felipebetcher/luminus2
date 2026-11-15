@@ -1334,15 +1334,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
         self.pending.extend(first);
         let mut result = self.turns(run, base, outermost, control);
-        match result {
-            // A value that waits on an unsolved unknown is noted for
-            // whoever reads it (`Region::met`).
-            Ok(value) => {
-                if let Some(unknown) = self.flexible(value) {
-                    self.region.met(unknown);
-                }
-            }
-            Err(_) => self.pending.truncate(base),
+        if result.is_err() {
+            self.pending.truncate(base);
         }
         if outermost {
             self.running = false;
@@ -2735,7 +2728,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             match kept {
                 Some(kept) => value = kept,
                 None => {
-                    return self.machine(run, Some(Pending::Forcing), Control::Return(value));
+                    let forced =
+                        self.machine(run, Some(Pending::Forcing), Control::Return(value))?;
+                    return Ok(self.read(forced));
                 }
             }
         }
@@ -3133,7 +3128,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         elimination: Elimination,
     ) -> Result<Value<U>, Wrong> {
         let waiting = Pending::Eliminate(elimination);
-        self.machine(run, Some(waiting), Control::Return(value))
+        let value = self.machine(run, Some(waiting), Control::Return(value))?;
+        Ok(self.read(value))
     }
 
     /// The value with definitions and bindings opened until its head is
@@ -3144,7 +3140,20 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         value: Value<U>,
     ) -> Result<Value<U>, Wrong> {
         let opening = self.opening();
-        self.machine(run, Some(opening), Control::Return(value))
+        let value = self.machine(run, Some(opening), Control::Return(value))?;
+        Ok(self.read(value))
+    }
+
+    /// A value a rule reads the head of, given back: where that head is
+    /// an unsolved unknown, the unknown is noted for whoever reads it
+    /// (`Region::met`). The one place a read notes one, but for `force`
+    /// of an unknown itself. Evaluating a term to an unknown reads
+    /// nothing of it, and notes nothing.
+    fn read(&mut self, value: Value<U>) -> Value<U> {
+        if let Some(unknown) = self.flexible(value) {
+            self.region.met(unknown);
+        }
+        value
     }
 
     /// An opening that begins here.

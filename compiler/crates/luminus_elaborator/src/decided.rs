@@ -253,17 +253,17 @@ fn from_hypotheses(
                 hypotheses,
             );
             let shown = shown(check, &reading, &values);
-            Ok(Answer::Fails(Failure::Refuted {
+            Ok(Answer::Fails(Failure::refuted_by(
                 code,
                 message,
-                values: shown,
-                read: atoms_read(&reading),
-                splits: undecided
+                shown,
+                atoms_read(&reading),
+                undecided
                     .into_iter()
                     .map(crate::deciders::Split::Condition)
                     .chain(splits)
                     .collect(),
-            }))
+            )))
         }
         Searched::Stopped => Ok(Answer::Fails(Failure::Stopped(
             luminus_kernel::Budget::Operations,

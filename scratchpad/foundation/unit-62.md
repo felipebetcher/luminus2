@@ -89,20 +89,36 @@ path, so this design keeps the record where the kernel already keeps
 reads that can change: in the region, beside `dependent`.
 
 - `Region::met: Vec<U>` holds each unknown that a read found unsolved
-  where a rule needed its value. It is written in one place: `State::force`
-  and the machine where they give back a value whose head is an unsolved
-  unknown. Every rule reads values through them, so no rule notes
-  anything by hand. `rule_waits` goes with its eleven setters and three
-  save-and-restore sites.
+  where a rule reads its head. It is written in one place,
+  `State::read`, where `weak_head`, `force` and `eliminate_value` give
+  back a value whose head is an unsolved unknown. Every rule reads heads
+  through them, so no rule notes anything by hand. Evaluating a term to
+  an unknown reads nothing of it and notes nothing. Noting every exit of
+  the machine made `waits_on` wait on an argument that merely is an
+  unknown (`memory/filled.lus`). An unknown met again is noted again:
+  dropping repeats in a row hid it from a reading that began between the
+  two (`arithmetic/waits_before_cases.lus`). `rule_waits` goes with its
+  eleven setters and three save-and-restore sites.
+- A probe of a turn of conversion that only accepts or only ends the
+  turn (`single`, `linear_one`, `array_as_cells`, `held_against_number`),
+  and a comparison tried first and passed over (`passed_over`), take back
+  what they read (`Region::unmet`): the answer comes of what follows.
+  Agda takes its blocker from reducing the two sides alone (`reduceB` in
+  `compareAtom`), which this follows. A probe that forgets leaves a
+  difference stuck, never a wrong "no". A trial whose own answer is
+  given (`atoms_compared`, the arguments of two mentions) keeps its
+  reads.
 - A reading begins with `Region::since() -> Since`, now the counter of
   refinement reads and the length of `met`, 8 bytes and `Copy`. It ends
   with `Region::reads(since) -> Reads`: whether it read a refinement,
   the deepest one in force it read, and the first unknown met since that
   is still unsolved. A `Since` is a value, so nested readings need no
   saving and restoring.
-- `met` is cut back at a rollback, by its length, and emptied by the
-  elaborator's driver at the head of a statement and of each stage,
-  where no reading is open. The kernel's own run has no unknown, so it
+- A rollback leaves `met`: what an attempt given up read is what its
+  answer, which leaves it, rests on (`waits_before_cases.lus`: the
+  arithmetic runs in an attempt). The elaborator's `give_up` drops the
+  unknowns the attempt made (`keep_met`), and the head of each top-level
+  statement empties it, where no reading is open. The kernel's own run has no unknown, so it
   never writes `met`.
 
 **Cost.** Where nothing is open, which is nearly always: a reading costs
@@ -270,11 +286,33 @@ The coordinator allows steps here. Each step lands whole and passing.
 3. **`Kept`, the attempt, the message.** Rows 2, the first net of 3,
    and 6.
 
+## Handed to steps 2 and 3
+
+- Step 2: a question asked inside a decider: `quietly` and
+  `hole_quietly` refuse while a goal is decided, and a lookup of
+  hypotheses takes the `&Goal` (review, "What refuses each kind"; agreed
+  with #494, #1013 changes what a `Goal` holds).
+- Step 2: one budget of the search made only by the driver
+  (`decided.rs:295` runs on `check.limits()` by value, a fresh budget
+  outside `Searching`; traced by unit 64).
+- Step 2: `operators.rs`, a comparison takes an operand whose type
+  waits as having none and picks `Natural` (from unit 30:
+  `g = ghost function () -> Type { y = _; y < 3 };`).
+- Step 3: `is_closed` and `closed_as_they_stand` read a binding through,
+  refined or not, and `unfold_compared` keeps a cell only where nothing
+  refined was read (from unit 63:
+  `audit/library/programs/filled_slice_kernel.lus`, LUS7001).
+- Step 3: an instance looked up as absent where the table holds a failure
+  or is still being filled answers through a "no" with its record (from
+  unit 20, c1995a56).
+
 ## What other units meet
 
 - `Conversion::Different` takes `(_)` in a pattern, and is built only
   by `Check::different` or `different_since`. `rule_waits` is gone: a
-  rule that waits needs to do nothing.
+  rule that waits needs to do nothing. A step of `convert.rs` that tries
+  something first and goes on where it fails takes back what it read
+  (`Region::unmet`).
 - A decider builds a failure with `Failure::refuted(..)`, never with a
   struct literal. A failure that read an unsolved unknown waits, by the
   driver.

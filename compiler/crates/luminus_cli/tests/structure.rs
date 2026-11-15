@@ -794,6 +794,17 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // That two values differ whatever is solved later is said in one
+    // place, from what the reading that found it read: stuck where it
+    // met an unknown not solved yet (`convert.rs`, `No`).
+    (
+        "No { made",
+        "luminus_kernel/",
+        &[(
+            "luminus_kernel/src/rules/convert.rs method different_after",
+            "the one maker of a difference, from the reading that found it",
+        )],
+    ),
 ];
 
 /// The integer constants of the sources, by file, each group with

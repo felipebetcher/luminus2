@@ -699,8 +699,11 @@ pub(crate) fn prove(check: &mut Ck<'_>, node: Node, goal: Value<Unknown>) -> Ela
         match crate::deciders::quietly(check, goal, Some(at_node(node)), None)? {
             Quietly::Proved(proof) => Proved::Yes(proof),
             Quietly::Failed(Failure::Stopped(budget)) => Proved::Stopped(budget),
-            Quietly::Failed(Failure::Refuted { values, .. }) => Proved::No(values),
-            Quietly::Open => Proved::No(String::new()),
+            Quietly::Failed(Failure::Refuted(refutation)) => {
+                Proved::No(refutation.values().to_owned())
+            }
+            // Not read yet: a blocked answer is taken as none.
+            Quietly::Blocked | Quietly::NoAnswer => Proved::No(String::new()),
         },
     )
 }

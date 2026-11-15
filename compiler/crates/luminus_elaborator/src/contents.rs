@@ -267,24 +267,10 @@ fn failed(answer: Answer) -> Answer {
     match answer {
         Answer::Waits(on) => Answer::Waits(on),
         Answer::Fails(failure @ Failure::Stopped(_)) => Answer::Fails(failure),
-        Answer::Fails(Failure::Refuted { read, splits, .. }) => {
-            let Answer::Fails(Failure::Refuted {
-                code,
-                message,
-                values,
-                ..
-            }) = not_full()
-            else {
-                return not_full();
-            };
-            Answer::Fails(Failure::Refuted {
-                code,
-                message,
-                values,
-                read,
-                splits,
-            })
-        }
+        Answer::Fails(Failure::Refuted(part)) => match not_full() {
+            Answer::Fails(said) => Answer::Fails(part.restated(said)),
+            other => other,
+        },
         Answer::Proved(_) | Answer::NotMine => not_full(),
     }
 }

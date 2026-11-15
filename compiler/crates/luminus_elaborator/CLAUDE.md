@@ -66,7 +66,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   refinement, a function type opened, the proof found as parts and
   written once (`Goal::part`, `Goal::named_part`, a part of function type
   under its binders), the rules of the goal's head, the wait, the
-  contradiction, cases and the failure.
+  contradiction, cases and the failure. A failure is built only there
+  (`Failure::refuted`), and the driver takes it as one only where nothing
+  its reading met waits on an unknown not solved yet; otherwise it
+  waits, asked quietly too (`Quietly::Blocked`).
 - `definition`: `elaborate`, the statements of a block into a frozen
   block that the kernel admits.
 - `disjunction`: the decider of a goal whose constructors hold only

@@ -199,22 +199,49 @@ fn moved(part: &mut ProofPart, offset: usize) {
 
 /// Why a goal is not proved.
 pub(crate) enum Failure {
-    /// It does not hold: its error, and the values under which it fails
-    /// as a clause of a message shows them, where it has some.
-    Refuted {
-        code: Code,
-        message: Message,
-        values: String,
-        /// The values the decider read that wait on what it cannot see
-        /// into, as the atoms of a reading: where a proof by cases looks
-        /// first (`cases.rs`). Empty where it reports none.
-        read: Vec<Value<Unknown>>,
-        /// The splits the decider names, which cases takes before any
-        /// other (`cases.rs`).
-        splits: Vec<Split>,
-    },
+    /// It does not hold, as far as the decider read.
+    Refuted(Refutation),
     /// The search spent this budget: nothing is known of the goal.
     Stopped(Budget),
+}
+
+/// That a goal does not hold, as a decider read it: made only here, by
+/// `Failure::refuted` and `refuted_by`, and taken by the driver as
+/// the answer only where nothing it read waits on an unknown not solved
+/// yet (`proved`, `blocked`): a "no" of what is still open is a wait.
+pub(crate) struct Refutation {
+    code: Code,
+    message: Message,
+    /// The values under which it fails, as a clause of a message shows
+    /// them, where it has some.
+    values: String,
+    /// The values the decider read that wait on what it cannot see
+    /// into, as the atoms of a reading: where a proof by cases looks
+    /// first (`cases.rs`). Empty where it reports none.
+    read: Vec<Value<Unknown>>,
+    /// The splits the decider names, which cases takes before any
+    /// other (`cases.rs`).
+    splits: Vec<Split>,
+}
+
+impl Refutation {
+    /// The values under which it fails, as a clause of a message.
+    pub(crate) fn values(&self) -> &str {
+        &self.values
+    }
+
+    /// The failure `as_` says, with what this one read and the splits it
+    /// named: a goal that fails where a part of it did, said as its own.
+    pub(crate) fn restated(self, as_: Failure) -> Failure {
+        match as_ {
+            Failure::Refuted(said) => Failure::Refuted(Self {
+                read: self.read,
+                splits: self.splits,
+                ..said
+            }),
+            stopped @ Failure::Stopped(_) => stopped,
+        }
+    }
 }
 
 impl Failure {
@@ -223,30 +250,42 @@ impl Failure {
     /// made.
     pub(crate) fn given_up(self) -> Self {
         match self {
-            Self::Refuted {
+            Self::Refuted(Refutation {
                 code,
                 message,
                 values,
                 ..
-            } => Self::Refuted {
+            }) => Self::Refuted(Refutation {
                 code,
                 message,
                 values,
                 read: Vec::new(),
                 splits: Vec::new(),
-            },
+            }),
             stopped @ Self::Stopped(_) => stopped,
         }
     }
 
     pub(crate) fn refuted(code: Code, message: Message) -> Self {
-        Self::Refuted {
+        Self::refuted_by(code, message, String::new(), Vec::new(), Vec::new())
+    }
+
+    /// A refutation with the values it fails under, the values it read
+    /// that wait, and the splits it names.
+    pub(crate) fn refuted_by(
+        code: Code,
+        message: Message,
+        values: String,
+        read: Vec<Value<Unknown>>,
+        splits: Vec<Split>,
+    ) -> Self {
+        Self::Refuted(Refutation {
             code,
             message,
-            values: String::new(),
-            read: Vec::new(),
-            splits: Vec::new(),
-        }
+            values,
+            read,
+            splits,
+        })
     }
 }
 
@@ -647,14 +686,18 @@ pub(crate) fn decide(
     })
 }
 
-/// What a goal asked quietly gave.
-pub(crate) enum Quietly {
+/// What a goal asked quietly gave: its proof, `P`, or why there is none.
+pub(crate) enum Quietly<P = Value<Unknown>> {
     /// Its proof.
-    Proved(Value<Unknown>),
-    /// It fails, or nothing is known of it.
+    Proved(P),
+    /// It fails, or the search spent its budget.
     Failed(Failure),
-    /// No decider answers it, or it waits.
-    Open,
+    /// What it read waits on an unknown not solved yet: no answer yet,
+    /// which may be one once it is solved. Whoever asked says what
+    /// it does meanwhile, and never takes it for a failure.
+    Blocked,
+    /// No decider answers it.
+    NoAnswer,
 }
 
 /// A hole the caller made, of the type `goal`, decided quietly where the
@@ -665,14 +708,15 @@ pub(crate) fn hole_quietly(
     hole: Unknown,
     goal: Value<Unknown>,
     at: At,
-) -> Elab<Result<(), Option<Failure>>> {
+) -> Elab<Quietly<()>> {
     let outcome = in_own_scope(check, hole, |check, own| {
         run(check, own, goal, at, When::Quietly, None)
     })?;
     Ok(match outcome {
-        Outcome::Solved => Ok(()),
-        Outcome::Failed(failure) => Err(Some(failure)),
-        Outcome::Open(_) => Err(None),
+        Outcome::Solved => Quietly::Proved(()),
+        Outcome::Failed(failure) => Quietly::Failed(failure),
+        Outcome::Open(Some(_)) => Quietly::Blocked,
+        Outcome::Open(None) => Quietly::NoAnswer,
     })
 }
 
@@ -687,6 +731,9 @@ pub(crate) fn quietly(
     at: Option<At>,
     given: Option<&[(Value<Unknown>, Value<Unknown>)]>,
 ) -> Elab<Quietly> {
+    // An unknown the attempt makes is gone once it is given up: what
+    // waits on one waits on nothing that outlives the attempt.
+    let older = check.run().unknowns.len();
     let trial = crate::elaboration::attempt(check);
     let given: Option<Given> = given.map(Into::into);
     let made = (|| {
@@ -700,11 +747,12 @@ pub(crate) fn quietly(
     let answer = match made {
         Ok((Outcome::Solved, typed)) => match check.value(&typed) {
             Ok(value) => Quietly::Proved(value),
-            Err(_) => Quietly::Open,
+            Err(_) => Quietly::NoAnswer,
         },
         // The attempt is given up below.
         Ok((Outcome::Failed(failure), _)) => Quietly::Failed(failure.given_up()),
-        Ok((Outcome::Open(_), _)) | Err(crate::elaboration::Stop::Refusal(_)) => Quietly::Open,
+        Ok((Outcome::Open(Some(on)), _)) if on.index() < older => Quietly::Blocked,
+        Ok((Outcome::Open(_), _)) | Err(crate::elaboration::Stop::Refusal(_)) => Quietly::NoAnswer,
         Err(stop) => return Err(crate::elaboration::stopped(check, trial, stop)),
     };
     match answer {
@@ -828,12 +876,6 @@ fn asked_and_written(
                 if when == When::Quietly {
                     return Ok(Outcome::Failed(failure));
                 }
-                let scope = goal.scope(check)?;
-                if when == When::Statement
-                    && let Some(on) = waiting_on(check, own.unknown(), goal.type_(), &scope)?
-                {
-                    return Ok(waits(check, own, at, when, Some(&scope), on));
-                }
                 Err(reported(check, own.unknown(), at, failure))
             }
         };
@@ -857,6 +899,32 @@ pub(crate) fn proved(
     decider: Option<(Role, Decider)>,
     when: When,
 ) -> Elab<Asked> {
+    let start = check.reading_starts();
+    let asked = proved_from(check, goal, decider, when, start)?;
+    Ok(match asked.answer {
+        Answer::Fails(Failure::Refuted(_)) if when != When::Last => {
+            match check.met_unsolved(start, Some(goal.hole())) {
+                Some(on) => Asked {
+                    answer: Answer::Waits(on),
+                    of_head: None,
+                },
+                None => asked,
+            }
+        }
+        _ => asked,
+    })
+}
+
+/// `proved`, its reading begun at `start`: a refutation found where what
+/// was read since waits on an unknown not solved yet is no answer yet, so
+/// it is not split by cases, and `proved` makes it the wait.
+fn proved_from(
+    check: &mut Ck<'_>,
+    goal: &Goal<'_>,
+    decider: Option<(Role, Decider)>,
+    when: When,
+    start: luminus_kernel::ReadingStart,
+) -> Elab<Asked> {
     let answer = asked(check, goal, decider)?;
     // The closure in work asks the arithmetic alone.
     let further = !check.run().closing
@@ -878,20 +946,19 @@ pub(crate) fn proved(
             of_head: Some(answer),
         });
     }
-    // A failure where the goal or a hypothesis reads an unknown not
-    // solved yet is no answer yet: the hole waits on it, and is asked
-    // again once it is solved (`run`). Cases are asked of an answer.
-    if when == When::Statement {
-        let scope = goal.scope(check)?;
-        if waiting_on(check, goal.hole(), goal.type_(), &scope)?.is_some() {
-            return Ok(Asked {
-                answer,
-                of_head: None,
-            });
-        }
+    // A failure that read an unknown not solved yet is no answer yet:
+    // the hole waits on it (`proved`), and is asked again once it is
+    // solved. Cases are asked of an answer.
+    if when != When::Last && check.met_unsolved(start, Some(goal.hole())).is_some() {
+        return Ok(Asked {
+            answer,
+            of_head: None,
+        });
     }
     let (read, splits) = match &answer {
-        Answer::Fails(Failure::Refuted { read, splits, .. }) => (read.clone(), splits.clone()),
+        Answer::Fails(Failure::Refuted(Refutation { read, splits, .. })) => {
+            (read.clone(), splits.clone())
+        }
         _ => (Vec::new(), Vec::new()),
     };
     Ok(
@@ -1092,10 +1159,7 @@ fn asked(check: &mut Ck<'_>, goal: &Goal<'_>, decider: Option<(Role, Decider)>) 
             answer => answer,
         },
     };
-    if !matches!(
-        answer,
-        Answer::Fails(Failure::Refuted { .. }) | Answer::NotMine
-    ) {
+    if !matches!(answer, Answer::Fails(Failure::Refuted(_)) | Answer::NotMine) {
         return Ok(answer);
     }
     // Where the head does not prove the goal, the rules the library
@@ -1106,19 +1170,10 @@ fn asked(check: &mut Ck<'_>, goal: &Goal<'_>, decider: Option<(Role, Decider)>) 
         Err(undecided) => {
             let splits = undecided.into_iter().map(Split::Condition);
             match answer {
-                Answer::Fails(Failure::Refuted {
-                    code,
-                    message,
-                    values,
-                    read,
-                    splits: named,
-                }) => Answer::Fails(Failure::Refuted {
-                    code,
-                    message,
-                    values,
-                    read,
-                    splits: named.into_iter().chain(splits).collect(),
-                }),
+                Answer::Fails(Failure::Refuted(mut refutation)) => {
+                    refutation.splits.extend(splits);
+                    Answer::Fails(Failure::Refuted(refutation))
+                }
                 other => other,
             }
         }
@@ -1347,23 +1402,11 @@ pub(crate) fn first_failure(first: Answer, second: Answer) -> Answer {
         (_, proved @ Answer::Proved(_)) => proved,
         (_, stopped @ Answer::Fails(Failure::Stopped(_))) => stopped,
         (
-            Answer::Fails(Failure::Refuted {
-                code,
-                message,
-                values,
-                read,
-                mut splits,
-            }),
-            Answer::Fails(Failure::Refuted { splits: more, .. }),
+            Answer::Fails(Failure::Refuted(mut first)),
+            Answer::Fails(Failure::Refuted(Refutation { splits: more, .. })),
         ) => {
-            splits.extend(more);
-            Answer::Fails(Failure::Refuted {
-                code,
-                message,
-                values,
-                read,
-                splits,
-            })
+            first.splits.extend(more);
+            Answer::Fails(Failure::Refuted(first))
         }
         (failed @ Answer::Fails(_), _) => failed,
         (_, second) => second,
@@ -1508,25 +1551,6 @@ fn waits(
     Outcome::Open(Some(on))
 }
 
-/// The unknown a goal that failed may be decided again once it is solved:
-/// one the goal holds, or the type of a hypothesis, which nothing read.
-/// O(the hypotheses).
-fn waiting_on(
-    check: &mut Ck<'_>,
-    hole: Unknown,
-    goal: Value<Unknown>,
-    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
-) -> Elab<Option<Unknown>> {
-    for type_ in std::iter::once(goal).chain(hypotheses.iter().map(|(_, type_)| *type_)) {
-        if let Some(held) = check.unknown_held(type_)?
-            && held != hole
-        {
-            return Ok(Some(held));
-        }
-    }
-    Ok(None)
-}
-
 /// The error of a failure, where the hole stands. Where the checker
 /// computes the part that owes a goal of arithmetic or of equality, the
 /// part is stuck at the operation that owes it, and that is the one error
@@ -1539,7 +1563,7 @@ fn reported(
     failure: Failure,
 ) -> crate::elaboration::Stop {
     let (code, message) = match failure {
-        Failure::Refuted { code, message, .. } => (code, message),
+        Failure::Refuted(Refutation { code, message, .. }) => (code, message),
         Failure::Stopped(budget) => (
             Code::BudgetPassed,
             crate::elaboration::passed("the search for this goal", budget),

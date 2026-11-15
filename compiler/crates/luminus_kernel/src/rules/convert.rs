@@ -165,7 +165,9 @@ use crate::rules::value::{
 /// That two values differ whatever is solved later: only
 /// `Check::different_since` makes one.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct No(());
+pub struct No {
+    made: (),
+}
 
 /// What a reading rested on that may change (`Check::rests_on`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -175,6 +177,15 @@ pub struct RestsOn<U> {
     /// An unknown it met where it needed its value, not solved yet: its
     /// answer may change once the unknown is.
     pub unknown: Option<U>,
+}
+
+/// A mark of what a comparison that is tried keeps (`trial`): the facts
+/// about levels, the pairs found equal and the unknowns met.
+#[derive(Clone, Copy)]
+struct Trial {
+    facts: usize,
+    pairs: usize,
+    met: usize,
 }
 
 /// The reading of the turn of conversion in work (`compare_pairs`), and
@@ -403,14 +414,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn rests_on(&self, start: crate::rules::value::ReadingStart) -> RestsOn<R::Unknown> {
         RestsOn {
             refined: self.state.region.read_refined_since(start),
-            unknown: self
-                .state
-                .region
-                .met_since(start)
-                .iter()
-                .copied()
-                .find(|&unknown| self.run.solution(unknown).is_none()),
+            unknown: self.met_unsolved(start, None),
         }
+    }
+
+    /// The first unknown a reading that began at `start` met unsolved,
+    /// other than `other_than`, that is still not solved: what its
+    /// answer waits on. O(1) where it met none.
+    pub fn met_unsolved(
+        &self,
+        start: crate::rules::value::ReadingStart,
+        other_than: Option<R::Unknown>,
+    ) -> Option<R::Unknown> {
+        self.state
+            .region
+            .met_since(start)
+            .iter()
+            .copied()
+            .find(|&unknown| Some(unknown) != other_than && self.run.solution(unknown).is_none())
     }
 
     /// Where a reading begins, for `rests_on` and `different_since`.
@@ -424,43 +445,70 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.forget_met();
     }
 
+    /// Keeps of the unknowns met those `keep` answers for: an attempt
+    /// given up drops those it made, and keeps what its answer rests on.
+    pub fn keep_met(&mut self, keep: impl Fn(R::Unknown) -> bool) {
+        self.state.region.keep_met(keep);
+    }
+
     /// That two values differ, as the turn of conversion in work found:
     /// stuck where that turn met an unknown not solved yet, and in a
     /// turn that compares as written, which only says that the two are
     /// not shown one, different.
     pub(crate) fn different(&self) -> Conversion<R::Unknown> {
-        match self.comparing {
+        self.different_after(match self.comparing {
             Some(Comparing {
                 as_written: false,
                 start,
-            }) => self.different_since(start),
-            _ => Conversion::Different(No(())),
-        }
+            }) => Some(start),
+            _ => None,
+        })
     }
 
     /// That two values differ, as a reading that began at `start` found:
-    /// stuck where it met an unknown not solved yet. The one maker of
-    /// `No`.
+    /// stuck where it met an unknown not solved yet.
     pub fn different_since(
         &self,
         start: crate::rules::value::ReadingStart,
     ) -> Conversion<R::Unknown> {
-        match self.rests_on(start).unknown {
+        self.different_after(Some(start))
+    }
+
+    /// The one maker of `No`: stuck where the reading that began at
+    /// `start` met an unknown not solved yet, and different where it met
+    /// none or where there is no reading, a turn that compares as written.
+    fn different_after(
+        &self,
+        start: Option<crate::rules::value::ReadingStart>,
+    ) -> Conversion<R::Unknown> {
+        match start.and_then(|start| self.rests_on(start).unknown) {
             Some(unknown) => Conversion::Stuck(unknown),
-            None => Conversion::Different(No(())),
+            None => Conversion::Different(No { made: () }),
         }
     }
 
     /// A mark of what a comparison that is tried keeps: the facts about
     /// levels and the pairs found equal.
-    fn trial(&mut self) -> (usize, usize) {
-        (self.run.facts_mark(), self.state.region.equal.len())
+    fn trial(&mut self) -> Trial {
+        Trial {
+            facts: self.run.facts_mark(),
+            pairs: self.state.region.equal.len(),
+            met: self.state.region.met_length(),
+        }
     }
 
     /// Gives up what a comparison kept since a mark.
-    fn give_up(&mut self, (facts, pairs): (usize, usize)) {
-        self.run.facts_undo(facts);
-        self.state.region.equal.truncate(pairs);
+    fn give_up(&mut self, trial: Trial) {
+        self.run.facts_undo(trial.facts);
+        self.state.region.equal.truncate(trial.pairs);
+    }
+
+    /// Gives up a comparison tried first, whose answer is not the one
+    /// given: what it kept, and what it read, which no answer rests on,
+    /// since the answer comes of what is compared after it.
+    fn passed_over(&mut self, trial: Trial) {
+        self.give_up(trial);
+        self.state.region.unmet(trial.met);
     }
 
     fn compare_pairs(
@@ -492,8 +540,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             // Two proofs of one proposition, or two tokens, before either
             // is opened.
-            if self.state.shortcuts.single && self.single(left)? && self.single(right)? {
-                break;
+            if self.state.shortcuts.single {
+                // It only ends the turn: where it does not, what it read
+                // is no part of the answer.
+                let met = self.state.region.met_length();
+                if self.single(left)? && self.single(right)? {
+                    break;
+                }
+                self.state.region.unmet(met);
             }
             // An unknown is handed the other side as found, which it is
             // solved with: a call stays the call (`R::flexible`).
@@ -517,9 +571,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             if !linear_asked && (self.is_arithmetic(left) || self.is_arithmetic(right)) {
                 linear_asked = true;
+                // It only accepts: where it does not, what it read is no
+                // part of the answer the turn goes on to find.
+                let met = self.state.region.met_length();
                 if self.linear_one(left, right, mode != Mode::AsWritten)? == Some(true) {
                     break;
                 }
+                self.state.region.unmet(met);
             }
             match self.compare_heads(left, right, mode, fit)? {
                 Next::Answer(found) => {
@@ -635,10 +693,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // A held call whose arguments wait on an unknown, against a number,
         // where it is an atom until they are closed: it waits on the
         // unknown, as a call stuck on one does.
-        if mode != Mode::AsWritten
-            && let Some(unknown) = self.held_against_number(left, right)?
-        {
-            return Ok(Next::Answer(Conversion::Stuck(unknown)));
+        if mode != Mode::AsWritten {
+            let met = self.state.region.met_length();
+            if let Some(unknown) = self.held_against_number(left, right)? {
+                return Ok(Next::Answer(Conversion::Stuck(unknown)));
+            }
+            // Where it answers none, what it read is no part of the answer.
+            self.state.region.unmet(met);
         }
         // What a member with no body gives is read by a rule on it.
         if mode != Mode::AsWritten {
@@ -709,8 +770,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if !self.state.same_global(left.global(), right.global()) {
                     // An array is the list of its cells: it fits a list
                     // of the contents of its element.
-                    if fit && let Some(next) = self.array_as_cells(left, right, mode)? {
-                        return Ok(next);
+                    if fit {
+                        let met = self.state.region.met_length();
+                        if let Some(next) = self.array_as_cells(left, right, mode)? {
+                            return Ok(next);
+                        }
+                        self.state.region.unmet(met);
                     }
                     return Ok(Next::Answer(self.different()));
                 }
@@ -1082,7 +1147,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if same {
                     return Ok(Some(Conversion::Equal));
                 }
-                self.give_up(trial);
+                self.passed_over(trial);
             }
             self.state.rows_in_work.push([left, right]);
         }
@@ -1688,7 +1753,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if self.written_one(left, right, Mode::AsWritten)? == Conversion::Equal {
                 return Ok(Next::Answer(Conversion::Equal));
             }
-            self.give_up(trial);
+            self.passed_over(trial);
         }
         // Of two different heads the one that opens first is opened, and
         // both where neither comes first; of two of one head, both.

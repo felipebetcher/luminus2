@@ -312,17 +312,17 @@ pub(crate) fn closure(check: &mut Ck<'_>, goal: &deciders::Goal<'_>) -> Elab<Ans
                 }
                 Goal::Empty => Message::new("the hypotheses in scope do not contradict each other"),
             };
-            Answer::Fails(Failure::Refuted {
-                code: Code::EqualityHoleFails,
+            Answer::Fails(Failure::refuted_by(
+                Code::EqualityHoleFails,
                 message,
-                values: String::new(),
+                String::new(),
                 read,
-                splits: undecided
+                undecided
                     .into_iter()
                     .map(deciders::Split::Condition)
                     .chain(splits)
                     .collect(),
-            })
+            ))
         }
     })
 }

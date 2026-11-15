@@ -320,7 +320,7 @@ fn decided_equation(
     let decided = check
         .apart(|check| {
             let Some(goal) = equation_goal(check, at_node(node), [of, one, other])? else {
-                return Ok(crate::deciders::Quietly::Open);
+                return Ok(crate::deciders::Quietly::NoAnswer);
             };
             crate::deciders::quietly(check, goal, Some(at_node(node)), None)
         })

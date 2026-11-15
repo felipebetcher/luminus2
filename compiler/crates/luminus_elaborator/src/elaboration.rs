@@ -1363,6 +1363,10 @@ pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
     run.logs.truncate(attempt.logs);
     run.inversions.truncate(attempt.inversions);
     check.rollback(attempt.kernel);
+    // What the attempt read stays read, for the answer that leaves it;
+    // an unknown it made is gone with it.
+    let made = check.run().unknowns.len();
+    check.keep_met(|unknown| unknown.index() < made);
 }
 
 /// Ends an attempt that a stop ended: one that reported its error is

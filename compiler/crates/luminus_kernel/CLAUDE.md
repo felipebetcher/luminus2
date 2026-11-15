@@ -1120,6 +1120,19 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   filled (`unfold_compared`) is never opened through for that. Conversion asks
   `State::stepped` for the step, which makes it again where the cell
   holds the weak head.
+- What an answer read that may change is noted by the region in one
+  place, never by a rule: each unknown a read finds unsolved where a
+  rule reads its head (`Region::met`, written by `State::force`,
+  `weak_head` and `eliminate_value`), beside the reads that rest on a
+  refinement (`dependent`). A reading begins with
+  `Check::reading_starts` and ends with `rests_on`, so nested readings
+  save nothing. That two values differ whatever is solved later is made
+  by one function (`convert.rs`, `different_after`, the only maker of
+  `No`), from the reading of the turn of conversion in work: stuck where
+  it met an unknown not solved yet. A probe of a turn that only accepts,
+  and a comparison tried first and passed over, take back what they read
+  (`Region::unmet`), since the answer comes of what follows; one that
+  forgets leaves the difference stuck, never wrong.
 - A rule refuses with a `Wrong`, and never panics on a term: a term that
   cannot be typed is `Malformed`, and the bounds of a check give `Bound`.
 

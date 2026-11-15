@@ -583,7 +583,10 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     check.rollback(checkpoint);
     check.run_mut().writer.unsolve(unknown);
     assert_eq!(check.convert(unknown_value, one), Ok(Conversion::Equal));
-    assert_eq!(check.convert(sum, zero), Ok(Conversion::Different(_)));
+    assert!(matches!(
+        check.convert(sum, zero),
+        Ok(Conversion::Different(_))
+    ));
     assert_eq!(check.convert(sum, one), Ok(Conversion::Equal));
 }
 
