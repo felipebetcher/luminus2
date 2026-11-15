@@ -403,6 +403,19 @@ the trait's and the former's, is LUS1015. An instance whose definition
 failed keeps its slot at its declared type, assumed, so no other value takes
 its place.
 
+**From where an instance counts.** An instance is in the table from its
+statement on, as a name is in scope from the statement after the one that
+writes it: a block reads the instances of the blocks that stand before it,
+and those its own statements declared before the one in work. An instance
+declared ahead, `#[instance] order_of_natural: Order(Natural);`, counts from
+its declaration, so a definition that reads it before its body is written is a
+cycle written as any cycle of definitions. Which instance a binder or an
+operator takes depends on the type of its operands, which is known only once
+the statement is elaborated; were the instances of a module in the table for
+the whole module, that would be a mention the syntax does not show, and the
+blocks of a file could not be found before their types. So a use of the
+operation before its instance calls the operation by its name.
+
 **Coherence.** Modules form no cycle (LUS1003), and an `#[instance]` names
 both its trait and its former. So at most one module may write it: the one of
 the two that reaches the other. Two declarations of one trait at one former in
@@ -412,8 +425,18 @@ slot of the table is the one thing they both define.
 **Operators.** `+`, `-`, `*`, `/` and `%` at a type are the operation of the
 instance of `Addition`, `Subtraction`, `Multiplication`, `Division` and
 `Remainder` at that type. `<` and `<=` are `Less` and `LessOrEqual` of its
-`Order`. Where no sort is expected, a comparison is `decide` of the instance's
-decision. An operator stands only where its operation is erased or is an
+`Order`. Each is written as the definition the instance's field holds: the
+member its field calls, applied to the operands. Where no sort is expected, a
+comparison is the instance's decision: `less`, `less_or_equal`, `decide`
+and `differ` of the `DecidableOrder` and the `DecidableEquality` the table
+gives the type, and where it gives none, where nothing runs, `decide_less`,
+`decide_less_or_equal` and `decide_equal` of its `Order`. A field written
+`function` holds a function that runs at every instance
+([Where marks are written](theory.md#where-marks-are-written), Three kinds of function), and a `Decision` is data,
+so a decision of `DecidableOrder` runs: a number of the checker, which has no
+value in the program, has none, and its decisions are the `ghost` fields of
+its `Order`, a `ghost type`. So each type has one decision of each
+comparison. An operator stands only where its operation is erased or is an
 instruction of the backend's table: elsewhere it would be a hidden call, and
 is LUS2016, whose fix writes the call, `instance.sum(a = a, b = b)`.
 Where an operator stands, and at which type, is

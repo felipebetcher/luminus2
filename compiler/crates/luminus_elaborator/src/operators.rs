@@ -145,6 +145,28 @@ impl Domain {
 }
 
 impl Domain {
+    /// The former of the numbers of the domain, the head of their type.
+    fn former(self) -> Role {
+        match self {
+            Self::Natural => Role::Natural,
+            Self::Integer => Role::Integer,
+            Self::Machine => Role::FixedInteger,
+            Self::Part => Role::Part,
+            Self::Rational => Role::Rational,
+            Self::Float => Role::Float,
+        }
+    }
+
+    /// What the field of the instance at the domain's former holds.
+    fn held<'s>(
+        self,
+        check: &mut Ck<'s>,
+        what: Held,
+    ) -> Option<(Option<&'s std::sync::Arc<luminus_terms::Block>>, luminus_terms::Member)> {
+        let former = role_key(check, self.former())?;
+        held(check, former, what).ok().flatten().map(|(block, member)| (Some(block), member))
+    }
+
     /// The domain of a number of a type, where the type is one of the
     /// table: `numeric` is what the type is to a number.
     pub(crate) fn of(numeric: Numeric) -> Option<Self> {
@@ -173,8 +195,8 @@ pub(crate) enum Read {
 }
 
 /// What a comparison says, once `>` and `>=` have swapped its operands.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Relation {
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Relation {
     Less,
     LessOrEqual,
     Equal,
@@ -185,8 +207,8 @@ enum Relation {
 /// and what the function of the prelude that reads an instance of the
 /// trait is at a number of the table (`language/tokens.md`, A function
 /// of a trait).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Operation {
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Operation {
     Sum,
     Difference,
     Product,
@@ -398,6 +420,221 @@ pub(crate) fn at_number<'s>(
         return Ok(None);
     };
     Ok(row(operation, domain).map(|name| (name, domain)))
+}
+
+/// What a field of an instance holds that the language reads: an
+/// operation, which an operator and the function of the operation are
+/// written as; the decision of a comparison that runs, a field of
+/// `DecidableOrder` or `DecidableEquality`; or the `ghost` decision of an
+/// `Order`, for a type that has no decision that runs
+/// (`language/tokens.md`, Operators).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Held {
+    Operation(Operation),
+    Decision(Relation),
+    Ghost(Relation),
+}
+
+/// The trait whose field holds each: its role and the name of the field.
+const HELD: [(Role, &str, Held); 16] = [
+    (Role::Addition, "sum", Held::Operation(Operation::Sum)),
+    (Role::Subtraction, "difference", Held::Operation(Operation::Difference)),
+    (Role::Multiplication, "product", Held::Operation(Operation::Product)),
+    (Role::Division, "quotient", Held::Operation(Operation::Quotient)),
+    (Role::Remainder, "remainder", Held::Operation(Operation::Remainder)),
+    (Role::Order, "Less", Held::Operation(Operation::Less)),
+    (Role::Order, "LessOrEqual", Held::Operation(Operation::LessOrEqual)),
+    (Role::Order, "decide_less", Held::Ghost(Relation::Less)),
+    (Role::Order, "decide_less_or_equal", Held::Ghost(Relation::LessOrEqual)),
+    (Role::Order, "decide_equal", Held::Ghost(Relation::Equal)),
+    (Role::DecidableOrder, "less", Held::Decision(Relation::Less)),
+    (Role::DecidableOrder, "less_or_equal", Held::Decision(Relation::LessOrEqual)),
+    (Role::DecidableOrder, "minimum", Held::Operation(Operation::Minimum)),
+    (Role::DecidableOrder, "maximum", Held::Operation(Operation::Maximum)),
+    (Role::DecidableEquality, "decide", Held::Decision(Relation::Equal)),
+    (Role::DecidableEquality, "differ", Held::Decision(Relation::NotEqual)),
+];
+
+/// The key of a role's member: of a block admitted, or of the block in
+/// work.
+fn role_key(check: &mut Ck<'_>, role: Role) -> Option<Key> {
+    if let Some((block, member)) = check.run_mut().role(role) {
+        return Some((std::sync::Arc::as_ptr(block) as usize, member));
+    }
+    check.run().role_in_work(role).map(|member| (0, member))
+}
+
+/// The member at the head of a field of an instance, at its binders as
+/// variables.
+fn field_member<'s>(
+    check: &mut Ck<'s>,
+    target: luminus_terms::Target,
+    own: Option<&std::sync::Arc<luminus_terms::Block>>,
+    field: &str,
+) -> Elab<Option<(Option<&'s std::sync::Arc<luminus_terms::Block>>, luminus_terms::Member)>> {
+    let mut type_ = check.declared_type_of(target)?;
+    let mut arguments = Vec::new();
+    while let Value::FunctionType(_) = check.weak_head(type_)? {
+        let mut telescope = check.telescope(type_)?;
+        while telescope.given() < telescope.count() {
+            arguments.push(check.bind(&mut telescope)?);
+        }
+        type_ = check.result(&telescope)?;
+    }
+    let value = check.member_at(target, &arguments)?;
+    // The instance is opened to its record, and its field read as it is.
+    let mut value = check.weak_head(value)?;
+    while let (Shape::Neutral(neutral), _) = check.shape(value)? {
+        match check.unfold(neutral)? {
+            Some(next) => value = check.weak_head(next)?,
+            None => break,
+        }
+    }
+    let Some((_, signs)) = crate::expression::field_signs(check, type_)? else {
+        return Ok(None);
+    };
+    let Some(index) = signs.iter().position(|sign| sign.name.as_deref() == Some(field)) else {
+        return Ok(None);
+    };
+    // The record is its constructor at the parameters of the trait, then
+    // its fields.
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(_, Some(parameters)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    let (Shape::Rigid(_, Some(fields)), _) = check.shape(value)? else {
+        return Ok(None);
+    };
+    let held = check.argument_at(fields, parameters.count() as usize + index)?;
+    head_member(check, held, own)
+}
+
+/// The member a value calls: itself where it is a member, the head of a
+/// call and of what a call is projected or taken apart to, and the body
+/// of a function at its binders as variables. A member of `own`, the
+/// block of the instance, is one of the instance's own definitions, a
+/// function it wrote as a member of its own, and is opened: the member
+/// the instance holds is the first outside it. A loop over the steps.
+fn head_member<'s>(
+    check: &mut Ck<'s>,
+    value: Value<Unknown>,
+    own: Option<&std::sync::Arc<luminus_terms::Block>>,
+) -> Elab<Option<(Option<&'s std::sync::Arc<luminus_terms::Block>>, luminus_terms::Member)>> {
+    let is_own = |block: Option<&std::sync::Arc<luminus_terms::Block>>| match (block, own) {
+        (Some(block), Some(own)) => std::sync::Arc::ptr_eq(block, own),
+        _ => false,
+    };
+    let mut value = value;
+    loop {
+        let (shape, forced) = check.shape(value)?;
+        match shape {
+            Shape::Rigid(mentioned, _) => return Ok(Some((mentioned.block, mentioned.member))),
+            Shape::Neutral(neutral) => {
+                let found = match check.neutral(neutral).head {
+                    luminus_kernel::HeadShape::Definition(mentioned) => {
+                        Some((mentioned.block, mentioned.member))
+                    }
+                    luminus_kernel::HeadShape::Member(member) => match check.shape(member)?.0 {
+                        Shape::Rigid(mentioned, _) => Some((mentioned.block, mentioned.member)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                match found {
+                    Some((block, _)) if is_own(block) => match check.unfold(neutral)? {
+                        Some(next) => value = next,
+                        None => return Ok(None),
+                    },
+                    found => return Ok(found),
+                }
+            }
+            Shape::Function => {
+                let mut telescope = check.open(forced)?;
+                while telescope.given() < telescope.count() {
+                    check.bind(&mut telescope)?;
+                }
+                value = check.result(&telescope)?;
+            }
+            _ => return Ok(None),
+        }
+    }
+}
+
+/// The member the field of the instance at a former holds, of a block
+/// admitted (`language/tokens.md`, Operators): the instance the table
+/// gives at the slot of the field's trait and the former, read at its
+/// binders as variables. None where the table gives none there, or its
+/// field calls no member. Read once in a run (`Elaboration::held`).
+/// O(1) expected past the first read.
+pub(crate) fn held<'s>(
+    check: &mut Ck<'s>,
+    former: Key,
+    held: Held,
+) -> Elab<Option<(&'s std::sync::Arc<luminus_terms::Block>, luminus_terms::Member)>> {
+    if let Some(found) = check.run().held.get(&(former, held)) {
+        return Ok(*found);
+    }
+    let Some(&(role, field, _)) = HELD.iter().find(|(_, _, what)| *what == held) else {
+        return Ok(None);
+    };
+    let Some(trait_) = role_key(check, role) else {
+        return Ok(None);
+    };
+    let found = match check.run().instance((trait_, former)) {
+        InTable::Declared(Some(block), member) => {
+            let target = check.run_mut().import(block, member);
+            let trial = crate::elaboration::attempt(check);
+            let found = field_member(check, target, Some(block), field);
+            crate::elaboration::give_up(check, trial);
+            match found? {
+                Some((Some(block), member)) => Some((block, member)),
+                _ => None,
+            }
+        }
+        InTable::Declared(None, _) | InTable::RestsOn(..) | InTable::Absent => None,
+    };
+    check.run_mut().held.insert((former, held), found);
+    Ok(found)
+}
+
+/// What a member is the field of, where it is one: the field and the
+/// former, of the instance at the head of the type of its last binder
+/// that `HELD` reads. For the printer, which writes an operator in its
+/// place. O(the fields `HELD` names).
+pub(crate) fn held_by<'s>(
+    check: &mut Ck<'s>,
+    block: &'s std::sync::Arc<luminus_terms::Block>,
+    member: luminus_terms::Member,
+) -> Elab<Option<(Held, Key)>> {
+    let target = check.run_mut().import(block, member);
+    let mut type_ = check.declared_type_of(target)?;
+    let mut last = None;
+    while let Value::FunctionType(_) = check.weak_head(type_)? {
+        let mut telescope = check.telescope(type_)?;
+        while telescope.given() < telescope.count() {
+            let parameter = check.parameter(&telescope)?;
+            let weak = check.weak_head(parameter)?;
+            if let (Shape::Rigid(former, _), _) = check.shape(weak)?
+                && is_former(check, &former)
+            {
+                last = Some(key_of(&former));
+            }
+            check.bind(&mut telescope)?;
+        }
+        type_ = check.result(&telescope)?;
+    }
+    let Some(former) = last else {
+        return Ok(None);
+    };
+    for (_, _, what) in HELD {
+        if let Some((found, its)) = held(check, former, what)?
+            && std::sync::Arc::ptr_eq(found, block)
+            && its == member
+        {
+            return Ok(Some((what, former)));
+        }
+    }
+    Ok(None)
 }
 
 /// The key of a member a rigid head mentions: its block, zero for the

@@ -289,6 +289,13 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) instances_in_work: Vec<(crate::names::Slot, Member)>,
     /// The names of the instances of the block in work whose type failed.
     pub(crate) instances_failed: Vec<(&'s str, u32)>,
+    /// What the field of the instance at a former holds, once read
+    /// (`operators.rs`, `Elaboration::held`): a memo of the run, which
+    /// changes no answer.
+    pub(crate) held: HashMap<
+        (crate::names::Key, crate::operators::Held),
+        Option<(&'s Arc<Block>, Member)>,
+    >,
     /// Each premise of an instance the table gave, an unknown, with the
     /// unknown the instance was given to and the slot and the type of
     /// that one's goal: the chain of goals (`operators.rs`, `from_table`).
@@ -466,6 +473,7 @@ impl<'s> Elaboration<'s> {
             roles_in_work: Vec::new(),
             instances_in_work: Vec::new(),
             instances_failed: Vec::new(),
+            held: HashMap::new(),
             premises: HashMap::new(),
             reading_role: None,
             writer: Writer::new(),
