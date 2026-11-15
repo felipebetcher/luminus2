@@ -1,0 +1,11 @@
+// A string and `.pointer` of a constant are value forms: the address of
+// their value in read-only static data, a symbol the linker resolves. A
+// value at the top level may be one.
+(Pointer, Text) = std.memory;
+greeting: Pointer(Text) = "hello";
+table: u64 = 7;
+at: Pointer(u64) = table.pointer;
+
+// A key may be given one.
+keyed = function (p: constant Pointer(Text)) -> Pointer(Text) { p };
+given = function () -> Pointer(Text) { keyed(p = "hi") };

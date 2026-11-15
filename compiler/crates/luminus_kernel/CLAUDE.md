@@ -520,7 +520,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `Objective`, `Splits`, `Capturable` and `Computes`, a declared former
   the judgments or `layout` read otherwise than by its class (`Former`),
   `layout` (`Layout`), `rep` (`Rep`) and the words of the library it
-  gives (`RepWord`), `from_bits` (`FromBits`), the types of numbers
+  gives (`RepWord`), a static address (`StaticAddress`, whose call at
+  value forms is one), `from_bits` (`FromBits`), the types of numbers
   `Natural`, `Integer`,
   `List`, `Sign`, `Width` and `FixedInteger`, and the functions computed
   in binary (`Computed`), each with the members its rule produces, and

@@ -1099,6 +1099,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
             companion(Role::Rep).map(|rep| Known::RepWord { word, rep })
         }
         Role::Allocate => Some(Known::Allocates),
+        Role::TextAddress | Role::ConstantAddress => Some(Known::StaticAddress),
         Role::BitsOf => computed(&|natural| Computed::BitsOf { natural }),
         Role::FromBits => companion(Role::BitsOf).map(|bits_of| Known::FromBits { bits_of }),
         Role::Natural => Some(Known::Natural),
@@ -1308,9 +1309,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::BytesOfValidValue
         | Role::Text
         | Role::TextOf
-        | Role::TextAddress
         | Role::TextFrozen
-        | Role::ConstantAddress
         | Role::ConstantFrozen
         | Role::ReadAt
         | Role::MoveOutAt

@@ -36,7 +36,9 @@
 //! given to a key is compared by them. A float literal is a value form
 //! as it stands (`floats.rs`). A field of class `ghost` is
 //! dropped (`language/values.md`, Value forms). A function, a sort, a
-//! function type and a tuple type are value forms as they stand.
+//! function type and a tuple type are value forms as they stand, and so
+//! is a call of a static address (`Known::StaticAddress`, a string and
+//! `.pointer` of a constant) whose keys are.
 //!
 //! **The budget.** The computation counts steps (`step`, `evaluate.rs`):
 //! one for each term the machine enters, each head it opens, each
@@ -127,6 +129,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                         _ => return Err(Wrong::Malformed.into()),
                                     };
                                 (Some(self.telescope(type_)?), parameters)
+                            }
+                            // A static address is the symbol of the value
+                            // its keys give: a value form where they are.
+                            Some(Declaration::External { .. })
+                                if self.known_name(node.global())
+                                    == Some(luminus_terms::Known::StaticAddress) =>
+                            {
+                                (None, arguments.count)
                             }
                             // A declared function that gives no type has no
                             // equation there: what it gives is not known.

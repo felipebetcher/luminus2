@@ -499,6 +499,13 @@ pub enum Known {
     /// and new tokens of the checker's memory (`luminus_kernel`,
     /// `equation.rs`, `allocated_call`).
     Allocates,
+    /// The address in read-only static data of a value its keys give,
+    /// which the linker resolves (`text_address` and `constant_address`
+    /// of `memory.lus`): a declared function that runs, each of whose
+    /// binders is a key or chosen at compile time. A call of it at value
+    /// forms is a value form (`language/values.md`, Value forms;
+    /// `luminus_kernel`, `constant.rs`).
+    StaticAddress,
     /// `from_bits(precision, bits)` of `floats.lus`: a declared function
     /// of a precision and an unsigned word to the tuple of a float and a
     /// proof, whose bits `bits_of` (`Computed::BitsOf`) reads. A call of it at a closed word, projected to
@@ -762,6 +769,7 @@ impl Known {
             | Self::Former { .. }
             | Self::Layout
             | Self::Allocates
+            | Self::StaticAddress
             | Self::Natural
             | Self::List
             | Self::Content

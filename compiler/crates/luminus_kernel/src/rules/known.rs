@@ -159,6 +159,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     && self.is_rep_word(global, word)?
             }
             Known::Allocates => self.is_allocator(global)?,
+            Known::StaticAddress => self.is_static_address(global)?,
             Known::FromBits { bits_of } => {
                 let bits_of = self.companion(global, bits_of)?;
                 self.is_known(bits_of, |known| {
@@ -1623,6 +1624,40 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// An allocator: a declared function whose result is a tuple whose
     /// last field is of a `type` of no binder but one, of two
     /// constructors, the first of no field and the second of one.
+    /// Whether a member has the shape of a static address: a declared
+    /// function that runs, of at least one binder, each a key or chosen
+    /// at compile time, so its value is fixed when the program is built.
+    /// O(the binders).
+    fn is_static_address(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.closures[closure.0];
+        if self.kind_read(node)? != luminus_terms::Kind::Runs {
+            return Ok(false);
+        }
+        let mut telescope = self.telescope_of(closure)?;
+        if telescope.count() == 0 {
+            return Ok(false);
+        }
+        while telescope.given() < telescope.count() {
+            let key = self.next_binder(&telescope)?.constant;
+            let type_ = self.parameter(&telescope)?;
+            if !key && !self.chosen_at_compile_time(type_)? {
+                return Ok(false);
+            }
+            self.bind(&mut telescope)?;
+        }
+        Ok(true)
+    }
+
     fn is_allocator(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
             self.state.declaration(&self.run, global, Part::Kind),
