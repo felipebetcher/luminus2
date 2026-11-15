@@ -424,11 +424,14 @@ proof, a failure, not its goal, or the unknown it waits on. The driver
 stands where the hole was made, opens a function type into hypotheses,
 writes the proof through one writer of the kernel (`proof.rs`, whose
 `ProofPart` holds a `decided` term too), keeps a wait, asks a
-contradiction in scope where the goal was not proved, and reports. The
+contradiction in scope where the goal was not proved, then splits it by
+cases on what it waits on (`cases.rs`), and reports. A proof is found as
+parts and written once, at the hole: a branch of a proof by cases, and a
+part of a goal, are goals with the hypotheses they hold, never holes. The
 deciders are each in the module of what they decide: the arithmetic
 (`decided.rs`), decided equality (`equality.rs`), the judgments
 (`judgment.rs`), `Full` and `Filled` (`contents.rs`), `Valid` and
-`Kept` (`valid.rs`).
+`Kept` (`valid.rs`), a disjunction (`disjunction.rs`).
 
 A goal of arithmetic is decided so (`decided.rs`). Three crates share the work, each
 once. The kernel reads the goal and the types of the hypotheses into a

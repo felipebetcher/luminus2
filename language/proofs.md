@@ -66,14 +66,25 @@ a field of one, takes `e` over by a new variable:
 `(function (s, h: Equal(e, s), h1: H1(s), ...) { match s { ... } })(e,
 .Reflexivity, h1, ...)`, each hypothesis that reads `e` read with `s` in its
 place. Each branch then has `Equal(e, .C(fields))` and those hypotheses at the
-constructor.
+constructor. A goal is split only where the procedure that read it did not
+prove it, and in each branch it is asked again, split again where it still
+waits. A field a split gives is split again only at a type of another
+former than the splits it comes from, so `power_of_two(x)` splits `x` and
+not the predecessor its second case computes to: a case deeper is written
+with a `match`. The branches are a budget, `splits`
+([Limits](errors.md#limits)).
 
-**Disjunction.** A goal that is a `type` whose constructors each hold only
-goal forms is decided as their disjunction: the hypotheses with every
-case negated are refuted together. Its term is a `match` on the decision of
-the first case. `Lexicographic` ([Termination](syntax.md#termination)) and
-`Or` are such goals: with `a <= c` and `b < d`, `a` goes down or stays and `b`
-goes down.
+**Disjunction.** A goal that is an erased `type` of two constructors or
+more, each of which holds goal forms and nothing else, is decided as their
+disjunction. A case whose fields the hypotheses prove is the goal. Otherwise
+the hypotheses with every case negated are refuted together: the term is a
+`match` on the decision of the first case (`decide`,
+[Operators](values.md#operators)), whose `.Yes` is that case and whose `.No`
+holds its refutation for the cases after it, down to the last, which is
+decided under every refutation before it. A case of one field that has a
+decision is taken in turn; a case with none, at most one, is the last.
+`Lexicographic` ([Termination](syntax.md#termination)) and `Or` are such
+goals: with `a <= c` and `b < d`, `a` goes down or stays and `b` goes down.
 
 **When.** A hole whose type holds no unknown where it stands is decided there,
 under the hypotheses there. Any other waits on its unknowns, and is decided

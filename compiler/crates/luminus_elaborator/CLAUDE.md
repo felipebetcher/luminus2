@@ -28,6 +28,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   file writes from a root.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
   pattern read against the binders of the callee.
+- `cases`: proof by cases, the stage of the driver where no decider
+  proved a goal that waits on a `match`: what it waits on split, each
+  case asked of the driver again.
 - `casts`: casts and equal types: a value cast along the proofs in
   scope, and a `match` on a proof written as a `cast` along an `ap`.
 - `cells`: a binder with an address, and a value in no place that is
@@ -43,13 +46,17 @@ it is for, the rule it runs, its cost and what it does not read yet.
   stops one said at the call that chose its values.
 - `crossing`: an `external` at the C boundary, what does not cross
   (LUS6010, LUS6013), and its symbol kept for the table of the run.
-- `decided`: the decider of a goal of arithmetic, and of `Lexicographic`.
+- `decide`: the decision of a proposition by its head, which a
+  disjunction matches on.
+- `decided`: the decider of a goal of arithmetic.
 - `deciders`: the interface every decider answers through, the table of
   deciders by the role of a goal's head, and the one driver: the
-  refinement, a function type opened, the proof written, the wait, the
-  contradiction and the failure.
+  refinement, a function type opened, the proof found as parts and
+  written once, the wait, the contradiction, cases and the failure.
 - `definition`: `elaborate`, the statements of a block into a frozen
   block that the kernel admits.
+- `disjunction`: the decider of a goal whose constructors hold only
+  goals, as `Or` and `Lexicographic`.
 - `elaboration`: who runs the rules: the builder, the scope as a tree,
   and the walk from one scope to another.
 - `equality`: decided equality, and its explanation written as a proof.
@@ -122,8 +129,9 @@ left open, one stage after another: the value of a type of one value,
 the search (`tokens`), the table of instances (`operators`), a
 hypothesis, and the deciders of goals, which `deciders.rs` asks through
 one driver, each decider in the module of what it decides (`decided`,
-`equality`, `judgment`, `contents`, `valid`). A stage decides an unknown
-only in the scope it was made in. An attempt takes no step woken and no
+`equality`, `judgment`, `contents`, `valid`, `disjunction`), with a
+contradiction and cases (`cases`) asked after any of them. A stage
+decides an unknown only in the scope it was made in. An attempt takes no step woken and no
 unknown left open below its mark (`unknowns.rs`, `Floor`). An attempt that is given up takes back the
 kernel's checkpoint, the unknowns and the logs together
 (`elaboration.rs`).

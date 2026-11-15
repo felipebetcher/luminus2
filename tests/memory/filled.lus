@@ -19,3 +19,5 @@ not_in_hand = function (a: Array(u64, 3)) -> Filled(a) { _ }; //~ ERROR LUS4005
 empty_cell = function () -> Natural { a: ghost Array(u64, 2) = [.Uninitialized, 2]; f: Filled(a) = _; 0 }; //~ ERROR LUS4005
 unknown_layout = function (T: Type, x: ghost T) -> Filled(x) { _ }; //~ ERROR LUS4005
 solid_array = function () -> Solid(Array(u8, 2)) { _ }; //~ ERROR LUS4005
+Coin = linear type { Heads, Tails };
+solid_linear = function () -> Solid(Coin) { _ };

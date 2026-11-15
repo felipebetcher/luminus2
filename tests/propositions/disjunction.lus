@@ -1,0 +1,9 @@
+// proofs.md, Decided holes, Disjunction: the cases negated together.
+// With a <= c and b < d, a goes down, or stays and b goes down.
+either = function (a: Natural, b: Natural, c: Natural, d: Natural, at_most: a <= c, less: b < d)
+    -> Lexicographic(function (x: Natural, y: Natural) -> ghost Type { x < y }, function (x: Natural, y: Natural) -> ghost Type { x < y }, (first = a, second = b), (first = c, second = d)) {
+    _
+};
+Or = proposition type (A: proposition Type, B: proposition Type) { Left(left: A), Right(right: B) };
+split = function (x: Natural) -> Or(x <= 3, 4 <= x) { _ };
+neither = function (x: Natural) -> Or(x <= 3, 5 <= x) { _ }; //~ ERROR LUS3001

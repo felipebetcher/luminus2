@@ -395,9 +395,10 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 motive,
                 branches,
             } => {
+                let taken = *scrutinee;
                 let scrutinee = self.part(
                     unknown,
-                    &ProofPart::Value(Value::Local(*scrutinee)),
+                    &ProofPart::Value(Value::Local(taken)),
                     naming,
                     steps,
                 )?;
@@ -409,20 +410,35 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                     .builder
                     .branch(&[(variable, None)], motive);
                 let mut written = Vec::with_capacity(branches.len());
+                let type_ = self.local_type(taken);
                 for case in branches {
+                    // A branch is written under what it learned, as it was
+                    // searched: a local its refinement defines is written
+                    // as its value, and the fields of the probe are the
+                    // branch's fields as those of the search are.
+                    let environment = self.run.writing().environment_now();
+                    let Some(probe) =
+                        self.probe(type_, Value::Local(taken), case.number, environment)?
+                    else {
+                        return Err(Wrong::Malformed.into());
+                    };
                     let mut naming = naming.to_vec();
                     let mut fields = Vec::with_capacity(case.fields.len());
-                    for local in &case.fields {
+                    for (position, local) in case.fields.iter().enumerate() {
                         let variable = self.run.writing().builder.bind();
                         let level = self.run.writing().builder.depth() - 1;
                         naming.push((*local, level));
+                        if let Some(Value::Local(again)) = probe.fields.get(position) {
+                            naming.push((*again, level));
+                        }
                         fields.push((variable, None));
                     }
                     // The steps of a branch are its own.
                     let body = self.nested(|check| {
                         check.proof_body(unknown, &case.steps, &case.result, &naming)
-                    })?;
-                    let branch = self.run.writing().builder.branch(&fields, body);
+                    });
+                    self.unprobe(probe);
+                    let branch = self.run.writing().builder.branch(&fields, body?);
                     written.push((case.number, branch));
                 }
                 Ok(self

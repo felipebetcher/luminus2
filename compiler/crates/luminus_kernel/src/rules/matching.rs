@@ -1719,18 +1719,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ))
     }
 
-    /// How many constructors a `match` on a value of a type takes it apart
-    /// by, where that is a `type` with no index that is no record and no
-    /// quotient: then each constructor fits, and refines a variable taken
-    /// apart to it with no hypothesis. None for any other type.
+    /// How many constructors a proof by cases on a value of a type asks the
+    /// probe of (`probe`): every constructor of a `type` that is no
+    /// quotient, of which those that do not fit have no branch. None for
+    /// any other type, and for a `type` of one constructor and no index,
+    /// which a `match` does not take apart.
     ///
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn constructors_without_index(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Result<Option<usize>, Wrong> {
+    pub fn constructors_split(&mut self, type_: Value<R::Unknown>) -> Result<Option<usize>, Wrong> {
         let Value::Rigid(former) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -1741,15 +1739,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Ok(None);
         };
-        if former.arguments.map_or(0, |given| given.count) != parameters
-            || self.is_known(former.global(), |known| {
-                matches!(known, luminus_terms::Known::Quotient { .. })
-            })
-        {
+        if self.is_known(former.global(), |known| {
+            matches!(known, luminus_terms::Known::Quotient { .. })
+        }) {
             return Ok(None);
         }
+        let indexed = former.arguments.map_or(0, |given| given.count) != parameters;
         let count = self.state.constructors(&self.run, former.global()).len();
-        Ok((count != 1).then_some(count))
+        Ok((count > 1 || (indexed && count == 1)).then_some(count))
     }
 
     /// The binders of the constructor of a number of a type, the

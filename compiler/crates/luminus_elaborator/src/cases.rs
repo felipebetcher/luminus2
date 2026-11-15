@@ -1,0 +1,433 @@
+//! Proof by cases (`language/proofs.md`, Decided holes, Cases): the stage
+//! of the driver (`deciders.rs`) asked where neither the decider of a
+//! goal's head nor a contradiction in scope proves it, and the goal or a
+//! hypothesis waits on a `match`.
+//!
+//! **Which `match`.** One walk over the goal and the types of the
+//! hypotheses, each part read at its weak head and each value once, not
+//! under a binder (`waited`): the scrutinee of each `match` a value waits
+//! on, through the arguments of calls and constructors and the values a
+//! neutral eliminates. The first variable is split. Where there is none,
+//! the first other value is taken over by a new variable `s`, with
+//! `Equal(e, s)` and each hypothesis that reads `e` read over `s`, the
+//! goal too, and `s` is split (`generalized`): `(function (s, h: Equal(e,
+//! s), h1: H1(s), ..) -> G(s) { match s { .. } })(e, .Reflexivity, h1,
+//! ..)`. As Lean's `split` generalizes the discriminant of a `match`.
+//!
+//! **The split.** Every constructor of the former of the type is asked of
+//! the kernel's probe, the unification of `match` (`Check::probe`): one
+//! that does not fit has no branch, so a type with indices splits as its
+//! `match` does. In each branch the variable is that constructor at new
+//! fields, the goal and the hypotheses that wait on it compute under the
+//! refinement, and the goal is asked of the driver again
+//! (`deciders::proved`): the decider of its head, a contradiction, cases.
+//! The decider is asked at each node before it splits, as DPLL(T) asks
+//! the theory of each partial assignment, so a split goes on only in a
+//! branch that is not proved. A branch not proved fails the goal: every
+//! variable the problem waits on is split on every path that needs it, so
+//! which is split first changes the size of the tree and not the answer.
+//! The term is the `match` on the variable (`ProofPart::Cases`), whose
+//! motive reads the variable as the branch's refinement reads it.
+//!
+//! **What is split again.** A field a split made is split again only at a
+//! former none of the splits it comes from had (`Within::made`), and a
+//! value taken over is not taken over again under itself
+//! (`Within::taken`). So the splits are those of the terms of the
+//! problem and of what their constructors hold, not of what a recursion
+//! unfolds to: `power_of_two(x)` splits `x`, and not the `x - 1` its
+//! successor case computes to. Every search ends with no budget, as
+//! SMT solvers split a datatype only at the terms of the problem. A case
+//! deeper is written by hand: a `match` in the source gives fields no
+//! split made.
+//!
+//! **The budget.** `Limits::splits` counts the branches of the whole tree
+//! of one goal (`Goal::splits`); passed, the goal is LUS9002.
+//!
+//! Time: the walk, O(the values of the goal and of the hypotheses read);
+//! then a probe and the driver's question at each node, the nodes at most
+//! the budget. Space: the proof, one branch for each node.
+
+use std::collections::HashSet;
+use std::rc::Rc;
+
+use luminus_kernel::{
+    Budget, EliminationShape, HeadShape, Local, ProofCase, ProofPart, ProofStep, Shape, Value,
+};
+use luminus_terms::Unknown;
+
+use crate::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
+use crate::elaboration::{Ck, Elab};
+use crate::roles::Role;
+
+/// The former of a type, as the hypotheses are kept by head
+/// (`unify.rs`, `head_of`).
+type Former = (usize, u32);
+
+/// What a value waits on by a `match`.
+#[derive(Clone, Copy)]
+enum Waited {
+    Variable(Local<Unknown>),
+    Value(Value<Unknown>),
+}
+
+/// The goal decided by cases on what it or a hypothesis waits on: the
+/// proof, the answer of the first branch not proved, or none where
+/// nothing is split.
+pub(crate) fn split(
+    check: &mut Ck<'_>,
+    goal: &Goal<'_>,
+    when: When,
+    read: &[Value<Unknown>],
+) -> Elab<Option<Answer>> {
+    let hypotheses = goal.hypotheses(check)?;
+    // What the decider read, where it says; else the goal and the
+    // hypotheses whole.
+    let roots: Vec<Value<Unknown>> = match read {
+        [] => std::iter::once(goal.type_())
+            .chain(hypotheses.iter().map(|&(_, type_)| type_))
+            .collect(),
+        read => read.to_vec(),
+    };
+    let found = waited(check, &roots)?;
+    let (made, taken): (Vec<_>, Vec<_>) = match goal.within() {
+        Some(within) => (within.made.clone(), within.taken.clone()),
+        None => (Vec::new(), Vec::new()),
+    };
+    for &waits in &found {
+        let Waited::Variable(variable) = waits else {
+            continue;
+        };
+        let type_ = check.local_type(variable);
+        let Some(former) = former_of(check, type_)? else {
+            continue;
+        };
+        let ancestry: Rc<[Former]> = made
+            .iter()
+            .find(|(local, _)| *local == variable)
+            .map_or_else(|| Rc::from([]), |(_, ancestry)| ancestry.clone());
+        if ancestry.contains(&former) {
+            continue;
+        }
+        let Some(count) = check.constructors_split(type_)? else {
+            continue;
+        };
+        let base = Within {
+            hypotheses,
+            made,
+            taken,
+        };
+        let split = Split {
+            variable,
+            type_,
+            count,
+            former,
+            ancestry,
+        };
+        return split_variable(check, goal, when, goal.type_(), base, split).map(Some);
+    }
+    for &waits in &found {
+        let Waited::Value(scrutinee) = waits else {
+            continue;
+        };
+        let mut seen = false;
+        for &before in &taken {
+            if check.converts_as_it_stands(before, scrutinee)? {
+                seen = true;
+                break;
+            }
+        }
+        if seen {
+            continue;
+        }
+        let Some(type_) = check.type_of_waiting(scrutinee)? else {
+            continue;
+        };
+        let Some(former) = former_of(check, type_)? else {
+            continue;
+        };
+        let Some(count) = check.constructors_split(type_)? else {
+            continue;
+        };
+        let base = Within {
+            hypotheses: hypotheses.clone(),
+            made: made.clone(),
+            taken: taken.clone(),
+        };
+        if let Some(answer) =
+            generalized(check, goal, when, base, (scrutinee, type_, count, former))?
+        {
+            return Ok(Some(answer));
+        }
+    }
+    Ok(None)
+}
+
+/// The former at the weak head of a type.
+fn former_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Former>> {
+    let weak = check.weak_head(type_)?;
+    Ok(match check.shape(weak)? {
+        (Shape::Rigid(mentioned, _), _) => Some((
+            crate::constructors::address(mentioned.block).unwrap_or(0),
+            mentioned.member.index() as u32,
+        )),
+        _ => None,
+    })
+}
+
+/// The scrutinees of the `match`es the values wait on, in the order the
+/// walk meets them: each value read at its weak head once, through the
+/// arguments of a call or a constructor, the fields of a tuple and the
+/// value a neutral eliminates, and not under a binder. O(the values
+/// read).
+fn waited(check: &mut Ck<'_>, roots: &[Value<Unknown>]) -> Elab<Vec<Waited>> {
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+    let mut work: Vec<Value<Unknown>> = roots.iter().rev().copied().collect();
+    while let Some(value) = work.pop() {
+        if !seen.insert(value) {
+            continue;
+        }
+        let weak = check.weak_head(value)?;
+        if weak != value && !seen.insert(weak) {
+            continue;
+        }
+        let mut next = Vec::new();
+        match check.shape(weak)?.0 {
+            Shape::Neutral(neutral) => {
+                let shape = check.neutral(neutral);
+                match shape.elimination {
+                    Some(EliminationShape::Match(_)) => match (shape.of, shape.head) {
+                        (None, HeadShape::Local(local)) => {
+                            if check.local_value(local).is_none() {
+                                found.push(Waited::Variable(local));
+                            }
+                        }
+                        (Some(of), _) => found.push(Waited::Value(Value::Neutral(of))),
+                        // A member with no body is read by rules that
+                        // need its arguments as constructors: a
+                        // variable among them is one it waits on.
+                        (None, HeadShape::Member(given)) => {
+                            found.push(Waited::Value(given));
+                            if let (Shape::Rigid(_, Some(arguments)), _) = check.shape(given)? {
+                                for position in 0..arguments.count() {
+                                    let argument = check.argument_at(arguments, position)?;
+                                    if let (Shape::Local(local), _) = check.shape(argument)?
+                                        && check.local_value(local).is_none()
+                                    {
+                                        found.push(Waited::Variable(local));
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    },
+                    Some(EliminationShape::Apply(arguments)) => {
+                        for position in 0..arguments.count() {
+                            next.push(check.argument_at(arguments, position)?);
+                        }
+                    }
+                    _ => {}
+                }
+                if let Some(of) = shape.of {
+                    next.push(Value::Neutral(of));
+                }
+            }
+            Shape::Rigid(_, Some(arguments)) | Shape::Tuple(arguments) => {
+                for position in 0..arguments.count() {
+                    next.push(check.argument_at(arguments, position)?);
+                }
+            }
+            _ => {}
+        }
+        work.extend(next.into_iter().rev());
+    }
+    Ok(found)
+}
+
+/// A variable a proof by cases takes apart: its type, how many
+/// constructors the probe is asked of, its former, and the formers of
+/// the splits it comes from.
+struct Split {
+    variable: Local<Unknown>,
+    type_: Value<Unknown>,
+    count: usize,
+    former: Former,
+    ancestry: Rc<[Former]>,
+}
+
+/// One branch for each constructor that fits, the variable refined to it
+/// at new fields, in which `motive` is asked of the driver again under
+/// what `base` holds and the fields. The proof is the `match` on the
+/// variable at `motive`.
+fn split_variable(
+    check: &mut Ck<'_>,
+    goal: &Goal<'_>,
+    when: When,
+    motive: Value<Unknown>,
+    base: Within,
+    split: Split,
+) -> Elab<Answer> {
+    let Split {
+        variable,
+        type_,
+        count,
+        former,
+        ancestry,
+    } = split;
+    let below: Rc<[Former]> = ancestry
+        .iter()
+        .copied()
+        .chain(std::iter::once(former))
+        .collect();
+    let environment = check.run().writer.environment_now();
+    let mut branches = Vec::with_capacity(count);
+    for number in 0..count as u32 {
+        let left = goal.splits().get();
+        if left == 0 {
+            return Ok(Answer::Fails(Failure::Stopped(Budget::Splits)));
+        }
+        goal.splits().set(left - 1);
+        let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {
+            continue;
+        };
+        let fields: Vec<Local<Unknown>> = probe
+            .fields
+            .iter()
+            .filter_map(|field| match field {
+                Value::Local(local) => Some(*local),
+                _ => None,
+            })
+            .collect();
+        if fields.len() != probe.fields.len() {
+            check.unprobe(probe);
+            return Ok(Answer::NotMine);
+        }
+        let mut hypotheses = base.hypotheses.clone();
+        let mut made = base.made.clone();
+        for &field in &fields {
+            hypotheses.push((Value::Local(field), check.local_type(field)));
+            made.push((field, below.clone()));
+        }
+        let within = Within {
+            hypotheses,
+            made,
+            taken: base.taken.clone(),
+        };
+        let answer = check.nested(|check| {
+            let (at_head, decider) = deciders::at_head(check, motive)?;
+            let branch = goal.branch(at_head, within);
+            Ok::<_, crate::elaboration::Stop>(
+                deciders::proved(check, &branch, decider, when)?.answer,
+            )
+        });
+        check.unprobe(probe);
+        match answer? {
+            Answer::Proved(proof) => branches.push(ProofCase {
+                number,
+                fields,
+                steps: proof.steps,
+                result: proof.result,
+            }),
+            other => return Ok(other),
+        }
+    }
+    Ok(Answer::Proved(Proof {
+        steps: Vec::new(),
+        result: ProofPart::Cases {
+            scrutinee: variable,
+            motive: Box::new(ProofPart::Value(motive)),
+            branches,
+        },
+    }))
+}
+
+/// A goal that waits on a `match` on a value `e` that is no variable: `e`
+/// taken over by a new variable, with its equation and the hypotheses
+/// and the goal that read it read over the variable, then the variable
+/// split. None where nothing reads `e` but `e`, which no split reduces.
+/// O(the hypotheses), and the split.
+fn generalized(
+    check: &mut Ck<'_>,
+    goal: &Goal<'_>,
+    when: When,
+    base: Within,
+    (scrutinee, type_, count, former): (Value<Unknown>, Value<Unknown>, usize, Former),
+) -> Elab<Option<Answer>> {
+    let Some((block, member)) = check.run_mut().role(Role::Equal) else {
+        return Ok(None);
+    };
+    let equal = check.run_mut().import(block, member);
+    let variable = check.proof_binder(type_);
+    let equation_type = check
+        .member_applied(equal, &[type_, scrutinee, Value::Local(variable)])?
+        .0;
+    let equation = check.proof_binder(equation_type);
+    let reflexive = check
+        .member_applied(equal, &[type_, scrutinee, scrutinee])?
+        .0;
+    let reflexivity = check
+        .constructor_fields(reflexive, 0, &[])?
+        .and_then(|at| at.value)
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let mut binders = vec![
+        (variable, ProofPart::Value(type_)),
+        (equation, ProofPart::Value(equation_type)),
+    ];
+    let mut arguments = vec![ProofPart::Value(scrutinee), ProofPart::Value(reflexivity)];
+    let mut inside = Vec::with_capacity(base.hypotheses.len() + 1);
+    for &(proof, type_) in &base.hypotheses {
+        match check.over_variable(type_, scrutinee, variable) {
+            Ok(Some(over)) => {
+                let binder = check.proof_binder(over);
+                binders.push((binder, ProofPart::Value(over)));
+                arguments.push(ProofPart::Value(proof));
+                inside.push((Value::Local(binder), over));
+            }
+            // A hypothesis that cannot be written over the variable is
+            // not taken over.
+            Ok(None) | Err(_) => inside.push((proof, type_)),
+        }
+    }
+    let motive = match check.over_variable(goal.type_(), scrutinee, variable) {
+        Ok(Some(over)) => over,
+        Ok(None) | Err(_) => goal.type_(),
+    };
+    // A split that takes nothing over reduces nothing.
+    if binders.len() == 2 && motive == goal.type_() {
+        return Ok(None);
+    }
+    inside.push((Value::Local(equation), equation_type));
+    let mut taken = base.taken;
+    taken.push(scrutinee);
+    let within = Within {
+        hypotheses: inside,
+        made: base.made,
+        taken,
+    };
+    let split = Split {
+        variable,
+        type_,
+        count,
+        former,
+        ancestry: Rc::from([]),
+    };
+    let cases = match split_variable(check, goal, when, motive, within, split)? {
+        Answer::Proved(proof) => proof.result,
+        other => return Ok(Some(other)),
+    };
+    let function_type = ProofPart::FunctionType {
+        binders: binders.clone(),
+        result: Box::new(ProofPart::Value(motive)),
+    };
+    let function = ProofPart::Function {
+        binders,
+        body: Box::new(cases),
+    };
+    Ok(Some(Answer::Proved(Proof {
+        steps: vec![ProofStep {
+            type_: function_type,
+            value: function,
+        }],
+        result: ProofPart::Apply(Box::new(ProofPart::Step(0)), arguments),
+    })))
+}

@@ -37,8 +37,7 @@
 //! the closure solves. The problem is read once more. An `Equal` between
 //! terms that are no numbers states no fact to the arithmetic.
 //!
-//! A `Lexicographic` goal is decided as its two cases, each field a part
-//! of the goal (`lexicographic`). The laws of a fraction type the reading
+//! The laws of a fraction type the reading
 //! asks for (`Run::stated`) are found by the member they name and stated
 //! among what the block read.
 //!
@@ -195,66 +194,28 @@ fn from_hypotheses(
                 hypotheses,
             );
             let shown = shown(check, &reading, &values);
+            let read = reading
+                .unknowns
+                .iter()
+                .filter_map(|stands| match stands {
+                    StandsFor::Natural(atom)
+                    | StandsFor::Above(atom)
+                    | StandsFor::Below(atom)
+                    | StandsFor::Fraction(atom) => Some(*atom),
+                    _ => None,
+                })
+                .collect();
             Ok(Answer::Fails(Failure::Refuted {
                 code,
                 message,
                 values: shown,
+                read,
             }))
         }
         Searched::Stopped => Ok(Answer::Fails(Failure::Stopped(
             luminus_kernel::Budget::Pivots,
         ))),
     }
-}
-
-/// The decider of a `Lexicographic` goal, decided as its two cases
-/// (`language/proofs.md`, Decided arithmetic, Goals): `.LexicographicFirst`
-/// of a decided hole of its first order, else `.LexicographicSecond` of a
-/// decided equality of the first parts and a decided hole of the second
-/// order. Each field is a part of the goal (`Goal::sub`), and a case that
-/// does not hold is given up whole.
-pub(crate) fn lexicographic(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let type_ = goal.type_();
-    let mut failed = None;
-    for (number, count) in [(0usize, 1usize), (1, 2)] {
-        let trial = crate::elaboration::attempt(check);
-        let mut fields = Vec::with_capacity(count);
-        for position in 0..count {
-            let Some(at_fields) = check.constructor_fields(type_, number, &fields)? else {
-                crate::elaboration::give_up(check, trial);
-                return Ok(Answer::NotMine);
-            };
-            let Some(&field) = at_fields.fields.get(position) else {
-                crate::elaboration::give_up(check, trial);
-                return Ok(Answer::NotMine);
-            };
-            match goal.sub(check, field)? {
-                Ok(value) => fields.push(value),
-                Err(answer) => {
-                    failed = Some(answer);
-                    break;
-                }
-            }
-        }
-        if fields.len() == count
-            && let Some(value) = check
-                .constructor_fields(type_, number, &fields)?
-                .and_then(|at| at.value)
-        {
-            crate::elaboration::keep(check, trial);
-            return Ok(Answer::Proved(Proof::value(value)));
-        }
-        crate::elaboration::give_up(check, trial);
-    }
-    Ok(match failed {
-        Some(Answer::Waits(on)) => Answer::Waits(on),
-        _ => Answer::Fails(Failure::refuted(
-            Code::ArithmeticHoleFails,
-            Message::new(
-                "the goal does not follow from the hypotheses in scope: neither of its two cases does",
-            ),
-        )),
-    })
 }
 
 /// Decides a goal of arithmetic from hypotheses, quietly: what the
@@ -412,8 +373,9 @@ pub(crate) fn read_locals(
     types: &[Value<Unknown>],
 ) -> Elab<Vec<luminus_kernel::Local<Unknown>>> {
     let goal = of.type_();
-    // The locals of the scope, then the binders the goal opened.
-    let scope: Vec<luminus_kernel::Local<Unknown>> = check
+    // The locals of the scope, then the binders the goal opened, then
+    // those of the branches of a proof by cases it stands in.
+    let mut scope: Vec<luminus_kernel::Local<Unknown>> = check
         .run()
         .scope
         .iter()
@@ -423,6 +385,21 @@ pub(crate) fn read_locals(
         })
         .chain(of.parameters().map(|&(local, _, _)| local))
         .collect();
+    if let Some(within) = of.within() {
+        let branch = within
+            .hypotheses
+            .iter()
+            .filter_map(|&(proof, _)| match proof {
+                Value::Local(local) => Some(local),
+                _ => None,
+            })
+            .chain(within.made.iter().map(|&(local, _)| local));
+        for local in branch {
+            if !scope.contains(&local) {
+                scope.push(local);
+            }
+        }
+    }
     // A proof is read by its type alone: it is a binder whatever its
     // value, and what its value names is not read.
     let mut proofs = Vec::new();
