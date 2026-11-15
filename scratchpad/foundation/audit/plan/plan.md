@@ -26,6 +26,15 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 ### Stage 1: defects, and the structures their fixes need
 
+#### 1b. The attributes weighed again
+
+- **Subject.** For each of the twelve attributes, whether the language can
+  say it without one (a trait and its instance, a lemma, a role, a form of
+  definition), and, where one stays, its name in whole words. The user
+  asked for it.
+- **Needs.** Nothing. It runs now. Units 19, 25, 29 and 42 build what it
+  leaves.
+
 #### 10. Copies of keyed definitions
 
 - **Subject.** The set of copies a program makes, and what each owes,
@@ -277,7 +286,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
     `Permanent`, `Own`, `Allocation`, `Cell`, `SequentialCell`, `Wrote`
     and `Prophecy`.
   - `#[reaches]` on `Mask` and `Trade`.
-- **Needs.** Units 3, 17 and 18.
+- **Needs.** 1b (what becomes of `property`, `reaches`). Units 3, 17 and 18.
 - **Size.** M, about 2,500 lines.
 
 #### 20. Declared judgments, part two: `NoSize`, `Plain`, of its thread
@@ -532,7 +541,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   - The views `natural` and `integer`, with `integer_injective` and the
     range laws, in `fixed_integers.lus`.
   - `#[unfold_closed]` on `bitwise` and `to_bytes`.
-- **Needs.** Unit 23.
+- **Needs.** 1b (what becomes of `unfold_closed`). Unit 23.
 - **Size.** M, about 2,500 lines.
 
 #### 30. Literals at keys and where nothing runs
@@ -857,7 +866,7 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
   and checks the semantic half of the place: a former of class `tracked`.
   `Declared::Sort { class, .. }` already carries it.
 - **Library and model.** `#[log]` on `Effects` and `ArrayList`.
-- **Needs.** Unit 41.
+- **Needs.** 1b (what becomes of `log`). Unit 41.
 - **Size.** M, about 2,500 lines.
 
 #### 43. Measures for every definition
@@ -1428,7 +1437,7 @@ lanes: 1 to 9, 11 to 14, 17, 22, 37 and 6b.
 2. **The search:** 16 [18, 21] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
 3. **Decisions:** 18 → 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
 4. **The count:** 21 → 19 [18] → 20 → 40 [16b] → 41 [28] → 42 → 45 [44]
-5. **Numbers and roles:** 23 → 17b → 25 → 29 → 43 → 44 [20, 40] → 46 [45]
+5. **Numbers and roles:** 17b → 25 [1b] → 29 → 43 → 44 [20, 40] → 46 [45]
 
 51a runs now. Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
 code (56 to 61) start only once the user approves them, and not before.
@@ -1445,7 +1454,7 @@ These share a large file, so one after another saves rebases:
 This is the order units are launched in, not a limit on what a session
 may touch.
 
-Today 10, 17b, 18, 21 and 51a run.
+Today 1b, 10, 17b, 18, 21 and 51a run.
 
 ### Where to start the research, by unit
 
