@@ -331,10 +331,10 @@ Proof. by rewrite /tokens filter_app length_app. Qed.
     ghost step, keeps the ghost state and makes the weight go down, or is a
     step of thread [t] of [system.v]. Neither adds a wait on a signal that is
     set, and a wait on [s] spends one. *)
-Lemma machine_step_cases t x 𝓥 ρ c obs lab κ e' ρ' c' obs' lab' efs :
+Lemma machine_step_cases t x 𝓥 ρ c fl obs lab κ e' ρ' c' fl' obs' lab' efs :
   program x →
-  @language.prim_step waits_lang (WExpr t (mkExpr x 𝓥)) (WState ρ c obs lab) κ e'
-    (WState ρ' c' obs' lab') efs →
+  @language.prim_step waits_lang (WExpr t (mkExpr x 𝓥)) (WState ρ c fl obs lab) κ e'
+    (WState ρ' c' fl' obs' lab') efs →
   (∀ s, s ∈ config_set c → tokens s obs' + waits_on s lab' ≤ tokens s obs) ∧
   ((lab' = None ∧ c' = c ∧ efs = [] ∧
     ∃ x' 𝓥', e' = WExpr t (mkExpr x' 𝓥') ∧ program x' ∧ weight x' < weight x) ∨
@@ -395,7 +395,11 @@ Proof.
     left. split; [done|discriminate].
   - (* An observation: no ghost step. *)
     split.
-    { intros s' Hs'. simpl. case_decide as Hd; [destruct Hd as [_ Hnot]|lia].
+    { intros s' Hs'. rewrite /observe /=.
+      match goal with |- context [match ?o with Some _ => _ | None => _ end] =>
+        destruct o as [s|]; [|simpl; lia] end.
+      destruct (bool_decide _); simpl; [|lia].
+      case_bool_decide as Hd; [|simpl; lia].
       rewrite /tokens filter_cons /=. rewrite decide_False; [lia|].
       simpl. intros ->. done. }
     left. split; [done|]. split; [done|]. split; [done|].
@@ -470,14 +474,14 @@ Section machine_run.
       ∃ p e, es !! p = Some e ∧ wexpr_thread e = t;
   }.
 
-  Lemma roots_step es ρ c obs lab p es' ρ' c' obs' lab' :
-    roots es c → pool_step es (WState ρ c obs lab) p es' (WState ρ' c' obs' lab') →
+  Lemma roots_step es ρ c fl obs lab p es' ρ' c' fl' obs' lab' :
+    roots es c → pool_step es (WState ρ c fl obs lab) p es' (WState ρ' c' fl' obs' lab') →
     roots es' c'.
   Proof.
     intros [Hprog Halive] (e & κ & e' & efs & Hp & Hstep & ->).
     assert (p < length es) as Hplen by (by eapply lookup_lt_Some).
     destruct e as [t [x 𝓥]].
-    destruct (machine_step_cases _ _ _ _ _ _ _ _ _ _ _ _ _ _ (Hprog _ _ Hp) Hstep)
+    destruct (machine_step_cases _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (Hprog _ _ Hp) Hstep)
       as [_ [(-> & -> & -> & x' & 𝓥' & -> & Hx' & _)|(k & -> & Hw & (x' & 𝓥' & -> & Hx') & Hefs)]].
     - constructor.
       + intros q e0. rewrite lookup_pool; [|done].
@@ -523,7 +527,7 @@ Section machine_run.
   Proof.
     induction j as [|j IH]; [done|].
     pose proof (Hrun j) as Hstep. unfold ghost_state in *.
-    destruct (configs j) as [es [ρ c obs lab]], (configs (S j)) as [es' [ρ' c' obs' lab']].
+    destruct (configs j) as [es [ρ c fl obs lab]], (configs (S j)) as [es' [ρ' c' fl' obs' lab']].
     by eapply roots_step.
   Qed.
 
@@ -547,7 +551,7 @@ Section machine_run.
     pose proof (Hrun j) as (e & κ & e' & efs & Hp & Hstep & Hes').
     pose proof (roots_at j) as [Hprog _].
     unfold ghost_label, ghost_state, observed in *.
-    destruct (configs j) as [es [ρ c obs lab]], (configs (S j)) as [es'' [ρ' c' obs' lab']].
+    destruct (configs j) as [es [ρ c fl obs lab]], (configs (S j)) as [es'' [ρ' c' fl' obs' lab']].
     simpl in *. subst es''.
     assert (labels j < length es) as Hplen by (by eapply lookup_lt_Some).
     destruct e as [t [x 𝓥]].
@@ -555,7 +559,7 @@ Section machine_run.
     exists t, x, 𝓥. split; [done|]. split; [done|]. split.
     { intros q Hq Hqlen. rewrite lookup_pool; [|done].
       rewrite decide_False; [|done]. by rewrite decide_True. }
-    destruct (machine_step_cases _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hx Hstep)
+    destruct (machine_step_cases _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hx Hstep)
       as [Htok [(-> & -> & -> & x' & 𝓥' & -> & _ & Hlt)|(k & -> & Hw & _)]];
       (split; [done|]); [left|right; by eexists].
     split; [done|]. split; [done|]. rewrite app_nil_r. split.
@@ -827,7 +831,7 @@ End machine_run.
     is no run: every such run is finite. *)
 Theorem machine_no_fair_infinite_run (e0 : expr) 𝓥0 ρ0 ceiling rank configs labels :
   program e0 → shortlex rank ceiling →
-  configs 0 = ([WExpr 0 (mkExpr e0 𝓥0)], WState ρ0 (initial ceiling rank) [] None) →
+  configs 0 = ([WExpr 0 (mkExpr e0 𝓥0)], WState ρ0 (initial ceiling rank) ∅ [] None) →
   machine_run configs labels → machine_fair configs labels → machine_ended configs →
   False.
 Proof.

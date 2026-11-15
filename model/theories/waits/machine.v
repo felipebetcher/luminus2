@@ -16,6 +16,12 @@
       one wait on it. A turn that waits spends one. So once a signal is set,
       its thread can wait on it only as often as it observed it before.
 
+    - A signal is named by the location of its flag, a cell the program
+      allocated: a make gives the signal its location and returns it, and
+      every other operation names the signal by it. So every value the
+      program holds is one the program without its ghost operations holds
+      too.
+
     Levels and ranks are lists of naturals, the shorter first and then in
     lexicographic order ([shortlex]): well founded, with no largest. The
     operands of a ghost operation are literals: the program computes them,
@@ -25,7 +31,7 @@
     step. A run of this machine then reads as a run of [system.v]
     ([bridge.v]). *)
 
-From stdpp Require Import base list decidable sets.
+From stdpp Require Import base list decidable sets gmap.
 From iris.program_logic Require Import language ectx_language ectxi_language.
 From luminus.gpfsl.lang Require Import lang.
 From luminus.waits Require Import system.
@@ -187,6 +193,10 @@ Fixpoint weight (e : expr) : nat :=
 Definition literal (n : nat) : expr := Lit (LitInt (Z.of_nat n)).
 Definition literals (ns : list nat) : list expr := literal <$> ns.
 
+(** A signal is named by the location of its flag. *)
+Definition flag (l : loc) : expr := Lit (LitLoc l).
+Definition flags (ls : list loc) : list expr := flag <$> ls.
+
 (** * The machine *)
 
 Record wexpr := WExpr { wexpr_thread : nat; wexpr_expr : nopro_lang.expr }.
@@ -195,6 +205,8 @@ Record wval := WVal { wval_thread : nat; wval_val : nopro_lang.val }.
 Record wstate := WState {
   wstate_memory : pstate;
   wstate_ghost : wconfig;
+  (** The signal each flag names. *)
+  wstate_flags : gmap loc nat;
   (** One element [(t, s)] for each wait on [s] that thread [t] may take. *)
   wstate_observed : list (nat * nat);
   wstate_label : option (nat * kind);
@@ -206,28 +218,38 @@ Definition wto_val (e : wexpr) : option wval :=
 Definition wfill_item (Ki : ectx_item) (e : wexpr) : wexpr :=
   WExpr (wexpr_thread e) (nopro_lang.fill_item Ki (wexpr_expr e)).
 
+(** The observations after thread [t] reads a flag: where the flag names an
+    unset signal and the read gave the value that says so, one more. *)
+Definition observe (c : wconfig) (t : nat) (named : option nat) (unset_read : bool)
+    (obs : list (nat * nat)) : list (nat * nat) :=
+  match named with
+  | Some s => if unset_read && bool_decide (s ∉ config_set c) then (t, s) :: obs else obs
+  | None => obs
+  end.
+
 Section machine.
   Implicit Types (ρ : pstate) (c : wconfig).
 
   Inductive base_step :
     wexpr → wstate → list observation → wexpr → wstate → list wexpr → Prop :=
     (** A step of the machine of [lang.v] that makes no thread. *)
-    | real_step t e ρ c obs lab κ e' ρ' :
+    | real_step t e ρ c fl obs lab κ e' ρ' :
         nopro_lang.proph_step e ρ κ e' ρ' [] →
-        base_step (WExpr t e) (WState ρ c obs lab) κ (WExpr t e') (WState ρ' c obs None) []
-    | call_step t 𝓥 ρ c obs lab f fs owed fb xl body args body' signals rest r :
+        base_step (WExpr t e) (WState ρ c fl obs lab) κ (WExpr t e') (WState ρ' c fl obs None) []
+    | call_step t 𝓥 ρ c fl obs lab f fs owed fb xl body args body' ls signals rest r :
         config_threads c !! t = Some (Thread (f :: fs) owed) →
         Closed (fb :b: xl +b+ []) body → program body →
         Forall (λ a, is_Some (to_val a)) args →
         subst_l (fb :: xl) (Rec fb xl body :: args) body = Some body' →
         shortlex rest (frame_rank f) → shortlex r (frame_rank f) →
+        Forall2 (λ l s, fl !! l = Some s) ls signals →
         Forall (λ s, s < length (config_levels c)) signals →
         base_step
-          (WExpr t (mkExpr (Ghost GhostCall [length args; length rest; length r; length signals]
-             (Rec fb xl body :: args ++ literals rest ++ literals r ++ literals signals)) 𝓥))
-          (WState ρ c obs lab) [] (WExpr t (mkExpr body' 𝓥))
-          (WState ρ (after_call c t f fs owed signals rest r) obs (Some (t, Call))) []
-    | self_call_step t 𝓥 ρ c obs lab f fs owed fb xl body args body' rest r :
+          (WExpr t (mkExpr (Ghost GhostCall [length args; length rest; length r; length ls]
+             (Rec fb xl body :: args ++ literals rest ++ literals r ++ flags ls)) 𝓥))
+          (WState ρ c fl obs lab) [] (WExpr t (mkExpr body' 𝓥))
+          (WState ρ (after_call c t f fs owed signals rest r) fl obs (Some (t, Call))) []
+    | self_call_step t 𝓥 ρ c fl obs lab f fs owed fb xl body args body' rest r :
         config_threads c !! t = Some (Thread (f :: fs) owed) →
         Closed (fb :b: xl +b+ []) body → program body →
         Forall (λ a, is_Some (to_val a)) args →
@@ -236,30 +258,31 @@ Section machine.
         base_step
           (WExpr t (mkExpr (Ghost GhostSelfCall [length args; length rest; length r]
              (Rec fb xl body :: args ++ literals rest ++ literals r)) 𝓥))
-          (WState ρ c obs lab) [] (WExpr t (mkExpr body' 𝓥))
-          (WState ρ (after_turn c t f fs owed rest r) obs (Some (t, SelfCall))) []
+          (WState ρ c fl obs lab) [] (WExpr t (mkExpr body' 𝓥))
+          (WState ρ (after_turn c t f fs owed rest r) fl obs (Some (t, SelfCall))) []
     (** A turn that waits spends one observation of its signal. *)
-    | wait_step t 𝓥 ρ c obs1 obs2 lab f fs owed fb xl body args body' s ceiling rest r :
+    | wait_step t 𝓥 ρ c fl obs1 obs2 lab f fs owed fb xl body args body' l s ceiling rest r :
         config_threads c !! t = Some (Thread (f :: fs) owed) →
         Closed (fb :b: xl +b+ []) body → program body →
         Forall (λ a, is_Some (to_val a)) args →
         subst_l (fb :: xl) (Rec fb xl body :: args) body = Some body' →
         ceiling_of c f = Some ceiling →
+        fl !! l = Some s →
         s ∈ signals_of c f →
         below shortlex c s owed →
         shortlex rest (frame_rank f) → shortlex r ceiling →
         base_step
           (WExpr t (mkExpr (Ghost GhostWait [length args; length rest; length r]
-             (Rec fb xl body :: args ++ literals rest ++ literals r ++ [literal s])) 𝓥))
-          (WState ρ c (obs1 ++ (t, s) :: obs2) lab) [] (WExpr t (mkExpr body' 𝓥))
-          (WState ρ (after_turn c t f fs owed rest r) (obs1 ++ obs2) (Some (t, Wait s))) []
-    | return_step t 𝓥 ρ c obs lab f fs owed v :
+             (Rec fb xl body :: args ++ literals rest ++ literals r ++ [flag l])) 𝓥))
+          (WState ρ c fl (obs1 ++ (t, s) :: obs2) lab) [] (WExpr t (mkExpr body' 𝓥))
+          (WState ρ (after_turn c t f fs owed rest r) fl (obs1 ++ obs2) (Some (t, Wait s))) []
+    | return_step t 𝓥 ρ c fl obs lab f fs owed v :
         config_threads c !! t = Some (Thread (f :: fs) owed) →
         (fs = [] → owed = []) →
         base_step (WExpr t (mkExpr (Ghost GhostReturn [] [of_val v]) 𝓥))
-          (WState ρ c obs lab) [] (WExpr t (mkExpr (of_val v) 𝓥))
-          (WState ρ (after_return c t fs owed) obs (Some (t, Return))) []
-    | spawn_step t 𝓥 ρ c obs lab f fs owed body given rest r :
+          (WState ρ c fl obs lab) [] (WExpr t (mkExpr (of_val v) 𝓥))
+          (WState ρ (after_return c t fs owed) fl obs (Some (t, Return))) []
+    | spawn_step t 𝓥 ρ c fl obs lab f fs owed body given rest r :
         config_threads c !! t = Some (Thread (f :: fs) owed) →
         Closed [] body → program body →
         given ⊆ owed →
@@ -267,40 +290,42 @@ Section machine.
         base_step
           (WExpr t (mkExpr (Ghost GhostSpawn [length rest; length r; length given]
              (Rec BAnon [] body :: literals rest ++ literals r ++ literals given)) 𝓥))
-          (WState ρ c obs lab) [] (WExpr t (mkExpr (Lit LitPoison) 𝓥))
-          (WState ρ (after_spawn c t f fs owed given rest r) obs (Some (t, Spawn)))
+          (WState ρ c fl obs lab) [] (WExpr t (mkExpr (Lit LitPoison) 𝓥))
+          (WState ρ (after_spawn c t f fs owed given rest r) fl obs (Some (t, Spawn)))
           [WExpr (length (config_threads c)) (mkExpr body (nopro_lang.forkView 𝓥))]
-    | make_step t 𝓥 ρ c obs lab f fs owed l rest :
+    (** A make names the signal by a location the program holds, which it
+        returns. *)
+    | make_step t 𝓥 ρ c fl obs lab f fs owed lc lv rest :
         config_threads c !! t = Some (Thread (f :: fs) owed) →
         shortlex rest (frame_rank f) →
         base_step
-          (WExpr t (mkExpr (Ghost GhostMake [length rest; length l]
-             (literals rest ++ literals l)) 𝓥))
-          (WState ρ c obs lab) []
-          (WExpr t (mkExpr (literal (length (config_levels c))) 𝓥))
-          (WState ρ (after_make c t f fs owed l rest) obs (Some (t, Make))) []
-    | set_step t 𝓥 𝓥' σ σ' ps xs c obs lab f fs owed e1 v s rest :
+          (WExpr t (mkExpr (Ghost GhostMake [length rest; length lv]
+             (flag lc :: literals rest ++ literals lv)) 𝓥))
+          (WState ρ c fl obs lab) []
+          (WExpr t (mkExpr (flag lc) 𝓥))
+          (WState ρ (after_make c t f fs owed lv rest)
+             (<[lc := length (config_levels c)]> fl) obs (Some (t, Make))) []
+    | set_step t 𝓥 𝓥' σ σ' ps xs c fl obs lab f fs owed e1 v l s rest :
         config_threads c !! t = Some (Thread (f :: fs) owed) →
-        s ∈ owed →
+        fl !! l = Some s → s ∈ owed →
         shortlex rest (frame_rank f) →
         nopro_lang.base_step (mkExpr e1 𝓥) σ [] (mkExpr (of_val v) 𝓥') σ' [] →
         base_step
-          (WExpr t (mkExpr (Ghost GhostSet [length rest] (e1 :: literal s :: literals rest)) 𝓥))
-          (WState (mkPState σ ps xs) c obs lab) []
+          (WExpr t (mkExpr (Ghost GhostSet [length rest] (e1 :: flag l :: literals rest)) 𝓥))
+          (WState (mkPState σ ps xs) c fl obs lab) []
           (WExpr t (mkExpr (of_val v) 𝓥'))
-          (WState (mkPState σ' ps xs) (after_set c t f fs owed s rest) obs
+          (WState (mkPState σ' ps xs) (after_set c t f fs owed s rest) fl obs
              (Some (t, SetSignal s))) []
     (** A load that observes [s]: where it reads [u] while [s] is unset, the
         thread may wait on [s] once. It never blocks: a read of [u] after [s]
         is set gives no wait. *)
-    | observe_step t 𝓥 𝓥' σ σ' ps xs c obs lab e1 v s u :
+    | observe_step t 𝓥 𝓥' σ σ' ps xs c fl obs lab e1 v l u :
         nopro_lang.base_step (mkExpr e1 𝓥) σ [] (mkExpr (of_val v) 𝓥') σ' [] →
         base_step
-          (WExpr t (mkExpr (Ghost GhostObserve [] [e1; literal s; Lit u]) 𝓥))
-          (WState (mkPState σ ps xs) c obs lab) []
+          (WExpr t (mkExpr (Ghost GhostObserve [] [e1; flag l; Lit u]) 𝓥))
+          (WState (mkPState σ ps xs) c fl obs lab) []
           (WExpr t (mkExpr (of_val v) 𝓥'))
-          (WState (mkPState σ' ps xs) c
-             (if decide (v = LitV u ∧ s ∉ config_set c) then (t, s) :: obs else obs) None) [].
+          (WState (mkPState σ' ps xs) c fl (observe c t (fl !! l) (bool_decide (v = LitV u)) obs) None) [].
 
   Lemma wto_of_val v : wto_val (wof_val v) = Some v.
   Proof. destruct v as [t v]. rewrite /wto_val /wof_val /=. by rewrite nopro_lang.to_of_val. Qed.

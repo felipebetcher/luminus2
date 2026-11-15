@@ -160,17 +160,18 @@ by a ghost operation. An `App` applies only a function written where it is,
 as `let` does. Each ghost operation has its rule in `waits/logic.v`, and what
 the rule asks is what the code must make true where it emits the operation.
 A rank and a level are lists of naturals that the program computes, compared
-by `shortlex`. Each operation but a return names `rest`, the rank the turn of
+by `shortlex`. A signal is named by the location of its flag, so that every
+value the program holds is one it holds with its ghost operations taken out. Each operation but a return names `rest`, the rank the turn of
 the current frame goes on with, and `rest` is below the rank of that frame.
 
-- A call, `wp_call`, names the rank `r` of the callee and the signals of the
-  loop it enters, each of them made. `r` is below the rank of the caller.
+- A call, `wp_call`, names the rank `r` of the callee and the flags of the
+  signals of the loop it enters, each of them made. `r` is below the rank of the caller.
   The callee's frame starts an activation whose ceiling is the caller's
   rank.
 - A turn of a loop that goes down, `wp_self_call`, names a rank `r` below
   the rank of its frame.
-- A turn that waits, `wp_wait`, names a signal of the activation of its
-  loop and spends an observation of it. The level of the signal is below
+- A turn that waits, `wp_wait`, names the flag of a signal of the activation
+  of its loop and spends an observation of it. The level of the signal is below
   the level of every signal the thread owes. Its rank `r` is below the
   ceiling of the activation: the rank of the frame that entered the loop,
   not that of the turn.
@@ -179,13 +180,17 @@ the current frame goes on with, and `rest` is below the rank of that frame.
 - A spawn, `wp_spawn`, names signals the parent owes and gives them to the
   child, which starts with one frame of a rank `r` below the parent's and
   ends with no frame.
-- A make, `wp_make`, names the level of the new signal, which the thread
-  then owes, unset.
-- A set, `wp_set`, carries one atomic instruction of memory, the store that
-  sets the flag of the signal, so that the store and the set are one step.
+- A make, `wp_make`, names a flag the program allocated and the level of
+  the new signal, which the thread then owes, unset. It spends the metadata
+  token of the flag for `waitsN`, which the allocation gave, so that no flag
+  names two signals; it returns the flag.
+- A set, `wp_set`, names the flag and carries one atomic instruction of
+  memory, the store that sets it, so that the store and the set are one
+  step.
   The thread owes the signal, which is unset, and owes it no more.
-- An observation, `wp_observe`, carries one atomic instruction of memory,
-  the load of the flag, and the value that says the signal is unset. Where
+- An observation, `wp_observe`, names the flag and carries one atomic
+  instruction of memory, the load of it, and the value that says the signal
+  is unset. Where
   the load gives that value, the code proves the signal unset, and gets an
   observation for one wait. A load that gives another value gets nothing.
 

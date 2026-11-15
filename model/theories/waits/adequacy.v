@@ -39,6 +39,7 @@ Class waitsGpreS (Σ : gFunctors) := WaitsGpreS {
   waitsGpreS_status :: ghost_mapG Σ nat bool;
   waitsGpreS_activations :: ghost_mapG Σ nat (activation (Rank := list nat));
   waitsGpreS_observed :: inG Σ (authR (gmultisetUR (nat * nat)));
+  waitsGpreS_flags :: ghost_mapG Σ loc nat;
 }.
 
 Definition waitsΣ : gFunctors := #[
@@ -47,7 +48,8 @@ Definition waitsΣ : gFunctors := #[
   ghost_mapΣ nat (list nat);
   ghost_mapΣ nat bool;
   ghost_mapΣ nat (activation (Rank := list nat));
-  GFunctor (authR (gmultisetUR (nat * nat)))
+  GFunctor (authR (gmultisetUR (nat * nat)));
+  ghost_mapΣ loc nat
 ].
 
 Global Instance subG_waitsGpreS {Σ} : subG waitsΣ Σ → waitsGpreS Σ.
@@ -73,7 +75,7 @@ Theorem waits_safe Σ `{!waitsGpreS Σ} e0 (σ : state) ps xs 𝓥 ceiling rank 
   (∀ `{!waitsG Σ}, thread_is 0 (Thread [Frame 0 [] 0 rank] []) -∗
     WP (WExpr 0 (mkExpr e0 𝓥)) {{ ended }}) →
   @language.nsteps waits_lang n
-    ([WExpr 0 (mkExpr e0 𝓥)], WState (mkPState σ ps xs) (initial ceiling rank) [] None)
+    ([WExpr 0 (mkExpr e0 𝓥)], WState (mkPState σ ps xs) (initial ceiling rank) ∅ [] None)
     κs (es2, σ2) →
   (∀ e, e ∈ es2 → not_stuck e σ2) ∧
   (∀ e w, e ∈ es2 → language.to_val e = Some w →
@@ -126,19 +128,21 @@ Proof.
   iMod (own_alloc (● (list_to_set_disj ([] : list (nat * nat)) : gmultiset (nat * nat))))
     as (observed_name) "Hob".
   { by apply auth_auth_valid. }
-  set WAITSG := WaitsG Σ NOPROLG _ _ _ _ _ threads_name levels_name status_name
-    activations_name observed_name.
+  iMod (ghost_map_alloc (∅ : gmap loc nat)) as (flags_name) "[Hfl _]".
+  set WAITSG := WaitsG Σ NOPROLG _ _ _ _ _ _ threads_name levels_name status_name
+    activations_name observed_name flags_name.
   iModIntro.
   iExists (@state_interp _ waits_lang Σ waits_irisGS), [ended], (@fork_post _ waits_lang Σ waits_irisGS),
     (@state_interp_mono _ waits_lang Σ waits_irisGS).
-  simpl. iSplitL "HAσ Htime Hproph Hexp Hth Hlv Hst Hac Hob".
+  simpl. iSplitL "HAσ Htime Hproph Hexp Hth Hlv Hst Hac Hob Hfl".
   { iSplitL "HAσ Htime Hproph Hexp".
     { rewrite /hist_interp /=. by iFrame "HAσ Htime HInv Hproph Hexp". }
-    rewrite /waits_interp /=. iFrame. iPureIntro. constructor. }
+    rewrite /waits_interp /flags_interp /=. iFrame. rewrite big_sepM_empty.
+    iSplit; [|done]. iPureIntro. constructor. }
   iSplitL "Hth0".
   { iSplitL; [|done]. iApply (Hwp WAITSG). rewrite /c0 /=.
     iDestruct (big_sepM_insert with "Hth0") as "[$ _]". by rewrite lookup_empty. }
-  iIntros (es' t2' -> Hlen Hns) "[_ Hσ] Hposts Hforks".
+  iIntros (es' t2' -> Hlen Hns) "(_ & Hσ & _) Hposts Hforks".
   destruct es' as [|e1 [|]]; simpl in Hlen; try done.
   iDestruct "Hposts" as "[Hpost _]".
   iAssert ([∗ list] w ∈ omap language.to_val (e1 :: t2'), ended w)%I with "[Hpost Hforks]"
@@ -186,7 +190,7 @@ Theorem waits_end Σ `{!waitsGpreS Σ} e0 (σ : state) ps xs 𝓥 ceiling rank c
   program e0 → shortlex rank ceiling →
   (∀ `{!waitsG Σ}, thread_is 0 (Thread [Frame 0 [] 0 rank] []) -∗
     WP (WExpr 0 (mkExpr e0 𝓥)) {{ ended }}) →
-  configs 0 = ([WExpr 0 (mkExpr e0 𝓥)], WState (mkPState σ ps xs) (initial ceiling rank) [] None) →
+  configs 0 = ([WExpr 0 (mkExpr e0 𝓥)], WState (mkPState σ ps xs) (initial ceiling rank) ∅ [] None) →
   machine_run configs labels → machine_fair configs labels → False.
 Proof.
   intros WFσ H𝓥 NUM He0 Hr Hwp Hinit Hrun Hfair.
