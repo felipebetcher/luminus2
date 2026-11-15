@@ -274,17 +274,18 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the one in work takes from where its part `Began`). At the
   end of the outermost standing the value is read to a normal form that
   must be a value form or stuck only at a constant of the definition in
-  work (`Origin::Constant`), `Stuck` otherwise (`stuck_at`). A constant
-  that stops at a branch on a variable of the program, read where it is
+  work (`Origin::Constant`), `Stuck` otherwise (`stuck_at`). A path the
+  checker cannot decide is one place: a `match` on the spine of a value
+  whose subject stops, at a variable or at a call that does not reduce,
+  is `StuckAt::Path`. So a constant that stops there, read where it is
   computed or used where it is not closed, and a constant binder of a
-  join point, are `UndecidedPath` (LUS2034): a write to a constant on a
-  path the checker does not decide. Whether the path
-  the replay stands on is decided is asked where a call of a function the
-  checker runs stands (`path_decided`): the body of a loop is not, nor a
-  branch of a `match` that two constructors fit whose subject is not
-  closed where its branches begin or that the checker does not compute,
-  in the innermost function that is no join point and that the checker
-  does not run; such a call there is `UndecidedPath` too. A piece a
+  join point, are `UndecidedPath` (LUS2034): a constant written on a path
+  the checker does not decide, judged where the paths meet, since the
+  elaborator hands a written constant out of its part whether read or
+  not. A constant is closed by its type and judged once, where it is
+  bound: a standing that reads one whose value was refused is not asked
+  what it computes to. A call of a function the checker runs stands on
+  any path. A piece a
   pattern takes out of a constant is a constant (`is_constant`). A body of
   a function inside a standing is code that runs again. A binder whose
   type is a sort or a family of types of a function that runs is a key

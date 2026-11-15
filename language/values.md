@@ -799,9 +799,24 @@ scan(input = x, n = 8);                 // scan compiled for n = 8
 
 **Constants that change.** A local of type `constant T` has no cell in code
 that runs. `mutable n = e;` writes it in the checker, with `e` closed, on a
-path the checker decides: not in a branch of a `match` on a value of the
-program, nor in the body of a loop that runs (LUS2034). A key is written the
-same way.
+path the checker decides. Where paths meet, at the end of a `match` and at
+the head of a loop ([Where paths meet](syntax.md#where-paths-meet)), the
+constant is computed as any constant is, and it is LUS2034, once, at the
+`match` or the loop:
+
+- after a `match` whose subject the checker does not compute, a constant
+  written in a branch stops at that branch, whether read after or not. The
+  subject may be a value of the program or a call that does not reduce, as
+  of an `external`;
+- a constant written in the body of a loop that runs stops at the loop,
+  since a turn reads it before the turns that write it are read.
+
+A `match` reduces only on a subject the checker knows, whatever its branches
+give. So two branches that write one value stop as any two do: the `match`
+would be that value only by eta for sums, which conversion does not have. An
+or-pattern is a branch for each constructor it names, even where it names
+every one. A constant bound inside a branch meets no other path there, so
+the branch decides it. A key is written the same way.
 
 **The checker's memory.** Under `constant`, and in a function the checker runs,
 code runs as the program would. It has memory of the checker's own: cells,
@@ -838,8 +853,9 @@ addresses and tokens, at the layouts of the target
 runs in the checker at every call, with its memory. Each of its binders of
 class `linear` or `free` is a `constant`, written or not, and no key: the
 function is not compiled per value. Its body is no code that runs. A call
-stands on a path the checker decides (LUS2034), and its result stands as its
-value form where code that runs uses it:
+writes no constant of its caller and gives a value form, so it stands on any
+path, as `constant e` does. Its result stands as its value form where code
+that runs uses it:
 
 ```
 crc_table = function (poly: constant u64) -> constant Array(u64, 256) { ... };

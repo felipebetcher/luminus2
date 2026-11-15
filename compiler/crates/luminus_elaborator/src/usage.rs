@@ -53,7 +53,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::NotInHand => Code::ReadOfCellNotFull,
         FaultKind::Stuck => Code::ConstantIsStuck,
         FaultKind::CheckerMemoryEscapes => Code::ComputedValueCannotReachRuntime,
-        FaultKind::UndecidedPath => Code::ConstantDependsOnInput,
+        FaultKind::UndecidedPath => Code::ConstantWrittenOnUndecidedPath,
         FaultKind::ChosenInProgram => Code::MarkDoesNotFit,
         FaultKind::StepWhereOpened | FaultKind::OpenedPassed => Code::StepInvariantDoesNotAdmit,
         FaultKind::InstructionNotAdmitted => Code::InstructionInvariantDoesNotAdmit,
@@ -158,7 +158,7 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
             "`{name}` is in the program, and its type has no layout here: hold it behind a `Pointer`, or give it a type whose size is known"
         }
         FaultKind::UndecidedPath => {
-            "this stands on a path the checker does not decide, a branch on a value of the program or the body of a loop: write the constant, or call the function the checker runs, before the `match` or the loop"
+            "a constant is written here on a path the checker does not decide, a branch whose subject it does not compute or the body of a loop that runs, and the paths meet at its end: write the constant before the `match` or the loop"
         }
     }
 }

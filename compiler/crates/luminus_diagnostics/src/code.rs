@@ -102,7 +102,7 @@ codes! {
     ConstantIsStuck = 2029, Error, "a `constant` is stuck", ["values.md#constants-and-keys", "memory.md#floats", "proofs.md#the-classical-module"];
     TermNotClosed = 2030, Error, "a key or a constant given a term that is not closed", ["values.md#constants-and-keys"];
     DeclaredValueNothingGives = 2031, Error, "a declared value that nothing can give", ["syntax.md#definitions"];
-    ConstantDependsOnInput = 2034, Error, "a write to a constant, or a call the checker runs, on a path that depends on the input", ["values.md#constants-and-keys"];
+    ConstantWrittenOnUndecidedPath = 2034, Error, "a write to a constant on a path the checker does not decide", ["values.md#constants-and-keys"];
     ComputedValueCannotReachRuntime = 2035, Error, "a computed value that cannot reach runtime code", ["values.md#constants-and-keys"];
     TupleValueWhereTypeIsExpected = 2036, Error, "a tuple value where a type is expected", ["syntax.md#grammar", "syntax.md#tuple-types", "syntax.md#functions"];
     ParameterAndFieldShareName = 2037, Error, "a value parameter or an index and a field of a type share a name", ["syntax.md#inductive-types"];
