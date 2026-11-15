@@ -92,7 +92,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Size.** S, about 1,500 lines. Nine rows of the parser and one table
   that `attributes.rs` already half holds (it reads `tagged`).
 
-#### 2. Limits and the codes of what is not built
+#### 2. Limits and the codes of what is not built (done)
 
 - **Subject.** 1.17 and `s2 f6`. Every budget is a setting of the run,
   and passing one is LUS9002. A form not built is LUS9004. LUS9003 is a
