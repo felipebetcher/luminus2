@@ -16,7 +16,8 @@
 //! itself an operator. A constructor is `.name` where the term around it
 //! gives its type, as an argument or a field, and has its type before
 //! the dot where it stands alone. A number is its digits. An unknown
-//! solved is its solution, and one not solved is `_`. A proof the
+//! solved is its solution, and one not solved is `_`. A binder an inner
+//! one of the same name hides is written with `✝`. A proof the
 //! checker decided is `_`, and a cast its value. `luminus dump core`
 //! writes in the mode `Mode::Core`: every call by its name and every
 //! constructor with its type before the dot.
@@ -876,6 +877,15 @@ impl<'r, 's> Spelling<'r, 's> {
                 levels.resize(level + 1, None);
             }
             levels[level] = record.name.map(str::to_owned);
+        }
+        // A name an inner binder hides is written with `✝`, as Lean writes
+        // one that cannot be reached: two binders of one name are told
+        // apart, the innermost bare.
+        let mut seen_names = std::collections::HashSet::new();
+        for name in levels.iter_mut().rev().flatten() {
+            if !seen_names.insert(name.clone()) {
+                name.push('✝');
+            }
         }
         Self {
             run,

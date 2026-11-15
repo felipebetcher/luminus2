@@ -844,16 +844,20 @@ pub(crate) fn misplaced_name<'s>(
     }
 }
 
-/// The error of a call of a loop where it is no jump: in code that
-/// runs it comes back nowhere (LUS5002).
+/// The error of a jump of a loop where it ends no path (LUS5002): a call
+/// in code that runs, which comes back nowhere, or a `break` anywhere.
 pub(crate) fn not_a_jump(check: &mut Ck<'_>, node: Node) -> Stop {
-    check.run_mut().error(
-        Code::LoopCallNotInTailPosition,
-        at_node(node),
-        Message::new(
-            "a call of a loop is a jump: it stands as the last expression, or the last statement, of a block that ends the loop's body",
+    let message = match check.standing() {
+        luminus_kernel::Standing::Erased => Message::new(
+            "`name.break(...)` is a jump: it stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
         ),
-    )
+        _ => Message::new(
+            "a call of a loop and `name.break(...)` are jumps: each stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
+        ),
+    };
+    check
+        .run_mut()
+        .error(Code::LoopCallNotInTailPosition, at_node(node), message)
 }
 
 /// What `name.break(...)` leaves its loop with: the one value, or none.

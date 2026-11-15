@@ -52,6 +52,10 @@ constructor's field; and the test that holds each code to one meaning.
 - From phase 33: the class a declaration owes blamed on its own member;
   LUS2024 where LUS2025 is given for a type that reads a value decided
   late; LUS2053 asked of a default on a constructor's field.
+- A call of a loop that does not fit its telescope is blamed on an end
+  of the `match` (`tests/loops/telescope.lus`), not on the call: the walk
+  of the loop keeps no record of which call fixed the types of its
+  written variables. The message now tells the two `i` apart (`i✝`).
 - The printer names a field read off a value whose type is not at hand
   by its number, and a branch of a `match` by the number of its
   constructor.

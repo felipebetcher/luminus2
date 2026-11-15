@@ -20,7 +20,7 @@ early = ghost function (n: Natural) -> Natural {
     witness: Is(i) = .Shown;
     loop walk {
         match i {
-            .Zero { 0 } //~ ERROR LUS2001
+            .Zero { 0 } //~ ERROR LUS2001 expected="Is(i)" found="Is(i✝)"
             .Successor(p) {
                 mutable witness = Is.Shown;
                 mutable i = p;
