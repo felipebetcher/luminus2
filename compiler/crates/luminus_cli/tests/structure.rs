@@ -61,11 +61,6 @@ const RECURSIONS: &[(&str, &str)] = &[
         "two levels: a value of a message is a list of texts at most",
     ),
     (
-        "luminus_kernel/src/rules/layout.rs natural_less_or_equal",
-        "one level: a definition is opened one step, and then asked again with no \
-         further step",
-    ),
-    (
         "luminus_kernel/src/rules/count.rs judge",
         "one level: a field defaulted is judged as one binder defaulted",
     ),
