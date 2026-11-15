@@ -110,11 +110,13 @@ struct Bound {
 }
 
 /// A variable with a bound in force: its form over the unknowns, whole
-/// coefficients with no common factor, and which of its bounds are.
+/// coefficients with no common factor, which of its bounds are, and
+/// whether the two are one value: an equality in force.
 pub(crate) struct Bounded {
     pub(crate) form: Vec<(u32, Integer)>,
     pub(crate) lower: bool,
     pub(crate) upper: bool,
+    pub(crate) fixed: bool,
 }
 
 /// A bound set, and the one it replaced.
@@ -331,10 +333,15 @@ impl Tableau {
                 Some(slack) => self.slack_forms[slack].clone(),
                 None => vec![(variable as u32, Integer::ONE)],
             };
+            let fixed = match (lower, upper) {
+                (Some(lower), Some(upper)) => lower.value == upper.value,
+                _ => false,
+            };
             found.push(Bounded {
                 form,
                 lower: lower.is_some(),
                 upper: upper.is_some(),
+                fixed,
             });
         }
         found

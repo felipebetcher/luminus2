@@ -29,7 +29,9 @@ into the problem and checks the certificate (`luminus_terms`,
   guard times a divisor is a guarded fact of the problem searched, which
   the search uses by multiplying the fact in hand for the guard. Neither
   step is cut.
-- `bounded`: where values are not whole, the split that makes branch
+- `bounded`: where values are not whole, a split on a whole form the
+  equalities in force fix at a value that is not whole, where they have
+  no whole solution (the omega test's first step); else the split that makes branch
   and bound end, on a direction the facts bound (Bromberger's reduction
   to the bounded directions of the recession cone), or a whole point of
   the facts where every bounded direction is whole. A split is a

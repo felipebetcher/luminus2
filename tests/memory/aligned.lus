@@ -1,0 +1,6 @@
+// memory.md, The number of an address: Aligned(T, at) lets decided
+// arithmetic decide that the low bits of the number are zero: the
+// equalities in force have no whole solution where a low bit is one.
+(Pointer, Aligned, address) = std.memory;
+low_bit = function (at: Pointer(u64), fact: Aligned(u64, at)) -> natural_total_remainder(natural(address(at)), 2) == 0 { _ };
+tagged = function (at: Pointer(u64), fact: Aligned(u64, at)) -> natural_total_remainder(natural(address(at)) + 1, 8) == 1 { _ };

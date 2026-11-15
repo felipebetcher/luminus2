@@ -33,10 +33,21 @@
 //!   fact gives the point: the unit cube test, with the cube's room
 //!   found along `D` and no program to solve.
 //!
+//! - **The equalities first.** The facts in force whose two bounds are
+//!   one value fix the whole coordinates of their span (the same column
+//!   Hermite form): where one is not whole at the values found, they have
+//!   no whole solution, and the split on it is refuted on both sides by
+//!   the equalities. This is the test of a linear Diophantine system that
+//!   the omega test runs first (Pugh, "The Omega Test", 1991) and that
+//!   Griggio's solver for SMT(LA(Z)) runs before cuts (JSAT 2012): branch
+//!   and bound alone splits once for each whole value in the range,
+//!   `8q = 2p + 1` over the 2^64 of an address.
+//!
 //! A split is a `Split` of the certificate on a whole form, so the kernel
 //! checks nothing new.
 //!
-//! Time: at a node whose values are not whole, one check of the cone's
+//! Time: at a node whose values are not whole, O(n² · the equalities)
+//! for their Hermite form, then one check of the cone's
 //! tableau for each round that finds facts no equality, at most one for
 //! each bound in force; then O(n² · the bounded facts) operations for
 //! the Hermite forms, `n` the unknowns, and O(n² · the bounds) for the
@@ -56,6 +67,27 @@ pub(crate) enum Reduced {
     Point(Vec<Integer>),
     /// The cone's tableau passed what the search may spend.
     Stopped,
+}
+
+/// The split on the first whole form of a basis whose value is not
+/// whole; none where each is.
+fn not_whole(basis: &[Vec<Integer>], point: &[Rational]) -> Option<Reduced> {
+    for row in basis {
+        let value = dense_at(row, point);
+        if !value.is_whole() {
+            let terms = row
+                .iter()
+                .enumerate()
+                .filter(|(_, coefficient)| !coefficient.is_zero())
+                .map(|(unknown, coefficient)| (unknown as u32, coefficient.clone()))
+                .collect();
+            return Some(Reduced::Split(
+                Form::of(Integer::ZERO, terms),
+                value.floor(),
+            ));
+        }
+    }
+    None
 }
 
 /// A fact in force: `sign·form·x` at least its bound, which no step
@@ -108,6 +140,23 @@ pub(crate) fn reduced(
     budget: u64,
     spent: &mut u64,
 ) -> Reduced {
+    let n = unknowns as usize;
+    // The equalities in force first: where they have no whole solution, a
+    // whole form they fix at a value that is not whole is a split both of
+    // whose sides they refute at once. Branch and bound would split on
+    // one unknown at a time, as many times as its range is wide:
+    // `8q = 2p + 1` over the range of an address.
+    let fixed: Vec<Vec<Integer>> = bounds
+        .iter()
+        .filter(|bounded| bounded.fixed)
+        .map(|bounded| dense(&bounded.form, n))
+        .collect();
+    if !fixed.is_empty() {
+        let Columns { rank, inverse, .. } = columns(&fixed, n);
+        if let Some(split) = not_whole(&row_hermite(inverse[..rank].to_vec()), point) {
+            return split;
+        }
+    }
     let mut rows = Vec::new();
     for bounded in bounds {
         if bounded.lower {
@@ -126,7 +175,6 @@ pub(crate) fn reduced(
     let Some((equalities, inside)) = cone(unknowns, rational, &rows, budget, spent) else {
         return Reduced::Stopped;
     };
-    let n = unknowns as usize;
     let bounded: Vec<Vec<Integer>> = rows
         .iter()
         .zip(&equalities)
@@ -135,18 +183,8 @@ pub(crate) fn reduced(
         .collect();
     let Columns { rank, u, inverse } = columns(&bounded, n);
     // The bounded coordinates in one basis for their span.
-    let basis = row_hermite(inverse[..rank].to_vec());
-    for row in &basis {
-        let value = dense_at(row, point);
-        if !value.is_whole() {
-            let terms = row
-                .iter()
-                .enumerate()
-                .filter(|(_, coefficient)| !coefficient.is_zero())
-                .map(|(unknown, coefficient)| (unknown as u32, coefficient.clone()))
-                .collect();
-            return Reduced::Split(Form::of(Integer::ZERO, terms), value.floor());
-        }
+    if let Some(split) = not_whole(&row_hermite(inverse[..rank].to_vec()), point) {
+        return split;
     }
     Reduced::Point(whole_point(
         &rows,
