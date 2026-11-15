@@ -666,9 +666,10 @@ there, only every part of it read.
 kernel: `certificate.rs` (reach from the last step), `decided.rs`,
 `cast.rs`, `matching.rs` (`respects`, the equations of a branch).
 
-**How to know it is done.** The oracle's mutants of the parts of each
-evidence form are all refused under `tunings=all`, and the sample of
-`check.sh` needs no mutant of each hypothesis.
+**How to know it is done.** Every mutant of a part of each evidence
+form is refused, by its try in `check.sh` (which shows every mutant
+since unit 11b) and whole under `tunings=all`, a mutant of a fact the
+certificate does not need among them.
 
 ## 6. A thing named by where it sits
 
@@ -750,7 +751,7 @@ another.
 
 | Item | Cause |
 |---|---|
-| 11b, from 25: `check.sh`'s sample does not tell a needed hypothesis from an unused one | 5: once every part is read, any mutant of it is refused |
+| 11b, from 25: `check.sh`'s sample does not tell a needed hypothesis from an unused one | Answered by 11b: `check.sh` shows every mutant by a try. What is left is 5: a mutant of a part the kernel does not read is admitted |
 | 11c, operators the oracle lacks | Its own: moving a statement, swapping an address, changing a result type and mentioning another local are edits, not parts of a form |
 | 20, from 21: `create` needs `NoMask` | Its own (a feature) |
 | 20 and 26, from 10b: the first caller of `instance_at` adds its program | Done: unit 19 added the read of an instance to `tests/levels/stated_reads.lus` |
@@ -815,7 +816,7 @@ of stage 2.
    32 and 26, whose deciders build goals. It takes `Goal::sub` out of
    32.
 3. **Every part of evidence read** (cause 5). S to M, about 500 lines,
-   after unit 20 lands. It answers 11b's item from 25 and is what 11c's
+   after unit 20 lands. It is what 11c's
    mutants are measured by.
 
 Cause 4 needs no unit: 26, 32 and 48 remove the rest of the tables, and
