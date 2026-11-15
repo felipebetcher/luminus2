@@ -43,6 +43,9 @@ as the lambda `function (h) { _ }`. `Not(P)` is such a type.
 contradictions are:
 
 - a hypothesis that computes to `Empty`;
+- a value in scope of a type no constructor of which can be built
+  ([Rules](theory.md#rules), rule 5), refuted by the `match` on it, or on
+  its field of such a type, down to a type of no constructor;
 - hypotheses that [Decided arithmetic](#decided-arithmetic) refutes;
 - two different constructors made equal;
 - a value made equal to a term that holds it under constructors;

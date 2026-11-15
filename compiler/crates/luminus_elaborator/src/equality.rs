@@ -715,7 +715,22 @@ fn proved(
     let (steps, result) = match search(check, lemmas, opened, hypotheses, &mut splits)? {
         Searched::Found(steps, result) => (steps, result),
         Searched::Stopped(budget) => return Ok(Outcome::Stopped(budget)),
-        Searched::Unproved(place) => return Ok(Outcome::Unproved(place)),
+        Searched::Unproved(place) => {
+            // A value in scope that can never be built is a contradiction
+            // of its own, which the closure does not read.
+            let motive = match opened.goal {
+                Goal::Empty => Some(lemmas.empty),
+                Goal::Absurd(goal) => Some(goal),
+                Goal::Equal { .. } => None,
+            };
+            match motive
+                .map(|motive| refuted_by_scope(check, motive))
+                .transpose()?
+            {
+                Some(Some(refutation)) => (Vec::new(), refutation),
+                _ => return Ok(Outcome::Unproved(place)),
+            }
+        }
     };
     match check.solve_proof(unknown, &opened.parameters, &steps, &result) {
         Ok(Ok(())) => Ok(Outcome::Proved),
@@ -2465,6 +2480,126 @@ fn congruence_over(
         current_value = next_value;
     }
     Ok(chain.expect("a congruence where an argument differs"))
+}
+
+/// The refutation of the innermost value in scope whose type no
+/// constructor of which can be built (rule 5 of `language/theory.md`,
+/// Rules), at the type `motive`: the `match` with no branch on the
+/// value, or on its field of such a type, or, of a `type` of several
+/// constructors on a variable, the `match` whose branch for each that
+/// fits refutes such a field. None where no value in scope is of such a
+/// type, or the evidence passes through a value of several constructors
+/// that is no variable. O(the depth of the evidence, and the constructors
+/// at each level).
+pub(crate) fn refuted_by_scope(check: &mut Ck<'_>, motive: Value<Unknown>) -> Elab<Option<Part>> {
+    let Some((value, type_)) = crate::unify::never_built_here(check)? else {
+        return Ok(None);
+    };
+    refutation(check, value, Part::Value(value), type_, motive)
+}
+
+/// The refutation of a value of a type no constructor of which can be
+/// built, written as `part` (`refuted_by_scope`).
+fn refutation(
+    check: &mut Ck<'_>,
+    value: Value<Unknown>,
+    part: Part,
+    type_: Value<Unknown>,
+    motive: Value<Unknown>,
+) -> Elab<Option<Part>> {
+    check.nested(|check| {
+        let never = |check: &mut Ck<'_>, type_| {
+            Ok::<_, crate::elaboration::Stop>(matches!(
+                check.built(type_),
+                Ok(luminus_kernel::Built::Never)
+            ))
+        };
+        // A record or a tuple: its field of such a type.
+        if let Some((fields, _)) = crate::expression::field_signs(check, type_)? {
+            let Some(mut telescope) = fields.telescope else {
+                return Ok(None);
+            };
+            for field in 0..fields.count as u32 {
+                let field_type = check.parameter(&telescope)?;
+                let field_value = check.field_of(value, field)?;
+                check.give(&mut telescope, field_value)?;
+                if never(check, field_type)? {
+                    let field_part = Part::Field(Box::new(part), field);
+                    return refutation(check, field_value, field_part, field_type, motive);
+                }
+            }
+            return Ok(None);
+        }
+        let weak = check.weak_head(type_)?;
+        let count = match check.shape(weak)? {
+            (Shape::Rigid(mentioned, _), _) => check
+                .run()
+                .constructors(mentioned.block, mentioned.member)
+                .map_or(0, <[_]>::len),
+            _ => return Ok(None),
+        };
+        if count == 0 {
+            return Ok(Some(Part::NoBranch {
+                scrutinee: Box::new(part),
+                motive: Box::new(Part::Value(motive)),
+            }));
+        }
+        let Value::Local(variable) = value else {
+            return Ok(None);
+        };
+        let environment = check.run().writer.environment_now();
+        let mut branches = Vec::with_capacity(count);
+        for number in 0..count as u32 {
+            let Some(probe) = check.probe(weak, value, number, environment)? else {
+                continue;
+            };
+            let mut found = None;
+            for &field in &probe.fields {
+                let Value::Local(local) = field else {
+                    continue;
+                };
+                let field_type = check.local_type(local);
+                if never(check, field_type)? {
+                    found = Some((local, field_type));
+                    break;
+                }
+            }
+            let fields: Vec<Local<Unknown>> = probe
+                .fields
+                .iter()
+                .filter_map(|field| match field {
+                    Value::Local(local) => Some(*local),
+                    _ => None,
+                })
+                .collect();
+            let whole = fields.len() == probe.fields.len();
+            let result = match (found, whole) {
+                (Some((local, field_type)), true) => refutation(
+                    check,
+                    Value::Local(local),
+                    Part::Value(Value::Local(local)),
+                    field_type,
+                    motive,
+                ),
+                _ => Ok(None),
+            };
+            check.unprobe(probe);
+            let Some(result) = result? else {
+                return Ok(None);
+            };
+            branches.push(ProofCase {
+                number,
+                fields,
+                steps: Vec::new(),
+                result,
+            });
+        }
+        Ok(Some(Part::Cases {
+            scrutinee: variable,
+            motive: Box::new(Part::Value(motive)),
+            branches,
+        }))
+    })
 }
 
 /// The proof of `Empty` from a contradiction the closure found.

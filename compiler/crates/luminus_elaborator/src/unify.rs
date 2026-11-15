@@ -787,6 +787,9 @@ pub(crate) struct Hypotheses {
     /// judgment read off a type, `function (n: Natural) ->
     /// Splits(F(n))` (`language/proofs.md`, Proofs).
     by_result_head: std::collections::HashMap<(usize, u32), Vec<Hypothesis>>,
+    /// The binders of a type no constructor of which can be built: each
+    /// is a contradiction (`language/proofs.md`, Contradiction).
+    never_built: Vec<Hypothesis>,
     /// The tokens, by the head of their type: each a local or a field at
     /// any depth of one (`tokens.rs`).
     by_token_head: std::collections::HashMap<(usize, u32), Vec<Token>>,
@@ -934,6 +937,16 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
         let held = check
             .held_local(local)
             .unwrap_or(luminus_kernel::Held::Ghost);
+        let type_ = check.local_type(local);
+        if matches!(check.built(type_), Ok(luminus_kernel::Built::Never)) {
+            let found = Hypothesis {
+                position: position as u32,
+                entered,
+                value,
+                type_,
+            };
+            check.run_mut().logs.hypotheses.never_built.push(found);
+        }
         let mut work = vec![(
             value,
             check.local_type(local),
@@ -1171,6 +1184,21 @@ pub(crate) fn tokens_here(check: &mut Ck<'_>, head: (usize, u32)) -> Elab<Vec<To
         .unwrap_or_default();
     found.sort_by_key(|token| std::cmp::Reverse(token.position));
     Ok(found)
+}
+
+/// The innermost binder in scope where the walk stands whose type no
+/// constructor of which can be built, with its type. O(those binders).
+pub(crate) fn never_built_here(
+    check: &mut Ck<'_>,
+) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+    enter_scope(check)?;
+    let hypotheses = &check.run().logs.hypotheses;
+    Ok(hypotheses
+        .never_built
+        .iter()
+        .filter(|found| standing(&hypotheses.indexed, found.position, found.entered))
+        .max_by_key(|found| found.position)
+        .map(|found| (found.value, found.type_)))
 }
 
 /// The facts in scope where the walk stands whose type has the head

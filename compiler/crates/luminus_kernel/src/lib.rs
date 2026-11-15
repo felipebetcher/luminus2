@@ -8,6 +8,7 @@ pub use luminus_structures::Stacks;
 pub use oracle::admit::{Admitted, AdmittedBlocks, Declared, Kernel, Refused, Shown};
 pub use oracle::facts::{Facts, Node, Ranks};
 pub use rules::action::{Leaned, Ran, Reason, Verdict};
+pub use rules::built::Built;
 pub use rules::cells::{FieldCell, Piece};
 pub use rules::certificate::{Unrefuted, refutes};
 pub use rules::check::Check;

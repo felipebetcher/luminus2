@@ -10,3 +10,13 @@ of_res = function (r: ghost Res, w: Word) -> Word {
         .Err(e) { absurd(e = e) }
     }
 };
+// Its branch may run: it is the one branch that can be taken, and the
+// other ends where its `Empty` is refuted, leaving the token.
+external Token: tracked Type;
+external give: function (token: Token) -> Token;
+of_res_runs = function (r: ghost Res, t: Token) -> Token {
+    match r {
+        .Ok(n) { give(token = t) }
+        .Err(e) { absurd(e = e) }
+    }
+};

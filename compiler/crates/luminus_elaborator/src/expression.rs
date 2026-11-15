@@ -3377,14 +3377,46 @@ pub(crate) fn block_value(
                 // A body that ends with no value leaves every field of a
                 // result tuple out.
                 (Shape::TupleType, _) => tuple(check, node, std::iter::empty(), expected),
-                (Shape::Rigid(..), _) => construct(check, node, expected, Which::Only, None),
+                (Shape::Rigid(mentioned, _), _)
+                    if check
+                        .run()
+                        .constructors(mentioned.block, mentioned.member)
+                        .is_some_and(|constructors| constructors.len() == 1) =>
+                {
+                    construct(check, node, expected, Which::Only, None)
+                }
                 (Shape::Unknown { .. }, _) => {
                     let typed = unit(check, node)?;
                     checked(check, node, typed, expected)
                 }
-                _ => Err(no_value(check, node)),
+                // Where a value in scope can never be built, the path has
+                // ended, and the body is its refutation.
+                _ => match refuted_body(check, node, expected)? {
+                    Some(typed) => Ok(typed),
+                    None => Err(no_value(check, node)),
+                },
             }
         }
+    }
+}
+
+/// A body with no value where a value in scope can never be built: the
+/// refutation of that value (`equality.rs`, `refuted_by_scope`), written
+/// as the solution of a hole of the type expected. None where no value in
+/// scope is of such a type.
+fn refuted_body(
+    check: &mut Ck<'_>,
+    node: Node,
+    expected: Expected<Unknown>,
+) -> Elab<Option<Typed<Unknown>>> {
+    let Some(refutation) = crate::equality::refuted_by_scope(check, expected.type_())? else {
+        return Ok(None);
+    };
+    let role = Role::Hole { owed: None };
+    let (unknown, typed) = unknown_at(check, expected, at_node(node), role)?;
+    match check.solve_proof(unknown, &[], &[], &refutation)? {
+        Ok(()) => Ok(Some(typed)),
+        Err(_) => Err(luminus_kernel::Wrong::Malformed.into()),
     }
 }
 

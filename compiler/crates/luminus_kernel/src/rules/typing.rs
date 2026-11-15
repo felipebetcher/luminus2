@@ -3549,6 +3549,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.part_at::<E>(&body, asked)?;
                 Ok(body)
             });
+            self.value_ends_path(result);
             self.leave();
             walked
         })();

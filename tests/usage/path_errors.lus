@@ -43,7 +43,7 @@ still = function (empty: Empty, token: Token) -> Token {
 
 // A branch that returns leaves what it does not use, which the first
 // branch does not leave.
-owes = function (choice: Choice, empty: ghost Empty, token: Token, other: Token) -> Token {
+owes = function (choice: Choice, token: Token, other: Token) -> Token {
     match choice {
         .Left { join(first = token, second = other) }
         .Right { other } //~ ERROR LUS4023

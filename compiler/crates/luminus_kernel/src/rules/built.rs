@@ -26,7 +26,7 @@
 
 use crate::rules::check::Check;
 use crate::rules::run::{Refusal, Run};
-use crate::rules::value::{RigidNode, Value};
+use crate::rules::value::{Mention, RigidNode, Value};
 use crate::rules::walk::{Asked, Kept, Part, Property, Shape};
 use luminus_terms::Polarity;
 
@@ -34,7 +34,7 @@ type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
 /// Whether a value of a type can be built.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub(crate) enum Built {
+pub enum Built {
     /// No value of it is ever built.
     Never,
     /// It waits on a variable.
@@ -132,12 +132,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// The unknown the type waits on, `NotAType`, and the bound of the
     /// check.
-    pub(crate) fn built(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Built, R> {
+    pub fn built(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Built, R> {
         self.walk(&mut CanBeBuilt, type_)
     }
 
     /// Whether each constructor of a `type` at its arguments can be
-    /// built, in order: the least of what its fields answer.
+    /// built, in order (`constructor_built`).
     ///
     /// # Errors
     ///
@@ -146,16 +146,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let constructors = self.state.constructor_mentions(&self.run, node.mention);
         let mut built = Vec::with_capacity(constructors.len());
         for (number, constructor) in constructors.into_iter().enumerate() {
-            let mut product = Built::Yes;
-            if let (Some(telescope), _) = self.fields_of(node, constructor)? {
-                let of = Some((node.global(), number as u32));
-                self.each_field(telescope, of, &mut |check, part| {
-                    product = product.min(check.built(part.type_)?);
-                    Ok(product == Built::Never)
-                })?;
-            }
-            built.push(product);
+            built.push(self.constructor_built(node, number as u32, constructor)?);
         }
         Ok(built)
+    }
+
+    /// Whether the constructor of that number of a `type` at its
+    /// arguments can be built: the least of what its fields answer.
+    ///
+    /// # Errors
+    ///
+    /// The unknown a field's type waits on, and the bound of the check.
+    pub(crate) fn constructor_built(
+        &mut self,
+        node: RigidNode,
+        number: u32,
+        constructor: Mention,
+    ) -> Rule<'s, Built, R> {
+        let mut product = Built::Yes;
+        if let (Some(telescope), _) = self.fields_of(node, constructor)? {
+            let of = Some((node.global(), number));
+            self.each_field(telescope, of, &mut |check, part| {
+                product = product.min(check.built(part.type_)?);
+                Ok(product == Built::Never)
+            })?;
+        }
+        Ok(product)
     }
 }

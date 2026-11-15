@@ -523,6 +523,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.recursion.branch_held.extend(held.map(|held| *held));
             Ok(answered)
         });
+        self.value_ends_path(expected.type_());
         self.run.writing().stand_in(node, environment);
         let answered = answered?;
         Ok(self.close_branch(opened, &answered.names, &answered.body))
@@ -652,7 +653,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.state.region.restore(before);
             return Ok(Entry::Missing);
         }
-        self.branch_begins();
+        // No value reaches the branch of a constructor that is never
+        // built (rule 5 of Rules): it never returns.
+        let never = matches!(
+            self.constructor_built(former, number, constructor),
+            Ok(crate::rules::built::Built::Never)
+        );
+        if never {
+            self.unreached_branch_begins();
+        } else {
+            self.branch_begins();
+        }
         for (local, value) in defined {
             self.refined(local, value);
         }

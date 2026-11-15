@@ -11,3 +11,7 @@ public Event = ghost type {
 public external Effects: function (done: List(Event)) -> tracked Type;
 
 public Exited = tracked type { };
+
+// `exit` ends the process with a status, and never returns: it gives an
+// Exited, which no constructor builds, so the path that gives one has ended.
+public external exit: function (done: List(Event) = _, effects: Effects(done) = _, status: u64) -> Exited;

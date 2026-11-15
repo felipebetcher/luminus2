@@ -58,7 +58,12 @@
 //! whatever the number of branches and of locals in scope; a bit set for
 //! each branch, as rustc's dataflow keeps, costs the locals times the
 //! branches. A `match` with no branch never returns: what the path leaves
-//! unused there is excused, and nothing else is.
+//! unused there is excused, and nothing else is. So does a path that holds
+//! a value of a type no constructor of which can be built (rule 5 of
+//! Rules, `built.rs`): from where such a value is bound, a field of a
+//! branch, a binder or a value bound in front, all but that value, which
+//! is held at its class, so that one dropped is still refused; and at an
+//! end whose value is of such a type.
 //!
 //! **A part walked later.** An elaborator may walk a part after what
 //! follows it, where the part waited on an unknown. The log then holds an
@@ -914,6 +919,10 @@ struct Node<P> {
 struct Slot<U, P> {
     local: Local<U>,
     held: Held,
+    /// Whether it ended the path it was bound on: its type has no
+    /// constructor that can be built, and it is the one value the end of
+    /// that path does not excuse.
+    ends: bool,
     /// Whether it is no variable of the program (`language/values.md`,
     /// What is closed), so a part the checker computes may mention it.
     closed: bool,
@@ -2231,8 +2240,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.log(Event::JoinCalled { local });
     }
 
-    /// A branch no value reaches: of a constructor that does not fit, or
-    /// a default that stands for none.
+    /// The end of a path whose value is of a type: where no constructor of
+    /// it can be built, control never reaches it (rule 5 of Rules), and
+    /// what the path leaves is excused.
+    pub(crate) fn value_ends_path(&mut self, type_: Value<R::Unknown>) {
+        if matches!(self.built(type_), Ok(crate::rules::built::Built::Never)) {
+            self.log(Event::Unreached);
+        }
+    }
+
+    /// A branch no value reaches: of a constructor that does not fit or
+    /// is never built, or a default that stands for none.
     pub(crate) fn unreached_branch_begins(&mut self) {
         self.branch_opens();
         self.log(Event::Branch);
@@ -3014,6 +3032,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             ..
                         } => part_closed(inside_event),
                     };
+                // A path that holds a value of a type no constructor of
+                // which can be built has ended (rule 5 of Rules): what it
+                // leaves is excused, as after a `match` with no branch, but
+                // for the value that ended it, which is held at its class.
+                let type_ = self.state.region.locals[local.0].type_;
+                let never = matches!(self.built(type_), Ok(crate::rules::built::Built::Never));
+                let ends = never && !replay.never_returns;
+                replay.never_returns |= never;
                 let slot = replay.slots.len() as u32;
                 // A field of a record that has a slot is that part of the
                 // slot: the record keeps the fields no name takes, and
@@ -3028,6 +3054,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 replay.slots.push(Slot {
                     local,
                     held,
+                    ends,
                     closed,
                     depth: replay.functions.len() as u32,
                     node,
@@ -3779,11 +3806,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         end: R::Place,
     ) -> Rule<'s, (), R> {
         for slot in replay.bound.split_off(bound) {
-            let (local, held, node, place) = {
+            let (local, held, node, place, ends) = {
                 let slot = &replay.slots[slot as usize];
-                (slot.local, slot.held, slot.node, slot.place)
+                (slot.local, slot.held, slot.node, slot.place, slot.ends)
             };
-            if replay.never_returns || !held.once() {
+            if (replay.never_returns && !ends) || !held.once() {
                 continue;
             }
             let type_ = self.state.region.locals[local.0].type_;

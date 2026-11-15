@@ -12,7 +12,9 @@
 //! token that every end left as it was is that token still, and does not
 //! cross.
 //!
-//! An end no value reaches fixes nothing and is asked nothing. A branch no
+//! An end no value reaches fixes nothing and is asked nothing: one in a
+//! branch of a constructor that does not fit, or where a value in scope
+//! is of a type no constructor of which can be built. A branch no
 //! value reaches in a `match` whose paths hand on tokens or written locals
 //! is not built yet (LUS9004).
 //!
@@ -263,7 +265,7 @@ fn value_asked(check: &mut Ck<'_>, ends: usize, meeting: usize) -> Elab<Expected
 /// written or handed, a token crosses, or a token is live where the end
 /// is reached.
 fn tuple_asked(check: &mut Ck<'_>, meeting: usize) -> Elab<bool> {
-    let reached = check.run().unreached == 0;
+    let reached = reached(check)?;
     let at = &check.run().meetings[meeting];
     let asks = reached
         && at
@@ -307,6 +309,14 @@ pub(crate) fn broken<'s>(
     met(check, node, meeting, value, expected)
 }
 
+/// Whether a value reaches the end where the walk stands: it is in no
+/// branch of a constructor that does not fit, and no value in scope is of
+/// a type no constructor of which can be built (rule 5 of
+/// `language/theory.md`, Rules).
+fn reached(check: &mut Ck<'_>) -> Elab<bool> {
+    Ok(check.run().unreached == 0 && crate::unify::never_built_here(check)?.is_none())
+}
+
 /// An end once its value is made and its cells ended: what crosses
 /// answered, then a step that waits for the meeting to be decided.
 fn met<'s>(
@@ -318,7 +328,7 @@ fn met<'s>(
 ) -> Elab<Typed<Unknown>> {
     // An end in a branch no value reaches fixes nothing and is asked
     // nothing: it need not leave what the others leave.
-    let reached = check.run().unreached == 0;
+    let reached = reached(check)?;
     let first = reached && check.run().meetings[meeting].crossing.is_none();
     // What the value holds it gives: it is no token that crosses.
     let given = match &value {
