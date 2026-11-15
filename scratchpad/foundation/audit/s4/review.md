@@ -295,6 +295,15 @@ were the answer.*
   which reads that scope where no hypotheses are given. What rules it
   out is below, under the better structure.
 
+*An answer given while what it reads is open, in the kernel's readings.*
+- Unit 30 (`3de088bd` to `e49f4de3`): `equation.rs` read a result whose
+  number type had an open sign, width or precision by
+  `named_by_constructor`, counting 64 bits down a step at a time, 90 s
+  before LUS2002. Now it waits. **[report]**
+- Open, a row of unit 62: `operators::comparison` counts an operand
+  whose type waits on an unknown as having no type (`untyped &&
+  proposition`) and picks `Natural` early. **[report]**
+
 *"Absent" said of what failed.*
 - Unit 20 (`c1995a56`): the walk took an instance whose declaration in
   the library had failed as absent, where the table answers that the
@@ -544,6 +553,29 @@ the stages around them were not made one.
   `at_head` and `answers`, `decide::head`, `operators` `applied` and
   `state_instance` call it. **[report]** Reached the mechanism; to read
   once it is on `main`.
+- Units 30 and 43, the same function fixed twice on two branches:
+  `operands_step` (`rules/convert.rs`) found the computed call only
+  where it was the neutral itself, so a call under a `match` or a
+  projection kept its operands unopened (unit 30, `273f439a`, on
+  `main`: `to_integer` of a float a declared function gave; unit 43,
+  `858bdcd` on `unit/43-76wwcx`: a word `fixed_integer_sum` gave). Both
+  fixes walk the spine down to the call, open its operands and eliminate
+  again; 43's computes the call to its weak head before it eliminates
+  again, 30's leaves that to the next reading. Unit 43 also made the
+  reading of numbers (`reading.rs`), which opened a waiting value by
+  evaluation alone, ask the compared step: a reader of steps outside the
+  one list. **[code]**
+
+  What let it be written: `compared_step` is one list of six steps
+  (`cast_step`, `held_step`, `match_step`, `equation_step`,
+  `checked_call`, `operands_step`), but each step finds the bottom of
+  the spine by its own loop and eliminates again by its own code, and
+  so do `computation.rs`, `floats.rs` and `constant.rs`: about nine
+  walks of one spine (`(node.of, node.elimination)`). A step that
+  forgets the walk sees only the top, which is this defect; a reader
+  that forgets the list sees no step, which is 43's other half. The
+  list is one place for which steps exist, not for how a step is
+  reached.
 - Unit 32 (`97dd92da`): eight readers of the type a stuck `match` takes
   its scrutinee at each asked `type_of_waiting`, and none read an
   `Array(T, n)` as `List(Content(T))`, so a `match` of `length`,
@@ -583,11 +615,24 @@ is the `When` already passed to the deciders, not the list. For the
 rest: no new mechanism; each pair is merged in the unit that meets it,
 and the plan lists the open ones (40, 32, 26).
 
+For the steps of a rule that compares: `compared_step` walks the spine
+of a neutral once, to its bottom, and offers each step the call there
+(`fn(&mut Check, Call) -> Option<Value>`); what the step gives is
+eliminated again by that one walk. `computation.rs`, `floats.rs` and
+the reading of numbers ask `compared_step` and walk no spine of their
+own. A step is then a function of the call alone, and cannot be written
+to see only the top.
+
 **Size and what it touches.** The driver of stages is small to medium,
 about 400 lines of `unify.rs`, and depends on cause 1's answer type.
+The one walk of the steps is small, about 300 lines of `convert.rs`,
+`equation.rs`, `computation.rs` and `floats.rs`, fewer after.
 
 **How to know it is done.** `from_table`, `hypothesis` and `decide` are
-each called from the driver alone. The second net of cause 1 (waits
+each called from the driver alone. No step of `compared_step` takes a
+neutral, and the structure test lists the one loop over
+`(node.of, node.elimination)` that finds the bottom of a spine for a
+step. The second net of cause 1 (waits
 taken up late and in reverse) runs through the one list.
 
 ## 4. A table of the compiler repeats the library
