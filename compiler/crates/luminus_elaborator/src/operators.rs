@@ -92,10 +92,10 @@ use luminus_kernel::{Expected, Numeric, Shape, Standing, Typed, Value};
 use luminus_syntax::{Expression, Node, Operands, TokenKind};
 use luminus_terms::Unknown;
 
+use crate::constructors::construct_numbered;
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{
-    Operand, call_written, check_against, checked, construct_numbered, field_written, not_built,
-    walked,
+    Operand, call_written, check_against, checked, field_written, not_built, walked,
 };
 use crate::library::Name;
 use crate::literals::library;
@@ -143,7 +143,7 @@ impl Domain {
             Numeric::Part | Numeric::Rational | Numeric::Float { .. } => {
                 let weak = check.weak_head(type_)?;
                 let home = match check.shape(weak)?.0 {
-                    Shape::Rigid(mentioned, _) => crate::expression::address(mentioned.block),
+                    Shape::Rigid(mentioned, _) => crate::constructors::address(mentioned.block),
                     _ => None,
                 };
                 Some(match numeric {
@@ -1375,7 +1375,7 @@ pub(crate) fn pointer_home(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Op
     let (Shape::Rigid(of, Some(_)), _) = check.shape(weak)? else {
         return Ok(None);
     };
-    let Some(home) = crate::expression::address(of.block) else {
+    let Some(home) = crate::constructors::address(of.block) else {
         return Ok(None);
     };
     Ok(check

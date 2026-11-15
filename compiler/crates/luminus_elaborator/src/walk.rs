@@ -49,8 +49,9 @@ use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, blame};
-use crate::expression::{call, check_against, checked, match_on, project, tuple_of_its_fields};
+use crate::expression::{call, check_against, checked, match_on, project};
 use crate::names::{At, Place};
+use crate::tuples::tuple_of_its_fields;
 use crate::unify::fits;
 use crate::unknowns::{Role, Waiting, Waits};
 

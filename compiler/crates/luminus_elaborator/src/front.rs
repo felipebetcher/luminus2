@@ -54,7 +54,8 @@ use luminus_terms::Unknown;
 use std::collections::HashMap;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
-use crate::expression::{Writing, stand_at};
+use crate::expression::stand_at;
+use crate::statements::Writing;
 
 /// Where a part that gives a new value is bound.
 pub(crate) enum Front<'s> {

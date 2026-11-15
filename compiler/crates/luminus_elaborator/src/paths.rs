@@ -138,7 +138,7 @@ pub(crate) fn leave<'s>(
         }
         Way::Value(leaves) => {
             if !crate::cells::ending(check, depth, value) {
-                return crate::expression::block_value(check, node, value, expected);
+                return crate::statements::block_value(check, node, value, expected);
             }
             let named = name(check, value, expected.map(|expected| expected.type_()))?;
             match leaves {
@@ -149,7 +149,7 @@ pub(crate) fn leave<'s>(
             }
             match named {
                 Some(local) => Ok(check.variable(Fresh::NEW, local)?),
-                None => crate::expression::block_value(check, node, None, expected),
+                None => crate::statements::block_value(check, node, None, expected),
             }
         }
     }
@@ -172,7 +172,7 @@ fn hands_on(check: &Ck<'_>, value: Node) -> bool {
 /// where one is: the name. None where the path gives no value.
 /// The value of `name.break(value)` named, at the type of the loop's
 /// value: where that is the `Unit` of a loop that gives none, a value
-/// that is no `Unit` is LUS2027, as a block's is (`expression.rs`,
+/// that is no `Unit` is LUS2027, as a block's is (`statements.rs`,
 /// `takes_its_type`).
 fn broken(
     check: &mut Ck<'_>,
@@ -182,7 +182,7 @@ fn broken(
     let Some(node) = value else {
         return Ok(None);
     };
-    if crate::expression::takes_its_type(check, node)
+    if crate::statements::takes_its_type(check, node)
         || !matches!(check.is_the_unit(asked), Ok(true))
     {
         return name(check, value, Some(asked));
@@ -214,7 +214,7 @@ fn name(
     // What the value's statement leaves open is answered before a cell
     // it reads ends.
     let since = crate::unify::Since::begin(check);
-    let named = crate::expression::bind_unnamed(check, value, type_)?;
+    let named = crate::statements::bind_unnamed(check, value, type_)?;
     crate::unify::settle_statement(check, since)?;
     match named {
         Value::Local(local) => Ok(Some(local)),

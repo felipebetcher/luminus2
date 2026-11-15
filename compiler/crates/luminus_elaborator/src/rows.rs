@@ -103,14 +103,13 @@ use luminus_syntax::{Children, Node, Pattern, Token};
 use luminus_terms::Unknown;
 
 use crate::call::{Entries, One, read_entries};
+use crate::constructors::unknown_constructor;
 use crate::elaboration::{Ck, Elab, Stop, node as at_node, sync_refinement, token as at_token};
-use crate::expression::{
-    Operand, Writing, builds, call_with, check_against, field_signs, stand_at, text,
-    unknown_constructor,
-};
+use crate::expression::{Operand, builds, call_with, check_against, field_signs, stand_at, text};
 use crate::front::{self, Front};
 use crate::loops::Handed;
 use crate::names::Constructor;
+use crate::statements::Writing;
 
 /// A value a pattern may look at.
 #[derive(Clone, Copy)]
@@ -535,7 +534,7 @@ impl Rows {
         let mut of = None;
         let constructors = match check.shape(weak)? {
             (Shape::Rigid(mentioned, _), _) => {
-                of = crate::expression::address(mentioned.block);
+                of = crate::constructors::address(mentioned.block);
                 check
                     .run()
                     .constructors(mentioned.block, mentioned.member)
@@ -1675,14 +1674,14 @@ impl Rows {
                 Value::Local(local) => Some(local),
                 _ => None,
             };
-            fields.push(crate::expression::TupleField {
+            fields.push(crate::tuples::TupleField {
                 name: written,
                 part: None,
                 type_,
                 held,
             });
         }
-        let typed = crate::expression::tuple_of(check, self.node, fields, true)?;
+        let typed = crate::tuples::tuple_of(check, self.node, fields, true)?;
         crate::expression::checked(check, self.node, typed, expected)
     }
 
@@ -2338,7 +2337,7 @@ fn opens(check: &mut Ck<'_>, type_: Value<Unknown>, pattern: Node, of_tuple: boo
     let weak = check.weak_head(type_)?;
     let (of, known) = match check.shape(weak)? {
         (Shape::Rigid(mentioned, _), _) if !of_tuple => (
-            crate::expression::address(mentioned.block),
+            crate::constructors::address(mentioned.block),
             check
                 .run()
                 .constructors(mentioned.block, mentioned.member)

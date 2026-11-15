@@ -28,8 +28,12 @@ it is for, the rule it runs, its cost and what it does not read yet.
   file writes from a root.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
   pattern read against the binders of the callee.
+- `casts`: casts and equal types: a value cast along the proofs in
+  scope, and a `match` on a proof written as a `cast` along an `ap`.
 - `cells`: a binder with an address, and a value in no place that is
   indexed, as a cell in the frame.
+- `constructors`: a constructor applied to its fields, with or without
+  its type before the dot, and a record from its fields.
 - `contents`: the hole `Full(content)` that a read asks, and the steps of
   the lengths of contents.
 - `context`: the parts in work around the walk (blocks, ends, loops,
@@ -45,9 +49,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
   and the walk from one scope to another.
 - `equality`: decided equality, and its explanation written as a proof.
 - `expression`: the walk over an expression, each form asking the
-  kernel's rule for it.
+  kernel's rule for it; the forms of a module of their own are walked
+  there.
 - `front`: a part that gives a new value, bound in front of its
   statement.
+- `functions`: a function and a lambda.
 - `judgment`: the stage that decides `Objective`, `Splits` and
   `Capturable` from the facts of the scope.
 - `library`: the names of the library the compiler knows, each spelling
@@ -85,10 +91,14 @@ it is for, the rule it runs, its cost and what it does not read yet.
   where it may be named.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
   the one level of constructors the core sees.
+- `signatures`: the binders of a function type as the source writes
+  them, and the holes in the place of their arguments.
 - `some`: some value of a type, which is a tuple type to the kernel.
+- `statements`: a block and its statements, written as one sequence.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
 - `tokens`: the search for tokens.
+- `tuples`: a tuple type and a tuple value.
 - `unify`: what the rules call where a comparison meets an unknown, the
   end of a statement and the end of a definition.
 - `unknowns`: the unknowns of the block in work, what waits on each, and
@@ -115,7 +125,7 @@ kernel's checkpoint, the unknowns and the logs together
 is read through `Module::field` (`names.rs`), which answers LUS1005 for
 one that is not `public` and LUS2011 for one the module has not. A
 constructor is written through `Elaboration::may_write`: where a value is
-built (`expression.rs`, `constructing`), a branch is written (`rows.rs`,
+built (`constructors.rs`, `constructing`), a branch is written (`rows.rs`,
 `arms`) and a pattern opens a record (`rows.rs`, `opens`). A field path
 reads through any constructor a field that is copied, and is LUS4022 for
 one used once (`expression.rs`, `taken_out`).

@@ -138,7 +138,7 @@ pub(crate) fn field_written(
             Message::new("no field of this name is written: the local holds no record that has it"),
         ));
     };
-    let held = crate::expression::bind_unnamed(check, value, Some(type_))?;
+    let held = crate::statements::bind_unnamed(check, value, Some(type_))?;
     let Value::Local(held) = held else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -184,7 +184,7 @@ pub(crate) fn path_written(
     };
     let rest = rest.to_vec();
     let mut walk = |check: &mut Ck<'_>| rebuilt(check, item, (base, &path), type_, &rest, value);
-    let held = crate::expression::bind_walked_value(check, item, &mut walk)?;
+    let held = crate::statements::bind_walked_value(check, item, &mut walk)?;
     let Value::Local(held) = held else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -262,7 +262,7 @@ fn rebuilt(
         let given = check.field_of(whole, field)?;
         check.give(&mut telescope, given)?;
     }
-    crate::expression::record_of(check, node, type_, parts)
+    crate::constructors::record_of(check, node, type_, parts)
 }
 
 fn private(check: &mut Ck<'_>, field: Token) -> crate::elaboration::Stop {
@@ -310,7 +310,7 @@ pub(crate) fn whole<'s>(
         parts.push(Operand::Walked { node, part });
     }
     let began = check.began();
-    let built = crate::expression::record_of(check, node, type_, parts)?;
+    let built = crate::constructors::record_of(check, node, type_, parts)?;
     let Some(bound) = crate::front::bound_named(check, node, &began, built, name)? else {
         return Err(check.run_mut().error(
             Code::OperatorCannotBeUsed,

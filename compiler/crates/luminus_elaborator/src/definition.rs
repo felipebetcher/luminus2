@@ -63,7 +63,8 @@ use crate::blocks::BlockSource;
 use crate::elaboration::{
     Ck, Elab, Elaboration, Own, Stop, Written, blame, node as at_node, token as at_token,
 };
-use crate::expression::{as_written, binders_to, check_against, function, infer, not_built, own};
+use crate::expression::{check_against, infer, not_built, own};
+use crate::functions::function;
 use crate::library::Name;
 use crate::marks::{Marking, marking};
 use crate::names::{
@@ -71,6 +72,7 @@ use crate::names::{
     Stands,
 };
 use crate::resolve::{no_field, stands_for};
+use crate::signatures::{as_written, binders_to};
 use crate::unify::finish;
 
 /// Elaborates one block of a file, given the statements of the file, the
@@ -673,7 +675,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 crate::attributes::read(check, attributes, crate::attributes::Target::External)?;
             let written = new_name(check, name)?;
             // A mark before the type says how the name holds the value.
-            let (mark, constant, unmarked) = crate::expression::marked_type(check, declared_type);
+            let (mark, constant, unmarked) = crate::constructors::marked_type(check, declared_type);
             if constant {
                 return Err(check.run_mut().error(
                     Code::MarkDoesNotFit,
@@ -688,7 +690,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             });
             let member = declared.as_ref().ok().map(|(typed, _, polarities)| {
                 let member = reserve(check, at_token(name));
-                let variadic = crate::expression::variadic_place(check, unmarked);
+                let variadic = crate::signatures::variadic_place(check, unmarked);
                 check
                     .run_mut()
                     .writer
@@ -1677,7 +1679,7 @@ fn definition_of<'s>(
                     check,
                     form,
                     kind,
-                    crate::expression::Before::Declare(&mut declare),
+                    crate::functions::Before::Declare(&mut declare),
                 )
             })
             .and_then(|written| {
@@ -1783,7 +1785,7 @@ fn type_definition(
 pub(crate) fn type_in_block(
     check: &mut Ck<'_>,
     (name, class, node): (At, Option<luminus_terms::Class>, Node),
-    closed: (&[crate::expression::Item], bool),
+    closed: (&[crate::signatures::Item], bool),
 ) -> Elab<Member> {
     let first = check.run().unknowns.len();
     let mut constructors = Vec::new();
@@ -1813,7 +1815,7 @@ fn type_over(
     first: usize,
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
-    closed: (&[crate::expression::Item], bool),
+    closed: (&[crate::signatures::Item], bool),
     tag: Option<u8>,
 ) -> Elab<()> {
     let labelled = |check: &Ck<'_>| {
@@ -1837,7 +1839,7 @@ fn type_labelled(
     first: usize,
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
-    (closed, unbound): (&[crate::expression::Item], bool),
+    (closed, unbound): (&[crate::signatures::Item], bool),
     tag: Option<u8>,
 ) -> Elab<()> {
     let statement = check.run().statement;

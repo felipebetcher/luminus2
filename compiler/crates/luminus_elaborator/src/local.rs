@@ -98,7 +98,7 @@ pub(crate) fn has_key(check: &Ck<'_>, node: Node) -> bool {
         .into_iter()
         .any(|binder| match statement.binder(binder) {
             BinderForm::Binder { declared_type, .. } => {
-                crate::expression::marked_type(check, declared_type).1
+                crate::constructors::marked_type(check, declared_type).1
             }
             _ => false,
         })
@@ -176,12 +176,12 @@ fn mentioned<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Vec<Closed<'s>>> {
 /// the local it closes over, and the binder.
 fn standing_for<'s>(
     check: &Ck<'s>,
-    items: &[crate::expression::Item],
+    items: &[crate::signatures::Item],
 ) -> Elab<Vec<(usize, &'s str, Local<Unknown>)>> {
     let run = check.run();
     let mut locals = Vec::new();
     for item in items {
-        let crate::expression::Item::Closed(index, _) = *item else {
+        let crate::signatures::Item::Closed(index, _) = *item else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
         let closed = &run.closed[index as usize];
@@ -217,7 +217,7 @@ pub(crate) fn function(check: &mut Ck<'_>, name: Token, node: Node) -> Elab<()> 
         // It is the whole value of a definition, where a function may
         // have keys.
         let written =
-            check.definition_walked(|check| crate::expression::function_over(check, node, prefix));
+            check.definition_walked(|check| crate::functions::function_over(check, node, prefix));
         check.caller_ends();
         check.member_ends();
         match written {
@@ -362,7 +362,7 @@ fn former_over_locals(
 fn over_locals<'s>(
     check: &mut Ck<'s>,
     (name, node, former): (Option<Token>, Node, bool),
-    write: impl FnOnce(&mut Ck<'s>, Vec<crate::expression::Item>) -> Elab<Member>,
+    write: impl FnOnce(&mut Ck<'s>, Vec<crate::signatures::Item>) -> Elab<Member>,
 ) -> Elab<(Member, Vec<Local<Unknown>>)> {
     let mut closed = mentioned(check, node)?;
     for closed in &mut closed {
@@ -373,8 +373,8 @@ fn over_locals<'s>(
     let first = run.closed.len();
     run.closed.extend(closed);
     let count = run.closed.len() - first;
-    let prefix: Vec<crate::expression::Item> = (first..first + count)
-        .map(|index| crate::expression::Item::Closed(index as u32, node))
+    let prefix: Vec<crate::signatures::Item> = (first..first + count)
+        .map(|index| crate::signatures::Item::Closed(index as u32, node))
         .collect();
     // The member stands at the top of the block: no local of the body
     // is in scope, nothing is bound in front, and no loop is in work.
@@ -407,12 +407,12 @@ fn over_locals<'s>(
             continue;
         };
         let run = check.run();
-        let inside: Option<Vec<crate::expression::Item>> = standing_for(check, items)?
+        let inside: Option<Vec<crate::signatures::Item>> = standing_for(check, items)?
             .into_iter()
             .map(|(_, _, local)| {
                 (first..first + count)
                     .find(|&index| run.closed[index].local == local)
-                    .map(|index| crate::expression::Item::Closed(index as u32, node))
+                    .map(|index| crate::signatures::Item::Closed(index as u32, node))
             })
             .collect();
         if let Some(inside) = inside {
@@ -523,7 +523,7 @@ pub(crate) fn not_called(check: &mut Ck<'_>, name: Token) -> Stop {
 pub(crate) struct TypeLabel<'s> {
     pub(crate) name: &'s str,
     pub(crate) former: Member,
-    pub(crate) closed: Option<Vec<crate::expression::Item>>,
+    pub(crate) closed: Option<Vec<crate::signatures::Item>>,
 }
 
 /// The label of a `type` being written that a name is, where no binder
@@ -563,14 +563,14 @@ pub(crate) fn self_called<'s>(
 pub(crate) fn former_at<'s>(
     check: &mut Ck<'s>,
     node: Node,
-    (former, closed): (Member, &[crate::expression::Item]),
+    (former, closed): (Member, &[crate::signatures::Item]),
     entries: Option<Children<'s>>,
     subject: Subject,
 ) -> Elab<Typed<Unknown>> {
     let run = check.run();
     let mut levels = Vec::new();
     for item in closed {
-        let crate::expression::Item::Closed(index, _) = *item else {
+        let crate::signatures::Item::Closed(index, _) = *item else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
         let level = run.closed[index as usize]

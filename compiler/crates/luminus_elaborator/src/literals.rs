@@ -52,10 +52,9 @@ use luminus_structures::natural;
 use luminus_syntax::{Children, Node, Token};
 use luminus_terms::Unknown;
 
+use crate::constructors::construct_numbered;
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
-use crate::expression::{
-    Operand, call_written, check_against, construct_numbered, known_name, not_built,
-};
+use crate::expression::{Operand, call_written, check_against, known_name, not_built};
 use crate::library::Name;
 use crate::unify::fits;
 use crate::walk::{Step, postpone};

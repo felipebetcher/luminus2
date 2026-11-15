@@ -299,7 +299,7 @@ const DECIDERS: &[Decider] = &[
                 "sends a marked node to `marking`",
             ),
             (
-                "luminus_elaborator/src/expression.rs free argument_holes",
+                "luminus_elaborator/src/signatures.rs free argument_holes",
                 "a walk of the syntax that looks through every prefix and reads none",
             ),
             (
@@ -330,7 +330,7 @@ const DECIDERS: &[Decider] = &[
                 "the scrutinee the default branch is given back, for the rows there",
             ),
             (
-                "luminus_elaborator/src/expression.rs free cast_where_equal",
+                "luminus_elaborator/src/casts.rs free cast_where_equal",
                 "the value a cast stands where it does: a cast compiles to its value",
             ),
             (

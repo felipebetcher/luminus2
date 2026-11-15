@@ -1,0 +1,956 @@
+//! A block and its statements (`language/syntax.md`, Blocks).
+//!
+//! A block is a loop over its statements, each by the rule of a statement
+//! of a sequence, and is written as one sequence. A pattern that takes a
+//! tuple or a record apart is one statement that opens the value, and a
+//! pattern inside it one more statement on that field, so patterns are
+//! flat in the sequence whatever their nesting. A `match` on a record is
+//! written the same way, since a record is taken apart by its fields
+//! alone. A block with no value gives the tuple of no field.
+//!
+//! The names of a block fill the frames of the kernel's sequence in
+//! chunks, since how many names a pattern binds is known only once the
+//! type of its value is: each chunk is twice the one before, so a name is
+//! found through O(log statements) frames while the block is elaborated,
+//! and the sequence written is one, whose names the kernel holds in one
+//! frame.
+//!
+//! The sequence of a block is held by the front while a statement's value
+//! is walked (`front.rs`), and taken to add the statement once it is. A
+//! binder of the block, or of the function, lambda or branch whose body
+//! the block is, that has a cell gets it where it is bound (`places.rs`).
+//!
+//! Time: O(1) for each statement beside the walk of its parts, and
+//! O(log statements) for each name found while the block is elaborated.
+
+use luminus_diagnostics::{Code, Message};
+
+use luminus_kernel::{Expected, Fresh, Refusal, Sequence, Shape, Standing, Typed, Value};
+use luminus_syntax::{Children, Expression, Node, Pattern, StatementForm, Token};
+use luminus_terms::{Class, Unknown};
+
+use crate::constructors::{Which, construct, marked_type};
+use crate::elaboration::{Ck, Elab, Stop, blame, node as at_node, token as at_token};
+use crate::expression::{
+    check_against, checked, infer, known_name, not_built, operand, stand_at, text, unknown_at,
+    with_its_type, written_type,
+};
+use crate::front::{self, Front, named};
+use crate::library::Name;
+use crate::marks::{Marking, marking};
+use crate::names::Stands;
+use crate::paths::{Leaves, leave};
+use crate::tuples::tuple;
+use crate::unify::{Since, settle_statement};
+use crate::unknowns::Role;
+
+/// The statements of a block being written as one sequence, and the frame
+/// of the kernel's sequence its names fill.
+pub(crate) struct Writing<'s> {
+    pub(crate) sequence: Sequence<Unknown>,
+    /// The names the statement in work bound, to refuse one bound twice.
+    in_statement: Vec<&'s str>,
+    /// What the parts bound in front of its statements hold: where one
+    /// gives a new value, or leans on a member not decided yet, the
+    /// sequence does, to whatever it stands in.
+    pub(crate) holds: luminus_kernel::Holds<Unknown>,
+    /// Where the statement in work began: what is bound in front of it
+    /// stands there (`Check::in_front`).
+    pub(crate) statement: luminus_kernel::StatementDepth,
+    /// Which sequence of the definition it is: a statement reserved in
+    /// front in it is settled once its part is walked (`front::settle`).
+    pub(crate) serial: u32,
+    /// How deep the scope was where it began.
+    pub(crate) depth: usize,
+}
+
+impl<'s> Writing<'s> {
+    /// A sequence of `names` names or more, of the type expected of it
+    /// where one is.
+    pub(crate) fn new(
+        check: &mut Ck<'s>,
+        names: usize,
+        expected: Option<Expected<Unknown>>,
+    ) -> Self {
+        let run = check.run_mut();
+        let serial = run.sequences_ended.len() as u32;
+        run.sequences_ended.push(false);
+        Self {
+            sequence: check.sequence(Fresh::NEW, expected, names.max(1)),
+            in_statement: Vec::new(),
+            holds: luminus_kernel::Holds::default(),
+            statement: check.statement_depth(),
+            serial,
+            depth: check.run().scope.len(),
+        }
+    }
+
+    /// Makes room for `names` more names: where the frame has none left,
+    /// a frame twice as large goes on inside it.
+    pub(crate) fn reserve(&mut self, check: &mut Ck<'s>, names: usize) {
+        check.room(&mut self.sequence, names);
+    }
+
+    /// A statement that binds a part the walk makes in its value, of a
+    /// type found for it, to a name or to none: a place a pattern took.
+    /// The answer is the level of its binder.
+    pub(crate) fn bind_place(
+        &mut self,
+        check: &mut Ck<'s>,
+        value: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>>,
+        type_: Value<Unknown>,
+        mark: Option<Class>,
+        name: Option<Token>,
+    ) -> Elab<u32> {
+        let written = self.written(check, name)?;
+        let binding = self.bound(check, value, type_, mark, written)?;
+        Ok(self.entered(check, written, binding))
+    }
+
+    /// A statement that binds a value written back to a name of the
+    /// scope, which it hides from here on: where a branch learns that a
+    /// variable is a value and the term cannot say so, the name of the
+    /// variable is bound to the value.
+    pub(crate) fn bind_in_place_of(
+        &mut self,
+        check: &mut Ck<'s>,
+        value: Value<Unknown>,
+        type_: Value<Unknown>,
+        written: &'s str,
+        mark: Option<Class>,
+    ) -> Elab<()> {
+        let binding = self.bound(
+            check,
+            |check| {
+                let of = check.written_typed(type_)?;
+                let asked = check.as_expected(&of)?;
+                Ok(check.written_back(value, asked)?)
+            },
+            type_,
+            mark,
+            Some(written),
+        )?;
+        check.run_mut().enter(Some(written), binding);
+        Ok(())
+    }
+
+    /// The statement that binds what `value` makes where the statement
+    /// stands, of a type, held as a mark says, and the binding the rule
+    /// gives it.
+    fn bound(
+        &mut self,
+        check: &mut Ck<'s>,
+        value: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>>,
+        type_: Value<Unknown>,
+        mark: Option<Class>,
+        written: Option<&'s str>,
+    ) -> Elab<Value<Unknown>> {
+        self.reserve(check, 1);
+        let binding = check.bind_type(Fresh::NEW, mark, false, |check, _| {
+            Ok::<_, Stop>(Some(check.written_typed(type_)?))
+        })?;
+        let value = value(check)?;
+        let name = written.map(|written| check.run_mut().writer.name(written));
+        Ok(check.bind_value(&mut self.sequence, binding, value, name)?)
+    }
+
+    /// The text of a name a pattern binds, refused where the pattern binds
+    /// it twice.
+    pub(crate) fn written(
+        &mut self,
+        check: &mut Ck<'s>,
+        name: Option<Token>,
+    ) -> Elab<Option<&'s str>> {
+        let run = check.run_mut();
+        let written = name.map(|name| run.statement.token_text(name));
+        if let (Some(name), Some(written)) = (name, written) {
+            if self.in_statement.contains(&written) {
+                return Err(run.error(
+                    Code::NameDefinedTwice,
+                    at_token(name),
+                    Message::new("`{name}` is bound twice by this pattern")
+                        .with("name", text(written)),
+                ));
+            }
+            self.in_statement.push(written);
+        }
+        Ok(written)
+    }
+
+    /// Brings into scope a name the rule of a statement bound, whose
+    /// binder the rule opened. The answer is the level of the binder, by
+    /// which it is mentioned.
+    pub(crate) fn entered(
+        &mut self,
+        check: &mut Ck<'s>,
+        written: Option<&'s str>,
+        binding: Value<Unknown>,
+    ) -> u32 {
+        let run = check.run_mut();
+        let level = run.scope.len() as u32;
+        run.enter(written, binding);
+        level
+    }
+
+    /// Enters a binding of the sequence that stands for a local handed
+    /// on (`loops.rs`, `Handed`).
+    pub(crate) fn entered_standing_for(
+        &mut self,
+        check: &mut Ck<'s>,
+        written: Option<&'s str>,
+        binding: Value<Unknown>,
+        origin: luminus_kernel::Local<Unknown>,
+    ) {
+        check
+            .run_mut()
+            .enter_standing_for(written, binding, None, origin);
+    }
+
+    /// The sequence of the statements over a result, and the scope as it
+    /// was at `depth`.
+    pub(crate) fn finish(
+        self,
+        check: &mut Ck<'s>,
+        depth: usize,
+        result: Typed<Unknown>,
+    ) -> Elab<Typed<Unknown>> {
+        // A part bound in front was counted as bound for the statement
+        // it stood in. The statement that names it is of this sequence,
+        // which the rules read as they read any statement whose value
+        // is a new one: what holds a new value gives one, and what
+        // leans on a member not decided yet leans on it too.
+        let mut holds = self.holds;
+        let run = check.run_mut();
+        run.sequences_ended[self.serial as usize] = true;
+        let serial = self.serial;
+        run.logs.held_late.retain(|(of, verdict, members)| {
+            if *of == serial {
+                holds.join(*verdict, members);
+            }
+            *of != serial
+        });
+        // A statement reserved in it whose part is not walked yet is a
+        // call whose verdict is not known: the sequence leans on it.
+        for &(of, unknown) in &run.reservations_open {
+            if of == serial {
+                holds.join(
+                    luminus_kernel::Verdict::Undecided,
+                    &[luminus_kernel::Leaned::Reserved(unknown)],
+                );
+            }
+        }
+        check.gives(&holds);
+        let took = self.sequence.took();
+        let ended = check.sequence_ends(Fresh::NEW, self.sequence, result);
+        // What a statement that took a value apart learned held to here.
+        if took {
+            crate::elaboration::sync_refinement(check);
+        }
+        check.run_mut().leave(depth);
+        Ok(ended?)
+    }
+
+    /// Starts a new statement: a name may be bound once in each.
+    pub(crate) fn new_statement(&mut self) {
+        self.in_statement.clear();
+    }
+}
+
+/// A block: its statements in a loop, each by the rule of a statement of
+/// a sequence, then its value, against the type expected where there is
+/// one. O(1) for each statement beside its walk, and no nesting for their
+/// number.
+pub(crate) fn block<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    items: Children<'s>,
+    has_value: bool,
+    expected: Option<Expected<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    let mut items: Vec<Node> = items.collect();
+    let mut value = if has_value { items.pop() } else { None };
+    // A jump that ends a block as its last statement ends it as its
+    // value would (`language/values.md`, `loop`).
+    if value.is_none()
+        && let Some(&last) = items.last()
+        && let StatementForm::Expression(jump) = check.run().statement.statement(last)
+        && crate::loops::is_jump(check, jump)
+    {
+        items.pop();
+        value = Some(jump);
+    }
+    block_in(check, node, items, value, expected)
+}
+
+/// A block's statements, then its value: where it is an end of a part in
+/// work, what that part's end gives (`paths.rs`, `leave`).
+fn block_in<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    items: Vec<Node>,
+    value: Option<Node>,
+    expected: Option<Expected<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    // The binders of the function, lambda or branch whose body the block
+    // is that have a cell get it at its head (`places.rs`).
+    let owed = crate::places::body_binders(check, node);
+    if items.is_empty() && owed.is_empty() {
+        // What the value leaves out is answered by a hypothesis while the
+        // scope of the block stands; the rest waits for the statement
+        // around the block.
+        let since = Since::begin(check);
+        let depth = check.run().scope.len();
+        let written = leave(check, node, value, Leaves::Block(depth), expected)?;
+        crate::unify::settle_hypotheses(check, since)?;
+        return Ok(written);
+    }
+    let run = check.run();
+    let depth = run.scope.len();
+    // A name the block binds to a module is bound to the end of the
+    // block.
+    let aliases = run.aliases;
+    // The block is a front: a part of a statement, or of its value, that
+    // gives a new value is bound in it.
+    let writing = Writing::new(check, items.len(), expected);
+    check.run_mut().context.push(Front::Writing(writing));
+    let mut walked = Ok(());
+    if !owed.is_empty() {
+        let begun = check.statement_depth();
+        if let Some(Front::Writing(writing)) =
+            check.run_mut().context.last_mut::<crate::front::Front>()
+        {
+            writing.statement = begun;
+        }
+        let since = Since::begin(check);
+        walked = crate::places::binder_cells(check, node, &owed)
+            .and_then(|()| settle_statement(check, since))
+            .map_err(|stop| blame(check, stop, at_node(node)));
+    }
+    for item in items {
+        if walked.is_err() {
+            break;
+        }
+        let first = check.run().scope.len();
+        let begun = check.statement_depth();
+        if let Some(Front::Writing(writing)) =
+            check.run_mut().context.last_mut::<crate::front::Front>()
+        {
+            writing.statement = begun;
+        }
+        let since = Since::begin(check);
+        let thawed = check.run().logs.thawed.len();
+        walked = statement(check, item)
+            .and_then(|()| settle_statement(check, since))
+            .and_then(|()| crate::tokens::refrozen(check, thawed))
+            // A cell of a value in no place ends with its statement.
+            .and_then(|()| crate::cells::ended_with_statement(check, item, first))
+            .map_err(|stop| blame(check, stop, at_node(item)));
+        if walked.is_err() {
+            break;
+        }
+    }
+    // A statement that takes a value apart with other branches gave the
+    // block the type those branches have.
+    let expected = match check.run().context.last::<crate::front::Front>() {
+        Some(Front::Writing(writing)) => writing.sequence.expected(),
+        _ => None,
+    };
+    // The block's value leaves it, and the cells it bound end on the way
+    // (`paths.rs`).
+    let walked = walked.and_then(|()| {
+        let since = Since::begin(check);
+        let written = leave(check, node, value, Leaves::Block(depth), expected)?;
+        crate::unify::settle_hypotheses(check, since)?;
+        Ok(written)
+    });
+    check.run_mut().aliases = aliases;
+    let Front::Writing(writing) = check.run_mut().context.pop::<Front>() else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    writing.finish(check, depth, walked?)
+}
+
+/// The sequence of the block in work, taken to add a statement to it.
+pub(crate) fn writing<'s>(check: &mut Ck<'s>) -> Elab<Writing<'s>> {
+    front::take(check).ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+}
+
+/// Whether a value takes the type expected of it, where a `Unit` is
+/// expected and it is asked whether it has one: a constructor and a hole
+/// do, and a block and a `match` hand the type on to what they end in,
+/// which is asked there. Any other is walked first and LUS2027 where it
+/// is no `Unit`.
+pub(crate) fn takes_its_type(check: &Ck<'_>, value: Node) -> bool {
+    matches!(
+        check.run().statement.expression(value),
+        Expression::Constructor { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::Hole
+            | Expression::Block { .. }
+            | Expression::Match { .. }
+    )
+}
+
+/// The term and the type of what a block ends in (`language/syntax.md`,
+/// Blocks). A block with no value is, where a type is expected, the
+/// value of that type with every entry left out: the tuple, or the one
+/// constructor of a `type`, each field found as a binder left out is.
+/// Where nothing is expected it is the value of `Unit`. A value given
+/// where the `Unit` of a function with no `->` is expected, and that is
+/// no `Unit`, is LUS2027.
+pub(crate) fn block_value(
+    check: &mut Ck<'_>,
+    node: Node,
+    value: Option<Node>,
+    expected: Option<Expected<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    match (value, expected) {
+        (Some(value), Some(expected)) => {
+            if !takes_its_type(check, value)
+                && matches!(check.is_the_unit(expected.type_()), Ok(true))
+            {
+                let typed = infer(check, value)?;
+                if !matches!(check.is_the_unit(typed.type_()), Ok(true) | Err(_)) {
+                    return Err(check.run_mut().error(
+                        Code::BlockHasValue,
+                        at_node(value),
+                        Message::new("no value is expected here: end the statement with `;`"),
+                    ));
+                }
+                return checked(check, value, typed, expected);
+            }
+            check_against(check, value, expected)
+        }
+        (Some(value), None) => infer(check, value),
+        (None, None) => unit(check, node),
+        (None, Some(expected)) => {
+            let weak = check.weak_head(expected.type_())?;
+            match check.shape(weak)? {
+                // A body that ends with no value leaves every field of a
+                // result tuple out.
+                (Shape::TupleType, _) => tuple(check, node, std::iter::empty(), expected),
+                (Shape::Rigid(..), _) if alone(check, weak)?.is_some() => {
+                    construct(check, node, expected, Which::Only, None)
+                }
+                (Shape::Unknown { .. }, _) => {
+                    let typed = unit(check, node)?;
+                    checked(check, node, typed, expected)
+                }
+                // Where a value in scope can never be built, the path has
+                // ended, and the body is its refutation.
+                _ => match refuted_body(check, node, expected)? {
+                    Some(typed) => Ok(typed),
+                    None => Err(no_value(check, node)),
+                },
+            }
+        }
+    }
+}
+
+/// The constructor a value of a type is of, told by the type alone: the
+/// one it has, or the one its indices leave that can be built
+/// (`Check::alone`). None where it waits.
+pub(crate) fn alone(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<u32>> {
+    match check.alone(type_) {
+        Ok(alone) => Ok(alone),
+        Err(Refusal::Stuck(_)) => Ok(None),
+        Err(Refusal::Wrong(wrong)) => Err(wrong.into()),
+    }
+}
+
+/// A body with no value where a value in scope can never be built: the
+/// refutation of that value (`equality.rs`, `refuted_by_scope`), written
+/// as the solution of a hole of the type expected. None where no value in
+/// scope is of such a type.
+fn refuted_body(
+    check: &mut Ck<'_>,
+    node: Node,
+    expected: Expected<Unknown>,
+) -> Elab<Option<Typed<Unknown>>> {
+    let Some(refutation) = crate::equality::refuted_by_scope(check, expected.type_())? else {
+        return Ok(None);
+    };
+    let role = Role::Hole { owed: None };
+    let (unknown, typed) = unknown_at(check, expected, at_node(node), role)?;
+    match check.solve_proof(unknown, &[], &[], &refutation)? {
+        Ok(()) => Ok(Some(typed)),
+        Err(_) => Err(luminus_kernel::Wrong::Malformed.into()),
+    }
+}
+
+/// The error of a block with no value where the type expected has no
+/// value with every entry left out.
+pub(crate) fn no_value(check: &mut Ck<'_>, node: Node) -> Stop {
+    check
+        .run_mut()
+        .error(Code::BlockHasNoValue, at_node(node), Message::new(""))
+}
+
+/// The prelude's `Unit` as a type, typed by the rule of a mention.
+pub(crate) fn unit_typed(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
+    match known_name(check, Name::Unit)? {
+        Some(unit) => Ok(unit),
+        None => Err(check.run_mut().error(
+            Code::UnknownName,
+            at_node(node),
+            Message::new(
+                "a function with no `->` and a block with no value give a `Unit`, which this run does not have: give the root `std` with its prelude",
+            ),
+        )),
+    }
+}
+
+/// The value of `Unit` and its type: what a block with no value is where
+/// nothing is expected of it.
+pub(crate) fn unit(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
+    let type_ = unit_typed(check, node)?;
+    let expected = check.as_expected(&type_)?;
+    construct(check, node, expected, Which::Only, None)
+}
+
+/// One statement of a block.
+/// Whether a value a block binds by name is a member of its own: a
+/// `type`, or a function with a key where code runs (`local.rs`).
+fn member_of_its_own(check: &Ck<'_>, value: Node) -> bool {
+    let statement = check.run().statement;
+    let form = match marking(statement, value) {
+        Marking::Type(_, operand) => operand,
+        _ => value,
+    };
+    if matches!(statement.expression(form), Expression::Type { .. }) {
+        return check.run().context.any::<crate::front::Front>();
+    }
+    crate::local::has_key(check, value)
+        && !matches!(
+            check.standing(),
+            luminus_kernel::Standing::Erased | luminus_kernel::Standing::Constant { .. }
+        )
+        && check.run().context.any::<crate::front::Front>()
+}
+
+/// A member a block binds by name (`member_of_its_own`).
+fn member_in_block(check: &mut Ck<'_>, name: Token, value: Node) -> Elab<()> {
+    let statement = check.run().statement;
+    let (class, form) = match marking(statement, value) {
+        Marking::Type(class, operand) => (Some(class), operand),
+        _ => (None, value),
+    };
+    match statement.expression(form) {
+        Expression::Type { .. } => crate::local::type_(check, name, class, form),
+        _ => crate::local::function(check, name, value),
+    }
+}
+
+/// A local just bound that has a cell (`places.rs`, `has_cell`), which
+/// its name stands for from here on.
+pub(crate) fn addressed<'s>(
+    check: &mut Ck<'s>,
+    item: Node,
+    name: Token,
+    binding: Value<Unknown>,
+) -> Elab<()> {
+    let Value::Local(local) = binding else {
+        return Ok(());
+    };
+    if !crate::places::has_cell(check, name, local)? {
+        return Ok(());
+    }
+    crate::cells::bind(check, item, name, local)
+}
+
+pub(crate) fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
+    let source = check.run().statement;
+    if module_bound(check, item)? {
+        return Ok(());
+    }
+    match source.statement(item) {
+        // A function with a key a block binds by name is a member of its
+        // own where code runs (`local.rs`).
+        StatementForm::Definition {
+            name,
+            declared_type: None,
+            value,
+            ..
+        } if member_of_its_own(check, value) => crate::local::function(check, name, value),
+        StatementForm::Definition {
+            name,
+            declared_type,
+            value,
+            ..
+        } => {
+            let (_, binding) = bind(
+                check,
+                Some(name),
+                declared_type.map(Declared::Written),
+                value,
+            )?;
+            addressed(check, item, name, binding)
+        }
+        // A loop as a statement gives no value: its exits give none, and
+        // a `break` with one is LUS2027 (`paths.rs`).
+        StatementForm::Expression(value)
+            if matches!(
+                check.run().statement.expression(value),
+                Expression::Loop { .. }
+            ) =>
+        {
+            let unit = unit_typed(check, value)?;
+            let unit = check.value(&unit)?;
+            bind(check, None, Some(Declared::Of(unit, false)), value).map(|_| ())
+        }
+        StatementForm::Expression(value) => bind(check, None, None, value).map(|_| ()),
+        StatementForm::Binding {
+            pattern,
+            value,
+            exits,
+        } => {
+            let others: Vec<(Node, Node)> = exits
+                .into_iter()
+                .flatten()
+                .filter_map(|branch| source.branch(branch))
+                .map(|branch| (branch.pattern, branch.body))
+                .collect();
+            match source.pattern(pattern) {
+                Pattern::Name(name) if others.is_empty() && member_of_its_own(check, value) => {
+                    member_in_block(check, name, value)
+                }
+                Pattern::Name(name) if others.is_empty() => {
+                    let (_, binding) = bind(check, Some(name), None, value)?;
+                    addressed(check, item, name, binding)
+                }
+                Pattern::Hole if others.is_empty() => bind(check, None, None, value).map(|_| ()),
+                _ => {
+                    let subject = check.subject();
+                    // A tuple pattern on an operator names its result
+                    // and its equation.
+                    let typed = match (source.pattern(pattern), source.expression(value)) {
+                        (Pattern::Tuple { .. }, Expression::Operation { operands, .. }) => {
+                            stand_at(check, at_node(value));
+
+                            crate::operators::operation(
+                                check,
+                                value,
+                                operands,
+                                None,
+                                crate::operators::Read::Whole,
+                            )
+                            .map_err(|stop| blame(check, stop, at_node(value)))?
+                        }
+                        // And so on the function of an operation.
+                        (Pattern::Tuple { .. }, Expression::Operand { primary, postfixes }) => {
+                            let whole = crate::operators::Read::Whole;
+                            operand(check, value, primary, postfixes, whole)?
+                        }
+                        _ => infer(check, value)?,
+                    };
+                    // A value a pattern opens has a name.
+                    let began = subject.began();
+                    let typed = named(check, value, &began, typed)?;
+                    let typed = with_its_type(check, typed, &began)?;
+                    let type_ = typed.type_();
+                    let mut writing = writing(check)?;
+                    writing.new_statement();
+                    // The other branches give the value of the block, and
+                    // a proof is taken apart for what the block gives.
+                    let of_proof = matches!(check.is_proposition(type_), Ok(true));
+                    let typed_block = match others.is_empty() && !of_proof {
+                        true => Ok(()),
+                        false => block_type(check, &mut writing),
+                    };
+                    if let Err(stop) = typed_block {
+                        front::put(check, writing);
+                        return Err(stop);
+                    }
+                    let written = value;
+                    let value = check.value(&typed)?;
+                    let bound = crate::rows::bind_rows(
+                        check,
+                        &mut writing,
+                        item,
+                        written,
+                        pattern,
+                        &others,
+                        (typed, value),
+                        subject,
+                    );
+                    front::put(check, writing);
+                    bound?;
+                    // A field the pattern binds that has a cell gets it.
+                    crate::places::pattern_cells(check, item, pattern)
+                }
+            }
+        }
+        StatementForm::Write { name, steps, value } => {
+            crate::loops::write(check, item, name, steps, value)
+        }
+        _ => Err(not_built(
+            check,
+            item,
+            "this statement in a block",
+            "syntax.md#blocks",
+        )),
+    }
+}
+
+/// A statement of a block that binds a module, a field of one, or names
+/// by a pattern on a module: each name is bound, to the end of the
+/// block, to what the path ends in, and the sequence gets no statement,
+/// since a module has no term. Answers whether the statement was one.
+fn module_bound<'s>(check: &mut Ck<'s>, item: Node) -> Elab<bool> {
+    let source = check.run().statement;
+    let (pattern, value) = match source.statement(item) {
+        StatementForm::Definition {
+            name,
+            declared_type: None,
+            value,
+            ..
+        } => (Err(name), value),
+        StatementForm::Binding {
+            pattern,
+            value,
+            exits: None,
+        } => match source.pattern(pattern) {
+            Pattern::Name(name) => (Err(name), value),
+            Pattern::Tuple { fields } => (Ok(fields), value),
+            _ => return Ok(false),
+        },
+        _ => return Ok(false),
+    };
+    let Some(stands) = crate::resolve::stands_for(check, value)? else {
+        return Ok(false);
+    };
+    let run = check.run_mut();
+    match (pattern, stands) {
+        (Err(name), stands) => run.bind_alias(source.token_text(name), stands),
+        (Ok(fields), Stands::Module(module)) => {
+            for entry in fields {
+                let entry = source.entry(entry);
+                let Pattern::Name(bound) = source.pattern(entry.value) else {
+                    return Err(run.error(
+                        Code::StatementNotAllowedHere,
+                        at_node(entry.value),
+                        Message::new(
+                            "an entry of a pattern on a module is `name` or `name = other`",
+                        ),
+                    ));
+                };
+                let field = entry.name.unwrap_or(bound);
+                match run.field(module, source.token_text(field)) {
+                    (crate::names::Found::Public, Some(stands)) => {
+                        run.bind_alias(source.token_text(bound), stands);
+                    }
+                    (found, _) => {
+                        return Err(crate::resolve::no_field(run, module, field, found));
+                    }
+                }
+            }
+        }
+        // A pattern on a value takes the value apart.
+        (Ok(_), _) => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// The rule of a statement that binds one name: its declared type and its
+/// value against it, or its value and the type found for it written back.
+/// The sequence is that of the front, which stays one while the value is
+/// walked, so that a part of the value is bound in front of the
+/// statement. The answer is the level of the name, and the binding.
+/// The type a statement that binds one name declares.
+#[derive(Clone, Copy)]
+pub(crate) enum Declared {
+    /// As the source writes it.
+    Written(Node),
+    /// The type of the local a write hides, and whether that local is a
+    /// constant, which the write keeps.
+    Of(Value<Unknown>, bool),
+}
+
+/// A statement of the block in work that binds a value the source writes
+/// to no name, of a type: the value of an exit of a loop, which runs as a
+/// statement does whatever its type (`loops.rs`, `exit`). The answer is
+/// the name.
+pub(crate) fn bind_unnamed(
+    check: &mut Ck<'_>,
+    value: Node,
+    type_: Option<Value<Unknown>>,
+) -> Elab<Value<Unknown>> {
+    let begun = check.statement_depth();
+    if let Some(Front::Writing(writing)) = check.run_mut().context.last_mut::<crate::front::Front>()
+    {
+        writing.statement = begun;
+    }
+    let declared = type_.map(|type_| Declared::Of(type_, false));
+    bind(check, None, declared, value).map(|(_, binding)| binding)
+}
+
+/// The statement of a write, `mutable name = value;`: a new local of the
+/// name, of the type of the local it hides (`loops.rs`, `write`).
+pub(crate) fn bind_written(
+    check: &mut Ck<'_>,
+    name: Token,
+    (type_, constant): (Value<Unknown>, bool),
+    value: Node,
+) -> Elab<()> {
+    bind(
+        check,
+        Some(name),
+        Some(Declared::Of(type_, constant)),
+        value,
+    )
+    .map(|_| ())
+}
+
+/// What gives the value of a statement the checker writes, in place of
+/// the walk of its node.
+pub(crate) type Walk<'a, 's> = &'a mut dyn FnMut(&mut Ck<'s>) -> Elab<Typed<Unknown>>;
+
+pub(crate) fn bind<'s>(
+    check: &mut Ck<'s>,
+    name: Option<Token>,
+    declared: Option<Declared>,
+    value: Node,
+) -> Elab<(u32, Value<Unknown>)> {
+    bind_with(check, name, declared, value, None)
+}
+
+/// A statement that binds a value with no name, which `walk` gives: a
+/// part the checker writes where the source writes another form, as a
+/// write of a cell (`loops.rs`, `write`). `node` is where it is blamed.
+pub(crate) fn bind_walked<'s>(check: &mut Ck<'s>, node: Node, walk: Walk<'_, 's>) -> Elab<()> {
+    bind_with(check, None, None, node, Some(walk)).map(|_| ())
+}
+
+/// As `bind_walked`, and the value of the binding.
+pub(crate) fn bind_walked_value<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    walk: Walk<'_, 's>,
+) -> Elab<Value<Unknown>> {
+    bind_with(check, None, None, node, Some(walk)).map(|(_, binding)| binding)
+}
+
+/// A statement of the block in work that opens a local of a record or a
+/// tuple into a name for each field, as `names` writes them, a field with
+/// none written given none: the locals.
+pub(crate) fn opened_statement<'s>(
+    check: &mut Ck<'s>,
+    whole: luminus_kernel::Local<Unknown>,
+    names: &[Option<&'s str>],
+) -> Elab<Vec<luminus_kernel::Local<Unknown>>> {
+    let count = names.len();
+    let interned: Vec<Option<luminus_terms::Name>> = names
+        .iter()
+        .map(|name| name.map(|name| check.run_mut().writer.name(name)))
+        .collect();
+    let mut writing = writing(check)?;
+    writing.new_statement();
+    writing.reserve(check, count);
+    let mut bindings = Vec::with_capacity(count);
+    let opened = (|| {
+        let subject = check.subject();
+        let part = check.variable(Fresh::NEW, whole)?;
+        check.open_statement(
+            &mut writing.sequence,
+            part,
+            &subject,
+            count,
+            |_, field, binding| {
+                bindings.push(binding);
+                interned[field]
+            },
+        )?;
+        Ok::<_, Stop>(())
+    })();
+    let mut locals = Vec::with_capacity(count);
+    for (binding, name) in bindings.into_iter().zip(names) {
+        writing.entered(check, *name, binding);
+        if let Value::Local(local) = binding {
+            locals.push(local);
+        }
+    }
+    front::put(check, writing);
+    opened?;
+    Ok(locals)
+}
+
+fn bind_with<'s>(
+    check: &mut Ck<'s>,
+    name: Option<Token>,
+    declared: Option<Declared>,
+    value: Node,
+    walk: Option<Walk<'_, 's>>,
+) -> Elab<(u32, Value<Unknown>)> {
+    let (mark, constant, declared) = match declared {
+        Some(Declared::Written(declared_type)) => {
+            let (mark, constant, type_node) = marked_type(check, declared_type);
+            (mark, constant, Some(Declared::Written(type_node)))
+        }
+        Some(Declared::Of(type_, constant)) => {
+            (None, constant, Some(Declared::Of(type_, constant)))
+        }
+        None => (None, false, None),
+    };
+    // `name = constant e;` binds a constant as `name: constant T = e;`
+    // does.
+    let (constant, value) = match marking(check.run().statement, value) {
+        Marking::Constant(operand) => (true, operand),
+        _ => (constant, value),
+    };
+    // Where nothing runs, `constant` changes nothing.
+    let constant = constant
+        && !matches!(
+            check.standing(),
+            Standing::Erased | Standing::Constant { .. }
+        );
+    // The declared type is filled as at the end of a statement before
+    // the value is read against it, as a signature is.
+    let since = Since::begin(check);
+    let binding = check.bind_type(Fresh::NEW, mark, constant, |check, _| match declared {
+        Some(Declared::Written(type_node)) => Ok::<_, Stop>(Some(written_type(check, type_node)?)),
+        Some(Declared::Of(type_, _)) => Ok(Some(check.written_typed(type_)?)),
+        None => Ok(None),
+    })?;
+    settle_statement(check, since)?;
+    let run = check.run_mut();
+    run.statements_made += 1;
+    run.context
+        .push(crate::context::OpenStatement(run.statements_made));
+    // A part that jumps out of itself, with the rest of its sequence
+    // after it, is the entry of a label in front of the statement.
+    let typed = match binding.expected() {
+        _ if let Some(walk) = walk => walk(check),
+        _ if crate::loops::jumps_out(check, value) => {
+            crate::loops::label(check, value, binding.expected())
+        }
+        Some(expected) => check_against(check, value, expected),
+        None => infer(check, value),
+    };
+    check
+        .run_mut()
+        .context
+        .pop::<crate::context::OpenStatement>();
+    let typed = typed?;
+    // The name is blamed where it is written.
+    stand_at(check, name.map_or(at_node(value), at_token));
+    let mut writing = writing(check)?;
+    writing.in_statement.clear();
+    writing.reserve(check, 1);
+    let named = writing.written(check, name).and_then(|written| {
+        let name = written.map(|written| check.run_mut().writer.name(written));
+        let binding = check.bind_value(&mut writing.sequence, binding, typed, name)?;
+        Ok((writing.entered(check, written, binding), binding))
+    });
+    front::put(check, writing);
+    let (level, binding) = named?;
+    front::decided_late(check, binding)?;
+    Ok((level, binding))
+}
+
+/// Gives the block in work a type, which the other branches of a
+/// statement that takes a value apart give: the type expected of the
+/// block, or one left to be found.
+fn block_type(check: &mut Ck<'_>, writing: &mut Writing<'_>) -> Elab<()> {
+    check.sequence_type(&mut writing.sequence)?;
+    Ok(())
+}

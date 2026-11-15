@@ -102,10 +102,9 @@ use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
-use crate::expression::{
-    Item, Operand, SourceBinders, call_with, check_against, stand_at, unknown_type,
-};
+use crate::expression::{Operand, call_with, check_against, stand_at, unknown_type};
 use crate::front;
+use crate::signatures::{Item, SourceBinders};
 
 /// A part in work whose ends give what it writes.
 pub(crate) struct Ends<'s> {
@@ -625,7 +624,7 @@ pub(crate) fn exit<'s>(
                 let typed = check.variable(Fresh::NEW, local)?;
                 crate::expression::checked(check, node, typed, expected)
             }
-            None => crate::expression::block_value(check, node, None, Some(expected)),
+            None => crate::statements::block_value(check, node, None, Some(expected)),
         };
     }
     let value = value.map(Value::Local);
@@ -648,7 +647,7 @@ pub(crate) fn exit<'s>(
                 let asked = check.written_typed(asked)?;
                 let asked = check.as_expected(&asked)?;
                 check.walked_apart(|check| {
-                    crate::expression::block_value(check, node, None, Some(asked))
+                    crate::statements::block_value(check, node, None, Some(asked))
                 })?
             }
         };
@@ -685,7 +684,7 @@ pub(crate) fn exit<'s>(
                 } else if position == written.len() {
                     let Some(Value::Local(local)) = value else {
                         let asked = parameter.expected;
-                        return crate::expression::block_value(check, node, None, Some(asked))
+                        return crate::statements::block_value(check, node, None, Some(asked))
                             .map(luminus_kernel::Argument::from);
                     };
                     check.variable(Fresh::NEW, local)?
@@ -1089,7 +1088,7 @@ fn join_point<'s>(
 #[expect(clippy::too_many_arguments, reason = "the parts of a loop")]
 fn join_in<'s>(
     check: &mut Ck<'s>,
-    writing: &mut crate::expression::Writing<'s>,
+    writing: &mut crate::statements::Writing<'s>,
     node: Node,
     (name, ends): (&'s str, usize),
     (written, carried): (&[&'s str], &[Handed<'s>]),
@@ -2311,7 +2310,7 @@ pub(crate) fn write<'s>(
     let type_ = check.local_type(local);
     let type_ = telescoped(check, type_)?;
     let constant = check.is_constant(local);
-    crate::expression::bind_written(check, name, (type_, constant), value)?;
+    crate::statements::bind_written(check, name, (type_, constant), value)?;
     Ok(())
 }
 
@@ -2439,7 +2438,7 @@ pub(crate) fn local_recursion<'s>(
 
 fn recursive_join<'s>(
     check: &mut Ck<'s>,
-    writing: &mut crate::expression::Writing<'s>,
+    writing: &mut crate::statements::Writing<'s>,
     node: Node,
     label: Option<&'s str>,
     (type_, names): (Value<Unknown>, &[Option<&'s str>]),

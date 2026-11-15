@@ -133,11 +133,11 @@ fn made<'s>(
         }
         false => {
             let mut walk = cell_call;
-            let whole = crate::expression::bind_walked_value(check, node, &mut walk)?;
+            let whole = crate::statements::bind_walked_value(check, node, &mut walk)?;
             let Value::Local(whole) = whole else {
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
-            crate::expression::opened_statement(check, whole, &[name, None, None])?
+            crate::statements::opened_statement(check, whole, &[name, None, None])?
         }
     };
     let [at, _access, mark] = made[..] else {
@@ -320,7 +320,7 @@ pub(crate) fn ended_at<'s>(
             )
         };
         let since = crate::unify::Since::begin(check);
-        crate::expression::bind_walked(check, node, &mut walk)?;
+        crate::statements::bind_walked(check, node, &mut walk)?;
         crate::unify::settle_statement(check, since)?;
         ended.push(at);
     }
@@ -335,11 +335,11 @@ pub(crate) fn written_statement<'s>(
     node: Node,
     mut walk: impl FnMut(&mut Ck<'s>) -> Elab<luminus_kernel::Typed<Unknown>>,
 ) -> Elab<()> {
-    let whole = crate::expression::bind_walked_value(check, node, &mut walk)?;
+    let whole = crate::statements::bind_walked_value(check, node, &mut walk)?;
     let Value::Local(whole) = whole else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    crate::expression::opened_statement(check, whole, &[None])?;
+    crate::statements::opened_statement(check, whole, &[None])?;
     Ok(())
 }
 

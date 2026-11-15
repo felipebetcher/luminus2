@@ -47,7 +47,7 @@
 //! branch is walked twice and nothing is undone.
 //!
 //! A rule that reads the result before the ends are walked (a `cast`
-//! written for a proof, `expression.rs`, `transport`; a proof or a class
+//! written for a proof, `casts.rs`, `transport`; a proof or a class
 //! of a quotient taken apart; a motive refined for a scrutinee; a join
 //! point of shared rows; a statement that takes a value apart) decides the
 //! meeting first, with nothing crossing (`decided_before`).
@@ -218,7 +218,7 @@ pub(crate) fn end<'s>(
                 let typed = check.variable(Fresh::NEW, local)?;
                 crate::expression::checked(check, node, typed, expected)
             }
-            (false, _) => crate::expression::block_value(check, node, None, Some(expected)),
+            (false, _) => crate::statements::block_value(check, node, None, Some(expected)),
         };
     }
     let cells = crate::cells::ending(check, depth, value);
@@ -237,7 +237,7 @@ pub(crate) fn end<'s>(
     let value = match named {
         Some(Value::Local(local)) => EndValue::Named(local),
         Some(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
-        None => EndValue::Part(crate::expression::block_value(
+        None => EndValue::Part(crate::statements::block_value(
             check,
             node,
             value,
@@ -298,7 +298,7 @@ pub(crate) fn broken<'s>(
                 Value::Local(local) => EndValue::Named(local),
                 _ => return Err(luminus_kernel::Wrong::Malformed.into()),
             },
-            false => EndValue::Part(crate::expression::block_value(
+            false => EndValue::Part(crate::statements::block_value(
                 check,
                 node,
                 None,
@@ -385,9 +385,9 @@ fn named_value(
 ) -> Elab<Value<Unknown>> {
     let since = crate::unify::Since::begin(check);
     let named = match value {
-        Some(value) => crate::expression::bind_unnamed(check, value, Some(asked.type_()))?,
-        None => crate::expression::bind_walked_value(check, node, &mut |check| {
-            crate::expression::block_value(check, node, None, Some(asked))
+        Some(value) => crate::statements::bind_unnamed(check, value, Some(asked.type_()))?,
+        None => crate::statements::bind_walked_value(check, node, &mut |check| {
+            crate::statements::block_value(check, node, None, Some(asked))
         })?,
     };
     crate::unify::settle_statement(check, since)?;
@@ -1196,7 +1196,7 @@ pub(crate) fn opened_fields<'s>(
 }
 
 /// Where a part must know its result before its ends are walked, as a
-/// `match` written as a `cast` does (`expression.rs`, `transport`): the
+/// `match` written as a `cast` does (`casts.rs`, `transport`): the
 /// meeting whose result `asked` is, where no end walked yet fixed that a
 /// token crosses, is decided with nothing crossing, and its ends give
 /// what any part's do.

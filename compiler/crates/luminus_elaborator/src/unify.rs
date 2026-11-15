@@ -77,7 +77,7 @@
 //! value of a block, are answered while their scope stands. The signature
 //! of a function written with its body, compared first with the type
 //! expected of the function, and the written type of a binding, are each
-//! ended so before what they type is read (`expression.rs`, `Before`).
+//! ended so before what they type is read (`functions.rs`, `Before`).
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Conversion, Environment, Held, Refusal, Shape, Value, Wrong};
@@ -915,7 +915,7 @@ pub(crate) fn head_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<
     let weak = check.weak_head(type_)?;
     Ok(match check.shape(weak)? {
         (Shape::Rigid(mentioned, _), _) => Some((
-            crate::expression::address(mentioned.block).unwrap_or(0),
+            crate::constructors::address(mentioned.block).unwrap_or(0),
             mentioned.member.index() as u32,
         )),
         _ => None,

@@ -1,0 +1,359 @@
+//! A constructor applied to its fields, with or without its type before
+//! the dot (`language/syntax.md`, Inductive types).
+//!
+//! A constructor is written through `Elaboration::may_write` where a value
+//! is built (`constructing`), and a record of a type from its fields
+//! walked apart (`record_of`).
+//!
+//! Time: O(the fields and the parameters of the type).
+
+use luminus_diagnostics::{Code, Message, Value as Named};
+
+use luminus_kernel::{Argument, Expected, Fresh, Shape, Typed, Value};
+use luminus_syntax::{Children, Node, Token};
+use luminus_terms::{Class, Target, Unknown};
+
+use crate::call::{Entries, One, argument, read_entries};
+use crate::elaboration::{Ck, Elab, Stop, node as at_node};
+use crate::expression::{Operand, builds, call_with, checked, left_out_of, stand_at, text};
+use crate::marks::marking;
+use crate::names::Constructor;
+use crate::statements::{alone, no_value};
+
+/// The type a constructor is asked of, where a former stands before the
+/// dot: the former as applied, or with every parameter left out, each
+/// found as a binder a call leaves out is.
+pub(crate) fn former_applied<'s>(
+    check: &mut Ck<'s>,
+    former: Node,
+    typed: Typed<Unknown>,
+) -> Elab<Expected<Unknown>> {
+    let value = check.value(&typed)?;
+    let weak = check.weak_head(value)?;
+    let (Shape::Rigid(_, None), _) = check.shape(weak)? else {
+        return Ok(check.as_expected(&typed)?);
+    };
+    let type_ = typed.type_();
+    let weak_type = check.weak_head(type_)?;
+    let (Shape::FunctionType, _) = check.shape(weak_type)? else {
+        return Ok(check.as_expected(&typed)?);
+    };
+    let telescope = check.telescope(type_)?;
+    let signs = check.signature(&telescope)?;
+    let subject = check.subject();
+    let count = signs.len();
+    let applied = check.call(Fresh::NEW, typed, &subject, count, |check, parameter| {
+        let position = parameter.position;
+        argument(check, former, None, parameter, &signs[position])
+    })?;
+    Ok(check.as_expected(&applied)?)
+}
+
+/// A constructor of the type expected, with its entries: the parameters of
+/// the type are those the type expected gives, and the entries are the
+/// fields.
+pub(crate) fn construct<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    expected: Expected<Unknown>,
+    name: Which,
+    entries: Option<Children<'s>>,
+) -> Elab<Typed<Unknown>> {
+    // A some-type is the one tuple type a constructor goes through.
+    if let Some(count) = crate::some::fields(check, expected.type_())? {
+        return crate::some::through(check, node, expected, count, |check, asked| {
+            check.nested(|check| construct(check, node, asked, name, entries))
+        });
+    }
+    let Constructing {
+        head,
+        count,
+        parameters,
+    } = constructing(check, node, expected.type_(), name)?;
+    let declared = head.type_();
+    let weak = check.weak_head(declared)?;
+    let callee = builds(check, expected.type_())?;
+    let entries = entries.into_iter().flatten();
+    let (Shape::FunctionType, _) = check.shape(weak)? else {
+        read_entries(
+            check,
+            node,
+            entries,
+            &[],
+            callee,
+            Entries::Values,
+            One::Field,
+        )?;
+        return checked(check, node, head, expected);
+    };
+    let telescope = check.telescope(declared)?;
+    let signs = check.signature(&telescope)?;
+    let of_fields = signs.get(count..).unwrap_or(&[]);
+    let fields = read_entries(
+        check,
+        node,
+        entries,
+        of_fields,
+        callee,
+        Entries::Values,
+        One::Field,
+    )?;
+    let subject = check.subject();
+    let count_all = signs.len();
+    let mut left_out = vec![parameters.is_none(); count.min(count_all)];
+    left_out.extend(left_out_of(check, &fields));
+    let built = crate::tokens::calling(check, &telescope, &left_out, |check| {
+        check.call(Fresh::NEW, head, &subject, count_all, |check, parameter| {
+            let position = parameter.position;
+            match parameters.filter(|_| position < count) {
+                Some(parameters) => {
+                    let value = check.argument_at(parameters, position)?;
+                    Ok(Argument::Given(
+                        check.written_back(value, parameter.expected)?,
+                    ))
+                }
+                None => argument(
+                    check,
+                    node,
+                    fields[position - count],
+                    parameter,
+                    &signs[position],
+                ),
+            }
+        })
+    })?;
+    checked(check, node, built, expected)
+}
+
+/// The constructor of that number of the type expected, over the one
+/// field `field` writes against the type the constructor asks: what a
+/// literal of a `type` whose values are written with a number stands
+/// for, as a negative number at the `Integer`.
+pub(crate) fn construct_numbered(
+    check: &mut Ck<'_>,
+    node: Node,
+    expected: Expected<Unknown>,
+    number: u32,
+    field: impl FnOnce(&mut Ck<'_>, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
+) -> Elab<Typed<Unknown>> {
+    let Constructing {
+        head,
+        count,
+        parameters,
+    } = constructing(check, node, expected.type_(), Which::Numbered(number))?;
+    let telescope = check.telescope(head.type_())?;
+    let signs = check.signature(&telescope)?;
+    let subject = check.subject();
+    let mut field = Some(field);
+    let count_all = signs.len();
+    let built = check.call(Fresh::NEW, head, &subject, count_all, |check, parameter| {
+        let position = parameter.position;
+        match parameters.filter(|_| position < count) {
+            Some(parameters) => {
+                let value = check.argument_at(parameters, position)?;
+                Ok(check.written_back(value, parameter.expected)?)
+            }
+            None => match field.take() {
+                Some(field) => {
+                    let typed = field(check, parameter.expected)?;
+                    checked(check, node, typed, parameter.expected)
+                }
+                None => Err(Stop::from(luminus_kernel::Wrong::ArgumentCount)),
+            },
+        }
+    })?;
+    checked(check, node, built, expected)
+}
+
+/// The address of a block, as `Elaboration::sees` is told it.
+pub(crate) fn address(block: Option<&std::sync::Arc<luminus_terms::Block>>) -> Option<usize> {
+    block.map(|block| std::sync::Arc::as_ptr(block) as usize)
+}
+
+/// Which constructor of the type expected a value is written with.
+#[derive(Clone, Copy)]
+pub(crate) enum Which {
+    /// The one of that name, or the one with no name.
+    Name(Option<Token>),
+    /// The only one the type has: what a block with no value gives.
+    Only,
+    /// The one of that number: what a literal of the type stands for.
+    Numbered(u32),
+}
+
+/// The constructor a value is written with, found in the type expected.
+struct Constructing {
+    /// The mention of the constructor.
+    head: Typed<Unknown>,
+    /// How many of its binders are parameters of the type.
+    count: usize,
+    /// The arguments of the type expected, which give those parameters.
+    parameters: Option<luminus_kernel::Arguments>,
+}
+
+/// A record of a type from its fields, each a part walked apart: the
+/// tuple, or the one constructor of the `type` at the parameters the type
+/// gives, checked in one go (`records.rs`).
+pub(crate) fn record_of(
+    check: &mut Ck<'_>,
+    node: Node,
+    type_: Value<Unknown>,
+    parts: Vec<Operand>,
+) -> Elab<Typed<Unknown>> {
+    let written = check.written_typed(type_)?;
+    let expected = check.as_expected(&written)?;
+    if matches!(check.weak_head(type_)?, Value::TupleType(_)) {
+        let mut parts: Vec<Option<Operand>> = parts.into_iter().map(Some).collect();
+        let count = parts.len();
+        return check.tuple(Fresh::NEW, expected, count, |check, parameter| {
+            let Some(Operand::Walked { node: at, part }) = parts[parameter.position].take() else {
+                return Err(Stop::from(luminus_kernel::Wrong::Malformed));
+            };
+            stand_at(check, at_node(at));
+            checked(check, at, part.part(), parameter.expected)
+        });
+    }
+    let Constructing {
+        head,
+        count,
+        parameters,
+    } = constructing(check, node, type_, Which::Only)?;
+    let mut operands: Vec<Operand> = Vec::with_capacity(count + parts.len());
+    for position in 0..count {
+        let Some(parameters) = parameters else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        let value = check.argument_at(parameters, position)?;
+        let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
+        operands.push(Operand::Walked { node, part });
+    }
+    operands.extend(parts);
+    let subject = check.subject();
+    let built = call_with(check, node, head, subject, operands, None)?;
+    checked(check, node, built, expected)
+}
+
+/// Finds the constructor of a name among those of the type expected. It
+/// stands apart from `construct`, which nests once for each level of a
+/// value written with constructors, so that the frame of that walk holds
+/// none of this.
+#[inline(never)]
+fn constructing(
+    check: &mut Ck<'_>,
+    node: Node,
+    expected: Value<Unknown>,
+    which: Which,
+) -> Elab<Constructing> {
+    let statement = check.run().statement;
+    let written = match which {
+        Which::Name(name) => name.map(|name| statement.token_text(name)),
+        Which::Only | Which::Numbered(_) => None,
+    };
+    let weak = check.weak_head(expected)?;
+    let (shape, _) = check.shape(weak)?;
+    let (mentioned, parameters) = match shape {
+        Shape::Rigid(mentioned, parameters) => (mentioned, parameters),
+        Shape::Unknown { .. } => {
+            return Err(check.run_mut().error(
+                Code::ConstructorWithoutType,
+                at_node(node),
+                Message::new(""),
+            ));
+        }
+        _ => return Err(unknown_constructor(check, node, written, &[], expected)),
+    };
+    let Some(constructors) = check
+        .run()
+        .constructors(mentioned.block, mentioned.member)
+        .map(<[Constructor]>::to_vec)
+    else {
+        // A declared former: no constructor, and no value of every
+        // entry left out.
+        return Err(match which {
+            Which::Only => no_value(check, node),
+            Which::Name(_) | Which::Numbered(_) => {
+                unknown_constructor(check, node, written, &[], expected)
+            }
+        });
+    };
+    let number = match which {
+        Which::Name(_) => constructors
+            .iter()
+            .position(|constructor| constructor.name.as_deref() == written),
+        Which::Only => alone(check, weak)?.map(|number| number as usize),
+        Which::Numbered(number) => {
+            Some(number as usize).filter(|number| *number < constructors.len())
+        }
+    };
+    let Some(number) = number else {
+        return Err(match which {
+            Which::Name(_) | Which::Numbered(_) => {
+                unknown_constructor(check, node, written, &constructors, expected)
+            }
+            Which::Only => no_value(check, node),
+        });
+    };
+    let constructor = &constructors[number];
+    check
+        .run_mut()
+        .may_write(address(mentioned.block), constructor, at_node(node))?;
+    // The parameters of the type come from the type expected; its
+    // indices are what the constructor gives.
+    let count = check
+        .fields_at(expected, number as u32)?
+        .map_or(0, |telescope| telescope.given() as usize);
+
+    let target = match mentioned.block {
+        None => Target::Own(constructor.member),
+        Some(block) => check.run_mut().import(block, constructor.member),
+    };
+    let head = check.mention(Fresh::NEW, target)?;
+    Ok(Constructing {
+        head,
+        count,
+        parameters,
+    })
+}
+
+pub(crate) fn unknown_constructor(
+    check: &mut Ck<'_>,
+    node: Node,
+    written: Option<&str>,
+    constructors: &[Constructor],
+    type_: Value<Unknown>,
+) -> Stop {
+    let type_text = crate::printer::printed(check, type_);
+    let known: Vec<Named> = constructors
+        .iter()
+        .map(|constructor| match &constructor.name {
+            Some(name) => text(&format!(".{name}")),
+            None => text(&format!("the constructor of `{type_text}`")),
+        })
+        .collect();
+    let message = match (written, known.is_empty()) {
+        (_, true) => Message::new(
+            "the type expected here, `{type}`, has no constructor to build its value with: \
+             it is no `type` known here, or a `type` of no constructor",
+        ),
+        (Some(_), false) => Message::new(
+            "`{type}` has no constructor `.{name}`; its constructors are {constructors}",
+        ),
+        (None, false) => Message::new(
+            "`{type}` has no constructor with no name; its constructors are {constructors}",
+        ),
+    };
+    check.run_mut().error(
+        Code::UnknownConstructor,
+        at_node(node),
+        message
+            .with("type", text(&type_text))
+            .with("name", text(written.unwrap_or("")))
+            .with("constructors", Named::List(known)),
+    )
+}
+
+/// The mark, whether it is `constant`, and the type of a type written
+/// at the head of a binder or of a statement (`marks.rs`).
+pub(crate) fn marked_type(check: &Ck<'_>, declared_type: Node) -> (Option<Class>, bool, Node) {
+    marking(check.run().statement, declared_type).of_binder(declared_type)
+}

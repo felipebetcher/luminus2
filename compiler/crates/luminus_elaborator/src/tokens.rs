@@ -298,7 +298,7 @@ pub(crate) fn answered_last(
         None => Ok(None),
         Some((_, Answer::Held(held))) => written(check, &held).map(Some),
         Some((_, Answer::Built)) => {
-            crate::expression::block_value(check, node, None, Some(parameter.expected)).map(Some)
+            crate::statements::block_value(check, node, None, Some(parameter.expected)).map(Some)
         }
         Some((_, Answer::Waits)) => {
             let later = check.later();
@@ -429,7 +429,7 @@ fn opened_content(check: &mut Ck<'_>, node: Node, head: (usize, u32)) -> Elab<bo
         return Ok(false);
     };
     let access_head = (
-        crate::expression::address(Some(block)).unwrap_or(0),
+        crate::constructors::address(Some(block)).unwrap_or(0),
         member.index() as u32,
     );
     let (live, _) = candidates(check, access_head)?;
@@ -474,7 +474,7 @@ fn opened_alone(check: &mut Ck<'_>, node: Node, head: (usize, u32)) -> Elab<bool
         {
             continue;
         }
-        let Some(constructor) = crate::expression::alone(check, weak)? else {
+        let Some(constructor) = crate::statements::alone(check, weak)? else {
             continue;
         };
         let Some(mut telescope) = check.fields_at(weak, constructor)? else {
@@ -500,7 +500,7 @@ fn buildable(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
     let weak = check.weak_head(type_)?;
     match check.shape(weak)? {
         (Shape::TupleType, _) => Ok(true),
-        (Shape::Rigid(..), _) => Ok(crate::expression::alone(check, weak)?.is_some()
+        (Shape::Rigid(..), _) => Ok(crate::statements::alone(check, weak)?.is_some()
             && !crate::unify::private_constructor(check, weak)?),
         _ => Ok(false),
     }
@@ -917,7 +917,7 @@ fn shell_head(check: &mut Ck<'_>) -> Option<(usize, u32)> {
         Some(now),
     )?;
     Some((
-        crate::expression::address(Some(block)).unwrap_or(0),
+        crate::constructors::address(Some(block)).unwrap_or(0),
         member.index() as u32,
     ))
 }
@@ -1118,7 +1118,7 @@ fn piece_at(
         return Ok(None);
     };
     let head = (
-        crate::expression::address(Some(block)).unwrap_or(0),
+        crate::constructors::address(Some(block)).unwrap_or(0),
         member.index() as u32,
     );
     let (live, _) = at_class(check, head, target.root)?;
@@ -1333,7 +1333,7 @@ fn cast_to(
     let made = check.in_front(statement, token, |check, token| {
         let began = check.began();
         let part = token.part();
-        let cast = match crate::expression::cast_where_equal(check, node, part, expected)? {
+        let cast = match crate::casts::cast_where_equal(check, node, part, expected)? {
             Ok(cast) => cast,
             Err(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
         };
@@ -1364,7 +1364,7 @@ fn thawed(
         return Ok(None);
     };
     let head = (
-        crate::expression::address(Some(block)).unwrap_or(0),
+        crate::constructors::address(Some(block)).unwrap_or(0),
         member.index() as u32,
     );
     let mut facts = crate::unify::facts_here(check, head)?;
@@ -1431,7 +1431,7 @@ pub(crate) fn refrozen<'s>(check: &mut Ck<'s>, since: usize) -> Elab<()> {
             crate::expression::call_written(check, node, freeze, vec![(Some("at"), at)])
         };
         let since = crate::unify::Since::begin(check);
-        crate::expression::bind_walked(check, node, &mut walk)?;
+        crate::statements::bind_walked(check, node, &mut walk)?;
         crate::unify::settle_statement(check, since)?;
     }
     Ok(())

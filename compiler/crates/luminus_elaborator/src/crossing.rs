@@ -4,7 +4,7 @@
 //! LUS6013, at the binder written, and keeps the prototype with the
 //! symbol for the table of the run (LUS6006, `luminus_cli`). `...` is
 //! no binder of the signature; where it stands is stated on the
-//! declaration (`expression.rs`, `variadic_place`).
+//! declaration (`signatures.rs`, `variadic_place`).
 //!
 //! Time: what the kernel's rule costs, and the binders of the signature
 //! for each refusal.
@@ -40,7 +40,7 @@ pub(crate) fn declared(
     for (place, refused) in crossing.prototype.refusals() {
         let at = match place {
             CrossingPlace::Parameter(number) => {
-                crate::expression::signature_binder(check, node, crossing.binders[number])
+                crate::signatures::signature_binder(check, node, crossing.binders[number])
             }
             CrossingPlace::Result => match statement.expression(node) {
                 Expression::Function { result, .. } => result,
