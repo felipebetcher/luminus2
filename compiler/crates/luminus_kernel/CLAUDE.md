@@ -363,8 +363,13 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   for its proof. It is read by the shape of the type alone, of a call
   used whole (a rigid value) as of one under a projection or a `match`,
   and a call at its keys and then at the rest is one call. A step that opens a neutral by comparing, a cast, a `match` on
-  a proof and this, is in one list, `compared_step`, which
-  `Check::weak_head` and conversion both ask.
+  a proof and this, is in one list, `compared_step` (`spine.rs`), which
+  `Check::weak_head` and conversion both ask. It walks the spine of the
+  neutral once, and each step takes the `Spine` and no neutral: it says
+  which node it gives the value of, and the one walk keeps it in that
+  node's cell where the step says so and eliminates the nodes above
+  again. A step that walks a spine of its own fails the structure test
+  (`luminus_cli/tests/structure.rs`, `= of`).
 - `join.rs` is the join point: a function bound by a statement of a
   sequence, typed in the scope around it under its own name, whose
   name is never a value. Its statement states its list over its own
