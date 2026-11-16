@@ -326,6 +326,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             loop {
                 self.state.step()?;
                 at = self.state.force(&self.run, at)?;
+                // EXPERIMENT: an argument that is itself a call a rule reads
+                // is read by its rule before it is matched.
+                if let Reading::Read(read) = self.nested(|check| check.rule_step(at))? {
+                    at = read;
+                    continue;
+                }
                 if !node.numbers.is_empty() {
                     match self.closed_number(at)? {
                         Written::Unknown(unknown) => {
