@@ -84,7 +84,15 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the equalities it and the arithmetic share until nothing is new.
 - `expression`: the walk over an expression, each form asking the
   kernel's rule for it; the forms of a module of their own are walked
-  there.
+  there. A part is written by the rules of the core, those that find its
+  type (`FINDS`) and those that write it where a type is expected
+  (`RULES`), asked through the table (`extension.rs`, `found` and
+  `written`), whose walks name no form.
+- `extension`: the table of the elaborator's rules, joined when the
+  compiler is built: the deciders by the role of a goal's head, the
+  rules that find the type of a part by the kind of its node, and those
+  of a part where a type is expected, by the kind of its node and by the
+  role of the head of that type, each asked in one stated order.
 - `front`: a part that gives a new value, bound in front of its
   statement.
 - `functions`: a function and a lambda.
@@ -132,6 +140,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   where it may be named.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
   the one level of constructors the core sees.
+- `scoped`: what the walk reads of where it stands, each value set for
+  the length of a part by `during` alone, which puts back what stood,
+  or written once for the statement; the fields are private, so a write
+  by hand does not compile.
 - `signatures`: the binders of a function type as the source writes
   them, and the holes in the place of their arguments.
 - `some`: some value of a type, which is a tuple type to the kernel.

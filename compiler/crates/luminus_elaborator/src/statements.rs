@@ -40,6 +40,7 @@ use crate::marks::{Marking, marking};
 use crate::names::Stands;
 use crate::paths::{Leaves, leave};
 use crate::roles::Role;
+use crate::scoped::{Scoped, during};
 use crate::tuples::tuple;
 use crate::unify::{Since, settle_statement};
 use crate::unknowns::Purpose;
@@ -315,67 +316,67 @@ fn block_in<'s>(
         crate::unify::settle_hypotheses(check, since)?;
         return written;
     }
-    let run = check.run();
-    let depth = run.scope.len();
-    // A name the block binds to a module is bound to the end of the
-    // block.
-    let aliases = run.aliases;
+    let depth = check.run().scope.len();
     // The block is a front: a part of a statement, or of its value, that
     // gives a new value is bound in it.
     let mut writing = Writing::new(check, items.len(), expected);
     writing.ends = crate::loops::ends_at(check, node);
     check.run_mut().context.push(Front::Writing(writing));
-    let mut walked = Ok(());
-    if !owed.is_empty() {
-        let begun = check.statement_depth();
-        if let Some(Front::Writing(writing)) =
-            check.run_mut().context.last_mut::<crate::front::Front>()
-        {
-            writing.statement = begun;
+    // A name the block binds to a module is bound to the end of the
+    // block.
+    let aliases = Scoped::ALIASES.to(check.run().scoped.aliases());
+    let walked = during(check, aliases, |check| {
+        let mut walked = Ok(());
+        if !owed.is_empty() {
+            let begun = check.statement_depth();
+            if let Some(Front::Writing(writing)) =
+                check.run_mut().context.last_mut::<crate::front::Front>()
+            {
+                writing.statement = begun;
+            }
+            let since = Since::begin(check);
+            walked = crate::places::binder_cells(check, node, &owed)
+                .and_then(|()| settle_statement(check, since))
+                .map_err(|stop| blame(check, stop, at_node(node)));
         }
-        let since = Since::begin(check);
-        walked = crate::places::binder_cells(check, node, &owed)
-            .and_then(|()| settle_statement(check, since))
-            .map_err(|stop| blame(check, stop, at_node(node)));
-    }
-    for item in items {
-        if walked.is_err() {
-            break;
+        for item in items {
+            if walked.is_err() {
+                break;
+            }
+            let first = check.run().scope.len();
+            let begun = check.statement_depth();
+            if let Some(Front::Writing(writing)) =
+                check.run_mut().context.last_mut::<crate::front::Front>()
+            {
+                writing.statement = begun;
+            }
+            let since = Since::begin(check);
+            let thawed = check.run().logs.thawed.len();
+            walked = statement(check, item)
+                .and_then(|()| settle_statement(check, since))
+                .and_then(|()| crate::tokens::refrozen(check, thawed))
+                // A cell of a value in no place ends with its statement.
+                .and_then(|()| crate::cells::ended_with_statement(check, item, first))
+                .map_err(|stop| blame(check, stop, at_node(item)));
+            if walked.is_err() {
+                break;
+            }
         }
-        let first = check.run().scope.len();
-        let begun = check.statement_depth();
-        if let Some(Front::Writing(writing)) =
-            check.run_mut().context.last_mut::<crate::front::Front>()
-        {
-            writing.statement = begun;
-        }
-        let since = Since::begin(check);
-        let thawed = check.run().logs.thawed.len();
-        walked = statement(check, item)
-            .and_then(|()| settle_statement(check, since))
-            .and_then(|()| crate::tokens::refrozen(check, thawed))
-            // A cell of a value in no place ends with its statement.
-            .and_then(|()| crate::cells::ended_with_statement(check, item, first))
-            .map_err(|stop| blame(check, stop, at_node(item)));
-        if walked.is_err() {
-            break;
-        }
-    }
-    // A statement that takes a value apart with other branches gave the
-    // block the type those branches have.
-    let expected = match check.run().context.last::<crate::front::Front>() {
-        Some(Front::Writing(writing)) => writing.sequence.expected(),
-        _ => None,
-    };
-    // The block's value leaves it, and the cells it bound end on the way
-    // (`paths.rs`).
-    let walked = walked.and_then(|()| {
-        let since = Since::begin(check);
-        let written = leave(check, node, value, Leaves::Block(depth), expected)?;
-        crate::unify::settle_hypotheses(check, since)?;
-        Ok(written)
+        // A statement that takes a value apart with other branches gave the
+        // block the type those branches have.
+        let expected = match check.run().context.last::<crate::front::Front>() {
+            Some(Front::Writing(writing)) => writing.sequence.expected(),
+            _ => None,
+        };
+        // The block's value leaves it, and the cells it bound end on the way
+        // (`paths.rs`).
+        walked.and_then(|()| {
+            let since = Since::begin(check);
+            let written = leave(check, node, value, Leaves::Block(depth), expected)?;
+            crate::unify::settle_hypotheses(check, since)?;
+            Ok(written)
+        })
     });
-    check.run_mut().aliases = aliases;
     let Front::Writing(writing) = check.run_mut().context.pop::<Front>() else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -465,7 +466,7 @@ pub(crate) fn block_value(
                 // result tuple out; in a branch no value reaches, it is
                 // the refutation of the branch.
                 (Shape::TupleType, _) => {
-                    let dead = check.run().unreached > 0;
+                    let dead = check.run().scoped.unreached() > 0;
                     match dead
                         .then(|| refuted_body(check, node, expected, true))
                         .transpose()?
@@ -483,7 +484,8 @@ pub(crate) fn block_value(
                 }
                 // Where the hypotheses in scope contradict, the body is
                 // the refutation.
-                _ => match refuted_body(check, node, expected, check.run().unreached > 0)? {
+                _ => match refuted_body(check, node, expected, check.run().scoped.unreached() > 0)?
+                {
                     Some(typed) => Ok(typed),
                     None => Err(no_value(check, node)),
                 },

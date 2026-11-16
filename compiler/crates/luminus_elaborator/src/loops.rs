@@ -196,11 +196,8 @@ impl InWork<'_> {
 fn read_after<'s>(check: &mut Ck<'s>, node: Node, names: &[&'s str]) -> Vec<&'s str> {
     let run = check.run_mut();
     let statement = run.statement;
-    let body = run.of_statement.body.unwrap_or_else(|| statement.root());
-    let (places, parents) = run
-        .of_statement
-        .name_places
-        .get_or_insert_with(|| places_of(statement));
+    let body = run.scoped.body().unwrap_or_else(|| statement.root());
+    let (places, parents) = run.scoped.name_places(statement);
     let end =
         |node: Node| (statement.first_token(node).index() + statement.token_count(node)) as u32;
     // The ranges of tokens that follow the part on its way out.
@@ -370,16 +367,13 @@ pub(crate) fn current_standing<'s>(
 pub(crate) fn parent_of(check: &mut Ck<'_>, node: Node) -> Option<Node> {
     let run = check.run_mut();
     let statement = run.statement;
-    let (_, parents) = run
-        .of_statement
-        .name_places
-        .get_or_insert_with(|| places_of(statement));
+    let (_, parents) = run.scoped.name_places(statement);
     parents[node.index()]
 }
 
 /// Where each name is written in a statement, by the place of its token,
 /// and the parent of each node. O(the tokens and the nodes).
-fn places_of<'s>(statement: luminus_syntax::Statement<'s>) -> NamePlaces<'s> {
+pub(crate) fn places_of<'s>(statement: luminus_syntax::Statement<'s>) -> NamePlaces<'s> {
     let mut places: Map<&'s str, Vec<u32>> = Map::default();
     for token in statement.tokens(statement.root()) {
         if statement.token_kind(token) == luminus_syntax::TokenKind::Name {
@@ -409,9 +403,8 @@ pub(crate) type NamePlaces<'s> = (Map<&'s str, Vec<u32>>, Vec<Option<Node>>);
 fn written_by<'s>(check: &mut Ck<'s>, node: Node) -> Vec<crate::blocks::Written<'s>> {
     let run = check.run_mut();
     let statement = run.statement;
-    run.of_statement
-        .uses
-        .get_or_insert_with(|| crate::blocks::uses(statement))
+    run.scoped
+        .uses(statement)
         .written
         .get(&node)
         .cloned()
@@ -637,7 +630,7 @@ fn result_type<'s>(
 /// The part in work whose end the block, `match` or loop at `node` is.
 /// O(1).
 pub(crate) fn ends_at(check: &Ck<'_>, node: Node) -> Option<usize> {
-    check.run().of_statement.ends_at.get(&node).copied()
+    check.run().scoped.ends_at(node)
 }
 
 /// The part at `node` ends the part in work `ends`: a block there is an
@@ -647,7 +640,7 @@ pub(crate) fn ends_at(check: &Ck<'_>, node: Node) -> Option<usize> {
 /// is checked against. O(1).
 pub(crate) fn hand_on(check: &mut Ck<'_>, node: Node, ends: usize) {
     let run = check.run_mut();
-    let before = run.of_statement.ends_at.insert(node, ends);
+    let before = run.scoped.hand_on(node, ends);
     run.context.get_mut::<Ends>(ends).tails.push((node, before));
 }
 
@@ -694,10 +687,7 @@ fn end_ends(check: &mut Ck<'_>) {
     let run = check.run_mut();
     let ends = run.context.pop::<Ends>();
     for (node, before) in ends.tails.into_iter().rev() {
-        match before {
-            Some(before) => run.of_statement.ends_at.insert(node, before),
-            None => run.of_statement.ends_at.remove(&node),
-        };
+        run.scoped.hand_back(node, before);
     }
 }
 
@@ -1864,10 +1854,7 @@ pub(crate) fn used_once_in_rest<'s>(
 ) -> Elab<Vec<Handed<'s>>> {
     let run = check.run_mut();
     let statement = run.statement;
-    let (places, parents) = run
-        .of_statement
-        .name_places
-        .get_or_insert_with(|| places_of(statement));
+    let (places, parents) = run.scoped.name_places(statement);
     let mut at = node;
     let block = loop {
         match parents[at.index()] {
@@ -2026,10 +2013,7 @@ fn handed_to_label<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Vec<&'s str>, Ve
     }) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let (places, _) = run
-        .of_statement
-        .name_places
-        .get_or_insert_with(|| places_of(statement));
+    let (places, _) = run.scoped.name_places(statement);
     let end =
         |node: Node| (statement.first_token(node).index() + statement.token_count(node)) as u32;
     let (from, to) = (end(node), end(until));
@@ -2242,10 +2226,8 @@ pub(crate) fn body<'s>(
     body: Node,
     result: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
-    let outer = check.run_mut().of_statement.body.replace(body);
-    let walked = check_against(check, body, result);
-    check.run_mut().of_statement.body = outer;
-    walked
+    let setting = crate::scoped::Scoped::BODY.to(Some(body));
+    crate::scoped::during(check, setting, |check| check_against(check, body, result))
 }
 
 /// A block or a `match` that writes locals bound outside it, or whose
@@ -2258,7 +2240,7 @@ pub(crate) fn writing_part<'s>(
     (expected, meets): (Option<Expected<Unknown>>, bool),
     walk: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
 ) -> Elab<Option<Typed<Unknown>>> {
-    if ends_at(check, node).is_some() || check.run().of_statement.body == Some(node) {
+    if ends_at(check, node).is_some() || check.run().scoped.body() == Some(node) {
         return Ok(None);
     }
     // A part that jumps out of itself is the entry of a label, whose body

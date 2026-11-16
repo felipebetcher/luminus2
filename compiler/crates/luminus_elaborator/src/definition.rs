@@ -74,6 +74,7 @@ use crate::names::{
 };
 use crate::resolve::{no_field, stands_for};
 use crate::roles::Role;
+use crate::scoped::{Scoped, during};
 use crate::signatures::{as_written, binders_to};
 use crate::unify::finish;
 use luminus_structures::{Map, Set};
@@ -117,7 +118,7 @@ pub(crate) fn statement_ends(
             }
         };
         let run = check.run_mut();
-        let defining = run.of_statement.defining;
+        let defining = run.scoped.defining();
         for (of, reason) in reasons {
             if let Some(member) = of.or(defining) {
                 run.logs.reasons.push((member, reason));
@@ -166,7 +167,7 @@ pub(crate) fn statement_ends(
         blame(check, stop, at_node(root));
         debug_assert!(
             check.run().logs.diagnostics.len() > diagnostics
-                || check.run().of_statement.mentions_untyped.is_some(),
+                || check.run().scoped.mentions_untyped().is_some(),
             "a statement that fails says why"
         );
     }
@@ -876,7 +877,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     (name, class, form, tag),
                     first,
                     &mut constructors,
-                    Some(member),
+                    &mut Some(member),
                 );
                 if outcome.is_err() {
                     check.run_mut().writer.keep_declared(member);
@@ -894,14 +895,14 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     ));
                 }
                 let mut constructors = Vec::new();
+                let mut member = None;
                 let outcome = type_definition(
                     check,
                     (name, class, form, tag),
                     first,
                     &mut constructors,
-                    None,
+                    &mut member,
                 );
-                let member = check.run().of_statement.self_type;
                 let outcome = outcome.and_then(|()| state_role(check, attributes.role, member));
                 check.run_mut().own.insert(
                     written,
@@ -1033,7 +1034,7 @@ fn module_pattern<'s>(
 /// `declared` on and on the member it defined, which the kernel reads.
 fn state_budget(check: &mut Ck<'_>, declared: usize) {
     let run = check.run_mut();
-    let Some(budget) = run.of_statement.budget else {
+    let Some(budget) = run.scoped.budget() else {
         return;
     };
     let members: Vec<Member> = run
@@ -1042,7 +1043,7 @@ fn state_budget(check: &mut Ck<'_>, declared: usize) {
         .skip(declared)
         .take(run.places.len() - declared)
         .collect();
-    for member in members.into_iter().chain(run.of_statement.defining) {
+    for member in members.into_iter().chain(run.scoped.defining()) {
         run.writer.state_budget(member, budget);
     }
 }
@@ -1681,7 +1682,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
 /// Lists a definition that failed for a name with no type as not checked.
 fn untyped(check: &mut Ck<'_>, name: &str, outcome: Elab<()>) -> Elab<()> {
     let run = check.run_mut();
-    if let (Err(_), Some((mentions, failure))) = (&outcome, &run.of_statement.mentions_untyped) {
+    if let (Err(_), Some((mentions, failure))) = (&outcome, run.scoped.mentions_untyped()) {
         run.logs.not_checked.push(NotChecked {
             name: name.to_owned(),
             mentions: (*mentions).to_owned(),
@@ -1780,48 +1781,46 @@ fn define_ahead(
 
 fn body(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -> Elab<()> {
     let run = check.run_mut();
-    run.of_statement.self_value = Some(member);
-    run.of_statement.self_function = own_function(run.statement, value);
-    run.of_statement.self_label = run.of_statement.self_function.and_then(|function| {
-        match run.statement.expression(function) {
-            Expression::Function {
-                name: Some(label), ..
-            } => Some((run.statement.token_text(label), member)),
-            _ => None,
-        }
+    let function = own_function(run.statement, value);
+    let label = function.and_then(|function| match run.statement.expression(function) {
+        Expression::Function {
+            name: Some(label), ..
+        } => Some((run.statement.token_text(label), member)),
+        _ => None,
     });
-    run.of_statement.defining = Some(member);
-    if run.of_statement.only_when_closed {
+    run.scoped.state_defining(member);
+    if run.scoped.only_when_closed() {
         run.writer.state_only_when_closed(member);
     }
-    // The calls of a part walked when the statement ends are of this
-    // body too. A function that writes its signature is walked as one
-    // with its type declared: the signature first, then the body.
-    let function = is_function(check, value);
-    check.caller_begins(member, function);
-    if function {
-        check.signature_first();
-    }
-    let body = check
-        .body_of(member, |check, expected| {
-            check_against(check, value, expected)
-        })
-        .and_then(|body| finish(check, first).map(|()| body));
-    check.caller_ends();
-    let body = body?;
-    let run = check.run_mut();
-    run.writer.define(member, &body);
-    if let Some(source) = crate::measure::Source::of(run.statement, run.statement_index, value) {
-        run.cycles.sources.insert(member, source);
-    }
-    Ok(())
-}
-
-/// Whether the value of a definition is a function written with its
-/// body: its binders are then the parameters its calls are compared
-/// with (`luminus_kernel`, `termination.rs`).
-fn is_function(check: &Ck<'_>, value: Node) -> bool {
-    own_function(check.run().statement, value).is_some()
+    let setting = (
+        Scoped::SELF_VALUE.to(Some(member)),
+        Scoped::SELF_FUNCTION.to(function),
+        Scoped::SELF_LABEL.to(label),
+    );
+    during(check, setting, |check| {
+        // The calls of a part walked when the statement ends are of this
+        // body too. A function that writes its signature is walked as one
+        // with its type declared: the signature first, then the body.
+        let function = function.is_some();
+        check.caller_begins(member, function);
+        if function {
+            check.signature_first();
+        }
+        let body = check
+            .body_of(member, |check, expected| {
+                check_against(check, value, expected)
+            })
+            .and_then(|body| finish(check, first).map(|()| body));
+        check.caller_ends();
+        let body = body?;
+        let run = check.run_mut();
+        run.writer.define(member, &body);
+        if let Some(source) = crate::measure::Source::of(run.statement, run.statement_index, value)
+        {
+            run.cycles.sources.insert(member, source);
+        }
+        Ok(())
+    })
 }
 
 /// The function a value is, under its mark, where it is one written
@@ -1892,10 +1891,8 @@ fn definition_of<'s>(
             finish(check, first)?;
             let run = check.run_mut();
             run.writer.declare(reserved, signature);
-            run.of_statement.self_value = Some(reserved);
-            run.of_statement.self_label = label.map(|label| (label, reserved));
-            run.of_statement.defining = Some(reserved);
-            if run.of_statement.only_when_closed {
+            run.scoped.state_defining(reserved);
+            if run.scoped.only_when_closed() {
                 run.writer.state_only_when_closed(reserved);
             }
             let type_ = check.value(signature)?;
@@ -1914,7 +1911,10 @@ fn definition_of<'s>(
                     check,
                     form,
                     kind,
-                    crate::functions::Before::Declare(&mut declare),
+                    crate::functions::Before::Declare(
+                        &mut declare,
+                        (reserved, label.map(|label| (label, reserved))),
+                    ),
                 )
             })
             .and_then(|written| {
@@ -1954,8 +1954,8 @@ fn definition_of<'s>(
     let run = check.run_mut();
     run.writer.declare(reserved, &signature);
     run.writer.define(reserved, &typed);
-    run.of_statement.defining = Some(reserved);
-    if run.of_statement.only_when_closed {
+    run.scoped.state_defining(reserved);
+    if run.scoped.only_when_closed() {
         run.writer.state_only_when_closed(reserved);
     }
     *member = Some(reserved);
@@ -1979,7 +1979,8 @@ fn top_level_class(
 /// A `type`: its former, of the type its parameters give, then each
 /// constructor, of the type its fields give under the parameters. The
 /// former is `Self` from its parameters on, and stays where a constructor
-/// fails, with the constructors before that one.
+/// fails, with the constructors before that one. `former` holds the
+/// member declared ahead, and then the former once it is written.
 fn type_definition(
     check: &mut Ck<'_>,
     (name, class, node, tag): (
@@ -1990,7 +1991,7 @@ fn type_definition(
     ),
     first: usize,
     constructors: &mut Vec<Constructor>,
-    ahead: Option<Member>,
+    former: &mut Option<Member>,
 ) -> Elab<()> {
     let bytes = tag.map(|(bytes, _)| bytes);
     type_over(
@@ -1998,16 +1999,14 @@ fn type_definition(
         (at_token(name), class, node),
         first,
         constructors,
-        ahead,
+        former,
         (&[], false),
         bytes,
     )?;
+    let former = former.ok_or(Wrong::Malformed)?;
     // `tag(W)` stands before a `type` that needs a tag, not `ghost` or
     // `tracked`, whose last constructor `W` holds.
     if let Some((bytes, at)) = tag {
-        let Some(former) = check.run().of_statement.self_type else {
-            return Ok(());
-        };
         let last = constructors.len().saturating_sub(1) as u64;
         let held = u32::from(bytes) * 8 >= 64 || last >> (u32::from(bytes) * 8) == 0;
         let erased = matches!(
@@ -2032,20 +2031,17 @@ pub(crate) fn type_in_block(
 ) -> Elab<Member> {
     let first = check.run().unknowns.len();
     let mut constructors = Vec::new();
+    let mut former = None;
     type_over(
         check,
         (name, class, node),
         first,
         &mut constructors,
-        None,
+        &mut former,
         closed,
         None,
     )?;
-    check
-        .run()
-        .of_statement
-        .self_type
-        .ok_or(Wrong::Malformed.into())
+    former.ok_or(Wrong::Malformed.into())
 }
 
 /// A `type`, whose label names it in its body from its former on.
@@ -2057,7 +2053,7 @@ fn type_over(
     written: (At, Option<luminus_terms::Class>, Node),
     first: usize,
     constructors: &mut Vec<Constructor>,
-    ahead: Option<Member>,
+    former: &mut Option<Member>,
     closed: (&[crate::signatures::Item], bool),
     tag: Option<u8>,
 ) -> Elab<()> {
@@ -2069,7 +2065,7 @@ fn type_over(
             .map(|(at, _)| at)
     };
     let around = labelled(check);
-    let outcome = type_labelled(check, written, first, constructors, ahead, closed, tag);
+    let outcome = type_labelled(check, written, first, constructors, former, closed, tag);
     if labelled(check) != around {
         check.run_mut().context.pop::<crate::local::TypeLabel<'_>>();
     }
@@ -2081,7 +2077,7 @@ fn type_labelled(
     (name, class, node): (At, Option<luminus_terms::Class>, Node),
     first: usize,
     constructors: &mut Vec<Constructor>,
-    ahead: Option<Member>,
+    written_former: &mut Option<Member>,
     (closed, unbound): (&[crate::signatures::Item], bool),
     tag: Option<u8>,
 ) -> Elab<()> {
@@ -2108,10 +2104,9 @@ fn type_labelled(
     };
     finish(check, first)?;
     let written_stated = stated_parameters(check, &all, &declared);
-    let parameters = &all[..written_stated];
     // The locals it closes over are parameters before those it writes.
     let stated = closed.len() + written_stated;
-    let former = match ahead {
+    let former = match *written_former {
         Some(member) => {
             // The type the declaration wrote is the type of the former.
             let Some(Declaration::Declared { type_ }) = check.run().writer.declaration(member)
@@ -2126,9 +2121,9 @@ fn type_labelled(
         }
         None => reserve(check, name),
     };
+    *written_former = Some(former);
     let run = check.run_mut();
     run.writer.former(former, &former_type, stated as u32, tag);
-    run.of_statement.self_type = Some(former);
     if let Some(label) = label {
         let label = crate::local::TypeLabel {
             name: statement.token_text(label),
@@ -2138,7 +2133,49 @@ fn type_labelled(
         run.context.push(label);
     }
     run.own_types.insert(former, Vec::new());
-    run.of_statement.forming = Some(former);
+    let constructed = (
+        Scoped::SELF_TYPE.to(Some(former)),
+        Scoped::FORMING.to(Some(former)),
+    );
+    during(check, constructed, |check| {
+        type_constructors(
+            check,
+            (former, first),
+            (&all, written_stated, stated),
+            (declared, closed, unbound),
+            constructors,
+        )
+    })?;
+    let written = Scoped::SELF_TYPE.to(Some(former));
+    during(check, written, |check| {
+        // The type has its last constructor: the kinds that read it while
+        // it lacked some are found, which wakes what waited on them.
+        check
+            .kinds_owed()
+            .map_err(|refusal| blame(check, refusal.into(), name))?;
+        crate::unify::drain(check)?;
+        if !former_stands(check, former, name)? {
+            let run = check.run_mut();
+            run.logs
+                .formers_owed
+                .push((former, run.statement_index, name));
+        }
+        Ok(())
+    })
+}
+
+/// The constructors of a `type` whose former is written, under the
+/// parameters `all`, of which the first `written_stated` are
+/// parameters and not indices.
+fn type_constructors(
+    check: &mut Ck<'_>,
+    (former, first): (Member, usize),
+    (all, written_stated, stated): (&[Node], usize, usize),
+    (declared, closed, unbound): (Vec<Node>, &[crate::signatures::Item], bool),
+    constructors: &mut Vec<Constructor>,
+) -> Elab<()> {
+    let statement = check.run().statement;
+    let parameters = &all[..written_stated];
 
     // The value parameters and the indices, which a some-type leaves out
     // and reaches by name as it reaches a field.
@@ -2250,19 +2287,6 @@ fn type_labelled(
             },
         );
         constructors.push(written);
-    }
-    check.run_mut().of_statement.forming = None;
-    // The type has its last constructor: the kinds that read it while it
-    // lacked some are found, which wakes what waited on them.
-    check
-        .kinds_owed()
-        .map_err(|refusal| blame(check, refusal.into(), name))?;
-    crate::unify::drain(check)?;
-    if !former_stands(check, former, name)? {
-        let run = check.run_mut();
-        run.logs
-            .formers_owed
-            .push((former, run.statement_index, name));
     }
     Ok(())
 }

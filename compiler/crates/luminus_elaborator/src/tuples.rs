@@ -22,25 +22,28 @@ use luminus_kernel::{QuoteTarget, quote_naming};
 /// typed. Where it is the result of a function, a `_` in the place of an
 /// argument is a field with no name. The scope is left as it was found.
 pub(crate) fn tuple_type(check: &mut Ck<'_>, binders: &[Node]) -> Elab<Typed<Unknown>> {
-    let run = check.run_mut();
-    let depth = run.scope.len();
-    let holes = run.of_statement.signature_holes.len();
-    let binders = &if run.of_statement.result_parameters.is_some() {
+    let depth = check.run().scope.len();
+    let binders = &if check.run().scoped.result_parameters().is_some() {
         of_signature(check, binders)
     } else {
         as_written(binders)
     };
     let source = SourceBinders::new(check, binders);
-    let typed = check.tuple_type(
-        Fresh::NEW,
-        binders.len(),
-        |check, position, _| source.binder(check, position),
-        |check, position, _, asked| source.default(check, position, asked),
-        |check, position, local| source.bound(check, position, local),
-    );
-    let run = check.run_mut();
-    run.leave(depth);
-    run.of_statement.signature_holes.truncate(holes);
+    // The result parameters are those of this tuple alone: no binder
+    // walked here is a result.
+    let outside = crate::scoped::Scoped::RESULT_PARAMETERS.to(None);
+    let typed = crate::scoped::holes_within(check, |check| {
+        crate::scoped::during(check, outside, |check| {
+            check.tuple_type(
+                Fresh::NEW,
+                binders.len(),
+                |check, position, _| source.binder(check, position),
+                |check, position, _, asked| source.default(check, position, asked),
+                |check, position, local| source.bound(check, position, local),
+            )
+        })
+    });
+    check.run_mut().leave(depth);
     typed
 }
 

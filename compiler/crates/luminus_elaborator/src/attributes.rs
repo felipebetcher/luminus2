@@ -329,7 +329,7 @@ pub(crate) fn read(
                 };
                 read.depth = Some((node, binder));
             }
-            Reading::OnlyWhenClosed => check.run_mut().of_statement.only_when_closed = true,
+            Reading::OnlyWhenClosed => check.run_mut().scoped.state_only_when_closed(),
             Reading::Tag => {
                 let bytes = match argument {
                     Argument::Name("u8") => 1,
@@ -398,7 +398,7 @@ pub(crate) fn read(
                 let Argument::Number(factor) = argument else {
                     unreachable!("the argument of `budget` is a number")
                 };
-                check.run_mut().of_statement.budget = Some(factor);
+                check.run_mut().scoped.state_budget(factor);
                 let limits = check.run().kernel.limits().times(factor.get());
                 check.within(limits);
             }

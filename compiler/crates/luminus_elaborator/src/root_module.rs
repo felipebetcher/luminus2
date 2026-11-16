@@ -246,7 +246,7 @@ pub(crate) fn named_inside(check: &mut Ck<'_>, member: Member, at: At) {
     };
     if !run.names.header.root_module
         || !defines_main
-        || run.of_statement.defining != Some(member)
+        || run.scoped.defining() != Some(member)
         || matches!(check.standing(), luminus_kernel::Standing::Erased)
     {
         return;

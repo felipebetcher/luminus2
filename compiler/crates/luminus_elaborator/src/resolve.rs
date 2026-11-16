@@ -135,9 +135,7 @@ pub(crate) fn untyped<'s>(
     written: &'s str,
     failure: Option<&Failure>,
 ) -> Stop {
-    run.of_statement
-        .mentions_untyped
-        .get_or_insert_with(|| (written, failure.cloned()));
+    run.scoped.mention_untyped(written, failure.cloned());
     Stop::Reported
 }
 

@@ -871,10 +871,7 @@ pub(crate) fn has_cell(check: &mut Ck<'_>, name: Token, local: Local<Unknown>) -
     let paths = {
         let run = check.run_mut();
         let statement = run.statement;
-        let uses = run
-            .of_statement
-            .uses
-            .get_or_insert_with(|| crate::blocks::uses(statement));
+        let uses = run.scoped.uses(statement);
         match uses.addressed.get(&name) {
             Some(paths) => paths.clone(),
             None => return Ok(false),
@@ -976,10 +973,7 @@ pub(crate) fn body_binders(check: &mut Ck<'_>, block: Node) -> Vec<Token> {
         _ => Vec::new(),
     };
     let run = check.run_mut();
-    let uses = run
-        .of_statement
-        .uses
-        .get_or_insert_with(|| crate::blocks::uses(statement));
+    let uses = run.scoped.uses(statement);
     names
         .into_iter()
         .filter(|name| uses.addressed.contains_key(name))

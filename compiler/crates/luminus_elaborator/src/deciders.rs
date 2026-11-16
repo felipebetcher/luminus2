@@ -745,8 +745,8 @@ pub(crate) fn budget<'c>(
 ) -> Elab<&'c mut crate::elaboration::Searching> {
     check
         .run_mut()
-        .searching
-        .as_mut()
+        .scoped
+        .searching_mut()
         .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
 
@@ -849,7 +849,7 @@ pub(crate) fn hole_quietly(
     goal: Value<Unknown>,
     at: At,
 ) -> Elab<(Quietly<()>, Unknown, luminus_kernel::Typed<Unknown>)> {
-    if check.run().searching.is_some() {
+    if check.run().scoped.searching().is_some() {
         return Err(luminus_kernel::Wrong::Malformed.into());
     }
     let expected = check.as_type(goal)?;
@@ -888,7 +888,7 @@ pub(crate) fn quietly(
     // A goal with no hypotheses given reads those where the walk stands,
     // so a decider never asks one: inside one a question is a part of its
     // goal (`Goal::part`).
-    if given.is_none() && check.run().searching.is_some() {
+    if given.is_none() && check.run().scoped.searching().is_some() {
         return Err(luminus_kernel::Wrong::Malformed.into());
     }
     // An unknown the attempt makes is gone once it is given up: what
@@ -980,17 +980,16 @@ fn run(
 /// outermost goal and every goal asked while it is. The one maker of
 /// the budget (`budget`).
 fn searching<T>(check: &mut Ck<'_>, ask: impl FnOnce(&mut Ck<'_>) -> T) -> T {
-    let outer = check.run().searching;
-    if outer.is_none() {
-        let limits = check.limits();
-        check.run_mut().searching = Some(crate::elaboration::Searching {
-            splits: limits.splits,
-            operations: limits.operations,
-        });
+    if check.run().scoped.searching().is_some() {
+        return ask(check);
     }
-    let asked = ask(check);
-    check.run_mut().searching = outer;
-    asked
+    let limits = check.limits();
+    let budget = crate::elaboration::Searching {
+        splits: limits.splits,
+        operations: limits.operations,
+    };
+    let searching = crate::scoped::Scoped::SEARCHING.to(Some(budget));
+    crate::scoped::during(check, searching, ask)
 }
 
 /// `run`, within the budget of cases it set.
@@ -1107,7 +1106,7 @@ fn proved_from(
 ) -> Elab<Asked> {
     let answer = asked(check, goal, decider)?;
     // The closure in work asks the arithmetic alone.
-    let further = !check.run().closing
+    let further = !check.run().scoped.closing()
         && match answer {
             Answer::Fails(_) => true,
             Answer::NotMine | Answer::Waits(_) => when == When::Last,
@@ -1548,7 +1547,7 @@ fn refuted(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
         within: goal.within.clone(),
     };
     let arithmetic = crate::decided::arithmetic(check, &at_empty)?;
-    if matches!(arithmetic, Answer::Proved(_)) || check.run().closing {
+    if matches!(arithmetic, Answer::Proved(_)) || check.run().scoped.closing() {
         return Ok(arithmetic);
     }
     Ok(first_failure(
