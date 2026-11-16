@@ -766,6 +766,9 @@ pub enum Woken {
     /// Held until the statement around it ends, outside an attempt, and
     /// then the first woken first: a step that meets an unknown waits for
     /// it, and none is taken up early to keep a rule from meeting one.
+    /// Held to the end of the definition instead, it would leave a
+    /// signature open where its body is read, which needs it whole, as
+    /// Lean and Agda finish a header before its body.
     AtStatementEnd,
 }
 

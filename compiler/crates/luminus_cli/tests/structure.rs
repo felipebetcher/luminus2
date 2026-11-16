@@ -1759,8 +1759,7 @@ fn integer_constants(text: &str) -> Vec<String> {
 /// are a `Map`, a `Set` or a `Keyed`, each with what it is: an answer read
 /// again, with what keeps it where it holds (a `Stamp` of what its reading
 /// read, `luminus_elaborator`, `kept.rs`), or no answer and what it is. A
-/// table added fails here until it says which
-/// (`scratchpad/foundation/unit-62.md`, row 2).
+/// table added fails here until it says which.
 const TABLES: &[(&str, &str)] = &[
     (
         "luminus_elaborator/src/elaboration.rs Elaboration alias_versions",

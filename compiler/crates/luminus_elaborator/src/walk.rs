@@ -9,6 +9,13 @@
 //! then kept as a `Walk`, and an unknown stands for its term, so that
 //! everything after it goes on.
 //!
+//! A step waits before its rule begins, never inside it: a rule is a
+//! function on the thread's stack, and by the time it meets an unknown it
+//! cannot read it has written terms, counted uses and solved unknowns.
+//! So each step that can meet one asks first for the head it reads
+//! (`Check::waits_on`), as `match_on` asks the type of its scrutinee and
+//! the head of its value.
+//!
 //! A walk holds the step with the parts already walked, and where it
 //! stood: the scope, the environment, and the place in the log of the
 //! count of uses (`luminus_kernel`, `count.rs`). Taking it up goes on from

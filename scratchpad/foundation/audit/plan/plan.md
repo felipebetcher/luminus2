@@ -30,10 +30,14 @@ defect written again (`units.md`), and starts from a program or a
 measure that shows it. `audit/s4/review.md` holds the causes with their
 instances.
 
-1. **An answer carries what it read** (cause 1): step 3 of unit 62,
-   below and in `scratchpad/foundation/unit-62.md`, which says what
-   step 2 built and what it hands on. Units 26, 33, 40 and 41 stand on
-   it.
+1. **An answer carries what it read** (cause 1): done by unit 62. A
+   "no" has one maker, blocked where its reading met an unknown not
+   solved yet (`Check::different`, `Failure::refuted`,
+   `Quietly::Blocked`); the stages run as one list (`unify.rs`,
+   `stages`); an answer kept across steps carries the refinement it read
+   (`kept.rs`, `Stamp`); an attempt given up lets only `Leaves` out; a
+   message is a function of the value (`quote_settled`); and a `decided`
+   term is closed by its form. Units 26, 33, 40 and 41 stand on it.
 2. **A use is counted where the value ends, not where it was walked.**
    `only = function (count: ghost Natural) -> u64 { match count { other
    { 0 } } };` is LUS4001 and `other = count; 0` passes, with one term
@@ -70,7 +74,7 @@ instances.
    today: three answers to "this value is closed" in the kernel
    (`constant.rs` `is_constant`; `replay/closed.rs`; `replay.rs`
    `closed_by_origin`); the stages of the end of a statement written
-   three times in `unify.rs` (step 2 of unit 62 takes these); the
+   three times in `unify.rs`, one driver since unit 62; the
    places of `refusals.rs` numbered by hand. Each principle of
    `CLAUDE.md` with nothing that fails when it is broken gets a type, a
    lint or a row, or the reason none can be written.
@@ -97,61 +101,6 @@ instances.
 - **Size.** M.
 
 ### Stage 2: the checker whole
-
-#### 62. What an answer read
-
-Steps 1 and 2 of its three are on `main` (one maker of each "no":
-`Check::different`, `Failure::refuted`, `Quietly::Blocked`; one driver
-of stages, `unify.rs`, `stages`). Step 3 is in
-`scratchpad/foundation/unit-62.md`.
-
-- **Subject.** Cause 1 of `audit/s4/review.md`, with the one driver of
-  stages of cause 3, which needs its answer type. The design is in the
-  review, §1 and §3, "The better structure": an answer carries what it
-  read (`Reads`); a table of the elaborator that keeps answers across
-  statements is a `Kept`; a "no" is made by one function and is blocked
-  where it read an open unknown; a value made in an attempt given up does
-  not leave it; a message is a function of the value; and the end of a
-  statement, of the definition and a wake run one list of stages.
-- **Closes**, each with its program where the item gives one:
-  - from unit 11 (was 41's): `Dependents` uses the prefix test of the
-    index of hypotheses;
-  - from unit 24 (was 48's): a variable given to a stuck primitive
-    scrutinee (`rep(value)`) counts as waited on;
-  - from unit 24 (was 30b's): a field of a case whose type reads an
-    earlier proof field is refused (OutOfScope). Checked against this
-    unit: a part made under a case's binders written where they are not;
-  - from unit 16b (was 33's): heads compared by their key only, so
-    `F(x).Owned` and `F(y).Owned` share one;
-  - from unit 21 (was 50's): a call's fault stands at a part of the call;
-  - from units 17 and 25 (were 54's): `roles_read` read by nothing, and an
-    absent instance not recorded. This unit gives 54 its record of reads.
-- **Also, in step 2:** a decider decides its goal, not the scope where the
-  walk stands. While a goal is decided, `quietly` and `hole_quietly`
-  refuse, and a lookup of hypotheses takes the `&Goal` (the review's
-  cause 1; units 18, 32 and 20 met it).
-- **From unit 63, in step 3 or earlier:**
-  `library/programs/filled_slice_kernel.lus`. `is_closed` and
-  `closed_as_they_stand` read a binding through, refined or not, and no
-  cell keeps what read a refinement.
-- **Rows**, the review's "How to know it is done" of §1 and §3:
-  - no module but the one that makes answers writes `Different`,
-    `Refuted` or a "no" of the search; `luminus_cli/tests/structure.rs`
-    lists the one maker;
-  - a table of the elaborator that keeps answers across statements is a
-    `Kept`; the structure test refuses a `HashMap` field of `Elaboration`
-    or `OfStatement` that holds a `Value` and is not one;
-  - two nets of the runner give the plain run's diagnostics over every
-    program: one with every `Kept` and every cell of the region off, one
-    that takes up every wait only at the end of the definition, the woken
-    ones in reverse;
-  - `from_table`, `hypothesis` and `decide` are called from the driver of
-    stages alone.
-- **Needs.** Nothing. It goes ahead of 26, 33, 40 and 41, which each add
-  an index, a stage or a search; 30, 32 and 43, running, rebase over it.
-- **Size.** L+, about 3,000 lines touched (the review), fewer standing
-  after.
-
 
 #### 26. Moves through traits
 
@@ -209,8 +158,14 @@ of stages, `unify.rs`, `stages`). Step 3 is in
   since the request is asked inside its rule after the other arguments
   are walked. Second, every later request at that address waiting on
   the first: `Check::spent` reads the count's log, which holds no use of
-  `h` until the reserved part is walked
-  (`scratchpad/foundation/unit-62.md`, "The moves program").
+  `h` until the reserved part is walked, so a later request would take
+  `h` again.
+- **From unit 62.** An equation picks its instance at once where no
+  operand has a type known, while an order waits as a walk for the type
+  (`operators.rs`, `Step::Compare`): `_ == _` in a role's type is fitted
+  to its declaration by unification, which the early choice lets go on.
+  An equation stated at an unknown type with only its instance waiting,
+  as Lean's `BEq ?α`, would let it wait as an order does.
 - **Removes a table** (cause 4 of `audit/s4/review.md`): budget for library
   lemmas that never stood, which the table let the compiler use unchecked.
 - **Library and model.**
@@ -440,6 +395,14 @@ of stages, `unify.rs`, `stages`). Step 3 is in
   needs the head decided from the entry and each call before they are
   checked, which is this unit's walk with the parts as unknowns. The
   mark turns with it.
+- **From unit 62.** A `match` with `break`s and writes cannot wait
+  inside its loop: taken up after the loop around it went on, it no
+  longer stands in that loop, so `expression.rs`, `checked`, takes up
+  what a part waits on before the part meets its type
+  (`tests/loops/in_an_expression.lus`, `mutable c = c + match 0 < m {
+  .No { again.break(c) } .Yes { ...; 1 } }`). Without that, 12 programs
+  fail under the plain order of wakes. A step kept inside a loop that
+  stands in it when taken up is this unit's walk of the body.
 - **Library and model.** None.
 - **Needs.** Units 15, 16 and 28 (for `fill`).
 - **Size.** L+, about 4,000 lines (`s3 f5`: "large, but it replaces the
@@ -935,7 +898,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | A condition a decider neither proved nor refuted (`deciders::Split::Condition(goal)`); `Failure::Refuted` with one list of splits; `split_decision(check, goal, when, base, proposition)`; a status per head for the order by which rules end | elab `deciders.rs`, `cases.rs`; kernel `computation.rs` | 31 (done) | 32, 33, 34, 47 |
 | A block walked once, each alternative of a term walked in its place and rolled back (`Kernel::admit_trying`); `Check::checkpoint` and `rollback` with `Checkpoint<'s, U, P>`, each structure of the check naming every field a try restores, and the elaborator's `Attempt<'s>` on the same mechanism; the hook `Run::walks` at the start of `infer` and `check`; `Read::tag` with `Tag` public; `TermBuilder::freeze_keeping` | kernel; `luminus_terms`; elab `elaboration.rs` | 11b (done) | every unit that tries and gives up |
 | `luminus_structures::Map` and `Set`, ordered by insertion, in place of the standard ones, which clippy refuses | `luminus_structures` | 11b (done) | every unit |
-| A default is the equation of its binder with the default, stated at the end of the statement as a comparison that waits on what it reads; a `decided` term states the type of each hypothesis (`Form::Decided`, `TermBuilder::decided`, `Check::decided`, `DecidedPart`, `Proof::decided` with `types`), checked by the kernel; `Decides::Field` and `Callee::Field` where a field of an instance calls no member of its own | elab `unify.rs`; kernel; `luminus_terms` | 25b (done) | 26, 28, 30 |
+| A default is the equation of its binder with the default, stated at the end of the statement as a comparison that waits on what it reads; a `decided` term is closed: its goal is a function type over the locals it reads and its hypotheses, each at the type the reading read it at, applied at its site (`Form::Decided { goal, locals, certificate }`, `TermBuilder::decided`, `Check::decided` and `decided_reads`, `DecidedPart`, `closed_decided`), checked by the kernel; `Decides::Field` and `Callee::Field` where a field of an instance calls no member of its own | elab `unify.rs`; kernel; `luminus_terms` | 25b (done) | 26, 28, 30 |
 | One maker of each "no": `Conversion::Different(_)` only by `Check::different()` or `different_since(since)`, which give `Stuck` where the reading met an unsolved unknown; `Failure::refuted(..)` the only maker of a decider's failure, turned into a wait by the driver where its reading met an unknown; `Quietly::NoAnswer` and `Quietly::Blocked(Unknown)`; one list of stages in `unify.rs` (`Waits::Stages`) | kernel `convert.rs`; elab `deciders.rs`, `unify.rs` | 62 | every unit after it |
 | `NoSize`, `Plain` and `NoMask` are judgments of the walk decided as `Objective` is; `Check::goal_head`; one reader of the facts a walk asks, for a decided term and a capture; `rep` reads `Unaligned`; an instance's premise may be a plain proposition; an instance that narrows its former's binders is refused (LUS1015); a `type` field holding something of its thread is LUS4025, and a token of the program's own stored in a field states a `NoMask` instance; `Allocator.State` is `tracked Type`; `Reading::named`, `FactAsked::Premise` | kernel `walk.rs`, `judgment.rs`, `decided.rs` | 20 | 26 (narrowed instances), 44, 64 |
 | A goal by the rule of a call: `Check::applied(callee, values)` fits each argument to its binder (`Wrong::Unfitted`, a compiler fault with both types; an open unknown waits); `Check::type_of_value`; a goal is an `Expected` (`Check::as_type`), taken by `deciders::Goal` and the driver; `member_at`, `member_applied`, `applied_to`, `value_applied`, `equal`, `tuple_value` and the raw `give` crate-private; `hole_of(Value)` gone | kernel `writer/`; elab `deciders.rs` | 63 | 26, 32, 33, 48 build goals with `applied` and hand on an `Expected` |
@@ -1052,11 +1015,10 @@ named in brackets. Done, and so out of the lanes: units with no section
 left.
 
 1. **Copies and cells:** 36 [33] → 38 [33] → 49
-2. **The search:** 26 [62] → 33 → 34 → 35 → 47 → 48
+2. **The search:** 26 → 33 → 34 → 35 → 47 → 48
 3. **Decisions:** 50
-4. **The count:** 11c; 40 [62] → 41b → 41 → 42 → 45 [44]
+4. **The count:** 11c; 40 → 41b → 41 → 42 → 45 [44]
 5. **Numbers and roles:** 44 [40] → 46 [45]
-6. **Causes:** 62, steps 2 and 3
 
 Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
 code (56 to 61) start only once the user approves them, and not before.
