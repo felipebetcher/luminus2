@@ -49,9 +49,12 @@
 //! O(1) in time and in space whatever the scope, and writing a solution
 //! costs the solution alone (`unify.rs`, `quote.rs`).
 //!
-//! **Giving up.** An attempt marks the kernel's checkpoint, the unknowns
-//! (`unknowns.rs`) and the logs (`logs.rs`), and giving it up takes back
-//! all three.
+//! **Giving up.** An attempt marks the kernel's checkpoint and the pieces
+//! of the elaboration it takes back (`Undone`): the unknowns
+//! (`unknowns.rs`), the logs (`logs.rs`), the inversions met and the last
+//! types found to differ. Giving it up takes back all of them. Every
+//! field of the elaboration is named in `undone`, with whether an attempt
+//! takes it back, so a new field does not compile until it says.
 //!
 //! **Walking elsewhere.** There is one way to walk elsewhere and come back
 //! (`elsewhere`): it enters the other scope and the parts in work there,
@@ -232,11 +235,50 @@ pub(crate) struct LateComparison {
 
 pub(crate) struct Attempt<'s> {
     kernel: Checkpoint<'s, Unknown, Option<Place>>,
+    marks: Marks,
+}
+
+/// Where each piece an attempt takes back stood when it began.
+struct Marks {
     unknowns: crate::unknowns::Mark,
     logs: crate::logs::Mark,
     /// How many inversions were met: those met since name values the
     /// attempt made.
     inversions: usize,
+}
+
+/// The pieces of the elaboration an attempt given up takes back, beside
+/// the kernel's checkpoint: what it solved and made, what it logged, and
+/// what read its values (`Elaboration::undone`).
+struct Undone<'a, 's> {
+    writer: &'a mut Writer,
+    unknowns: &'a mut Unknowns<'s>,
+    logs: &'a mut Logs,
+    inversions: &'a mut Vec<(Unknown, Value<Unknown>, Value<Unknown>)>,
+    differ: &'a mut Option<luminus_kernel::Differ<Unknown>>,
+}
+
+impl Undone<'_, '_> {
+    fn mark(self) -> Marks {
+        Marks {
+            unknowns: self.unknowns.mark(),
+            logs: self.logs.mark(),
+            inversions: self.inversions.len(),
+        }
+    }
+
+    fn keep(self, marks: Marks) {
+        self.unknowns.keep(marks.unknowns);
+        self.logs.keep(marks.logs);
+    }
+
+    fn give_up(self, marks: Marks) {
+        // Its values may be among those the attempt made.
+        *self.differ = None;
+        self.unknowns.give_up(self.writer, marks.unknowns);
+        self.logs.truncate(marks.logs);
+        self.inversions.truncate(marks.inversions);
+    }
 }
 
 /// A name of the block in work.
@@ -478,6 +520,76 @@ impl<'s> Elaboration<'s> {
         self.logs.fuel_makers.clear();
         self.context = Context::default();
         self.scoped.start();
+    }
+
+    /// The pieces an attempt takes back. Every field of the elaboration
+    /// is named here, with whether an attempt given up takes it back, so
+    /// a new field does not compile until it says.
+    fn undone(&mut self) -> Undone<'_, 's> {
+        let Self {
+            // Taken back by an attempt given up (`Undone`).
+            writer,
+            unknowns,
+            logs,
+            inversions,
+            differ,
+            // Set for the length of a part, or entered and left by the
+            // walk, which an attempt runs inside: each is back where it
+            // stood when the attempt ends (`scoped.rs`, `context.rs`).
+            scoped: _,
+            context: _,
+            scope: _,
+            innermost: _,
+            innermost_of: _,
+            standing_at: _,
+            refined: _,
+            statement: _,
+            statement_index: _,
+            conditions_asked: _,
+            // Kept: what the block was given, a memo that changes no
+            // answer, a clock, or what lives for the block whatever an
+            // attempt does.
+            names: _,
+            program: _,
+            kernel: _,
+            names_read: _,
+            names_seen: _,
+            roles_read: _,
+            roles_in_work: _,
+            instances_in_work: _,
+            instances_failed: _,
+            held: _,
+            premises: _,
+            imported: _,
+            own: _,
+            own_types: _,
+            shapes: _,
+            fields: _,
+            binders: _,
+            spans: _,
+            statements_made: _,
+            locals: _,
+            clock: _,
+            cycles: _,
+            places: _,
+            site_places: _,
+            rule_mentions: _,
+            reads: _,
+            sequences_ended: _,
+            closed: _,
+            local_members: _,
+            reservations_open: _,
+            meetings: _,
+            dependents: _,
+            decided: _,
+        } = self;
+        Undone {
+            writer,
+            unknowns,
+            logs,
+            inversions,
+            differ,
+        }
     }
 
     /// Brings a binder into scope, the innermost. O(1).
@@ -1314,35 +1426,20 @@ pub(crate) fn attempt<'s, T, L: Leaves>(
 /// come back to.
 pub(crate) fn begin_attempt<'s>(check: &mut Ck<'s>) -> Attempt<'s> {
     let kernel = check.checkpoint();
-    let run = check.run_mut();
-    let unknowns = run.unknowns.mark();
-    let logs = run.logs.mark();
-    let inversions = run.inversions.len();
-    Attempt {
-        kernel,
-        unknowns,
-        logs,
-        inversions,
-    }
+    let marks = check.run_mut().undone().mark();
+    Attempt { kernel, marks }
 }
 
 /// Keeps what was done since an attempt started.
 pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
     check.commit(attempt.kernel);
-    let run = check.run_mut();
-    run.unknowns.keep(attempt.unknowns);
-    run.logs.keep(attempt.logs);
+    check.run_mut().undone().keep(attempt.marks);
 }
 
 /// Gives up what was done since an attempt started: the values made, the
 /// unknowns solved, the comparisons woken, and what was logged.
 pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
-    let run = check.run_mut();
-    // Its values may be among those the attempt made.
-    run.differ = None;
-    run.unknowns.give_up(&mut run.writer, attempt.unknowns);
-    run.logs.truncate(attempt.logs);
-    run.inversions.truncate(attempt.inversions);
+    check.run_mut().undone().give_up(attempt.marks);
     check.rollback(attempt.kernel);
     // What the attempt read stays read, for the answer that leaves it;
     // an unknown it made is gone with it.
