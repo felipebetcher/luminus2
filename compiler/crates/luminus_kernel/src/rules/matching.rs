@@ -105,6 +105,21 @@ pub struct Matches;
 impl<'s, R: Run<'s>> Extension<'s, R> for Matches {
     // The scrutinee is entered with the `match` waiting for its value.
     const RULES: Table<'s, R> = Table::<'s, R>::of("matches")
+        .sees(
+            crate::rules::value::ValueKind::Rigid,
+            crate::rules::value::ValueKind::Rigid,
+            "a value of a `type` seen at the `type` at other arguments",
+            |check, from, to, value| {
+                let (Value::Rigid(left), Value::Rigid(right)) = (from, to) else {
+                    return Err(Wrong::Malformed);
+                };
+                let (left, right) = (
+                    check.state.region.rigids[left.0],
+                    check.state.region.rigids[right.0],
+                );
+                check.cast_constructor(left, right, (from, to), value)
+            },
+        )
         .evaluates(Tag::Match, "a match", |state, run, closure| {
             let Form::Match { scrutinee, .. } = state.form_at(run, closure) else {
                 return Err(Wrong::Malformed);

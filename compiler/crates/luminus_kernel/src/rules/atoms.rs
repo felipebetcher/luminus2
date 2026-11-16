@@ -67,6 +67,12 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Atoms {
                 )))),
             })
         })
+        .sees(
+            ValueKind::Sort,
+            ValueKind::Sort,
+            "a type seen at another sort",
+            |_, _, _, value| Ok(Some(value)),
+        )
         .same(
             ValueKind::Sort,
             "two sorts",

@@ -70,6 +70,17 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
             Wrong::TupleUnexpected,
             Check::check_tuple,
         )
+        .sees(
+            ValueKind::TupleType,
+            ValueKind::TupleType,
+            "a tuple seen at another tuple type",
+            |check, from, to, value| {
+                let (Value::TupleType(from), Value::TupleType(to)) = (from, to) else {
+                    return Err(Wrong::Malformed);
+                };
+                check.cast_fields(from, to, value)
+            },
+        )
         .same(
             ValueKind::TupleType,
             "two tuple types",

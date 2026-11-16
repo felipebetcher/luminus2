@@ -126,19 +126,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if from == to {
             return Ok(Some(node.value));
         }
-        let by_heads = match (from, to) {
-            (Value::Sort(..), Value::Sort(..)) => Some(node.value),
-            (Value::TupleType(left), Value::TupleType(right)) => {
-                self.cast_fields(left, right, node.value)?
-            }
-            (Value::Rigid(left), Value::Rigid(right)) => {
-                let (left, right) = (
-                    self.state.region.rigids[left.0],
-                    self.state.region.rigids[right.0],
-                );
-                self.cast_constructor(left, right, (from, to), node.value)?
-            }
-            _ => None,
+        // The rule of the two heads, where the table has one.
+        let by_heads = match crate::rules::extension::law::<R>().seeing(from.kind(), to.kind()) {
+            Some(rule) => rule(self, from, to, node.value)?,
+            None => None,
         };
         if by_heads.is_some() {
             return Ok(by_heads);
@@ -150,7 +141,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A cast between two tuple types: field by field.
-    fn cast_fields(
+    pub(crate) fn cast_fields(
         &mut self,
         from: Closure,
         to: Closure,
@@ -174,7 +165,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A cast between two applications of one `type`, on a value written
     /// with a constructor.
-    fn cast_constructor(
+    pub(crate) fn cast_constructor(
         &mut self,
         from: RigidNode,
         to: RigidNode,

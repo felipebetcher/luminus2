@@ -116,6 +116,16 @@ pub(crate) type Same<'s, R> = fn(
     bool,
 ) -> Result<Next<<R as Run<'s>>::Unknown>, Wrong>;
 
+/// A value of a type seen at another type, by the heads of the two
+/// types: the value at the second, or none where the two types of
+/// those heads give no way.
+pub(crate) type Sees<'s, R> = fn(
+    &mut Check<'s, R>,
+    Value<<R as Run<'s>>::Unknown>,
+    Value<<R as Run<'s>>::Unknown>,
+    Value<<R as Run<'s>>::Unknown>,
+) -> Result<Option<Value<<R as Run<'s>>::Unknown>>, Wrong>;
+
 /// A rule in the table: whose it is, what it is about, its name, and
 /// what runs.
 #[derive(Clone, Copy)]
@@ -143,6 +153,33 @@ const fn joined<K: Copy, F: Copy, const N: usize>(
             left[at] = Some(rule);
         }
         at += 1;
+    }
+    left
+}
+
+/// The rules of one kind about two things, each at the numbers of the
+/// two: a rule of a meeting of two constructs is found as the rule of
+/// one is, and two about one pair refuse the build.
+type Pairs<K, F, const N: usize> = [[Option<Slot<(K, K), F>>; N]; N];
+
+/// The rules of both, where no two are about one pair.
+const fn joined_pairs<K: Copy, F: Copy, const N: usize>(
+    mut left: Pairs<K, F, N>,
+    right: Pairs<K, F, N>,
+) -> Pairs<K, F, N> {
+    let mut first = 0;
+    while first < N {
+        let mut second = 0;
+        while second < N {
+            if let Some(rule) = right[first][second] {
+                if left[first][second].is_some() {
+                    panic!("{}", rule.name);
+                }
+                left[first][second] = Some(rule);
+            }
+            second += 1;
+        }
+        first += 1;
     }
     left
 }
@@ -175,6 +212,7 @@ pub(crate) struct Table<'s, R: Run<'s>> {
     computes: Slots<KnownKind, Computes<'s, R>, { KnownKind::COUNT }>,
     call_type: Slots<KnownKind, CallType<'s, R>, { KnownKind::COUNT }>,
     same: Slots<ValueKind, Same<'s, R>, { ValueKind::COUNT }>,
+    sees: Pairs<ValueKind, Sees<'s, R>, { ValueKind::COUNT }>,
 }
 
 /// The rules of an extension. A rule about what another rule of the
@@ -192,6 +230,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
             computes: [None; KnownKind::COUNT],
             call_type: [None; KnownKind::COUNT],
             same: [None; ValueKind::COUNT],
+            sees: [[None; ValueKind::COUNT]; ValueKind::COUNT],
         }
     }
 
@@ -310,6 +349,27 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self
     }
 
+    /// With the rule of a value of a type of one head seen at a type of
+    /// another.
+    #[must_use]
+    pub(crate) const fn sees(
+        mut self,
+        from: ValueKind,
+        to: ValueKind,
+        name: &'static str,
+        rule: Sees<'s, R>,
+    ) -> Self {
+        let mut pairs = [[None; ValueKind::COUNT]; ValueKind::COUNT];
+        pairs[from as usize][to as usize] = Some(Slot {
+            extension: self.extension,
+            about: (from, to),
+            name,
+            rule,
+        });
+        self.sees = joined_pairs(self.sees, pairs);
+        self
+    }
+
     /// With the rules of another extension.
     #[must_use]
     pub(crate) const fn with(mut self, other: Self) -> Self {
@@ -319,6 +379,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self.computes = joined(self.computes, other.computes);
         self.call_type = joined(self.call_type, other.call_type);
         self.same = joined(self.same, other.same);
+        self.sees = joined_pairs(self.sees, other.sees);
         self
     }
 
@@ -382,6 +443,11 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self.same[shape as usize].map(|slot| slot.rule)
     }
 
+    #[inline]
+    pub(crate) fn seeing(&self, from: ValueKind, to: ValueKind) -> Option<Sees<'s, R>> {
+        self.sees[from as usize][to as usize].map(|slot| slot.rule)
+    }
+
     /// Every rule of the table, in the order of the kinds and, in a
     /// kind, of what the rules are about.
     pub(crate) fn listed(&self) -> Vec<Listed> {
@@ -409,6 +475,14 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         kind(&mut listed, "call of ", &self.computes, |_| "computes");
         kind(&mut listed, "call of ", &self.call_type, |_| "types a call");
         kind(&mut listed, "two ", &self.same, |_| "compares");
+        for row in &self.sees {
+            listed.extend(row.iter().flatten().map(|slot| Listed {
+                extension: slot.extension,
+                question: "sees",
+                about: format!("{:?} as {:?}", slot.about.0, slot.about.1),
+                name: slot.name,
+            }));
+        }
         listed
     }
 }
