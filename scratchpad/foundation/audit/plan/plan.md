@@ -91,7 +91,18 @@ instances.
    (`constant.rs` `is_constant`; `replay/closed.rs`; `replay.rs`
    `closed_by_origin`); the stages of the end of a statement written
    three times in `unify.rs`, one driver since unit 62; the
-   places of `refusals.rs` numbered by hand. Each principle of
+   places of `refusals.rs` numbered by hand; how a part is held inside
+   the value it is given to, decided while the walk logs
+   (`count.rs`, `held_inside`) and again by the replay (`replay.rs`,
+   `held_position`, whose text says it "reads the same"), with the name
+   and the binder told apart in both (`enter_held` erases a `ghost`
+   binder, `held_position` makes a `ghost` name `Unheld`); the layout of
+   a binder that runs, asked by the kernel only where the block states
+   it read `layout` (`replay/compiled.rs`, `layout()`), so a block that
+   states no such read is admitted with a binder that has none: on
+   `main` before structure 2, `tests/inductive/unbound.lus`, `two`
+   under `bound-local+called-function`, was admitted so, and no operator
+   of the oracle drops a stated read. Each principle of
    `CLAUDE.md` with nothing that fails when it is broken gets a type, a
    lint or a row, or the reason none can be written.
 5. **Tables of the compiler that repeat the library** (cause 4).
@@ -356,6 +367,44 @@ instances.
   `KeyOutOfPlace` already covers binders chosen at compile time.
 - **Library and model.** `make` of `trade.lus` and `create` of
   `invariant.lus` take the shape of 1.15. `spawn` takes it in unit 44.
+- **From structure 2.** Whether the body of a function written inside a
+  constant standing runs. `tests/inductive/unbound.lus`, `two`, under
+  `bound-local+called-function`, is LUS6002 (`tests/meetings/waits.txt`):
+  `two: Tree = { meeting = function () -> { Tree } { { meeting: Tree =
+  .Node(...); meeting } }; meeting() };`. `Tree` states no class, so it
+  joins its fields and is in the program, and its inline recursive
+  `Forest` gives it no layout; the binder `meeting` stands in a function
+  body, which the count reads as code that runs wherever it is written
+  (`luminus_kernel` `CLAUDE.md`, `constant.rs`: "a body of a function
+  inside a standing is code that runs again"). `language/` says nothing
+  of it. `main` was silent before structure 2 because the value of a
+  top-level definition was never taken (`Check::definition`), so a
+  value walked apart there had its events never replayed and no layout
+  was asked; the kernel asks one only where the block states it read
+  `layout` (§0, item 4). Found, not decided:
+  - (a) A function written anywhere is code, since its value may reach
+    the program: the rewrite pair then does not keep meaning for a type
+    with no layout.
+  - (b) A body inside a constant runs only where its function is part of
+    the value the checker computes. Sized from what was read: the replay
+    is one forward pass whose analyses act at each event, and
+    `compiled.rs` asks the layout at each `Bind`, before the standing
+    ends; whether a function is in the value is known only where
+    `closed.rs` reads the value form at the end of the outermost standing
+    (`constant_whole`). So `Event::Function` would carry its term or
+    site, `constant_whole` would list the closures the value form holds,
+    and each analysis with obligations inside a function body (the
+    layouts and copies of `compiled.rs`, the reasons of `runs.rs`) would
+    keep them per function until the standing ends and drop those of a
+    function the value does not hold. The elaborator states actions and
+    copies from the same replay.
+  - (c) "Only what was asked for exists" (`CLAUDE.md`): a layout asked
+    where code is made of the function, at the copy that runs it
+    (`copies.rs`), not where the function is written. Not tested.
+  The leaning of structure 2 is (b): `two` computes a `Tree` and no
+  function reaches the program, so asking a layout of what never runs
+  refuses a program the theory allows; (c) may give it with less
+  machinery, since copies are already walked on demand.
 - **Needs.** Units 16 and 19.
 - **Size.** L, about 3,000 lines.
 
