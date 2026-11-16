@@ -424,7 +424,7 @@ pub enum Binds<U> {
 
 /// The binders written, each with the variable the writer opened for it,
 /// for the node of a writer: a run that reads opens none.
-fn written_binders(written: &[(Option<Variable>, Binder)]) -> Vec<(Variable, Binder)> {
+pub(crate) fn written_binders(written: &[(Option<Variable>, Binder)]) -> Vec<(Variable, Binder)> {
     written
         .iter()
         .filter_map(|(variable, binder)| variable.map(|variable| (variable, *binder)))
@@ -1543,7 +1543,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// each holds that may not end where it builds a value: a field of a
     /// constructor or a tuple holds it below the value (`holds.rs`), and
     /// an argument of a former stands, so it holds nothing then.
-    fn fill<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
+    pub(crate) fn fill<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
         &mut self,
         telescope: &mut Telescope,
         (erased, builds): (bool, Option<Builds>),
@@ -1997,131 +1997,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::NewValueInsideExpression);
         }
         Ok(())
-    }
-
-    /// The rule of a tuple: the type expected is a tuple type of `count`
-    /// fields, and each field has the type of its binder under the fields
-    /// before it. `field` is given a position and the type expected there,
-    /// and answers the value of the field once it has that type. The
-    /// answer is the tuple as a value.
-    ///
-    /// # Errors
-    ///
-    /// `TupleUnexpected`, `FieldCount`, the unknown the type waits on, and
-    /// what `field` refuses.
-    pub fn tuple<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        expected: Expected<R::Unknown>,
-        count: usize,
-        mut field: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
-        let mut telescope = match self.weak_head(expected.type_()).map_err(refusal)? {
-            Value::TupleType(closure) => self.telescope_of(closure).map_err(refusal)?,
-            // A proof of an equality that stands for a tuple of them.
-            other => match self.equality(other).map_err(refusal)? {
-                Some(_) => match self.record(other).map_err(refusal)? {
-                    Some(Record {
-                        telescope: Some(telescope),
-                        ..
-                    }) => telescope,
-                    _ => return Err(self.refuse(other, Wrong::TupleUnexpected).into()),
-                },
-                None => return Err(self.refuse(other, Wrong::TupleUnexpected).into()),
-            },
-        };
-        let skipped = telescope.given;
-        if (telescope.count - skipped) as usize != count {
-            return Err(refusal(Wrong::FieldCount));
-        }
-        let (parts, held) = self.fill(
-            &mut telescope,
-            (false, Some(Builds::Constructor { parameters: 0 })),
-            Given::Field,
-            &mut field,
-            &mut |_, _, _, _, _| Ok(()),
-        )?;
-        let holding = Self::built_holds(
-            held.into_iter()
-                .zip(0u32..)
-                .map(|(holding, field)| (field, holding)),
-        );
-        let fields: Vec<Term> = parts.iter().map(|part| self.here(part)).collect();
-        let typed = self.typed(node, expected.type_(), holding, |builder| {
-            builder.tuple(&fields)
-        });
-        Ok(typed)
-    }
-
-    /// The rule of a projection: the type of the value is a record with
-    /// that field, and the projection has the type of the field under the
-    /// fields before it, each the projection of the value. The answer is
-    /// that type and the field as a value. The value is what the driver
-    /// walked as `subject`: where it is a local, the use is of that field
-    /// of it alone. O(the fields before it).
-    ///
-    /// # Errors
-    ///
-    /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
-    pub fn projection(
-        &mut self,
-        node: Over<'s, R>,
-        value: Typed<R::Unknown>,
-        subject: &Subject,
-        field: u32,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let holding = self.take_passing(&value)?;
-        let value_type = value.type_();
-        let whole = self.value(&value)?;
-        let (mark, type_) = self.field_type(value_type, whole, field)?;
-        // A field of a proof is read only where it is a proposition.
-        if self.is_proposition(value_type)? && !self.is_proposition(type_)? {
-            return Err(Wrong::Fault(crate::rules::count::FaultKind::DataOutOfProof).into());
-        }
-        self.names_its_value(subject)?;
-        self.take_subject(
-            subject,
-            SubjectKind::Project {
-                whole: value_type,
-                field,
-                type_,
-                mark,
-            },
-        );
-        let part = self.here(&value);
-        let holding = self.field_holds(holding, field)?;
-        let typed = self.typed(node, type_, holding, |builder| {
-            builder.projection(part, field)
-        });
-        Ok(typed)
-    }
-
-    /// The mark and the type of a field of a value, under the fields
-    /// before it, read off its constructor (`record_by_constructor`). O(the
-    /// fields before it).
-    ///
-    /// # Errors
-    ///
-    /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
-    pub fn field_type(
-        &mut self,
-        value_type: Value<R::Unknown>,
-        whole: Value<R::Unknown>,
-        field: u32,
-    ) -> Rule<'s, (Option<Class>, Value<R::Unknown>), R> {
-        let Some((record, _)) = self.record_by_constructor(value_type, Some(whole))? else {
-            let weak = self.weak_head(value_type)?;
-            return Err(self.refuse(weak, Wrong::NotARecord));
-        };
-        let (Some(mut telescope), true) = (record.telescope, field < record.fields()) else {
-            return Err(Wrong::FieldCount.into());
-        };
-        for before in 0..field {
-            let projected = self.state.project(&self.run, whole, before)?;
-            self.give(&mut telescope, projected)?;
-        }
-        let mark = self.next_binder(&telescope)?.mark;
-        Ok((mark, self.parameter(&telescope)?))
     }
 
     /// The value of a type that has one value, built: a tuple type or a
@@ -2977,55 +2852,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok((typed, kind, levels))
     }
 
-    /// The rule of a tuple type: each field's type is a type, under
-    /// variables for the fields before it. `binder`, `default` and `bound`
-    /// are those of `function_type`.
-    ///
-    /// # Errors
-    ///
-    /// `NotAType`, the unknown a type waits on, and what `binder` refuses.
-    pub fn tuple_type<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        count: usize,
-        mut binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E>
-        + Send,
-        mut default: impl FnMut(
-            &mut Self,
-            usize,
-            Environment,
-            Expected<R::Unknown>,
-        ) -> Result<DefaultPart<R::Unknown>, E>,
-        mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
-    ) -> Result<Typed<R::Unknown>, E> {
-        let environment = self.run.writing().environment(node);
-        let mut levels = Vec::with_capacity(count);
-        let mut written = Vec::with_capacity(count);
-        self.enter_type();
-        let typed = self.binders(
-            node,
-            environment,
-            count,
-            (false, false),
-            &mut binder,
-            &mut default,
-            &mut bound,
-            &mut Vec::new(),
-            &mut Vec::new(),
-            &mut levels,
-            &mut written,
-        );
-        self.leave();
-        self.run.writing().stand_in(node, environment);
-        typed?;
-        // A tuple type stands at the `max` of the levels of its fields,
-        // the lowest level for none.
-        let level = self.state.region.highest(&levels);
-        Ok(self.typed(node, Value::Sort(None, level), None, |builder| {
-            builder.tuple_type(&written_binders(&written))
-        }))
-    }
-
     /// The binders of a function type or of a tuple type: each one's type
     /// is a type under variables for those before it, its mark is one
     /// the type can have, and its default, where it gives one, has its
@@ -3039,7 +2865,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// names no binder before it that runs. The writer stands inside
     /// them all after.
     #[expect(clippy::too_many_arguments, reason = "the parts of a list of binders")]
-    fn binders<E: From<Refusal<R::Unknown>>>(
+    pub(crate) fn binders<E: From<Refusal<R::Unknown>>>(
         &mut self,
         node: Over<'s, R>,
         environment: Environment,
