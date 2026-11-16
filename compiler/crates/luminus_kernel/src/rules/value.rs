@@ -1107,6 +1107,10 @@ pub struct Region<U> {
     refinements: Table<RefinementNode<U>>,
     /// Those in force, outermost first.
     in_force: Vec<InForce<U>>,
+    /// How many locals there were where each checkpoint that is open
+    /// was taken, the outermost first: a local older than the last has
+    /// no cell written (`cell`).
+    attempts: Vec<u32>,
 }
 
 /// The state of a region to come back to (`Check::checkpoint`).
@@ -1181,6 +1185,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             latest_reading: 0,
             refinements: Table::new(),
             in_force: Vec::new(),
+            attempts: Vec::new(),
         }
     }
 
@@ -1284,6 +1289,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// answers point into) are left to grow.
     pub(crate) fn checkpoint(&mut self) -> RegionMark<U> {
         self.checkpoints += 1;
+        self.attempts.push(self.locals.len() as u32);
         let lengths = self.lengths();
         let Self {
             closures: _,
@@ -1339,6 +1345,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             latest_reading: _,
             refinements,
             in_force: _,
+            attempts: _,
         } = self;
         RegionMark {
             lengths,
@@ -1421,6 +1428,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     fn close(&mut self) {
         self.checkpoints -= 1;
+        self.attempts.pop();
         if !self.noting() {
             self.trail.clear();
         }
@@ -1658,6 +1666,25 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.in_force.last().map_or(0, |in_force| in_force.walked)
     }
 
+    /// The node of a local, for the one operation that writes a cell
+    /// of it. A cell of a local is written only while no checkpoint
+    /// taken after the local was made is open: the local then goes
+    /// with the checkpoint, and its cells with it, so no rollback has a
+    /// cell of a local to put back and none is left as an attempt
+    /// given up wrote it. A write of an older local is refused here,
+    /// where it is made. O(1).
+    fn cell(&mut self, local: Local<U>) -> &mut LocalNode<U> {
+        let made_before = self
+            .attempts
+            .last()
+            .is_some_and(|&locals| local.0.index() < locals as usize);
+        assert!(
+            !made_before,
+            "a cell of a local older than the attempt in work is written"
+        );
+        &mut self.locals.0[local.0]
+    }
+
     /// How a local is held from here on. Only a rule of a binding says
     /// it: `Binds` is made by the count alone (`count.rs`).
     pub(crate) fn held_as(
@@ -1666,13 +1693,13 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         origin: Origin<U>,
         _by: crate::rules::count::Binds,
     ) {
-        self.locals.0[local.0].origin = origin;
+        self.cell(local).origin = origin;
     }
 
     /// The value of a binding whose part is not decided yet, and none
     /// once the part gave a new value: the name is then its own value.
     pub(crate) fn bound_until_decided(&mut self, local: Local<U>, value: Option<Value<U>>) {
-        self.locals.0[local.0].value = value;
+        self.cell(local).value = value;
     }
 
     /// The members a binding leans on until each is decided an action or
@@ -1685,27 +1712,28 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         let start = self.provisional.len() as u32;
         self.provisional.extend_from_slice(members);
         let end = self.provisional.len() as u32;
-        self.locals.0[local.0].provisional = Some((start, end));
+        self.cell(local).provisional = Some((start, end));
     }
 
     /// A binding that leaned on members set aside to the end of its
     /// block: it leans on none, and its value is what stands for it
     /// until then.
     pub(crate) fn set_aside(&mut self, local: Local<U>, value: Value<U>) {
-        let node = &mut self.locals.0[local.0];
+        let node = self.cell(local);
         node.value = Some(value);
         node.provisional = None;
     }
 
     /// What the value of a binding holds, which may not end before it.
     pub(crate) fn holds(&mut self, local: Local<U>, holding: crate::rules::holds::Holding) {
-        self.locals.0[local.0].holding = Some(self.holdings.len() as u32);
+        let holding_at = self.holdings.len() as u32;
+        self.cell(local).holding = Some(holding_at);
         self.holdings.push(holding);
     }
 
     /// A binder the type of its function calls through.
     pub(crate) fn called_through(&mut self, local: Local<U>) {
-        self.locals.0[local.0].called_through = true;
+        self.cell(local).called_through = true;
     }
 
     /// Defines a variable for what is checked from here to the `restore`
