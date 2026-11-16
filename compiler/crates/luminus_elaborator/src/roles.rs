@@ -76,6 +76,9 @@ macro_rules! roles {
             /// Every role, in the order of the table.
             pub const ALL: &[Role] = &[$(Self::$variant,)*];
 
+            /// How many roles there are: a table by role holds as many.
+            pub const COUNT: usize = Self::ALL.len();
+
             /// The name `#[role(name)]` writes.
             #[must_use]
             pub fn name(self) -> &'static str {

@@ -1062,6 +1062,21 @@ const DECIDERS: &[Decider] = &[
 /// depends on it.
 const CONSTANTS: &[(&str, &[&str], &str)] = &[
     (
+        "luminus_elaborator/src/extension.rs",
+        &["WRITERS"],
+        "how many extensions may write one form of the source: one more refuses the build",
+    ),
+    (
+        "luminus_elaborator/src/roles.rs",
+        &["COUNT"],
+        "how many roles there are: the size of a table by role",
+    ),
+    (
+        "luminus_syntax/src/tree.rs",
+        &["COUNT"],
+        "how many kinds of a node there are: the size of a table by kind",
+    ),
+    (
         "luminus_kernel/src/rules/value.rs",
         &["COUNT"],
         "how many shapes of a value, and how many eliminations, there are: the \
@@ -1395,7 +1410,7 @@ const DRIVERS: &[&str] = &[
 /// The files of each extension of the core (`luminus_kernel`,
 /// `extension.rs`), and the files outside it that call its rules by
 /// name, with why: a subject that stands on it. Every other file of the
-/// rules reaches it by the door alone.
+/// rules reaches it by the table alone.
 const EXTENSIONS: &[(&str, &[(&str, &str)])] = &[(
     "luminus_kernel/src/rules/memory",
     &[
@@ -1417,10 +1432,10 @@ const EXTENSIONS: &[(&str, &[(&str, &str)])] = &[(
 
 /// The rules outside an extension call none of its functions and name
 /// none of its modules, but for the files listed above it: the core asks
-/// an extension through the door, so a subject is added or changed with
+/// an extension through the table, so a subject is added or changed with
 /// no line of the core.
 #[test]
-fn the_rules_reach_an_extension_by_the_door() {
+fn the_rules_reach_an_extension_by_the_table() {
     let sources = sources();
     let mut found = Vec::new();
     for (extension, above) in EXTENSIONS {
@@ -1469,7 +1484,7 @@ fn the_rules_reach_an_extension_by_the_door() {
         }
         let listed: BTreeSet<String> = above.iter().map(|(file, _)| (*file).to_string()).collect();
         for file in reached.difference(&listed) {
-            found.push(format!("{file} reaches {extension} past the door"));
+            found.push(format!("{file} reaches {extension} past the table"));
         }
         for file in listed.difference(&reached) {
             found.push(format!(

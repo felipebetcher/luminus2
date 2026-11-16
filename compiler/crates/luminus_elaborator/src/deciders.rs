@@ -81,6 +81,7 @@ use luminus_kernel::{
 use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, blame, stand_under};
+use crate::extension::{Decider, Table};
 use crate::names::At;
 use crate::roles::Role;
 use crate::unify::{Fact, Own, in_own_scope};
@@ -387,126 +388,41 @@ pub(crate) enum Split {
 /// its type.
 type Given = Rc<[(Value<Unknown>, Value<Unknown>)]>;
 
-/// A decider: a goal to its answer.
-pub(crate) type Decider = fn(&mut Ck<'_>, &Goal<'_>) -> Elab<Answer>;
-
-/// One rule of an extension of the elaborator: when it applies, and what
-/// it writes. What it writes is checked by the kernel as any term.
-pub(crate) enum Writes {
-    /// A goal whose head plays a role is proved by a decider.
-    Proves { goal: Role, by: Decider },
-    /// A form of the source, where a type is expected of it, is written
-    /// by the extension: none where it is not the extension's to write,
-    /// and the next rule, or the core, writes it.
-    Translates { form: SourceForm, by: Translator },
-}
-
-/// A form of the source a rule of an extension is about.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum SourceForm {
-    /// `[a, b, c]`.
-    List,
-    /// `[item; count]`.
-    Repeated,
-}
-
-/// A form of the source written at the type expected of it.
-pub(crate) type Translator = fn(
-    &mut Ck<'_>,
-    luminus_syntax::Node,
-    luminus_kernel::Expected<Unknown>,
-) -> Elab<Option<luminus_kernel::Typed<Unknown>>>;
-
-/// A form of the source as the first extension that takes it writes it,
-/// in the order of the lists; none where none does.
-pub(crate) fn translated(
-    check: &mut Ck<'_>,
-    form: SourceForm,
-    node: luminus_syntax::Node,
-    expected: luminus_kernel::Expected<Unknown>,
-) -> Elab<Option<luminus_kernel::Typed<Unknown>>> {
-    let mut rules = Vec::new();
-    Subjects::first::<()>(&mut |rule| {
-        if let Writes::Translates { form: of, by } = rule
-            && *of == form
-        {
-            rules.push(*by);
-        }
-        None
-    });
-    for by in rules {
-        if let Some(written) = by(check, node, expected)? {
-            return Ok(Some(written));
-        }
-    }
-    Ok(None)
-}
-
-/// A subject as the elaborator writes it: the list of its rules.
-pub(crate) trait Extension {
-    fn rules() -> &'static [Writes];
-
-    /// The first rule `found` answers of, in the order of the lists.
-    fn first<T>(found: &mut dyn FnMut(&Writes) -> Option<T>) -> Option<T> {
-        Self::rules().iter().find_map(found)
-    }
-}
-
-impl<A: Extension, B: Extension> Extension for (A, B) {
-    fn rules() -> &'static [Writes] {
-        &[]
-    }
-
-    fn first<T>(found: &mut dyn FnMut(&Writes) -> Option<T>) -> Option<T> {
-        A::first(found).or_else(|| B::first(found))
-    }
-}
-
-/// What the elaborator writes of the core: equality, a contradiction
-/// and the judgments read off a type.
-pub(crate) struct Core;
-
-impl Extension for Core {
-    fn rules() -> &'static [Writes] {
-        &[
-            Writes::Proves {
-                goal: Role::Equal,
-                by: crate::equality::equal,
-            },
-            Writes::Proves {
-                goal: Role::Empty,
-                by: contradiction,
-            },
-            Writes::Proves {
-                goal: Role::Objective,
-                by: crate::judgment::judged,
-            },
-            Writes::Proves {
-                goal: Role::Splits,
-                by: crate::judgment::judged,
-            },
-            Writes::Proves {
-                goal: Role::Capturable,
-                by: crate::judgment::judged,
-            },
-            Writes::Proves {
-                goal: Role::NoSize,
-                by: crate::judgment::judged,
-            },
-            Writes::Proves {
-                goal: Role::Plain,
-                by: crate::judgment::judged,
-            },
-            Writes::Proves {
-                goal: Role::NoMask,
-                by: crate::judgment::judged,
-            },
-        ]
-    }
-}
-
-/// The extensions the elaborator writes with.
-pub(crate) type Subjects = (Core, crate::contents::Memory);
+/// What the elaborator proves of the calculus itself: equality, a
+/// contradiction and the judgments read off a type.
+pub(crate) const RULES: Table = Table::of("calculus")
+    .proves(Role::Equal, "`Equal`", crate::equality::equal)
+    .proves(Role::Empty, "`Empty`, and a contradiction", contradiction)
+    .proves(
+        Role::Objective,
+        "a judgment read off a type",
+        crate::judgment::judged,
+    )
+    .proves(
+        Role::Splits,
+        "a judgment read off a type",
+        crate::judgment::judged,
+    )
+    .proves(
+        Role::Capturable,
+        "a judgment read off a type",
+        crate::judgment::judged,
+    )
+    .proves(
+        Role::NoSize,
+        "a judgment read off a type",
+        crate::judgment::judged,
+    )
+    .proves(
+        Role::Plain,
+        "a judgment read off a type",
+        crate::judgment::judged,
+    )
+    .proves(
+        Role::NoMask,
+        "a judgment read off a type",
+        crate::judgment::judged,
+    );
 
 /// Which hypotheses a goal sets aside: none, those whose proof holds the
 /// hole, or those too whose proof may come to hold it.
@@ -1359,17 +1275,15 @@ fn opened<'g>(
     ))
 }
 
-/// The role a member plays and its decider, where the table has one.
-/// O(the table).
+/// The role a member plays and its decider, where the table has one
+/// (`extension.rs`). O(1) expected.
 fn played(check: &mut Ck<'_>, mentioned: luminus_kernel::Mentioned<'_>) -> Option<(Role, Decider)> {
     let block = mentioned.block?;
-    Subjects::first(&mut |rule| {
-        let Writes::Proves { goal, by } = *rule else {
-            return None;
-        };
-        let (played, member) = check.run_mut().role(goal)?;
-        (member == mentioned.member && std::sync::Arc::ptr_eq(played, block)).then_some((goal, by))
-    })
+    let goal = check.run().played_by(Some(block), mentioned.member)?;
+    let decider = crate::extension::RULES.proving(goal)?;
+    // The role as the file sees it where the walk stands.
+    let (played, member) = check.run_mut().role(goal)?;
+    (member == mentioned.member && std::sync::Arc::ptr_eq(played, block)).then_some((goal, decider))
 }
 
 /// The role and decider of a head a goal is read to: a member, or a call

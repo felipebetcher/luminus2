@@ -45,63 +45,41 @@ use luminus_terms::Unknown;
 use luminus_diagnostics::{Code, Message};
 
 use crate::deciders::{Answer, Failure, Goal, Proof};
+use luminus_syntax::{Expression, NodeKind};
+
 use crate::elaboration::{Ck, Elab};
+use crate::extension::Table;
 use crate::roles::Role;
 
 /// What the elaborator writes of memory: the goals of what a cell holds
-/// and of the bytes of a value.
-pub(crate) struct Memory;
-
-impl crate::deciders::Extension for Memory {
-    fn rules() -> &'static [crate::deciders::Writes] {
-        use crate::deciders::Writes;
-        &[
-            Writes::Proves {
-                goal: Role::Full,
-                by: full,
-            },
-            Writes::Proves {
-                goal: Role::Filled,
-                by: filled_goal,
-            },
-            Writes::Proves {
-                goal: Role::FilledCells,
-                by: filled_cells,
-            },
-            Writes::Proves {
-                goal: Role::Valid,
-                by: crate::valid::valid,
-            },
-            Writes::Proves {
-                goal: Role::Kept,
-                by: crate::valid::kept,
-            },
-            Writes::Translates {
-                form: crate::deciders::SourceForm::List,
-                by: |check, node, expected| {
-                    let statement = check.run().statement;
-                    let luminus_syntax::Expression::List { items } = statement.expression(node)
-                    else {
-                        return Ok(None);
-                    };
-                    crate::arrays::list(check, node, items, expected)
-                },
-            },
-            Writes::Translates {
-                form: crate::deciders::SourceForm::Repeated,
-                by: |check, node, expected| {
-                    let statement = check.run().statement;
-                    let luminus_syntax::Expression::Array { item, count } =
-                        statement.expression(node)
-                    else {
-                        return Ok(None);
-                    };
-                    crate::arrays::repeated(check, node, item, count, expected)
-                },
-            },
-        ]
-    }
-}
+/// and of the bytes of a value, and a literal where an array is
+/// expected.
+pub(crate) const RULES: Table = Table::of("memory")
+    .proves(Role::Full, "`Full(content)`", full)
+    .proves(Role::Filled, "`Filled(value)`", filled_goal)
+    .proves(Role::FilledCells, "`FilledCells(cells)`", filled_cells)
+    .proves(Role::Valid, "`Valid(T, bytes)`", crate::valid::valid)
+    .proves(Role::Kept, "`Kept(T, bytes, part)`", crate::valid::kept)
+    .writes(
+        NodeKind::List,
+        "the values of an array",
+        |check, node, expected| {
+            let Expression::List { items } = check.run().statement.expression(node) else {
+                return Ok(None);
+            };
+            crate::arrays::list(check, node, items, expected)
+        },
+    )
+    .writes(
+        NodeKind::Array,
+        "a value repeated in an array",
+        |check, node, expected| {
+            let Expression::Array { item, count } = check.run().statement.expression(node) else {
+                return Ok(None);
+            };
+            crate::arrays::repeated(check, node, item, count, expected)
+        },
+    );
 
 /// The decider of `Full(content)` (`deciders.rs`): a content
 /// `.Initialized(v)` is the constructor of `Full` at `v` with `Filled(v)`

@@ -31,10 +31,27 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
     let mut written = String::new();
     let status = match command {
         Command::Rules => {
-            for rule in luminus_kernel::rules() {
+            let kernel = luminus_kernel::rules().into_iter().map(|rule| {
+                (
+                    "kernel",
+                    rule.extension,
+                    rule.question,
+                    rule.about,
+                    rule.name,
+                )
+            });
+            let elaborator = luminus_elaborator::rules().into_iter().map(|rule| {
+                (
+                    "elaborator",
+                    rule.extension,
+                    rule.question,
+                    rule.about,
+                    rule.name,
+                )
+            });
+            for (side, extension, question, about, name) in kernel.chain(elaborator) {
                 written.push_str(&format!(
-                    "{:9} {:15} {:22} {}\n",
-                    rule.extension, rule.question, rule.about, rule.name
+                    "{side:10} {extension:9} {question:15} {about:22} {name}\n"
                 ));
             }
             PASSED

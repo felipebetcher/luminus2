@@ -24,6 +24,7 @@ mod disjunction;
 mod elaboration;
 mod equality;
 mod expression;
+mod extension;
 mod front;
 mod functions;
 mod judgment;
@@ -61,6 +62,7 @@ mod walk;
 
 pub use blocks::{BlockSource, PathWritten, blocks, exported, reaches, written};
 pub use definition::elaborate;
+pub use extension::{Listed, rules};
 pub use names::{
     At, Below, Constructor, Elaborated, Export, ExternalSymbol, Failure, Found, Gives, Header,
     Module, NameRead, Names, NotChecked, Place, Program, Reached, ReadOf, Stands,

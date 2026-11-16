@@ -145,6 +145,11 @@ pub enum NodeKind {
     As,
 }
 
+impl NodeKind {
+    /// How many kinds there are: a table by kind holds as many.
+    pub const COUNT: usize = Self::As as usize + 1;
+}
+
 /// The flags of a node. What a bit says depends on the kind.
 pub(crate) mod flag {
     pub(crate) const PUBLIC: u8 = 1;
