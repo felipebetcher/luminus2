@@ -42,17 +42,29 @@ instances.
    the walked part (`rows.rs`, `bind_place` and `root`; the statement
    binds inside its binder, `statements.rs`, `bound`). Units 40, 41 and
    42 are in the count.
-3. **The cost follows what is read.**
+3. **The cost follows what is read.** Measured on one machine of 4
+   cores, the morning of November 15 against `main` that evening:
+   `check.sh` grew 14% and the closing run 22%.
    - `Check::waits_whole` (`convert.rs`) marks one level of a spine
      where any rule of computation is in force in the run, which is
-     every run: O(depth²). `two_values_that_wait_through_deep_spines_are_compared`
-     takes 85 s, and 10 s with the whole spine marked. "Whole" is to be
-     decided by the heads on the way, not by the run.
-   - Taking up a walk costs the body around it: 500 branches after
-     20,000 statements take 22 s
-     (`a_long_body_and_a_wide_match_are_counted_in_what_is_written`).
-   - The meetings net checks a whole program again for each rewrite:
-     most of the closing run. Measure first what repeats.
+     every run since 6abeb89f: O(depth²).
+     `two_values_that_wait_through_deep_spines_are_compared` takes 85 s
+     there, and 10 s with the whole spine marked. `Check::weak_head`
+     (`typing.rs`) skips `waits_whole` under the same switch and runs
+     `read_on_the_way` on every stuck value. "Whole" is to be decided by
+     the heads on the way (`Run::rules(head)`), not by the run.
+   - The oracle: a try walks its whole block, so a block costs its
+     mutants times its size. One block of `arithmetic/midpoint.lus`,
+     three blocks before ed531f58, holds 19,720 mutants and takes 241 of
+     the oracle's 439 seconds of CPU. A try is to cost what follows it
+     in its own member.
+   - The meetings net is 84% of the CPU of the closing run, 68 ms a
+     check over 49,533 checks, each a whole program checked again.
+     Measure first what repeats.
+   - The programs binary: the first check of each program costs 18%
+     more CPU for 5% more programs. No cause found yet.
+   - `cargo test` runs its binaries one after another, and one long
+     test holds a binary on one thread.
 4. **One decision in one place, enforced** (causes 2 and 3, and the
    table of principles in the review, "What refuses each kind"). Known
    today: three answers to "this value is closed" in the kernel
