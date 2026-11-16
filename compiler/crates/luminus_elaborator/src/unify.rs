@@ -1471,9 +1471,15 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
         let (value, binder) = (entry.local, entry.binder);
         let entered = check.run_mut().logs.hypotheses.enter(binder, refined);
         let place = check.run().logs.hypotheses.indexed.len() - 1;
+        // A join point is no hypothesis: its name is never a value, and
+        // inside its own function a call of it is the recursion of the
+        // body in work, which only its list makes stand.
         let Value::Local(local) = value else {
             continue;
         };
+        if check.is_join_point(local) {
+            continue;
+        }
         let start = check.reading_starts();
         let mut order = 0;
         let mut next = || {

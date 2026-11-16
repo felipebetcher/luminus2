@@ -749,6 +749,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.locals[local.0].type_
     }
 
+    /// Whether a local is the name of a join point (`join.rs`), which is
+    /// never a value: it stands only as a callee, and inside its own
+    /// function a call of it is the recursion of the body in work.
+    #[must_use]
+    pub fn is_join_point(&self, local: Local<R::Unknown>) -> bool {
+        matches!(
+            self.state.region.locals[local.0].origin,
+            crate::rules::value::Origin::Join { .. }
+        )
+    }
+
     /// What a binding is bound to; none for a variable.
     #[must_use]
     pub fn local_value(&mut self, local: Local<R::Unknown>) -> Option<Value<R::Unknown>> {
