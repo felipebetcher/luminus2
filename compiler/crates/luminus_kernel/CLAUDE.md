@@ -50,14 +50,34 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`eliminates`), how a finished term of a form is typed (`types`,
   `checks`, `types_or_checks`), what a call of a declared function
   stated a known name computes to and is typed as (`computes`,
-  `call_type`), and whether two values of one shape are the same
-  (`same`). An extension is a file of `rules/` with the table of its
-  rules (`Extension::RULES`) and the drivers the rules name; `law.rs`
-  joins them, and the build refuses two rules about one thing and a
-  form or an elimination with no rule. The walks that ask the table
-  name no construct (`luminus_cli/tests/structure.rs`, `WALKS`). A file
+  `call_type`), whether two values are the same, by the rule of their
+  two heads (`decides`, `Compared`) or of their one shape (`same`),
+  what a value of a type is seen as at another type, by the heads of
+  the two (`sees`), and the fields of a type of a head (`fields`). A
+  rule about two constructs is found by its pair as the rule of one is
+  found: a pair has one rule, no rule is tried before another, and two
+  that claim one pair refuse the build. An extension is a file of
+  `rules/` with the table of its rules (`Extension::RULES`) and the
+  rules a driver hands parts to; `law.rs` joins them, and the build
+  refuses two rules about one thing and a form or an elimination with
+  no rule. The walks that ask the table name no construct
+  (`luminus_cli/tests/structure.rs`, `WALKS`). A walk that treats
+  every form alike goes by the role of each part
+  (`luminus_terms`, `Form::parts_as`) and names no form. A file
   of the rules that calls the functions of memory by name is listed
   with why (`EXTENSIONS`).
+- What the rules keep is written through operations of the engine
+  alone. A way the rules run holds for the length of a walk
+  (`Check::during`, `Way`), and no rule sets or clears one. The table
+  of locals is read by all and written by the region
+  (`value.rs`, `Sealed`), a cell of a local through one door that
+  refuses a local older than the attempt in work (`Region::cell`), and
+  how a local is held by a rule of a binding alone (`count.rs`,
+  `Binds`). An answer a rule keeps for itself is a type of its module
+  that the region holds and cuts and cannot read (`matching.rs`,
+  `Tags`; `convert.rs`, `TypesOfWaiting`). A rule that enters a term
+  to eliminate its value answers so (`Control::EnterFor`), and the
+  machine keeps what waits.
 - The rules are the methods of `Check<R>`, where `R: Run` is who runs
   them: evaluation (`evaluate.rs`), conversion (`convert.rs`), typing and
   the telescope (`typing.rs`), and the rules of a declaration (`admit.rs`).
