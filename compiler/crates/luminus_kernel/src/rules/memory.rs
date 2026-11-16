@@ -37,7 +37,6 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
         match check.known_name(member.global())? {
             Known::Layout => Some(check.layout_call(member, runs)),
             Known::Rep { .. } => Some(check.rep_call(member, runs)),
-            Known::Packing { packs, .. } => Some(check.packing_call(packs, runs)),
             Known::Outer => Some(check.outer_call(runs)),
             _ => None,
         }
@@ -68,42 +67,6 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// `unpack(pack(x))` and `pack(unpack(x))` are `x`: the bits are the
-    /// same. None where the argument is no call of the other.
-    fn packing_call(
-        &mut self,
-        packs: bool,
-        runs: &[Arguments],
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        let [run] = runs else {
-            return Ok(None);
-        };
-        if run.count != 2 {
-            return Ok(None);
-        }
-        let item = self
-            .state
-            .region
-            .value(run.start + 1)
-            .ok_or(Wrong::Malformed)?;
-        let Value::Rigid(rigid) = self.weak_head(item)? else {
-            return Ok(None);
-        };
-        let inner = self.state.region.rigids[rigid.0];
-        let Some(given) = inner.arguments.filter(|given| given.count == 2) else {
-            return Ok(None);
-        };
-        Ok(match self.known_name(inner.global()) {
-            Some(Known::Packing { packs: other, .. }) if other != packs => Some(
-                self.state
-                    .region
-                    .value(given.start + 1)
-                    .ok_or(Wrong::Malformed)?,
-            ),
-            _ => None,
-        })
-    }
-
     /// `outer` of the address of a field is the record's address.
     fn outer_call(&mut self, runs: &[Arguments]) -> Result<Option<Value<R::Unknown>>, Wrong> {
         let [run] = runs else {

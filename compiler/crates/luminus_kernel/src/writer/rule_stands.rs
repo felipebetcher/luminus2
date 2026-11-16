@@ -225,6 +225,14 @@ pub fn rule_stands<'a>(
         .pairs_join(candidate, &with)
         .and_then(|refused| match refused {
             Some(refused) => Ok(Some(refused)),
+            // EXPERIMENT: a declared lemma is assumed, as its `external` is.
+            None if matches!(
+                block.declaration(member),
+                Some(Declaration::External { .. })
+            ) =>
+            {
+                Ok(None)
+            }
             None => check.definitions_join(candidate),
         });
     match outcome {
