@@ -298,11 +298,7 @@ pub fn elaborate<'s>(
             // here, and admits it or says why not.
             let block = if whole {
                 let shown = run.kernel.admit(block, LeastRanks::new(limits));
-                if shown.admitted.is_ok() {
-                    eprintln!("EXPERIMENT kernel admits");
-                }
                 if let Err(refused) = shown.admitted {
-                    eprintln!("EXPERIMENT kernel refuses: {refused:?}");
                     whole = false;
                     diagnostics.extend(kernel_refused(
                         refused,
