@@ -38,7 +38,6 @@ use luminus_terms::Unknown;
 
 use crate::deciders::{Answer, Failure, Goal, Proof};
 use crate::elaboration::{Ck, Elab, Stop, blame};
-use crate::unify::Own;
 
 use crate::unify::Fact;
 
@@ -270,7 +269,7 @@ fn fails(
 /// stands. O(the atoms of `depth` times the facts of function type).
 pub(crate) fn depth_bounds(
     check: &mut Ck<'_>,
-    own: &Own,
+    goal: &crate::deciders::Goal<'_>,
     reading: &luminus_kernel::Reading<Unknown>,
 ) -> Elab<Vec<Held>> {
     let mut parts = Vec::new();
@@ -285,7 +284,7 @@ pub(crate) fn depth_bounds(
     if parts.is_empty() {
         return Ok(Vec::new());
     }
-    let facts = crate::unify::function_facts(check, own)?;
+    let facts = goal.function_facts(check)?;
     let mut found = Vec::new();
     for part in parts {
         for &(value, type_) in &facts {

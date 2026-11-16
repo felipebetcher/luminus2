@@ -587,11 +587,6 @@ impl Goal<'_> {
         self.own.unknown()
     }
 
-    /// That the walk stands where the hole was made.
-    pub(crate) fn own(&self) -> &Own {
-        self.own
-    }
-
     /// What the branch the goal stands in holds, where it is a branch of
     /// a proof by cases.
     pub(crate) fn within(&self) -> Option<&Within> {
@@ -659,6 +654,38 @@ impl Goal<'_> {
             self.parameters()
                 .map(|&(local, type_, _)| (Value::Local(local), type_)),
         );
+        Ok(found)
+    }
+
+    /// The facts of function type, innermost first (`unify.rs`,
+    /// `function_facts`): those the goal holds where it is a branch or a
+    /// part, else the binders opened, then those of the scope.
+    pub(crate) fn function_facts(
+        &self,
+        check: &mut Ck<'_>,
+    ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+        let mut found = Vec::new();
+        if let Some(within) = &self.within {
+            for &(proof, type_) in within.hypotheses.iter().rev() {
+                if matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
+                    found.push((proof, type_));
+                }
+            }
+            return Ok(found);
+        }
+        for &(local, type_, _) in self.parameters().rev() {
+            if matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
+                found.push((Value::Local(local), type_));
+            }
+        }
+        for fact in crate::unify::function_facts(check, self.own)? {
+            if self.aside != Aside::None
+                && !matches!(danger(check, fact.0, self.hole())?, Danger::None)
+            {
+                continue;
+            }
+            found.push(fact);
+        }
         Ok(found)
     }
 

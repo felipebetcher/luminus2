@@ -963,6 +963,54 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // A decider reads the hypotheses of its goal through the goal
+    // (`Goal::facts_of_head`, `function_facts`, `hypotheses`), which reads
+    // what a branch or a part holds before the scope: the lookups of the
+    // scope take an `Own`, and only these make one (units 18, 20, 32 met
+    // a decider that read the walk's scope; `judgment::depth_bounds`
+    // did until unit 62).
+    (
+        "in_own_scope(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/deciders.rs free contradicted",
+                "a hole only a contradiction decides, asked where it was made",
+            ),
+            (
+                "luminus_elaborator/src/deciders.rs free hole_quietly",
+                "a goal asked quietly, outside every decider (it refuses inside one)",
+            ),
+            (
+                "luminus_elaborator/src/deciders.rs free quietly",
+                "the same",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free answer_all",
+                "the stage that answers the propositions with unknowns together",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free default",
+                "the stage of a default, which reads the binder where it was made",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free from_table",
+                "the stage of the table of instances",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free propositions_with_unknowns",
+                "the same stage, choosing which propositions it answers",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free staged",
+                "the stages of the driver: a hypothesis and the deciders",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free token",
+                "the stage of the search for a token",
+            ),
+        ],
+    ),
     // What may leave an attempt given up is said in one list, each type
     // one that holds no value of the region.
     (

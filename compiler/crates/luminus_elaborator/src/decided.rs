@@ -62,7 +62,6 @@
 //! Space: the problem.
 
 use crate::deciders::{Answer, Failure, Goal, Proof};
-use crate::unify::Own;
 use luminus_decide::{Answer as Searched, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Reading, StandsFor, Value};
@@ -116,7 +115,7 @@ fn from_hypotheses(
     // brings atoms of its own, which are stepped in turn: each is a part
     // of the list before it, so the steps end.
     let mut made = ranges(check, &reading)?;
-    made.extend(crate::judgment::depth_bounds(check, goal.own(), &reading)?);
+    made.extend(crate::judgment::depth_bounds(check, goal, &reading)?);
     // The steps of the atoms: the length of a list seen as an array, and
     // the rules with a condition (`conditional.rs`), whose right sides
     // bring atoms of their own, read in turn.
@@ -246,7 +245,7 @@ fn from_hypotheses(
             };
             let message = counterexample(
                 check,
-                goal.own(),
+                goal.hole(),
                 (type_, template),
                 &reading,
                 &values,
@@ -564,14 +563,14 @@ fn atoms(
 /// the values break, in the template given.
 fn counterexample(
     check: &mut Ck<'_>,
-    own: &Own,
+    hole: Unknown,
     (goal, template): (Value<Unknown>, &'static str),
     reading: &Reading<Unknown>,
     values: &[Rational],
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Message {
     let goal = crate::printer::printed(check, goal);
-    let asked = asked_by(check, own.unknown());
+    let asked = asked_by(check, hole);
     let atoms = atoms(check, reading, values);
     let values_named = match atoms.is_empty() {
         true => Named::Text("any values".to_owned()),

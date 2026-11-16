@@ -339,6 +339,18 @@ the data of each message where the codes agree, for every rewrite but
 `type-named`, whose type a message may call by the name it was given
 (`Expectation::SameCodes`).
 
+**Part 5, as built so far.** A decider reads the hypotheses of its goal
+through the goal: `Goal::function_facts` reads what a branch or a part
+holds before the scope, as `facts_of_head` does, and
+`judgment::depth_bounds` takes the goal; `Goal::own` is gone, and only
+the driver and the stages make an `Own` (`in_own_scope`, `DECIDERS`).
+`depth_bounds` read the walk's scope for a part: found by reading, no
+program shows it. `filled_slice_kernel.lus` is still LUS7001: `is_closed`
+reading a binding through, as `closed_as_they_stand` does, does not
+change it, so unit 63's trace is not the whole cause; without `full`
+the call checks, and the checker may read `cells` as the content of the
+access in scope, a variable, where the kernel reads the list.
+
 **The walk: keep the step before its rule, not where it stopped.** A
 rule is a Rust function on the thread's stack. By the time it meets an
 unknown it cannot read, it has written terms in front, counted uses,
