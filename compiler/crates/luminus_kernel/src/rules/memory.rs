@@ -3,12 +3,9 @@
 //! (`layout.rs`, `layout_node.rs`), a value seen through its layout
 //! (`rep.rs`) and how one crosses to C (`crossing.rs`).
 //!
-//! The core reaches these rules by the door alone (`extension.rs`): what
-//! a call of `layout`, of `rep`, of `pack` over `unpack` and of `outer`
-//! computes to, the type of a term whose form is the address of a field,
-//! a cut, a mend, an array or a list seen as an array, and the type of a
-//! call of `outer`. Whoever drives the rules from a source, and a subject
-//! that stands on this one, call its rules by name.
+//! The engine reaches these rules by the table alone (`extension.rs`).
+//! Whoever drives the rules from a source, and a subject that stands on
+//! this one, call its rules by name.
 
 pub(crate) mod cells;
 pub(crate) mod crossing;

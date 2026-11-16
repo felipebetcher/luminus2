@@ -88,14 +88,19 @@ typed by the kernel's driver before a rule takes it. What the elaborator
 searches, the solution of an unknown, it writes through quote too, and
 the kernel's walk of the frozen block checks it.
 
-The rules have a core and extensions. The core is the rules of types
-and of the count of uses. A subject beside it, as memory is, is an
-extension: the core asks it a few questions through one trait
-(`luminus_kernel`, `extension.rs`) and names none, so a subject is added
-or changed with no line of the core. Whoever drives the rules from a
-source, and a subject that stands on another, call an extension's rules
-by name. Every run is given the same extensions, the kernel's and an
-elaborator's alike.
+The rules have an engine and extensions. The engine walks terms and
+values and knows no construct: it evaluates a term, gives a value to
+the elimination that waited for it, types a finished term and compares
+two values of one shape by the rule a table has for what it reads
+(`luminus_kernel`, `extension.rs`). An extension is a construct of the
+calculus, as functions are, or a subject beside it, as memory is: the
+table of its rules, each under what it is about and with a name. The
+tables are joined into one when the compiler is built, where two rules
+about one thing, a form with no rule and an elimination with none
+refuse the build. `luminus rules` lists the rules. Whoever drives the
+rules from a source, and a subject that stands on another, call an
+extension's rules by name. Every run reads the one table, the kernel's
+and an elaborator's alike.
 
 ## A call
 

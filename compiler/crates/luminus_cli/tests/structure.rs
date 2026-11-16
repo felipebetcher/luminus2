@@ -1480,6 +1480,68 @@ fn the_rules_reach_an_extension_by_the_door() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
+/// The walks of the engine that ask the table of the rules (`luminus_kernel`,
+/// `extension.rs`), and what each may not name: the forms of a term, or
+/// the eliminations of a value.
+const WALKS: &[(&str, &str, &[&str])] = &[
+    (
+        "luminus_kernel/src/rules/evaluate.rs",
+        "method enter",
+        &["Form::", "Tag::"],
+    ),
+    (
+        "luminus_kernel/src/rules/evaluate.rs",
+        "method resume",
+        &["Form::", "Tag::", "Elimination::"],
+    ),
+    (
+        "luminus_kernel/src/rules/typing.rs",
+        "method infer_form",
+        &["Form::", "Tag::"],
+    ),
+    (
+        "luminus_kernel/src/rules/typing.rs",
+        "method check",
+        &["Form::", "Tag::"],
+    ),
+    (
+        "luminus_kernel/src/rules/typing.rs",
+        "method inferable_term",
+        &["Form::", "Tag::"],
+    ),
+];
+
+/// A walk of the engine names no construct: it finds the rule of what
+/// it reads in the table, so a rule about one construct cannot be
+/// written into the walk, and is one of the rules `luminus rules` lists.
+#[test]
+fn the_walks_of_the_engine_name_no_construct() {
+    let mut found = Vec::new();
+    for (file, walk, unnamed) in WALKS {
+        let source = sources()
+            .into_iter()
+            .find(|source| name_of(source) == *file)
+            .expect("the file of a walk is a source");
+        let text = strip(&std::fs::read_to_string(&source).expect("a source is read"));
+        let bodies: Vec<&str> = functions(&text)
+            .into_iter()
+            .filter(|(name, _, _)| name == walk)
+            .map(|(_, open, close)| &text[open..close])
+            .collect();
+        if bodies.is_empty() {
+            found.push(format!("{file} has no {walk}"));
+        }
+        for body in bodies {
+            for name in *unnamed {
+                if body.contains(name) {
+                    found.push(format!("{file} {walk} names `{name}`"));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
 /// The kernel's driver of a finished term names every part of each form
 /// it reads, in one pattern at least: the one its rule is handed the
 /// parts by. So a part added to a form does not compile there until the

@@ -43,20 +43,21 @@ of the count's log and of a `match` before it is written (`search.rs`). The run 
 reach the writer, and no file of `rules/` or `oracle/` names it
 (`luminus_cli/tests/structure.rs`).
 
-- The rules have a core, the rules of types and of the count of uses,
-  and extensions beside it, each a subject the core reaches by a door
-  alone (`rules/extension.rs`, `Extension`): what a call of a declared
-  function of the subject computes to (`computes`), the type of a
-  finished term of a form the subject has the rule of (`typed`), and the
-  type of a call a rule of the subject types (`call_type`). The core
-  names no extension; every run names the same ones
-  (`Run::Law`, `crate::Law`), so a block is written and
-  admitted under one set of rules. An extension is a folder of `rules/`
-  whose functions are open only to who stands on it: memory
-  (`rules/memory.rs`, with `cells.rs`, `layout.rs`, `layout_node.rs`,
-  `rep.rs` and `crossing.rs` under it). A file of the rules that reaches
-  an extension past the door is listed with why
-  (`luminus_cli/tests/structure.rs`, `EXTENSIONS`).
+- A rule about one construct is a rule of its extension, in the table
+  (`rules/extension.rs`, `Table`), and never an arm of a walk of the
+  engine. The kinds of rule are what the engine asks: what a term of a
+  form evaluates to (`evaluates`), what an elimination does to a value
+  (`eliminates`), how a finished term of a form is typed (`types`,
+  `checks`, `types_or_checks`), what a call of a declared function
+  stated a known name computes to and is typed as (`computes`,
+  `call_type`), and whether two values of one shape are the same
+  (`same`). An extension is a file of `rules/` with the table of its
+  rules (`Extension::RULES`) and the drivers the rules name; `law.rs`
+  joins them, and the build refuses two rules about one thing and a
+  form or an elimination with no rule. The walks that ask the table
+  name no construct (`luminus_cli/tests/structure.rs`, `WALKS`). A file
+  of the rules that calls the functions of memory by name is listed
+  with why (`EXTENSIONS`).
 - The rules are the methods of `Check<R>`, where `R: Run` is who runs
   them: evaluation (`evaluate.rs`), conversion (`convert.rs`), typing and
   the telescope (`typing.rs`), and the rules of a declaration (`admit.rs`).
