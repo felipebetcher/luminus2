@@ -534,8 +534,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         &mut self,
         local: crate::rules::value::Local<U>,
     ) -> Option<Value<U>> {
-        let node = &mut self.region.locals[local.0];
-        if node.refined {
+        if self.region.locals[local.0].refined {
             self.region.read_refined(Some(local));
         }
         self.region.locals[local.0].value

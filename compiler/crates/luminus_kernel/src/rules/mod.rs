@@ -11,7 +11,7 @@ pub(crate) mod cast;
 pub(crate) mod certificate;
 pub(crate) mod check;
 pub(crate) mod class;
-pub(crate) mod collect;
+pub(crate) use value::collect;
 pub(crate) mod computation;
 pub(crate) mod constant;
 pub(crate) mod convert;

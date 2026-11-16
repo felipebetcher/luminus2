@@ -2010,11 +2010,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn bound_constant(&mut self, local: Value<R::Unknown>) {
         if let Value::Local(local) = local {
             let place = self.count.place;
-            self.state.region.locals[local.0].origin = if self.count.erased > 0 {
+            let origin = if self.count.erased > 0 {
                 Origin::Bound(Holding::Erased)
             } else {
                 Origin::Constant
             };
+            self.state.region.held_as(local, origin);
             self.log(Event::Bind {
                 local,
                 mark: None,
@@ -2163,10 +2164,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     tracked: self.count.tracked > 0,
                 }
             };
-            self.state.region.locals[local.0].origin = match from {
+            let origin = match from {
                 Some(from) => Origin::Field { holding, from },
                 None => Origin::Bound(holding),
             };
+            self.state.region.held_as(local, origin);
             if let Some(Value::Local(of)) = from
                 && self.count.erased == 0
             {

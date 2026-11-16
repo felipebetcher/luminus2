@@ -625,9 +625,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Gives a binding what its value held.
     pub(crate) fn local_holds(&mut self, local: Value<R::Unknown>, holding: Option<Box<Holding>>) {
         if let (Value::Local(local), Some(holding)) = (local, holding) {
-            let region = &mut self.state.region;
-            region.locals[local.0].holding = Some(region.holdings.len() as u32);
-            region.holdings.push(*holding);
+            self.state.region.holds(local, *holding);
         }
     }
 

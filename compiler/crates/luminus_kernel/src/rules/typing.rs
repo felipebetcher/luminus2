@@ -2533,11 +2533,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Verdict::Term | Verdict::Undecided => self.give_name(sequence, type_, value)?,
         };
         if let (Verdict::Undecided, Value::Local(local)) = (verdict, name) {
-            let kept = &mut self.state.region.provisional;
-            let start = kept.len() as u32;
-            kept.extend_from_slice(members);
-            let end = kept.len() as u32;
-            self.state.region.locals[local.0].provisional = Some((start, end));
+            self.state.region.leans_on(local, members);
         }
         if constant {
             self.bound_constant(name);
@@ -3379,7 +3375,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.parameter_of_caller(local);
                 }
                 if let (true, Value::Local(local)) = (called.contains(&(position as u32)), local) {
-                    self.state.region.locals[local.0].called_through = true;
+                    self.state.region.called_through(local);
                 }
                 entered(self, position, local, mark);
             }

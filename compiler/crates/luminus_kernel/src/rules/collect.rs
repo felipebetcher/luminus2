@@ -504,7 +504,7 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
                 Work::Local(local) => {
                     let mut node = self.region.locals[local.0];
                     node.each(self);
-                    self.region.locals[local.0] = node;
+                    self.region.locals.0[local.0] = node;
                 }
                 Work::Neutral(neutral) => self.read_neutral(neutral),
                 Work::Suspended(suspended) => {
@@ -1137,7 +1137,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
             }
         });
         words.truncate(to);
-        self.locals.keep(&marked.locals, |node| node.each(mover));
+        self.locals.0.keep(&marked.locals, |node| node.each(mover));
         self.neutrals
             .keep(&marked.neutrals, |node| node.each(mover));
         self.suspensions

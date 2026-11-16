@@ -173,7 +173,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Value::Local(local) = name_value else {
             return Err(refusal(Wrong::Malformed));
         };
-        self.state.region.locals[local.0].origin = Origin::Join { function: None };
+        self.state
+            .region
+            .held_as(local, Origin::Join { function: None });
         // The statement stands before its own name.
         let at = sequence.next_at();
         let written = match <R::Writing as Writing>::WRITES && sequence.writes {
@@ -236,9 +238,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         // The function stands under the statement's own name.
         let function = self.statement_part(binding.at, 1, &value)?;
-        self.state.region.locals[binding.local.0].origin = Origin::Join {
-            function: Some(function),
-        };
+        self.state.region.held_as(
+            binding.local,
+            Origin::Join {
+                function: Some(function),
+            },
+        );
         if let Some(type_) = binding.written {
             sequence.push_written(luminus_terms::Bound::Join {
                 type_,
@@ -305,7 +310,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Value::Local(local) = name_value else {
             return Err(refusal(Wrong::Malformed));
         };
-        self.state.region.locals[local.0].origin = Origin::Join { function: None };
+        self.state
+            .region
+            .held_as(local, Origin::Join { function: None });
         self.label_entry_begins(local);
         let at = sequence.next_at();
         let written = match <R::Writing as Writing>::WRITES && sequence.writes {

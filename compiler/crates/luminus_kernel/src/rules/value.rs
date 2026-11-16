@@ -101,7 +101,11 @@ use luminus_terms::{Class, Member, Read as _, Site, Term};
 
 use crate::rules::action::Ran;
 
-use crate::rules::collect::{Collecting, Written, Young};
+use self::collect::{Collecting, Written, Young};
+
+/// The collection moves the nodes of the region, so it is of the region.
+#[path = "collect.rs"]
+pub(crate) mod collect;
 use crate::rules::level::{Found, Level, LevelNode};
 use luminus_structures::Map;
 
@@ -573,6 +577,21 @@ pub(crate) enum LiteralNode<U> {
     },
 }
 
+/// A table of the region that only the region writes. Whoever holds
+/// the region reads a node of it; a node is made or changed by an
+/// operation of the region alone, since the table inside is private to
+/// this module and to the collection, its child: a write from a rule
+/// does not compile.
+pub(crate) struct Sealed<T>(Table<T>);
+
+impl<T> std::ops::Deref for Sealed<T> {
+    type Target = Table<T>;
+
+    fn deref(&self) -> &Table<T> {
+        &self.0
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LocalNode<U> {
     pub(crate) type_: Value<U>,
@@ -943,7 +962,7 @@ pub struct Region<U> {
     pub(crate) literals: Table<LiteralNode<U>>,
     /// The words of the magnitudes too long for their node.
     pub(crate) words: Vec<u32>,
-    pub(crate) locals: Table<LocalNode<U>>,
+    pub(crate) locals: Sealed<LocalNode<U>>,
     /// What the values of bindings hold that may not end, by
     /// `LocalNode::holding`.
     pub(crate) holdings: Vec<crate::rules::holds::Holding>,
@@ -1114,7 +1133,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             tuples: Table::new(),
             literals: Table::new(),
             words: Vec::new(),
-            locals: Table::new(),
+            locals: Sealed(Table::new()),
             holdings: Vec::new(),
             neutrals: Table::new(),
             suspensions: Table::new(),
@@ -1230,7 +1249,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     fn release(&mut self, lengths: &[usize; 26]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
-        self.locals.truncate(lengths[2]);
+        self.locals.0.truncate(lengths[2]);
         self.neutrals.truncate(lengths[3]);
         self.suspensions.truncate(lengths[4]);
         self.frames.truncate(lengths[5]);
@@ -1639,6 +1658,50 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.in_force.last().map_or(0, |in_force| in_force.walked)
     }
 
+    /// How a local is held from here on, as the rule that bound it says.
+    pub(crate) fn held_as(&mut self, local: Local<U>, origin: Origin<U>) {
+        self.locals.0[local.0].origin = origin;
+    }
+
+    /// The value of a binding whose part is not decided yet, and none
+    /// once the part gave a new value: the name is then its own value.
+    pub(crate) fn bound_until_decided(&mut self, local: Local<U>, value: Option<Value<U>>) {
+        self.locals.0[local.0].value = value;
+    }
+
+    /// The members a binding leans on until each is decided an action or
+    /// none. O(the members).
+    pub(crate) fn leans_on(
+        &mut self,
+        local: Local<U>,
+        members: &[crate::rules::action::Leaned<U>],
+    ) {
+        let start = self.provisional.len() as u32;
+        self.provisional.extend_from_slice(members);
+        let end = self.provisional.len() as u32;
+        self.locals.0[local.0].provisional = Some((start, end));
+    }
+
+    /// A binding that leaned on members set aside to the end of its
+    /// block: it leans on none, and its value is what stands for it
+    /// until then.
+    pub(crate) fn set_aside(&mut self, local: Local<U>, value: Value<U>) {
+        let node = &mut self.locals.0[local.0];
+        node.value = Some(value);
+        node.provisional = None;
+    }
+
+    /// What the value of a binding holds, which may not end before it.
+    pub(crate) fn holds(&mut self, local: Local<U>, holding: crate::rules::holds::Holding) {
+        self.locals.0[local.0].holding = Some(self.holdings.len() as u32);
+        self.holdings.push(holding);
+    }
+
+    /// A binder the type of its function calls through.
+    pub(crate) fn called_through(&mut self, local: Local<U>) {
+        self.locals.0[local.0].called_through = true;
+    }
+
     /// Defines a variable for what is checked from here to the `restore`
     /// that ends it. O(1).
     pub(crate) fn refine(&mut self, local: Local<U>, value: Value<U>) -> Refinement<U> {
@@ -1653,8 +1716,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     fn enforce(&mut self, refinement: Refinement<U>) {
         let node = self.refinements[refinement.0];
-        self.locals[node.local.0].value = Some(node.value);
-        self.locals[node.local.0].refined = true;
+        self.locals.0[node.local.0].value = Some(node.value);
+        self.locals.0[node.local.0].refined = true;
         self.settled += 1;
         self.in_force.push(InForce {
             refinement,
@@ -1675,8 +1738,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             return;
         };
         let node = self.refinements[in_force.refinement.0];
-        self.locals[node.local.0].value = None;
-        self.locals[node.local.0].refined = false;
+        self.locals.0[node.local.0].value = None;
+        self.locals.0[node.local.0].refined = false;
         for cell in &self.trail[in_force.trail.min(self.trail.len())..] {
             // Only an unfolding through a variable reads what a variable
             // is defined as: evaluation opens no binding.
@@ -1788,7 +1851,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     }
 
     fn new_local(&mut self, type_: Value<U>, value: Option<Value<U>>) -> Value<U> {
-        Value::Local(Local(self.locals.push(LocalNode {
+        Value::Local(Local(self.locals.0.push(LocalNode {
             type_,
             value,
             origin: Origin::Made,
@@ -1801,7 +1864,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// An address or a token of the checker's memory, of a type.
     pub(crate) fn allocated(&mut self, type_: Value<U>) -> Value<U> {
-        Value::Local(Local(self.locals.push(LocalNode {
+        Value::Local(Local(self.locals.0.push(LocalNode {
             type_,
             value: None,
             origin: Origin::Allocated,

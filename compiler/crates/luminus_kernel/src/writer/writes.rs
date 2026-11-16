@@ -775,7 +775,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let (value, term) = self.unknown_here(type_)?;
         let environment = self.run.writing().environment_now();
         let read = self.evaluate(term, environment)?;
-        self.state.region.locals[local.0].value = Some(read);
+        self.state.region.bound_until_decided(local, Some(read));
         // A function whose body holds the statement leans on it until it
         // is settled: a call through the function asks then whether the
         // part gave a new value (`Run::decided`).
@@ -812,7 +812,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             // A new value: nothing read the value of the name, which had
             // none, and the value of the name is the name itself.
             Verdict::NoTerm => {
-                self.state.region.locals[local.0].value = None;
+                self.state.region.bound_until_decided(local, None);
                 Some(self.run.writing().builder.at(depth - 1))
             }
             Verdict::Term | Verdict::Undecided => {
@@ -827,11 +827,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.run.writing().builder.attach(detached);
         let term = term.ok_or(Wrong::Misplaced)?;
         if verdict == Verdict::Undecided {
-            let kept = &mut self.state.region.provisional;
-            let start = kept.len() as u32;
-            kept.extend_from_slice(members);
-            let end = kept.len() as u32;
-            self.state.region.locals[local.0].provisional = Some((start, end));
+            self.state.region.leans_on(local, members);
         }
         self.solve_unknown(reserved.value, term);
         Ok(())
@@ -870,9 +866,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let (unknown, mention) = self.unknown_here(node.type_)?;
         let environment = self.run.writing().environment_now();
         let read = self.evaluate(mention, environment)?;
-        let node = &mut self.state.region.locals[local.0];
-        node.value = Some(read);
-        node.provisional = None;
+        self.state.region.set_aside(local, read);
         Ok(Some(Late {
             local,
             members,
@@ -889,7 +883,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     pub fn settle_late(&mut self, late: Late, acts: impl Fn(Leaned<Unknown>) -> bool) {
         let term = match late.members.iter().any(|leaned| acts(*leaned)) {
             true => {
-                self.state.region.locals[late.local.0].value = None;
+                self.state.region.bound_until_decided(late.local, None);
                 late.name
             }
             false => late.value,
