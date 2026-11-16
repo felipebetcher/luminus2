@@ -110,7 +110,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   written is written as what it computes to. A message's term
   (`quote_settled`) writes each neutral that computes to a variable or a
   number of the `Natural` as that, a number by its layers with what it
-  is more than kept as met (`natural_as_met`): what a message says of a
+  is more than kept as met (`natural_as_met`), and a field of a value
+  written with a constructor or a tuple at its weak head as the value of
+  that field: what a message says of a
   value is a function of the value, not of the cells an earlier opening
   left, so it is the same whether the machine computed in binary.
 - `writer/applied.rs` is the rule of a call run over values, the one way

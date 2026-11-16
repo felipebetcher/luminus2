@@ -29,8 +29,25 @@ use luminus_syntax::{
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Expectation {
     /// What it said of the program before: the rewrite keeps the
-    /// meaning.
+    /// meaning, and each message says the same of the values it names,
+    /// since a message is a function of the value and not of how a
+    /// producer spelled it (`quote_settled`).
     Same,
+    /// The same codes on the same statements: the rewrite gives a type a
+    /// name, which a message may call it by.
+    SameCodes,
+}
+
+impl Expectation {
+    /// What a rewrite applied to what another gave keeps: the less of
+    /// the two.
+    #[must_use]
+    pub fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Same, Self::Same) => Self::Same,
+            _ => Self::SameCodes,
+        }
+    }
 }
 
 /// A rewrite, named by the feature it makes a program pass through.
@@ -169,7 +186,10 @@ impl Rewrite {
     /// that breaks the meaning says the code it must be refused with
     /// here, and the rest of the test does not change.
     pub fn expects(self) -> Expectation {
-        Expectation::Same
+        match self {
+            Self::TypeNamed => Expectation::SameCodes,
+            _ => Expectation::Same,
+        }
     }
 
     /// The site that declares what it needs in a file it has a site in,

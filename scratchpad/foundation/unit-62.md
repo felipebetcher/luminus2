@@ -329,6 +329,16 @@ left open where an error returned early through `?`
 instance (`operators::from_table`): the closure keeps or gives up on
 every path.
 
+**Part 4, as built.** `quote_settled` writes a field of a value with a
+constructor or a tuple at its weak head as the value of that field, and
+`views.rs` no longer writes the type of a hypothesis over the view
+opened: unit 29's message is held by the rule. The nets of the tunings
+compare whole diagnostics already (`Diagnostic` is equal by its code,
+place, message, data, notes and edits). The test of meetings compares
+the data of each message where the codes agree, for every rewrite but
+`type-named`, whose type a message may call by the name it was given
+(`Expectation::SameCodes`).
+
 **The walk: keep the step before its rule, not where it stopped.** A
 rule is a Rust function on the thread's stack. By the time it meets an
 unknown it cannot read, it has written terms in front, counted uses,

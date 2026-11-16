@@ -1248,6 +1248,22 @@ impl Quote {
         {
             return Ok(term);
         }
+        // In a message, a field of a value written with a constructor at
+        // its weak head is the value of that field, as written there and
+        // opened no further: the field of an instance read by its name is
+        // what the instance holds, whoever spelled it.
+        if self.settled
+            && let Some(EliminationShape::Project(field)) = shape.elimination
+            && let Some(of) = check.state.region.neutrals[neutral.0].eliminated()
+        {
+            let opened = check.weak_head(of)?;
+            let written = matches!(check.shape(opened)?.0, Shape::Tuple(_))
+                || check.state.constructor_of(&check.run, opened)?.is_some();
+            if written {
+                let value = check.field_of(opened, field)?;
+                return self.value(check, value);
+            }
+        }
         // A `match` on a variable that now stands for a value is written
         // over the variable, before anything of the value is written.
         if let Some(EliminationShape::Match(closure)) = shape.elimination

@@ -21,7 +21,11 @@
 //! LUS7001, a panic or a bound reached is a failure wherever the program
 //! itself did not give it. Lines are not compared, since a rewrite moves
 //! them; a diagnostic in text a rewrite wrote belongs to the statement
-//! the text stands in.
+//! the text stands in. Each message says the same of the values it names,
+//! the data of the diagnostic, since a message is a function of the value
+//! and a rewrite changes how a value is spelled, not what it is; but for
+//! a rewrite that gives a type a name, which a message may call it by
+//! (`Expectation::SameCodes`).
 //!
 //! On a failure the sites of the rewrite are halved while one half still
 //! fails (Zeller and Hildebrandt, "Simplifying and isolating
@@ -708,6 +712,8 @@ impl Stage {
 #[derive(PartialEq, Eq, Default)]
 struct Answer {
     codes: BTreeSet<(usize, usize, Code)>,
+    /// The same, each with the data of its message.
+    data: BTreeSet<(usize, usize, Code, String)>,
     not_checked: BTreeSet<(bool, String)>,
 }
 
@@ -776,6 +782,27 @@ fn answer(stage: &Stage, checked: &Checked<'_>, statements: &Statements) -> Answ
             },
         )
         .collect();
+    let data = checked
+        .report
+        .diagnostics()
+        .iter()
+        .map(
+            |diagnostic| match origin_of(stage, checked, diagnostic.place) {
+                Some((file, place)) => (
+                    file,
+                    statements.at(file, place),
+                    diagnostic.code,
+                    format!("{:?}", diagnostic.message.data()),
+                ),
+                None => (
+                    usize::MAX,
+                    0,
+                    diagnostic.code,
+                    format!("{:?}", diagnostic.message.data()),
+                ),
+            },
+        )
+        .collect();
     let not_checked = checked
         .report
         .not_checked()
@@ -787,7 +814,11 @@ fn answer(stage: &Stage, checked: &Checked<'_>, statements: &Statements) -> Answ
             (left.imports, name.to_owned())
         })
         .collect();
-    Answer { codes, not_checked }
+    Answer {
+        codes,
+        data,
+        not_checked,
+    }
 }
 
 /// Checks a stage. A panic of the compiler is a failure with its
@@ -834,7 +865,7 @@ fn compare<'stage>(
         }
     };
     let after = answer(stage, &checked, statements);
-    let Expectation::Same = expectation;
+    let data = expectation == Expectation::Same;
     let mut differences = Vec::new();
     let mut differs = |statement: &str, reported: Option<Code>, said: String| {
         differences.push(Difference {
@@ -855,6 +886,18 @@ fn compare<'stage>(
             None,
             format!("`{name}`: {code} was reported, and is not"),
         );
+    }
+    // Where the codes agree, each message says the same of the values it
+    // names.
+    if data && after.codes == before.codes {
+        for (file, statement, code, said) in after.data.difference(&before.data) {
+            let name = statements.name(*file, *statement);
+            differs(
+                name,
+                Some(*code),
+                format!("`{name}`: {code} says {said}, which it did not"),
+            );
+        }
     }
     for (_, name) in after.not_checked.difference(&before.not_checked) {
         differs(name, None, format!("`{name}` is not checked, and was"));
@@ -1261,9 +1304,12 @@ impl Original {
                 } else {
                     sites.len()
                 };
-                met.expect(&rewrites, second.expects(), count, &|chosen| {
-                    stage.apply(*second, &sites, chosen)
-                });
+                met.expect(
+                    &rewrites,
+                    first.expects().and(second.expects()),
+                    count,
+                    &|chosen| stage.apply(*second, &sites, chosen),
+                );
             }
         }
         met.outcome

@@ -25,14 +25,12 @@ use crate::operators::{InTable, is_former, key_of};
 use crate::roles::Role;
 
 /// The view of a type: the instance applied, a value of `View(T, N)`,
-/// that instance opened to its fields, and `T` and `N`. A proof names the
-/// instance; the type of a hypothesis is written over its fields, so a
-/// message gives the number and the range as the view states them, as
-/// `natural(x) < power_of_two(bits(.Bits8))`.
+/// and `T` and `N`. A message writes a field of it as what the instance
+/// holds there (`quote_settled`), as `natural(x) <
+/// power_of_two(bits(.Bits8))`.
 #[derive(Clone, Copy)]
 pub(crate) struct ViewOf {
     pub(crate) view: Value<Unknown>,
-    pub(crate) opened: Value<Unknown>,
     pub(crate) of: Value<Unknown>,
     pub(crate) system: Value<Unknown>,
 }
@@ -82,10 +80,8 @@ pub(crate) fn view_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<
     if !matches!(check.numeric(system)?, Numeric::Natural | Numeric::Integer) {
         return Ok(None);
     }
-    let opened = check.weak_head(view)?;
     Ok(Some(ViewOf {
         view,
-        opened,
         of: type_,
         system,
     }))
@@ -106,11 +102,7 @@ pub(crate) fn lemma(
     let target = check.run_mut().import(block, member);
     let mut given = vec![view.of, view.system, view.view];
     given.extend_from_slice(values);
-    let Ok((proof, _)) = check.applied(luminus_kernel::Callee::Member(target), &given) else {
-        return Ok(None);
-    };
-    given[2] = view.opened;
-    let Ok((_, type_)) = check.applied(luminus_kernel::Callee::Member(target), &given) else {
+    let Ok((proof, type_)) = check.applied(luminus_kernel::Callee::Member(target), &given) else {
         return Ok(None);
     };
     Ok(Some((proof, type_)))
