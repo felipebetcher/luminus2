@@ -27,7 +27,7 @@
 //! where the arguments of a pair do not come out.
 
 use luminus_kernel::{
-    BinderPart, Binds, DefaultPart, Expected, Fresh, Refusal, Step, Typed, Value, Wrong,
+    BinderPart, Binds, DefaultPart, Expected, Fresh, Refusal, Shape, Step, Typed, Value, Wrong,
 };
 use luminus_syntax::{Node, Pattern};
 use luminus_terms::{Kind, Unknown};
@@ -188,13 +188,47 @@ fn cast_over<'s>(
             applied(check, function, to_side)
         },
         |check| {
-            check.ap(
-                Fresh::NEW,
-                |check| again(check),
-                |check, asked| Ok::<_, Stop>(check.written_back(from_side, asked)?),
-                |check, asked| Ok(check.written_back(to_side, asked)?),
-                |check| proved(check, proof),
-            )
+            // EXPERIMENT: the proof is a call of the library's congruence,
+            // at the family, and no form of the kernel.
+            let subject = check.subject();
+            let Some(lemma) =
+                crate::expression::role_mention(check, crate::roles::Role::Congruence)?
+            else {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            };
+            let family_type = family
+                .get()
+                .ok_or(luminus_kernel::Wrong::Malformed)?
+                .type_();
+            let mut telescope = check.telescope(family_type)?;
+            check.bind(&mut telescope)?;
+            let sort = check.result(&telescope)?;
+            // The proof is of the two sides in either order, and the
+            // cast takes its own in either: the lemma is called in the
+            // order the proof states.
+            let mut sides = (from_side, to_side);
+            if let Some(stated) = check.type_of_waiting(proof)?
+                && let (Shape::Rigid(_, Some(arguments)), _) = {
+                    let weak = check.weak_head(stated)?;
+                    check.shape(weak)?
+                }
+                && arguments.count() == 3
+            {
+                let left = check.argument_at(arguments, 1)?;
+                if !check.converts_as_it_stands(left, from_side)? {
+                    sides = (to_side, from_side);
+                }
+            }
+            check.call(Fresh::NEW, lemma, &subject, 6, |check, parameter| {
+                Ok::<_, Stop>(match parameter.position {
+                    0 => check.written_back(of, parameter.expected)?,
+                    1 => check.written_back(sort, parameter.expected)?,
+                    2 => again(check)?,
+                    3 => check.written_back(sides.0, parameter.expected)?,
+                    4 => check.written_back(sides.1, parameter.expected)?,
+                    _ => proved(check, proof)?,
+                })
+            })
         },
         value,
     )
