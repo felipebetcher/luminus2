@@ -74,6 +74,12 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
             Wrong::TupleUnexpected,
             Check::check_tuple,
         )
+        .spine(
+            EliminationKind::Project,
+            "two fields of what waits",
+            false,
+            Check::same_projected,
+        )
         .fields(
             crate::rules::convert::Compared::TupleType,
             "the fields of a tuple type",

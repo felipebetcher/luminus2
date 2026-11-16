@@ -24,7 +24,8 @@ use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::Typed;
 use crate::rules::typing::Telescope;
 use crate::rules::value::{
-    Arguments, ClosureNode, Elimination, EliminationKind, Environment, RigidNode, Value, ValueKind,
+    Arguments, ClosureNode, Elimination, EliminationKind, Environment, NeutralNode, RigidNode,
+    Value, ValueKind,
 };
 
 /// What a rule of typing answers.
@@ -133,6 +134,34 @@ pub(crate) type Fields<'s, R> = fn(
     Value<<R as Run<'s>>::Unknown>,
 ) -> Result<Option<crate::rules::typing::Record>, Wrong>;
 
+/// Whether what eliminates two values that wait is the same, where
+/// the two eliminations are of one kind: the last step of comparing
+/// two spines.
+pub(crate) type SameSpine<'s, R> =
+    fn(
+        &mut Check<'s, R>,
+        NeutralNode<<R as Run<'s>>::Unknown>,
+        NeutralNode<<R as Run<'s>>::Unknown>,
+        Mode,
+    ) -> Result<crate::rules::run::Conversion<<R as Run<'s>>::Unknown>, Wrong>;
+
+/// How two eliminations of one kind are compared.
+pub(crate) struct Spine<'s, R: Run<'s>> {
+    /// Whether what the two wait on is compared as two values, so that
+    /// two proofs are one whatever their heads; otherwise the two are
+    /// of one head, compared from the head outward.
+    pub(crate) by_value: bool,
+    pub(crate) rule: SameSpine<'s, R>,
+}
+
+impl<'s, R: Run<'s>> Clone for Spine<'s, R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<'s, R: Run<'s>> Copy for Spine<'s, R> {}
+
 /// A rule in the table: whose it is, what it is about, its name, and
 /// what runs.
 #[derive(Clone, Copy)]
@@ -222,6 +251,7 @@ pub(crate) struct Table<'s, R: Run<'s>> {
     sees: Pairs<ValueKind, Sees<'s, R>, { ValueKind::COUNT }>,
     decides: Pairs<Compared, Same<'s, R>, { Compared::COUNT }>,
     fields: Slots<Compared, Fields<'s, R>, { Compared::COUNT }>,
+    spines: Slots<EliminationKind, Spine<'s, R>, { EliminationKind::COUNT }>,
 }
 
 /// The rules of an extension. A rule about what another rule of the
@@ -242,6 +272,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
             sees: [[None; ValueKind::COUNT]; ValueKind::COUNT],
             decides: [[None; Compared::COUNT]; Compared::COUNT],
             fields: [None; Compared::COUNT],
+            spines: [None; EliminationKind::COUNT],
         }
     }
 
@@ -427,6 +458,22 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self
     }
 
+    /// With the rule that compares two eliminations of a kind, of two
+    /// values that wait.
+    #[must_use]
+    pub(crate) const fn spine(
+        mut self,
+        by: EliminationKind,
+        name: &'static str,
+        by_value: bool,
+        rule: SameSpine<'s, R>,
+    ) -> Self {
+        let rule = Spine { by_value, rule };
+        let rule = one(self.extension, by, by as usize, name, rule);
+        self.spines = joined(self.spines, rule);
+        self
+    }
+
     /// With the rules of another extension.
     #[must_use]
     pub(crate) const fn with(mut self, other: Self) -> Self {
@@ -439,6 +486,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self.sees = joined_pairs(self.sees, other.sees);
         self.decides = joined_pairs(self.decides, other.decides);
         self.fields = joined(self.fields, other.fields);
+        self.spines = joined(self.spines, other.spines);
         self
     }
 
@@ -503,6 +551,11 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     }
 
     #[inline]
+    pub(crate) fn spine_of(&self, by: EliminationKind) -> Option<Spine<'s, R>> {
+        self.spines[by as usize].map(|slot| slot.rule)
+    }
+
+    #[inline]
     pub(crate) fn fields_of(&self, of: Compared) -> Option<Fields<'s, R>> {
         self.fields[of as usize].map(|slot| slot.rule)
     }
@@ -545,6 +598,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         kind(&mut listed, "call of ", &self.call_type, |_| "types a call");
         kind(&mut listed, "two ", &self.same, |_| "compares");
         kind(&mut listed, "type of head ", &self.fields, |_| "fields");
+        kind(&mut listed, "two ", &self.spines, |_| "compares waiting");
         // A rule that decides is listed once, with the pairs it is of.
         let mut decided: Vec<(&'static str, &'static str, Vec<String>)> = Vec::new();
         for slot in self.decides.iter().flatten().flatten() {

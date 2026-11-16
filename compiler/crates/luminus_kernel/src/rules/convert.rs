@@ -161,7 +161,8 @@ use crate::rules::spine::{DefinitionCalled, Spine, Stepped};
 use crate::rules::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 
 use crate::rules::value::{
-    Arguments, Closure, Elimination, Environment, Global, Head, LiteralNode, Neutral, Value,
+    Arguments, Closure, Elimination, Environment, Global, Head, LiteralNode, Neutral, NeutralNode,
+    Value,
 };
 
 /// That two values differ whatever is solved later: only
@@ -2501,11 +2502,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // What two `match`es wait on is compared as two values, so two
         // proofs are one whatever their heads; any other elimination is
         // of one head, compared from the head outward.
-        let by_value = matches!(
-            (left.elimination, right.elimination),
-            (Some(Elimination::Match(_)), Some(Elimination::Match(_)))
-                | (Some(Elimination::Take(..)), Some(Elimination::Take(..)))
-        );
+        // The rule of the two eliminations, where they are of one kind.
+        let spine = match (left.elimination, right.elimination) {
+            (Some(one), Some(other)) if one.kind() == other.kind() => {
+                law::<R>().spine_of(one.kind())
+            }
+            _ => None,
+        };
+        let by_value = spine.is_some_and(|spine| spine.by_value);
         let before = if by_value {
             let (left, right) = (
                 left.eliminated().ok_or(Wrong::Malformed)?,
@@ -2554,40 +2558,103 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if before.differs() {
             return Ok(before);
         }
-        let last = match (left.elimination, right.elimination) {
-            (None, None) => Conversion::Equal,
-            (Some(Elimination::Apply(given)), Some(Elimination::Apply(right))) => {
-                // The arguments a definition is called on first are at
-                // the binders it declares.
-                let skipped = match (left.head, left.of) {
-                    (Head::Definition(mention), Some(of))
-                        if self.state.region.neutrals[of.0].of.is_none() =>
-                    {
-                        self.skipped_positions(mention.global(), given.count)?
-                    }
-                    _ => None,
-                };
-                self.compare_arguments(given, right, given.count, mode, skipped)?
-            }
-            (Some(Elimination::Match(closure)), Some(Elimination::Match(other))) => {
-                let waited = left.eliminated().ok_or(Wrong::Malformed)?;
-                self.compare_matches(closure, other, 0, Some(waited), mode)?
-            }
-            (Some(Elimination::Take(closure, stopped)), Some(Elimination::Take(other, at))) => {
-                let waited = left.eliminated().ok_or(Wrong::Malformed)?;
-                self.compare_takes((closure, stopped), (other, at), waited, mode)?
-            }
-            (Some(Elimination::Project(left)), Some(Elimination::Project(right))) => {
-                self.equal_if(left == right)
-            }
-            // The type of the address of a field is that of the field of
-            // the record at the address: the two addresses compare by it.
-            (Some(Elimination::Address(_, left)), Some(Elimination::Address(_, right))) => {
-                self.equal_if(left == right)
-            }
+        let last = match (left.elimination, right.elimination, spine) {
+            (None, None, _) => Conversion::Equal,
+            (_, _, Some(spine)) => (spine.rule)(self, left, right, mode)?,
             _ => self.different(),
         };
         Ok(before.and(last))
+    }
+
+    /// Two calls that wait: the arguments, but those declared of a
+    /// proposition where a definition is called on them first.
+    pub(crate) fn same_applied(
+        &mut self,
+        left: NeutralNode<R::Unknown>,
+        right: NeutralNode<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Conversion<R::Unknown>> {
+        let (Some(Elimination::Apply(given)), Some(Elimination::Apply(other))) =
+            (left.elimination, right.elimination)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        // The arguments a definition is called on first are at the
+        // binders it declares.
+        let skipped = match (left.head, left.of) {
+            (Head::Definition(mention), Some(of))
+                if self.state.region.neutrals[of.0].of.is_none() =>
+            {
+                self.skipped_positions(mention.global(), given.count)?
+            }
+            _ => None,
+        };
+        self.compare_arguments(given, other, given.count, mode, skipped)
+    }
+
+    /// Two `match`es that wait on one value: by their branches.
+    pub(crate) fn same_matched(
+        &mut self,
+        left: NeutralNode<R::Unknown>,
+        right: NeutralNode<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Conversion<R::Unknown>> {
+        let (Some(Elimination::Match(closure)), Some(Elimination::Match(other))) =
+            (left.elimination, right.elimination)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let waited = left.eliminated().ok_or(Wrong::Malformed)?;
+        self.compare_matches(closure, other, 0, Some(waited), mode)
+    }
+
+    /// Two sequences that wait at a statement that takes one value
+    /// apart.
+    pub(crate) fn same_taken(
+        &mut self,
+        left: NeutralNode<R::Unknown>,
+        right: NeutralNode<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Conversion<R::Unknown>> {
+        let (Some(Elimination::Take(closure, stopped)), Some(Elimination::Take(other, at))) =
+            (left.elimination, right.elimination)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let waited = left.eliminated().ok_or(Wrong::Malformed)?;
+        self.compare_takes((closure, stopped), (other, at), waited, mode)
+    }
+
+    /// Two fields of what waits: the same field.
+    pub(crate) fn same_projected(
+        &mut self,
+        left: NeutralNode<R::Unknown>,
+        right: NeutralNode<R::Unknown>,
+        _mode: Mode,
+    ) -> Answer<Conversion<R::Unknown>> {
+        let (Some(Elimination::Project(left)), Some(Elimination::Project(right))) =
+            (left.elimination, right.elimination)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        Ok(self.equal_if(left == right))
+    }
+
+    /// Two addresses of a field of what waits. The type of the address
+    /// of a field is that of the field of the record at the address:
+    /// the two addresses compare by it.
+    pub(crate) fn same_addressed(
+        &mut self,
+        left: NeutralNode<R::Unknown>,
+        right: NeutralNode<R::Unknown>,
+        _mode: Mode,
+    ) -> Answer<Conversion<R::Unknown>> {
+        let (Some(Elimination::Address(_, left)), Some(Elimination::Address(_, right))) =
+            (left.elimination, right.elimination)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        Ok(self.equal_if(left == right))
     }
 
     /// Compares the first `count` arguments of two runs, but those at

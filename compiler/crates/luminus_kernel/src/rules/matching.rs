@@ -105,6 +105,12 @@ pub struct Matches;
 impl<'s, R: Run<'s>> Extension<'s, R> for Matches {
     // The scrutinee is entered with the `match` waiting for its value.
     const RULES: Table<'s, R> = Table::<'s, R>::of("matches")
+        .spine(
+            crate::rules::value::EliminationKind::Match,
+            "two matches that wait on one value",
+            true,
+            Check::same_matched,
+        )
         .fields(
             crate::rules::convert::Compared::Rigid,
             "the fields of a `type` of one constructor",

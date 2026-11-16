@@ -59,6 +59,12 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Functions {
                 state.apply(run, value, arguments)
             },
         )
+        .spine(
+            EliminationKind::Apply,
+            "two calls that wait",
+            false,
+            Check::same_applied,
+        )
         .decides(
             &[crate::rules::convert::Compared::Over],
             &[crate::rules::convert::Compared::Over],

@@ -135,6 +135,12 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
         )
         // The address of a field is the address it is of and a step:
         // nothing opens it.
+        .spine(
+            EliminationKind::Address,
+            "two addresses of a field of what waits",
+            false,
+            Check::same_addressed,
+        )
         .eliminates(
             EliminationKind::Address,
             "the address of a field of an address",

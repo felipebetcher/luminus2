@@ -24,6 +24,12 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Sequences {
                 .frame(closure.environment, statements.slots() as usize);
             state.sequence_from(run, closure, frame, 0, None, None)
         })
+        .spine(
+            EliminationKind::Take,
+            "two sequences that wait at a statement that takes one value apart",
+            true,
+            Check::same_taken,
+        )
         .eliminates(
             EliminationKind::Take,
             "a sequence given the value a statement takes apart",
