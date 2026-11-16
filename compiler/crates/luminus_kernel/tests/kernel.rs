@@ -621,6 +621,51 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
 }
 
 #[test]
+fn a_part_walked_apart_is_taken_or_given_up() {
+    let trial = Trial {
+        writer: Writer::default(),
+        blocks: &[],
+        terms: Map::default(),
+    };
+    let mut check = Check::new(trial, Region::new(), Limits::default());
+    // Dropped, its events would be counted nowhere: a fault of the driver.
+    let dropped = check
+        .walked_apart(|check| {
+            // An event logged: a subject no rule takes stands as nothing.
+            let _subject = check.subject();
+            check.sort(Fresh::NEW, None, false)
+        })
+        .unwrap();
+    drop(dropped);
+    assert!(matches!(check.settle(), Err(Wrong::Unplaced)));
+
+    // Given up, they stand nowhere, said so.
+    let given_up = check
+        .walked_apart(|check| {
+            // An event logged: a subject no rule takes stands as nothing.
+            let _subject = check.subject();
+            check.sort(Fresh::NEW, None, false)
+        })
+        .unwrap();
+    check.given_up(given_up.part());
+    assert!(check.settle().is_ok());
+
+    // Walked aside, they stand nowhere at once, and the answer is the
+    // walk's alone.
+    let sort = check
+        .aside(|check| {
+            // An event logged: a subject no rule takes stands as nothing.
+            let _subject = check.subject();
+            check
+                .sort(Fresh::NEW, None, false)
+                .map(|typed| typed.type_())
+        })
+        .unwrap();
+    assert!(matches!(sort, Value::Sort(..)));
+    assert!(check.settle().is_ok());
+}
+
+#[test]
 fn a_frozen_block_reads_as_it_was_written() {
     let mut kernel = Kernel::default();
     let naturals = naturals(&mut kernel);

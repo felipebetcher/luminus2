@@ -640,9 +640,7 @@ pub(super) fn same_argument(
     if computed(check, theirs)? && computed(check, asked)? {
         return Ok(Same::Apart);
     }
-    check
-        .apart(|check| decided(check, node, of, theirs, asked, apart))
-        .0
+    check.aside(|check| decided(check, node, of, theirs, asked, apart))
 }
 
 /// Whether a value is closed and computes to a form at its head.

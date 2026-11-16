@@ -500,18 +500,19 @@ fn operand(
 ) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
     use crate::elaboration::Tried;
     let tried = crate::elaboration::attempt(check, |check| {
-        let walked = check.walked_apart(|check| match type_ {
-            Some(type_) => {
-                let written = check.written_typed(type_)?;
-                let expected = check.as_expected(&written)?;
-                crate::expression::check_against(check, node, expected)
-            }
-            None => crate::expression::infer(check, node),
-        });
-        let read = walked.and_then(|walked| {
-            let typed = walked.part();
+        // The operand is read for its value, which the measure writes:
+        // its walk stands in no term.
+        let read = check.aside(|check| {
+            let typed = match type_ {
+                Some(type_) => {
+                    let written = check.written_typed(type_)?;
+                    let expected = check.as_expected(&written)?;
+                    crate::expression::check_against(check, node, expected)
+                }
+                None => crate::expression::infer(check, node),
+            }?;
             let value = check.value(&typed)?;
-            Ok((value, typed.type_()))
+            Ok::<_, crate::elaboration::Stop>((value, typed.type_()))
         });
         Ok(match read {
             Ok(read) => Tried::Kept(read),

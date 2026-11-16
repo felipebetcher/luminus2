@@ -458,6 +458,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut events = std::mem::take(&mut self.count.events);
         let captures = std::mem::take(&mut self.count.captures);
         self.count.restart();
+        if let Err(wrong) = walks_placed(&events) {
+            events.clear();
+            self.count.events = events;
+            self.count.faults.clear();
+            return Err(wrong);
+        }
         let mut replay = Replay {
             paths: Paths::new(),
             closed: Closed::new(events.len()),
@@ -816,7 +822,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 each_checked!(replay, self, event(events, index))?;
             }
             // Read by the loop of the replay.
-            Event::Splice { .. } | Event::Spliced { .. } => {}
+            Event::Splice { .. } | Event::Spliced { .. } | Event::Nowhere { .. } => {}
         }
         Ok(())
     }
@@ -976,6 +982,55 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 /// program, so a part the checker computes may mention it wherever it
 /// was bound. None where it is closed where its value, or what it is a
 /// field of, is.
+/// Whether each part walked apart or later was placed once: the events
+/// of each `Spliced` head that logged any are replayed by one `Splice`,
+/// or stand nowhere by one `Nowhere`, and each part marked to be walked
+/// later was walked. A walk inside one that stands nowhere stands nowhere
+/// with it. A part a driver walked apart and then dropped would leave its
+/// uses counted nowhere and the term it wrote in no node; one placed
+/// twice would count them twice. O(the events).
+///
+/// # Errors
+///
+/// `Unplaced`.
+fn walks_placed<U, P>(events: &[Event<U, P>]) -> Result<(), Wrong> {
+    let mut placed: Set<u32> = Set::default();
+    // How many spans that stand nowhere begin, less how many end, at
+    // each event: a sum above zero is inside one.
+    let mut nowhere = vec![0i32; events.len() + 1];
+    for event in events {
+        match *event {
+            // Marked by `later` and never walked.
+            Event::Splice { start: 0, end: 0 } => return Err(Wrong::Unplaced),
+            Event::Splice { start, end } if start != end && !placed.insert(start) => {
+                return Err(Wrong::Unplaced);
+            }
+            Event::Nowhere { start } => {
+                if !placed.insert(start) {
+                    return Err(Wrong::Unplaced);
+                }
+                let Some(Event::Spliced { count }) = events.get(start as usize - 1) else {
+                    return Err(Wrong::Unplaced);
+                };
+                nowhere[start as usize] += 1;
+                nowhere[(start + count) as usize] -= 1;
+            }
+            _ => {}
+        }
+    }
+    let mut inside = 0;
+    for (head, event) in events.iter().enumerate() {
+        inside += nowhere[head];
+        if inside == 0
+            && matches!(event, Event::Spliced { count } if *count > 0)
+            && !placed.contains(&(head as u32 + 1))
+        {
+            return Err(Wrong::Unplaced);
+        }
+    }
+    Ok(())
+}
+
 fn closed_by_origin<U>(origin: Origin<U>) -> Option<bool> {
     match origin {
         Origin::Made

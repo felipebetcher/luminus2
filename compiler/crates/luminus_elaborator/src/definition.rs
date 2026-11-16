@@ -1918,7 +1918,7 @@ fn definition_of<'s>(
                 )
             })
             .and_then(|written| {
-                check.defined(&subject, &written.typed);
+                check.defined(&subject, &written.typed)?;
                 finish(check, first).map(|()| written)
             });
         check.caller_ends();
@@ -1939,7 +1939,7 @@ fn definition_of<'s>(
     let walked = check
         .definition_walked(|check| infer(check, value))
         .and_then(|typed| {
-            check.defined(&subject, &typed);
+            check.defined(&subject, &typed)?;
             finish(check, first)?;
             // The type found is the declared type of the member.
             let found = typed.type_();

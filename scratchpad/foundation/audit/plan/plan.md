@@ -53,6 +53,14 @@ instances.
    (`front::named` and its kin) keeps its uses where it was walked:
    a binder there holds a value as a name of its type does, and an
    erased one binds nothing in front (`tests/actions/calls.lus`).
+   A walk whose effects outlive a part it dropped is refused where its
+   statement is replayed: a part walked apart is taken by a rule once,
+   given up (`Check::given_up`), or walked `aside` as a question, and
+   the replay says `Unplaced` of any other (`replay.rs`,
+   `walks_placed`). Its first finds: the value of a top-level
+   definition was never taken, a walk apart that gave a part walked
+   apart lost the inner one, and a walk taken up wrote its kept part
+   with no place.
    Units 40, 41 and 42 stand on it.
 3. **The cost follows what is read.** Measured on one machine of 4
    cores, the morning of November 15 against `main` that evening:

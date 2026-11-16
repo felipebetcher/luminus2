@@ -76,6 +76,8 @@ What crosses between a rule and a driver is made by a rule
 and where it was walked, which no driver can write. A rule takes a part
 only where it was walked, or where a walk apart says its uses stand, and
 a part stands twice only where nothing is counted (`Check::again`). A
+part walked apart is taken once or given up, which the replay of the
+count checks (`Unplaced`). A
 part is not `Send` and a closure a rule calls is, so a part walked
 before the rule entered its position cannot be handed in by a closure;
 the few that cross one are a `Walked`, named where they do. The

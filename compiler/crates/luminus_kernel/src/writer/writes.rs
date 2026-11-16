@@ -511,7 +511,8 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ///
     /// # Errors
     ///
-    /// `Misplaced` where the part was not written in the unknown's scope.
+    /// `Misplaced` where the part was not written in the unknown's scope,
+    /// and `Unplaced` where it holds events of a walk apart not placed.
     pub fn fill_unknown(
         &mut self,
         unknown: Unknown,
@@ -519,6 +520,11 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ) -> Result<(), Refusal<Unknown>> {
         if part.depth() != self.run.writing().builder.unknown_depth(unknown) {
             return Err(Wrong::Misplaced.into());
+        }
+        // The walk that gives it placed its events where it stood
+        // (`Check::taken_up`): none are left to stand here.
+        if part.made.apart.is_some_and(|apart| !apart.is_empty()) {
+            return Err(Wrong::Unplaced.into());
         }
         let term = self.with_its_type(unknown, part.term());
         self.solve_unknown(unknown, term);

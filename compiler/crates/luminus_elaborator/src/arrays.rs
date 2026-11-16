@@ -197,8 +197,12 @@ pub(crate) fn repeated(
         return sized(check, node, walked, array).map(Some);
     }
     let natural = natural_expected(check, node)?;
-    let length = check.walked_apart(|check| check_against(check, count, natural))?;
-    let length = check.value(&length.part())?;
+    // The count is read for its value, which the type of the array
+    // holds: its walk stands in no term that runs.
+    let length = check.aside(|check| {
+        let length = check_against(check, count, natural)?;
+        Ok::<_, Stop>(check.value(&length)?)
+    })?;
     let Some(words) = check.closed_natural(length)? else {
         // A count a key gives is closed in each copy, where the array is
         // its list; here it is the array at that count, which the kernel

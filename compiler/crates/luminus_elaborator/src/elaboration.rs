@@ -1557,6 +1557,10 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
                 Code::CompilerFault,
                 "the checker gave a rule a part walked in another place",
             ),
+            Wrong::Unplaced => (
+                Code::CompilerFault,
+                "the checker walked a part apart and then neither gave it to a rule nor gave it up",
+            ),
             Wrong::Unread => (
                 Code::CompilerFault,
                 "the checker wrote a part of a proof its rule does not read",

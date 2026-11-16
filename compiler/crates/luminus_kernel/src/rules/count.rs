@@ -726,6 +726,13 @@ pub(crate) enum Event<U, P> {
     Spliced {
         count: u32,
     },
+    /// The events of a part walked apart from `start` stand nowhere: it
+    /// was taken where nothing is counted, or given up
+    /// (`Check::given_up`). Each part walked apart is placed once, by a
+    /// `Splice` or by this.
+    Nowhere {
+        start: u32,
+    },
 }
 
 /// The first event of the walk of the value of a statement, where one is
@@ -1334,7 +1341,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Typed<R::Unknown>, E> {
         let entry = self.enter_constant(type_, Computes::WhereFree);
         let mark = self.raised();
-        let value = self.definition_walked(value);
+        // The value stands in the position entered for it, its events
+        // there where it was walked apart. What it holds that may not end
+        // is the definition's to state (`holds.rs`).
+        let value = self.definition_walked(value).and_then(|value| {
+            self.take_place(&value)
+                .map_err(|wrong| E::from(Refusal::Wrong(wrong)))?;
+            Ok(value)
+        });
         if let Ok(value) = &value
             && let Ok(computed) = self.value(value)
         {
@@ -1416,11 +1430,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The same rule where the type was found from the value: the driver
     /// walked the value as `subject`, inside `definition_walked`.
-    pub fn defined(&mut self, subject: &Subject, typed: &Typed<R::Unknown>) {
+    pub fn defined(&mut self, subject: &Subject, typed: &Typed<R::Unknown>) -> Result<(), Wrong> {
+        self.take_place(typed)?;
         let type_ = typed.type_();
         let value = self.value(typed).ok();
         self.take_subject(subject, SubjectKind::Computed { type_, value });
         self.nothing_runs_since(subject.1);
+        Ok(())
     }
 
     /// Enters a position where nothing is counted.
@@ -1860,7 +1876,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// where `stands` is told the answer. A tuple that makes its own type
     /// walks its fields to find their types, and each stands in its
     /// field once the type is made. O(1) beside the walk.
-    pub fn apart<T>(&mut self, walk: impl FnOnce(&mut Self) -> T + Send) -> (T, Apart) {
+    pub(crate) fn apart<T>(&mut self, walk: impl FnOnce(&mut Self) -> T + Send) -> (T, Apart) {
         let head = self.count.events.len();
         self.count.events.push(Event::Spliced { count: 0 });
         let answer = walk(self);
@@ -1882,15 +1898,52 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Apart { start: at, end: at }
     }
 
-    /// Says that a part walked apart stands here.
-    pub fn stands(&mut self, apart: Apart) {
-        if self.count.erased == 0 && apart.start != apart.end {
-            let splice = self.count.events.len() as u32;
-            self.count.events.push(Event::Splice {
-                start: apart.start,
-                end: apart.end,
-            });
-            self.count.splices.insert(apart.start, splice);
+    /// Walks what stands nowhere: a question a search asks, as whether
+    /// a proof is found, whose events are none of the term written. They
+    /// are placed nowhere at once, and its uses are spent on no path.
+    /// O(1) beside the walk, and the locals it used.
+    pub fn aside<T>(&mut self, walk: impl FnOnce(&mut Self) -> T + Send) -> T {
+        let (answer, apart) = self.apart(walk);
+        self.placed_nowhere(apart);
+        answer
+    }
+
+    /// Says that a part walked apart stands here: its events are
+    /// replayed here, or nowhere where nothing is counted.
+    pub(crate) fn stands(&mut self, apart: Apart) {
+        if apart.is_empty() {
+            return;
+        }
+        if self.count.erased > 0 {
+            self.placed_nowhere(apart);
+            return;
+        }
+        let splice = self.count.events.len() as u32;
+        self.count.events.push(Event::Splice {
+            start: apart.start,
+            end: apart.end,
+        });
+        self.count.splices.insert(apart.start, splice);
+    }
+
+    /// Says that the events of a part walked apart stand nowhere, and
+    /// that the uses it logged are none on any path (`spent`). O(the
+    /// locals it used and their uses).
+    pub(crate) fn placed_nowhere(&mut self, apart: Apart) {
+        if apart.is_empty() {
+            return;
+        }
+        // The event is no part of the walk in work: it marks the walk
+        // apart as placed, wherever the walk stands now.
+        self.count
+            .events
+            .push(Event::Nowhere { start: apart.start });
+        for event in &self.count.events[apart.start as usize..apart.end as usize] {
+            if let Event::Use { local, .. } = event
+                && let Some(uses) = self.count.uses.get_mut(local)
+            {
+                uses.retain(|&(event, _)| event < apart.start || event >= apart.end);
+            }
         }
     }
 

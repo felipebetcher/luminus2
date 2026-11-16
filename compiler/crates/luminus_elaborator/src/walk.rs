@@ -215,7 +215,8 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
         let under = crate::elaboration::stand_under(check, refined);
         let resumed = check.resume(&walk.later, walk.step, |check, step| {
             let around = check.raised();
-            let outcome = crate::front::closed(check, |check| step.go_on(check, forced));
+            let outcome = crate::front::closed(check, |check| step.go_on(check, forced))
+                .map(|(typed, found)| (check.taken_up(typed), found));
             let members = check.undecided_since(around).to_vec();
             (outcome, members)
         });

@@ -2481,6 +2481,9 @@ pub(crate) fn match_on<'s>(
     }
     let sides = (scrutinee_type, scrutinee_value);
     if let Some(cast) = transport(check, node, &rows, sides, expected)? {
+        // The cast holds the proof as its value written back, where
+        // nothing is counted: the walk of the scrutinee stands nowhere.
+        check.given_up(typed);
         return Ok(cast);
     }
     let value = (typed, scrutinee_value);

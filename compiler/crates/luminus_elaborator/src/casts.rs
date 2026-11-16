@@ -317,14 +317,12 @@ fn decided_equation(
     let Some(of) = of else {
         return Ok(None);
     };
-    let decided = check
-        .apart(|check| {
-            let Some(goal) = equation_goal(check, at_node(node), [of, one, other])? else {
-                return Ok(crate::deciders::Quietly::NoAnswer);
-            };
-            crate::deciders::quietly(check, goal, Some(at_node(node)), None)
-        })
-        .0?;
+    let decided = check.aside(|check| {
+        let Some(goal) = equation_goal(check, at_node(node), [of, one, other])? else {
+            return Ok(crate::deciders::Quietly::NoAnswer);
+        };
+        crate::deciders::quietly(check, goal, Some(at_node(node)), None)
+    })?;
     Ok(match decided {
         crate::deciders::Quietly::Proved(proof) => Some((Proof::Found(proof), of)),
         crate::deciders::Quietly::Blocked(_) => Some((Proof::Waits, of)),

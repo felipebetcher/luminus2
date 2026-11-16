@@ -935,14 +935,12 @@ pub(super) fn find_among(
 /// decided equality proves `Empty` where the search stands. Asked only
 /// where no token answers, so it costs nothing where one does.
 fn contradicts(check: &mut Ck<'_>, node: Node) -> Elab<bool> {
-    let decided = check
-        .apart(|check| {
-            let Some(empty) = crate::contents::library_value(check, Role::Empty, &[])? else {
-                return Ok::<_, Stop>(false);
-            };
-            Ok(matches!(prove(check, node, empty)?, Proved::Yes(_)))
-        })
-        .0?;
+    let decided = check.aside(|check| {
+        let Some(empty) = crate::contents::library_value(check, Role::Empty, &[])? else {
+            return Ok::<_, Stop>(false);
+        };
+        Ok(matches!(prove(check, node, empty)?, Proved::Yes(_)))
+    })?;
     Ok(decided)
 }
 

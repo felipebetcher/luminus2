@@ -570,7 +570,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(part.holding.clone())
     }
 
-    fn take_place(&mut self, part: &Typed<R::Unknown>) -> Result<(), Wrong> {
+    pub(crate) fn take_place(&mut self, part: &Typed<R::Unknown>) -> Result<(), Wrong> {
         // The mark of a cell in the frame is taken where its cell ends, or
         // where what `cell` gave is opened: nothing else holds one.
         if part.made.frame && !self.frame_taken {
@@ -658,7 +658,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Walked<R::Unknown>, E> {
-        let (walked, apart) = self.apart(walk);
+        let (walked, apart) = self.apart(|check| {
+            let typed = walk(check)?;
+            // A part the walk gives that was walked apart itself stands
+            // as the whole of this walk: its events are placed at its
+            // end, inside it.
+            if let Some(inner) = typed.made.apart {
+                check.stands(inner);
+            }
+            Ok(typed)
+        });
         let typed = walked?;
         Ok(Walked {
             term: typed.term,
@@ -670,6 +679,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             value: typed.value.get(),
             holding: typed.holding,
         })
+    }
+
+    /// A part a walk taken up gives, inside `resume`: it stands where the
+    /// walk stood, so the events of a part the walk kept from before,
+    /// walked apart, are placed here. The answer has none left to place,
+    /// and is written as the solution of its unknown (`fill_unknown`).
+    /// O(1).
+    pub fn taken_up(&mut self, mut part: Typed<R::Unknown>) -> Typed<R::Unknown> {
+        if let Some(apart) = part.made.apart.take() {
+            self.stands(apart);
+        }
+        part
+    }
+
+    /// Gives up a part that no rule takes: the events of its walk apart
+    /// stand nowhere, and its uses are spent on no path (`spent`). What
+    /// else the walk did stays: an unknown it made is one of its
+    /// statement, solved by a stage or said open where the statement
+    /// ends, as any other. A part walked apart is taken by a rule or
+    /// given up here, once: the replay refuses one that is neither
+    /// (`Wrong::Unplaced`). A part walked in place has no events to give
+    /// up. O(the locals the walk used and their uses).
+    pub fn given_up(&mut self, part: Typed<R::Unknown>) {
+        if let Some(apart) = part.made.apart {
+            self.placed_nowhere(apart);
+        }
     }
 
     /// The rule of a type that stands as the type expected: a term typed

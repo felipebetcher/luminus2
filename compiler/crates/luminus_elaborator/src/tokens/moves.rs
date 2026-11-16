@@ -58,24 +58,22 @@ pub(super) fn part_taken(
         Same::Stopped(spent) => return Err(budget(check, node, spent)),
         Same::Apart | Same::Doubt(_) => {}
     }
-    let below = check
-        .apart(|check| {
-            let Some(goal) = memory_value(check, Role::PartLess, &[wanted, has])? else {
-                return Ok::<_, Stop>(None);
-            };
-            Ok(match prove(check, node, goal)? {
-                Proved::Yes(proof) => Some(proof),
-                Proved::Stopped(spent) => return Err(budget(check, node, spent)),
-                // The part held may be more than the part asked once what
-                // it read is solved: no part is short, and the search,
-                // which cannot wait, stops with what it waited on.
-                Proved::Waits(on) => {
-                    return Err(crate::unify::waits_not_yet(check, on, at_node(node)));
-                }
-                Proved::No(_) => None,
-            })
+    let below = check.aside(|check| {
+        let Some(goal) = memory_value(check, Role::PartLess, &[wanted, has])? else {
+            return Ok::<_, Stop>(None);
+        };
+        Ok(match prove(check, node, goal)? {
+            Proved::Yes(proof) => Some(proof),
+            Proved::Stopped(spent) => return Err(budget(check, node, spent)),
+            // The part held may be more than the part asked once what
+            // it read is solved: no part is short, and the search,
+            // which cannot wait, stops with what it waited on.
+            Proved::Waits(on) => {
+                return Err(crate::unify::waits_not_yet(check, on, at_node(node)));
+            }
+            Proved::No(_) => None,
         })
-        .0?;
+    })?;
     let Some(below) = below else {
         return Err(part_short(check, node, asked, address, &held, position));
     };

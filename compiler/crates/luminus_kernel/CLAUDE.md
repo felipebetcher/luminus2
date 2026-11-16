@@ -64,7 +64,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   and the binders it was made under, and where it was walked; a rule
   takes it only there (`Check::take`, `Misplaced`), or where a walk
   apart says its events stand (`walked_apart`), and a part stands twice
-  only where nothing is counted (`again`). A part and a `Subject` are
+  only where nothing is counted (`again`). A part walked apart is taken
+  by a rule once or given up (`given_up`), and a question a search asks
+  for its answer alone is walked `aside`: the replay refuses a walk apart
+  that no `Splice` or `Nowhere` places, or that two do
+  (`replay.rs`, `walks_placed`, `Unplaced`), at the statement whose
+  walk dropped it. A part and a `Subject` are
   not `Send`, and a closure a rule calls to get a part is: so no such
   closure holds a part made before the rule entered its position, or a
   subject asked outside the region it writes in. A part that must cross
