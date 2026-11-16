@@ -65,6 +65,22 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.resume(later, (), |check, ()| walk(check)).0
     }
 
+    /// The event an event stands right after where the replay reads it:
+    /// the one before it, or, for the first event of a part walked apart
+    /// or later, the one before the splice that places the part. So the
+    /// subjects around a use are read where the use is counted. None at
+    /// the start of the log, and for a part not placed yet or placed
+    /// nowhere. O(the walks apart the event begins).
+    fn stands_after(&self, mut at: usize) -> Option<usize> {
+        loop {
+            let before = at.checked_sub(1)?;
+            match self.count.events[before] {
+                Event::Spliced { .. } => at = *self.count.splices.get(&(at as u32))? as usize,
+                _ => return Some(before),
+            }
+        }
+    }
+
     /// Whether a statement on the path to what is walked now opened
     /// `local` into names, one for each field: its fields are those
     /// names, and a search reads them and not the local. O(the uses of
@@ -87,11 +103,11 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                     continue 'uses;
                 }
             }
-            if let Some(before) = (event as usize).checked_sub(1)
-                && let Some(Event::EnterSubject {
+            if let Some(before) = self.stands_after(event as usize)
+                && let Event::EnterSubject {
                     kind: SubjectKind::Opened { .. },
                     ..
-                }) = self.count.events.get(before)
+                } = self.count.events[before]
             {
                 return true;
             }
@@ -174,7 +190,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             // of a part walked apart stands where its splice does.
             let mut read = Vec::new();
             let mut at = event as usize;
-            while let Some(before) = at.checked_sub(1) {
+            while let Some(before) = self.stands_after(at) {
                 match self.count.events[before] {
                     Event::EnterSubject {
                         kind: SubjectKind::Project { field, .. },
@@ -185,13 +201,6 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                         kind: SubjectKind::Opened { .. },
                         ..
                     } => continue 'uses,
-                    Event::Spliced { .. } => match self.count.splices.get(&(at as u32)) {
-                        Some(&splice) => {
-                            at = splice as usize;
-                            continue;
-                        }
-                        None => break,
-                    },
                     _ => break,
                 }
                 at = before;
