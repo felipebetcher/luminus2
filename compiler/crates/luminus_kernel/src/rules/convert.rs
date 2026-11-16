@@ -1269,7 +1269,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Ok(written)
         };
         if let (Some(one), Some(other)) = (one, other)
-            && self.state.rows_depth == 0
+            && self.state.rows_depth() == 0
         {
             let written = as_sides(self, one, other, mode)?;
             if !written.differs() {
@@ -1283,7 +1283,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let both = one.is_some() && other.is_some();
         let rows = (row(self, one, left)?, row(self, other, right)?);
         if let (Some(one), Some(other)) = (one, other)
-            && self.state.rows_depth > 0
+            && self.state.rows_depth() > 0
             && !matches!(rows, (Some(_), Some(_)))
         {
             let written = as_sides(self, one, other, mode)?;
@@ -1315,8 +1315,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             None => false,
         };
         if of_types {
-            for at in 0..self.state.rows_in_work.len() {
-                let [earlier_left, earlier_right] = self.state.rows_in_work[at];
+            for at in 0..self.state.rows_in_work().len() {
+                let [earlier_left, earlier_right] = self.state.rows_in_work()[at];
                 let trial = self.trial();
                 let same = self.compare(left, earlier_left, Mode::AsWritten)? == Conversion::Equal
                     && self.compare(right, earlier_right, Mode::AsWritten)? == Conversion::Equal;
@@ -1325,14 +1325,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 self.passed_over(trial);
             }
-            self.state.rows_in_work.push([left, right]);
         }
-        self.state.rows_depth += 1;
-        let answer = self.rows_one(one_row, other_row, mode);
-        self.state.rows_depth -= 1;
-        if of_types {
-            self.state.rows_in_work.pop();
-        }
+        let answer = self.inside_rows(of_types.then_some([left, right]), |check| {
+            check.rows_one(one_row, other_row, mode)
+        });
         answer.map(Some)
     }
 

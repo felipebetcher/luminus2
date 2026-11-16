@@ -349,20 +349,6 @@ impl<T> Answered<T> {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// What `walk` answers, and whether it is final: whether no class it
-    /// read was found from a `type` that lacks constructors or from a
-    /// kind that is the least so far. What is read around it is told
-    /// nothing of it.
-    pub fn answered<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> Answered<T> {
-        let before = std::mem::replace(&mut self.walking.unwhole, false);
-        let value = walk(self);
-        if std::mem::replace(&mut self.walking.unwhole, before) {
-            Answered::NotFinal(value)
-        } else {
-            Answered::Final(value)
-        }
-    }
-
     /// Whether two binders of one type, marked `left` and `right`, are
     /// one binder (`language/theory.md`, The class: a function type
     /// carries the marks of its binders): the same mark, or two that hold
@@ -960,7 +946,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for ClassOf {
                     // constructors.
                     _ => {
                         let own = check.state.own(node.global());
-                        check.walking.unwhole |= own;
+                        check.not_final(own);
                         Ok(Some(if own && check.class_least {
                             TypeClass::GHOST
                         } else {

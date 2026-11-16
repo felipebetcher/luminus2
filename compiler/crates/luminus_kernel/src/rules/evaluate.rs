@@ -176,9 +176,9 @@ pub struct State<'s, U> {
     solved_seen: u64,
     /// The pairs of equalities of types whose rows a comparison is
     /// inside of, the outermost first (`convert.rs`, `compare_equalities`).
-    pub(crate) rows_in_work: Vec<[Value<U>; 2]>,
+    rows_in_work: Vec<[Value<U>; 2]>,
     /// How many rows of equalities a comparison is inside of.
-    pub(crate) rows_depth: u32,
+    rows_depth: u32,
 }
 
 /// What is known of the kind of a function type.
@@ -421,6 +421,19 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             Way::DefinedAlone => !self.computing,
             Way::LevelsAside => self.levels_aside,
         }
+    }
+
+    /// How many rows of equalities a comparison is inside of.
+    #[inline]
+    pub(crate) fn rows_depth(&self) -> u32 {
+        self.rows_depth
+    }
+
+    /// The pairs of equalities of types whose rows a comparison is
+    /// inside of, the outermost first.
+    #[inline]
+    pub(crate) fn rows_in_work(&self) -> &[[Value<U>; 2]] {
+        &self.rows_in_work
     }
 
     fn set(&mut self, way: Way, on: bool) {
@@ -3079,6 +3092,26 @@ pub(crate) fn other_arm(
 }
 
 impl<'s, R: Run<'s>> crate::rules::check::Check<'s, R> {
+    /// Runs `inside` one row of equalities deeper, inside the rows of a
+    /// pair of equalities of types where one is given: the one place
+    /// the depth and the pairs in work change. O(1) beside `inside`.
+    pub(crate) fn inside_rows<T>(
+        &mut self,
+        pair: Option<[Value<R::Unknown>; 2]>,
+        inside: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        if let Some(pair) = pair {
+            self.state.rows_in_work.push(pair);
+        }
+        self.state.rows_depth += 1;
+        let answer = inside(self);
+        self.state.rows_depth -= 1;
+        if pair.is_some() {
+            self.state.rows_in_work.pop();
+        }
+        answer
+    }
+
     /// Runs `inside` with the rules run a way, and puts back what stood:
     /// the one place a way is set. O(1) beside `inside`.
     pub(crate) fn during<T>(&mut self, way: Way, inside: impl FnOnce(&mut Self) -> T) -> T {

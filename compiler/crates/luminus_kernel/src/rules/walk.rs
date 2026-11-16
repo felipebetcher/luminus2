@@ -178,29 +178,33 @@ pub(crate) enum Inside {
     Match(ClosureNode),
 }
 
+/// The variables a walk made for the binders and the fields it
+/// entered, each field with its place.
+pub(crate) type MadeInside<U> = Vec<(Value<U>, Option<FieldPlace>)>;
+
 /// The state of the walks being read (`Check::walking`).
 #[derive(Clone, Debug)]
 pub(crate) struct Walking<U> {
     /// What is being read, outermost first, each with the property that
     /// reads it.
-    pub(crate) inside: Vec<(Asked, Inside)>,
+    inside: Vec<(Asked, Inside)>,
     /// The fields the walks in work bound, and the pieces a branch bound
     /// of one: the values whoever builds the type read chooses
     /// (`each_field`).
-    pub(crate) chosen: Vec<Value<U>>,
+    chosen: Vec<Value<U>>,
     /// The variables made for the binders and the fields a walk that
     /// records them entered, each field with its place (`Property::records`).
-    pub(crate) made: Vec<(Value<U>, Option<FieldPlace>)>,
+    made: Vec<(Value<U>, Option<FieldPlace>)>,
     /// The outermost of them an answer leaned on since it was last
     /// raised: an answer found while leaning on one further out is not
     /// kept.
-    pub(crate) leaned: usize,
+    leaned: usize,
     /// Whether an answer read a `type` of the block in work that lacks
     /// constructors since this was last lowered.
-    pub(crate) unwhole: bool,
+    unwhole: bool,
     /// Whether the answers of two arguments are being compared, to tell
     /// whether a type is met again: that comparison nests once.
-    pub(crate) comparing: bool,
+    comparing: bool,
 }
 
 impl<U> Walking<U> {
@@ -346,6 +350,47 @@ pub(crate) trait Property<'s, R: Run<'s>> {
     /// (`renamed_alike`).
     fn records(&self) -> bool {
         false
+    }
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// Runs a walk, and gives with its answer the variables it made for
+    /// the binders and the fields it entered, each field with its
+    /// place: they are no part of what the walk around it made. The one
+    /// place those variables are cut back.
+    pub(crate) fn walked_made<T>(
+        &mut self,
+        walk: impl FnOnce(&mut Self) -> T,
+    ) -> (T, MadeInside<R::Unknown>) {
+        let made = self.walking.made.len();
+        let answer = walk(self);
+        let inside = self.walking.made.split_off(made);
+        (answer, inside)
+    }
+
+    /// Says that the answer being read is not final where `when`: it
+    /// read a `type` of the block in work that lacks constructors, or a
+    /// kind that is the least so far.
+    pub(crate) fn not_final(&mut self, when: bool) {
+        self.walking.unwhole |= when;
+    }
+
+    /// What `walk` answers, and whether it is final: whether no class it
+    /// read was found from a `type` that lacks constructors or from a
+    /// kind that is the least so far. What is read around it is told
+    /// nothing of it.
+    pub fn answered<T>(
+        &mut self,
+        walk: impl FnOnce(&mut Self) -> T,
+    ) -> crate::rules::class::Answered<T> {
+        use crate::rules::class::Answered;
+        let before = std::mem::replace(&mut self.walking.unwhole, false);
+        let value = walk(self);
+        if std::mem::replace(&mut self.walking.unwhole, before) {
+            Answered::NotFinal(value)
+        } else {
+            Answered::Final(value)
+        }
     }
 }
 

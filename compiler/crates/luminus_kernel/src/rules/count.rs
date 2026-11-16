@@ -2813,7 +2813,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match self.state.kind(&self.run, closure)? {
             Kinding::Is(kind) => Ok(kind),
             Kinding::Least(kind, _) => {
-                self.walking.unwhole = true;
+                self.not_final(true);
                 Ok(kind)
             }
             Kinding::Waits(unknown) => Err(Refusal::Stuck(unknown)),

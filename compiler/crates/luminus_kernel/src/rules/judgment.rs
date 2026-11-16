@@ -247,10 +247,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             bounds: Vec::new(),
             open: false,
         };
-        let made = self.walking.made.len();
-        let found = self.walk(&mut judging, type_);
-        self.walking.made.truncate(made);
-        found
+        self.walked_made(|check| check.walk(&mut judging, type_)).0
     }
 
     /// The bounds of a mask a type reaches, in the order of the type
@@ -272,9 +269,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             bounds: Vec::new(),
             open: false,
         };
-        let made = self.walking.made.len();
-        let found = self.walk(&mut judging, type_);
-        let inside = self.walking.made.split_off(made);
+        let (found, inside) = self.walked_made(|check| check.walk(&mut judging, type_));
         found?;
         for bound in &judging.bounds {
             let (Bound::Number(value) | Bound::Part(value)) = bound else {
@@ -345,10 +340,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             bounds: Vec::new(),
             open: true,
         };
-        let made = self.walking.made.len();
-        let found = self.walk(&mut judging, type_);
-        self.walking.made.truncate(made);
-        found
+        self.walked_made(|check| check.walk(&mut judging, type_)).0
     }
 
     /// The first field of a constructor of the `type`s of a block whose

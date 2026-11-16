@@ -79,7 +79,8 @@ impl<'s, R: Run<'s>> Property<'s, R> for CanBeBuilt {
                 .is_empty()
                 .then_some(Built::Never),
             Shape::Ahead(node) => {
-                check.walking.unwhole |= check.state.own(node.global());
+                let own = check.state.own(node.global());
+                check.not_final(own);
                 Some(Built::Waits)
             }
             // What waits only on values whoever builds the type chooses
