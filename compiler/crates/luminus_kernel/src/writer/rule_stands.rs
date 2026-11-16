@@ -235,6 +235,13 @@ pub fn rule_stands<'a>(
             }
             None => check.definitions_join(candidate),
         });
+    eprintln!(
+        "EXPERIMENT rule outcome: {:?}",
+        outcome
+            .as_ref()
+            .map(|o| o.is_some())
+            .map_err(|e| format!("{e:?}"))
+    );
     match outcome {
         Ok(None) => Ok(Stood {
             rule: Arc::clone(&rule),

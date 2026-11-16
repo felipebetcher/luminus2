@@ -480,6 +480,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((_, lemma)) = self.stated_mention(Stating::Rule, Some((lemma, member)))? else {
             return Ok(None);
         };
+        // EXPERIMENT: a declared lemma is a rigid member.
+        if let Value::Rigid(rigid) = lemma {
+            return Ok(Some(self.state.region.rigids[rigid.0].mention));
+        }
         let Value::Neutral(neutral) = lemma else {
             return Err(Wrong::NoRule);
         };
