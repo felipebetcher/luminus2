@@ -858,7 +858,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What a value at its weak head is to a comparison (`Compared`).
     /// O(1) beside the known name of a mention, read where the
     /// comparison opens.
-    fn compared(&self, value: Value<R::Unknown>, opened: bool) -> Compared {
+    pub(crate) fn compared(&self, value: Value<R::Unknown>, opened: bool) -> Compared {
         match value {
             Value::Sort(..) => Compared::Sort,
             Value::FunctionType(_) => Compared::FunctionType,

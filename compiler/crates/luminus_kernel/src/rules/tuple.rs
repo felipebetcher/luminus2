@@ -70,6 +70,20 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
             Wrong::TupleUnexpected,
             Check::check_tuple,
         )
+        .fields(
+            crate::rules::convert::Compared::TupleType,
+            "the fields of a tuple type",
+            |check, type_| {
+                let Value::TupleType(closure) = type_ else {
+                    return Err(Wrong::Malformed);
+                };
+                Ok(Some(crate::rules::typing::Record {
+                    telescope: Some(check.telescope_of(closure)?),
+                    parameters: 0,
+                    constructor: None,
+                }))
+            },
+        )
         .sees(
             ValueKind::TupleType,
             ValueKind::TupleType,

@@ -581,40 +581,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The fields of a type, where it is a record: a tuple type, or a
     /// `type` of one constructor applied to its parameters.
     pub(crate) fn record(&mut self, type_: Value<R::Unknown>) -> Result<Option<Record>, Wrong> {
-        let former = match self.weak_head(type_)? {
-            Value::TupleType(closure) => {
-                return Ok(Some(Record {
-                    telescope: Some(self.telescope_of(closure)?),
-                    parameters: 0,
-                    constructor: None,
-                }));
-            }
-            Value::Rigid(rigid) => self.state.region.rigids[rigid.0],
-            _ => return Ok(None),
+        let type_ = self.weak_head(type_)?;
+        match crate::rules::extension::law::<R>().fields_of(self.compared(type_, true)) {
+            Some(rule) => rule(self, type_),
+            None => Ok(None),
+        }
+    }
+
+    /// The fields of a `type` of one constructor applied to its
+    /// parameters: the binders of the constructor.
+    pub(crate) fn record_of_former(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Result<Option<Record>, Wrong> {
+        let Value::Rigid(rigid) = type_ else {
+            return Err(Wrong::Malformed);
         };
+        let former = self.state.region.rigids[rigid.0];
         // A class of a quotient is no record: only a `match` reads its
         // value.
         if self.is_known(former.global(), |known| {
             matches!(known, luminus_terms::Known::Quotient { .. })
         }) {
             return Ok(None);
-        }
-        // A proof of an equality is read by the fields of what the
-        // equality stands for.
-        if let Some(equality) = self.equality_of(former) {
-            return match self.row(equality)? {
-                Some(crate::rules::equality::Row::Fields(telescope, parameters)) => {
-                    Ok(Some(Record {
-                        telescope: Some(telescope),
-                        parameters,
-                        constructor: None,
-                    }))
-                }
-                Some(crate::rules::equality::Row::Type(type_)) => {
-                    self.nested(|check| check.record(type_))
-                }
-                _ => Ok(None),
-            };
         }
         let Some(Declaration::Former { parameters, .. }) =
             self.state
@@ -640,6 +629,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             parameters,
             constructor: Some(constructor),
         }))
+    }
+
+    /// The fields of a proof of an equality: those of what the equality
+    /// stands for.
+    pub(crate) fn record_of_equality(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Result<Option<Record>, Wrong> {
+        let Value::Rigid(rigid) = type_ else {
+            return Err(Wrong::Malformed);
+        };
+        let Some(equality) = self.equality_of(self.state.region.rigids[rigid.0]) else {
+            return Err(Wrong::Malformed);
+        };
+        match self.row(equality)? {
+            Some(crate::rules::equality::Row::Fields(telescope, parameters)) => Ok(Some(Record {
+                telescope: Some(telescope),
+                parameters,
+                constructor: None,
+            })),
+            Some(crate::rules::equality::Row::Type(type_)) => {
+                self.nested(|check| check.record(type_))
+            }
+            _ => Ok(None),
+        }
     }
 
     /// The fields of a value of a type, read off its constructor

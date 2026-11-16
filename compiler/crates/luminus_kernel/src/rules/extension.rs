@@ -126,6 +126,13 @@ pub(crate) type Sees<'s, R> = fn(
     Value<<R as Run<'s>>::Unknown>,
 ) -> Result<Option<Value<<R as Run<'s>>::Unknown>>, Wrong>;
 
+/// The fields of a type, where it is a record: what a rule that reads
+/// a value field by field asks of its type, whatever made the type.
+pub(crate) type Fields<'s, R> = fn(
+    &mut Check<'s, R>,
+    Value<<R as Run<'s>>::Unknown>,
+) -> Result<Option<crate::rules::typing::Record>, Wrong>;
+
 /// A rule in the table: whose it is, what it is about, its name, and
 /// what runs.
 #[derive(Clone, Copy)]
@@ -214,6 +221,7 @@ pub(crate) struct Table<'s, R: Run<'s>> {
     same: Slots<ValueKind, Same<'s, R>, { ValueKind::COUNT }>,
     sees: Pairs<ValueKind, Sees<'s, R>, { ValueKind::COUNT }>,
     decides: Pairs<Compared, Same<'s, R>, { Compared::COUNT }>,
+    fields: Slots<Compared, Fields<'s, R>, { Compared::COUNT }>,
 }
 
 /// The rules of an extension. A rule about what another rule of the
@@ -233,6 +241,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
             same: [None; ValueKind::COUNT],
             sees: [[None; ValueKind::COUNT]; ValueKind::COUNT],
             decides: [[None; Compared::COUNT]; Compared::COUNT],
+            fields: [None; Compared::COUNT],
         }
     }
 
@@ -403,6 +412,21 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self
     }
 
+    /// With the rule of the fields of a type of a head: the answer of
+    /// its construct to whoever reads a value of the type field by
+    /// field, and names no construct to ask.
+    #[must_use]
+    pub(crate) const fn fields(
+        mut self,
+        of: Compared,
+        name: &'static str,
+        rule: Fields<'s, R>,
+    ) -> Self {
+        let rule = one(self.extension, of, of as usize, name, rule);
+        self.fields = joined(self.fields, rule);
+        self
+    }
+
     /// With the rules of another extension.
     #[must_use]
     pub(crate) const fn with(mut self, other: Self) -> Self {
@@ -414,6 +438,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self.same = joined(self.same, other.same);
         self.sees = joined_pairs(self.sees, other.sees);
         self.decides = joined_pairs(self.decides, other.decides);
+        self.fields = joined(self.fields, other.fields);
         self
     }
 
@@ -478,6 +503,11 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     }
 
     #[inline]
+    pub(crate) fn fields_of(&self, of: Compared) -> Option<Fields<'s, R>> {
+        self.fields[of as usize].map(|slot| slot.rule)
+    }
+
+    #[inline]
     pub(crate) fn deciding(&self, left: Compared, right: Compared) -> Option<Same<'s, R>> {
         self.decides[left as usize][right as usize].map(|slot| slot.rule)
     }
@@ -514,6 +544,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         kind(&mut listed, "call of ", &self.computes, |_| "computes");
         kind(&mut listed, "call of ", &self.call_type, |_| "types a call");
         kind(&mut listed, "two ", &self.same, |_| "compares");
+        kind(&mut listed, "type of head ", &self.fields, |_| "fields");
         // A rule that decides is listed once, with the pairs it is of.
         let mut decided: Vec<(&'static str, &'static str, Vec<String>)> = Vec::new();
         for slot in self.decides.iter().flatten().flatten() {

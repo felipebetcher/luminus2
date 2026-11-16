@@ -98,6 +98,11 @@ pub struct Casts;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Casts {
     const RULES: Table<'s, R> = Table::<'s, R>::of("casts")
+        .fields(
+            crate::rules::convert::Compared::Equal,
+            "the fields of what an equality stands for",
+            Check::record_of_equality,
+        )
         .decides(
             &[crate::rules::convert::Compared::Equal],
             &[crate::rules::convert::Compared::Equal],
