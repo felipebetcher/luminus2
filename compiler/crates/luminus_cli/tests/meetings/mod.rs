@@ -22,7 +22,7 @@
 //! itself did not give it. Lines are not compared, since a rewrite moves
 //! them; a diagnostic in text a rewrite wrote belongs to the statement
 //! the text stands in. Each message says the same of the values it names,
-//! the data of the diagnostic, since a message is a function of the value
+//! the texts of its data, since a message is a function of the value
 //! and a rewrite changes how a value is spelled, not what it is; but for
 //! a rewrite that gives a type a name, which a message may call it by
 //! (`Expectation::SameCodes`).
@@ -712,7 +712,7 @@ impl Stage {
 #[derive(PartialEq, Eq, Default)]
 struct Answer {
     codes: BTreeSet<(usize, usize, Code)>,
-    /// The same, each with the data of its message.
+    /// The same, each with the values its message writes.
     data: BTreeSet<(usize, usize, Code, String)>,
     not_checked: BTreeSet<(bool, String)>,
 }
@@ -770,6 +770,21 @@ fn origin_of(
     Some((file.origin, original))
 }
 
+/// The values a message writes, its fields that are texts: a count, as
+/// of the calls written in a cycle, is of the program as written, which
+/// a rewrite may add to.
+fn values_written(
+    diagnostic: &luminus_diagnostics::Diagnostic<luminus_diagnostics::Location>,
+) -> String {
+    let texts: Vec<_> = diagnostic
+        .message
+        .data()
+        .iter()
+        .filter(|(_, value)| matches!(value, luminus_diagnostics::Value::Text(_)))
+        .collect();
+    format!("{texts:?}")
+}
+
 fn answer(stage: &Stage, checked: &Checked<'_>, statements: &Statements) -> Answer {
     let codes = checked
         .report
@@ -792,14 +807,9 @@ fn answer(stage: &Stage, checked: &Checked<'_>, statements: &Statements) -> Answ
                     file,
                     statements.at(file, place),
                     diagnostic.code,
-                    format!("{:?}", diagnostic.message.data()),
+                    values_written(diagnostic),
                 ),
-                None => (
-                    usize::MAX,
-                    0,
-                    diagnostic.code,
-                    format!("{:?}", diagnostic.message.data()),
-                ),
+                None => (usize::MAX, 0, diagnostic.code, values_written(diagnostic)),
             },
         )
         .collect();
