@@ -1,0 +1,18 @@
+// A pair of resources declared with no rule of the kernel: how each
+// argument is held is in the signature, and the one rule of a call counts.
+external Token: tracked Type;
+external Both: function (A: tracked Type, B: tracked Type) -> tracked Type;
+external both: tracked function (A: tracked Type = _, B: tracked Type = _, left: A, right: B) -> Both(A, B);
+external apart: tracked function (A: tracked Type = _, B: tracked Type = _, of: Both(A, B)) -> (left: A, right: B);
+
+joined = function (t: Token, u: Token) -> (both: Both(Token, Token)) { (both = both(left = t, right = u)) };
+round_trip = function (t: Token, u: Token) -> (left: Token, right: Token) {
+    pair = both(left = t, right = u);
+    apart(of = pair)
+};
+twice = function (t: Token) -> (both: Both(Token, Token)) { (both = both(left = t, right = t)) }; //~ ERROR
+dropped = function (t: Token, u: Token) -> (left: Token) { (left = t) }; //~ ERROR
+kept_pair = function (t: Token, u: Token) -> (left: Token) { //~ ERROR
+    pair = both(left = t, right = u);
+    (left = apart(of = pair).left)
+};
