@@ -1940,7 +1940,8 @@ pub(crate) fn call<'s>(
 enum Met {
     /// The binder the call leaves out, given the type they meet in.
     Binder(Value<Unknown>),
-    /// An entry of its own type, walked apart, checked at that type.
+    /// An entry walked apart, checked at the type of its binder: read in
+    /// the system met, or as it was walked.
     Entry(Node, luminus_kernel::Walked<Unknown>),
 }
 
@@ -1950,7 +1951,9 @@ enum Met {
 /// the system they meet in, where they are numbers that are no one type,
 /// and each entry is read there, a word by its view. An entry with no
 /// type of its own takes the type met; one whose type waits leaves the
-/// binder to unification. O(the binders and the entries).
+/// binder to unification. Each entry walked to find its type is given to
+/// the call as walked, so no entry is walked twice. O(the binders and the
+/// entries).
 fn met_in_one_binder(
     check: &mut Ck<'_>,
     call: Node,
@@ -2000,6 +2003,7 @@ fn met_in_one_binder(
             }
             let part = check.walked_apart(|check| infer(check, entry))?;
             let type_ = part.type_();
+            walked.push((position, entry, part));
             if check.waits_on(type_)?.is_some() {
                 numbers = false;
                 break;
@@ -2015,7 +2019,6 @@ fn met_in_one_binder(
                     break;
                 }
             }
-            walked.push((position, entry, part));
         }
         // Words of one sign and width meet in their type, as unification
         // has it; a `Natural`, an `Integer` or two types meet by the rule.
@@ -2026,7 +2029,13 @@ fn met_in_one_binder(
                     luminus_kernel::Numeric::Natural | luminus_kernel::Numeric::Integer
                 )
             });
+        // An entry walked is the call's, at the type of its binder, where
+        // the entries do not meet by the rule: walked again, what its walk
+        // left waiting would be taken up twice.
         if !numbers || walked.is_empty() || of_one_type {
+            for (position, entry, part) in walked {
+                met.insert(position, Met::Entry(entry, part));
+            }
             continue;
         }
         let form = "arguments that meet in one binder";

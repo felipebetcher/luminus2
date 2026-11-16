@@ -15,3 +15,17 @@ given = ghost function (objective: Objective(Natural), class: Quotient(Same)) ->
     x: u16 = match class { .Class(value) { tagged(n = value, x = 1) } };
     x
 };
+
+// Where nothing runs, the entries of `first` and `second` are walked to
+// find the type `T` they meet in, and the `match` is given to the call as
+// walked: its literal waits once, until `high` fixes `T`, whichever entry
+// comes first.
+pair = function (T: free Type = _, first: T, second: T) -> T { first };
+
+match_first = ghost function (objective: Objective(Natural), class: Quotient(Same), high: u16) -> u16 {
+    pair(first = match class { .Class(value) { tagged(n = value, x = 1) } }, second = high)
+};
+
+match_second = ghost function (objective: Objective(Natural), class: Quotient(Same), high: u16) -> u16 {
+    pair(first = high, second = match class { .Class(value) { tagged(n = value, x = 1) } })
+};
