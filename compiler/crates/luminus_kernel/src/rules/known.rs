@@ -25,6 +25,7 @@ use luminus_terms::{
 
 use crate::rules::check::Check;
 use crate::rules::class::Held;
+use crate::rules::evaluate::Way;
 use crate::rules::memory::layout_node::{LayoutField, LayoutNode, ScalarKind};
 
 /// A known name applied: the name, and its arguments.
@@ -681,9 +682,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if crate::rules::numbers::computed_operands(operation).is_some() =>
             {
                 // The definition alone answers for its equations.
-                let computing = std::mem::replace(&mut self.state.computing, false);
-                let holds = self.stated_computed(global, operation, of);
-                self.state.computing = computing;
+                let holds = self.during(Way::DefinedAlone, |check| {
+                    check.stated_computed(global, operation, of)
+                });
                 holds?
             }
             Some(Known::Natural | Known::Integer { .. }) => {

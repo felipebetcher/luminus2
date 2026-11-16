@@ -56,6 +56,7 @@ use luminus_terms::Declaration;
 
 use crate::rules::arithmetic::Cancelled;
 use crate::rules::check::Check;
+use crate::rules::evaluate::Way;
 use crate::rules::mentions::{Mentions, Met, Walk};
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::typing::Telescope;
@@ -106,9 +107,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut defined: impl FnMut(&mut Self, Local<R::Unknown>, Value<R::Unknown>),
     ) -> Rule<'s, Fit<R::Unknown>, R> {
         let before = self.state.region.refined();
-        let solving = std::mem::replace(&mut self.state.solving, false);
-        let outcome = self.unify_from(&mut equations, &mut defined);
-        self.state.solving = solving;
+        let outcome = self.during(Way::SolvesNone, |check| {
+            check.unify_from(&mut equations, &mut defined)
+        });
         match outcome {
             Ok(true) => Ok(Fit::Fits { left: equations }),
             Ok(false) => {

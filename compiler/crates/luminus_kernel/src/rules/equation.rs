@@ -45,6 +45,7 @@
 use luminus_terms::{Declaration, Known, NumberOf, Operation};
 
 use crate::rules::check::Check;
+use crate::rules::evaluate::Way;
 use crate::rules::extension::law;
 use crate::rules::numbers::Numeric;
 use crate::rules::run::{Part, Run, Wrong};
@@ -136,7 +137,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         match self.known_name(member.global()) {
             // In a run of the checker an allocation never fails.
-            Some(Known::Allocates) if self.state.checker => {
+            Some(Known::Allocates) if self.state.is(Way::Checker) => {
                 return self.allocated_call(member, runs);
             }
             // Its result is the float literal itself.

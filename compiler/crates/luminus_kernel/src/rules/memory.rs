@@ -44,11 +44,13 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
                     term: type_,
                     ..closure
                 });
-                state.eliminates_next(Elimination::Address(type_, field));
-                Ok(Control::Enter(ClosureNode {
-                    term: at,
-                    ..closure
-                }))
+                Ok(Control::EnterFor(
+                    ClosureNode {
+                        term: at,
+                        ..closure
+                    },
+                    Elimination::Address(type_, field),
+                ))
             },
         )
         // A move of tokens nothing opens.

@@ -993,7 +993,7 @@ pub struct Region<U> {
     /// The type found for a term in an environment.
     pub(crate) types: Memo<(Term, Environment), Value<U>>,
     /// The type found for a neutral (`convert`).
-    pub(crate) neutral_types: Memo<Neutral<U>, Value<U>>,
+    pub(crate) neutral_types: crate::rules::convert::TypesOfWaiting<U>,
     /// For a neutral that eliminates an elimination, its elimination on
     /// the weak head of what it eliminates (`evaluate.rs`, `Weak`). It
     /// may read what a variable is defined as, so it is an answer and
@@ -1042,7 +1042,7 @@ pub struct Region<U> {
     pub(crate) by_type: Map<(u32, Member), bool>,
     /// Whether a `type` needs a tag, by its block and its member
     /// (`matching.rs`).
-    pub(crate) tags: Map<(u32, Member), bool>,
+    pub(crate) tags: crate::rules::matching::Tags,
     /// The binders the type of a function calls through, for each
     /// function type read: a range of `called_positions`.
     pub(crate) called: Map<(u32, Term), (u32, u32)>,
@@ -1151,7 +1151,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             values: Vec::new(),
             equal: Memo::new(),
             types: Memo::new(),
-            neutral_types: Memo::new(),
+            neutral_types: crate::rules::convert::TypesOfWaiting::new(),
             through: Memo::new(),
             stuck: Memo::new(),
             mentions: Memo::new(),
@@ -1162,7 +1162,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             ran: Map::default(),
             ran_before: Vec::new(),
             by_type: Map::default(),
-            tags: Map::default(),
+            tags: Default::default(),
             called: Map::default(),
             called_positions: Vec::new(),
             skipped: Map::default(),
@@ -1195,7 +1195,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.ran.clear();
         self.ran_before.clear();
         self.by_type.clear();
-        self.tags.clear();
+        self.tags.forget();
         self.called.clear();
         self.called_positions.clear();
         self.skipped.clear();
@@ -1658,8 +1658,14 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.in_force.last().map_or(0, |in_force| in_force.walked)
     }
 
-    /// How a local is held from here on, as the rule that bound it says.
-    pub(crate) fn held_as(&mut self, local: Local<U>, origin: Origin<U>) {
+    /// How a local is held from here on. Only a rule of a binding says
+    /// it: `Binds` is made by the count alone (`count.rs`).
+    pub(crate) fn held_as(
+        &mut self,
+        local: Local<U>,
+        origin: Origin<U>,
+        _by: crate::rules::count::Binds,
+    ) {
         self.locals.0[local.0].origin = origin;
     }
 

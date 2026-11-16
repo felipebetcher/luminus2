@@ -68,7 +68,7 @@ use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::termination::goes_down;
 use crate::rules::typed::{Over, Typed, Writing};
 use crate::rules::typing::{Opened, Sequence, StatementAt, refusal};
-use crate::rules::value::{Environment, Local, Origin, Value};
+use crate::rules::value::{Environment, Local, Value};
 
 /// The first half of a statement that binds a join point: its name, and
 /// its type as written and as a value.
@@ -97,6 +97,10 @@ impl<U: Copy> JoinBinding<U> {
     /// Its name, in scope in its function and after the statement.
     pub fn name(&self) -> Value<U> {
         Value::Local(self.local)
+    }
+
+    pub(crate) fn local(&self) -> Local<U> {
+        self.local
     }
 }
 
@@ -169,13 +173,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let name_value = self.state.region.local(type_);
         self.give_value(&mut sequence.names, name_value)
             .map_err(refusal)?;
-        self.bound_to(name_value, None, entry);
+        self.bound_join(name_value, entry);
         let Value::Local(local) = name_value else {
             return Err(refusal(Wrong::Malformed));
         };
-        self.state
-            .region
-            .held_as(local, Origin::Join { function: None });
         // The statement stands before its own name.
         let at = sequence.next_at();
         let written = match <R::Writing as Writing>::WRITES && sequence.writes {
@@ -238,12 +239,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         // The function stands under the statement's own name.
         let function = self.statement_part(binding.at, 1, &value)?;
-        self.state.region.held_as(
-            binding.local,
-            Origin::Join {
-                function: Some(function),
-            },
-        );
+        self.join_written(&binding, function);
         if let Some(type_) = binding.written {
             sequence.push_written(luminus_terms::Bound::Join {
                 type_,
@@ -306,13 +302,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let name_value = self.state.region.local(type_);
         self.give_value(&mut sequence.names, name_value)
             .map_err(refusal)?;
-        self.bound_to(name_value, None, entry);
+        self.bound_join(name_value, entry);
         let Value::Local(local) = name_value else {
             return Err(refusal(Wrong::Malformed));
         };
-        self.state
-            .region
-            .held_as(local, Origin::Join { function: None });
         self.label_entry_begins(local);
         let at = sequence.next_at();
         let written = match <R::Writing as Writing>::WRITES && sequence.writes {

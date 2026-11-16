@@ -73,6 +73,7 @@ use luminus_terms::{Declaration, Known};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::StuckAt;
+use crate::rules::evaluate::Way;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::spine::{DefinitionCalled, Spine, Stepped};
 use crate::rules::value::{Elimination, Head, LiteralNode, Origin, Value};
@@ -108,10 +109,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         type_: Option<Value<R::Unknown>>,
     ) -> Rule<'s, Option<StuckAt<R::Unknown>>, R> {
         // What the checker computes runs with its memory.
-        let outer = std::mem::replace(&mut self.state.checker, true);
-        let stuck = self.stuck_in_checker(value, type_);
-        self.state.checker = outer;
-        stuck
+        self.during(Way::Checker, |check| check.stuck_in_checker(value, type_))
     }
 
     fn stuck_in_checker(
@@ -265,20 +263,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Ok(None);
         };
-        let outer = std::mem::replace(&mut self.state.checker, true);
-        let ran = (|| {
-            let function = self.state.evaluate(
-                &self.run,
+        let ran = self.during(Way::Checker, |check| {
+            let function = check.state.evaluate(
+                &check.run,
                 mention.reading(),
                 body,
                 crate::rules::value::Environment::EMPTY,
             )?;
             let value =
-                self.state
-                    .eliminate_value(&self.run, function, Elimination::Apply(arguments))?;
-            self.value_form(value)
-        })();
-        self.state.checker = outer;
+                check
+                    .state
+                    .eliminate_value(&check.run, function, Elimination::Apply(arguments))?;
+            check.value_form(value)
+        });
         Ok(Some(Stepped::given(at + 1, ran?)))
     }
 

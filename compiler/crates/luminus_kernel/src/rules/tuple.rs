@@ -43,11 +43,13 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                 let Form::Projection { value, field } = state.form_at(run, closure) else {
                     return Err(Wrong::Malformed);
                 };
-                state.eliminates_next(Elimination::Project(field));
-                Ok(Control::Enter(ClosureNode {
-                    term: value,
-                    ..closure
-                }))
+                Ok(Control::EnterFor(
+                    ClosureNode {
+                        term: value,
+                        ..closure
+                    },
+                    Elimination::Project(field),
+                ))
             },
         )
         .eliminates(

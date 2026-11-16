@@ -115,7 +115,7 @@ pub(crate) struct StateMark<'s, U> {
     running: bool,
     at_last: bool,
     solving: bool,
-    levels_aside: u32,
+    levels_aside: bool,
     solved_seen: u64,
     rows_in_work: Vec<[Value<U>; 2]>,
     rows_depth: u32,
@@ -142,10 +142,10 @@ pub struct State<'s, U> {
     /// binary, and a head of the arithmetic of conversion. The check of
     /// the equations that define such a function turns it off, so that
     /// the definition alone answers (`known.rs`, `stated_computed`).
-    pub(crate) computing: bool,
+    computing: bool,
     /// Whether the rules run what the checker computes, with its memory:
     /// there an allocation never fails (`equation.rs`, `allocated_call`).
-    pub(crate) checker: bool,
+    checker: bool,
     /// The shortcuts the rules take.
     pub(crate) shortcuts: Shortcuts,
     collection: Collection,
@@ -160,17 +160,17 @@ pub struct State<'s, U> {
     running: bool,
     /// Whether two calls of one definition that wait are compared by their
     /// arguments (`Check::convert_at_last`).
-    pub(crate) at_last: bool,
+    at_last: bool,
     /// Whether a comparison that meets an unknown asks whoever runs the
     /// rules to solve it. The unification of indices solves none
     /// (`unify.rs`).
-    pub(crate) solving: bool,
+    solving: bool,
     /// The source of each block of types the rules write themselves, once
     /// it is read, by the address of the block.
     own_blocks: Vec<(*const Block, Source)>,
-    /// How many comparisons that set levels aside are in work
+    /// Whether a comparison that sets levels aside is in work
     /// (`Check::levels_aside`).
-    pub(crate) levels_aside: u32,
+    levels_aside: bool,
     /// What `Run::solved` answered when it was last asked
     /// (`towards_weak_head`).
     solved_seen: u64,
@@ -204,11 +204,42 @@ pub enum Arm {
     Respects,
 }
 
+/// A way the rules run for the length of a walk. `Check::during` alone
+/// sets one, and puts back what stood when the walk ends, so none
+/// outlives its walk and no rule sets or clears one by hand.
+#[derive(Clone, Copy)]
+pub(crate) enum Way {
+    /// What the checker computes, with its memory: an allocation never
+    /// fails there (`equation.rs`, `allocated_call`).
+    Checker,
+    /// Two calls of one definition that wait are compared by their
+    /// arguments (`Check::convert_at_last`).
+    AtLast,
+    /// A comparison that meets an unknown asks nobody to solve it: the
+    /// unification of indices solves none (`unify.rs`).
+    SolvesNone,
+    /// A function the rules compute is read by its definition alone:
+    /// the check of the equations that define it (`known.rs`,
+    /// `stated_computed`).
+    DefinedAlone,
+    /// Comparisons read the shape of two types and not their levels
+    /// (`Check::levels_aside`).
+    LevelsAside,
+}
+
 /// What the machine does next.
 #[derive(Clone, Copy)]
 pub enum Control<U> {
     /// Evaluates a term in an environment.
     Enter(ClosureNode),
+    /// Evaluates a term, and then eliminates its value: what a rule
+    /// answers for a call, a field and an address. The machine keeps
+    /// the elimination waiting; a rule keeps nothing.
+    EnterFor(ClosureNode, Elimination),
+    /// Evaluates a term as the scrutinee of the `match` of a closure.
+    /// Apart from `EnterFor` so that a `match` that reduces makes no
+    /// closure in the region.
+    EnterScrutinee(ClosureNode, ClosureNode),
     /// Gives a value to what waits for it, which may need it forced.
     Return(Value<U>),
     /// Gives a value that is forced already to what waits for it.
@@ -311,6 +342,14 @@ impl<U> Control<U> {
     fn each(&mut self, visitor: &mut dyn Visitor<U>) {
         match self {
             Self::Enter(closure) => closure.each(visitor),
+            Self::EnterFor(closure, elimination) => {
+                closure.each(visitor);
+                elimination.each(visitor);
+            }
+            Self::EnterScrutinee(closure, of) => {
+                closure.each(visitor);
+                of.each(visitor);
+            }
             Self::Return(value) | Self::Deliver(value) => visitor.value(value),
             Self::Unfold(neutral) | Self::Kept(neutral) => visitor.neutral(neutral),
         }
@@ -372,6 +411,28 @@ impl<U> Pending<U> {
 }
 
 impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
+    /// Whether the rules run a way.
+    #[inline]
+    pub(crate) fn is(&self, way: Way) -> bool {
+        match way {
+            Way::Checker => self.checker,
+            Way::AtLast => self.at_last,
+            Way::SolvesNone => !self.solving,
+            Way::DefinedAlone => !self.computing,
+            Way::LevelsAside => self.levels_aside,
+        }
+    }
+
+    fn set(&mut self, way: Way, on: bool) {
+        match way {
+            Way::Checker => self.checker = on,
+            Way::AtLast => self.at_last = on,
+            Way::SolvesNone => self.solving = !on,
+            Way::DefinedAlone => self.computing = !on,
+            Way::LevelsAside => self.levels_aside = on,
+        }
+    }
+
     pub(crate) fn new(mut region: Region<U>, limits: Limits) -> Self {
         region.clear();
         let root = Instance(region.instances.push(InstanceNode {
@@ -401,7 +462,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             own_blocks: Vec::new(),
             rows_in_work: Vec::new(),
             rows_depth: 0,
-            levels_aside: 0,
+            levels_aside: false,
             solved_seen: 0,
         }
     }
@@ -1432,6 +1493,14 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             control = match control {
                 Control::Enter(closure) => self.enter(run, closure)?,
+                Control::EnterFor(closure, elimination) => {
+                    self.pending.push(Pending::Eliminate(elimination));
+                    self.enter(run, closure)?
+                }
+                Control::EnterScrutinee(closure, of) => {
+                    self.pending.push(Pending::Match(of));
+                    self.enter(run, closure)?
+                }
                 Control::Unfold(neutral) => self.unfold(run, neutral, 0, true)?,
                 Control::Return(value) => match self.pending.last() {
                     Some(top) if self.pending.len() > base && top.reads() => {
@@ -1458,18 +1527,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 }
             };
         }
-    }
-
-    /// What an elimination does to the value of the term entered next:
-    /// a rule pushes it before it answers `Control::Enter`.
-    pub(crate) fn eliminates_next(&mut self, elimination: Elimination) {
-        self.pending.push(Pending::Eliminate(elimination));
-    }
-
-    /// The `match` of a closure takes the value of the term entered
-    /// next for its scrutinee.
-    pub(crate) fn scrutinizes_next(&mut self, closure: ClosureNode) {
-        self.pending.push(Pending::Match(closure));
     }
 
     /// The form of the term of a closure.
@@ -2999,5 +3056,17 @@ pub(crate) fn other_arm(
     match own(number) {
         Some(branch) => Some((Arm::Constructor(number), branch)),
         None => default.map(|branch| (Arm::Default, branch)),
+    }
+}
+
+impl<'s, R: Run<'s>> crate::rules::check::Check<'s, R> {
+    /// Runs `inside` with the rules run a way, and puts back what stood:
+    /// the one place a way is set. O(1) beside `inside`.
+    pub(crate) fn during<T>(&mut self, way: Way, inside: impl FnOnce(&mut Self) -> T) -> T {
+        let stood = self.state.is(way);
+        self.state.set(way, true);
+        let answer = inside(self);
+        self.state.set(way, stood);
+        answer
     }
 }

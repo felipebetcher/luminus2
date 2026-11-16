@@ -83,6 +83,7 @@ use luminus_structures::natural;
 use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read, Tag, Target, Term};
 
 use crate::rules::check::Check;
+use crate::rules::evaluate::Way;
 use crate::rules::evaluate::{Control, State};
 use crate::rules::extension::{Extension, Table};
 use crate::rules::run::{Part, Refusal, Run, Wrong};
@@ -651,7 +652,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         run: &R,
         neutral: Neutral<U>,
     ) -> Option<Call<U>> {
-        if !self.computing {
+        if self.is(Way::DefinedAlone) {
             return None;
         }
         let node = self.region.neutrals[neutral.0];

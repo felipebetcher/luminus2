@@ -56,6 +56,7 @@ use luminus_terms::{
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
+use crate::rules::evaluate::Way;
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::value::{Global, Instance, InstanceNode, Mention, Region, Source, Value};
 use luminus_structures::Set;
@@ -389,7 +390,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         steps: u32,
         expected: Found,
     ) -> Result<bool, Wrong> {
-        if (found == expected && steps == 0) || self.state.levels_aside > 0 {
+        if (found == expected && steps == 0) || self.state.is(Way::LevelsAside) {
             return Ok(true);
         }
         let named = self.state.region.parts(expected);
@@ -473,10 +474,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// sides of the equality a `cast` is along, which is at every level
     /// (`language/theory.md`, Universes).
     pub(crate) fn levels_aside<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
-        self.state.levels_aside += 1;
-        let answer = inside(self);
-        self.state.levels_aside -= 1;
-        answer
+        self.during(Way::LevelsAside, inside)
     }
 
     /// The type of a sort: a sort one level up.
@@ -505,7 +503,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<bool, Wrong> {
         let global = left.global();
         let (left, right) = (left.reading(), right.reading());
-        if left == right || !self.state.has_levels(global) || self.state.levels_aside > 0 {
+        if left == right || !self.state.has_levels(global) || self.state.is(Way::LevelsAside) {
             return Ok(true);
         }
         if R::one(self, left, right, kind, global.member)? {

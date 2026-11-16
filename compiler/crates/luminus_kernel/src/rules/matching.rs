@@ -85,6 +85,20 @@ use crate::rules::value::{
     RigidNode, Value,
 };
 
+/// Whether the constructors of each former asked meet, kept for a
+/// check (`needs_tag`). The region holds it and forgets it with the
+/// check; what is inside is this module's alone, so only `needs_tag`
+/// reads or writes an answer.
+#[derive(Default)]
+pub(crate) struct Tags(luminus_structures::Map<(u32, luminus_terms::Member), bool>);
+
+impl Tags {
+    /// Forgets every answer.
+    pub(crate) fn forget(&mut self) {
+        self.0.clear();
+    }
+}
+
 /// The rules of a `match`.
 pub struct Matches;
 
@@ -95,11 +109,13 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Matches {
             let Form::Match { scrutinee, .. } = state.form_at(run, closure) else {
                 return Err(Wrong::Malformed);
             };
-            state.scrutinizes_next(closure);
-            Ok(Control::Enter(ClosureNode {
-                term: scrutinee,
-                ..closure
-            }))
+            Ok(Control::EnterScrutinee(
+                ClosureNode {
+                    term: scrutinee,
+                    ..closure
+                },
+                closure,
+            ))
         })
         .eliminates(
             EliminationKind::Match,
@@ -1618,7 +1634,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let key = (former.source.0, former.member);
         if self.state.shortcuts.kept
-            && let Some(known) = self.state.region.tags.get(&key)
+            && let Some(known) = self.state.region.tags.0.get(&key)
         {
             return Ok(*known);
         }
@@ -1637,7 +1653,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => None,
         };
         let Some(arguments) = indexed else {
-            self.state.region.tags.insert(key, true);
+            self.state.region.tags.0.insert(key, true);
             return Ok(true);
         };
         let node = RigidNode {
@@ -1668,7 +1684,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             }
         }
-        self.state.region.tags.insert(key, meet);
+        self.state.region.tags.0.insert(key, meet);
         Ok(meet)
     }
 

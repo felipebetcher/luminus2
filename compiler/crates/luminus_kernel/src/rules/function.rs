@@ -45,11 +45,13 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Functions {
                 let value = state.argument(run, closure.instance, argument, closure.environment)?;
                 state.region.give(given.start + position as u32, value);
             }
-            state.eliminates_next(Elimination::Apply(given));
-            Ok(Control::Enter(ClosureNode {
-                term: function,
-                ..closure
-            }))
+            Ok(Control::EnterFor(
+                ClosureNode {
+                    term: function,
+                    ..closure
+                },
+                Elimination::Apply(given),
+            ))
         })
         .eliminates(
             EliminationKind::Apply,

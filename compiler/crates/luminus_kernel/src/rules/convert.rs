@@ -154,6 +154,7 @@ use luminus_terms::{Declaration, Kinded, Known, OneKind, Polarity, Term};
 use crate::rules::arithmetic::Cancelled;
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
+use crate::rules::evaluate::Way;
 use crate::rules::extension::law;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::spine::{DefinitionCalled, Spine, Stepped};
@@ -226,6 +227,28 @@ pub enum Next<U> {
 
 type Answer<T> = Result<T, Wrong>;
 
+/// The type found for each neutral that waits (`type_of_waiting`), in
+/// the order found. The region holds it and cuts it by length where a
+/// refinement or an attempt ends; what is inside is this module's
+/// alone, so only `type_of_waiting` reads or writes an answer.
+pub(crate) struct TypesOfWaiting<U>(luminus_structures::Memo<Neutral<U>, Value<U>>);
+
+impl<U: Copy + Eq + std::hash::Hash> TypesOfWaiting<U> {
+    pub(crate) fn new() -> Self {
+        Self(luminus_structures::Memo::new())
+    }
+
+    /// How many answers are kept.
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Forgets the answers found after the first `length`.
+    pub(crate) fn truncate(&mut self, length: usize) {
+        self.0.truncate(length);
+    }
+}
+
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether two values convert.
     ///
@@ -251,10 +274,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
     ) -> Result<Conversion<R::Unknown>, Wrong> {
-        self.state.at_last = true;
-        let answer = self.compare(left, right, Mode::Lazy);
-        self.state.at_last = false;
-        answer
+        self.during(Way::AtLast, |check| check.compare(left, right, Mode::Lazy))
     }
 
     /// Whether two values convert as they stand: an unknown one of them
@@ -268,10 +288,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
     ) -> Result<bool, Wrong> {
-        let solving = std::mem::replace(&mut self.state.solving, false);
         let trial = self.trial();
-        let answer = self.compare(left, right, Mode::Lazy);
-        self.state.solving = solving;
+        let answer = self.during(Way::SolvesNone, |check| {
+            check.compare(left, right, Mode::Lazy)
+        });
         if !matches!(answer, Ok(Conversion::Equal)) {
             self.give_up(trial);
         }
@@ -301,10 +321,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
     ) -> Result<Conversion<R::Unknown>, Wrong> {
-        let solving = std::mem::replace(&mut self.state.solving, false);
         let trial = self.trial();
-        let answer = self.compare(left, right, Mode::Lazy);
-        self.state.solving = solving;
+        let answer = self.during(Way::SolvesNone, |check| {
+            check.compare(left, right, Mode::Lazy)
+        });
         if !matches!(answer, Ok(Conversion::Equal)) {
             self.give_up(trial);
         }
@@ -532,7 +552,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut answer = Conversion::Equal;
         let mut first = None;
         // A pair that fits is not kept as a pair that is equal.
-        let keeps_pairs = !fit && self.state.levels_aside == 0;
+        let keeps_pairs = !fit && !self.state.is(Way::LevelsAside);
         // The arithmetic is asked of the first pair with a head it
         // reads, and not again of the pairs that come of it.
         let mut linear_asked = false;
@@ -696,7 +716,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if mode == Mode::AsWritten {
                 return Ok(Next::Answer(self.different()));
             }
-            if !self.state.solving {
+            if self.state.is(Way::SolvesNone) {
                 return Ok(Next::Answer(Conversion::Stuck(unknown)));
             }
             return Ok(Next::Answer(R::flexible(self, unknown, flexible, other)?));
@@ -1830,7 +1850,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (Some(left_value), Some(right_value)) if same => {
                 let opened = self.compare_towards(left_value, right_value, Mode::Opened, fit)?;
                 Next::Answer(match opened {
-                    Conversion::Stuck(_) if self.state.at_last => {
+                    Conversion::Stuck(_) if self.state.is(Way::AtLast) => {
                         match self.written_one(left, right, Mode::Lazy)? {
                             Conversion::Equal => Conversion::Equal,
                             _ => opened,
@@ -2184,7 +2204,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut type_ = None;
         while let Some(neutral) = at {
             if self.state.shortcuts.kept
-                && let Some(kept) = self.state.region.neutral_types.get(neutral)
+                && let Some(kept) = self.state.region.neutral_types.0.get(neutral)
             {
                 type_ = Some(kept);
                 break;
@@ -2305,7 +2325,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.parameter(&telescope)?
                 }
             };
-            self.state.region.neutral_types.insert(neutral, after);
+            self.state.region.neutral_types.0.insert(neutral, after);
             type_ = Some(after);
         }
         Ok(type_)

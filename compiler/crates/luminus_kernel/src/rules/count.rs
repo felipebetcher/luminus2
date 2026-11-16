@@ -1190,6 +1190,11 @@ type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 /// What a replay refuses, for whoever runs the rules.
 pub type Faults<'s, R> = Vec<Fault<<R as Run<'s>>::Unknown, <R as Run<'s>>::Place>>;
 
+/// That a rule of a binding speaks. Only this module makes one, so
+/// only a rule of a binding says how a local is held
+/// (`Region::held_as`): a write from any other rule does not compile.
+pub(crate) struct Binds(());
+
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// Says where what the driver walks next stands in the source: the
     /// place a use, a binder or the end of a path is blamed at.
@@ -1991,6 +1996,34 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.bound_from(local, mark, (inside, field), None, None);
     }
 
+    /// The name of a join point or of a label, bound where its
+    /// statement begins: held as a join whose function is not written
+    /// yet, so a call through it is of none while its own body is
+    /// walked.
+    pub(crate) fn bound_join(&mut self, local: Value<R::Unknown>, entered: Entry) {
+        self.bound_to(local, None, entered);
+        if let Value::Local(local) = local {
+            let origin = Origin::Join { function: None };
+            self.state.region.held_as(local, origin, Binds(()));
+        }
+    }
+
+    /// The function of a join point, written where its statement ends:
+    /// the binding is what `join_begins` gave, so the name is one bound
+    /// as a join.
+    pub(crate) fn join_written(
+        &mut self,
+        binding: &crate::rules::join::JoinBinding<R::Unknown>,
+        function: luminus_terms::Term,
+    ) {
+        let origin = Origin::Join {
+            function: Some(function),
+        };
+        self.state
+            .region
+            .held_as(binding.local(), origin, Binds(()));
+    }
+
     /// A name a sequence binds to a value, with the mark of its binder:
     /// `entered` is where the position of the value was entered, so that
     /// the name is closed where its value is.
@@ -2015,7 +2048,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             } else {
                 Origin::Constant
             };
-            self.state.region.held_as(local, origin);
+            self.state.region.held_as(local, origin, Binds(()));
             self.log(Event::Bind {
                 local,
                 mark: None,
@@ -2168,7 +2201,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Some(from) => Origin::Field { holding, from },
                 None => Origin::Bound(holding),
             };
-            self.state.region.held_as(local, origin);
+            self.state.region.held_as(local, origin, Binds(()));
             if let Some(Value::Local(of)) = from
                 && self.count.erased == 0
             {
