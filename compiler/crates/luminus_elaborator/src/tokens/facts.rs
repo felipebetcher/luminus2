@@ -152,11 +152,15 @@ pub(crate) fn fact(
     if !check.converts_as_it_stands(held, target)? {
         return Ok(false);
     }
-    let trial = crate::elaboration::attempt(check);
-    if check.fits(held, type_).is_err() || check.solve_to(own.unknown(), value, None)?.is_err() {
-        crate::elaboration::give_up(check, trial);
-        return Ok(false);
-    }
-    crate::elaboration::keep(check, trial);
-    Ok(true)
+    let tried = crate::elaboration::attempt(check, |check| {
+        Ok(
+            match check.fits(held, type_).is_ok()
+                && check.solve_to(own.unknown(), value, None)?.is_ok()
+            {
+                true => crate::elaboration::Tried::Kept(()),
+                false => crate::elaboration::Tried::GivenUp(()),
+            },
+        )
+    })?;
+    Ok(matches!(tried, crate::elaboration::Tried::Kept(())))
 }

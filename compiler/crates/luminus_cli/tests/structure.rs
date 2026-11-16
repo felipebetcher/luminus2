@@ -940,6 +940,39 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // An attempt is a closure (`elaboration.rs`, `attempt`): given up, only
+    // what is `Leaves` leaves it, so no value it made is read after (unit
+    // 28: three deciders answered a failure that held such values). A
+    // raw attempt is held open only where a closure cannot hold it.
+    (
+        "begin_attempt(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/elaboration.rs free attempt",
+                "the one attempt, a closure",
+            ),
+            (
+                "luminus_elaborator/src/elaboration.rs method attempt",
+                "the kernel's trials of conversion, which keep or give up what they read",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free answer_all",
+                "a stack of choices, each an attempt open across the loop that takes the next; \
+                 what leaves one given up is the loop's place in it",
+            ),
+        ],
+    ),
+    // What may leave an attempt given up is said in one list, each type
+    // one that holds no value of the region.
+    (
+        "Leaves for ",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/elaboration.rs the module",
+            "the one list of what leaves an attempt given up",
+        )],
+    ),
     // The stages that fill what a statement left open are run by one
     // driver (`unify.rs`, `stages`): the table of instances, a
     // hypothesis and the deciders each take a `ByStages`, which only it

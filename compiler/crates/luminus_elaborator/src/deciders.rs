@@ -257,25 +257,80 @@ impl Refutation {
     }
 }
 
-impl Failure {
-    /// The failure out of an attempt given up: the values it read and the
-    /// splits it named are dropped, since they may be values the attempt
-    /// made.
-    pub(crate) fn given_up(self) -> Self {
-        match self {
-            Self::Refuted(Refutation {
+/// A failure out of an attempt given up: what it says, and nothing it
+/// read or named, which may be values the attempt made.
+pub(crate) enum GivenUp {
+    Refuted {
+        code: Code,
+        message: Message,
+        values: String,
+    },
+    Stopped(Budget),
+}
+
+impl From<GivenUp> for Failure {
+    fn from(given_up: GivenUp) -> Self {
+        match given_up {
+            GivenUp::Refuted {
                 code,
                 message,
                 values,
-                ..
-            }) => Self::Refuted(Refutation {
+            } => Self::Refuted(Refutation {
                 code,
                 message,
                 values,
                 read: Vec::new(),
                 splits: Vec::new(),
             }),
-            stopped @ Self::Stopped(_) => stopped,
+            GivenUp::Stopped(budget) => Self::Stopped(budget),
+        }
+    }
+}
+
+/// An answer out of an attempt given up: a proof made in it is gone with
+/// it, and a failure keeps what it says (`GivenUp`).
+pub(crate) enum Unproved {
+    NotMine,
+    Waits(Unknown),
+    Fails(GivenUp),
+}
+
+impl Answer {
+    /// What of the answer leaves an attempt given up (`Unproved`).
+    pub(crate) fn unproved(self) -> Unproved {
+        match self {
+            Answer::Proved(_) | Answer::NotMine => Unproved::NotMine,
+            Answer::Waits(on) => Unproved::Waits(on),
+            Answer::Fails(failure) => Unproved::Fails(failure.given_up()),
+        }
+    }
+}
+
+impl From<Unproved> for Answer {
+    fn from(unproved: Unproved) -> Self {
+        match unproved {
+            Unproved::NotMine => Answer::NotMine,
+            Unproved::Waits(on) => Answer::Waits(on),
+            Unproved::Fails(given_up) => Answer::Fails(given_up.into()),
+        }
+    }
+}
+
+impl Failure {
+    /// What the failure says, out of an attempt given up (`GivenUp`).
+    pub(crate) fn given_up(self) -> GivenUp {
+        match self {
+            Self::Refuted(Refutation {
+                code,
+                message,
+                values,
+                ..
+            }) => GivenUp::Refuted {
+                code,
+                message,
+                values,
+            },
+            Self::Stopped(budget) => GivenUp::Stopped(budget),
         }
     }
 
@@ -729,6 +784,14 @@ pub(crate) enum Quietly<P = Value<Unknown>> {
     NoAnswer,
 }
 
+/// What a goal asked quietly and not proved gives back out of its
+/// attempt (`quietly`).
+pub(crate) enum Unanswered {
+    Failed(GivenUp),
+    Blocked(Unknown),
+    NoAnswer,
+}
+
 /// A hole of the type `goal`, made where the walk stands and decided
 /// quietly there: its proof is written to it, or why it is not. A hole
 /// neither proved nor blocked is given up. One that is blocked is the
@@ -787,32 +850,40 @@ pub(crate) fn quietly(
     // An unknown the attempt makes is gone once it is given up: what
     // waits on one waits on nothing that outlives the attempt.
     let older = check.run().unknowns.len();
-    let trial = crate::elaboration::attempt(check);
     let given: Option<Given> = given.map(Into::into);
-    let made = (|| {
-        let (hole, typed) = check.hole_of(goal)?;
-        let at = at.unwrap_or_else(|| check.run().unknowns.entry(hole).place.at);
-        let outcome = in_own_scope(check, hole, |check, own| {
-            run(check, own, goal, at, When::Quietly, given)
-        })?;
-        Ok::<_, crate::elaboration::Stop>((outcome, typed))
-    })();
-    let answer = match made {
-        Ok((Outcome::Solved, typed)) => match check.value(&typed) {
-            Ok(value) => Quietly::Proved(value),
-            Err(_) => Quietly::NoAnswer,
-        },
-        // The attempt is given up below.
-        Ok((Outcome::Failed(failure), _)) => Quietly::Failed(failure.given_up()),
-        Ok((Outcome::Open(Some(on)), _)) if on.index() < older => Quietly::Blocked(on),
-        Ok((Outcome::Open(_), _)) | Err(crate::elaboration::Stop::Refusal(_)) => Quietly::NoAnswer,
-        Err(stop) => return Err(crate::elaboration::stopped(check, trial, stop)),
-    };
-    match answer {
-        Quietly::Proved(_) => crate::elaboration::keep(check, trial),
-        _ => crate::elaboration::give_up(check, trial),
-    }
-    Ok(answer)
+    use crate::elaboration::Tried;
+    let tried = crate::elaboration::attempt(check, |check| {
+        let made = (|| {
+            let (hole, typed) = check.hole_of(goal)?;
+            let at = at.unwrap_or_else(|| check.run().unknowns.entry(hole).place.at);
+            let outcome = in_own_scope(check, hole, |check, own| {
+                run(check, own, goal, at, When::Quietly, given)
+            })?;
+            Ok::<_, crate::elaboration::Stop>((outcome, typed))
+        })();
+        Ok(match made {
+            Ok((Outcome::Solved, typed)) => match check.value(&typed) {
+                Ok(value) => Tried::Kept(value),
+                Err(_) => Tried::GivenUp(Unanswered::NoAnswer),
+            },
+            Ok((Outcome::Failed(failure), _)) => {
+                Tried::GivenUp(Unanswered::Failed(failure.given_up()))
+            }
+            Ok((Outcome::Open(Some(on)), _)) if on.index() < older => {
+                Tried::GivenUp(Unanswered::Blocked(on))
+            }
+            Ok((Outcome::Open(_), _)) | Err(crate::elaboration::Stop::Refusal(_)) => {
+                Tried::GivenUp(Unanswered::NoAnswer)
+            }
+            Err(stop) => return Err(stop),
+        })
+    })?;
+    Ok(match tried {
+        Tried::Kept(value) => Quietly::Proved(value),
+        Tried::GivenUp(Unanswered::Failed(given_up)) => Quietly::Failed(given_up.into()),
+        Tried::GivenUp(Unanswered::Blocked(on)) => Quietly::Blocked(on),
+        Tried::GivenUp(Unanswered::NoAnswer) => Quietly::NoAnswer,
+    })
 }
 
 /// A hole only a contradiction in scope decides, decided where the walk
@@ -1272,16 +1343,18 @@ fn one_constructor(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
         }
         _ => return Ok(Answer::NotMine),
     };
-    let trial = crate::elaboration::attempt(check);
-    let built = one_constructor_built(check, goal, type_, former);
-    match built {
-        Ok(Ok(proof)) => {
-            crate::elaboration::keep(check, trial);
-            Ok(Answer::Proved(proof))
-        }
-        Ok(Err(answer)) => Ok(given_up(check, trial, answer)),
-        Err(stop) => Err(crate::elaboration::stopped(check, trial, stop)),
-    }
+    use crate::elaboration::Tried;
+    Ok(
+        match crate::elaboration::attempt(check, |check| {
+            Ok(match one_constructor_built(check, goal, type_, former)? {
+                Ok(proof) => Tried::Kept(proof),
+                Err(answer) => Tried::GivenUp(answer.unproved()),
+            })
+        })? {
+            Tried::Kept(proof) => Answer::Proved(proof),
+            Tried::GivenUp(unproved) => unproved.into(),
+        },
+    )
 }
 
 /// The constructor of a goal of one constructor at its fields, each a part
@@ -1438,22 +1511,6 @@ fn refuted(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
         arithmetic,
         crate::equality::closure(check, &at_empty)?,
     ))
-}
-
-/// Gives up an attempt and its answer: a failure leaves it with nothing it
-/// read, since what it read may be values the attempt made (`Failure::
-/// given_up`). Every decider that gives up an attempt and answers goes
-/// through here.
-pub(crate) fn given_up<'s>(
-    check: &mut Ck<'s>,
-    trial: crate::elaboration::Attempt<'s>,
-    answer: Answer,
-) -> Answer {
-    crate::elaboration::give_up(check, trial);
-    match answer {
-        Answer::Fails(failure) => Answer::Fails(failure.given_up()),
-        answer => answer,
-    }
 }
 
 /// The answer of two deciders asked in turn of one goal, the second where

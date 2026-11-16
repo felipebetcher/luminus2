@@ -128,22 +128,26 @@ pub(crate) fn chooses_at_compile_time(check: &mut Ck<'_>, node: Node) -> Elab<bo
     }
     let items = crate::signatures::of_signature(check, &binders);
     let depth = check.run().scope.len();
-    let trial = crate::elaboration::attempt(check);
-    let chooses = (|| -> Elab<bool> {
-        let (signature, _) = crate::signatures::binders_to(
-            check,
-            Some(luminus_terms::Kind::Runs),
-            None,
-            &items,
-            |check| crate::statements::unit_typed(check, node),
-        )?;
-        let type_ = check.value(&signature)?;
-        Ok(check.type_chooses_at_compile_time(type_)?)
-    })();
-    check.run_mut().leave(depth);
-    crate::elaboration::give_up(check, trial);
+    let tried = crate::elaboration::attempt(check, |check| {
+        let chooses = (|| -> Elab<bool> {
+            let (signature, _) = crate::signatures::binders_to(
+                check,
+                Some(luminus_terms::Kind::Runs),
+                None,
+                &items,
+                |check| crate::statements::unit_typed(check, node),
+            )?;
+            let type_ = check.value(&signature)?;
+            Ok(check.type_chooses_at_compile_time(type_)?)
+        })();
+        check.run_mut().leave(depth);
+        Ok(crate::elaboration::Tried::<(), _>::GivenUp(chooses))
+    })?;
     // A binder that does not stand is said where the function is written.
-    Ok(chooses.unwrap_or(false))
+    Ok(match tried {
+        crate::elaboration::Tried::GivenUp(chooses) => chooses.unwrap_or(false),
+        crate::elaboration::Tried::Kept(()) => false,
+    })
 }
 
 /// Whether a part of the source holds a block, a `match`, a loop, a

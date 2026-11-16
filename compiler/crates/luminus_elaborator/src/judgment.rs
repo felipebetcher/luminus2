@@ -164,52 +164,53 @@ fn instance(
                 .then_some((value, type_)),
         );
     }
-    let trial = crate::elaboration::attempt(check);
-    let found = (|| {
-        let mut telescope = check.telescope(type_)?;
-        let mut holes = Vec::new();
-        while telescope.given() < telescope.count() {
-            let binder = check.parameter(&telescope)?;
-            let (hole, typed) = check.hole_of(binder)?;
-            let hole_value = check.value(&typed)?;
-            check.give_fitted(&mut telescope, hole_value)?;
-            holes.push((hole, hole_value));
-        }
-        let result = check.result(&telescope)?;
-        let Some((fact, of)) = check.judgment_goal(result)? else {
-            return Ok(None);
-        };
-        if !judgment.answered_by(fact) {
-            return Ok(None);
-        }
-        match check.fits(of, part) {
-            Ok(()) => {}
-            Err(Refusal::Wrong(luminus_kernel::Wrong::Bound(budget))) => {
-                return Err(luminus_kernel::Wrong::Bound(budget).into());
+    use crate::elaboration::Tried;
+    let tried = crate::elaboration::attempt(check, |check| {
+        let found = (|| {
+            let mut telescope = check.telescope(type_)?;
+            let mut holes = Vec::new();
+            while telescope.given() < telescope.count() {
+                let binder = check.parameter(&telescope)?;
+                let (hole, typed) = check.hole_of(binder)?;
+                let hole_value = check.value(&typed)?;
+                check.give_fitted(&mut telescope, hole_value)?;
+                holes.push((hole, hole_value));
             }
-            Err(_) => return Ok(None),
-        }
-        if holes
-            .iter()
-            .any(|&(hole, _)| check.run().writer.solution(hole).is_none())
-        {
-            return Ok(None);
-        }
-        let values: Vec<Value<Unknown>> = holes.iter().map(|&(_, value)| value).collect();
-        let instance = check.instance(value, &values)?;
-        Ok(Some((instance, result)))
-    })();
-    if let Ok(Some(found)) = found {
-        crate::elaboration::keep(check, trial);
-        return Ok(Some(found));
-    }
-    crate::elaboration::give_up(check, trial);
-    match found {
-        Ok(_) => Ok(None),
-        Err(refusal) => match refusal {
-            Refusal::Stuck(_) => Ok(None),
-            wrong => Err(wrong),
-        },
+            let result = check.result(&telescope)?;
+            let Some((fact, of)) = check.judgment_goal(result)? else {
+                return Ok(None);
+            };
+            if !judgment.answered_by(fact) {
+                return Ok(None);
+            }
+            match check.fits(of, part) {
+                Ok(()) => {}
+                Err(Refusal::Wrong(luminus_kernel::Wrong::Bound(budget))) => {
+                    return Err(luminus_kernel::Wrong::Bound(budget).into());
+                }
+                Err(_) => return Ok(None),
+            }
+            if holes
+                .iter()
+                .any(|&(hole, _)| check.run().writer.solution(hole).is_none())
+            {
+                return Ok(None);
+            }
+            let values: Vec<Value<Unknown>> = holes.iter().map(|&(_, value)| value).collect();
+            let instance = check.instance(value, &values)?;
+            Ok(Some((instance, result)))
+        })();
+        Ok(match found {
+            Ok(Some(found)) => Tried::Kept(found),
+            Ok(None) => Tried::GivenUp(Ok(())),
+            Err(refusal) => Tried::GivenUp(Err(refusal)),
+        })
+    })
+    .map_err(stopped)?;
+    match tried {
+        Tried::Kept(found) => Ok(Some(found)),
+        Tried::GivenUp(Ok(()) | Err(Refusal::Stuck(_))) => Ok(None),
+        Tried::GivenUp(Err(wrong)) => Err(wrong),
     }
 }
 
@@ -321,59 +322,63 @@ fn bound_at(
     type_: Value<Unknown>,
     part: Value<Unknown>,
 ) -> Result<Option<Held>, Refusal<Unknown>> {
-    let trial = crate::elaboration::attempt(check);
-    let found = (|| {
-        let mut telescope = check.telescope(type_)?;
-        let mut holes = Vec::new();
-        while telescope.given() < telescope.count() {
-            let binder = check.parameter(&telescope)?;
-            let (hole, typed) = check.hole_of(binder)?;
-            let hole_value = check.value(&typed)?;
-            check.give_fitted(&mut telescope, hole_value)?;
-            holes.push((hole, hole_value));
-        }
-        let result = check.result(&telescope)?;
-        // The bounded side, the first operand of the order.
-        let (luminus_kernel::Shape::Neutral(neutral), _) = check.shape(result)? else {
-            return Ok(None);
-        };
-        let Some(luminus_kernel::EliminationShape::Apply(arguments)) =
-            check.neutral(neutral).elimination
-        else {
-            return Ok(None);
-        };
-        if arguments.count() == 0 {
-            return Ok(None);
-        }
-        let left = check.argument_at(arguments, 0)?;
-        let Some(bounded) = depth_of(check, left).map_err(stopped)? else {
-            return Ok(None);
-        };
-        match check.fits(bounded, part) {
-            Ok(()) => {}
-            Err(Refusal::Wrong(luminus_kernel::Wrong::Bound(budget))) => {
-                return Err(luminus_kernel::Wrong::Bound(budget).into());
+    use crate::elaboration::Tried;
+    let tried = crate::elaboration::attempt(check, |check| {
+        let found = (|| {
+            let mut telescope = check.telescope(type_)?;
+            let mut holes = Vec::new();
+            while telescope.given() < telescope.count() {
+                let binder = check.parameter(&telescope)?;
+                let (hole, typed) = check.hole_of(binder)?;
+                let hole_value = check.value(&typed)?;
+                check.give_fitted(&mut telescope, hole_value)?;
+                holes.push((hole, hole_value));
             }
-            Err(_) => return Ok(None),
-        }
-        if holes
-            .iter()
-            .any(|&(hole, _)| check.run().writer.solution(hole).is_none())
-        {
-            return Ok(None);
-        }
-        let values: Vec<Value<Unknown>> = holes.iter().map(|&(_, value)| value).collect();
-        let instance = check.instance(value, &values)?;
-        Ok(Some((instance, result)))
-    })();
-    if let Ok(Some(found)) = found {
-        crate::elaboration::keep(check, trial);
-        return Ok(Some(found));
-    }
-    crate::elaboration::give_up(check, trial);
-    match found {
-        Ok(_) | Err(Refusal::Stuck(_)) => Ok(None),
-        Err(wrong) => Err(wrong),
+            let result = check.result(&telescope)?;
+            // The bounded side, the first operand of the order.
+            let (luminus_kernel::Shape::Neutral(neutral), _) = check.shape(result)? else {
+                return Ok(None);
+            };
+            let Some(luminus_kernel::EliminationShape::Apply(arguments)) =
+                check.neutral(neutral).elimination
+            else {
+                return Ok(None);
+            };
+            if arguments.count() == 0 {
+                return Ok(None);
+            }
+            let left = check.argument_at(arguments, 0)?;
+            let Some(bounded) = depth_of(check, left).map_err(stopped)? else {
+                return Ok(None);
+            };
+            match check.fits(bounded, part) {
+                Ok(()) => {}
+                Err(Refusal::Wrong(luminus_kernel::Wrong::Bound(budget))) => {
+                    return Err(luminus_kernel::Wrong::Bound(budget).into());
+                }
+                Err(_) => return Ok(None),
+            }
+            if holes
+                .iter()
+                .any(|&(hole, _)| check.run().writer.solution(hole).is_none())
+            {
+                return Ok(None);
+            }
+            let values: Vec<Value<Unknown>> = holes.iter().map(|&(_, value)| value).collect();
+            let instance = check.instance(value, &values)?;
+            Ok(Some((instance, result)))
+        })();
+        Ok(match found {
+            Ok(Some(found)) => Tried::Kept(found),
+            Ok(None) => Tried::GivenUp(Ok(())),
+            Err(refusal) => Tried::GivenUp(Err(refusal)),
+        })
+    })
+    .map_err(stopped)?;
+    match tried {
+        Tried::Kept(found) => Ok(Some(found)),
+        Tried::GivenUp(Ok(()) | Err(Refusal::Stuck(_))) => Ok(None),
+        Tried::GivenUp(Err(wrong)) => Err(wrong),
     }
 }
 

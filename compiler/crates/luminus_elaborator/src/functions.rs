@@ -258,16 +258,18 @@ fn compared_ahead(
     written: Value<Unknown>,
     expected: Value<Unknown>,
 ) -> Elab<()> {
-    let trial = crate::elaboration::attempt(check);
-    match crate::unify::fits_or_waits(check, written, expected) {
-        Ok(()) => {
-            crate::elaboration::keep(check, trial);
-            crate::unify::drain(check)
-        }
-        Err(_) => {
-            crate::elaboration::give_up(check, trial);
-            Ok(())
-        }
+    use crate::elaboration::Tried;
+    let tried = crate::elaboration::attempt(check, |check| {
+        Ok(
+            match crate::unify::fits_or_waits(check, written, expected) {
+                Ok(()) => Tried::Kept(()),
+                Err(_) => Tried::GivenUp(()),
+            },
+        )
+    })?;
+    match tried {
+        Tried::Kept(()) => crate::unify::drain(check),
+        Tried::GivenUp(()) => Ok(()),
     }
 }
 

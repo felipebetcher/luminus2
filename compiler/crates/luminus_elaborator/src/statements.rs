@@ -517,14 +517,20 @@ pub(crate) fn refuted_body(
     expected: Expected<Unknown>,
     dead: bool,
 ) -> Elab<Option<Typed<Unknown>>> {
-    let trial = crate::elaboration::attempt(check);
-    let role = Purpose::Hole { owed: None };
-    let (unknown, typed) = unknown_at(check, expected, at_node(node), role)?;
-    if crate::deciders::contradicted(check, unknown, expected.type_(), at_node(node))? {
-        crate::elaboration::keep(check, trial);
+    use crate::elaboration::Tried;
+    let tried = crate::elaboration::attempt(check, |check| {
+        let role = Purpose::Hole { owed: None };
+        let (unknown, typed) = unknown_at(check, expected, at_node(node), role)?;
+        Ok(
+            match crate::deciders::contradicted(check, unknown, expected.type_(), at_node(node))? {
+                true => Tried::Kept(typed),
+                false => Tried::GivenUp(()),
+            },
+        )
+    })?;
+    if let Tried::Kept(typed) = tried {
         return Ok(Some(typed));
     }
-    crate::elaboration::give_up(check, trial);
     if !dead {
         return Ok(None);
     }

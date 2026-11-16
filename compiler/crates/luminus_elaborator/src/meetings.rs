@@ -559,23 +559,18 @@ fn request(
     (type_, opened): (Value<Unknown>, &[Vec<u32>]),
     given: Option<luminus_kernel::Local<Unknown>>,
 ) -> Elab<Option<Held>> {
-    let trial = crate::elaboration::attempt(check);
-    let asked = open_arguments(check, node, type_, opened);
-    let found = match asked {
-        Ok(asked) => crate::tokens::answer(check, node, asked, given),
-        Err(stop) => Err(stop),
-    };
-    match found {
-        Ok(Some(held)) => {
-            crate::elaboration::keep(check, trial);
-            Ok(Some(held))
-        }
-        Ok(None) => {
-            crate::elaboration::give_up(check, trial);
-            Ok(None)
-        }
-        Err(stop) => Err(crate::elaboration::stopped(check, trial, stop)),
-    }
+    use crate::elaboration::Tried;
+    let tried = crate::elaboration::attempt(check, |check| {
+        let asked = open_arguments(check, node, type_, opened)?;
+        Ok(match crate::tokens::answer(check, node, asked, given)? {
+            Some(held) => Tried::Kept(held),
+            None => Tried::GivenUp(()),
+        })
+    })?;
+    Ok(match tried {
+        Tried::Kept(held) => Some(held),
+        Tried::GivenUp(()) => None,
+    })
 }
 
 /// A token type with each argument that holds an opened part an unknown

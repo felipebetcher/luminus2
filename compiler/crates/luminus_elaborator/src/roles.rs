@@ -43,7 +43,7 @@ use luminus_kernel::{Asked, Conversion, Environment, Typed, Value, Wrong};
 use luminus_syntax::{BinderForm, Expression, Node, Statement, StatementForm, SyntaxTree};
 use luminus_terms::{Block, Member, Read, Stating, Term, Unknown};
 
-use crate::elaboration::{Ck, Elab, Elaboration, Stop, attempt, give_up, node as at_node};
+use crate::elaboration::{Ck, Elab, Elaboration, Stop, node as at_node};
 use crate::expression::{own, role_mention};
 use crate::names::Stands;
 use luminus_structures::Map;
@@ -668,25 +668,34 @@ fn part_fits(
         .ok_or(Wrong::Malformed)?
         .type_();
     let (statement, node) = text(role, part);
-    let tried = attempt(check);
-    let run = check.run_mut();
-    let statement = std::mem::replace(&mut run.statement, statement);
-    let of_statement = std::mem::take(&mut run.of_statement);
-    let context = std::mem::take(&mut run.context);
-    run.reading_role = Some(Reading {
-        role,
-        member,
-        missing: None,
-    });
-    let first = run.unknowns.len();
-    let fits = compared(check, node, declared, first, part.is_some());
-    let run = check.run_mut();
-    let missing = run.reading_role.take().and_then(|reading| reading.missing);
-    run.statement = statement;
-    run.of_statement = of_statement;
-    run.context = context;
-    give_up(check, tried);
-    Ok((matches!(fits, Ok(true)), missing))
+    // What the comparison does is never kept: it only reads whether the
+    // two fit.
+    let tried = crate::elaboration::attempt(check, |check| {
+        let run = check.run_mut();
+        let statement = std::mem::replace(&mut run.statement, statement);
+        let of_statement = std::mem::take(&mut run.of_statement);
+        let context = std::mem::take(&mut run.context);
+        run.reading_role = Some(Reading {
+            role,
+            member,
+            missing: None,
+        });
+        let first = run.unknowns.len();
+        let fits = compared(check, node, declared, first, part.is_some());
+        let run = check.run_mut();
+        let missing = run.reading_role.take().and_then(|reading| reading.missing);
+        run.statement = statement;
+        run.of_statement = of_statement;
+        run.context = context;
+        Ok(crate::elaboration::Tried::<(), _>::GivenUp((
+            matches!(fits, Ok(true)),
+            missing,
+        )))
+    })?;
+    Ok(match tried {
+        crate::elaboration::Tried::GivenUp(left) => left,
+        crate::elaboration::Tried::Kept(()) => (false, None),
+    })
 }
 
 /// Whether the type a text writes at `node` is the declared type, holes

@@ -667,9 +667,15 @@ pub(crate) fn unapplied<'s>(
     if !matches!(check.weak_head(declared)?, Value::FunctionType(_)) {
         return Ok(None);
     }
-    let trial = crate::elaboration::attempt(check);
-    let fits = check.fits(declared, wanted);
-    crate::elaboration::give_up(check, trial);
+    // Whether it fits is read, and what fitting did is taken back.
+    let fits = match crate::elaboration::attempt(check, |check| {
+        Ok(crate::elaboration::Tried::<(), _>::GivenUp(
+            check.fits(declared, wanted),
+        ))
+    })? {
+        crate::elaboration::Tried::GivenUp(fits) => fits,
+        crate::elaboration::Tried::Kept(()) => Ok(()),
+    };
     // A function of another kind than the one expected is no function
     // of the type expected, called or not.
     let own = check.telescope(declared)?;

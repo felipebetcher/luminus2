@@ -498,30 +498,30 @@ fn operand(
     node: luminus_syntax::Node,
     type_: Option<Value<Unknown>>,
 ) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
-    let trial = crate::elaboration::attempt(check);
-    let walked = check.walked_apart(|check| match type_ {
-        Some(type_) => {
-            let written = check.written_typed(type_)?;
-            let expected = check.as_expected(&written)?;
-            crate::expression::check_against(check, node, expected)
-        }
-        None => crate::expression::infer(check, node),
-    });
-    let read = walked.and_then(|walked| {
-        let typed = walked.part();
-        let value = check.value(&typed)?;
-        Ok((value, typed.type_()))
-    });
-    match read {
-        Ok(read) => {
-            crate::elaboration::keep(check, trial);
-            Ok(Some(read))
-        }
-        Err(_) => {
-            crate::elaboration::give_up(check, trial);
-            Ok(None)
-        }
-    }
+    use crate::elaboration::Tried;
+    let tried = crate::elaboration::attempt(check, |check| {
+        let walked = check.walked_apart(|check| match type_ {
+            Some(type_) => {
+                let written = check.written_typed(type_)?;
+                let expected = check.as_expected(&written)?;
+                crate::expression::check_against(check, node, expected)
+            }
+            None => crate::expression::infer(check, node),
+        });
+        let read = walked.and_then(|walked| {
+            let typed = walked.part();
+            let value = check.value(&typed)?;
+            Ok((value, typed.type_()))
+        });
+        Ok(match read {
+            Ok(read) => Tried::Kept(read),
+            Err(_) => Tried::GivenUp(()),
+        })
+    })?;
+    Ok(match tried {
+        Tried::Kept(read) => Some(read),
+        Tried::GivenUp(()) => None,
+    })
 }
 
 /// The measure a binder gives, where its type gives one: `natural(x)`
@@ -877,29 +877,27 @@ fn decide(check: &mut Ck<'_>, part: &Fuel, place: Place, what: &str) -> Elab<Val
     let mut stopped = None;
     let mut waited = None;
     for column in &columns {
-        let trial = crate::elaboration::attempt(check);
-        let decided = measures(check, part, column)
-            .and_then(|measures| goes_down(check, part, every_type, &measures));
-        match decided {
-            Ok(Down::Every) => {
-                crate::elaboration::keep(check, trial);
-                return Ok(every);
-            }
-            Ok(Down::Until { decided, fails }) => {
-                crate::elaboration::give_up(check, trial);
+        use crate::elaboration::Tried;
+        let tried = crate::elaboration::attempt(check, |check| {
+            let measures = measures(check, part, column)?;
+            Ok(match goes_down(check, part, every_type, &measures)? {
+                Down::Every => Tried::Kept(()),
+                down => Tried::GivenUp(down),
+            })
+        })?;
+        match tried {
+            Tried::Kept(()) | Tried::GivenUp(Down::Every) => return Ok(every),
+            Tried::GivenUp(Down::Until { decided, fails }) => {
                 if best.as_ref().is_none_or(|(most, ..)| decided > *most) {
                     best = Some((decided, column_text(part, column), fails));
                 }
             }
-            Ok(Down::Stopped(budget)) => {
-                crate::elaboration::give_up(check, trial);
+            Tried::GivenUp(Down::Stopped(budget)) => {
                 stopped = stopped.or(Some((column_text(part, column), budget)));
             }
-            Ok(Down::Waits(on)) => {
-                crate::elaboration::give_up(check, trial);
+            Tried::GivenUp(Down::Waits(on)) => {
                 waited = waited.or(Some(on));
             }
-            Err(stop) => return Err(crate::elaboration::stopped(check, trial, stop)),
         }
     }
     // Else an order of the columns, the first counting most.
@@ -1009,7 +1007,7 @@ fn measures(check: &mut Ck<'_>, part: &Fuel, column: &[Choice]) -> Elab<Vec<Valu
 }
 
 /// Whether a measure goes down at every call.
-enum Down {
+pub(crate) enum Down {
     Every,
     /// It went down at the first `decided` calls and not at the next,
     /// under the values `fails` shows.
@@ -1150,7 +1148,7 @@ fn made_at(
 /// What a measure does at a call: goes down, stays the same by
 /// computation, or neither.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Step {
+pub(crate) enum Step {
     Down,
     Stays,
     Other,
@@ -1197,10 +1195,19 @@ fn order(
         if let Some(step) = table.get(&key) {
             return Ok(*step);
         }
-        let trial = crate::elaboration::attempt(check);
-        let step = steps_at(check, part, (caller, at), column);
-        crate::elaboration::give_up(check, trial);
-        let step = step?;
+        // What a column does at a call is read and taken back.
+        let tried = crate::elaboration::attempt(check, |check| {
+            Ok(crate::elaboration::Tried::<(), _>::GivenUp(steps_at(
+                check,
+                part,
+                (caller, at),
+                column,
+            )))
+        })?;
+        let step = match tried {
+            crate::elaboration::Tried::GivenUp(step) => step?,
+            crate::elaboration::Tried::Kept(()) => Step::Other,
+        };
         table.insert(key, step);
         Ok(step)
     };
@@ -1244,18 +1251,17 @@ fn order(
     if chosen.len() < 2 {
         return Ok(None);
     }
-    let trial = crate::elaboration::attempt(check);
-    match ordered(check, part, &chosen, every, place) {
-        Ok(Some(maker)) => {
-            crate::elaboration::keep(check, trial);
-            Ok(Some(maker))
-        }
-        Ok(None) => {
-            crate::elaboration::give_up(check, trial);
-            Ok(None)
-        }
-        Err(stop) => Err(crate::elaboration::stopped(check, trial, stop)),
-    }
+    use crate::elaboration::Tried;
+    let tried = crate::elaboration::attempt(check, |check| {
+        Ok(match ordered(check, part, &chosen, every, place)? {
+            Some(maker) => Tried::Kept(maker),
+            None => Tried::GivenUp(()),
+        })
+    })?;
+    Ok(match tried {
+        Tried::Kept(maker) => Some(maker),
+        Tried::GivenUp(()) => None,
+    })
 }
 
 /// What a column does at a call, with the fuel of it alone: the caller's

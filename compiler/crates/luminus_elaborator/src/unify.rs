@@ -115,7 +115,7 @@ use luminus_syntax::Expression;
 use luminus_terms::{Known, Unknown};
 
 use crate::deciders::{Decision, When};
-use crate::elaboration::{Ck, Elab, Stop, attempt, blame, give_up, keep, stand_under};
+use crate::elaboration::{Ck, Elab, Stop, blame, stand_under};
 use crate::names::{At, Place};
 use crate::unknowns::{Purpose, Waiting, Waits};
 use crate::walk::take_up;
@@ -509,12 +509,18 @@ fn inverted(
     let mut heads = Vec::with_capacity(count);
     let mut chosen = None;
     for number in 0..count {
-        let trial = attempt(check);
-        let head = solved_as(check, unknown, type_, number).and_then(|solved| match solved {
-            true => crate::cases::constructor_head(check, flexible),
-            false => Ok(None),
-        });
-        give_up(check, trial);
+        // The head the constructor gives is read, and solving taken back.
+        let tried = crate::elaboration::attempt(check, |check| {
+            let head = solved_as(check, unknown, type_, number).and_then(|solved| match solved {
+                true => crate::cases::constructor_head(check, flexible),
+                false => Ok(None),
+            });
+            Ok(crate::elaboration::Tried::<(), _>::GivenUp(head))
+        })?;
+        let head = match tried {
+            crate::elaboration::Tried::GivenUp(head) => head,
+            crate::elaboration::Tried::Kept(()) => Ok(None),
+        };
         match head? {
             Some(head) if !heads.contains(&head) => {
                 if head == target {
@@ -1043,7 +1049,6 @@ fn token(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
             }
             crate::tokens::Settled::Fact(value) => (value, None),
         };
-        let trial = crate::elaboration::attempt(check);
         let held = match check.type_of_waiting(value)? {
             Some(held) => held,
             None => match path {
@@ -1051,11 +1056,19 @@ fn token(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
                 None => return Err(luminus_kernel::Wrong::Malformed.into()),
             },
         };
-        if check.fits(held, type_).is_err() || check.solve_to(unknown, value, None)?.is_err() {
-            crate::elaboration::give_up(check, trial);
+        let tried = crate::elaboration::attempt(check, |check| {
+            Ok(
+                match check.fits(held, type_).is_ok()
+                    && check.solve_to(unknown, value, None)?.is_ok()
+                {
+                    true => crate::elaboration::Tried::Kept(()),
+                    false => crate::elaboration::Tried::GivenUp(()),
+                },
+            )
+        })?;
+        if let crate::elaboration::Tried::GivenUp(()) = tried {
             return Ok(false);
         }
-        crate::elaboration::keep(check, trial);
         // A token is used where its binder stood; a fact is copied.
         let Some((local, path)) = path else {
             return Ok(true);
@@ -2240,7 +2253,7 @@ fn answer_all<'s>(check: &mut Ck<'s>, open: &[(Unknown, Value<Unknown>)]) -> Ela
                 continue;
             };
             top.next += 1;
-            let trial = crate::elaboration::attempt(check);
+            let trial = crate::elaboration::begin_attempt(check);
             let fits = in_own_scope(check, unknown, |check, _| {
                 Ok::<_, crate::elaboration::Stop>(
                     check.fits(held, type_).is_ok()
@@ -2392,17 +2405,25 @@ fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
         };
         let (found, expected, place, refined) = (*found, *expected, waiting.place, waiting.refined);
         let from = stand_under(check, refined);
-        let trial = attempt(check);
-        let compared = check.convert_at_last(found, expected);
+        // Kept where the two come out equal; what any other answer did is
+        // taken back.
+        let tried = crate::elaboration::attempt(check, |check| {
+            Ok(match check.convert_at_last(found, expected) {
+                Ok(Conversion::Equal) => crate::elaboration::Tried::Kept(()),
+                other => crate::elaboration::Tried::GivenUp(other),
+            })
+        });
         stand_under(check, from);
+        let compared = match tried? {
+            crate::elaboration::Tried::Kept(()) => Ok(Conversion::Equal),
+            crate::elaboration::Tried::GivenUp(other) => other,
+        };
         match compared {
             Ok(Conversion::Equal) => {
-                keep(check, trial);
                 check.run_mut().unknowns.settle(kept as u32);
                 drain(check)?;
             }
             Ok(Conversion::Stuck(on)) => {
-                give_up(check, trial);
                 // A value the end of the block decides is compared then.
                 // Only a comparison waits for it: a step of the walk that
                 // reads it is forced below. The call it stands for is of
@@ -2426,16 +2447,14 @@ fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
                         });
                 }
             }
-            Ok(Conversion::Different(_)) if !blames => give_up(check, trial),
+            Ok(Conversion::Different(_)) if !blames => {}
             Ok(Conversion::Different(_)) => {
-                give_up(check, trial);
                 let from = stand_under(check, refined);
                 let error = crate::printer::mismatch(check, found, expected, place.at);
                 stand_under(check, from);
                 return Err(error);
             }
             Err(wrong) => {
-                give_up(check, trial);
                 return Err(blame(check, wrong.into(), place.at));
             }
         }

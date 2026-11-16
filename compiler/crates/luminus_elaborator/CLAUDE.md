@@ -174,7 +174,10 @@ and the closure read the rules with a condition through one matcher
 decides an unknown only in the scope it was made in. An attempt takes no step woken and no
 unknown left open below its mark (`unknowns.rs`, `Floor`). An attempt that is given up takes back the
 kernel's checkpoint, the unknowns and the logs together
-(`elaboration.rs`).
+(`elaboration.rs`). An attempt is a closure (`attempt`, `Tried`): what
+it keeps comes out as it is, and of one given up only what is `Leaves`,
+a type that holds no value of the region, so nothing the attempt made is
+read after it is gone.
 
 **Visibility** is two lookups and nothing else. A name of another module
 is read through `Module::field` (`names.rs`), which answers LUS1005 for

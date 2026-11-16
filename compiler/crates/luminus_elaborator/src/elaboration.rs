@@ -1322,7 +1322,7 @@ impl<'s> Writes<'s> for Elaboration<'s> {
     type Trial = Attempt<'s>;
 
     fn attempt(check: &mut Ck<'s>) -> Attempt<'s> {
-        attempt(check)
+        begin_attempt(check)
     }
 
     fn keep(check: &mut Ck<'s>, trial: Attempt<'s>) {
@@ -1334,9 +1334,78 @@ impl<'s> Writes<'s> for Elaboration<'s> {
     }
 }
 
+/// What an attempt answers: what it keeps, or what leaves it given up.
+pub(crate) enum Tried<T, L> {
+    /// What was done is kept, and this is its answer.
+    Kept(T),
+    /// What was done is taken back, and only this leaves it.
+    GivenUp(L),
+}
+
+/// What may leave an attempt given up: a type that holds nothing of the
+/// region, whose values, parts and terms the attempt made are released
+/// when it is given up (unit 28: three deciders answered a failure that
+/// held values of an attempt given up, and the checker crashed). An
+/// `Unknown` may leave: one the attempt made is dead, never released, so
+/// what reads it reads that it is gone. Implemented here alone, each for
+/// a type that holds no value (`structure.rs`, `DECIDERS`).
+pub(crate) trait Leaves {}
+
+impl Leaves for () {}
+impl Leaves for bool {}
+impl Leaves for usize {}
+impl Leaves for u32 {}
+impl Leaves for String {}
+impl Leaves for Unknown {}
+impl Leaves for Message {}
+impl Leaves for Code {}
+impl Leaves for Budget {}
+impl Leaves for crate::cases::ConstructorHead {}
+impl Leaves for crate::roles::Role {}
+impl Leaves for Member {}
+impl Leaves for &Arc<Block> {}
+impl Leaves for luminus_kernel::No {}
+impl<T: Leaves> Leaves for Option<T> {}
+impl<T: Leaves> Leaves for Vec<T> {}
+impl<A: Leaves, B: Leaves> Leaves for (A, B) {}
+impl<U: Leaves> Leaves for Conversion<U> {}
+impl Leaves for crate::deciders::GivenUp {}
+impl Leaves for crate::deciders::Unproved {}
+impl Leaves for crate::deciders::Unanswered {}
+impl Leaves for crate::measure::Down {}
+impl Leaves for crate::measure::Step {}
+impl Leaves for Stop {}
+impl Leaves for Refusal<Unknown> {}
+impl Leaves for Wrong {}
+impl<T: Leaves, E: Leaves> Leaves for Result<T, E> {}
+
+/// Runs `body` as an attempt: what it does is kept where it answers
+/// `Kept`, and taken back where it answers `GivenUp`, which is all that
+/// leaves it (`Leaves`). A diagnostic reported keeps it; a refusal gives
+/// it up (`stopped`). The one way the elaborator tries something it may
+/// take back, but for the places `structure.rs` lists, which hold an
+/// attempt open across a loop.
+pub(crate) fn attempt<'s, T, L: Leaves>(
+    check: &mut Ck<'s>,
+    body: impl FnOnce(&mut Ck<'s>) -> Elab<Tried<T, L>>,
+) -> Elab<Tried<T, L>> {
+    let trial = begin_attempt(check);
+    match body(check) {
+        Ok(Tried::Kept(kept)) => {
+            keep(check, trial);
+            Ok(Tried::Kept(kept))
+        }
+        Ok(Tried::GivenUp(left)) => {
+            give_up(check, trial);
+            Ok(Tried::GivenUp(left))
+        }
+        Err(stop) => Err(stopped(check, trial, stop)),
+    }
+}
+
 /// Marks the state of the check, of the unknowns and of the logs, to
 /// come back to.
-pub(crate) fn attempt<'s>(check: &mut Ck<'s>) -> Attempt<'s> {
+pub(crate) fn begin_attempt<'s>(check: &mut Ck<'s>) -> Attempt<'s> {
     let kernel = check.checkpoint();
     let run = check.run_mut();
     let unknowns = run.unknowns.mark();
@@ -1377,7 +1446,7 @@ pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
 /// Ends an attempt that a stop ended: one that reported its error is
 /// kept, so the report stays with the definition that fails; one a rule
 /// refused, which no place was blamed for yet, is given up. The stop.
-pub(crate) fn stopped<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>, stop: Stop) -> Stop {
+fn stopped<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>, stop: Stop) -> Stop {
     match stop {
         Stop::Reported => keep(check, attempt),
         Stop::Refusal(_) => give_up(check, attempt),

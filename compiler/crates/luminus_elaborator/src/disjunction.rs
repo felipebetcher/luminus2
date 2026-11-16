@@ -166,54 +166,57 @@ fn fields_proved(
     case: &Case,
     more: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Elab<Result<Proof, Answer>> {
-    let trial = crate::elaboration::attempt(check);
-    let built = (|| {
-        let mut steps = Vec::new();
-        let mut proofs = Vec::with_capacity(case.fields.len());
-        for &(_, field) in &case.fields {
-            match goal.part(check, field, more)? {
-                Answer::Proved(proof) => proofs.push(proof.placed(&mut steps)),
-                other => return Ok(Err(other)),
-            }
-        }
-        let given: Vec<Value<Unknown>> = case
-            .fields
-            .iter()
-            .map(|&(local, _)| Value::Local(local))
-            .collect();
-        let Some(value) = check
-            .constructor_fields(type_, case.number, &given)?
-            .and_then(|at| at.value)
-        else {
-            return Ok(Err(Answer::NotMine));
-        };
-        let binders: Vec<luminus_kernel::PartBinder> = case
-            .fields
-            .iter()
-            .map(|&(local, field)| (local, ProofPart::Value(field), None))
-            .collect();
-        steps.push(ProofStep {
-            type_: ProofPart::FunctionType {
-                binders: binders.clone(),
-                result: Box::new(ProofPart::Value(type_)),
+    use crate::elaboration::Tried;
+    let built = crate::elaboration::attempt(check, |check| {
+        Ok(
+            match (|| {
+                let mut steps = Vec::new();
+                let mut proofs = Vec::with_capacity(case.fields.len());
+                for &(_, field) in &case.fields {
+                    match goal.part(check, field, more)? {
+                        Answer::Proved(proof) => proofs.push(proof.placed(&mut steps)),
+                        other => return Ok(Err(other)),
+                    }
+                }
+                let given: Vec<Value<Unknown>> = case
+                    .fields
+                    .iter()
+                    .map(|&(local, _)| Value::Local(local))
+                    .collect();
+                let Some(value) = check
+                    .constructor_fields(type_, case.number, &given)?
+                    .and_then(|at| at.value)
+                else {
+                    return Ok(Err(Answer::NotMine));
+                };
+                let binders: Vec<luminus_kernel::PartBinder> = case
+                    .fields
+                    .iter()
+                    .map(|&(local, field)| (local, ProofPart::Value(field), None))
+                    .collect();
+                steps.push(ProofStep {
+                    type_: ProofPart::FunctionType {
+                        binders: binders.clone(),
+                        result: Box::new(ProofPart::Value(type_)),
+                    },
+                    value: ProofPart::Function {
+                        binders,
+                        body: Box::new(ProofPart::Value(value)),
+                    },
+                    names: None,
+                });
+                let result = ProofPart::Apply(Box::new(ProofPart::Step(steps.len() - 1)), proofs);
+                Ok::<_, crate::elaboration::Stop>(Ok(Proof { steps, result }))
+            })()? {
+                Ok(proof) => Tried::Kept(proof),
+                Err(answer) => Tried::GivenUp(answer.unproved()),
             },
-            value: ProofPart::Function {
-                binders,
-                body: Box::new(ProofPart::Value(value)),
-            },
-            names: None,
-        });
-        let result = ProofPart::Apply(Box::new(ProofPart::Step(steps.len() - 1)), proofs);
-        Ok::<_, crate::elaboration::Stop>(Ok(Proof { steps, result }))
-    })();
-    match built {
-        Ok(Ok(proof)) => {
-            crate::elaboration::keep(check, trial);
-            Ok(Ok(proof))
-        }
-        Ok(Err(answer)) => Ok(Err(crate::deciders::given_up(check, trial, answer))),
-        Err(stop) => Err(crate::elaboration::stopped(check, trial, stop)),
-    }
+        )
+    })?;
+    Ok(match built {
+        Tried::Kept(proof) => Ok(proof),
+        Tried::GivenUp(unproved) => Err(unproved.into()),
+    })
 }
 
 /// The `match` on the decision of the first case of `decided`: its

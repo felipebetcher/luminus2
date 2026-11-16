@@ -317,6 +317,18 @@ reaches it; no program of the suite reaches it. The search for tokens,
 a mend and the measure, which cannot wait yet, say LUS9004 at the
 unknown they read (`unify::waits_not_yet`).
 
+**Part 3, as built.** `elaboration::attempt(check, |check| ...)`
+answers `Tried::Kept(T)` or `Tried::GivenUp(L)` with `L: Leaves`, one
+list in `elaboration.rs` of types that hold no value of the region.
+Every attempt of the elaborator is one but the stack of choices of
+`answer_all`, listed. A failure out of an attempt given up is a
+`GivenUp` by type, and an answer an `Unproved`; `Failure::given_up` and
+`deciders::given_up` no longer drop fields by hand. Two attempts were
+left open where an error returned early through `?`
+(`statements::refuted_body`, `tokens/facts.rs`), and the table's
+instance (`operators::from_table`): the closure keeps or gives up on
+every path.
+
 **The walk: keep the step before its rule, not where it stopped.** A
 rule is a Rust function on the thread's stack. By the time it meets an
 unknown it cannot read, it has written terms in front, counted uses,

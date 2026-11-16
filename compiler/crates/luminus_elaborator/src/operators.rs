@@ -551,21 +551,28 @@ fn instance_field<'s>(check: &mut Ck<'s>, former: Key, held: Held) -> Elab<Optio
         return Ok(None);
     };
     let target = check.run_mut().import(block, member);
-    let trial = crate::elaboration::attempt(check);
-    let read = (|| {
-        let mut type_ = check.declared_type_of(target)?;
-        let mut binders = 0;
-        while let Value::FunctionType(_) = check.weak_head(type_)? {
-            let mut telescope = check.telescope(type_)?;
-            while telescope.given() < telescope.count() {
-                check.bind(&mut telescope)?;
-                binders += 1;
+    // The field is read off the instance's type, and what reading did is
+    // taken back.
+    let tried = crate::elaboration::attempt(check, |check| {
+        let read = (|| {
+            let mut type_ = check.declared_type_of(target)?;
+            let mut binders = 0;
+            while let Value::FunctionType(_) = check.weak_head(type_)? {
+                let mut telescope = check.telescope(type_)?;
+                while telescope.given() < telescope.count() {
+                    check.bind(&mut telescope)?;
+                    binders += 1;
+                }
+                type_ = check.result(&telescope)?;
             }
-            type_ = check.result(&telescope)?;
-        }
-        Ok::<_, Stop>(field_index(check, type_, field)?.map(|index| (index, binders)))
-    })();
-    crate::elaboration::give_up(check, trial);
+            Ok::<_, Stop>(field_index(check, type_, field)?.map(|index| (index, binders)))
+        })();
+        Ok(crate::elaboration::Tried::<(), _>::GivenUp(read))
+    })?;
+    let read = match tried {
+        crate::elaboration::Tried::GivenUp(read) => read,
+        crate::elaboration::Tried::Kept(()) => Ok(None),
+    };
     Ok(read?.map(|(index, binders)| Field {
         instance: (block, member),
         binders,
@@ -694,9 +701,18 @@ pub(crate) fn held<'s>(
     let found = match check.run().instance((trait_, former)) {
         InTable::Declared(Some(block), member) => {
             let target = check.run_mut().import(block, member);
-            let trial = crate::elaboration::attempt(check);
-            let found = field_member(check, target, Some(block), field);
-            crate::elaboration::give_up(check, trial);
+            let tried = crate::elaboration::attempt(check, |check| {
+                Ok(crate::elaboration::Tried::<(), _>::GivenUp(field_member(
+                    check,
+                    target,
+                    Some(block),
+                    field,
+                )))
+            })?;
+            let found = match tried {
+                crate::elaboration::Tried::GivenUp(found) => found,
+                crate::elaboration::Tried::Kept(()) => Ok(None),
+            };
             match found? {
                 Some((Some(block), member)) => {
                     Some((block, member, gives_tuple(check, block, member)?))
@@ -990,10 +1006,15 @@ pub(crate) fn from_table(
     let mut above = check.run().premises.get(&unknown).copied();
     while let Some((parent, parent_slot, parent_type)) = above {
         if parent_slot == slot {
-            let trial = crate::elaboration::attempt(check);
-            let same =
-                check.fits(type_, parent_type).is_ok() && check.fits(parent_type, type_).is_ok();
-            crate::elaboration::give_up(check, trial);
+            let same = matches!(
+                crate::elaboration::attempt(check, |check| {
+                    Ok(crate::elaboration::Tried::<(), _>::GivenUp(
+                        check.fits(type_, parent_type).is_ok()
+                            && check.fits(parent_type, type_).is_ok(),
+                    ))
+                })?,
+                crate::elaboration::Tried::GivenUp(true)
+            );
             if same {
                 return Err(check.run_mut().error(
                     Code::TypeMismatch,
@@ -1010,25 +1031,35 @@ pub(crate) fn from_table(
         Some(block) => check.run_mut().import(block, member),
         None => luminus_terms::Target::Own(member),
     };
-    let trial = crate::elaboration::attempt(check);
-    let (arguments, instance_type, offered) = applied(check, target, at)?;
-    for (premise, _, type_of) in &arguments {
-        check
-            .run_mut()
-            .premises
-            .insert(*premise, (unknown, slot, *type_of));
-    }
-    // A judgment is compared by the type it is of, before a definition of
-    // one unfolds.
-    let (offered_type, asked_type) = match (
-        check.judgment_goal(instance_type)?,
-        check.judgment_goal(type_)?,
-    ) {
-        (Some((_, offered)), Some((_, asked))) => (offered, asked),
-        _ => (instance_type, type_),
-    };
-    if crate::unify::fits_or_waits(check, offered_type, asked_type).is_err() {
-        crate::elaboration::give_up(check, trial);
+    // Given up where the instance is of another type (true), or does
+    // not solve the unknown (false).
+    use crate::elaboration::Tried;
+    let tried = crate::elaboration::attempt(check, |check| {
+        let (arguments, instance_type, offered) = applied(check, target, at)?;
+        for (premise, _, type_of) in &arguments {
+            check
+                .run_mut()
+                .premises
+                .insert(*premise, (unknown, slot, *type_of));
+        }
+        // A judgment is compared by the type it is of, before a definition
+        // of one unfolds.
+        let (offered_type, asked_type) = match (
+            check.judgment_goal(instance_type)?,
+            check.judgment_goal(type_)?,
+        ) {
+            (Some((_, offered)), Some((_, asked))) => (offered, asked),
+            _ => (instance_type, type_),
+        };
+        if crate::unify::fits_or_waits(check, offered_type, asked_type).is_err() {
+            return Ok(Tried::GivenUp(true));
+        }
+        Ok(match check.solve_to(unknown, offered, None)?.is_ok() {
+            true => Tried::Kept(()),
+            false => Tried::GivenUp(false),
+        })
+    })?;
+    if let Tried::GivenUp(true) = tried {
         let written = crate::printer::printed(check, type_);
         return Err(check.run_mut().error(
             Code::TypeMismatch,
@@ -1037,12 +1068,7 @@ pub(crate) fn from_table(
                 .with("type", Named::Text(written)),
         ));
     }
-    if check.solve_to(unknown, offered, None)?.is_err() {
-        crate::elaboration::give_up(check, trial);
-        return Ok(false);
-    }
-    crate::elaboration::keep(check, trial);
-    Ok(true)
+    Ok(matches!(tried, Tried::Kept(())))
 }
 
 /// The binders of a member applied, each an unknown with its value and
