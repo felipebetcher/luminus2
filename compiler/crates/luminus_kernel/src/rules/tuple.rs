@@ -29,11 +29,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
             let Form::Tuple { fields } = state.form_at(run, closure) else {
                 return Err(Wrong::Malformed);
             };
-            let given = state.region.reserve(fields.len());
-            for (position, field) in fields.iter().enumerate() {
-                let value = state.argument(run, closure.instance, field, closure.environment)?;
-                state.region.give(given.start + position as u32, value);
-            }
+            let given = state.arguments_of(run, closure, fields.len(), fields.iter())?;
             Ok(Control::Return(state.region.tuple(given)))
         })
         .evaluates(

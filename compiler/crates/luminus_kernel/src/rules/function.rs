@@ -40,11 +40,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Functions {
             else {
                 return Err(Wrong::Malformed);
             };
-            let given = state.region.reserve(arguments.len());
-            for (position, argument) in arguments.iter().enumerate() {
-                let value = state.argument(run, closure.instance, argument, closure.environment)?;
-                state.region.give(given.start + position as u32, value);
-            }
+            let given = state.arguments_of(run, closure, arguments.len(), arguments.iter())?;
             Ok(Control::EnterFor(
                 ClosureNode {
                     term: function,

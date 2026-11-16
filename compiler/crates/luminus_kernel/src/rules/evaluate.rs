@@ -2262,6 +2262,25 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         Ok(Some(count))
     }
 
+    /// A run of the values of `count` terms as arguments, in their
+    /// order: the run is whole when it is answered, each of its values
+    /// given once, so a rule reserves nothing and gives nothing.
+    /// O(the terms) beside their values.
+    pub(crate) fn arguments_of<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        closure: ClosureNode,
+        count: usize,
+        terms: impl Iterator<Item = Term>,
+    ) -> Result<Arguments, Wrong> {
+        let given = self.region.reserve(count);
+        for (position, term) in terms.take(count).enumerate() {
+            let value = self.argument(run, closure.instance, term, closure.environment)?;
+            self.region.give(given.start + position as u32, value);
+        }
+        Ok(given)
+    }
+
     /// The value of a term that stands as an argument.
     pub(crate) fn argument<R: Run<'s, Unknown = U>>(
         &mut self,
