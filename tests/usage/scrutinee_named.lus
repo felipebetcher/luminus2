@@ -1,0 +1,36 @@
+// A row that only names the scrutinee binds it to the name: the value
+// stands where the name holds it, as the value of a binding does, and is
+// counted there. So `match count { other { ... } }` counts as
+// `other = count; ...`.
+
+external Token: tracked Type;
+Resource = linear type { Of(bits: u64) };
+Held = linear type { Empty, Full(bits: u64) };
+Natural = type { Zero, Successor(predecessor: Self) };
+external give: function (token: Token) -> Token;
+external spend: function (held: Held) -> u64;
+
+// An erased value named by a row is erased where the name holds it.
+named = function (count: ghost Natural) -> u64 { match count { other { 0 } } };
+bound = function (count: ghost Natural) -> u64 { other = count; 0 };
+unnamed = function (count: ghost Natural) -> u64 { match count { _ { 0 } } };
+
+// A value used once is used once, by the name.
+token = function (token: Token) -> Token { match token { other { give(token = other) } } };
+resource = function (resource: Resource) -> Resource { match resource { other { other } } };
+
+// The default branch is given the scrutinee back, and its name uses it.
+rest = function (held: Held) -> u64 {
+    match held {
+        .Empty { 0 }
+        other { spend(held = other) }
+    }
+};
+
+// The name holds the value once, and nothing else may use it again.
+twice = function (resource: Resource) -> (a: Resource, b: Resource) {
+    match resource { other { (a = other, b = resource) } } //~ ERROR LUS4001
+};
+dropped = function (resource: Resource) -> u64 {
+    match resource { other { 0 } } //~ ERROR LUS4001
+};

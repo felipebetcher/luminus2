@@ -91,7 +91,6 @@ pub(crate) enum Step<'s> {
         scrutinee: Node,
         branches: Children<'s>,
         value: (Typed<Unknown>, Value<Unknown>),
-        subject: Subject,
         expected: Expected<Unknown>,
     },
     /// An end of a `match` whose ends meet, which gives its value or its
@@ -316,10 +315,9 @@ impl<'s> Step<'s> {
                 scrutinee,
                 branches,
                 value,
-                subject,
                 expected,
             } => {
-                let typed = match_on(check, node, scrutinee, branches, value, subject, expected)?;
+                let typed = match_on(check, node, scrutinee, branches, value, expected)?;
                 Ok((typed, None))
             }
             Self::Meet {

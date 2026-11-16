@@ -306,6 +306,13 @@ pub(crate) struct Made {
     pub(crate) frame: bool,
 }
 
+/// Whether a part was walked where nothing is counted, so that it has
+/// no events and may stand twice: walked apart there, its walk logged
+/// none.
+fn stood_where_nothing_counts(made: &Made) -> bool {
+    made.position == Position::Erased && made.apart.is_none_or(Apart::is_empty)
+}
+
 impl<U: Copy> Typed<U> {
     /// Its type.
     #[must_use]
@@ -725,7 +732,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `Misplaced` where the part was walked where its uses count.
     pub fn again(&self, typed: &Typed<R::Unknown>) -> Result<Typed<R::Unknown>, Wrong> {
-        if typed.made.apart.is_some() || typed.made.position != Position::Erased {
+        if !stood_where_nothing_counts(&typed.made) {
             return Err(Wrong::Misplaced);
         }
         Ok(Typed {
@@ -745,7 +752,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `Misplaced` where the part was walked where its uses count.
     pub fn again_kept(&self, kept: &Walked<R::Unknown>) -> Result<Typed<R::Unknown>, Wrong> {
-        if kept.made.apart.is_some() || kept.made.position != Position::Erased {
+        if !stood_where_nothing_counts(&kept.made) {
             return Err(Wrong::Misplaced);
         }
         Ok(Typed {

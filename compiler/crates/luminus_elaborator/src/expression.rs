@@ -1667,6 +1667,26 @@ pub(crate) fn with_its_type(
     if check.inferable(&typed) {
         return Ok(typed);
     }
+    // A part walked apart stays apart: the block of its name stands
+    // where a rule takes it, as the part would have.
+    match typed.walked() {
+        Ok(walked) => {
+            let began = *began;
+            let block =
+                check.walked_apart(move |check| bound_with_type(check, walked.part(), &began))?;
+            Ok(block.part())
+        }
+        Err(typed) => bound_with_type(check, typed, began),
+    }
+}
+
+/// A part bound to a name, as the block `{ name = part; name }`, which
+/// states the type of the part.
+fn bound_with_type(
+    check: &mut Ck<'_>,
+    typed: Typed<Unknown>,
+    began: &luminus_kernel::Began,
+) -> Elab<Typed<Unknown>> {
     let depth = check.run().scope.len();
     let mut writing = Writing::new(check, 1, None);
     let binding = check.bind_in_front(
@@ -2324,25 +2344,19 @@ fn match_<'s>(
     // nested pattern on the variable: each record on the way is opened in
     // front, and the `match` is on the name of the field.
     let path = refined_path(check, scrutinee)?;
-    let subject = check.subject();
-    let typed = match path {
-        Some(field) => check.variable(Fresh::NEW, field)?,
-        None => infer(check, scrutinee)?,
-    };
+    // The rows decide where the scrutinee stands: a split looks at it, a
+    // name binds it, and the default branch is given it back. So it is
+    // walked apart, and its uses count where the rows take it.
+    let began = check.began();
+    let walked = check.walked_apart(|check| match path {
+        Some(field) => Ok::<_, Stop>(check.variable(Fresh::NEW, field)?),
+        None => infer(check, scrutinee),
+    })?;
     // A scrutinee that gives a new value is bound first.
-    let began = subject.began();
-    let typed = named(check, scrutinee, &began, typed)?;
+    let typed = named(check, scrutinee, &began, walked.part())?;
     let typed = with_its_type(check, typed, &began)?;
     let value = check.value(&typed)?;
-    match_on(
-        check,
-        node,
-        scrutinee,
-        branches,
-        (typed, value),
-        subject,
-        expected,
-    )
+    match_on(check, node, scrutinee, branches, (typed, value), expected)
 }
 
 /// A scrutinee written as fields of records from a local with no value,
@@ -2432,7 +2446,6 @@ pub(crate) fn match_on<'s>(
     scrutinee: Node,
     branches: Children<'s>,
     (typed, scrutinee_value): (Typed<Unknown>, Value<Unknown>),
-    subject: Subject,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let scrutinee_type = typed.type_();
@@ -2452,7 +2465,6 @@ pub(crate) fn match_on<'s>(
             scrutinee,
             branches,
             value: (typed, scrutinee_value),
-            subject,
             expected,
         };
         return postpone(check, step, Some(expected), on, at_node(node));
@@ -2468,9 +2480,9 @@ pub(crate) fn match_on<'s>(
         crate::meetings::decided_before(check, node, ends)?;
     }
     let sides = (scrutinee_type, scrutinee_value);
-    if let Some(cast) = transport(check, node, &rows, sides, &subject, expected)? {
+    if let Some(cast) = transport(check, node, &rows, sides, expected)? {
         return Ok(cast);
     }
     let value = (typed, scrutinee_value);
-    crate::rows::match_rows(check, node, scrutinee, &rows, value, subject, expected)
+    crate::rows::match_rows(check, node, scrutinee, &rows, value, expected)
 }

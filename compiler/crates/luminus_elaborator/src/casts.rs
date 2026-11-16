@@ -27,7 +27,7 @@
 //! where the arguments of a pair do not come out.
 
 use luminus_kernel::{
-    BinderPart, Binds, DefaultPart, Expected, Fresh, Refusal, Step, Subject, Typed, Value, Wrong,
+    BinderPart, Binds, DefaultPart, Expected, Fresh, Refusal, Step, Typed, Value, Wrong,
 };
 use luminus_syntax::{Node, Pattern};
 use luminus_terms::{Kind, Unknown};
@@ -53,7 +53,6 @@ pub(crate) fn transport<'s>(
     node: Node,
     rows: &[(Node, Node)],
     (scrutinee_type, scrutinee_value): (Value<Unknown>, Value<Unknown>),
-    subject: &Subject,
     asked: Expected<Unknown>,
 ) -> Elab<Option<Typed<Unknown>>> {
     let expected = asked.type_();
@@ -107,7 +106,6 @@ pub(crate) fn transport<'s>(
     {
         return Ok(None);
     }
-    check.subject_is_proof(subject, scrutinee_type);
     let variable = Value::Local(variable);
     let cast = cast_over(
         check,

@@ -155,13 +155,11 @@ pub(crate) struct Rows {
     node: Node,
     /// The scrutinee as it is written.
     scrutinee: Node,
-    /// The scrutinee as the subject its walk was, until a split takes it.
-    subject: Option<luminus_kernel::KeptSubject>,
-    /// Where the walk of the scrutinee began, which a statement that
-    /// binds it in front reads its walk from.
-    began: luminus_kernel::Began,
-    /// The scrutinee, until a split or a name takes it; one that stood
-    /// where nothing is counted stands again.
+    /// Whether no split and no name took the scrutinee yet.
+    untaken: bool,
+    /// The scrutinee, walked apart, until a split or a name takes it:
+    /// its uses count where it stands then. One that stood where nothing
+    /// is counted stands again.
     root: Option<luminus_kernel::Walked<Unknown>>,
     /// The names an or-pattern of a binding binds, in the order of the
     /// fields of the tuple its sides give: that of the first side taken.
@@ -249,7 +247,6 @@ pub(crate) fn match_rows<'s>(
     scrutinee: Node,
     branches: &[(Node, Node)],
     (root, value): (Typed<Unknown>, Value<Unknown>),
-    subject: Subject,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     // A part the ends leave different is read back over a scrutinee that
@@ -267,8 +264,7 @@ pub(crate) fn match_rows<'s>(
         }],
         node,
         scrutinee,
-        began: subject.began(),
-        subject: Some(subject.kept()),
+        untaken: true,
         root: Some(root.kept()),
         order: None,
         from: Map::default(),
@@ -312,7 +308,6 @@ pub(crate) fn bind_rows<'s>(
     pattern: Node,
     others: &[(Node, Node)],
     (root, value): (Typed<Unknown>, Value<Unknown>),
-    subject: Subject,
 ) -> Elab<()> {
     // The rows read the type of the value here (`unify.rs`, `pattern_asks`).
     crate::unify::pattern_asks(check, root.type_())?;
@@ -324,8 +319,7 @@ pub(crate) fn bind_rows<'s>(
         }],
         node,
         scrutinee,
-        began: subject.began(),
-        subject: Some(subject.kept()),
+        untaken: true,
         root: Some(root.kept()),
         order: None,
         from: Map::default(),
@@ -388,10 +382,8 @@ impl Rows {
         let Place { at, value, .. } = self.places[place];
         match at {
             Stands::Root => {
-                let subject = match self.subject.take() {
-                    Some(kept) => kept.subject(),
-                    None => check.subject(),
-                };
+                self.untaken = false;
+                let subject = check.subject();
                 Ok((self.root(check)?, subject))
             }
             Stands::Level(_) => {
@@ -446,25 +438,20 @@ impl Rows {
             .collect())
     }
 
-    /// The term of a place and the local it is, where it is one, for a
-    /// statement that binds a name to it: the statement says the use.
+    /// The term of a place, for a statement that binds a name to it: the
+    /// scrutinee, or the local a split bound.
     fn placed(&mut self, check: &mut Ck<'_>, place: usize) -> Elab<Typed<Unknown>> {
         let Place { at, value, .. } = self.places[place];
-        if let Value::Local(local) = value
-            && check.run().locals.contains_key(&local)
-        {
-            return Ok(check.variable(Fresh::NEW, local)?);
+        match (at, value) {
+            (Stands::Root, _) => self.root(check),
+            (Stands::Level(_), Value::Local(local)) => Ok(check.variable(Fresh::NEW, local)?),
+            (Stands::Level(_), _) => Err(Wrong::Malformed.into()),
         }
-        let Stands::Root = at else {
-            return Err(Wrong::Malformed.into());
-        };
-        self.root(check)
     }
 
-    /// A statement that binds a place to a name, or to none. The
-    /// scrutinee stands where it was walked, or where the default branch
-    /// was given it, so it is bound in front of what follows; a field is
-    /// a statement of its own.
+    /// A statement that binds a place to a name, or to none, by the rule
+    /// of a binding: the value stands where the name holds it, and the
+    /// scrutinee, walked apart, is counted there.
     fn bind_place<'s>(
         &mut self,
         check: &mut Ck<'s>,
@@ -472,37 +459,21 @@ impl Rows {
         place: usize,
         name: Option<Token>,
     ) -> Elab<()> {
-        let Place { at, type_, value } = self.places[place];
-        let local = matches!(value, Value::Local(local) if check.run().locals.contains_key(&local));
-        if !matches!(at, Stands::Root) || local {
-            // A name of a value held `tracked` holds it so, where its class
-            // alone would not: a `ghost type` is read by its fields there
-            // (`language/theory.md`, The class).
-            let mark = match value {
-                Value::Local(local)
-                    if check.held_local(local)? == luminus_kernel::Held::Tracked
-                        && check.held(None, type_, luminus_kernel::Held::Linear)?
-                            != luminus_kernel::Held::Tracked =>
-                {
-                    Some(luminus_terms::Class::Tracked)
-                }
-                _ => None,
-            };
-            writing.bind_place(check, |check| self.placed(check, place), type_, mark, name)?;
-            return Ok(());
-        }
-        let written = writing.written(check, name)?;
-        let root = self.root(check)?;
-        let verdict = luminus_kernel::Verdict::Term;
-        let binding = check.bind_in_front(
-            &mut writing.sequence,
-            (root, &self.began),
-            verdict,
-            &[],
-            written,
-            false,
-        )?;
-        writing.entered(check, written, binding);
+        let Place { type_, value, .. } = self.places[place];
+        // A name of a value held `tracked` holds it so, where its class
+        // alone would not: a `ghost type` is read by its fields there
+        // (`language/theory.md`, The class).
+        let mark = match value {
+            Value::Local(local)
+                if check.held_local(local)? == luminus_kernel::Held::Tracked
+                    && check.held(None, type_, luminus_kernel::Held::Linear)?
+                        != luminus_kernel::Held::Tracked =>
+            {
+                Some(luminus_terms::Class::Tracked)
+            }
+            _ => None,
+        };
+        writing.bind_place(check, |check| self.placed(check, place), type_, mark, name)?;
         Ok(())
     }
 
@@ -880,7 +851,7 @@ impl Rows {
         // A `match` with no row looks at its scrutinee still: no
         // constructor may fit.
         let (place, pattern) = match rows.first() {
-            None if self.subject.is_some() => (0, self.scrutinee),
+            None if self.untaken => (0, self.scrutinee),
             None => return Err(Wrong::MissingBranch.into()),
             Some(first) => match first.tests.first() {
                 Some(test) => *test,
@@ -1117,9 +1088,23 @@ impl Rows {
             check.run_mut().enter(None, *hypothesis);
         }
         // The default branch makes the use the `match` made of the
-        // scrutinee: a row there that names it takes it from the rule.
-        let root = match (self.places[place].at, offer.given_back) {
-            (Stands::Root, Some(given_back)) => Some(self.root.replace(given_back.kept())),
+        // scrutinee: a row there that names it takes it from the rule,
+        // and a scrutinee that is a local is mentioned where the name
+        // stands, as the term will be walked there.
+        let root = match (self.places[place], offer.given_back) {
+            (
+                Place {
+                    value: Value::Local(local),
+                    ..
+                },
+                Some(_),
+            ) if check.run().locals.contains_key(&local) => Some(self.root.take()),
+            (
+                Place {
+                    at: Stands::Root, ..
+                },
+                Some(given_back),
+            ) => Some(self.root.replace(given_back.kept())),
             _ => None,
         };
         let expected = offer.expected;
@@ -1146,10 +1131,10 @@ impl Rows {
         row: &Row,
         expected: Expected<Unknown>,
     ) -> Elab<Typed<Unknown>> {
-        if self.subject.is_some() && row.names.iter().all(|(_, place)| *place != 0) {
+        if self.untaken && row.names.iter().all(|(_, place)| *place != 0) {
             // No row looks at the scrutinee: it is still a statement of
             // what is written, with no name.
-            self.subject = None;
+            self.untaken = false;
             let Some(mut writing) = front::take(check) else {
                 return Err(Wrong::Malformed.into());
             };

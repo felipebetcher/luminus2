@@ -362,11 +362,12 @@ pub(crate) fn lambda<'s>(
                     // Each pattern is a binding of its binder, in order, in
                     // front of the body.
                     for (pattern, local) in opened {
-                        let subject = check.subject();
                         let Value::Local(binder) = local else {
                             return Err(luminus_kernel::Wrong::Malformed.into());
                         };
-                        let typed = check.variable(Fresh::NEW, binder)?;
+                        let typed = check
+                            .walked_apart(|check| check.variable(Fresh::NEW, binder))?
+                            .part();
                         let mut writing = writing(check)?;
                         writing.new_statement();
                         let bound = crate::rows::bind_rows(
@@ -377,7 +378,6 @@ pub(crate) fn lambda<'s>(
                             pattern,
                             &[],
                             (typed, local),
-                            subject,
                         );
                         front::put(check, writing);
                         bound?;

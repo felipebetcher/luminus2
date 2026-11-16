@@ -744,6 +744,14 @@ pub struct Apart {
     end: u32,
 }
 
+impl Apart {
+    /// Whether the walk logged nothing: one walked where nothing is
+    /// counted.
+    pub(crate) fn is_empty(self) -> bool {
+        self.start == self.end
+    }
+}
+
 /// The log of the count of one member, as the rules write it.
 pub(crate) struct Count<U, P> {
     pub(crate) events: Vec<Event<U, P>>,

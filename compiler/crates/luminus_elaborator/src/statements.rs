@@ -710,32 +710,35 @@ pub(crate) fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                 }
                 Pattern::Hole if others.is_empty() => bind(check, None, None, value).map(|_| ()),
                 _ => {
-                    let subject = check.subject();
+                    // The rows decide where the value stands, so it is
+                    // walked apart (`rows.rs`).
+                    let began = check.began();
                     // A tuple pattern on an operator names its result
                     // and its equation.
-                    let typed = match (source.pattern(pattern), source.expression(value)) {
-                        (Pattern::Tuple { .. }, Expression::Operation { operands, .. }) => {
-                            stand_at(check, at_node(value));
+                    let walked = check.walked_apart(|check| {
+                        match (source.pattern(pattern), source.expression(value)) {
+                            (Pattern::Tuple { .. }, Expression::Operation { operands, .. }) => {
+                                stand_at(check, at_node(value));
 
-                            crate::operators::operation(
-                                check,
-                                value,
-                                operands,
-                                None,
-                                crate::operators::Read::Whole,
-                            )
-                            .map_err(|stop| blame(check, stop, at_node(value)))?
+                                crate::operators::operation(
+                                    check,
+                                    value,
+                                    operands,
+                                    None,
+                                    crate::operators::Read::Whole,
+                                )
+                                .map_err(|stop| blame(check, stop, at_node(value)))
+                            }
+                            // And so on the function of an operation.
+                            (Pattern::Tuple { .. }, Expression::Operand { primary, postfixes }) => {
+                                let whole = crate::operators::Read::Whole;
+                                operand(check, value, primary, postfixes, whole)
+                            }
+                            _ => infer(check, value),
                         }
-                        // And so on the function of an operation.
-                        (Pattern::Tuple { .. }, Expression::Operand { primary, postfixes }) => {
-                            let whole = crate::operators::Read::Whole;
-                            operand(check, value, primary, postfixes, whole)?
-                        }
-                        _ => infer(check, value)?,
-                    };
+                    })?;
                     // A value a pattern opens has a name.
-                    let began = subject.began();
-                    let typed = named(check, value, &began, typed)?;
+                    let typed = named(check, value, &began, walked.part())?;
                     let typed = with_its_type(check, typed, &began)?;
                     let type_ = typed.type_();
                     let mut writing = writing(check)?;
@@ -761,7 +764,6 @@ pub(crate) fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                         pattern,
                         &others,
                         (typed, value),
-                        subject,
                     );
                     front::put(check, writing);
                     bound?;
