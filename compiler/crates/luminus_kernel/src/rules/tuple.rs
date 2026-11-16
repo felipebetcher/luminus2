@@ -1,115 +1,94 @@
-//! Tuples (`language/syntax.md`, Tuple types): a tuple type, a tuple and
-//! the field of one, by the questions the core asks (`extension.rs`).
-//! The rules a driver hands parts to (`Check::tuple_type`, `tuple`,
-//! `projection`) are in `typing.rs`.
+//! Tuples (`language/syntax.md`, Tuple types): the rules of a tuple
+//! type, of a tuple and of the field of one (`extension.rs`). The rules
+//! a driver hands parts to (`Check::tuple_type`, `tuple`, `projection`)
+//! are in `typing.rs`.
 
-use luminus_terms::{Binder, Form, Read, Term};
+use luminus_terms::{Binder, Form, Read, Tag, Term};
 
 use crate::rules::check::Check;
 use crate::rules::convert::Next;
 use crate::rules::evaluate::Control;
-use crate::rules::extension::{Extension, FormKind, Rule, Rule_, ValueKind};
+use crate::rules::extension::{Extension, Rule, Table};
 use crate::rules::run::{Run, Wrong};
 use crate::rules::typed::Typed;
-use crate::rules::value::{ClosureNode, Elimination, Environment, Value};
+use crate::rules::value::{ClosureNode, Elimination, Environment, Value, ValueKind};
 
-/// Tuples, as the core asks them.
+/// The rules of tuples.
 pub struct Tuples;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
-    fn name() -> &'static str {
-        "tuples"
-    }
-
-    fn rules<'a>() -> &'a [Rule_<'s, R>] {
-        &[
-            Rule_::Evaluates {
-                name: "a tuple type",
-                form: FormKind::TupleType,
-                to: |state, _, closure| {
-                    Ok(Control::Return(Value::TupleType(
-                        state.region.closure(closure),
-                    )))
-                },
+    const RULES: Table<'s, R> = Table::of("tuples")
+        .evaluates(Tag::TupleType, "a tuple type", |state, _, closure| {
+            Ok(Control::Return(Value::TupleType(
+                state.region.closure(closure),
+            )))
+        })
+        .evaluates(Tag::Tuple, "a tuple", |state, run, closure| {
+            let Form::Tuple { fields } = state.form_at(run, closure) else {
+                return Err(Wrong::Malformed);
+            };
+            let given = state.region.reserve(fields.len());
+            for (position, field) in fields.iter().enumerate() {
+                let value = state.argument(run, closure.instance, field, closure.environment)?;
+                state.region.give(given.start + position as u32, value);
+            }
+            Ok(Control::Return(state.region.tuple(given)))
+        })
+        .evaluates(
+            Tag::Projection,
+            "the field of a tuple",
+            |state, run, closure| {
+                let Form::Projection { value, field } = state.form_at(run, closure) else {
+                    return Err(Wrong::Malformed);
+                };
+                state.eliminates_next(Elimination::Project(field));
+                Ok(Control::Enter(ClosureNode {
+                    term: value,
+                    ..closure
+                }))
             },
-            Rule_::Evaluates {
-                name: "a tuple",
-                form: FormKind::Tuple,
-                to: |state, run, closure| {
-                    let Form::Tuple { fields } = state.form(run, closure.instance, closure.term)
-                    else {
-                        return Err(Wrong::Malformed);
-                    };
-                    let given = state.region.reserve(fields.len());
-                    for (position, field) in fields.iter().enumerate() {
-                        let value =
-                            state.argument(run, closure.instance, field, closure.environment)?;
-                        state.region.give(given.start + position as u32, value);
-                    }
-                    Ok(Control::Return(state.region.tuple(given)))
-                },
+        )
+        .types(
+            Tag::TupleType,
+            "a tuple type",
+            |check, term, environment| check.infer_tuple_type(term, environment),
+        )
+        .types(
+            Tag::Projection,
+            "the field of a tuple",
+            |check, term, environment| check.infer_projection(term, environment),
+        )
+        .checks(
+            Tag::Tuple,
+            "a tuple against a tuple type",
+            |check, term, environment, expected| check.check_tuple(term, environment, expected),
+        )
+        .same(
+            ValueKind::TupleType,
+            "two tuple types",
+            |check, left, right, mode| {
+                let (Value::TupleType(left), Value::TupleType(right)) = (left, right) else {
+                    return Err(Wrong::Malformed);
+                };
+                check
+                    .compare_binders(left, right, mode, false)
+                    .map(Next::Answer)
             },
-            Rule_::Evaluates {
-                name: "the field of a tuple",
-                form: FormKind::Projection,
-                to: |state, run, closure| {
-                    let Form::Projection { value, field } =
-                        state.form(run, closure.instance, closure.term)
-                    else {
-                        return Err(Wrong::Malformed);
-                    };
-                    state.eliminates_next(Elimination::Project(field));
-                    Ok(Control::Enter(ClosureNode {
-                        term: value,
-                        ..closure
-                    }))
-                },
+        )
+        .same(
+            ValueKind::Tuple,
+            "two tuples",
+            |check, left, right, mode| {
+                let (Value::Tuple(left), Value::Tuple(right)) = (left, right) else {
+                    return Err(Wrong::Malformed);
+                };
+                let (left, right) = (
+                    check.state.region.tuples[left.0].fields,
+                    check.state.region.tuples[right.0].fields,
+                );
+                check.compare_calls(left, right, mode, None)
             },
-            Rule_::Same {
-                name: "two tuple types",
-                shapes: ValueKind::TupleType,
-                when: |check, left, right, mode| {
-                    let (Value::TupleType(left), Value::TupleType(right)) = (left, right) else {
-                        return Err(Wrong::Malformed);
-                    };
-                    check
-                        .compare_binders(left, right, mode, false)
-                        .map(Next::Answer)
-                },
-            },
-            Rule_::Same {
-                name: "two tuples",
-                shapes: ValueKind::Tuple,
-                when: |check, left, right, mode| {
-                    let (Value::Tuple(left), Value::Tuple(right)) = (left, right) else {
-                        return Err(Wrong::Malformed);
-                    };
-                    let (left, right) = (
-                        check.state.region.tuples[left.0].fields,
-                        check.state.region.tuples[right.0].fields,
-                    );
-                    check.compare_calls(left, right, mode, None)
-                },
-            },
-            Rule_::Types {
-                name: "a tuple type",
-                form: FormKind::TupleType,
-                is: |check, term, environment| check.infer_tuple_type(term, environment),
-            },
-            Rule_::Types {
-                name: "the field of a tuple",
-                form: FormKind::Projection,
-                is: |check, term, environment| check.infer_projection(term, environment),
-            },
-            Rule_::Checks {
-                name: "a tuple against a tuple type",
-                form: FormKind::Tuple,
-                against: |check, term, environment, expected| {
-                    check.check_tuple(term, environment, expected)
-                },
-            },
-        ]
-    }
+        );
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {

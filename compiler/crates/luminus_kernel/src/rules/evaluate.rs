@@ -78,7 +78,7 @@ use std::hash::Hash;
 
 use luminus_terms::{
     Binder, Block, BranchForm, Declaration, Ends, Form, Kind, Kinded, Known, Read,
-    SequenceStatement, Site, Target, Term,
+    SequenceStatement, Site, Tag, Target, Term,
 };
 
 use std::sync::Arc;
@@ -86,12 +86,12 @@ use std::sync::Arc;
 use luminus_structures::{GrowingStack, deeper};
 
 use crate::rules::collect::Visitor;
-use crate::rules::extension::Extension;
+use crate::rules::extension::law;
 use crate::rules::run::{Collection, Limits, Part, Run, Shortcuts, Wrong};
 use crate::rules::value::{
-    Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
-    Global, Head, Instance, InstanceNode, LiteralNode, Mention, Neutral, Region, RigidNode, Since,
-    Source, Suspended, SuspensionNode, Value,
+    Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, Frame, Global, Head,
+    Instance, InstanceNode, LiteralNode, Mention, Neutral, Region, RigidNode, Since, Source,
+    Suspended, SuspensionNode, Value,
 };
 use luminus_structures::Set;
 
@@ -754,6 +754,19 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         match self.block(instance) {
             None => run.root().form(term),
             Some(block) => block.form(term).with_unknown(|never| match never {}),
+        }
+    }
+
+    /// Which form a term is of, without its parts. O(1).
+    pub(crate) fn tag<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        instance: Instance,
+        term: Term,
+    ) -> Tag {
+        match self.block(instance) {
+            None => run.root().tag(term),
+            Some(block) => block.tag(term),
         }
     }
 
@@ -1449,229 +1462,41 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// What an elimination does to the value of the term entered next:
-    /// an extension pushes it before it answers `Control::Enter`.
+    /// a rule pushes it before it answers `Control::Enter`.
     pub(crate) fn eliminates_next(&mut self, elimination: Elimination) {
         self.pending.push(Pending::Eliminate(elimination));
     }
 
+    /// The `match` of a closure takes the value of the term entered
+    /// next for its scrutinee.
+    pub(crate) fn scrutinizes_next(&mut self, closure: ClosureNode) {
+        self.pending.push(Pending::Match(closure));
+    }
+
+    /// The form of the term of a closure.
+    pub(crate) fn form_at<'a, R: Run<'s, Unknown = U>>(
+        &self,
+        run: &'a R,
+        closure: ClosureNode,
+    ) -> Form<'a, U>
+    where
+        's: 'a,
+    {
+        self.form(run, closure.instance, closure.term)
+    }
+
     /// One step of a term: its value, or what it waits for pushed and
-    /// the term to go on with.
+    /// the term to go on with, by the rule of its form (`extension.rs`).
     fn enter<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
         closure: ClosureNode,
     ) -> Result<Control<U>, Wrong> {
         self.step()?;
-        let ClosureNode {
-            instance,
-            term,
-            environment,
-        } = closure;
-        let inside = |term| ClosureNode {
-            instance,
-            term,
-            environment,
-        };
-        let value = match self.form(run, instance, term) {
-            Form::Variable(index) => self.lookup(environment, index)?,
-            Form::Mention(target, site) => self.mention(run, instance, target, site)?,
-            Form::Sort(class, site) => Value::Sort(
-                class,
-                match site {
-                    Some(site) => self.sort_level(run, instance, site)?,
-                    None => crate::rules::level::Found::LOWEST,
-                },
-            ),
-            Form::FunctionType { .. } => Value::FunctionType(self.region.closure(closure)),
-            Form::Function { .. } => Value::Function(self.region.closure(closure)),
-            // The forms an extension has the rule of.
-            Form::TupleType { .. } | Form::Tuple { .. } | Form::Projection { .. } => {
-                return R::Law::evaluates(self, run, closure).unwrap_or(Err(Wrong::Malformed));
-            }
-            Form::Field { at, type_, field } => {
-                let type_ = self.region.closure(inside(type_));
-                self.pending
-                    .push(Pending::Eliminate(Elimination::Address(type_, field)));
-                return Ok(Control::Enter(inside(at)));
-            }
-            Form::Sequence { statements, .. } => {
-                let frame = self.region.frame(environment, statements.slots() as usize);
-                return self.sequence_from(run, closure, frame, 0, None, None);
-            }
-            Form::Number {
-                type_,
-                negative,
-                magnitude,
-            } => {
-                let magnitude = self.region.magnitude(magnitude);
-                // A number whose type is the `Natural` itself is of it;
-                // any other is an integer of a fixed type, which its
-                // rule checked.
-                let natural = match self.form(run, instance, type_) {
-                    Form::Mention(target, site) => {
-                        let global = self.resolve(run, instance, target);
-                        (self.known(run, global) == Some(Known::Natural)).then_some((target, site))
-                    }
-                    _ => None,
-                };
-                match natural {
-                    Some((target, site)) => {
-                        let mention = self.mention_of(run, instance, target, site)?;
-                        let Value::Rigid(of) = self.region.rigid(RigidNode {
-                            mention,
-                            arguments: None,
-                        }) else {
-                            return Err(Wrong::Malformed);
-                        };
-                        self.region.literal(LiteralNode::Natural { of, magnitude })
-                    }
-                    None => {
-                        let of = self.argument(run, instance, type_, environment)?;
-                        self.region.literal(LiteralNode::Word {
-                            of,
-                            negative,
-                            magnitude,
-                        })
-                    }
-                }
-            }
-            Form::Offset { type_, by, rest } => {
-                let Form::Mention(target, site) = self.form(run, instance, type_) else {
-                    return Err(Wrong::Malformed);
-                };
-                let global = self.resolve(run, instance, target);
-                if self.known(run, global) != Some(Known::Natural) {
-                    return Err(Wrong::Malformed);
-                }
-                let mention = self.mention_of(run, instance, target, site)?;
-                let Value::Rigid(of) = self.region.rigid(RigidNode {
-                    mention,
-                    arguments: None,
-                }) else {
-                    return Err(Wrong::Malformed);
-                };
-                let by = self.region.magnitude(by);
-                let rest = self.argument(run, instance, rest, environment)?;
-                self.region.literal(LiteralNode::Offset { of, by, rest })
-            }
-            Form::List { type_, items } => {
-                let of = self
-                    .written_known(run, instance, type_, environment, Known::List)?
-                    .0;
-                let given = self.region.reserve(items.len());
-                for (position, item) in items.iter().enumerate() {
-                    let value = self.argument(run, instance, item, environment)?;
-                    self.region.give(given.start + position as u32, value);
-                }
-                self.region.literal(LiteralNode::List {
-                    of,
-                    items: given,
-                    repeated: None,
-                })
-            }
-            Form::Array { .. } => self.array_at(run, closure, None)?,
-            // A list of cells seen as an array is that list, where a rule
-            // that compares opens it: a cast from the array type to
-            // itself, which keeps how it was written.
-            Form::Sized {
-                type_,
-                cells,
-                length,
-                statement,
-            } => {
-                let type_ = self.argument(run, instance, type_, environment)?;
-                let node = crate::rules::value::CastNode {
-                    from: type_,
-                    to: type_,
-                    value: self.argument(run, instance, cells, environment)?,
-                    proof: Some(self.argument(run, instance, length, environment)?),
-                    seen: Some(crate::rules::value::Seen::Sized(self.argument(
-                        run,
-                        instance,
-                        statement,
-                        environment,
-                    )?)),
-                };
-                self.region.cast(node)
-            }
-            Form::Cast {
-                from,
-                to,
-                proof,
-                value,
-            } => {
-                let node = crate::rules::value::CastNode {
-                    from: self.argument(run, instance, from, environment)?,
-                    to: self.argument(run, instance, to, environment)?,
-                    value: self.argument(run, instance, value, environment)?,
-                    proof: Some(self.argument(run, instance, proof, environment)?),
-                    seen: None,
-                };
-                self.region.cast(node)
-            }
-            // A move of tokens nothing opens.
-            Form::Cut { .. } | Form::Mend { .. } => {
-                let closure = self.region.closure(inside(term));
-                self.region.neutral(Head::Unopened(closure), None, None)
-            }
-            // A proof nothing opens.
-            Form::Decided { .. } => {
-                let closure = self.region.closure(inside(term));
-                self.region.neutral(Head::Decided(closure), None, None)
-            }
-            Form::Ap {
-                family,
-                left,
-                right,
-                proof,
-            } => {
-                let node = crate::rules::value::ApNode {
-                    family: self.argument(run, instance, family, environment)?,
-                    left: self.argument(run, instance, left, environment)?,
-                    right: self.argument(run, instance, right, environment)?,
-                    proof: self.argument(run, instance, proof, environment)?,
-                };
-                self.region.ap(node)
-            }
-            Form::Unknown { unknown, under } => {
-                let environment = self.outside(environment, under)?;
-                match run.solution(unknown) {
-                    Some(solution) => {
-                        return Ok(Control::Enter(ClosureNode {
-                            instance,
-                            term: solution,
-                            environment,
-                        }));
-                    }
-                    None => {
-                        let flexible = self.region.flexibles.push(FlexibleNode {
-                            unknown,
-                            environment,
-                            solved: None,
-                        });
-                        Value::Unknown(Flexible(flexible))
-                    }
-                }
-            }
-            Form::Application {
-                function,
-                arguments,
-            } => {
-                let given = self.region.reserve(arguments.len());
-                for (position, argument) in arguments.iter().enumerate() {
-                    let value = self.argument(run, instance, argument, environment)?;
-                    self.region.give(given.start + position as u32, value);
-                }
-                self.pending
-                    .push(Pending::Eliminate(Elimination::Apply(given)));
-                return Ok(Control::Enter(inside(function)));
-            }
-            Form::Match { scrutinee, .. } => {
-                self.pending.push(Pending::Match(closure));
-                return Ok(Control::Enter(inside(scrutinee)));
-            }
-        };
-        Ok(Control::Return(value))
+        match law::<R>().evaluating(self.tag(run, closure.instance, closure.term)) {
+            Some(rule) => rule(self, run, closure),
+            None => Err(Wrong::Malformed),
+        }
     }
 
     /// The list of a list of cells seen as an array, alone, with nothing
@@ -1905,7 +1730,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// apart. A statement whose value is not known waits for it on the
     /// machine's stack. A statement that takes apart a value which waits
     /// stops the sequence there, as a neutral.
-    fn sequence_from<R: Run<'s, Unknown = U>>(
+    pub(crate) fn sequence_from<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
         closure: ClosureNode,
@@ -2216,7 +2041,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// A type written out as a known former applied, as a literal
     /// states its type: the former as a value at its arguments, and the
     /// terms of the arguments. `Malformed` for any other term.
-    fn written_known<R: Run<'s, Unknown = U>>(
+    pub(crate) fn written_known<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
         instance: Instance,

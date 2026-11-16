@@ -65,17 +65,38 @@
 //! each constructor where there is no default; beside it O(the fields)
 //! for a branch. Space: the fields of each branch.
 
-use luminus_terms::{Branch, Class, Declaration, Known, Name, Term, Variable};
+use luminus_terms::{Branch, Class, Declaration, Form, Known, Name, Tag, Term, Variable};
 
 use crate::rules::check::Check;
 use crate::rules::count::{Subject, SubjectKind};
-use crate::rules::evaluate::Arm;
+use crate::rules::evaluate::{Arm, Control};
+use crate::rules::extension::{Extension, Table};
 use crate::rules::mentions::{Mentions, Met, Walk};
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed, Writing};
 use crate::rules::typing::Telescope;
 use crate::rules::unify::{Equation, Fit};
-use crate::rules::value::{Arguments, Environment, Global, Mention, Refinement, RigidNode, Value};
+use crate::rules::value::{
+    Arguments, ClosureNode, Environment, Global, Mention, Refinement, RigidNode, Value,
+};
+
+/// The rules of a `match`.
+pub struct Matches;
+
+impl<'s, R: Run<'s>> Extension<'s, R> for Matches {
+    // The scrutinee is entered with the `match` waiting for its value.
+    const RULES: Table<'s, R> =
+        Table::of("matches").evaluates(Tag::Match, "a match", |state, run, closure| {
+            let Form::Match { scrutinee, .. } = state.form_at(run, closure) else {
+                return Err(Wrong::Malformed);
+            };
+            state.scrutinizes_next(closure);
+            Ok(Control::Enter(ClosureNode {
+                term: scrutinee,
+                ..closure
+            }))
+        });
+}
 
 /// A branch a rule asks its driver to check.
 #[derive(Debug)]

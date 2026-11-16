@@ -80,16 +80,64 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
 use luminus_terms::{
-    Binder, Block, Declaration, Default, Kind, Known, Read, Stating, Term, TermBuilder,
+    Binder, Block, Declaration, Default, Form, Kind, Known, Read, Stating, Tag, Term, TermBuilder,
 };
 
 use crate::rules::check::Check;
+use crate::rules::evaluate::Control;
+use crate::rules::extension::{Extension, Table};
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed};
 use crate::rules::typing::Telescope;
 use crate::rules::value::{
-    Arguments, Environment, Global, Head, LiteralNode, RigidNode, RowNode, Value,
+    ApNode, Arguments, CastNode, Environment, Global, Head, LiteralNode, RigidNode, RowNode, Value,
 };
+
+/// The rules of a `cast` and of an `ap`.
+pub struct Casts;
+
+impl<'s, R: Run<'s>> Extension<'s, R> for Casts {
+    const RULES: Table<'s, R> = Table::of("casts")
+        .evaluates(Tag::Cast, "a cast", |state, run, closure| {
+            let Form::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } = state.form_at(run, closure)
+            else {
+                return Err(Wrong::Malformed);
+            };
+            let mut part = |term| state.argument(run, closure.instance, term, closure.environment);
+            let node = CastNode {
+                from: part(from)?,
+                to: part(to)?,
+                value: part(value)?,
+                proof: Some(part(proof)?),
+                seen: None,
+            };
+            Ok(Control::Return(state.region.cast(node)))
+        })
+        .evaluates(Tag::Ap, "an ap", |state, run, closure| {
+            let Form::Ap {
+                family,
+                left,
+                right,
+                proof,
+            } = state.form_at(run, closure)
+            else {
+                return Err(Wrong::Malformed);
+            };
+            let mut part = |term| state.argument(run, closure.instance, term, closure.environment);
+            let node = ApNode {
+                family: part(family)?,
+                left: part(left)?,
+                right: part(right)?,
+                proof: part(proof)?,
+            };
+            Ok(Control::Return(state.region.ap(node)))
+        });
+}
 
 type Answer<T> = Result<T, Wrong>;
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;

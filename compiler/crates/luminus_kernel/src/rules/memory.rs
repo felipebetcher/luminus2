@@ -16,72 +16,143 @@ pub(crate) mod layout;
 pub(crate) mod layout_node;
 pub(crate) mod rep;
 
-use luminus_terms::{Form, Read, Term};
+use luminus_terms::{Form, KnownKind, Read, Tag, Term};
 
 use crate::rules::check::Check;
-use crate::rules::extension::{Extension, FormKind, Rule, Rule_};
+use crate::rules::evaluate::Control;
+use crate::rules::extension::{Extension, Rule, Table};
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::Typed;
 use crate::rules::typing::Telescope;
-use crate::rules::value::{Arguments, Environment, Value};
+use crate::rules::value::{
+    Arguments, CastNode, ClosureNode, Elimination, Environment, Head, Seen, Value,
+};
 
-/// Memory, as the core asks it.
+/// The rules of memory.
 pub struct Memory;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
-    fn name() -> &'static str {
-        "memory"
-    }
-
-    fn rules<'a>() -> &'a [Rule_<'s, R>] {
-        &[
-            Rule_::Computes {
-                name: "the layout of a type",
-                of: "Layout",
-                to: |check, member, runs| check.layout_call(member, runs),
+    const RULES: Table<'s, R> = Table::of("memory")
+        // The address the field is at is entered, with the field
+        // waiting for its value.
+        .evaluates(
+            Tag::Field,
+            "the address of a field",
+            |state, run, closure| {
+                let Form::Field { at, type_, field } = state.form_at(run, closure) else {
+                    return Err(Wrong::Malformed);
+                };
+                let type_ = state.region.closure(ClosureNode {
+                    term: type_,
+                    ..closure
+                });
+                state.eliminates_next(Elimination::Address(type_, field));
+                Ok(Control::Enter(ClosureNode {
+                    term: at,
+                    ..closure
+                }))
             },
-            Rule_::Computes {
-                name: "a value seen through its layout",
-                of: "Rep",
-                to: |check, member, runs| check.rep_call(member, runs),
+        )
+        // A move of tokens nothing opens.
+        .evaluates(
+            Tag::Cut,
+            "the cut of an access by field",
+            |state, _, closure| {
+                let closure = state.region.closure(closure);
+                Ok(Control::Return(state.region.neutral(
+                    Head::Unopened(closure),
+                    None,
+                    None,
+                )))
             },
-            Rule_::Computes {
-                name: "the record a field's address is of",
-                of: "Outer",
-                to: |check, _, runs| check.outer_call(runs),
+        )
+        .evaluates(Tag::Mend, "the mend of an access", |state, _, closure| {
+            let closure = state.region.closure(closure);
+            Ok(Control::Return(state.region.neutral(
+                Head::Unopened(closure),
+                None,
+                None,
+            )))
+        })
+        .evaluates(
+            Tag::Array,
+            "an array where code runs",
+            |state, run, closure| state.array_at(run, closure, None).map(Control::Return),
+        )
+        // A list of cells seen as an array is that list, where a rule
+        // that compares opens it: a cast from the array type to itself,
+        // which keeps how it was written.
+        .evaluates(
+            Tag::Sized,
+            "a list of cells seen as an array",
+            |state, run, closure| {
+                let Form::Sized {
+                    type_,
+                    cells,
+                    length,
+                    statement,
+                } = state.form_at(run, closure)
+                else {
+                    return Err(Wrong::Malformed);
+                };
+                let mut part =
+                    |term| state.argument(run, closure.instance, term, closure.environment);
+                let type_ = part(type_)?;
+                let node = CastNode {
+                    from: type_,
+                    to: type_,
+                    value: part(cells)?,
+                    proof: Some(part(length)?),
+                    seen: Some(Seen::Sized(part(statement)?)),
+                };
+                Ok(Control::Return(state.region.cast(node)))
             },
-            Rule_::CallType {
-                name: "the type of the record a field's address is of",
-                of: "Outer",
-                is: |check, _, telescope| check.outer_result(telescope),
-            },
-            Rule_::Types {
-                name: "the address of a field",
-                form: FormKind::Field,
-                is: |check, term, environment| check.infer_field(term, environment),
-            },
-            Rule_::Types {
-                name: "the cut of an access by field",
-                form: FormKind::Cut,
-                is: |check, term, environment| check.infer_cut(term, environment),
-            },
-            Rule_::Types {
-                name: "the mend of an access",
-                form: FormKind::Mend,
-                is: |check, term, environment| check.infer_mend(term, environment),
-            },
-            Rule_::Types {
-                name: "an array where code runs",
-                form: FormKind::Array,
-                is: |check, term, environment| check.infer_array(term, environment),
-            },
-            Rule_::Types {
-                name: "a list of cells seen as an array",
-                form: FormKind::Sized,
-                is: |check, term, environment| check.infer_sized(term, environment),
-            },
-        ]
-    }
+        )
+        .computes(
+            KnownKind::Layout,
+            "the layout of a type",
+            |check, member, runs| check.layout_call(member, runs),
+        )
+        .computes(
+            KnownKind::Rep,
+            "a value seen through its layout",
+            |check, member, runs| check.rep_call(member, runs),
+        )
+        .computes(
+            KnownKind::Outer,
+            "the record a field's address is of",
+            |check, _, runs| check.outer_call(runs),
+        )
+        .call_type(
+            KnownKind::Outer,
+            "the type of the record a field's address is of",
+            |check, _, telescope| check.outer_result(telescope),
+        )
+        .types(
+            Tag::Field,
+            "the address of a field",
+            |check, term, environment| check.infer_field(term, environment),
+        )
+        .types(
+            Tag::Cut,
+            "the cut of an access by field",
+            |check, term, environment| check.infer_cut(term, environment),
+        )
+        .types(
+            Tag::Mend,
+            "the mend of an access",
+            |check, term, environment| check.infer_mend(term, environment),
+        )
+        .types(
+            Tag::Array,
+            "an array where code runs",
+            |check, term, environment| check.infer_array(term, environment),
+        )
+        .types(
+            Tag::Sized,
+            "a list of cells seen as an array",
+            |check, term, environment| check.infer_sized(term, environment),
+        );
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {

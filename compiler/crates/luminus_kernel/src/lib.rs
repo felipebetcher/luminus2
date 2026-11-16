@@ -6,11 +6,6 @@ mod writer;
 
 pub use luminus_structures::Stacks;
 
-/// The law a block is written and admitted under: the core with the
-/// subjects beside it (`rules/extension.rs`). The kernel's own runs and
-/// an elaborator's name this one type.
-pub type Law = (rules::tuple::Tuples, rules::memory::Memory);
-
 pub use oracle::admit::{Admitted, AdmittedBlocks, Declared, Kernel, Refused, Shown};
 pub use oracle::facts::{Facts, Node, Ranks};
 pub use oracle::tries::Tried;
@@ -72,8 +67,6 @@ pub use writer::quote::{
     quote_settled,
 };
 pub use writer::ranks::LeastRanks;
-pub use writer::rule_stands::{
-    Rank, RuleRefused, Stood, native_rules, rule_conflicts, rule_stands,
-};
+pub use writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands, rules};
 pub use writer::search::Probe;
 pub use writer::writes::{ConstructorAt, Late, Reserved, Writes};

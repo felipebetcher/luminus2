@@ -75,7 +75,7 @@
 
 use luminus_terms::{
     Binder, Bound, Class, Declaration, Default, Form, Kind, Kinded, Known, Name, Read,
-    SequenceStatement, Site, StatementCursor, Target, Term, Variable,
+    SequenceStatement, Site, StatementCursor, Tag, Target, Term, Variable,
 };
 
 use crate::rules::action::Verdict;
@@ -84,7 +84,7 @@ use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
 use crate::rules::evaluate::Arm;
-use crate::rules::extension::Extension;
+use crate::rules::extension::law;
 use crate::rules::level::Found;
 use crate::rules::matching::{
     BranchPart, Hypothesis, Motive, Offer, Respects, RespectsPart, Taking,
@@ -1497,8 +1497,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function: Value<R::Unknown>,
         telescope: &Telescope,
     ) -> Rule<'s, Value<R::Unknown>, R> {
-        match R::Law::call_type(self, function, telescope) {
-            Some(result) => result,
+        let rule = match self.state.force(&self.run, function)? {
+            Value::Rigid(rigid) => self
+                .known_name(self.state.region.rigids[rigid.0].global())
+                .and_then(|known| law::<R>().call_typing(known.kind())),
+            _ => None,
+        };
+        match rule {
+            Some(rule) => rule(self, function, telescope),
             None => Ok(self.result(telescope)?),
         }
     }
@@ -3552,8 +3558,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             | Form::Array { .. }
             | Form::Sized { .. }
             | Form::Projection { .. }
-            | Form::TupleType { .. } => R::Law::typed(self, term, environment)
-                .unwrap_or_else(|| Err(Wrong::Malformed.into())),
+            | Form::TupleType { .. } => match law::<R>().typing(self.run.root().tag(term)) {
+                Some(rule) => rule(self, term, environment),
+                None => Err(Wrong::Malformed.into()),
+            },
             Form::Sequence { .. } => self.infer_sequence(term, environment),
             Form::FunctionType { .. } => self.infer_function_type(term, environment, None),
             Form::Application { .. } => self.infer_application(term, environment),
@@ -4368,9 +4376,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // A form an extension has the rule of, which has no type of
             // its own.
             Form::Tuple { .. } => {
-                return self.nested(|check| {
-                    R::Law::checked(check, term, environment, expected)
-                        .unwrap_or_else(|| Err(Wrong::Malformed.into()))
+                return self.nested(|check| match law::<R>().checking(Tag::Tuple) {
+                    Some(rule) => rule(check, term, environment, expected),
+                    None => Err(Wrong::Malformed.into()),
                 });
             }
             Form::Sequence { .. } => {

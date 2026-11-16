@@ -126,7 +126,49 @@ pub enum Value<U> {
 
 const _: () = assert!(size_of::<Value<luminus_terms::Unknown>>() == 8);
 
+/// Which shape a value is of, without what it holds: what a rule about
+/// two values says it is about.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ValueKind {
+    Sort,
+    FunctionType,
+    Function,
+    Rigid,
+    TupleType,
+    Tuple,
+    Local,
+    Unknown,
+    Neutral,
+    Suspended,
+    Over,
+    Literal,
+}
+
+impl ValueKind {
+    /// How many shapes there are: a table by shape holds as many.
+    pub const COUNT: usize = Self::Literal as usize + 1;
+}
+
 impl<U> Value<U> {
+    /// The shape of the value. O(1).
+    #[must_use]
+    pub const fn kind(&self) -> ValueKind {
+        match self {
+            Self::Sort(..) => ValueKind::Sort,
+            Self::FunctionType(..) => ValueKind::FunctionType,
+            Self::Function(..) => ValueKind::Function,
+            Self::Rigid(..) => ValueKind::Rigid,
+            Self::TupleType(..) => ValueKind::TupleType,
+            Self::Tuple(..) => ValueKind::Tuple,
+            Self::Local(..) => ValueKind::Local,
+            Self::Unknown(..) => ValueKind::Unknown,
+            Self::Neutral(..) => ValueKind::Neutral,
+            Self::Suspended(..) => ValueKind::Suspended,
+            Self::Over(..) => ValueKind::Over,
+            Self::Literal(..) => ValueKind::Literal,
+        }
+    }
+
     /// Whether an answer about the value is worth keeping: it has a node,
     /// so comparing it may cost more than looking the answer up.
     pub(crate) fn has_node(&self) -> bool {

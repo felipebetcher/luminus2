@@ -1022,7 +1022,6 @@ impl<'s> Elaboration<'s> {
 }
 
 impl<'s> Run<'s> for Elaboration<'s> {
-    type Law = luminus_kernel::Law;
     type Unknown = Unknown;
     /// None before the first place is said.
     type Place = Option<Place>;

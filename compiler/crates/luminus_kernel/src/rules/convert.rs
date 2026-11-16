@@ -154,7 +154,7 @@ use luminus_terms::{Declaration, Kinded, Known, OneKind, Polarity, Term};
 use crate::rules::arithmetic::Cancelled;
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
-use crate::rules::extension::Extension;
+use crate::rules::extension::law;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::spine::{DefinitionCalled, Spine, Stepped};
 use crate::rules::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
@@ -769,7 +769,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             // Two values of shapes an extension has the rule of.
             (Value::TupleType(_), Value::TupleType(_)) | (Value::Tuple(_), Value::Tuple(_)) => {
-                return R::Law::same(self, left, right, mode).unwrap_or(Err(Wrong::Malformed));
+                return match law::<R>().comparing(left.kind()) {
+                    Some(rule) => rule(self, left, right, mode),
+                    None => Err(Wrong::Malformed),
+                };
             }
             (Value::Function(left), Value::Function(right)) => {
                 self.compare_functions(left, right, mode)?

@@ -655,6 +655,110 @@ pub enum Known {
     Instruction(Instruction),
 }
 
+/// Which thing a known name is, without what it holds: what a rule about
+/// the calls of a known name says it is about.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum KnownKind {
+    Unit,
+    Empty,
+    Equal,
+    Equivalent,
+    Quotient,
+    Judged,
+    Instance,
+    Depth,
+    Nodes,
+    Former,
+    Allocates,
+    StaticAddress,
+    AddressAtOffset,
+    Outer,
+    Packing,
+    FromBits,
+    Layout,
+    Rep,
+    RepWord,
+    Computes,
+    Gives,
+    Natural,
+    Integer,
+    List,
+    Content,
+    ArrayLength,
+    Frame,
+    EndCell,
+    Held,
+    Sign,
+    Width,
+    FixedInteger,
+    Part,
+    Rational,
+    Fraction,
+    FractionLaw,
+    Operation,
+    NumberOf,
+    View,
+    ViewOf,
+    Opened,
+    Instruction,
+}
+
+impl KnownKind {
+    /// How many kinds there are: a table by kind holds as many.
+    pub const COUNT: usize = Self::Instruction as usize + 1;
+}
+
+impl Known {
+    /// The kind of the known name. O(1).
+    #[must_use]
+    pub const fn kind(&self) -> KnownKind {
+        match self {
+            Self::Unit => KnownKind::Unit,
+            Self::Empty => KnownKind::Empty,
+            Self::Equal { .. } => KnownKind::Equal,
+            Self::Equivalent => KnownKind::Equivalent,
+            Self::Quotient { .. } => KnownKind::Quotient,
+            Self::Judged(..) => KnownKind::Judged,
+            Self::Instance { .. } => KnownKind::Instance,
+            Self::Depth { .. } => KnownKind::Depth,
+            Self::Nodes { .. } => KnownKind::Nodes,
+            Self::Former { .. } => KnownKind::Former,
+            Self::Allocates => KnownKind::Allocates,
+            Self::StaticAddress => KnownKind::StaticAddress,
+            Self::AddressAtOffset => KnownKind::AddressAtOffset,
+            Self::Outer => KnownKind::Outer,
+            Self::Packing { .. } => KnownKind::Packing,
+            Self::FromBits { .. } => KnownKind::FromBits,
+            Self::Layout => KnownKind::Layout,
+            Self::Rep { .. } => KnownKind::Rep,
+            Self::RepWord { .. } => KnownKind::RepWord,
+            Self::Computes { .. } => KnownKind::Computes,
+            Self::Gives => KnownKind::Gives,
+            Self::Natural => KnownKind::Natural,
+            Self::Integer { .. } => KnownKind::Integer,
+            Self::List => KnownKind::List,
+            Self::Content => KnownKind::Content,
+            Self::ArrayLength => KnownKind::ArrayLength,
+            Self::Frame => KnownKind::Frame,
+            Self::EndCell => KnownKind::EndCell,
+            Self::Held => KnownKind::Held,
+            Self::Sign => KnownKind::Sign,
+            Self::Width => KnownKind::Width,
+            Self::FixedInteger { .. } => KnownKind::FixedInteger,
+            Self::Part => KnownKind::Part,
+            Self::Rational => KnownKind::Rational,
+            Self::Fraction { .. } => KnownKind::Fraction,
+            Self::FractionLaw { .. } => KnownKind::FractionLaw,
+            Self::Operation { .. } => KnownKind::Operation,
+            Self::NumberOf { .. } => KnownKind::NumberOf,
+            Self::View => KnownKind::View,
+            Self::ViewOf { .. } => KnownKind::ViewOf,
+            Self::Opened => KnownKind::Opened,
+            Self::Instruction(..) => KnownKind::Instruction,
+        }
+    }
+}
+
 /// What an instruction of the target is to an atomic region
 /// (`Known::Instruction`; `language/concurrency.md`, Invariants).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

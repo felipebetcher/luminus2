@@ -45,7 +45,7 @@
 use luminus_terms::{Declaration, Known, NumberOf, Operation};
 
 use crate::rules::check::Check;
-use crate::rules::extension::Extension;
+use crate::rules::extension::law;
 use crate::rules::numbers::Numeric;
 use crate::rules::run::{Part, Run, Wrong};
 use crate::rules::spine::{Spine, Stepped};
@@ -129,8 +129,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) {
             return Ok(None);
         }
-        if let Some(computed) = R::Law::computes(self, member, runs) {
-            return computed;
+        if let Some(known) = self.known_name(member.global())
+            && let Some(rule) = law::<R>().computing(known.kind())
+        {
+            return rule(self, member, runs);
         }
         match self.known_name(member.global()) {
             // In a run of the checker an allocation never fails.

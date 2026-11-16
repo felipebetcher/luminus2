@@ -80,15 +80,35 @@
 //! and O(1) for a list. Space: the result.
 
 use luminus_structures::natural;
-use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read, Target};
+use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read, Tag, Target};
 
 use crate::rules::check::Check;
-use crate::rules::evaluate::State;
+use crate::rules::evaluate::{Control, State};
+use crate::rules::extension::{Extension, Table};
 use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed};
 use crate::rules::value::{
-    Arguments, Elimination, Global, Head, Literal, LiteralNode, Neutral, Rigid, RigidNode, Value,
+    Arguments, ClosureNode, Elimination, Global, Head, Literal, LiteralNode, Neutral, Rigid,
+    RigidNode, Value,
 };
+
+/// The rules of numbers in binary and of lists.
+pub struct Numbers;
+
+impl<'s, R: Run<'s>> Extension<'s, R> for Numbers {
+    const RULES: Table<'s, R> = Table::of("numbers")
+        .evaluates(Tag::Number, "a number", |state, run, closure| {
+            state.number_written(run, closure).map(Control::Return)
+        })
+        .evaluates(
+            Tag::Offset,
+            "a number more than a value",
+            |state, run, closure| state.offset_written(run, closure).map(Control::Return),
+        )
+        .evaluates(Tag::List, "a list", |state, run, closure| {
+            state.list_written(run, closure).map(Control::Return)
+        });
+}
 
 /// A value of a `Natural` read one layer deep: a closed part, and what
 /// it is more than, where it is not closed.
@@ -172,6 +192,108 @@ impl<U> Call<U> {
 }
 
 impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
+    /// The `Natural` a type written as a mention of it is; none for any
+    /// other type.
+    fn natural_written<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        closure: ClosureNode,
+        type_: luminus_terms::Term,
+    ) -> Result<Option<Rigid>, Wrong> {
+        let Form::Mention(target, site) = self.form(run, closure.instance, type_) else {
+            return Ok(None);
+        };
+        let global = self.resolve(run, closure.instance, target);
+        if self.known(run, global) != Some(Known::Natural) {
+            return Ok(None);
+        }
+        let mention = self.mention_of(run, closure.instance, target, site)?;
+        match self.region.rigid(RigidNode {
+            mention,
+            arguments: None,
+        }) {
+            Value::Rigid(of) => Ok(Some(of)),
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
+    /// The value of a number: one whose type is the `Natural` itself is
+    /// of it; any other is an integer of a fixed type, which its rule
+    /// checked.
+    fn number_written<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        closure: ClosureNode,
+    ) -> Result<Value<U>, Wrong> {
+        let Form::Number {
+            type_,
+            negative,
+            magnitude,
+        } = self.form_at(run, closure)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let magnitude = self.region.magnitude(magnitude);
+        Ok(match self.natural_written(run, closure, type_)? {
+            Some(of) => self.region.literal(LiteralNode::Natural { of, magnitude }),
+            None => {
+                let of = self.argument(run, closure.instance, type_, closure.environment)?;
+                self.region.literal(LiteralNode::Word {
+                    of,
+                    negative,
+                    magnitude,
+                })
+            }
+        })
+    }
+
+    /// The value of a `Natural` written as a number more than a value.
+    fn offset_written<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        closure: ClosureNode,
+    ) -> Result<Value<U>, Wrong> {
+        let Form::Offset { type_, by, rest } = self.form_at(run, closure) else {
+            return Err(Wrong::Malformed);
+        };
+        let of = self
+            .natural_written(run, closure, type_)?
+            .ok_or(Wrong::Malformed)?;
+        let by = self.region.magnitude(by);
+        let rest = self.argument(run, closure.instance, rest, closure.environment)?;
+        Ok(self.region.literal(LiteralNode::Offset { of, by, rest }))
+    }
+
+    /// The value of a list: its values, each given its own.
+    fn list_written<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        closure: ClosureNode,
+    ) -> Result<Value<U>, Wrong> {
+        let Form::List { type_, items } = self.form_at(run, closure) else {
+            return Err(Wrong::Malformed);
+        };
+        let of = self
+            .written_known(
+                run,
+                closure.instance,
+                type_,
+                closure.environment,
+                Known::List,
+            )?
+            .0;
+        let given = self.region.reserve(items.len());
+        for (position, item) in items.iter().enumerate() {
+            let value = self.argument(run, closure.instance, item, closure.environment)?;
+            self.region.give(given.start + position as u32, value);
+        }
+        Ok(self.region.literal(LiteralNode::List {
+            of,
+            items: given,
+            repeated: None,
+        }))
+    }
+
     /// The known name a member is stated to be. O(1).
     pub(crate) fn known<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> Option<Known> {
         match self.block_of(global) {

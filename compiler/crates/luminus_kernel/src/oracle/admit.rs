@@ -703,7 +703,6 @@ impl<'s, T: Reading<'s>> Admission<'s, T> {
 }
 
 impl<'s, T: Reading<'s>> Run<'s> for Admission<'s, T> {
-    type Law = crate::Law;
     type Unknown = Never;
     type Place = ();
     type Root = T::Root;

@@ -110,8 +110,11 @@ pub enum Tag {
 }
 
 impl Tag {
+    /// How many tags there are: a table by tag holds as many.
+    pub const COUNT: usize = Self::ALL.len();
+
     /// Every tag, by its number.
-    const ALL: [Self; 24] = [
+    pub const ALL: [Self; 24] = [
         Self::Variable,
         Self::Mention,
         Self::Sort,

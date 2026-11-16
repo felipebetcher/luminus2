@@ -1,25 +1,21 @@
-//! The door between the core rules and what stands beside them.
+//! The door between the engine and the rules of the kernel.
 //!
-//! The core is the rules of types and of the count of uses. A subject
-//! beside it, as memory is, is an `Extension`: the core asks it the
-//! questions below and knows nothing else of it. So a subject is added,
-//! or changed, with no line of the core changing, and the core names
-//! none. A question answers none where what is asked is not the
-//! extension's, and the core then goes on by its own rules.
+//! The engine walks terms and values and knows no construct: at each
+//! node it asks the table of the rules (`law`) for the rule of what it
+//! reads, and runs it. A construct, as tuples are, or a subject beside
+//! the calculus, as memory is, is an `Extension`: a table of its rules,
+//! each under what it is about (the form of a term, the known name a
+//! call is of, the shape of two values) and with a name. So what the
+//! kernel knows is the rules of that one table, and `luminus rules`
+//! lists them.
 //!
-//! Who runs the rules names the extensions it runs them with
-//! (`Run::Law`). Every run names the same ones
-//! (`crate::Law`), so a block is written and admitted under one
-//! set of rules.
-//!
-//! A question is asked only where the core has no rule of its own for
-//! what it reads: a declared function with no body, a form the core has
-//! no rule for. Each costs what the extension's rule costs, and the call
-//! through the door is a direct call, found when the compiler is built:
-//! rustc keeps its trait solver apart from who runs it the same way, by
-//! a trait and no table of functions (`rustc_type_ir`, `Interner`).
+//! The table is made when the compiler is built (`Extension::RULES` is
+//! a constant). Two rules about one thing, and a form with no rule that
+//! evaluates it or none that types it, are errors of that build: no run
+//! meets either. A rule is found by an index, O(1), and costs one call
+//! through a pointer.
 
-use luminus_terms::{Form, Known, Term};
+use luminus_terms::{KnownKind, Tag, Term};
 
 use crate::rules::check::Check;
 use crate::rules::convert::{Mode, Next};
@@ -27,36 +23,48 @@ use crate::rules::evaluate::{Control, State};
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::Typed;
 use crate::rules::typing::Telescope;
-use crate::rules::value::{Arguments, ClosureNode, Environment, RigidNode, Value};
+use crate::rules::value::{Arguments, ClosureNode, Environment, RigidNode, Value, ValueKind};
 
-/// What a rule of typing answers through the door.
+/// What a rule of typing answers.
 pub type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
-/// What a rule gives where it applies, by the question of the core it
-/// answers.
-pub type Computes<'s, R> = fn(
-    &mut Check<'s, R>,
-    RigidNode,
-    &[Arguments],
-) -> Result<Option<Value<<R as Run<'s>>::Unknown>>, Wrong>;
-pub type CallType<'s, R> = fn(
-    &mut Check<'s, R>,
-    Value<<R as Run<'s>>::Unknown>,
-    &Telescope,
-) -> Rule<'s, Value<<R as Run<'s>>::Unknown>, R>;
+/// One step of a term of a form: its value, or what it waits for pushed
+/// and the term to go on with.
 pub type Evaluates<'s, R> = fn(
     &mut State<'s, <R as Run<'s>>::Unknown>,
     &R,
     ClosureNode,
 ) -> Result<Control<<R as Run<'s>>::Unknown>, Wrong>;
+
+/// The type of a finished term of a form.
 pub type Types<'s, R> =
     fn(&mut Check<'s, R>, Term, Environment) -> Rule<'s, Typed<<R as Run<'s>>::Unknown>, R>;
+
+/// A finished term of a form against the type expected of it.
 pub type Checks<'s, R> = fn(
     &mut Check<'s, R>,
     Term,
     Environment,
     Value<<R as Run<'s>>::Unknown>,
 ) -> Rule<'s, Typed<<R as Run<'s>>::Unknown>, R>;
+
+/// What a call of a declared function with no body computes to, where
+/// it computes.
+pub type Computes<'s, R> = fn(
+    &mut Check<'s, R>,
+    RigidNode,
+    &[Arguments],
+) -> Result<Option<Value<<R as Run<'s>>::Unknown>>, Wrong>;
+
+/// The type of a call of a declared function, otherwise than by the
+/// result of its function type.
+pub type CallType<'s, R> = fn(
+    &mut Check<'s, R>,
+    Value<<R as Run<'s>>::Unknown>,
+    &Telescope,
+) -> Rule<'s, Value<<R as Run<'s>>::Unknown>, R>;
+
+/// Whether two values at their weak heads, of one shape, are the same.
 pub type Same<'s, R> = fn(
     &mut Check<'s, R>,
     Value<<R as Run<'s>>::Unknown>,
@@ -64,390 +72,268 @@ pub type Same<'s, R> = fn(
     Mode,
 ) -> Result<Next<<R as Run<'s>>::Unknown>, Wrong>;
 
-/// Which form a term is of: what a rule about a form says it is about.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum FormKind {
-    Variable,
-    Mention,
-    Sort,
-    FunctionType,
-    Function,
-    Application,
-    Match,
-    Sequence,
-    TupleType,
-    Tuple,
-    Projection,
-    Field,
-    Cut,
-    Mend,
-    Cast,
-    Decided,
-    Ap,
-    Number,
-    Offset,
-    List,
-    Array,
-    Sized,
-    Unknown,
+/// A rule in the table: whose it is, what it is about, its name, and
+/// what runs.
+#[derive(Clone, Copy)]
+pub struct Slot<K, F> {
+    extension: &'static str,
+    about: K,
+    name: &'static str,
+    rule: F,
 }
 
-impl FormKind {
-    /// The form of a term, one level deep.
+/// The rules of one kind, each at the number of what it is about.
+type Slots<K, F, const N: usize> = [Option<Slot<K, F>>; N];
+
+/// The rules of both, where no two are about one thing.
+const fn joined<K: Copy, F: Copy, const N: usize>(
+    mut left: Slots<K, F, N>,
+    right: Slots<K, F, N>,
+) -> Slots<K, F, N> {
+    let mut at = 0;
+    while at < N {
+        if let Some(rule) = right[at] {
+            if left[at].is_some() {
+                panic!("{}", rule.name);
+            }
+            left[at] = Some(rule);
+        }
+        at += 1;
+    }
+    left
+}
+
+/// The one rule of a kind, about the thing of a number.
+const fn one<K: Copy, F: Copy, const N: usize>(
+    extension: &'static str,
+    about: K,
+    at: usize,
+    name: &'static str,
+    rule: F,
+) -> Slots<K, F, N> {
+    let mut slots = [None; N];
+    slots[at] = Some(Slot {
+        extension,
+        about,
+        name,
+        rule,
+    });
+    slots
+}
+
+/// The rules of an extension, or of several: each kind of rule by what
+/// a rule of it is about.
+pub struct Table<'s, R: Run<'s>> {
+    extension: &'static str,
+    evaluates: Slots<Tag, Evaluates<'s, R>, { Tag::COUNT }>,
+    types: Slots<Tag, Types<'s, R>, { Tag::COUNT }>,
+    checks: Slots<Tag, Checks<'s, R>, { Tag::COUNT }>,
+    computes: Slots<KnownKind, Computes<'s, R>, { KnownKind::COUNT }>,
+    call_type: Slots<KnownKind, CallType<'s, R>, { KnownKind::COUNT }>,
+    same: Slots<ValueKind, Same<'s, R>, { ValueKind::COUNT }>,
+}
+
+/// The rules of an extension. A rule about what another rule of the
+/// table is about already refuses the build, with the name of the
+/// second.
+impl<'s, R: Run<'s>> Table<'s, R> {
+    /// The table of an extension of a name, with no rule yet.
     #[must_use]
-    pub fn of<U>(form: &Form<'_, U>) -> Self {
-        match form {
-            Form::Variable(..) => Self::Variable,
-            Form::Mention(..) => Self::Mention,
-            Form::Sort(..) => Self::Sort,
-            Form::FunctionType { .. } => Self::FunctionType,
-            Form::Function { .. } => Self::Function,
-            Form::Application { .. } => Self::Application,
-            Form::Match { .. } => Self::Match,
-            Form::Sequence { .. } => Self::Sequence,
-            Form::TupleType { .. } => Self::TupleType,
-            Form::Tuple { .. } => Self::Tuple,
-            Form::Projection { .. } => Self::Projection,
-            Form::Field { .. } => Self::Field,
-            Form::Cut { .. } => Self::Cut,
-            Form::Mend { .. } => Self::Mend,
-            Form::Cast { .. } => Self::Cast,
-            Form::Decided { .. } => Self::Decided,
-            Form::Ap { .. } => Self::Ap,
-            Form::Number { .. } => Self::Number,
-            Form::Offset { .. } => Self::Offset,
-            Form::List { .. } => Self::List,
-            Form::Array { .. } => Self::Array,
-            Form::Sized { .. } => Self::Sized,
-            Form::Unknown { .. } => Self::Unknown,
+    pub const fn of(extension: &'static str) -> Self {
+        Self {
+            extension,
+            evaluates: [None; Tag::COUNT],
+            types: [None; Tag::COUNT],
+            checks: [None; Tag::COUNT],
+            computes: [None; KnownKind::COUNT],
+            call_type: [None; KnownKind::COUNT],
+            same: [None; ValueKind::COUNT],
         }
     }
-}
 
-/// The name of what a declared member is stated to be: what a rule
-/// about a call says it is about.
-#[must_use]
-pub fn known_name(known: &Known) -> &'static str {
-    match known {
-        Known::Unit => "Unit",
-        Known::Empty => "Empty",
-        Known::Equal { .. } => "Equal",
-        Known::Equivalent => "Equivalent",
-        Known::Quotient { .. } => "Quotient",
-        Known::Judged(..) => "Judged",
-        Known::Instance { .. } => "Instance",
-        Known::Depth { .. } => "Depth",
-        Known::Nodes { .. } => "Nodes",
-        Known::Former { .. } => "Former",
-        Known::Allocates => "Allocates",
-        Known::StaticAddress => "StaticAddress",
-        Known::AddressAtOffset => "AddressAtOffset",
-        Known::Outer => "Outer",
-        Known::Packing { .. } => "Packing",
-        Known::FromBits { .. } => "FromBits",
-        Known::Layout => "Layout",
-        Known::Rep { .. } => "Rep",
-        Known::RepWord { .. } => "RepWord",
-        Known::Computes { .. } => "Computes",
-        Known::Gives => "Gives",
-        Known::Natural => "Natural",
-        Known::Integer { .. } => "Integer",
-        Known::List => "List",
-        Known::Content => "Content",
-        Known::ArrayLength => "ArrayLength",
-        Known::Frame => "Frame",
-        Known::EndCell => "EndCell",
-        Known::Held => "Held",
-        Known::Sign => "Sign",
-        Known::Width => "Width",
-        Known::FixedInteger { .. } => "FixedInteger",
-        Known::Part => "Part",
-        Known::Rational => "Rational",
-        Known::Fraction { .. } => "Fraction",
-        Known::FractionLaw { .. } => "FractionLaw",
-        Known::Operation { .. } => "Operation",
-        Known::NumberOf { .. } => "NumberOf",
-        Known::View => "View",
-        Known::ViewOf { .. } => "ViewOf",
-        Known::Opened => "Opened",
-        Known::Instruction(..) => "Instruction",
-    }
-}
-
-/// Which shape a value at its weak head is of: what a rule about two
-/// values says it is about.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum ValueKind {
-    Sort,
-    FunctionType,
-    Function,
-    Rigid,
-    TupleType,
-    Tuple,
-    Local,
-    Unknown,
-    Neutral,
-    Suspended,
-    Over,
-    Literal,
-}
-
-impl ValueKind {
-    /// The shape of a value.
+    /// With the rule that evaluates a term of a form.
     #[must_use]
-    pub fn of<U>(value: &Value<U>) -> Self {
-        match value {
-            Value::Sort(..) => Self::Sort,
-            Value::FunctionType(..) => Self::FunctionType,
-            Value::Function(..) => Self::Function,
-            Value::Rigid(..) => Self::Rigid,
-            Value::TupleType(..) => Self::TupleType,
-            Value::Tuple(..) => Self::Tuple,
-            Value::Local(..) => Self::Local,
-            Value::Unknown(..) => Self::Unknown,
-            Value::Neutral(..) => Self::Neutral,
-            Value::Suspended(..) => Self::Suspended,
-            Value::Over(..) => Self::Over,
-            Value::Literal(..) => Self::Literal,
-        }
+    pub const fn evaluates(
+        mut self,
+        form: Tag,
+        name: &'static str,
+        rule: Evaluates<'s, R>,
+    ) -> Self {
+        let rule = one(self.extension, form, form as usize, name, rule);
+        self.evaluates = joined(self.evaluates, rule);
+        self
     }
-}
 
-/// One rule of an extension: when it applies, and what it gives. The
-/// core reads the rules of every extension as one list, so what the
-/// kernel knows beside its own calculus is that list.
-#[allow(private_interfaces)]
-pub enum Rule_<'s, R: Run<'s>> {
-    /// A call of a declared function stated a known name computes.
-    Computes {
-        name: &'static str,
-        of: &'static str,
-        to: Computes<'s, R>,
-    },
-    /// A call of a declared function stated a known name is typed
-    /// otherwise than by the result of its function type.
-    CallType {
-        name: &'static str,
-        of: &'static str,
-        is: CallType<'s, R>,
-    },
-    /// A term of a form evaluates.
-    Evaluates {
-        name: &'static str,
-        form: FormKind,
-        to: Evaluates<'s, R>,
-    },
-    /// A finished term of a form has a type.
-    Types {
-        name: &'static str,
-        form: FormKind,
-        is: Types<'s, R>,
-    },
-    /// A finished term of a form with no type of its own is checked
-    /// against a type.
-    Checks {
-        name: &'static str,
-        form: FormKind,
-        against: Checks<'s, R>,
-    },
-    /// Two values at their weak heads, of these shapes, are compared.
-    Same {
-        name: &'static str,
-        shapes: ValueKind,
-        when: Same<'s, R>,
-    },
-}
-
-impl<'s, R: Run<'s>> Rule_<'s, R> {
-    /// The question the rule answers, what it is about, and its name.
+    /// With the rule that finds the type of a finished term of a form.
     #[must_use]
-    pub fn listed(&self) -> (&'static str, String, &'static str) {
-        match self {
-            Self::Computes { name, of, .. } => ("computes", format!("call of {of}"), name),
-            Self::CallType { name, of, .. } => ("types a call", format!("call of {of}"), name),
-            Self::Evaluates { name, form, .. } => ("evaluates", format!("{form:?}"), name),
-            Self::Types { name, form, .. } => ("types", format!("{form:?}"), name),
-            Self::Checks { name, form, .. } => ("checks", format!("{form:?}"), name),
-            Self::Same { name, shapes, .. } => ("compares", format!("two {shapes:?}"), name),
+    pub const fn types(mut self, form: Tag, name: &'static str, rule: Types<'s, R>) -> Self {
+        let rule = one(self.extension, form, form as usize, name, rule);
+        self.types = joined(self.types, rule);
+        self
+    }
+
+    /// With the rule that checks a finished term of a form against a
+    /// type: one for a form with no type of its own, or whose type the
+    /// one expected decides.
+    #[must_use]
+    pub const fn checks(mut self, form: Tag, name: &'static str, rule: Checks<'s, R>) -> Self {
+        let rule = one(self.extension, form, form as usize, name, rule);
+        self.checks = joined(self.checks, rule);
+        self
+    }
+
+    /// With the rule of what a call of a declared function stated a
+    /// known name computes to.
+    #[must_use]
+    pub const fn computes(
+        mut self,
+        of: KnownKind,
+        name: &'static str,
+        rule: Computes<'s, R>,
+    ) -> Self {
+        let rule = one(self.extension, of, of as usize, name, rule);
+        self.computes = joined(self.computes, rule);
+        self
+    }
+
+    /// With the rule of the type of a call of a declared function
+    /// stated a known name.
+    #[must_use]
+    pub const fn call_type(
+        mut self,
+        of: KnownKind,
+        name: &'static str,
+        rule: CallType<'s, R>,
+    ) -> Self {
+        let rule = one(self.extension, of, of as usize, name, rule);
+        self.call_type = joined(self.call_type, rule);
+        self
+    }
+
+    /// With the rule that compares two values of a shape.
+    #[must_use]
+    pub const fn same(mut self, shape: ValueKind, name: &'static str, rule: Same<'s, R>) -> Self {
+        let rule = one(self.extension, shape, shape as usize, name, rule);
+        self.same = joined(self.same, rule);
+        self
+    }
+
+    /// With the rules of another extension.
+    #[must_use]
+    pub const fn with(mut self, other: Self) -> Self {
+        self.evaluates = joined(self.evaluates, other.evaluates);
+        self.types = joined(self.types, other.types);
+        self.checks = joined(self.checks, other.checks);
+        self.computes = joined(self.computes, other.computes);
+        self.call_type = joined(self.call_type, other.call_type);
+        self.same = joined(self.same, other.same);
+        self
+    }
+
+    /// The table, where every form of a term has a rule that evaluates
+    /// it and one that types it or checks it; the build is refused
+    /// otherwise. `Tag::Branch` is the form of no term.
+    #[must_use]
+    pub const fn whole(self) -> Self {
+        let mut at = 0;
+        while at < Tag::COUNT {
+            if at != Tag::Branch as usize {
+                assert!(
+                    self.evaluates[at].is_some(),
+                    "a form of a term has no rule that evaluates it"
+                );
+                assert!(
+                    self.types[at].is_some() || self.checks[at].is_some(),
+                    "a form of a term has no rule that types it"
+                );
+            }
+            at += 1;
         }
+        self
     }
 }
 
-/// A subject beside the core: the list of its rules. The questions
-/// below are how the core asks the list; an extension writes none.
-#[allow(private_interfaces)]
+/// How the engine asks the table. Each is one read of an array.
+impl<'s, R: Run<'s>> Table<'s, R> {
+    #[inline]
+    pub(crate) fn evaluating(&self, form: Tag) -> Option<Evaluates<'s, R>> {
+        self.evaluates[form as usize].map(|slot| slot.rule)
+    }
+
+    #[inline]
+    pub(crate) fn typing(&self, form: Tag) -> Option<Types<'s, R>> {
+        self.types[form as usize].map(|slot| slot.rule)
+    }
+
+    #[inline]
+    pub(crate) fn checking(&self, form: Tag) -> Option<Checks<'s, R>> {
+        self.checks[form as usize].map(|slot| slot.rule)
+    }
+
+    #[inline]
+    pub(crate) fn computing(&self, of: KnownKind) -> Option<Computes<'s, R>> {
+        self.computes[of as usize].map(|slot| slot.rule)
+    }
+
+    #[inline]
+    pub(crate) fn call_typing(&self, of: KnownKind) -> Option<CallType<'s, R>> {
+        self.call_type[of as usize].map(|slot| slot.rule)
+    }
+
+    #[inline]
+    pub(crate) fn comparing(&self, shape: ValueKind) -> Option<Same<'s, R>> {
+        self.same[shape as usize].map(|slot| slot.rule)
+    }
+
+    /// Every rule of the table, in the order of the kinds and, in a
+    /// kind, of what the rules are about.
+    pub fn listed(&self) -> Vec<Listed> {
+        fn kind<K: std::fmt::Debug, F, const N: usize>(
+            listed: &mut Vec<Listed>,
+            question: &'static str,
+            about: &'static str,
+            slots: &Slots<K, F, N>,
+        ) {
+            listed.extend(slots.iter().flatten().map(|slot| Listed {
+                extension: slot.extension,
+                question,
+                about: format!("{about}{:?}", slot.about),
+                name: slot.name,
+            }));
+        }
+        let mut listed = Vec::new();
+        kind(&mut listed, "evaluates", "", &self.evaluates);
+        kind(&mut listed, "types", "", &self.types);
+        kind(&mut listed, "checks", "", &self.checks);
+        kind(&mut listed, "computes", "call of ", &self.computes);
+        kind(&mut listed, "types a call", "call of ", &self.call_type);
+        kind(&mut listed, "compares", "two ", &self.same);
+        listed
+    }
+}
+
+/// A rule as `luminus rules` shows it.
+pub struct Listed {
+    /// The extension the rule is of.
+    pub extension: &'static str,
+    /// The kind of the rule.
+    pub question: &'static str,
+    /// What the rule is about.
+    pub about: String,
+    pub name: &'static str,
+}
+
+/// A construct of the calculus, or a subject beside it: the table of
+/// its rules.
 pub trait Extension<'s, R: Run<'s>> {
-    /// The rules of the extension.
-    fn rules<'a>() -> &'a [Rule_<'s, R>];
-
-    /// The name of the extension.
-    fn name() -> &'static str {
-        ""
-    }
-
-    /// Every rule of the extension, with the name of the extension it
-    /// is of.
-    fn each(visit: &mut dyn FnMut(&'static str, &Rule_<'s, R>)) {
-        for rule in Self::rules() {
-            visit(Self::name(), rule);
-        }
-    }
-
-    fn computes(
-        check: &mut Check<'s, R>,
-        member: RigidNode,
-        runs: &[Arguments],
-    ) -> Option<Result<Option<Value<R::Unknown>>, Wrong>> {
-        let known = check.known_name(member.global())?;
-        let to = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::Computes { of, to, .. } if *of == known_name(&known) => Some(*to),
-            _ => None,
-        })?;
-        Some(to(check, member, runs))
-    }
-
-    fn call_type(
-        check: &mut Check<'s, R>,
-        function: Value<R::Unknown>,
-        telescope: &Telescope,
-    ) -> Option<Rule<'s, Value<R::Unknown>, R>> {
-        let known = match check.state.force(&check.run, function) {
-            Ok(Value::Rigid(rigid)) => {
-                check.known_name(check.state.region.rigids[rigid.0].global())?
-            }
-            Ok(_) => return None,
-            Err(wrong) => return Some(Err(wrong.into())),
-        };
-        let is = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::CallType { of, is, .. } if *of == known_name(&known) => Some(*is),
-            _ => None,
-        })?;
-        Some(is(check, function, telescope))
-    }
-
-    fn evaluates(
-        state: &mut State<'s, R::Unknown>,
-        run: &R,
-        closure: ClosureNode,
-    ) -> Option<Result<Control<R::Unknown>, Wrong>> {
-        let form = state.form(run, closure.instance, closure.term);
-        let to = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::Evaluates { form: of, to, .. } if *of == FormKind::of(&form) => Some(*to),
-            _ => None,
-        })?;
-        Some(to(state, run, closure))
-    }
-
-    fn typed(
-        check: &mut Check<'s, R>,
-        term: Term,
-        environment: Environment,
-    ) -> Option<Rule<'s, Typed<R::Unknown>, R>> {
-        let form = luminus_terms::Read::form(check.run.root(), term);
-        let is = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::Types { form: of, is, .. } if *of == FormKind::of(&form) => Some(*is),
-            _ => None,
-        })?;
-        Some(is(check, term, environment))
-    }
-
-    fn checked(
-        check: &mut Check<'s, R>,
-        term: Term,
-        environment: Environment,
-        expected: Value<R::Unknown>,
-    ) -> Option<Rule<'s, Typed<R::Unknown>, R>> {
-        let form = luminus_terms::Read::form(check.run.root(), term);
-        let against = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::Checks {
-                form: of, against, ..
-            } if *of == FormKind::of(&form) => Some(*against),
-            _ => None,
-        })?;
-        Some(against(check, term, environment, expected))
-    }
-
-    fn same(
-        check: &mut Check<'s, R>,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-        mode: Mode,
-    ) -> Option<Result<Next<R::Unknown>, Wrong>> {
-        let when = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::Same { shapes, when, .. }
-                if *shapes == ValueKind::of(&left) && *shapes == ValueKind::of(&right) =>
-            {
-                Some(*when)
-            }
-            _ => None,
-        })?;
-        Some(when(check, left, right, mode))
-    }
+    const RULES: Table<'s, R>;
 }
 
-/// Two extensions are one: each question is asked of the first, then of
-/// the second.
-impl<'s, R: Run<'s>, A: Extension<'s, R>, B: Extension<'s, R>> Extension<'s, R> for (A, B) {
-    fn rules<'a>() -> &'a [Rule_<'s, R>] {
-        &[]
-    }
-
-    fn each(visit: &mut dyn FnMut(&'static str, &Rule_<'s, R>)) {
-        A::each(visit);
-        B::each(visit);
-    }
-
-    fn computes(
-        check: &mut Check<'s, R>,
-        member: RigidNode,
-        runs: &[Arguments],
-    ) -> Option<Result<Option<Value<R::Unknown>>, Wrong>> {
-        A::computes(check, member, runs).or_else(|| B::computes(check, member, runs))
-    }
-
-    fn typed(
-        check: &mut Check<'s, R>,
-        term: Term,
-        environment: Environment,
-    ) -> Option<Rule<'s, Typed<R::Unknown>, R>> {
-        A::typed(check, term, environment).or_else(|| B::typed(check, term, environment))
-    }
-
-    fn evaluates(
-        state: &mut State<'s, R::Unknown>,
-        run: &R,
-        closure: ClosureNode,
-    ) -> Option<Result<Control<R::Unknown>, Wrong>> {
-        A::evaluates(state, run, closure).or_else(|| B::evaluates(state, run, closure))
-    }
-
-    fn same(
-        check: &mut Check<'s, R>,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-        mode: Mode,
-    ) -> Option<Result<Next<R::Unknown>, Wrong>> {
-        A::same(check, left, right, mode).or_else(|| B::same(check, left, right, mode))
-    }
-
-    fn checked(
-        check: &mut Check<'s, R>,
-        term: Term,
-        environment: Environment,
-        expected: Value<R::Unknown>,
-    ) -> Option<Rule<'s, Typed<R::Unknown>, R>> {
-        A::checked(check, term, environment, expected)
-            .or_else(|| B::checked(check, term, environment, expected))
-    }
-
-    fn call_type(
-        check: &mut Check<'s, R>,
-        function: Value<R::Unknown>,
-        telescope: &Telescope,
-    ) -> Option<Rule<'s, Value<R::Unknown>, R>> {
-        A::call_type(check, function, telescope)
-            .or_else(|| B::call_type(check, function, telescope))
-    }
+/// The rules of the kernel: of every extension, as one table. Every
+/// run of the rules reads this one, so a block is written and admitted
+/// under the same rules.
+pub(crate) fn law<'a, 's: 'a, R: Run<'s> + 'a>() -> &'a Table<'s, R> {
+    &<crate::rules::law::Law as Extension<'s, R>>::RULES
 }
 
 /// What the extensions keep while a check runs: one state for each
