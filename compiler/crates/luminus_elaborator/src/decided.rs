@@ -45,12 +45,13 @@
 //!
 //! **What the term holds.** The hypotheses a hole names are those a step
 //! of its certificate reads (`used`), in the order of the list above.
-//! The hole is closed over the locals that the goal, a hypothesis it
-//! names or the type of one of these mentions, each after the locals its
-//! type reads, through the values of the locals that have one
-//! (`read_locals`). A proof is read by its type alone and is a binder
-//! whatever its value; any other local with a value is written where it
-//! is mentioned (`compiler/architecture.md`, Decided holes).
+//! The hole is closed over the locals that the goal or the type of a
+//! hypothesis it names mentions, each after the locals its type reads,
+//! through the values of the locals that have one (`read_locals`), and
+//! applied to them and to the hypotheses at its site. A proof is read by
+//! its type alone and is a binder whatever its value; any other local
+//! with a value is written where it is mentioned
+//! (`compiler/architecture.md`, Decided holes).
 //!
 //! **A goal that reads an unknown** not solved yet is no answer yet: the
 //! goal waits on it, and the driver keeps it (`deciders.rs`). A local
@@ -218,7 +219,7 @@ fn from_hypotheses(
                 used.into_iter().unzip();
             let named: Vec<luminus_kernel::Local<Unknown>> =
                 conditions.iter().filter_map(|step| step.names).collect();
-            let locals = read_locals(check, goal, (&values, &types), &named)?;
+            let locals = read_locals(check, goal, &types, &named)?;
             // The proofs of the conditions the hypotheses made rest on,
             // each a step before it.
             let mut steps = conditions;
@@ -362,12 +363,13 @@ fn through_views(
     Ok(made)
 }
 
-/// The locals of the scope that the goal, the hypotheses and their types
+/// The locals of the scope that the goal and the types of the hypotheses
 /// read, and those the types of these and the values of the locals with
-/// a value read: what a decided term is closed over. A local with a value
-/// that is no proof is no binder: it is written inside the term as its
-/// value (`quote_closed`). A proof is read by its type alone, so its
-/// value is not written.
+/// a value read: what a decided term is closed over. The hypotheses are
+/// written at its site, what it is applied to, so what they read is not
+/// closed over. A local with a value that is no proof is no binder: it is
+/// written inside the term as its value (`quote_closed`). A proof is read
+/// by its type alone, so its value is not written.
 ///
 /// The binders are in the order of the scope where their types allow it.
 /// A type read through a local with a value may read a local after it, as
@@ -380,7 +382,7 @@ fn through_views(
 pub(crate) fn read_locals(
     check: &mut Ck<'_>,
     of: &Goal<'_>,
-    (values, types): (&[Value<Unknown>], &[Value<Unknown>]),
+    types: &[Value<Unknown>],
     before: &[luminus_kernel::Local<Unknown>],
 ) -> Elab<Vec<luminus_kernel::Local<Unknown>>> {
     let goal = of.type_();
@@ -418,17 +420,11 @@ pub(crate) fn read_locals(
         }
     }
     // A proof is read by its type alone: it is a binder whatever its
-    // value, and what its value names is not read. So is a local the term
-    // holds as a hypothesis, a fact of a judgment among them, which is no
-    // proposition: the term reads its type, and its value, a call of the
-    // definition in work as like as not, would be written inside the
-    // function the term is closed in, where what it is called on is no
-    // piece of a parameter.
+    // value, and what its value names is not read.
     let mut proofs = Vec::new();
     for &local in &scope {
-        let hypothesis = values.contains(&Value::Local(local));
         if check.local_value(local).is_some()
-            && (hypothesis || matches!(check.is_proposition(check.local_type(local)), Ok(true)))
+            && matches!(check.is_proposition(check.local_type(local)), Ok(true))
         {
             proofs.push(local);
         }
@@ -437,10 +433,8 @@ pub(crate) fn read_locals(
     // written as that value.
     let mut written: Vec<Option<Value<Unknown>>> = vec![None; scope.len()];
     let mut taken = vec![false; scope.len()];
-    let mut work: Vec<Value<Unknown>> = std::iter::once(goal)
-        .chain(values.iter().copied())
-        .chain(types.iter().copied())
-        .collect();
+    let mut work: Vec<Value<Unknown>> =
+        std::iter::once(goal).chain(types.iter().copied()).collect();
     while let Some(value) = work.pop() {
         for position in 0..scope.len() {
             if taken[position] || !check.names_any_through(value, &[scope[position]], &proofs)? {

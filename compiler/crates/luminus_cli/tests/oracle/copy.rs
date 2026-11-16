@@ -120,10 +120,11 @@ pub enum Edit {
     SortClass(Option<Class>),
     /// A decided hole whose certificate lacks its last step.
     ShorterCertificate,
-    /// A decided hole without its last hypothesis.
+    /// A decided hole without its last hypothesis, the last binder of its
+    /// goal.
     FewerFacts,
-    /// A decided hole with its first hypothesis, and its type, again
-    /// after the last.
+    /// A decided hole with a binder more after the last of its goal, a
+    /// hypothesis no reading reads.
     SurplusHypothesis,
     /// A certificate with a step before its last that adds the fact the
     /// last step ends at, which no step reads.
@@ -1269,25 +1270,35 @@ impl<'b> Copy<'b> {
             }
             Form::Decided {
                 goal,
-                hypotheses,
-                types,
+                locals,
                 certificate,
             } => {
-                let goal = self.typed(|copy| copy.term(goal));
-                let mut hypotheses: Vec<Term> = hypotheses
-                    .iter()
-                    .map(|hypothesis| self.term(hypothesis))
-                    .collect();
-                let mut types: Vec<Term> =
-                    self.typed(|copy| types.iter().map(|type_| copy.term(type_)).collect());
-                if edit == Some(Edit::FewerFacts) {
-                    hypotheses.pop();
-                    types.pop();
-                }
-                if edit == Some(Edit::SurplusHypothesis) {
-                    hypotheses.push(hypotheses[0]);
-                    types.push(types[0]);
-                }
+                // The goal is a function type whose binders past the
+                // locals are the hypotheses: one fewer drops the last, one
+                // more is a binder no reading reads.
+                let goal = match (edit.as_ref(), self.from.form(goal)) {
+                    (
+                        Some(Edit::FewerFacts | Edit::SurplusHypothesis),
+                        Form::FunctionType {
+                            kind,
+                            binders,
+                            result,
+                        },
+                    ) => self.typed(|copy| {
+                        let count = binders.len() - usize::from(edit == Some(Edit::FewerFacts));
+                        let mut written =
+                            copy.binders((0..count).map(|index| binders.get(index)), None, None);
+                        if edit == Some(Edit::SurplusHypothesis) {
+                            let type_ = copy.other(Other::PoisonType);
+                            written.push((copy.builder.bind(), plain(type_)));
+                        }
+                        let result = copy.term(result);
+                        copy.close(count);
+                        copy.builder
+                            .function_type(kind_of(kind, None), &written, result)
+                    }),
+                    _ => self.typed(|copy| copy.term(goal)),
+                };
                 let mut words = certificate.to_vec();
                 let read = luminus_terms::arithmetic::Certificate::from_words(certificate);
                 if let Some(mut read) = read {
@@ -1307,7 +1318,7 @@ impl<'b> Copy<'b> {
                     }
                     words = read.to_words();
                 }
-                self.builder.decided(goal, &hypotheses, &types, &words)
+                self.builder.decided(goal, locals, &words)
             }
             Form::Ap {
                 family,

@@ -475,24 +475,29 @@ to check, so nothing of a reading is stored and the two cannot read two
 problems. A closed number is read as what it computes to, whatever was
 computed before, for the same reason.
 
-The hole is a `decided` term: the goal, the hypotheses the certificate
-names, the type each was read at, and the certificate. The kernel
-checks each hypothesis at its type, as a branch states the types of its
-hypotheses: a substitution may make a hypothesis a function or a
-tuple, which has no type of its own. A part of evidence is read only
-where its rule asks for it, and the kernel's driver refuses a term that
-holds a part its rule never asked for (`luminus_kernel`, `asked.rs`):
-a hypothesis no step read names, a fact of a judgment no part of its
-walk is first answered by, a `respects` a `match` owes none of. So a
-term says no more than was checked. It is closed over the locals it reads: a
-statement binds a function of them, under its function type, to the
-`decided` term written over its binders, and the hole is that function
-applied to the locals, so one structure serves wherever its shape
-stands. A local with a value (a binding, or a variable a branch
-defined) that is no proof is no binder: it is written where it is
-mentioned as its value, so the closed term reads what the site reads. A
-proof is read by its type alone and stays a binder. With no local the hole is the `decided` term alone. As a
-value it is a proof nothing opens, so two decided holes with one goal are one value. A function of
+The hole is a `decided` term, closed, applied at its site: its goal is
+a function type of a binder for each local it reads and one for each
+hypothesis the certificate names, at the type the reading read it at,
+to what it proves; the term says how many binders are locals, and holds
+its certificate. The hole is that term applied to the locals and to the
+hypotheses, which the rule of a call checks at the binders, as any
+arguments. The kernel types the goal where no local is visible, so a
+decided term that reads its scope cannot stand, and reads the problem
+over the goal's own variables: a value given at the site to a local the
+proof was read over, as a call of a signature that holds one gives its
+binders, reaches only what it is applied to, never the problem the
+certificate refutes. A hypothesis no step read names, a fact of a
+judgment no part of its walk is first answered by, and a `respects` a
+`match` owes none of are refused (`luminus_kernel`, `asked.rs`), so a
+term says no more than was checked. A local with a value (a binding, or
+a variable a branch defined) that is no proof is no binder: it is
+written where it is mentioned as its value, so the closed term reads
+what the site reads. A proof is read by its type alone and stays a
+binder. As a value it is a proof nothing opens, so two decided holes
+with one goal are one value. What a reading reads beside the terms, the
+rules of computation and the instances of the table, is stated by the
+block the term stands in, so a writer that writes a decided term into
+another block reads it there (`writer/quote.rs`, `decided_reads`). A function of
 numbers the reading reads by its rule is stated by the block, one role
 whatever its number system (`Known::Operation`), and the kernel checks
 the statement: by the equations of the `Natural`, by the reading at each

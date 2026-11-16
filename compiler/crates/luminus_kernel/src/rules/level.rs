@@ -1139,17 +1139,7 @@ pub fn places(block: &Block) -> Vec<Option<Place>> {
                     work.push((part, Standing::Irrelevant, false));
                 }
             }
-            Form::Decided {
-                goal,
-                hypotheses,
-                types,
-                ..
-            } => {
-                work.push((goal, Standing::Irrelevant, false));
-                for part in hypotheses.iter().chain(types.iter()) {
-                    work.push((part, Standing::Irrelevant, false));
-                }
-            }
+            Form::Decided { goal, .. } => work.push((goal, Standing::Irrelevant, false)),
             Form::Variable(_) | Form::Unknown { .. } | Form::Mention(_, None) => {}
             Form::Sort(_, None) => {}
             Form::Sort(_, Some(site)) => note(&mut places, site, standing, true),
@@ -1158,10 +1148,22 @@ pub fn places(block: &Block) -> Vec<Option<Place>> {
                 function,
                 arguments,
             } => {
-                match block.form(function) {
-                    Form::Mention(..) => work.push((function, standing, true)),
-                    _ => work.push((function, inside, false)),
-                }
+                // What a decided proof is applied to, its locals and its
+                // hypotheses, stands only in a proof.
+                let inside = match block.form(function) {
+                    Form::Mention(..) => {
+                        work.push((function, standing, true));
+                        inside
+                    }
+                    Form::Decided { .. } => {
+                        work.push((function, inside, false));
+                        Standing::Irrelevant
+                    }
+                    _ => {
+                        work.push((function, inside, false));
+                        inside
+                    }
+                };
                 work.extend(arguments.iter().map(|argument| (argument, inside, false)));
             }
             Form::FunctionType {

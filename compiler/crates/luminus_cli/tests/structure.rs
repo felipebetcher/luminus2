@@ -1039,6 +1039,29 @@ const DECIDERS: &[Decider] = &[
                 "the type declared",
             ),
         ],
+    ), // A decided term is read in the block it is written into: the rules
+    // and the instances its reading reads are those the block states. So
+    // a node is built by the rule that read it, by the writer of a hole
+    // the elaborator read in the block in work, and by quote, which reads
+    // it again where it writes it (`decided_reads`). One that copied it
+    // into another block read nothing there (unit 62).
+    (
+        "builder.decided(",
+        "luminus_",
+        &[
+            (
+                "luminus_kernel/src/rules/decided.rs method decided",
+                "the rule, which read it",
+            ),
+            (
+                "luminus_kernel/src/writer/writes.rs method closed_decided",
+                "the hole the elaborator read in the block in work",
+            ),
+            (
+                "luminus_kernel/src/writer/quote.rs method of_neutral",
+                "a decided value written back, read again by `decided_reads`",
+            ),
+        ],
     ),
 ];
 

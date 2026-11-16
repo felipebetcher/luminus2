@@ -1284,17 +1284,18 @@ pub enum Form<'t, U> {
         proof: Term,
         value: Term,
     },
-    /// A hole the checker decided (`language/proofs.md`, Proofs): a
-    /// proof of `goal` from the hypotheses, by the certificate
-    /// (`arithmetic.rs`, in words). Only the checker writes one. Closed
-    /// over the locals it reads, it is the body of a function of them,
-    /// applied to them. It states the type of each hypothesis, as a branch
-    /// does: a substitution may make a hypothesis a function or a tuple,
-    /// which is checked at a type and has none of its own.
+    /// A hole the checker decided (`language/proofs.md`, Proofs), by the
+    /// certificate (`arithmetic.rs`, in words). Only the checker writes
+    /// one. It is closed: `goal` is a function type that reads nothing of
+    /// the scope, whose first `locals` binders are the locals the proof
+    /// reads and whose other binders are its hypotheses, each at the type
+    /// the reading read it at; its result is what is proved. So a term
+    /// that substitutes into the scope never reaches what the certificate
+    /// was made for: the proof is applied to the values of the locals and
+    /// the hypotheses at its site.
     Decided {
         goal: Term,
-        hypotheses: Terms<'t>,
-        types: Terms<'t>,
+        locals: u32,
         certificate: &'t [u32],
     },
     /// The proof that `family` gives equal types at two equal values:
@@ -1542,20 +1543,7 @@ impl<'t, U> Form<'t, U> {
                     part(term, 0);
                 }
             }
-            Self::Decided {
-                goal,
-                hypotheses,
-                types,
-                ..
-            } => {
-                part(goal, 0);
-                for hypothesis in hypotheses.iter() {
-                    part(hypothesis, 0);
-                }
-                for type_ in types.iter() {
-                    part(type_, 0);
-                }
-            }
+            Self::Decided { goal, .. } => part(goal, 0),
         }
     }
 
@@ -1675,13 +1663,11 @@ impl<'t, U> Form<'t, U> {
             },
             Self::Decided {
                 goal,
-                hypotheses,
-                types,
+                locals,
                 certificate,
             } => Form::Decided {
                 goal,
-                hypotheses,
-                types,
+                locals,
                 certificate,
             },
             Self::Unknown { unknown, under } => Form::Unknown {

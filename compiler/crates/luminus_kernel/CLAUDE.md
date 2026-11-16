@@ -757,10 +757,15 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   through the facts each step reads (`reach`, `Unrefuted::Unread`): what
   the steps name of the problem is its `Read`, and the searcher cuts by
   `reach`. `decided.rs` is the rule of a `decided`
-  term: the goal and the type stated for each hypothesis are typed where
-  nothing runs, the types are read and refuted by the certificate
-  (`NotRefuted` otherwise), and the rule asks for the hypotheses whose
-  statements it read (`Reading::named`), each checked at its type.
+  term, which is closed: its goal, a function type over the locals it
+  reads and its hypotheses to what it proves, is typed where no local is
+  visible and nothing runs, its binders opened, the types of the
+  hypotheses read and refuted with what is proved by the certificate
+  (`NotRefuted` otherwise), and every hypothesis must be one whose
+  statement it read (`Reading::named`, `Unread`). Its site applies it to
+  the locals and the hypotheses, which the rule of a call checks.
+  `decided_reads` is that reading, which quote runs too where it writes
+  a decided value into a block, so the block states what it reads.
 - `asked.rs` is the one record of the parts of evidence a finished term
   holds: the driver hands each to its rule as the rule asks for it by
   its place, and refuses `Unread` where the term holds one never asked
@@ -768,9 +773,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `match` rule the proof a quotient owes; so a term holds only what its
   evidence reads, and no rule compares counts of its own. As a value a
   decided hole is a proof nothing opens (`Head::Decided`, the closure of
-  its term), which quote writes back from its closure. The decided term
-  a writer solves a hole to is closed over the locals it reads, written
-  as its own binders (`quote_closed`), so an unknown of their scope in
+  its term), which quote writes back as its closed goal, applied to what
+  it was applied to. The decided term a writer solves a hole to is
+  closed over the locals it reads, written as binders of its goal
+  (`closed_decided`, `quote_closed`), so an unknown of their scope in
   it waits to be solved first (`Escape::Waits`).
 - The row of `Equal` at two integers of a fixed type is the equality of
   their numbers, `natural` unsigned and `integer` signed or of a sign not

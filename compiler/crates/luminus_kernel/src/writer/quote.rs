@@ -1406,42 +1406,31 @@ impl Quote {
                         Self::builder(check).mend(written[0], written[1], &written[2..])
                     }
                 }
-                // Its goal, its hypotheses and their types, evaluated
-                // where it stood, written back, with its certificate as it
-                // is.
+                // Its goal, closed, written back as the type it is, with
+                // its certificate as it is, and read again in the block it
+                // is written into: what it was applied to is the
+                // elimination around it.
                 HeadShape::Decided(closure) => {
                     let node = check.state.region.closures[closure.0];
                     let luminus_terms::Form::Decided {
                         goal,
-                        hypotheses,
-                        types,
+                        locals,
                         certificate,
                     } = check.state.form(&check.run, node.instance, node.term)
                     else {
                         return Err(Wrong::Malformed.into());
                     };
-                    let count = hypotheses.len();
-                    let parts: Vec<luminus_terms::Term> = std::iter::once(goal)
-                        .chain(hypotheses.iter())
-                        .chain(types.iter())
-                        .collect();
                     let certificate = certificate.to_vec();
-                    let mut written = Vec::with_capacity(parts.len());
-                    for part in parts {
-                        let value = check.state.argument(
-                            &check.run,
-                            node.instance,
-                            part,
-                            node.environment,
-                        )?;
-                        written.push(check.nested(|check| self.value(check, value))?);
-                    }
-                    Self::builder(check).decided(
-                        written[0],
-                        &written[1..=count],
-                        &written[1 + count..],
-                        &certificate,
-                    )
+                    let value =
+                        check
+                            .state
+                            .argument(&check.run, node.instance, goal, node.environment)?;
+                    // Read where it is written: the block states what its
+                    // reading reads.
+                    check.decided_reads(value, locals, &certificate)?;
+                    let goal = check.nested(|check| self.value(check, value))?;
+                    let builder = Self::builder(check);
+                    builder.decided(goal, locals, &certificate)
                 }
             },
         };

@@ -309,14 +309,14 @@ pub enum Operator {
     /// values give one value: its type is no proposition, since it holds
     /// one.
     DropRespects,
-    /// A form of evidence holds one part more: a decided hole its first
-    /// hypothesis again, a certificate a sum of the fact it ends at
-    /// before its last step, a `match` with no proof that related values
-    /// give one value such a proof, `poison`. A part a rule reads is
-    /// checked and `poison` has no type; the hypothesis again answers
-    /// nothing its first did not, the sum is read by no step, and a
-    /// `match` that held no proof owed none: a part no rule reads is
-    /// refused for that (`Unread`).
+    /// A form of evidence holds one part more: a decided hole a
+    /// hypothesis of type `poison` after its last, a certificate a sum of
+    /// the fact it ends at before its last step, a `match` with no proof
+    /// that related values give one value such a proof, `poison`. A part
+    /// a rule reads is checked and `poison` has no type; the hypothesis
+    /// states no fact, so no step reads it, the sum is read by no step,
+    /// and a `match` that held no proof owed none: a part no rule reads
+    /// is refused for that (`Unread`).
     Surplus,
     /// A definition whose result holds values where code runs, called
     /// where code runs and counts in another member, or whose body calls
@@ -816,13 +816,14 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         }
         Form::Variable(_) => variable(block, seen, found, members),
         // A decided hole with no certificate is a judgment read off a
-        // type, whose evidence is the facts it holds.
+        // type, whose evidence is the facts it holds: the binders of its
+        // goal past its locals.
         Form::Decided {
-            hypotheses,
+            goal,
+            locals,
             certificate: [],
-            ..
         } => {
-            if !hypotheses.is_empty() {
+            if hypotheses_of(block, goal, locals) > 0 {
                 term(found, block, Operator::Fact, seen, Edit::FewerFacts);
                 term(
                     found,
@@ -833,7 +834,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 );
             }
         }
-        Form::Decided { hypotheses, .. } => {
+        Form::Decided { .. } => {
             term(
                 found,
                 block,
@@ -842,15 +843,13 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 Edit::ShorterCertificate,
             );
             term(found, block, Operator::Surplus, seen, Edit::SurplusStep);
-            if !hypotheses.is_empty() {
-                term(
-                    found,
-                    block,
-                    Operator::Surplus,
-                    seen,
-                    Edit::SurplusHypothesis,
-                );
-            }
+            term(
+                found,
+                block,
+                Operator::Surplus,
+                seen,
+                Edit::SurplusHypothesis,
+            );
         }
         Form::Sort(..)
         | Form::FunctionType { .. }
@@ -1046,6 +1045,15 @@ fn variable(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &m
 /// argument, the callee is a member whose type is a function that runs
 /// and whose binder there is not held `ghost`; otherwise it is no
 /// argument.
+/// How many hypotheses a decided hole holds: the binders of its goal past
+/// its locals.
+fn hypotheses_of(block: &Block, goal: Term, locals: u32) -> usize {
+    match block.form(goal) {
+        Form::FunctionType { binders, .. } => binders.len().saturating_sub(locals as usize),
+        _ => 0,
+    }
+}
+
 fn is_counted_place(block: &Block, seen: &Seen<'_>) -> bool {
     let Some((callee, position)) = seen.argument_of else {
         return true;

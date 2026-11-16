@@ -109,7 +109,7 @@ pub(crate) fn judged(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
             let types: Vec<Value<Unknown>> = used.iter().map(|(_, type_)| *type_).collect();
             let named: Vec<luminus_kernel::Local<Unknown>> =
                 steps.iter().filter_map(|step| step.names).collect();
-            let locals = crate::decided::read_locals(check, goal, (&values, &types), &named)?;
+            let locals = crate::decided::read_locals(check, goal, &types, &named)?;
             // The proofs of the premises the term holds, each a step before it.
             let result =
                 Proof::decided(type_, (values, types), Vec::new(), locals).placed(&mut steps);

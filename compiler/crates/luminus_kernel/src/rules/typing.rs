@@ -3998,7 +3998,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         )
     }
 
-    /// The type of a decided hole of a finished term.
+    /// The type of a decided hole of a finished term: its goal is read
+    /// where no local is visible, so the term reads nothing of the scope.
     #[inline(never)]
     fn infer_decided(
         &mut self,
@@ -4007,30 +4008,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Rule<'s, Typed<R::Unknown>, R> {
         let Form::Decided {
             goal,
-            hypotheses,
-            types,
+            locals,
             certificate,
         } = self.run.root().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
-        let hypotheses: Vec<Term> = hypotheses.iter().collect();
-        let types: Vec<Term> = types.iter().collect();
         let certificate = certificate.to_vec();
-        let mut read = Asked::new(hypotheses.len());
-        let typed = self.decided(
+        self.decided(
             Self::read_node(term, environment),
-            |check| check.infer(goal, environment),
-            hypotheses.len(),
-            |check, place| check.infer(types[place], environment),
-            |check, place, asked| {
-                read.ask(place)?;
-                check.check(hypotheses[place], environment, asked.type_())
-            },
+            |check| check.infer(goal, Environment::EMPTY),
+            locals,
             &certificate,
-        )?;
-        read.whole()?;
-        Ok(typed)
+        )
     }
 
     /// The type of an `ap` of a finished term, apart as `infer_cast` is.
