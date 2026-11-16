@@ -2,9 +2,10 @@
 //!
 //! An extension of the elaborator is the table of its rules, each under
 //! what it is about and with a name: the goal it proves, by the role
-//! the head of the goal plays, and a part of the source it writes where
-//! a type is expected of it, by the kind of its node or by the role the
-//! head of the type expected plays. What a rule writes is a term, which
+//! the head of the goal plays, a part of the source whose type it finds,
+//! by the kind of its node, and a part it writes where a type is
+//! expected of it, by the kind of its node or by the role the head of
+//! the type expected plays. What a rule writes is a term, which
 //! the kernel checks as any other: a rule that errs is refused there.
 //!
 //! The tables are joined into one when the compiler is built (`RULES`).
@@ -13,7 +14,9 @@
 //! (`written`): those of its form asked first (`Stage::First`), the
 //! rule of the role of the head of the type expected, the other rules
 //! of its form (`Stage::Form`), and the one rule of a form that no rule
-//! takes (`otherwise`). A form may be written by more than one rule, as
+//! takes (`otherwise`). A part whose type is found is asked of the rules
+//! of its form in order, and then of the one rule of a form no rule takes
+//! (`found`). A form may be written by more than one rule, as
 //! `[a, b]` is a list or an array by the type expected: within a stage
 //! its rules are asked in the order the tables are joined, and one
 //! answers none where the part is not its to write. The walk that asks
@@ -34,6 +37,10 @@ pub(crate) type Decider = fn(&mut Ck<'_>, &Goal<'_>) -> Elab<Answer>;
 /// A form of the source written at the type expected of it; none where
 /// it is not the rule's to write.
 pub(crate) type Writer = fn(&mut Ck<'_>, Node, Expected<Unknown>) -> Elab<Option<Typed<Unknown>>>;
+
+/// A form of the source with the type found for it; none where it is
+/// not the rule's to write.
+pub(crate) type Finder = fn(&mut Ck<'_>, Node) -> Elab<Option<Typed<Unknown>>>;
 
 /// How many rules may write one form of the source.
 const WRITERS: usize = 6;
@@ -68,6 +75,8 @@ pub(crate) struct Table {
     writes: [[Option<Staged>; WRITERS]; NodeKind::COUNT],
     expects: [Option<Slot<Role, Writer>>; Role::COUNT],
     otherwise: Option<Slot<(), Writer>>,
+    finds: [[Option<Slot<NodeKind, Finder>>; WRITERS]; NodeKind::COUNT],
+    otherwise_found: Option<Slot<(), Finder>>,
 }
 
 impl Table {
@@ -80,6 +89,8 @@ impl Table {
             writes: [[None; WRITERS]; NodeKind::COUNT],
             expects: [None; Role::COUNT],
             otherwise: None,
+            finds: [[None; WRITERS]; NodeKind::COUNT],
+            otherwise_found: None,
         }
     }
 
@@ -144,6 +155,43 @@ impl Table {
         self
     }
 
+    /// With a rule that finds the type of a form of the source, asked
+    /// after those the table has for the form already.
+    #[must_use]
+    pub(crate) const fn finds(mut self, form: NodeKind, name: &'static str, rule: Finder) -> Self {
+        let at = form as usize;
+        let mut finder = 0;
+        while finder < WRITERS && self.finds[at][finder].is_some() {
+            finder += 1;
+        }
+        if finder == WRITERS {
+            panic!("{}", name);
+        }
+        self.finds[at][finder] = Some(Slot {
+            extension: self.extension,
+            about: form,
+            name,
+            rule,
+        });
+        self
+    }
+
+    /// With the rule of a part whose type no other rule finds. A second
+    /// refuses the build.
+    #[must_use]
+    pub(crate) const fn otherwise_found(mut self, name: &'static str, rule: Finder) -> Self {
+        if self.otherwise_found.is_some() {
+            panic!("{}", name);
+        }
+        self.otherwise_found = Some(Slot {
+            extension: self.extension,
+            about: (),
+            name,
+            rule,
+        });
+        self
+    }
+
     /// With the rule of a part that no other rule writes. A second
     /// refuses the build.
     #[must_use]
@@ -190,6 +238,20 @@ impl Table {
         }
         if let Some(slot) = other.otherwise {
             self = self.otherwise(slot.name, slot.rule);
+        }
+        let mut at = 0;
+        while at < NodeKind::COUNT {
+            let mut finder = 0;
+            while finder < WRITERS {
+                if let Some(slot) = other.finds[at][finder] {
+                    self = self.finds(slot.about, slot.name, slot.rule);
+                }
+                finder += 1;
+            }
+            at += 1;
+        }
+        if let Some(slot) = other.otherwise_found {
+            self = self.otherwise_found(slot.name, slot.rule);
         }
         self
     }
@@ -264,10 +326,24 @@ impl Table {
             about: "any other form".to_owned(),
             name: slot.name,
         });
+        let finds = self.finds.iter().flatten().flatten().map(|slot| Listed {
+            extension: slot.extension,
+            question: "finds",
+            about: format!("{:?}", slot.about),
+            name: slot.name,
+        });
+        let otherwise_found = self.otherwise_found.iter().map(|slot| Listed {
+            extension: slot.extension,
+            question: "finds",
+            about: "any other form".to_owned(),
+            name: slot.name,
+        });
         proves
             .chain(writes)
             .chain(expects)
             .chain(otherwise)
+            .chain(finds)
+            .chain(otherwise_found)
             .collect()
     }
 }
@@ -287,7 +363,8 @@ pub struct Listed {
 pub(crate) static RULES: Table = Table::of("")
     .with(crate::deciders::RULES)
     .with(crate::contents::RULES)
-    .with(crate::expression::RULES);
+    .with(crate::expression::RULES)
+    .with(crate::expression::FINDS);
 
 /// Every rule of the elaborator's table.
 #[must_use]
@@ -323,6 +400,22 @@ pub(crate) fn written(
     }
     let otherwise = RULES.otherwise.ok_or(luminus_kernel::Wrong::Malformed)?;
     (otherwise.rule)(check, node, expected)?.ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+}
+
+/// A part of the source with the type found for it, as the first rule of
+/// its form that takes it finds it, or the rule of a form no rule takes.
+/// Names no form: O(the rules of the form) beside what they do.
+pub(crate) fn found(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
+    let form = check.run().statement.kind(node);
+    for slot in RULES.finds[form as usize].iter().flatten() {
+        if let Some(found) = (slot.rule)(check, node)? {
+            return Ok(found);
+        }
+    }
+    let otherwise = RULES
+        .otherwise_found
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    (otherwise.rule)(check, node)?.ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
 
 /// The role the head of the type expected plays, where it is a member

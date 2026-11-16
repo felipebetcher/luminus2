@@ -237,59 +237,338 @@ pub(crate) fn type_form(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> 
 }
 
 fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
+    crate::extension::found(check, node)
+}
+
+/// The rules of the core that find the type of each form of the source,
+/// asked through the table (`extension::found`), and the refusal of a
+/// form none of them takes.
+pub(crate) const FINDS: Table = Table::of("core")
+    .finds(
+        NodeKind::Operand,
+        "an operand and its postfixes",
+        operand_found,
+    )
+    .finds(NodeKind::Name, "a name", name_found)
+    .finds(NodeKind::Sort, "`Type`", sort_found)
+    .finds(NodeKind::Marked, "a sort marked", marked_sort_found)
+    .finds(NodeKind::Marked, "a marked operand", marked_found)
+    .finds(NodeKind::Binders, "a tuple type", tuple_type_found)
+    .finds(
+        NodeKind::SelfType,
+        "`Self` in a `type` a block binds",
+        self_type_closed_found,
+    )
+    .finds(NodeKind::SelfType, "`Self` in a `type`", self_type_found)
+    .finds(NodeKind::SelfType, "`Self` out of a `type`", no_self_type)
+    .finds(
+        NodeKind::SelfValue,
+        "`self` in a function that is a join point",
+        self_join_found,
+    )
+    .finds(
+        NodeKind::SelfValue,
+        "`self` in a function a block binds",
+        self_value_closed_found,
+    )
+    .finds(
+        NodeKind::SelfValue,
+        "`self` in a function",
+        self_value_found,
+    )
+    .finds(
+        NodeKind::SelfValue,
+        "`self` out of a function",
+        no_self_value,
+    )
+    .finds(NodeKind::Hole, "a hole", hole_found)
+    .finds(NodeKind::Type, "a `type` that nothing binds", type_found)
+    .finds(NodeKind::Function, "a function", function_found)
+    .finds(NodeKind::Match, "a `match`", match_found)
+    .finds(NodeKind::Block, "a block", block_found)
+    .finds(NodeKind::Tuple, "a tuple of its fields", tuple_found)
+    .finds(NodeKind::Number, "a number", number_found)
+    .finds(NodeKind::Float, "a float", float_found)
+    .finds(NodeKind::String, "a string", string_found)
+    .finds(NodeKind::Product, "an operation", operation_found)
+    .finds(NodeKind::Sum, "an operation", operation_found)
+    .finds(NodeKind::Comparison, "an operation", operation_found)
+    .finds(NodeKind::Array, "a value repeated", array_found)
+    .finds(
+        NodeKind::List,
+        "a list, at the type it waits for",
+        list_found,
+    )
+    .finds(
+        NodeKind::Lambda,
+        "a lambda, which has no type of its own",
+        lambda_found,
+    )
+    .finds(NodeKind::Loop, "a loop", loop_found)
+    .finds(
+        NodeKind::Constructor,
+        "a constructor, which has no type of its own",
+        constructor_found,
+    )
+    .finds(
+        NodeKind::UnnamedConstructor,
+        "a constructor, which has no type of its own",
+        constructor_found,
+    )
+    .otherwise_found("a form not built", not_built_found);
+
+fn operand_found(check: &mut Ck<'_>, node: Node) -> Written {
+    let Expression::Operand { primary, postfixes } = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    operand(
+        check,
+        node,
+        primary,
+        postfixes,
+        crate::operators::Read::Value,
+    )
+    .map(Some)
+}
+
+fn name_found(check: &mut Ck<'_>, node: Node) -> Written {
+    let Expression::Name(name) = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    mention(check, node, name).map(Some)
+}
+
+fn sort_found(check: &mut Ck<'_>, _: Node) -> Written {
+    sort(check, None, false).map(Some)
+}
+
+fn marked_sort_found(check: &mut Ck<'_>, node: Node) -> Written {
+    let Marking::Sort(class, lowest, _) = marking(check.run().statement, node) else {
+        return Ok(None);
+    };
+    sort(check, class, lowest).map(Some)
+}
+
+fn marked_found(check: &mut Ck<'_>, node: Node) -> Written {
     let statement = check.run().statement;
-    match statement.expression(node) {
-        Expression::Operand { primary, postfixes } => operand(
-            check,
-            node,
-            primary,
-            postfixes,
-            crate::operators::Read::Value,
-        ),
-        Expression::Name(name) => mention(check, node, name),
-        Expression::Sort => sort(check, None, false),
-        Expression::Marked { .. } if matches!(marking(statement, node), Marking::Sort(..)) => {
-            let Marking::Sort(class, lowest, _) = marking(statement, node) else {
-                return Err(luminus_kernel::Wrong::Malformed.into());
+    match marking(statement, node) {
+        Marking::Kind(kind, function_node) => {
+            function(check, function_node, Some(kind), Before::Nothing)
+                .map(|written| Some(written.typed))
+        }
+        Marking::Constant(operand) => computed(check, node, operand, None).map(Some),
+        // A `type` that nothing binds, marked with its class.
+        Marking::Type(class, operand) => {
+            crate::local::unbound_type(check, Some(class), operand).map(Some)
+        }
+        // A mark that changes nothing is the type it stands on.
+        Marking::Holding {
+            class,
+            constant: false,
+            operand,
+        } => {
+            let typed = match statement.expression(operand) {
+                Expression::Hole => written_type(check, operand)?,
+                _ => infer(check, operand)?,
             };
-            sort(check, class, lowest)
+            if !matches!(check.weak_head(typed.type_())?, Value::Sort(..)) {
+                return Err(holding_out_of_place(check, node));
+            }
+            let type_ = check.value(&typed)?;
+            stand_at(check, at_node(node));
+            check.mark_inside(class, type_)?;
+            Ok(Some(typed))
         }
-        Expression::TupleType { binders } => {
-            let binders: Vec<Node> = binders.collect();
-            tuple_type(check, &binders)
-        }
-        Expression::SelfType if check.run().scoped.self_closed().is_some() => {
-            let subject = check.subject();
-            crate::local::self_called(check, node, None, subject)
-        }
-        Expression::SelfType if check.run().scoped.self_type().is_some() => {
-            let former = check
-                .run()
-                .scoped
-                .self_type()
-                .ok_or(luminus_kernel::Wrong::Malformed)?;
-            own(check, former)
-        }
-        Expression::SelfValue if crate::loops::self_join(check).is_some() => {
-            let join = crate::loops::self_join(check).ok_or(luminus_kernel::Wrong::Malformed)?;
-            Ok(check.variable(Fresh::NEW, join)?)
-        }
-        Expression::SelfValue if check.run().scoped.self_value_closed().is_some() => {
-            let (member, closed) = self_with_closed(check)?;
-            let subject = check.subject();
-            crate::local::member_at(check, node, (member, &closed), None, subject)
-        }
-        Expression::SelfValue if check.run().scoped.self_value().is_some() => {
-            let member = check
-                .run()
-                .scoped
-                .self_value()
-                .ok_or(luminus_kernel::Wrong::Malformed)?;
-            crate::root_module::named_inside(check, member, at_node(node));
-            own(check, member)
-        }
-        _ => infer_other(check, node),
+        Marking::Holding { .. } => Err(holding_out_of_place(check, node)),
+        Marking::Plain | Marking::Sort(..) => Err(luminus_kernel::Wrong::Malformed.into()),
     }
+}
+
+fn tuple_type_found(check: &mut Ck<'_>, node: Node) -> Written {
+    let Expression::TupleType { binders } = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    let binders: Vec<Node> = binders.collect();
+    tuple_type(check, &binders).map(Some)
+}
+
+fn self_type_closed_found(check: &mut Ck<'_>, node: Node) -> Written {
+    if check.run().scoped.self_closed().is_none() {
+        return Ok(None);
+    }
+    let subject = check.subject();
+    crate::local::self_called(check, node, None, subject).map(Some)
+}
+
+fn self_type_found(check: &mut Ck<'_>, _: Node) -> Written {
+    match check.run().scoped.self_type() {
+        Some(former) => own(check, former).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// `Self` names a `type` only in its body.
+fn no_self_type(check: &mut Ck<'_>, node: Node) -> Written {
+    Err(check.run_mut().error(
+        Code::UnknownName,
+        at_node(node),
+        Message::new("no `Self` is in scope here: it names a `type` in its body"),
+    ))
+}
+
+fn self_join_found(check: &mut Ck<'_>, _: Node) -> Written {
+    match crate::loops::self_join(check) {
+        Some(join) => Ok(Some(check.variable(Fresh::NEW, join)?)),
+        None => Ok(None),
+    }
+}
+
+fn self_value_closed_found(check: &mut Ck<'_>, node: Node) -> Written {
+    if check.run().scoped.self_value_closed().is_none() {
+        return Ok(None);
+    }
+    let (member, closed) = self_with_closed(check)?;
+    let subject = check.subject();
+    crate::local::member_at(check, node, (member, &closed), None, subject).map(Some)
+}
+
+fn self_value_found(check: &mut Ck<'_>, node: Node) -> Written {
+    let Some(member) = check.run().scoped.self_value() else {
+        return Ok(None);
+    };
+    crate::root_module::named_inside(check, member, at_node(node));
+    own(check, member).map(Some)
+}
+
+/// `self` names a function only in its body.
+fn no_self_value(check: &mut Ck<'_>, node: Node) -> Written {
+    Err(check.run_mut().error(
+        Code::UnknownName,
+        at_node(node),
+        Message::new("no `self` is in scope here: it names a function in its body"),
+    ))
+}
+
+fn hole_found(check: &mut Ck<'_>, node: Node) -> Written {
+    hole(check, node, None).map(Some)
+}
+
+fn type_found(check: &mut Ck<'_>, node: Node) -> Written {
+    crate::local::unbound_type(check, None, node).map(Some)
+}
+
+fn function_found(check: &mut Ck<'_>, node: Node) -> Written {
+    function(check, node, None, Before::Nothing).map(|written| Some(written.typed))
+}
+
+fn match_found(check: &mut Ck<'_>, node: Node) -> Written {
+    let Expression::Match {
+        scrutinee,
+        branches,
+    } = check.run().statement.expression(node)
+    else {
+        return Ok(None);
+    };
+    let motive = unknown_expected(check, node)?;
+    let writes = crate::loops::writing_part(check, node, (Some(motive), true), |check, asked| {
+        match_(check, node, scrutinee, branches, asked)
+    })?;
+    match writes {
+        Some(typed) => Ok(Some(typed)),
+        None => match_(check, node, scrutinee, branches, motive).map(Some),
+    }
+}
+
+fn block_found(check: &mut Ck<'_>, node: Node) -> Written {
+    let Expression::Block { items, has_value } = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    let writes = crate::loops::writing_part(check, node, (None, true), |check, asked| {
+        block(check, node, items, has_value, Some(asked))
+    })?;
+    match writes {
+        Some(typed) => Ok(Some(typed)),
+        None => block(check, node, items, has_value, None).map(Some),
+    }
+}
+
+fn tuple_found(check: &mut Ck<'_>, node: Node) -> Written {
+    let Expression::Tuple { entries } = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    tuple_of_its_fields(check, node, entries).map(Some)
+}
+
+fn number_found(check: &mut Ck<'_>, node: Node) -> Written {
+    let Expression::Number(token) = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    crate::literals::number(check, node, token, None, false).map(Some)
+}
+
+fn float_found(check: &mut Ck<'_>, node: Node) -> Written {
+    crate::literals::float(check, node, None).map(Some)
+}
+
+fn string_found(check: &mut Ck<'_>, node: Node) -> Written {
+    let Expression::String(token) = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    crate::literals::string(check, node, token).map(Some)
+}
+
+fn operation_found(check: &mut Ck<'_>, node: Node) -> Written {
+    let Expression::Operation { operands, .. } = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    crate::operators::operation(check, node, operands, None, crate::operators::Read::Value)
+        .map(Some)
+}
+
+fn array_found(check: &mut Ck<'_>, node: Node) -> Written {
+    let Expression::Array { item, count } = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    crate::literals::repeated(check, node, item, count).map(Some)
+}
+
+/// A list has no type of its own: it waits for the one expected of it.
+fn list_found(check: &mut Ck<'_>, node: Node) -> Written {
+    let expected = unknown_expected(check, node)?;
+    check_against(check, node, expected).map(Some)
+}
+
+fn lambda_found(check: &mut Ck<'_>, node: Node) -> Written {
+    Err(check.run_mut().error(
+        Code::CannotInfer,
+        at_node(node),
+        Message::new("nothing gives the type of this function: write the types of its binders"),
+    ))
+}
+
+fn loop_found(check: &mut Ck<'_>, node: Node) -> Written {
+    let Expression::Loop {
+        name,
+        invariants,
+        unbounded,
+        body,
+    } = check.run().statement.expression(node)
+    else {
+        return Ok(None);
+    };
+    crate::loops::loop_(check, node, (name, invariants, unbounded, body), None).map(Some)
+}
+
+fn constructor_found(check: &mut Ck<'_>, node: Node) -> Written {
+    Err(check.run_mut().error(
+        Code::ConstructorWithoutType,
+        at_node(node),
+        Message::new(""),
+    ))
+}
+
+fn not_built_found(check: &mut Ck<'_>, node: Node) -> Written {
+    Err(not_built(check, node, "this form", "syntax.md#grammar"))
 }
 
 /// The member `self` names inside a function a block binds that is a
@@ -312,118 +591,6 @@ fn holding_out_of_place(check: &mut Ck<'_>, node: Node) -> crate::elaboration::S
                     "a mark that changes a class stands at the head of the type of a binder or of a field of a result tuple",
                 ),
             )
-}
-
-/// The other forms of `infer_form`, apart so that the frame of that walk
-/// holds none of them.
-#[inline(never)]
-fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
-    let statement = check.run().statement;
-    match statement.expression(node) {
-        Expression::Marked { .. } => match marking(statement, node) {
-            Marking::Kind(kind, function_node) => {
-                function(check, function_node, Some(kind), Before::Nothing)
-                    .map(|written| written.typed)
-            }
-            Marking::Constant(operand) => computed(check, node, operand, None),
-            // A `type` that nothing binds, marked with its class.
-            Marking::Type(class, operand) => {
-                crate::local::unbound_type(check, Some(class), operand)
-            }
-            // A mark that changes nothing is the type it stands on.
-            Marking::Holding {
-                class,
-                constant: false,
-                operand,
-            } => {
-                let typed = match statement.expression(operand) {
-                    Expression::Hole => written_type(check, operand)?,
-                    _ => infer(check, operand)?,
-                };
-                if !matches!(check.weak_head(typed.type_())?, Value::Sort(..)) {
-                    return Err(holding_out_of_place(check, node));
-                }
-                let type_ = check.value(&typed)?;
-                stand_at(check, at_node(node));
-                check.mark_inside(class, type_)?;
-                Ok(typed)
-            }
-            Marking::Holding { .. } => Err(holding_out_of_place(check, node)),
-            Marking::Plain | Marking::Sort(..) => Err(luminus_kernel::Wrong::Malformed.into()),
-        },
-        Expression::Hole => hole(check, node, None),
-        Expression::Type { .. } => crate::local::unbound_type(check, None, node),
-        // `Self` names a `type` and `self` a function only in its body.
-        Expression::SelfType => Err(check.run_mut().error(
-            Code::UnknownName,
-            at_node(node),
-            Message::new("no `Self` is in scope here: it names a `type` in its body"),
-        )),
-        Expression::SelfValue => Err(check.run_mut().error(
-            Code::UnknownName,
-            at_node(node),
-            Message::new("no `self` is in scope here: it names a function in its body"),
-        )),
-        Expression::Function { .. } => {
-            function(check, node, None, Before::Nothing).map(|written| written.typed)
-        }
-        Expression::Match {
-            scrutinee,
-            branches,
-        } => {
-            let motive = unknown_expected(check, node)?;
-            let writes =
-                crate::loops::writing_part(check, node, (Some(motive), true), |check, asked| {
-                    match_(check, node, scrutinee, branches, asked)
-                })?;
-            match writes {
-                Some(typed) => Ok(typed),
-                None => match_(check, node, scrutinee, branches, motive),
-            }
-        }
-        Expression::Block { items, has_value } => {
-            let writes = crate::loops::writing_part(check, node, (None, true), |check, asked| {
-                block(check, node, items, has_value, Some(asked))
-            })?;
-            match writes {
-                Some(typed) => Ok(typed),
-                None => block(check, node, items, has_value, None),
-            }
-        }
-        Expression::Tuple { entries } => tuple_of_its_fields(check, node, entries),
-        Expression::Number(token) => crate::literals::number(check, node, token, None, false),
-        Expression::Float(_) => crate::literals::float(check, node, None),
-        Expression::String(token) => crate::literals::string(check, node, token),
-        Expression::Operation { operands, .. } => {
-            crate::operators::operation(check, node, operands, None, crate::operators::Read::Value)
-        }
-        Expression::Array { item, count } => crate::literals::repeated(check, node, item, count),
-        // A list has no type of its own: it waits for the one expected
-        // of it.
-        Expression::List { .. } => {
-            let expected = unknown_expected(check, node)?;
-            check_against(check, node, expected)
-        }
-        Expression::Lambda { .. } => Err(check.run_mut().error(
-            Code::CannotInfer,
-            at_node(node),
-            Message::new("nothing gives the type of this function: write the types of its binders"),
-        )),
-        Expression::Loop {
-            name,
-            invariants,
-            unbounded,
-            body,
-        } => crate::loops::loop_(check, node, (name, invariants, unbounded, body), None),
-        Expression::Constructor { .. } | Expression::UnnamedConstructor { .. } => {
-            Err(check.run_mut().error(
-                Code::ConstructorWithoutType,
-                at_node(node),
-                Message::new(""),
-            ))
-        }
-        _ => Err(not_built(check, node, "this form", "syntax.md#grammar")),
-    }
 }
 
 /// The rules of the core: each form of the source where a type is
