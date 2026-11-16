@@ -1228,16 +1228,35 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 }
 
-/// Every native rule of the kernel beside its own calculus, as the
-/// extension it is of, the question it answers and its name: what the
-/// kernel is trusted to know that no declaration states.
+/// Every native rule of the kernel beside its own calculus: the
+/// extension it is of, the question it answers, what it is about and its
+/// name. What the kernel is trusted to know that no declaration states.
 #[must_use]
-pub fn native_rules() -> Vec<(&'static str, &'static str, &'static str)> {
+pub fn native_rules() -> Vec<(&'static str, &'static str, String, &'static str)> {
     use crate::rules::extension::Extension;
     let mut listed = Vec::new();
     <crate::Law as Extension<'static, Proposal<'static>>>::each(&mut |extension, rule| {
-        let (question, name) = rule.listed();
-        listed.push((extension, question, name));
+        let (question, about, name) = rule.listed();
+        listed.push((extension, question, about, name));
     });
     listed
+}
+
+/// The rules that answer one question about one thing, where more than
+/// one does: each thing has one owner, so there is no order among the
+/// rules of the kernel.
+#[must_use]
+pub fn rule_conflicts() -> Vec<String> {
+    let rules = native_rules();
+    let mut conflicts = Vec::new();
+    for (at, (extension, question, about, name)) in rules.iter().enumerate() {
+        for (other, other_question, other_about, other_name) in &rules[..at] {
+            if question == other_question && about == other_about {
+                conflicts.push(format!(
+                    "{question} {about}: `{other_name}` of {other} and `{name}` of {extension}"
+                ));
+            }
+        }
+    }
+    conflicts
 }

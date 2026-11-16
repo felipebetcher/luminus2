@@ -31,8 +31,11 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
     let mut written = String::new();
     let status = match command {
         Command::Rules => {
-            for (extension, question, name) in luminus_kernel::native_rules() {
-                written.push_str(&format!("{extension:8} {question:13} {name}\n"));
+            for (extension, question, about, name) in luminus_kernel::native_rules() {
+                written.push_str(&format!("{extension:8} {question:13} {about:22} {name}\n"));
+            }
+            for conflict in luminus_kernel::rule_conflicts() {
+                written.push_str(&format!("CONFLICT {conflict}\n"));
             }
             PASSED
         }

@@ -16,10 +16,10 @@ pub(crate) mod layout;
 pub(crate) mod layout_node;
 pub(crate) mod rep;
 
-use luminus_terms::{Form, Known, Read, Term};
+use luminus_terms::{Form, Read, Term};
 
 use crate::rules::check::Check;
-use crate::rules::extension::{Extension, Rule, Rule_};
+use crate::rules::extension::{Extension, FormKind, Rule, Rule_};
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::Typed;
 use crate::rules::typing::Telescope;
@@ -37,47 +37,47 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
         &[
             Rule_::Computes {
                 name: "the layout of a type",
-                of: |known| matches!(known, Known::Layout),
+                of: "Layout",
                 to: |check, member, runs| check.layout_call(member, runs),
             },
             Rule_::Computes {
                 name: "a value seen through its layout",
-                of: |known| matches!(known, Known::Rep { .. }),
+                of: "Rep",
                 to: |check, member, runs| check.rep_call(member, runs),
             },
             Rule_::Computes {
                 name: "the record a field's address is of",
-                of: |known| matches!(known, Known::Outer),
+                of: "Outer",
                 to: |check, _, runs| check.outer_call(runs),
             },
             Rule_::CallType {
                 name: "the type of the record a field's address is of",
-                of: |known| matches!(known, Known::Outer),
+                of: "Outer",
                 is: |check, _, telescope| check.outer_result(telescope),
             },
             Rule_::Types {
                 name: "the address of a field",
-                form: |form| matches!(form, Form::Field { .. }),
+                form: FormKind::Field,
                 is: |check, term, environment| check.infer_field(term, environment),
             },
             Rule_::Types {
                 name: "the cut of an access by field",
-                form: |form| matches!(form, Form::Cut { .. }),
+                form: FormKind::Cut,
                 is: |check, term, environment| check.infer_cut(term, environment),
             },
             Rule_::Types {
                 name: "the mend of an access",
-                form: |form| matches!(form, Form::Mend { .. }),
+                form: FormKind::Mend,
                 is: |check, term, environment| check.infer_mend(term, environment),
             },
             Rule_::Types {
                 name: "an array where code runs",
-                form: |form| matches!(form, Form::Array { .. }),
+                form: FormKind::Array,
                 is: |check, term, environment| check.infer_array(term, environment),
             },
             Rule_::Types {
                 name: "a list of cells seen as an array",
-                form: |form| matches!(form, Form::Sized { .. }),
+                form: FormKind::Sized,
                 is: |check, term, environment| check.infer_sized(term, environment),
             },
         ]

@@ -64,8 +64,154 @@ pub type Same<'s, R> = fn(
     Mode,
 ) -> Result<Next<<R as Run<'s>>::Unknown>, Wrong>;
 
-/// Whether a term is of a form a rule is about.
-pub type OfForm<'s, R> = for<'t> fn(&Form<'t, <R as Run<'s>>::Unknown>) -> bool;
+/// Which form a term is of: what a rule about a form says it is about.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum FormKind {
+    Variable,
+    Mention,
+    Sort,
+    FunctionType,
+    Function,
+    Application,
+    Match,
+    Sequence,
+    TupleType,
+    Tuple,
+    Projection,
+    Field,
+    Cut,
+    Mend,
+    Cast,
+    Decided,
+    Ap,
+    Number,
+    Offset,
+    List,
+    Array,
+    Sized,
+    Unknown,
+}
+
+impl FormKind {
+    /// The form of a term, one level deep.
+    #[must_use]
+    pub fn of<U>(form: &Form<'_, U>) -> Self {
+        match form {
+            Form::Variable(..) => Self::Variable,
+            Form::Mention(..) => Self::Mention,
+            Form::Sort(..) => Self::Sort,
+            Form::FunctionType { .. } => Self::FunctionType,
+            Form::Function { .. } => Self::Function,
+            Form::Application { .. } => Self::Application,
+            Form::Match { .. } => Self::Match,
+            Form::Sequence { .. } => Self::Sequence,
+            Form::TupleType { .. } => Self::TupleType,
+            Form::Tuple { .. } => Self::Tuple,
+            Form::Projection { .. } => Self::Projection,
+            Form::Field { .. } => Self::Field,
+            Form::Cut { .. } => Self::Cut,
+            Form::Mend { .. } => Self::Mend,
+            Form::Cast { .. } => Self::Cast,
+            Form::Decided { .. } => Self::Decided,
+            Form::Ap { .. } => Self::Ap,
+            Form::Number { .. } => Self::Number,
+            Form::Offset { .. } => Self::Offset,
+            Form::List { .. } => Self::List,
+            Form::Array { .. } => Self::Array,
+            Form::Sized { .. } => Self::Sized,
+            Form::Unknown { .. } => Self::Unknown,
+        }
+    }
+}
+
+/// The name of what a declared member is stated to be: what a rule
+/// about a call says it is about.
+#[must_use]
+pub fn known_name(known: &Known) -> &'static str {
+    match known {
+        Known::Unit => "Unit",
+        Known::Empty => "Empty",
+        Known::Equal { .. } => "Equal",
+        Known::Equivalent => "Equivalent",
+        Known::Quotient { .. } => "Quotient",
+        Known::Judged(..) => "Judged",
+        Known::Instance { .. } => "Instance",
+        Known::Depth { .. } => "Depth",
+        Known::Nodes { .. } => "Nodes",
+        Known::Former { .. } => "Former",
+        Known::Allocates => "Allocates",
+        Known::StaticAddress => "StaticAddress",
+        Known::AddressAtOffset => "AddressAtOffset",
+        Known::Outer => "Outer",
+        Known::Packing { .. } => "Packing",
+        Known::FromBits { .. } => "FromBits",
+        Known::Layout => "Layout",
+        Known::Rep { .. } => "Rep",
+        Known::RepWord { .. } => "RepWord",
+        Known::Computes { .. } => "Computes",
+        Known::Gives => "Gives",
+        Known::Natural => "Natural",
+        Known::Integer { .. } => "Integer",
+        Known::List => "List",
+        Known::Content => "Content",
+        Known::ArrayLength => "ArrayLength",
+        Known::Frame => "Frame",
+        Known::EndCell => "EndCell",
+        Known::Held => "Held",
+        Known::Sign => "Sign",
+        Known::Width => "Width",
+        Known::FixedInteger { .. } => "FixedInteger",
+        Known::Part => "Part",
+        Known::Rational => "Rational",
+        Known::Fraction { .. } => "Fraction",
+        Known::FractionLaw { .. } => "FractionLaw",
+        Known::Operation { .. } => "Operation",
+        Known::NumberOf { .. } => "NumberOf",
+        Known::View => "View",
+        Known::ViewOf { .. } => "ViewOf",
+        Known::Opened => "Opened",
+        Known::Instruction(..) => "Instruction",
+    }
+}
+
+/// Which shape a value at its weak head is of: what a rule about two
+/// values says it is about.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ValueKind {
+    Sort,
+    FunctionType,
+    Function,
+    Rigid,
+    TupleType,
+    Tuple,
+    Local,
+    Unknown,
+    Neutral,
+    Suspended,
+    Over,
+    Literal,
+}
+
+impl ValueKind {
+    /// The shape of a value.
+    #[must_use]
+    pub fn of<U>(value: &Value<U>) -> Self {
+        match value {
+            Value::Sort(..) => Self::Sort,
+            Value::FunctionType(..) => Self::FunctionType,
+            Value::Function(..) => Self::Function,
+            Value::Rigid(..) => Self::Rigid,
+            Value::TupleType(..) => Self::TupleType,
+            Value::Tuple(..) => Self::Tuple,
+            Value::Local(..) => Self::Local,
+            Value::Unknown(..) => Self::Unknown,
+            Value::Neutral(..) => Self::Neutral,
+            Value::Suspended(..) => Self::Suspended,
+            Value::Over(..) => Self::Over,
+            Value::Literal(..) => Self::Literal,
+        }
+    }
+}
 
 /// One rule of an extension: when it applies, and what it gives. The
 /// core reads the rules of every extension as one list, so what the
@@ -75,54 +221,54 @@ pub enum Rule_<'s, R: Run<'s>> {
     /// A call of a declared function stated a known name computes.
     Computes {
         name: &'static str,
-        of: fn(&Known) -> bool,
+        of: &'static str,
         to: Computes<'s, R>,
     },
     /// A call of a declared function stated a known name is typed
     /// otherwise than by the result of its function type.
     CallType {
         name: &'static str,
-        of: fn(&Known) -> bool,
+        of: &'static str,
         is: CallType<'s, R>,
     },
     /// A term of a form evaluates.
     Evaluates {
         name: &'static str,
-        form: OfForm<'s, R>,
+        form: FormKind,
         to: Evaluates<'s, R>,
     },
     /// A finished term of a form has a type.
     Types {
         name: &'static str,
-        form: OfForm<'s, R>,
+        form: FormKind,
         is: Types<'s, R>,
     },
     /// A finished term of a form with no type of its own is checked
     /// against a type.
     Checks {
         name: &'static str,
-        form: OfForm<'s, R>,
+        form: FormKind,
         against: Checks<'s, R>,
     },
     /// Two values at their weak heads, of these shapes, are compared.
     Same {
         name: &'static str,
-        shapes: fn(&Value<<R as Run<'s>>::Unknown>, &Value<<R as Run<'s>>::Unknown>) -> bool,
+        shapes: ValueKind,
         when: Same<'s, R>,
     },
 }
 
 impl<'s, R: Run<'s>> Rule_<'s, R> {
-    /// The question the rule answers, and its name.
+    /// The question the rule answers, what it is about, and its name.
     #[must_use]
-    pub fn listed(&self) -> (&'static str, &'static str) {
+    pub fn listed(&self) -> (&'static str, String, &'static str) {
         match self {
-            Self::Computes { name, .. } => ("computes", name),
-            Self::CallType { name, .. } => ("types a call", name),
-            Self::Evaluates { name, .. } => ("evaluates", name),
-            Self::Types { name, .. } => ("types", name),
-            Self::Checks { name, .. } => ("checks", name),
-            Self::Same { name, .. } => ("compares", name),
+            Self::Computes { name, of, .. } => ("computes", format!("call of {of}"), name),
+            Self::CallType { name, of, .. } => ("types a call", format!("call of {of}"), name),
+            Self::Evaluates { name, form, .. } => ("evaluates", format!("{form:?}"), name),
+            Self::Types { name, form, .. } => ("types", format!("{form:?}"), name),
+            Self::Checks { name, form, .. } => ("checks", format!("{form:?}"), name),
+            Self::Same { name, shapes, .. } => ("compares", format!("two {shapes:?}"), name),
         }
     }
 }
@@ -154,7 +300,7 @@ pub trait Extension<'s, R: Run<'s>> {
     ) -> Option<Result<Option<Value<R::Unknown>>, Wrong>> {
         let known = check.known_name(member.global())?;
         let to = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::Computes { of, to, .. } if of(&known) => Some(*to),
+            Rule_::Computes { of, to, .. } if *of == known_name(&known) => Some(*to),
             _ => None,
         })?;
         Some(to(check, member, runs))
@@ -173,7 +319,7 @@ pub trait Extension<'s, R: Run<'s>> {
             Err(wrong) => return Some(Err(wrong.into())),
         };
         let is = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::CallType { of, is, .. } if of(&known) => Some(*is),
+            Rule_::CallType { of, is, .. } if *of == known_name(&known) => Some(*is),
             _ => None,
         })?;
         Some(is(check, function, telescope))
@@ -186,7 +332,7 @@ pub trait Extension<'s, R: Run<'s>> {
     ) -> Option<Result<Control<R::Unknown>, Wrong>> {
         let form = state.form(run, closure.instance, closure.term);
         let to = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::Evaluates { form: of, to, .. } if of(&form) => Some(*to),
+            Rule_::Evaluates { form: of, to, .. } if *of == FormKind::of(&form) => Some(*to),
             _ => None,
         })?;
         Some(to(state, run, closure))
@@ -199,7 +345,7 @@ pub trait Extension<'s, R: Run<'s>> {
     ) -> Option<Rule<'s, Typed<R::Unknown>, R>> {
         let form = luminus_terms::Read::form(check.run.root(), term);
         let is = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::Types { form: of, is, .. } if of(&form) => Some(*is),
+            Rule_::Types { form: of, is, .. } if *of == FormKind::of(&form) => Some(*is),
             _ => None,
         })?;
         Some(is(check, term, environment))
@@ -215,7 +361,7 @@ pub trait Extension<'s, R: Run<'s>> {
         let against = Self::rules().iter().find_map(|rule| match rule {
             Rule_::Checks {
                 form: of, against, ..
-            } if of(&form) => Some(*against),
+            } if *of == FormKind::of(&form) => Some(*against),
             _ => None,
         })?;
         Some(against(check, term, environment, expected))
@@ -228,7 +374,11 @@ pub trait Extension<'s, R: Run<'s>> {
         mode: Mode,
     ) -> Option<Result<Next<R::Unknown>, Wrong>> {
         let when = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::Same { shapes, when, .. } if shapes(&left, &right) => Some(*when),
+            Rule_::Same { shapes, when, .. }
+                if *shapes == ValueKind::of(&left) && *shapes == ValueKind::of(&right) =>
+            {
+                Some(*when)
+            }
             _ => None,
         })?;
         Some(when(check, left, right, mode))

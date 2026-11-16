@@ -1278,3 +1278,11 @@ fn what_a_block_states_of_how_it_ends_is_checked() {
     let (block, _) = addition_by(&naturals, &[Measure::Parameter(1), Measure::Parameter(0)]);
     shown(&mut kernel, block).admitted.unwrap();
 }
+
+/// Each thing a rule of an extension is about has one owner: no two
+/// rules answer one question about one form, one call or one shape.
+#[test]
+fn no_two_rules_of_the_extensions_answer_one_thing() {
+    let conflicts = luminus_kernel::rule_conflicts();
+    assert!(conflicts.is_empty(), "{conflicts:#?}");
+}

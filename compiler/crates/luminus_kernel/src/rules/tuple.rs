@@ -8,7 +8,7 @@ use luminus_terms::{Binder, Form, Read, Term};
 use crate::rules::check::Check;
 use crate::rules::convert::Next;
 use crate::rules::evaluate::Control;
-use crate::rules::extension::{Extension, Rule, Rule_};
+use crate::rules::extension::{Extension, FormKind, Rule, Rule_, ValueKind};
 use crate::rules::run::{Run, Wrong};
 use crate::rules::typed::Typed;
 use crate::rules::value::{ClosureNode, Elimination, Environment, Value};
@@ -25,7 +25,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
         &[
             Rule_::Evaluates {
                 name: "a tuple type",
-                form: |form| matches!(form, Form::TupleType { .. }),
+                form: FormKind::TupleType,
                 to: |state, _, closure| {
                     Ok(Control::Return(Value::TupleType(
                         state.region.closure(closure),
@@ -34,7 +34,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
             },
             Rule_::Evaluates {
                 name: "a tuple",
-                form: |form| matches!(form, Form::Tuple { .. }),
+                form: FormKind::Tuple,
                 to: |state, run, closure| {
                     let Form::Tuple { fields } = state.form(run, closure.instance, closure.term)
                     else {
@@ -51,7 +51,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
             },
             Rule_::Evaluates {
                 name: "the field of a tuple",
-                form: |form| matches!(form, Form::Projection { .. }),
+                form: FormKind::Projection,
                 to: |state, run, closure| {
                     let Form::Projection { value, field } =
                         state.form(run, closure.instance, closure.term)
@@ -67,9 +67,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
             },
             Rule_::Same {
                 name: "two tuple types",
-                shapes: |left, right| {
-                    matches!((left, right), (Value::TupleType(_), Value::TupleType(_)))
-                },
+                shapes: ValueKind::TupleType,
                 when: |check, left, right, mode| {
                     let (Value::TupleType(left), Value::TupleType(right)) = (left, right) else {
                         return Err(Wrong::Malformed);
@@ -81,7 +79,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
             },
             Rule_::Same {
                 name: "two tuples",
-                shapes: |left, right| matches!((left, right), (Value::Tuple(_), Value::Tuple(_))),
+                shapes: ValueKind::Tuple,
                 when: |check, left, right, mode| {
                     let (Value::Tuple(left), Value::Tuple(right)) = (left, right) else {
                         return Err(Wrong::Malformed);
@@ -95,17 +93,17 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
             },
             Rule_::Types {
                 name: "a tuple type",
-                form: |form| matches!(form, Form::TupleType { .. }),
+                form: FormKind::TupleType,
                 is: |check, term, environment| check.infer_tuple_type(term, environment),
             },
             Rule_::Types {
                 name: "the field of a tuple",
-                form: |form| matches!(form, Form::Projection { .. }),
+                form: FormKind::Projection,
                 is: |check, term, environment| check.infer_projection(term, environment),
             },
             Rule_::Checks {
                 name: "a tuple against a tuple type",
-                form: |form| matches!(form, Form::Tuple { .. }),
+                form: FormKind::Tuple,
                 against: |check, term, environment, expected| {
                     check.check_tuple(term, environment, expected)
                 },
