@@ -1593,7 +1593,7 @@ impl<'t, U> Form<'t, U> {
                             part(value, before, Role::Runs);
                             part(type_, before, Role::Type);
                             for (type_, under) in statement.stated() {
-                                part(type_, before + under, Role::Type);
+                                part(type_, before + under, Role::Proof);
                             }
                             for other in others.iter().map(|(_, other)| other).chain(default) {
                                 branch(other, Role::Runs, &mut |term, under, role| {

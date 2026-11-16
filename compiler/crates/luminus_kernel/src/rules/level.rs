@@ -50,8 +50,7 @@ use std::sync::Arc;
 
 use luminus_structures::Id;
 use luminus_terms::{
-    Atom, Block, Declaration, Form, Member, OneKind, Place, Read, SequenceStatement, Site, Term,
-    Variance,
+    Atom, Block, Declaration, Form, Member, OneKind, Place, Read, Site, Term, Variance,
 };
 
 use crate::rules::check::Check;
@@ -1116,30 +1115,6 @@ pub fn places(block: &Block) -> Vec<Option<Place>> {
         };
         let inside = standing.inside();
         match block.form(term) {
-            Form::Cast {
-                from,
-                to,
-                proof,
-                value,
-            } => {
-                work.push((from, inside, false));
-                work.push((to, inside, false));
-                work.push((proof, Standing::Irrelevant, false));
-                work.push((value, inside, false));
-            }
-            Form::Ap {
-                family,
-                left,
-                right,
-                proof,
-            } => {
-                for part in [family, left, right, proof] {
-                    work.push((part, Standing::Irrelevant, false));
-                }
-            }
-            Form::Decided { goal, .. } => work.push((goal, Standing::Irrelevant, false)),
-            Form::Variable(_) | Form::Unknown { .. } | Form::Mention(_, None) => {}
-            Form::Sort(_, None) => {}
             Form::Sort(_, Some(site)) => note(&mut places, site, standing, true),
             Form::Mention(_, Some(site)) => note(&mut places, site, standing, callee),
             Form::Application {
@@ -1176,150 +1151,16 @@ pub fn places(block: &Block) -> Vec<Option<Place>> {
                 }
                 work.push((result, standing, false));
             }
-            Form::Function { binders, body, .. } => {
-                for position in 0..binders.len() {
-                    let binder = binders.get(position);
-                    work.push((binder.type_, inside, false));
-                    if let luminus_terms::Default::Given(default) = binder.default {
-                        work.push((default, inside, false));
-                    }
-                }
-                work.push((body, inside, false));
-            }
-            Form::TupleType { binders } => {
-                for position in 0..binders.len() {
-                    let binder = binders.get(position);
-                    work.push((binder.type_, inside, false));
-                    if let luminus_terms::Default::Given(default) = binder.default {
-                        work.push((default, inside, false));
-                    }
-                }
-            }
-            Form::Tuple { fields } => {
-                work.extend(fields.iter().map(|field| (field, inside, false)));
-            }
-            Form::Projection { value, .. } => work.push((value, inside, false)),
-            Form::Field { at, type_, .. } => {
-                work.push((at, inside, false));
-                work.push((type_, inside, false));
-            }
-            Form::Cut { access, pieces } => {
-                work.push((access, inside, false));
-                work.push((pieces, inside, false));
-            }
-            Form::Mend {
-                type_,
-                shell,
-                pieces,
-            } => {
-                work.push((type_, inside, false));
-                work.push((shell, inside, false));
-                work.extend(pieces.iter().map(|piece| (piece, inside, false)));
-            }
-            Form::Number { type_, .. } => work.push((type_, inside, false)),
-            Form::Offset { type_, rest, .. } => {
-                work.push((type_, inside, false));
-                work.push((rest, inside, false));
-            }
-            Form::List { type_, items } => {
-                work.push((type_, inside, false));
-                work.extend(items.iter().map(|item| (item, inside, false)));
-            }
-            Form::Array {
-                type_,
-                cells,
-                items,
-                ..
-            } => {
-                work.push((type_, inside, false));
-                work.push((cells, inside, false));
-                work.extend(items.iter().map(|item| (item, inside, false)));
-            }
-            // The length is a proof, and the mention of `array_length`
-            // reads it.
-            Form::Sized {
-                type_,
-                cells,
-                length,
-                statement,
-            } => {
-                work.push((type_, inside, false));
-                work.push((cells, inside, false));
-                work.push((length, Standing::Irrelevant, false));
-                work.push((statement, Standing::Irrelevant, false));
-            }
-            Form::Match {
-                scrutinee,
-                motive,
-                branches,
-                default,
-                respects,
-            } => {
-                work.push((scrutinee, inside, false));
-                let arms = std::iter::once(motive)
-                    .chain(branches.iter().map(|(_, branch)| branch))
-                    .chain(default);
-                for branch in arms {
-                    let form = block.branch_form(branch);
-                    work.push((form.body, inside, false));
-                    // The type of a hypothesis is the type of a proof.
-                    work.extend(
-                        form.hypotheses
-                            .iter()
-                            .map(|type_| (type_, Standing::Irrelevant, false)),
-                    );
-                }
-                // The branch that respects the relation is a proof whole,
-                // the types of its hypotheses with its body.
-                if let Some(respects) = respects {
-                    work.extend(
-                        block
-                            .branch_form(respects)
-                            .parts()
-                            .map(|(part, _)| (part, Standing::Irrelevant, false)),
-                    );
-                }
-            }
-            Form::Sequence { statements, result } => {
-                for statement in statements.iter() {
-                    match statement {
-                        SequenceStatement::Bind { type_, value, .. }
-                        | SequenceStatement::Join { type_, value, .. } => {
-                            work.push((type_, inside, false));
-                            work.push((value, inside, false));
-                        }
-                        SequenceStatement::Open { value, .. } => {
-                            work.push((value, inside, false));
-                        }
-                        SequenceStatement::Take {
-                            value,
-                            type_,
-                            others,
-                            default,
-                            ..
-                        } => {
-                            // The type of the sequence stands as a motive.
-                            work.push((value, inside, false));
-                            work.push((type_, inside, false));
-                            work.extend(
-                                statement
-                                    .stated()
-                                    .map(|(type_, _)| (type_, Standing::Irrelevant, false)),
-                            );
-                            for branch in others.iter().map(|(_, branch)| branch).chain(default) {
-                                let form = block.branch_form(branch);
-                                work.push((form.body, inside, false));
-                                work.extend(
-                                    form.hypotheses
-                                        .iter()
-                                        .map(|type_| (type_, Standing::Irrelevant, false)),
-                                );
-                            }
-                        }
-                    }
-                }
-                work.push((result, inside, false));
-            }
+            // A term of any other form: each of its parts stands inside
+            // it, and a proof, or the type of one, stands where nothing
+            // is read (`Form::parts_as`). The walk names none of them.
+            form => form.parts_as(|branch| block.branch_form(branch), &mut |part, _, role| {
+                let standing = match role {
+                    luminus_terms::Role::Proof => Standing::Irrelevant,
+                    _ => inside,
+                };
+                work.push((part, standing, false));
+            }),
         }
     }
     places.resize(block.sites() as usize, None);
