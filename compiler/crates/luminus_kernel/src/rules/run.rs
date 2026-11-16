@@ -28,8 +28,8 @@ pub trait Run<'s>: Sized {
     type Place: Copy + Debug + Default;
 
     /// The subjects beside the core the rules are run with
-    /// (`extension.rs`): `crate::Extensions`, for every run.
-    type Extensions: crate::rules::extension::Extension<'s, Self>;
+    /// (`extension.rs`): `crate::Law`, for every run.
+    type Law: crate::rules::extension::Extension<'s, Self>;
 
     /// Where the terms of the block in work are read.
     type Root: Read<Unknown = Self::Unknown>;

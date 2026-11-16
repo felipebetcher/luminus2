@@ -1497,7 +1497,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function: Value<R::Unknown>,
         telescope: &Telescope,
     ) -> Rule<'s, Value<R::Unknown>, R> {
-        match R::Extensions::call_type(self, function, telescope) {
+        match R::Law::call_type(self, function, telescope) {
             Some(result) => result,
             None => Ok(self.result(telescope)?),
         }
@@ -3552,7 +3552,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             | Form::Cut { .. }
             | Form::Mend { .. }
             | Form::Array { .. }
-            | Form::Sized { .. } => R::Extensions::typed(self, term, environment)
+            | Form::Sized { .. } => R::Law::typed(self, term, environment)
                 .unwrap_or_else(|| Err(Wrong::Malformed.into())),
             Form::Sequence { .. } => self.infer_sequence(term, environment),
             Form::FunctionType { .. } => self.infer_function_type(term, environment, None),

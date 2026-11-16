@@ -6,11 +6,10 @@ mod writer;
 
 pub use luminus_structures::Stacks;
 
-/// The subjects beside the core that every run runs the rules with
-/// (`rules/extension.rs`): the kernel's own runs and an elaborator's name
-/// this one type, so a block is written and admitted under one set of
-/// rules.
-pub type Extensions = rules::memory::Memory;
+/// The law a block is written and admitted under: the core with the
+/// subjects beside it (`rules/extension.rs`). The kernel's own runs and
+/// an elaborator's name this one type.
+pub type Law = rules::memory::Memory;
 
 pub use oracle::admit::{Admitted, AdmittedBlocks, Declared, Kernel, Refused, Shown};
 pub use oracle::facts::{Facts, Node, Ranks};

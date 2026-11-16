@@ -111,7 +111,7 @@
 
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
-use luminus_terms::{FractionLaw, Known, LawKind, Operation, Stating};
+use luminus_terms::{FractionLaw, FractionLawKind, Known, Operation, Stating};
 
 use crate::rules::certificate::Read;
 use crate::rules::check::Check;
@@ -1483,7 +1483,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(None);
             };
             Ok(
-                match check.stated_mention(Stating::Law(kind), Some((block, fraction.member)))? {
+                match check
+                    .stated_mention(Stating::FractionLaw(kind), Some((block, fraction.member)))?
+                {
                     Some((law, _)) => match check.known_name(law) {
                         Some(Known::FractionLaw { law, .. }) => Some(law),
                         _ => None,
@@ -1492,14 +1494,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 },
             )
         };
-        let bottom_positive = law(self, LawKind::BottomPositive)?.is_some();
-        let top_positive = bottom_positive && law(self, LawKind::TopPositive)?.is_some();
+        let bottom_positive = law(self, FractionLawKind::BottomPositive)?.is_some();
+        let top_positive = bottom_positive && law(self, FractionLawKind::TopPositive)?.is_some();
         let functions = bottom_positive
-            && match law(self, LawKind::KeepsRatio)? {
+            && match law(self, FractionLawKind::KeepsRatio)? {
                 Some(FractionLaw::KeepsRatio { above }) => !above || top_positive,
                 _ => false,
             };
-        let one_spelling = bottom_positive && law(self, LawKind::OneSpelling)?.is_some();
+        let one_spelling = bottom_positive && law(self, FractionLawKind::OneSpelling)?.is_some();
         reader.fractions.push(FractionSort {
             former,
             fraction,

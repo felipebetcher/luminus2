@@ -129,7 +129,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) {
             return Ok(None);
         }
-        if let Some(computed) = R::Extensions::computes(self, member, runs) {
+        if let Some(computed) = R::Law::computes(self, member, runs) {
             return computed;
         }
         match self.known_name(member.global()) {

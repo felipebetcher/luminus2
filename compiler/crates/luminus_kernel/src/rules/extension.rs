@@ -8,8 +8,8 @@
 //! extension's, and the core then goes on by its own rules.
 //!
 //! Who runs the rules names the extensions it runs them with
-//! (`Run::Extensions`). Every run names the same ones
-//! (`crate::Extensions`), so a block is written and admitted under one
+//! (`Run::Law`). Every run names the same ones
+//! (`crate::Law`), so a block is written and admitted under one
 //! set of rules.
 //!
 //! A question is asked only where the core has no rule of its own for

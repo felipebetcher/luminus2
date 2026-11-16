@@ -936,7 +936,7 @@ pub enum Stating {
     /// The member `fraction` of the fraction type it names.
     Fraction,
     /// A law of the fraction member it names.
-    Law(LawKind),
+    FractionLaw(FractionLawKind),
     /// `pack` (`packs`) or `unpack` of the `Unaligned` former it names.
     Packing { packs: bool },
     /// `layout`, which names no member: what lays a type out, asked of
@@ -947,7 +947,7 @@ pub enum Stating {
 /// What kind of law of a fraction type a law is: `KeepsRatio` says
 /// besides whether it asks the top above zero.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum LawKind {
+pub enum FractionLawKind {
     BottomPositive,
     TopPositive,
     KeepsRatio,
@@ -957,12 +957,12 @@ pub enum LawKind {
 impl FractionLaw {
     /// The kind of the law.
     #[must_use]
-    pub fn kind(self) -> LawKind {
+    pub fn kind(self) -> FractionLawKind {
         match self {
-            Self::BottomPositive => LawKind::BottomPositive,
-            Self::TopPositive => LawKind::TopPositive,
-            Self::KeepsRatio { .. } => LawKind::KeepsRatio,
-            Self::OneSpelling => LawKind::OneSpelling,
+            Self::BottomPositive => FractionLawKind::BottomPositive,
+            Self::TopPositive => FractionLawKind::TopPositive,
+            Self::KeepsRatio { .. } => FractionLawKind::KeepsRatio,
+            Self::OneSpelling => FractionLawKind::OneSpelling,
         }
     }
 }
@@ -985,7 +985,7 @@ impl Known {
             Self::FromBits { bits_of } => (Stating::FromBits, Some(bits_of)),
             Self::RepWord { word, rep } => (Stating::RepWord(word), Some(rep)),
             Self::Fraction { of, .. } => (Stating::Fraction, Some(of)),
-            Self::FractionLaw { law, of } => (Stating::Law(law.kind()), Some(of)),
+            Self::FractionLaw { law, of } => (Stating::FractionLaw(law.kind()), Some(of)),
             Self::Packing { packs, unaligned } => (Stating::Packing { packs }, Some(unaligned)),
             Self::Layout => (Stating::Layout, None),
             Self::Instance { judgment, former } => (Stating::Instance(judgment), Some(former)),

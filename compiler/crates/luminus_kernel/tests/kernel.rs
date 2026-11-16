@@ -497,7 +497,7 @@ struct Trial<'s> {
 }
 
 impl<'s> Run<'s> for Trial<'s> {
-    type Extensions = luminus_kernel::Extensions;
+    type Law = luminus_kernel::Law;
     type Unknown = Unknown;
     type Place = ();
     type Root = Writer;

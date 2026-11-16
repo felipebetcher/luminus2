@@ -50,7 +50,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   finished term of a form the subject has the rule of (`typed`), and the
   type of a call a rule of the subject types (`call_type`). The core
   names no extension; every run names the same ones
-  (`Run::Extensions`, `crate::Extensions`), so a block is written and
+  (`Run::Law`, `crate::Law`), so a block is written and
   admitted under one set of rules. An extension is a folder of `rules/`
   whose functions are open only to who stands on it: memory
   (`rules/memory.rs`, with `cells.rs`, `layout.rs`, `layout_node.rs`,
