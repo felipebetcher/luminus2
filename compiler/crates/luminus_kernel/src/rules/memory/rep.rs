@@ -36,7 +36,7 @@
 use luminus_terms::{Known, RepWord, Stating, Table};
 
 use crate::rules::check::Check;
-use crate::rules::layout_node::{LayoutNode, ScalarKind};
+use crate::rules::memory::layout_node::{LayoutNode, ScalarKind};
 use crate::rules::run::{Run, Wrong};
 use crate::rules::value::{Arguments, Elimination, Mention, RigidNode, Value};
 
@@ -66,7 +66,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub(crate) fn rep_call(
+    pub(super) fn rep_call(
         &mut self,
         member: RigidNode,
         runs: &[Arguments],

@@ -57,7 +57,7 @@ use luminus_terms::{Class, Declaration, Form, Kind, Kinded, SequenceStatement, T
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::StuckAt;
-use crate::rules::crossing::Prototype;
+use crate::rules::memory::crossing::Prototype;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::value::{ClosureNode, Environment, Head, Instance, Mention, RigidNode, Value};
 use luminus_structures::Map;
@@ -452,7 +452,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let outer = self
             .layout_stuck
-            .replace(crate::rules::layout::Stuck::default());
+            .replace(crate::rules::memory::layout::Stuck::default());
         let laid = self.laid(words, type_, &mut Vec::new());
         let stuck = std::mem::replace(&mut self.layout_stuck, outer).unwrap_or_default();
         if laid?.is_some() {

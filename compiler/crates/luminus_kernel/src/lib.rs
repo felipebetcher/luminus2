@@ -5,12 +5,18 @@ mod rules;
 mod writer;
 
 pub use luminus_structures::Stacks;
+
+/// The subjects beside the core that every run runs the rules with
+/// (`rules/extension.rs`): the kernel's own runs and an elaborator's name
+/// this one type, so a block is written and admitted under one set of
+/// rules.
+pub type Extensions = rules::memory::Memory;
+
 pub use oracle::admit::{Admitted, AdmittedBlocks, Declared, Kernel, Refused, Shown};
 pub use oracle::facts::{Facts, Node, Ranks};
 pub use oracle::tries::Tried;
 pub use rules::action::{Leaned, Ran, Reason, Verdict};
 pub use rules::built::Built;
-pub use rules::cells::{FieldCell, Piece};
 pub use rules::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use rules::check::{Check, Checkpoint};
 pub use rules::class::{Answer, Answered, Held, TypeClass};
@@ -23,16 +29,18 @@ pub use rules::count::{
     Apart, Began, Fault, FaultKind, Faults, Holds, KeptSubject, Later, Raised, Standing,
     StatementDepth, StuckAt, Subject,
 };
-pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::evaluate::Arm;
+pub use rules::extension::Extension;
 pub use rules::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use rules::join::JoinBinding;
 pub use rules::judgment::{Bound as Reached, DepthBinder, FactAsked, JudgedFacts, Judgment};
-pub use rules::layout_node::{LayoutNode, ScalarKind};
 pub use rules::level::{Found, Level};
 pub use rules::matching::{
     BranchPart, Exclusion, Hypothesis, Motive, Offer, Respects, RespectsPart, Stated, Taking,
 };
+pub use rules::memory::cells::{FieldCell, Piece};
+pub use rules::memory::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
+pub use rules::memory::layout_node::{LayoutNode, ScalarKind};
 pub use rules::numbers::Numeric;
 pub use rules::numbers::integer_spelling;
 pub use rules::reading::{Reading, Related, Relation, Source, StandsFor};

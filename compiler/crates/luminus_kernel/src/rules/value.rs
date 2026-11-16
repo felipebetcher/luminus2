@@ -457,7 +457,7 @@ pub(crate) struct ClosureNode {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RigidNode {
+pub struct RigidNode {
     pub(crate) mention: Mention,
     /// None for the member alone, as a function not called yet is.
     pub(crate) arguments: Option<Arguments>,

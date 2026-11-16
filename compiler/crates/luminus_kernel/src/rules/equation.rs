@@ -45,6 +45,7 @@
 use luminus_terms::{Declaration, Known, NumberOf, Operation};
 
 use crate::rules::check::Check;
+use crate::rules::extension::Extension;
 use crate::rules::numbers::Numeric;
 use crate::rules::run::{Part, Run, Wrong};
 use crate::rules::spine::{Spine, Stepped};
@@ -128,62 +129,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) {
             return Ok(None);
         }
+        if let Some(computed) = R::Extensions::computes(self, member, runs) {
+            return computed;
+        }
         match self.known_name(member.global()) {
-            Some(Known::Layout) => return self.layout_call(member, runs),
-            Some(Known::Rep { .. }) => return self.rep_call(member, runs),
             // In a run of the checker an allocation never fails.
             Some(Known::Allocates) if self.state.checker => {
                 return self.allocated_call(member, runs);
             }
             // Its result is the float literal itself.
             Some(Known::FromBits { .. }) => return Ok(None),
-            // `unpack(pack(x))` and `pack(unpack(x))` are `x`: the bits
-            // are the same.
-            Some(Known::Packing { packs, .. }) => {
-                let [run] = runs else {
-                    return Ok(None);
-                };
-                if run.count != 2 {
-                    return Ok(None);
-                }
-                let item = self
-                    .state
-                    .region
-                    .value(run.start + 1)
-                    .ok_or(Wrong::Malformed)?;
-                let Value::Rigid(rigid) = self.weak_head(item)? else {
-                    return Ok(None);
-                };
-                let inner = self.state.region.rigids[rigid.0];
-                let Some(given) = inner.arguments.filter(|given| given.count == 2) else {
-                    return Ok(None);
-                };
-                return Ok(match self.known_name(inner.global()) {
-                    Some(Known::Packing { packs: other, .. }) if other != packs => Some(
-                        self.state
-                            .region
-                            .value(given.start + 1)
-                            .ok_or(Wrong::Malformed)?,
-                    ),
-                    _ => None,
-                });
-            }
-            // `outer` of the address of a field is the record's address.
-            Some(Known::Outer) => {
-                let [run] = runs else {
-                    return Ok(None);
-                };
-                if run.count != 4 {
-                    return Ok(None);
-                }
-                let field = self
-                    .state
-                    .region
-                    .value(run.start + 2)
-                    .ok_or(Wrong::Malformed)?;
-                let field = self.weak_head(field)?;
-                return Ok(self.address_of_field(field)?.map(|(record, _)| record));
-            }
             _ => {}
         }
         let type_ = self.state.declared_type(&self.run, member.mention)?;

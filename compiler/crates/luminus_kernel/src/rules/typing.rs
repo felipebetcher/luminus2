@@ -84,6 +84,7 @@ use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
 use crate::rules::evaluate::Arm;
+use crate::rules::extension::Extension;
 use crate::rules::level::Found;
 use crate::rules::matching::{
     BranchPart, Hypothesis, Motive, Offer, Respects, RespectsPart, Taking,
@@ -1483,58 +1484,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The type of a call of `function` whose binders `telescope` was
-    /// given: its result, or the address of the record for `outer`. The
-    /// rule of a call and whoever reads the type of a call that waits
-    /// (`type_of_waiting`) read it here.
+    /// given: its result, or what a rule of an extension types the call
+    /// at (`extension.rs`, `call_type`). The rule of a call and whoever
+    /// reads the type of a call that waits (`type_of_waiting`) read it
+    /// here.
     ///
     /// # Errors
     ///
-    /// `NotAFieldAddress` where `outer` is given no address of a field.
+    /// What the rule of the extension refuses.
     pub(crate) fn call_result(
         &mut self,
         function: Value<R::Unknown>,
         telescope: &Telescope,
     ) -> Rule<'s, Value<R::Unknown>, R> {
-        match self.outer_result(function, telescope)? {
-            Some(result) => Ok(result),
+        match R::Extensions::call_type(self, function, telescope) {
+            Some(result) => result,
             None => Ok(self.result(telescope)?),
-        }
-    }
-
-    /// The type of a call of the member stated `outer`
-    /// (`language/memory.md`, The record of a field): the type of the
-    /// address `r` whose field its `field` is, in normal form, a `Pointer`
-    /// of the record; none for a call of any other member. O(1) beside
-    /// reading `field` to its weak head.
-    ///
-    /// # Errors
-    ///
-    /// `NotAFieldAddress` where `field` is no address of a field.
-    fn outer_result(
-        &mut self,
-        function: Value<R::Unknown>,
-        telescope: &Telescope,
-    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
-        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
-            return Ok(None);
-        };
-        let global = self.state.region.rigids[rigid.0].global();
-        if self.known_name(global) != Some(Known::Outer) {
-            return Ok(None);
-        }
-        let given = self.given(telescope);
-        let field = self
-            .state
-            .region
-            .value(given.start + 2)
-            .ok_or(Wrong::Malformed)?;
-        let field = self.weak_head(field)?;
-        let Some((record, _)) = self.address_of_field(field)? else {
-            return Err(Wrong::NotAFieldAddress.into());
-        };
-        match self.type_of_waiting(record)? {
-            Some(type_) => Ok(Some(type_)),
-            None => Err(Wrong::NotAFieldAddress.into()),
         }
     }
 
@@ -3563,9 +3528,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         match form {
             Form::Projection { .. } => self.infer_projection(term, environment),
-            Form::Field { .. } => self.infer_field(term, environment),
-            Form::Cut { .. } => self.infer_cut(term, environment),
-            Form::Mend { .. } => self.infer_mend(term, environment),
             Form::Cast { .. } => self.infer_cast(term, environment),
             Form::Ap { .. } => self.infer_ap(term, environment),
             Form::Decided { .. } => self.infer_decided(term, environment),
@@ -3585,13 +3547,95 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Form::Number { .. } | Form::List { .. } | Form::Offset { .. } => {
                 self.infer_literal(term, environment)
             }
-            Form::Array { .. } => self.infer_array(term, environment),
-            Form::Sized { .. } => self.infer_sized(term, environment),
+            // The forms an extension has the rule of.
+            Form::Field { .. }
+            | Form::Cut { .. }
+            | Form::Mend { .. }
+            | Form::Array { .. }
+            | Form::Sized { .. } => R::Extensions::typed(self, term, environment)
+                .unwrap_or_else(|| Err(Wrong::Malformed.into())),
             Form::Sequence { .. } => self.infer_sequence(term, environment),
             Form::FunctionType { .. } => self.infer_function_type(term, environment, None),
             Form::Application { .. } => self.infer_application(term, environment),
             Form::Match { .. } => self.infer_match(term, environment),
         }
+    }
+
+    /// The rule of a list: its type is the `List` at a type, and each
+    /// value has that type, standing where the first field of the
+    /// constructor that prepends holds it. `item` is given a position
+    /// and the type expected there. O(the values), in a loop.
+    ///
+    /// # Errors
+    ///
+    /// `ListUnexpected` where the type is no `List`, the unknown it
+    /// waits on, and what `item` refuses.
+    pub fn list<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        expected: Expected<R::Unknown>,
+        count: usize,
+        mut item: impl FnMut(&mut Self, usize, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>
+        + Send,
+    ) -> Result<Typed<R::Unknown>, E> {
+        let type_ = expected.type_();
+        let head = self.weak_head(type_).map_err(refusal)?;
+        if let Some(unknown) = self.state.flexible(head) {
+            return Err(Refusal::Stuck(unknown).into());
+        }
+        let rigid = match head {
+            Value::Rigid(rigid) => self.state.region.rigids[rigid.0],
+            other => return Err(self.refuse(other, Wrong::ListUnexpected).into()),
+        };
+        let (Some(Known::List), Some(parameters)) =
+            (self.known_name(rigid.global()), rigid.arguments)
+        else {
+            return Err(self.refuse(head, Wrong::ListUnexpected).into());
+        };
+        let prepend = self
+            .state
+            .constructor_mention(&self.run, rigid.mention, 1)
+            .ok_or(Wrong::Malformed)
+            .map_err(refusal)?;
+        let declared = self
+            .state
+            .declared_type(&self.run, prepend)
+            .map_err(refusal)?;
+        let mut telescope = self.telescope(declared)?;
+        let of = self
+            .state
+            .region
+            .value(parameters.start)
+            .ok_or(Wrong::Malformed)
+            .map_err(refusal)?;
+        self.give(&mut telescope, of).map_err(refusal)?;
+        let mark = self.next_binder(&telescope).map_err(refusal)?.mark;
+        let of_item = self.parameter(&telescope).map_err(refusal)?;
+        let mut items = Vec::with_capacity(count);
+        for position in 0..count {
+            self.enter_held(of_item, mark, Given::Built)
+                .map_err(refusal)?;
+            self.given_starts(true);
+            let raised = self.raised();
+            let asked = self.expected(of_item);
+            let part = item(self, position, asked)?;
+            self.part_at::<E>(&part, asked)?;
+            self.argument_ends(raised).map_err(refusal)?;
+            if mark == Some(Class::Linear) {
+                self.oblige(Obligation::InProgram { type_: of_item })
+                    .map_err(refusal)?;
+            }
+            items.push(part);
+        }
+        let sort = Value::sort(None);
+        let stated = self
+            .stated(node, head, sort, |form| match form {
+                Form::List { type_, .. } => Some(type_),
+                _ => None,
+            })
+            .map_err(E::from)?;
+        let items: Vec<Term> = items.iter().map(|part| self.here(part)).collect();
+        Ok(self.typed(node, type_, None, |builder| builder.list(stated, &items)))
     }
 
     /// The type of a number or of a list of a finished term: the type it
@@ -3691,72 +3735,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// The type of an array of a finished term: the type it states,
-    /// whose cells are the type it states of them.
-    #[inline(never)]
-    fn infer_array(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Array {
-            type_,
-            cells,
-            items,
-            repeated,
-        } = self.run.root().form(term)
-        else {
-            return Err(Wrong::Malformed.into());
-        };
-        let items: Vec<Term> = items.iter().collect();
-        let mut stated = [type_, cells].map(|_| Value::sort(None));
-        self.enter_type();
-        let walked = (|| {
-            for (place, written) in [type_, cells].into_iter().enumerate() {
-                let sort = self.infer(written, environment)?.type_();
-                self.is_sort(sort)?;
-                stated[place] = self.evaluate(written, environment)?;
-            }
-            Ok::<_, Refusal<R::Unknown>>(())
-        })();
-        self.leave();
-        walked?;
-        let expected = self.expected(stated[0]);
-        self.array(
-            Self::read_node(term, environment),
-            expected,
-            stated[1],
-            items.len(),
-            repeated,
-            |check, position, expected| check.check(items[position], environment, expected.type_()),
-        )
-    }
-
-    /// The type of a list of cells seen as an array, of a finished term.
-    #[inline(never)]
-    fn infer_sized(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Sized {
-            type_,
-            cells,
-            length,
-            statement,
-        } = self.run.root().form(term)
-        else {
-            return Err(Wrong::Malformed.into());
-        };
-        self.sized(
-            Self::read_node(term, environment),
-            |check| check.infer(type_, environment),
-            |check| check.infer(statement, environment),
-            |check| check.infer(cells, environment),
-            |check, expected| check.check(length, environment, expected.type_()),
-        )
-    }
-
     /// The type of a tuple type of a finished term. Each form that holds
     /// parts stands apart from the walk of the forms, as this one does,
     /// so that the frame of that walk holds the locals of no form: the
@@ -3847,64 +3825,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let subject = self.subject();
         let value = self.infer(value, environment)?;
         self.projection(Self::read_node(term, environment), value, &subject, field)
-    }
-
-    /// The type of the address of a field of a finished term.
-    #[inline(never)]
-    fn infer_field(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Field { at, type_, field } = self.run.root().form(term) else {
-            return Err(Wrong::Malformed.into());
-        };
-        let at = self.infer(at, environment)?;
-        self.field_address(Self::read_node(term, environment), at, field, |check| {
-            check.infer(type_, environment)
-        })
-    }
-
-    /// The type of a cut of a finished term.
-    #[inline(never)]
-    fn infer_cut(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Cut { access, pieces } = self.run.root().form(term) else {
-            return Err(Wrong::Malformed.into());
-        };
-        self.cut(
-            Self::read_node(term, environment),
-            |check| check.infer(pieces, environment),
-            |check| check.infer(access, environment),
-        )
-    }
-
-    /// The type of a mend of a finished term.
-    #[inline(never)]
-    fn infer_mend(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Mend {
-            type_,
-            shell,
-            pieces,
-        } = self.run.root().form(term)
-        else {
-            return Err(Wrong::Malformed.into());
-        };
-        let pieces: Vec<Term> = pieces.iter().collect();
-        self.mend(
-            Self::read_node(term, environment),
-            |check| check.infer(type_, environment),
-            |check| check.infer(shell, environment),
-            pieces.len(),
-            |check, position| check.infer(pieces[position], environment),
-        )
     }
 
     /// The type of a call of a finished term.

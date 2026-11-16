@@ -112,7 +112,7 @@ constructors! {
 
 /// The number of the constructor of the flag of a number: `.Yes` for
 /// signed, `.No` for unsigned.
-pub(crate) fn flag(signed: bool) -> usize {
+pub(super) fn flag(signed: bool) -> usize {
     if signed { 0 } else { 1 }
 }
 
@@ -148,7 +148,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The node of `Layout`, a value of its former `layout`.
-    pub(crate) fn layout_value(
+    pub(super) fn layout_value(
         &mut self,
         layout: Rigid,
         node: LayoutNode<Value<R::Unknown>>,
@@ -159,7 +159,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The kind of a scalar, a value of its former `kind`.
-    pub(crate) fn scalar_kind_value(
+    pub(super) fn scalar_kind_value(
         &mut self,
         kind: Rigid,
         node: ScalarKind<Value<R::Unknown>>,

@@ -19,13 +19,13 @@
 use std::sync::Arc;
 
 use luminus_terms::{
-    Block, Class, Declaration, Instruction, Judgment, Known, Member, Memory, NumberOf, Operation,
-    Read, Stating, Table, Target,
+    Block, Class, Declaration, Instruction, Judgment, Known, Member, MemoryFormer, NumberOf,
+    Operation, Read, Stating, Table, Target,
 };
 
 use crate::rules::check::Check;
 use crate::rules::class::Held;
-use crate::rules::layout_node::{LayoutField, LayoutNode, ScalarKind};
+use crate::rules::memory::layout_node::{LayoutField, LayoutNode, ScalarKind};
 
 /// A known name applied: the name, and its arguments.
 pub type KnownApplied<U> = (Known, Vec<Value<U>>);
@@ -1823,12 +1823,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// cell reads (`cells.rs`): `Pointer` of one type; `Access` of a type,
     /// an address of it, a content of it and a part, to the `tracked`
     /// sort; `Shell` of those and two more. O(the binders).
-    fn is_memory_former(&mut self, global: Global, memory: Option<Memory>) -> Rule<'s, bool, R> {
+    fn is_memory_former(
+        &mut self,
+        global: Global,
+        memory: Option<MemoryFormer>,
+    ) -> Rule<'s, bool, R> {
         let count = match memory {
             None => return Ok(true),
-            Some(Memory::Pointer) => 1,
-            Some(Memory::Access) => 4,
-            Some(Memory::Shell) => 6,
+            Some(MemoryFormer::Pointer) => 1,
+            Some(MemoryFormer::Access) => 4,
+            Some(MemoryFormer::Shell) => 6,
         };
         let type_ = self.state.type_by_rule(&self.run, global)?;
         let Some((types, own, result)) = self.opened_binders(type_, count)? else {
@@ -1837,12 +1841,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if !matches!(self.weak_head(types[0])?, Value::Sort(..)) {
             return Ok(false);
         }
-        if memory == Some(Memory::Pointer) {
+        if memory == Some(MemoryFormer::Pointer) {
             return Ok(true);
         }
         let at = matches!(
             self.known_applied(types[1])?,
-            Some((Known::Former { memory: Some(Memory::Pointer), .. }, ref given))
+            Some((Known::Former { memory: Some(MemoryFormer::Pointer), .. }, ref given))
                 if given.len() == 1 && self.same(given[0], own[0])?
         );
         let content = matches!(
@@ -2290,7 +2294,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(matches!(
             self.known_head(result)?,
             Some(Known::Former {
-                memory: Some(luminus_terms::Memory::Pointer),
+                memory: Some(luminus_terms::MemoryFormer::Pointer),
                 ..
             })
         ))
@@ -2325,7 +2329,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Ok(matches!(
                 check.known_name(node.global()),
                 Some(Known::Former {
-                    memory: Some(luminus_terms::Memory::Pointer),
+                    memory: Some(luminus_terms::MemoryFormer::Pointer),
                     ..
                 })
             ) && check.same(pointed, variables[0])?)

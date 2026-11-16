@@ -29,18 +29,18 @@
 //! field states its type, and its rule derives the cell and compares, as
 //! a `match` states its motive.
 //!
-//! **Lists and arrays.** The rules of a list written with its values
-//! (`list`), of an array where code runs (`array`) and of a list of cells
-//! seen as an array (`sized`, `language/memory.md`, Arrays).
+//! **Arrays.** The rules of an array where code runs (`array`) and of a
+//! list of cells seen as an array (`sized`, `language/memory.md`,
+//! Arrays).
 //!
 //! Time: O(the binders of the frame up to the field, each walked for the
-//! binders before it its type names), per address; O(the values) for a
-//! list or an array, in a loop.
+//! binders before it its type names), per address; O(the values) for an
+//! array, in a loop.
 
-use luminus_terms::{Class, Form, Known, Memory, Operation, Read, Stating, Term};
+use luminus_terms::{Class, Form, Known, MemoryFormer, Operation, Read, Stating, Term};
 
 use crate::rules::check::Check;
-use crate::rules::count::{Given, Obligation};
+use crate::rules::count::Given;
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed};
 use crate::rules::typing::refusal;
@@ -186,7 +186,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(match self.known_applied(type_)? {
             Some((
                 Known::Former {
-                    memory: Some(Memory::Pointer),
+                    memory: Some(MemoryFormer::Pointer),
                     ..
                 },
                 given,
@@ -197,7 +197,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The frame of a cell type, each binder given a new variable; none
     /// where the type is no record and no some-type of one.
-    pub(crate) fn frame(
+    pub(super) fn frame(
         &mut self,
         of: Value<R::Unknown>,
     ) -> Rule<'s, Option<Frame<R::Unknown>>, R> {
@@ -206,7 +206,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The frame of a cell type, each binder given the field of `value`,
     /// a value of the type, or where there is none a new variable.
-    pub(crate) fn frame_at(
+    pub(super) fn frame_at(
         &mut self,
         of: Value<R::Unknown>,
         value: Option<Value<R::Unknown>>,
@@ -392,7 +392,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `former`, as a value: through the member the block states it read
     /// (`Check::stated_mention`), checked to be stated so. None where it states
     /// none. O(1) beside evaluating the mention.
-    pub(crate) fn packing(
+    pub(super) fn packing(
         &mut self,
         former: RigidNode,
         packs: bool,
@@ -487,7 +487,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// What a binder of a frame mentions among those before it, directly
     /// or through one it mentions, in the order of the frame.
-    pub(crate) fn mentioned_before(
+    pub(super) fn mentioned_before(
         &mut self,
         frame: &Frame<R::Unknown>,
         position: usize,
@@ -531,7 +531,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `NotARecord`, `FieldCount`, `NoCell` where the field is erased or
     /// `tracked`, and `CellType` where `cell` is another type.
-    pub(crate) fn cell_stands(
+    pub(super) fn cell_stands(
         &mut self,
         of: Value<R::Unknown>,
         field: u32,
@@ -654,7 +654,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(match self.known_applied(type_)? {
             Some((
                 Known::Former {
-                    memory: Some(Memory::Access),
+                    memory: Some(MemoryFormer::Access),
                     ..
                 },
                 given,
@@ -672,7 +672,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(match self.known_applied(type_)? {
             Some((
                 Known::Former {
-                    memory: Some(Memory::Shell),
+                    memory: Some(MemoryFormer::Shell),
                     ..
                 },
                 given,
@@ -914,7 +914,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The place of the part among the arguments of a token type: the
     /// first binder of its former of type `Part`; none where it has
     /// none.
-    pub fn part_position(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Option<u32>, R> {
+    pub(super) fn part_position(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Option<u32>, R> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -1300,83 +1300,6 @@ type Packed<U> = (RigidNode, Value<U>);
 pub type Named<U> = (Value<U>, Value<U>);
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// The rule of a list: its type is the `List` at a type, and each
-    /// value has that type, standing where the first field of the
-    /// constructor that prepends holds it. `item` is given a position
-    /// and the type expected there. O(the values), in a loop.
-    ///
-    /// # Errors
-    ///
-    /// `ListUnexpected` where the type is no `List`, the unknown it
-    /// waits on, and what `item` refuses.
-    pub fn list<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        expected: Expected<R::Unknown>,
-        count: usize,
-        mut item: impl FnMut(&mut Self, usize, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>
-        + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
-        let type_ = expected.type_();
-        let head = self.weak_head(type_).map_err(refusal)?;
-        if let Some(unknown) = self.state.flexible(head) {
-            return Err(Refusal::Stuck(unknown).into());
-        }
-        let rigid = match head {
-            Value::Rigid(rigid) => self.state.region.rigids[rigid.0],
-            other => return Err(self.refuse(other, Wrong::ListUnexpected).into()),
-        };
-        let (Some(Known::List), Some(parameters)) =
-            (self.known_name(rigid.global()), rigid.arguments)
-        else {
-            return Err(self.refuse(head, Wrong::ListUnexpected).into());
-        };
-        let prepend = self
-            .state
-            .constructor_mention(&self.run, rigid.mention, 1)
-            .ok_or(Wrong::Malformed)
-            .map_err(refusal)?;
-        let declared = self
-            .state
-            .declared_type(&self.run, prepend)
-            .map_err(refusal)?;
-        let mut telescope = self.telescope(declared)?;
-        let of = self
-            .state
-            .region
-            .value(parameters.start)
-            .ok_or(Wrong::Malformed)
-            .map_err(refusal)?;
-        self.give(&mut telescope, of).map_err(refusal)?;
-        let mark = self.next_binder(&telescope).map_err(refusal)?.mark;
-        let of_item = self.parameter(&telescope).map_err(refusal)?;
-        let mut items = Vec::with_capacity(count);
-        for position in 0..count {
-            self.enter_held(of_item, mark, Given::Built)
-                .map_err(refusal)?;
-            self.given_starts(true);
-            let raised = self.raised();
-            let asked = self.expected(of_item);
-            let part = item(self, position, asked)?;
-            self.part_at::<E>(&part, asked)?;
-            self.argument_ends(raised).map_err(refusal)?;
-            if mark == Some(Class::Linear) {
-                self.oblige(Obligation::InProgram { type_: of_item })
-                    .map_err(refusal)?;
-            }
-            items.push(part);
-        }
-        let sort = Value::sort(None);
-        let stated = self
-            .stated(node, head, sort, |form| match form {
-                Form::List { type_, .. } => Some(type_),
-                _ => None,
-            })
-            .map_err(E::from)?;
-        let items: Vec<Term> = items.iter().map(|part| self.here(part)).collect();
-        Ok(self.typed(node, type_, None, |builder| builder.list(stated, &items)))
-    }
-
     /// The rule of an array where code runs (`language/memory.md`,
     /// Arrays): its type is `Array(T, n)`, `n` the number of its items
     /// or, where one item is `repeated`, any count, a key among them; the

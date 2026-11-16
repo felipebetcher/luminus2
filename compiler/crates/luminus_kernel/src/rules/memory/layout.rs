@@ -67,8 +67,8 @@ use luminus_terms::{Class, Declaration, Kind, Known, Table};
 use crate::rules::built::Built;
 use crate::rules::check::Check;
 use crate::rules::class::Answer;
-use crate::rules::crossing::CType;
-use crate::rules::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag};
+use crate::rules::memory::crossing::CType;
+use crate::rules::memory::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag};
 use crate::rules::numbers::Numeric;
 use crate::rules::reading::{Relation, StandsFor};
 use crate::rules::run::{Part, Refusal, Run, Wrong};
@@ -258,7 +258,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub(crate) fn layout_call(
+    pub(super) fn layout_call(
         &mut self,
         member: RigidNode,
         runs: &[Arguments],

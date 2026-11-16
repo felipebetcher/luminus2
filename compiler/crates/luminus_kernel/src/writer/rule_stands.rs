@@ -251,6 +251,7 @@ struct Proposal<'s> {
 }
 
 impl<'s> Run<'s> for Proposal<'s> {
+    type Extensions = crate::Extensions;
     type Unknown = Unknown;
     type Place = ();
     type Root = TermBuilder;

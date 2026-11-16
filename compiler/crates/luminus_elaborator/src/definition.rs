@@ -1082,9 +1082,9 @@ fn laid_out_former(name: Role) -> Known {
         _ => None,
     };
     let memory = match name {
-        Role::Pointer => Some(luminus_terms::Memory::Pointer),
-        Role::Access => Some(luminus_terms::Memory::Access),
-        Role::Shell => Some(luminus_terms::Memory::Shell),
+        Role::Pointer => Some(luminus_terms::MemoryFormer::Pointer),
+        Role::Access => Some(luminus_terms::MemoryFormer::Access),
+        Role::Shell => Some(luminus_terms::MemoryFormer::Shell),
         _ => None,
     };
     Known::Former {

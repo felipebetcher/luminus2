@@ -74,7 +74,7 @@ impl CType {
     /// a record, a tuple or a variant, is passed as it is
     /// (`language/compilation.md`, Declared functions).
     #[must_use]
-    pub fn promoted(&self) -> bool {
+    pub(super) fn promoted(&self) -> bool {
         match self {
             Self::Number { bytes, .. } => *bytes < 4,
             Self::Byte => true,

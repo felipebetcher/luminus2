@@ -88,6 +88,15 @@ typed by the kernel's driver before a rule takes it. What the elaborator
 searches, the solution of an unknown, it writes through quote too, and
 the kernel's walk of the frozen block checks it.
 
+The rules have a core and extensions. The core is the rules of types
+and of the count of uses. A subject beside it, as memory is, is an
+extension: the core asks it a few questions through one trait
+(`luminus_kernel`, `extension.rs`) and names none, so a subject is added
+or changed with no line of the core. Whoever drives the rules from a
+source, and a subject that stands on another, call an extension's rules
+by name. Every run is given the same extensions, the kernel's and an
+elaborator's alike.
+
 ## A call
 
 The kernel is shown every argument of a call and searches for none. What

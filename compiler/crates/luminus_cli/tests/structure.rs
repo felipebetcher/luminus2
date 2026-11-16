@@ -122,7 +122,7 @@ const DECIDERS: &[Decider] = &[
                 "a binding of a fraction type, no spine",
             ),
             (
-                "luminus_kernel/src/rules/cells.rs method frame_of_record",
+                "luminus_kernel/src/rules/memory/cells.rs method frame_of_record",
                 "a binding of a record type, no spine",
             ),
         ],
@@ -202,7 +202,7 @@ const DECIDERS: &[Decider] = &[
                 "the type of what a projection reads a field of",
             ),
             (
-                "luminus_kernel/src/rules/typing.rs method outer_result",
+                "luminus_kernel/src/rules/memory.rs method outer_result",
                 "the type of a record whose field an address names",
             ),
             (
@@ -1078,7 +1078,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "a mark: the kind of a frame, and how many kinds there are",
     ),
     (
-        "luminus_kernel/src/rules/layout.rs",
+        "luminus_kernel/src/rules/memory/layout.rs",
         &["WORD"],
         "the bytes of a word of the target, which an address and a code address are \
          (language/compilation.md, Layout)",
@@ -1361,6 +1361,102 @@ fn the_oracle_and_the_rules_name_nothing_of_the_writer() {
     assert!(found.is_empty(), "these name the writer: {found:?}");
 }
 
+/// The files of the kernel's driver of a finished term: the core's, and
+/// that of each extension, which reads the forms it has the rule of
+/// (`luminus_kernel`, `extension.rs`, `typed`).
+const DRIVERS: &[&str] = &[
+    "luminus_kernel/src/rules/typing.rs",
+    "luminus_kernel/src/rules/memory.rs",
+];
+
+/// The files of each extension of the core (`luminus_kernel`,
+/// `extension.rs`), and the files outside it that call its rules by
+/// name, with why: a subject that stands on it. Every other file of the
+/// rules reaches it by the door alone.
+const EXTENSIONS: &[(&str, &[(&str, &str)])] = &[(
+    "luminus_kernel/src/rules/memory",
+    &[
+        (
+            "luminus_kernel/src/rules/copies.rs",
+            "what is compiled reads the layout of each binder that runs, and how a \
+             declared function crosses to C",
+        ),
+        (
+            "luminus_kernel/src/rules/check.rs",
+            "the state of a check holds what a layout asked stopped at",
+        ),
+        (
+            "luminus_kernel/src/rules/known.rs",
+            "the member stated `layout` is checked against the constructors of a layout",
+        ),
+    ],
+)];
+
+/// The rules outside an extension call none of its functions and name
+/// none of its modules, but for the files listed above it: the core asks
+/// an extension through the door, so a subject is added or changed with
+/// no line of the core.
+#[test]
+fn the_rules_reach_an_extension_by_the_door() {
+    let sources = sources();
+    let mut found = Vec::new();
+    for (extension, above) in EXTENSIONS {
+        let inside = |name: &str| {
+            name == format!("{extension}.rs") || name.starts_with(&format!("{extension}/"))
+        };
+        let module = extension
+            .rsplit('/')
+            .next()
+            .expect("an extension has a name");
+        let mut names = BTreeSet::new();
+        for file in &sources {
+            if inside(&name_of(file)) {
+                let text = strip(&std::fs::read_to_string(file).expect("a source is read"));
+                for (function, _, _) in functions(&text) {
+                    let name = function.rsplit(' ').next().expect("a function has a name");
+                    names.insert(name.to_string());
+                }
+            }
+        }
+        // A name the rules outside define too says nothing of who is
+        // called: only the names that are the extension's alone are read.
+        let mut texts = Vec::new();
+        for file in &sources {
+            let name = name_of(file);
+            if !name.starts_with("luminus_kernel/src/rules/") || inside(&name) {
+                continue;
+            }
+            let text = strip(&std::fs::read_to_string(file).expect("a source is read"));
+            for (function, _, _) in functions(&text) {
+                names.remove(function.rsplit(' ').next().unwrap_or(""));
+            }
+            texts.push((name, text));
+        }
+        let mut reached = BTreeSet::new();
+        for (name, text) in texts {
+            let names_module = text.contains(&format!("rules::{module}::"));
+            let calls = names.iter().any(|function| {
+                ["self.", "check.", "Self::"]
+                    .iter()
+                    .any(|on| text.contains(&format!("{on}{function}(")))
+            });
+            if names_module || calls {
+                reached.insert(name);
+            }
+        }
+        let listed: BTreeSet<String> = above.iter().map(|(file, _)| (*file).to_string()).collect();
+        for file in reached.difference(&listed) {
+            found.push(format!("{file} reaches {extension} past the door"));
+        }
+        for file in listed.difference(&reached) {
+            found.push(format!(
+                "{file} is listed above {extension} and reaches it no more"
+            ));
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
 /// The kernel's driver of a finished term names every part of each form
 /// it reads, in one pattern at least: the one its rule is handed the
 /// parts by. So a part added to a form does not compile there until the
@@ -1370,11 +1466,11 @@ fn the_oracle_and_the_rules_name_nothing_of_the_writer() {
 /// some parts reads those alone, beside the rule that reads them all.
 #[test]
 fn the_driver_names_every_part_of_a_form() {
-    let file = sources()
+    let text: String = sources()
         .into_iter()
-        .find(|file| name_of(file) == "luminus_kernel/src/rules/typing.rs")
-        .expect("the driver is read");
-    let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        .filter(|file| DRIVERS.contains(&name_of(file).as_str()))
+        .map(|file| strip(&std::fs::read_to_string(&file).expect("a source is read")))
+        .collect();
     let bytes = text.as_bytes();
     // Each form read with braces, and whether a pattern names every part.
     let mut whole: BTreeMap<String, bool> = BTreeMap::new();

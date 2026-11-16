@@ -489,11 +489,11 @@ pub enum Known {
     Nodes { natural: Target },
     /// A declared former of the library that the backend's table lays
     /// out (`language/compilation.md`, Layout), or that the rules of a
-    /// record in a cell read (`Memory`). The trust boundary its
+    /// record in a cell read (`MemoryFormer`). The trust boundary its
     /// declaration already is.
     Former {
         table: Option<Table>,
-        memory: Option<Memory>,
+        memory: Option<MemoryFormer>,
         /// Of the `Array`: the `List` and the `Content` its cells are,
         /// `List(Content(T))` of an `Array(T, n)` (`language/memory.md`,
         /// Arrays).
@@ -703,7 +703,7 @@ pub enum Table {
 /// What a declared former of `memory.lus` is to the rules of a record in
 /// a cell (`luminus_kernel`, `cells.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Memory {
+pub enum MemoryFormer {
     /// `Pointer(T)`, an address.
     Pointer,
     /// `Access(T, at, content, part)`, the right to use a cell.

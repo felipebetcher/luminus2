@@ -1022,6 +1022,7 @@ impl<'s> Elaboration<'s> {
 }
 
 impl<'s> Run<'s> for Elaboration<'s> {
+    type Extensions = luminus_kernel::Extensions;
     type Unknown = Unknown;
     /// None before the first place is said.
     type Place = Option<Place>;

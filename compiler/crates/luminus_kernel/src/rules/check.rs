@@ -41,7 +41,7 @@ pub struct Check<'s, R: Run<'s>> {
     pub(crate) given_last: Vec<crate::rules::value::Local<R::Unknown>>,
     /// While a layout is asked by `has_layout`, what it stopped at
     /// (`layout.rs`, `stuck_on`).
-    pub(crate) layout_stuck: Option<crate::rules::layout::Stuck<R::Unknown>>,
+    pub(crate) layout_stuck: Option<crate::rules::memory::layout::Stuck<R::Unknown>>,
 }
 
 /// The state of a check to come back to (`Check::checkpoint`).
@@ -57,7 +57,7 @@ pub struct Checkpoint<'s, U, P> {
     frame_taken: bool,
     frame_binder: Option<usize>,
     given_last: Vec<crate::rules::value::Local<U>>,
-    layout_stuck: Option<crate::rules::layout::Stuck<U>>,
+    layout_stuck: Option<crate::rules::memory::layout::Stuck<U>>,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
