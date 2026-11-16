@@ -84,7 +84,12 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the equalities it and the arithmetic share until nothing is new.
 - `expression`: the walk over an expression, each form asking the
   kernel's rule for it; the forms of a module of their own are walked
-  there.
+  there. A part where a type is expected is written by the rules of the
+  core (`RULES`), asked through the table (`extension.rs`, `written`).
+- `extension`: the table of the elaborator's rules, joined when the
+  compiler is built: the deciders by the role of a goal's head, and the
+  rules of a part where a type is expected, by the kind of its node and
+  by the role of the head of that type, in one stated order.
 - `front`: a part that gives a new value, bound in front of its
   statement.
 - `functions`: a function and a lambda.

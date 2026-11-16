@@ -75,13 +75,14 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{
     Argument, Asked, Binds, Expected, Fresh, Refusal, Shape, Sign, Standing, Subject, Typed, Value,
 };
-use luminus_syntax::{Children, Expression, Node, Postfix, Token};
+use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 use luminus_terms::{Class, Kind, Member, Read, Target, Unknown};
 
 use crate::call::{Callee, Entries, One, argument, hole, read_entries};
 use crate::casts::{cast_where_equal, transport};
 use crate::constructors::{Which, construct, construct_numbered, former_applied};
 use crate::elaboration::{Ck, Elab, Stop, blame, node as at_node, token as at_token};
+use crate::extension::{Stage, Table};
 use crate::front::{self, named};
 use crate::functions::{Before, function, lambda};
 use crate::marks::{Marking, marking};
@@ -425,159 +426,357 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
     }
 }
 
+/// The rules of the core: each form of the source where a type is
+/// expected of it, the rule of a part where a `Content` is expected,
+/// and a form no rule writes, found and fitted (`extension.rs`). The
+/// walk that asks them is `extension::written`, which names no form.
+pub(crate) const RULES: Table = Table::of("core")
+    // A lambda, a constructor and a tuple read the type expected of them:
+    // where it waits on an unknown, so does their walk.
+    .writes_at(Stage::First, NodeKind::Lambda, "waits for its type", waits)
+    .writes_at(
+        Stage::First,
+        NodeKind::Constructor,
+        "waits for its type",
+        waits,
+    )
+    .writes_at(
+        Stage::First,
+        NodeKind::UnnamedConstructor,
+        "waits for its type",
+        waits,
+    )
+    .writes_at(Stage::First, NodeKind::Tuple, "waits for its type", waits)
+    .writes_at(Stage::First, NodeKind::List, "waits for its type", waits)
+    .writes_at(
+        Stage::First,
+        NodeKind::Operand,
+        "a constructor called waits for its type",
+        constructor_waits,
+    )
+    .writes_at(
+        Stage::First,
+        NodeKind::Name,
+        "a function standing unapplied",
+        named_unapplied,
+    )
+    .writes_at(
+        Stage::First,
+        NodeKind::Operand,
+        "a function standing unapplied",
+        named_unapplied,
+    )
+    .expects(
+        Role::Content,
+        "a value where its content is expected",
+        initialized,
+    )
+    .writes(
+        NodeKind::Lambda,
+        "a lambda in a body lifted",
+        lifted_lambda_rule,
+    )
+    .writes(NodeKind::Lambda, "a lambda", lambda_rule)
+    .writes(
+        NodeKind::Function,
+        "a function in a body lifted",
+        lifted_function_rule,
+    )
+    .writes(
+        NodeKind::Function,
+        "a function of the kind expected",
+        function_rule,
+    )
+    .writes(
+        NodeKind::Marked,
+        "a function of a kind in a body lifted",
+        lifted_marked_rule,
+    )
+    .writes(NodeKind::Marked, "`constant e`", constant_rule)
+    .writes(
+        NodeKind::Constructor,
+        "a value by the name of its constructor",
+        constructor_rule,
+    )
+    .writes(
+        NodeKind::UnnamedConstructor,
+        "a value by the constructor with no name",
+        unnamed_rule,
+    )
+    .writes(
+        NodeKind::Operand,
+        "a constructor called",
+        constructor_called_rule,
+    )
+    .writes(NodeKind::Match, "a `match`", match_rule)
+    .writes(NodeKind::Hole, "a hole", hole_rule)
+    .writes(NodeKind::Block, "a block", block_rule)
+    .writes(NodeKind::Loop, "a loop", loop_rule)
+    .writes(NodeKind::Tuple, "a tuple", tuple_rule)
+    .writes(
+        NodeKind::Binders,
+        "a tuple type where a value is expected",
+        tuple_type_rule,
+    )
+    .writes(NodeKind::Number, "a number", number_rule)
+    .writes(NodeKind::Float, "a float", float_rule)
+    .writes(NodeKind::List, "a list", list_rule)
+    .writes(NodeKind::Product, "an operation", operation_rule)
+    .writes(NodeKind::Sum, "an operation", operation_rule)
+    .writes(NodeKind::Comparison, "an operation", operation_rule)
+    .otherwise("a part whose type is found, fitted", inferred_rule);
+
+/// What a rule of a part answers: the part, or none where it is not the
+/// rule's to write.
+type Written = Elab<Option<Typed<Unknown>>>;
+
 fn check_form<'s>(
     check: &mut Ck<'s>,
     node: Node,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
-    let statement = check.run().statement;
-    // A lambda, a constructor and a tuple read the type expected of them:
-    // where it waits on an unknown, so does their walk.
-    let takes_its_type = match statement.expression(node) {
-        Expression::Lambda { .. }
-        | Expression::Constructor { .. }
-        | Expression::UnnamedConstructor { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. } => true,
-        Expression::Operand { primary, .. } => matches!(
-            statement.expression(primary),
-            Expression::Constructor { .. }
-        ),
-        _ => false,
+    crate::extension::written(check, node, expected)
+}
+
+/// A part that reads the type expected of it waits where that type
+/// waits on an unknown.
+fn waits(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    let Some(on) = check.waits_on(expected.type_())? else {
+        return Ok(None);
     };
-    if takes_its_type && let Some(on) = check.waits_on(expected.type_())? {
-        let step = Step::Check { node, expected };
-        return postpone(check, step, Some(expected), on, at_node(node));
+    let step = Step::Check { node, expected };
+    postpone(check, step, Some(expected), on, at_node(node)).map(Some)
+}
+
+/// A constructor called reads the type expected of it, as `waits`.
+fn constructor_waits(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    if !constructor_called(check, node) {
+        return Ok(None);
     }
-    if let Some(member) = named_member(check, node)?
-        && let Some(typed) = unapplied(check, node, member, expected)?
+    waits(check, node, expected)
+}
+
+/// Whether an operand is a constructor and what follows it.
+fn constructor_called(check: &Ck<'_>, node: Node) -> bool {
+    let statement = check.run().statement;
+    matches!(
+        statement.expression(node),
+        Expression::Operand { primary, .. }
+            if matches!(statement.expression(primary), Expression::Constructor { .. })
+    )
+}
+
+/// A name or a path of a member, standing unapplied where a function is
+/// expected (`unapplied`).
+fn named_unapplied(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    match named_member(check, node)? {
+        Some(member) => unapplied(check, node, member, expected),
+        None => Ok(None),
+    }
+}
+
+fn lifted_lambda_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    let Expression::Lambda { parameters, body } = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    if !lifts(check) {
+        return Ok(None);
+    }
+    lifted_lambda(check, node, parameters, body, expected).map(Some)
+}
+
+fn lambda_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    let Expression::Lambda { parameters, body } = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    lambda(check, node, parameters, body, expected).map(Some)
+}
+
+fn lifted_function_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    if !matches!(
+        check.run().statement.expression(node),
+        Expression::Function { body: Some(_), .. }
+    ) || !lifts(check)
     {
-        return Ok(typed);
+        return Ok(None);
     }
-    if let Some(typed) = initialized(check, node, expected)? {
-        return Ok(typed);
-    }
-    match statement.expression(node) {
-        Expression::Lambda { parameters, body } if lifts(check) => {
-            lifted_lambda(check, node, parameters, body, expected)
-        }
-        Expression::Function { body: Some(_), .. } if lifts(check) => {
-            lifted_function(check, node, node, None, expected)
-        }
-        Expression::Marked { .. }
-            if lifts(check)
-                && matches!(
-                    marking(statement, node),
-                    Marking::Kind(_, function_node)
-                        if matches!(statement.expression(function_node), Expression::Function { body: Some(_), .. })
-                ) =>
-        {
-            let Marking::Kind(kind, function_node) = marking(statement, node) else {
-                return Err(luminus_kernel::Wrong::Malformed.into());
-            };
-            lifted_function(check, node, function_node, Some(kind), expected)
-        }
-        Expression::Lambda { parameters, body } => lambda(check, node, parameters, body, expected),
-        // A function with its binders written, its result too and no
-        // kind written, is of the kind of the type expected, as a lambda
-        // is (`language/theory.md`, Three kinds of function).
+    lifted_function(check, node, node, None, expected).map(Some)
+}
+
+/// A function with its binders written, its result too and no kind
+/// written, is of the kind of the type expected, as a lambda is
+/// (`language/theory.md`, Three kinds of function).
+fn function_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    if !matches!(
+        check.run().statement.expression(node),
         Expression::Function {
             body: Some(_),
             result: Some(_),
             ..
-        } => {
-            let kind = expected_kind(check, expected)?;
-            let written = function(check, node, kind, Before::Expected(expected.type_()))?;
-            checked(check, node, written.typed, expected)
         }
-        Expression::Constructor { name } => {
-            construct(check, node, expected, Which::Name(Some(name)), None)
-        }
-        Expression::UnnamedConstructor { entries } => {
-            construct(check, node, expected, Which::Name(None), Some(entries))
-        }
-        Expression::Operand { primary, .. }
-            if matches!(
-                statement.expression(primary),
-                Expression::Constructor { .. }
-            ) =>
-        {
-            construct_called(check, node, expected)
-        }
-        Expression::Match {
-            scrutinee,
-            branches,
-        } => {
-            let writes =
-                crate::loops::writing_part(check, node, (Some(expected), true), |check, asked| {
-                    match_(check, node, scrutinee, branches, asked)
-                })?;
-            match writes {
-                Some(typed) => Ok(typed),
-                None => match_(check, node, scrutinee, branches, expected),
-            }
-        }
-        Expression::Hole => hole(check, node, Some(expected)),
-        Expression::Block { items, has_value } => {
-            let writes =
-                crate::loops::writing_part(check, node, (Some(expected), true), |check, asked| {
-                    block(check, node, items, has_value, Some(asked))
-                })?;
-            match writes {
-                Some(typed) => Ok(typed),
-                None => block(check, node, items, has_value, Some(expected)),
-            }
-        }
-        Expression::Loop {
-            name,
-            invariants,
-            unbounded,
-            body,
-        } => crate::loops::loop_(
-            check,
-            node,
-            (name, invariants, unbounded, body),
-            Some(expected),
-        ),
-        Expression::Tuple { entries } => tuple(check, node, entries, expected),
-        // A tuple type is a type: where the type expected is no sort, a
-        // value is asked (`language/syntax.md`, Tuple types).
-        Expression::TupleType { .. } if !may_be_sort(check, expected.type_())? => {
-            Err(check.run_mut().error(
-                Code::TupleTypeWhereValueIsExpected,
-                at_node(node),
-                Message::new("a value of the type expected is asked here"),
-            ))
-        }
-        Expression::Number(token) => {
-            crate::literals::number(check, node, token, Some(expected), false)
-        }
-        Expression::Float(_) => crate::literals::float(check, node, Some(expected)),
-        Expression::List { items } => match crate::extension::written(check, node, expected)? {
-            Some(written) => Ok(written),
-            None => crate::literals::list(check, items, expected),
-        },
-        Expression::Array { .. } => match crate::extension::written(check, node, expected)? {
-            Some(written) => Ok(written),
-            None => check_inferred(check, node, expected),
-        },
-        Expression::Operation { operands, .. } => crate::operators::operation(
-            check,
-            node,
-            operands,
-            Some(expected),
-            crate::operators::Read::Value,
-        ),
-        Expression::Marked { .. } if matches!(marking(statement, node), Marking::Constant(_)) => {
-            computed(
-                check,
-                node,
-                marking(statement, node).operand(node),
-                Some(expected),
-            )
-        }
-        _ => check_inferred(check, node, expected),
+    ) {
+        return Ok(None);
     }
+    let kind = expected_kind(check, expected)?;
+    let written = function(check, node, kind, Before::Expected(expected.type_()))?;
+    checked(check, node, written.typed, expected).map(Some)
+}
+
+/// A function marked with its kind, with its body, in a body that lifts
+/// what it writes.
+fn lifted_marked_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    let statement = check.run().statement;
+    let Marking::Kind(kind, function_node) = marking(statement, node) else {
+        return Ok(None);
+    };
+    if !matches!(
+        statement.expression(function_node),
+        Expression::Function { body: Some(_), .. }
+    ) || !lifts(check)
+    {
+        return Ok(None);
+    }
+    lifted_function(check, node, function_node, Some(kind), expected).map(Some)
+}
+
+fn constant_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    let marked = marking(check.run().statement, node);
+    if !matches!(marked, Marking::Constant(_)) {
+        return Ok(None);
+    }
+    computed(check, node, marked.operand(node), Some(expected)).map(Some)
+}
+
+fn constructor_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    let Expression::Constructor { name } = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    construct(check, node, expected, Which::Name(Some(name)), None).map(Some)
+}
+
+fn unnamed_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    let Expression::UnnamedConstructor { entries } = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    construct(check, node, expected, Which::Name(None), Some(entries)).map(Some)
+}
+
+fn constructor_called_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    if !constructor_called(check, node) {
+        return Ok(None);
+    }
+    construct_called(check, node, expected).map(Some)
+}
+
+fn match_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    let Expression::Match {
+        scrutinee,
+        branches,
+    } = check.run().statement.expression(node)
+    else {
+        return Ok(None);
+    };
+    let writes =
+        crate::loops::writing_part(check, node, (Some(expected), true), |check, asked| {
+            match_(check, node, scrutinee, branches, asked)
+        })?;
+    match writes {
+        Some(typed) => Ok(Some(typed)),
+        None => match_(check, node, scrutinee, branches, expected).map(Some),
+    }
+}
+
+fn hole_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    hole(check, node, Some(expected)).map(Some)
+}
+
+fn block_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    let Expression::Block { items, has_value } = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    let writes =
+        crate::loops::writing_part(check, node, (Some(expected), true), |check, asked| {
+            block(check, node, items, has_value, Some(asked))
+        })?;
+    match writes {
+        Some(typed) => Ok(Some(typed)),
+        None => block(check, node, items, has_value, Some(expected)).map(Some),
+    }
+}
+
+fn loop_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    let Expression::Loop {
+        name,
+        invariants,
+        unbounded,
+        body,
+    } = check.run().statement.expression(node)
+    else {
+        return Ok(None);
+    };
+    crate::loops::loop_(
+        check,
+        node,
+        (name, invariants, unbounded, body),
+        Some(expected),
+    )
+    .map(Some)
+}
+
+fn tuple_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    let Expression::Tuple { entries } = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    tuple(check, node, entries, expected).map(Some)
+}
+
+/// A tuple type is a type: where the type expected is no sort, a value
+/// is asked (`language/syntax.md`, Tuple types).
+fn tuple_type_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    if may_be_sort(check, expected.type_())? {
+        return Ok(None);
+    }
+    Err(check.run_mut().error(
+        Code::TupleTypeWhereValueIsExpected,
+        at_node(node),
+        Message::new("a value of the type expected is asked here"),
+    ))
+}
+
+fn number_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    let Expression::Number(token) = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    crate::literals::number(check, node, token, Some(expected), false).map(Some)
+}
+
+fn float_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    crate::literals::float(check, node, Some(expected)).map(Some)
+}
+
+fn list_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    let Expression::List { items } = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    crate::literals::list(check, items, expected).map(Some)
+}
+
+fn operation_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    let Expression::Operation { operands, .. } = check.run().statement.expression(node) else {
+        return Ok(None);
+    };
+    crate::operators::operation(
+        check,
+        node,
+        operands,
+        Some(expected),
+        crate::operators::Read::Value,
+    )
+    .map(Some)
+}
+
+fn inferred_rule(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
+    check_inferred(check, node, expected).map(Some)
 }
 
 /// The member a name or a path stands for, read with nothing written;
@@ -936,11 +1135,7 @@ pub(crate) fn read_at(
 /// fixes, each taken at `T`. None where no `Content` is expected, where
 /// the part names a constructor of `Content`, and where it is a value of
 /// the `Content` expected.
-fn initialized(
-    check: &mut Ck<'_>,
-    node: Node,
-    expected: Expected<Unknown>,
-) -> Elab<Option<Typed<Unknown>>> {
+fn initialized(check: &mut Ck<'_>, node: Node, expected: Expected<Unknown>) -> Written {
     let weak = check.weak_head(expected.type_())?;
     let (Shape::Rigid(asked, Some(arguments)), _) = check.shape(weak)? else {
         return Ok(None);
@@ -968,9 +1163,16 @@ fn initialized(
         _ => None,
     };
     let takes_its_type = match constructor {
-        // `.Uninitialized` and `.Initialized(v)` are of `Content`.
+        // A constructor of `Content` names a value of it.
         Some(Some(name))
-            if matches!(statement.token_text(name), "Uninitialized" | "Initialized") =>
+            if check
+                .run()
+                .constructors(Some(block), member)
+                .is_some_and(|constructors| {
+                    constructors.iter().any(|constructor| {
+                        constructor.name.as_deref() == Some(statement.token_text(name))
+                    })
+                }) =>
         {
             return Ok(None);
         }

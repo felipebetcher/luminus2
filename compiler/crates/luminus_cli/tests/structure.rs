@@ -553,10 +553,6 @@ const DECIDERS: &[Decider] = &[
                 "sends a marked node to `marking`",
             ),
             (
-                "luminus_elaborator/src/expression.rs free check_form",
-                "sends a marked node to `marking`",
-            ),
-            (
                 "luminus_elaborator/src/signatures.rs free argument_holes",
                 "a walk of the syntax that looks through every prefix and reads none",
             ),
