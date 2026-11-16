@@ -19,7 +19,7 @@
 //! rustc keeps its trait solver apart from who runs it the same way, by
 //! a trait and no table of functions (`rustc_type_ir`, `Interner`).
 
-use luminus_terms::Term;
+use luminus_terms::{Form, Known, Term};
 
 use crate::rules::check::Check;
 use crate::rules::convert::{Mode, Next};
@@ -32,86 +32,180 @@ use crate::rules::value::{Arguments, ClosureNode, Environment, RigidNode, Value}
 /// What a rule of typing answers through the door.
 pub type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
-/// A subject beside the core, by the questions the core asks of it.
+/// What a rule gives where it applies, by the question of the core it
+/// answers.
+pub type Computes<'s, R> = fn(
+    &mut Check<'s, R>,
+    RigidNode,
+    &[Arguments],
+) -> Result<Option<Value<<R as Run<'s>>::Unknown>>, Wrong>;
+pub type CallType<'s, R> = fn(
+    &mut Check<'s, R>,
+    Value<<R as Run<'s>>::Unknown>,
+    &Telescope,
+) -> Rule<'s, Value<<R as Run<'s>>::Unknown>, R>;
+pub type Evaluates<'s, R> = fn(
+    &mut State<'s, <R as Run<'s>>::Unknown>,
+    &R,
+    ClosureNode,
+) -> Result<Control<<R as Run<'s>>::Unknown>, Wrong>;
+pub type Types<'s, R> =
+    fn(&mut Check<'s, R>, Term, Environment) -> Rule<'s, Typed<<R as Run<'s>>::Unknown>, R>;
+pub type Checks<'s, R> = fn(
+    &mut Check<'s, R>,
+    Term,
+    Environment,
+    Value<<R as Run<'s>>::Unknown>,
+) -> Rule<'s, Typed<<R as Run<'s>>::Unknown>, R>;
+pub type Same<'s, R> = fn(
+    &mut Check<'s, R>,
+    Value<<R as Run<'s>>::Unknown>,
+    Value<<R as Run<'s>>::Unknown>,
+    Mode,
+) -> Result<Next<<R as Run<'s>>::Unknown>, Wrong>;
+
+/// Whether a term is of a form a rule is about.
+pub type OfForm<'s, R> = for<'t> fn(&Form<'t, <R as Run<'s>>::Unknown>) -> bool;
+
+/// One rule of an extension: when it applies, and what it gives. The
+/// core reads the rules of every extension as one list, so what the
+/// kernel knows beside its own calculus is that list.
+#[allow(private_interfaces)]
+pub enum Rule_<'s, R: Run<'s>> {
+    /// A call of a declared function stated a known name computes.
+    Computes {
+        of: fn(&Known) -> bool,
+        to: Computes<'s, R>,
+    },
+    /// A call of a declared function stated a known name is typed
+    /// otherwise than by the result of its function type.
+    CallType {
+        of: fn(&Known) -> bool,
+        is: CallType<'s, R>,
+    },
+    /// A term of a form evaluates.
+    Evaluates {
+        form: OfForm<'s, R>,
+        to: Evaluates<'s, R>,
+    },
+    /// A finished term of a form has a type.
+    Types {
+        form: OfForm<'s, R>,
+        is: Types<'s, R>,
+    },
+    /// A finished term of a form with no type of its own is checked
+    /// against a type.
+    Checks {
+        form: OfForm<'s, R>,
+        against: Checks<'s, R>,
+    },
+    /// Two values at their weak heads, of these shapes, are compared.
+    Same {
+        shapes: fn(&Value<<R as Run<'s>>::Unknown>, &Value<<R as Run<'s>>::Unknown>) -> bool,
+        when: Same<'s, R>,
+    },
+}
+
+/// A subject beside the core: the list of its rules. The questions
+/// below are how the core asks the list; an extension writes none.
 #[allow(private_interfaces)]
 pub trait Extension<'s, R: Run<'s>> {
-    /// The value of a call of a declared function at runs of arguments:
-    /// none where the function is not the extension's, and of one that
-    /// is, the value it computes to, or none where the call is stuck.
-    /// Evaluation and conversion ask it of every such call
-    /// (`equation.rs`, `called_value`).
+    /// The rules of the extension.
+    fn rules<'a>() -> &'a [Rule_<'s, R>];
+
     fn computes(
-        _check: &mut Check<'s, R>,
-        _member: RigidNode,
-        _runs: &[Arguments],
+        check: &mut Check<'s, R>,
+        member: RigidNode,
+        runs: &[Arguments],
     ) -> Option<Result<Option<Value<R::Unknown>>, Wrong>> {
-        None
+        let known = check.known_name(member.global())?;
+        let to = Self::rules().iter().find_map(|rule| match rule {
+            Rule_::Computes { of, to } if of(&known) => Some(*to),
+            _ => None,
+        })?;
+        Some(to(check, member, runs))
     }
 
-    /// The type of a finished term whose form the extension has the rule
-    /// of: none for a term of any other form. The driver of a finished
-    /// term asks it (`typing.rs`, `infer_form`).
-    fn typed(
-        _check: &mut Check<'s, R>,
-        _term: Term,
-        _environment: Environment,
-    ) -> Option<Rule<'s, Typed<R::Unknown>, R>> {
-        None
-    }
-
-    /// A step of the evaluation of a term whose form the extension has
-    /// the rule of: its value, or what it waits for pushed and the term
-    /// to go on with. None for a term of any other form
-    /// (`evaluate.rs`, `enter`).
-    fn evaluates(
-        _state: &mut State<'s, R::Unknown>,
-        _run: &R,
-        _closure: ClosureNode,
-    ) -> Option<Result<Control<R::Unknown>, Wrong>> {
-        None
-    }
-
-    /// Whether two values at their weak heads are one, where both are
-    /// of a shape the extension has the rule of: the answer, or the pair
-    /// the answer is that of. None for any other two values
-    /// (`convert.rs`, the step of a pair).
-    fn same(
-        _check: &mut Check<'s, R>,
-        _left: Value<R::Unknown>,
-        _right: Value<R::Unknown>,
-        _mode: Mode,
-    ) -> Option<Result<Next<R::Unknown>, Wrong>> {
-        None
-    }
-
-    /// A finished term of a form the extension has the rule of, against
-    /// the type expected of it, where the form has no type of its own:
-    /// none for a term of any other form (`typing.rs`, `check`).
-    fn checked(
-        _check: &mut Check<'s, R>,
-        _term: Term,
-        _environment: Environment,
-        _expected: Value<R::Unknown>,
-    ) -> Option<Rule<'s, Typed<R::Unknown>, R>> {
-        None
-    }
-
-    /// The type of a call of `function`, whose binders `telescope` was
-    /// given, where a rule of the extension types it otherwise than by
-    /// the result of its function type: none for any other call
-    /// (`typing.rs`, `call_result`).
     fn call_type(
-        _check: &mut Check<'s, R>,
-        _function: Value<R::Unknown>,
-        _telescope: &Telescope,
+        check: &mut Check<'s, R>,
+        function: Value<R::Unknown>,
+        telescope: &Telescope,
     ) -> Option<Rule<'s, Value<R::Unknown>, R>> {
-        None
+        let known = match check.state.force(&check.run, function) {
+            Ok(Value::Rigid(rigid)) => {
+                check.known_name(check.state.region.rigids[rigid.0].global())?
+            }
+            Ok(_) => return None,
+            Err(wrong) => return Some(Err(wrong.into())),
+        };
+        let is = Self::rules().iter().find_map(|rule| match rule {
+            Rule_::CallType { of, is } if of(&known) => Some(*is),
+            _ => None,
+        })?;
+        Some(is(check, function, telescope))
+    }
+
+    fn evaluates(
+        state: &mut State<'s, R::Unknown>,
+        run: &R,
+        closure: ClosureNode,
+    ) -> Option<Result<Control<R::Unknown>, Wrong>> {
+        let form = state.form(run, closure.instance, closure.term);
+        let to = Self::rules().iter().find_map(|rule| match rule {
+            Rule_::Evaluates { form: of, to } if of(&form) => Some(*to),
+            _ => None,
+        })?;
+        Some(to(state, run, closure))
+    }
+
+    fn typed(
+        check: &mut Check<'s, R>,
+        term: Term,
+        environment: Environment,
+    ) -> Option<Rule<'s, Typed<R::Unknown>, R>> {
+        let form = luminus_terms::Read::form(check.run.root(), term);
+        let is = Self::rules().iter().find_map(|rule| match rule {
+            Rule_::Types { form: of, is } if of(&form) => Some(*is),
+            _ => None,
+        })?;
+        Some(is(check, term, environment))
+    }
+
+    fn checked(
+        check: &mut Check<'s, R>,
+        term: Term,
+        environment: Environment,
+        expected: Value<R::Unknown>,
+    ) -> Option<Rule<'s, Typed<R::Unknown>, R>> {
+        let form = luminus_terms::Read::form(check.run.root(), term);
+        let against = Self::rules().iter().find_map(|rule| match rule {
+            Rule_::Checks { form: of, against } if of(&form) => Some(*against),
+            _ => None,
+        })?;
+        Some(against(check, term, environment, expected))
+    }
+
+    fn same(
+        check: &mut Check<'s, R>,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+        mode: Mode,
+    ) -> Option<Result<Next<R::Unknown>, Wrong>> {
+        let when = Self::rules().iter().find_map(|rule| match rule {
+            Rule_::Same { shapes, when } if shapes(&left, &right) => Some(*when),
+            _ => None,
+        })?;
+        Some(when(check, left, right, mode))
     }
 }
 
 /// Two extensions are one: each question is asked of the first, then of
 /// the second.
 impl<'s, R: Run<'s>, A: Extension<'s, R>, B: Extension<'s, R>> Extension<'s, R> for (A, B) {
+    fn rules<'a>() -> &'a [Rule_<'s, R>] {
+        &[]
+    }
+
     fn computes(
         check: &mut Check<'s, R>,
         member: RigidNode,

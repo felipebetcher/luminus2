@@ -6,9 +6,9 @@
 use luminus_terms::{Binder, Form, Read, Term};
 
 use crate::rules::check::Check;
-use crate::rules::convert::{Mode, Next};
-use crate::rules::evaluate::{Control, State};
-use crate::rules::extension::{Extension, Rule};
+use crate::rules::convert::Next;
+use crate::rules::evaluate::Control;
+use crate::rules::extension::{Extension, Rule, Rule_};
 use crate::rules::run::{Run, Wrong};
 use crate::rules::typed::Typed;
 use crate::rules::value::{ClosureNode, Elimination, Environment, Value};
@@ -17,85 +17,88 @@ use crate::rules::value::{ClosureNode, Elimination, Environment, Value};
 pub struct Tuples;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
-    fn evaluates(
-        state: &mut State<'s, R::Unknown>,
-        run: &R,
-        closure: ClosureNode,
-    ) -> Option<Result<Control<R::Unknown>, Wrong>> {
-        let ClosureNode {
-            instance,
-            term,
-            environment,
-        } = closure;
-        match state.form(run, instance, term) {
-            Form::TupleType { .. } => Some(Ok(Control::Return(Value::TupleType(
-                state.region.closure(closure),
-            )))),
-            Form::Tuple { fields } => Some((|| {
-                let given = state.region.reserve(fields.len());
-                for (position, field) in fields.iter().enumerate() {
-                    let value = state.argument(run, instance, field, environment)?;
-                    state.region.give(given.start + position as u32, value);
-                }
-                Ok(Control::Return(state.region.tuple(given)))
-            })()),
-            Form::Projection { value, field } => {
-                state.eliminates_next(Elimination::Project(field));
-                Some(Ok(Control::Enter(ClosureNode {
-                    instance,
-                    term: value,
-                    environment,
-                })))
-            }
-            _ => None,
-        }
-    }
-
-    fn same(
-        check: &mut Check<'s, R>,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-        mode: Mode,
-    ) -> Option<Result<Next<R::Unknown>, Wrong>> {
-        match (left, right) {
-            (Value::TupleType(left), Value::TupleType(right)) => Some(
-                check
-                    .compare_binders(left, right, mode, false)
-                    .map(Next::Answer),
-            ),
-            (Value::Tuple(left), Value::Tuple(right)) => {
-                let (left, right) = (
-                    check.state.region.tuples[left.0].fields,
-                    check.state.region.tuples[right.0].fields,
-                );
-                Some(check.compare_calls(left, right, mode, None))
-            }
-            _ => None,
-        }
-    }
-
-    fn typed(
-        check: &mut Check<'s, R>,
-        term: Term,
-        environment: Environment,
-    ) -> Option<Rule<'s, Typed<R::Unknown>, R>> {
-        match check.run.root().form(term) {
-            Form::TupleType { .. } => Some(check.infer_tuple_type(term, environment)),
-            Form::Projection { .. } => Some(check.infer_projection(term, environment)),
-            _ => None,
-        }
-    }
-
-    fn checked(
-        check: &mut Check<'s, R>,
-        term: Term,
-        environment: Environment,
-        expected: Value<R::Unknown>,
-    ) -> Option<Rule<'s, Typed<R::Unknown>, R>> {
-        match check.run.root().form(term) {
-            Form::Tuple { .. } => Some(check.check_tuple(term, environment, expected)),
-            _ => None,
-        }
+    fn rules<'a>() -> &'a [Rule_<'s, R>] {
+        &[
+            Rule_::Evaluates {
+                form: |form| matches!(form, Form::TupleType { .. }),
+                to: |state, _, closure| {
+                    Ok(Control::Return(Value::TupleType(
+                        state.region.closure(closure),
+                    )))
+                },
+            },
+            Rule_::Evaluates {
+                form: |form| matches!(form, Form::Tuple { .. }),
+                to: |state, run, closure| {
+                    let Form::Tuple { fields } = state.form(run, closure.instance, closure.term)
+                    else {
+                        return Err(Wrong::Malformed);
+                    };
+                    let given = state.region.reserve(fields.len());
+                    for (position, field) in fields.iter().enumerate() {
+                        let value =
+                            state.argument(run, closure.instance, field, closure.environment)?;
+                        state.region.give(given.start + position as u32, value);
+                    }
+                    Ok(Control::Return(state.region.tuple(given)))
+                },
+            },
+            Rule_::Evaluates {
+                form: |form| matches!(form, Form::Projection { .. }),
+                to: |state, run, closure| {
+                    let Form::Projection { value, field } =
+                        state.form(run, closure.instance, closure.term)
+                    else {
+                        return Err(Wrong::Malformed);
+                    };
+                    state.eliminates_next(Elimination::Project(field));
+                    Ok(Control::Enter(ClosureNode {
+                        term: value,
+                        ..closure
+                    }))
+                },
+            },
+            Rule_::Same {
+                shapes: |left, right| {
+                    matches!((left, right), (Value::TupleType(_), Value::TupleType(_)))
+                },
+                when: |check, left, right, mode| {
+                    let (Value::TupleType(left), Value::TupleType(right)) = (left, right) else {
+                        return Err(Wrong::Malformed);
+                    };
+                    check
+                        .compare_binders(left, right, mode, false)
+                        .map(Next::Answer)
+                },
+            },
+            Rule_::Same {
+                shapes: |left, right| matches!((left, right), (Value::Tuple(_), Value::Tuple(_))),
+                when: |check, left, right, mode| {
+                    let (Value::Tuple(left), Value::Tuple(right)) = (left, right) else {
+                        return Err(Wrong::Malformed);
+                    };
+                    let (left, right) = (
+                        check.state.region.tuples[left.0].fields,
+                        check.state.region.tuples[right.0].fields,
+                    );
+                    check.compare_calls(left, right, mode, None)
+                },
+            },
+            Rule_::Types {
+                form: |form| matches!(form, Form::TupleType { .. }),
+                is: |check, term, environment| check.infer_tuple_type(term, environment),
+            },
+            Rule_::Types {
+                form: |form| matches!(form, Form::Projection { .. }),
+                is: |check, term, environment| check.infer_projection(term, environment),
+            },
+            Rule_::Checks {
+                form: |form| matches!(form, Form::Tuple { .. }),
+                against: |check, term, environment, expected| {
+                    check.check_tuple(term, environment, expected)
+                },
+            },
+        ]
     }
 }
 

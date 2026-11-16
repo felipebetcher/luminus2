@@ -19,50 +19,55 @@ pub(crate) mod rep;
 use luminus_terms::{Form, Known, Read, Term};
 
 use crate::rules::check::Check;
-use crate::rules::extension::{Extension, Rule};
+use crate::rules::extension::{Extension, Rule, Rule_};
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::Typed;
 use crate::rules::typing::Telescope;
-use crate::rules::value::{Arguments, Environment, RigidNode, Value};
+use crate::rules::value::{Arguments, Environment, Value};
 
 /// Memory, as the core asks it.
 pub struct Memory;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
-    fn computes(
-        check: &mut Check<'s, R>,
-        member: RigidNode,
-        runs: &[Arguments],
-    ) -> Option<Result<Option<Value<R::Unknown>>, Wrong>> {
-        match check.known_name(member.global())? {
-            Known::Layout => Some(check.layout_call(member, runs)),
-            Known::Rep { .. } => Some(check.rep_call(member, runs)),
-            Known::Outer => Some(check.outer_call(runs)),
-            _ => None,
-        }
-    }
-
-    fn typed(
-        check: &mut Check<'s, R>,
-        term: Term,
-        environment: Environment,
-    ) -> Option<Rule<'s, Typed<R::Unknown>, R>> {
-        match check.run.root().form(term) {
-            Form::Field { .. } => Some(check.infer_field(term, environment)),
-            Form::Cut { .. } => Some(check.infer_cut(term, environment)),
-            Form::Mend { .. } => Some(check.infer_mend(term, environment)),
-            Form::Array { .. } => Some(check.infer_array(term, environment)),
-            Form::Sized { .. } => Some(check.infer_sized(term, environment)),
-            _ => None,
-        }
-    }
-
-    fn call_type(
-        check: &mut Check<'s, R>,
-        function: Value<R::Unknown>,
-        telescope: &Telescope,
-    ) -> Option<Rule<'s, Value<R::Unknown>, R>> {
-        check.outer_result(function, telescope).transpose()
+    fn rules<'a>() -> &'a [Rule_<'s, R>] {
+        &[
+            Rule_::Computes {
+                of: |known| matches!(known, Known::Layout),
+                to: |check, member, runs| check.layout_call(member, runs),
+            },
+            Rule_::Computes {
+                of: |known| matches!(known, Known::Rep { .. }),
+                to: |check, member, runs| check.rep_call(member, runs),
+            },
+            Rule_::Computes {
+                of: |known| matches!(known, Known::Outer),
+                to: |check, _, runs| check.outer_call(runs),
+            },
+            Rule_::CallType {
+                of: |known| matches!(known, Known::Outer),
+                is: |check, _, telescope| check.outer_result(telescope),
+            },
+            Rule_::Types {
+                form: |form| matches!(form, Form::Field { .. }),
+                is: |check, term, environment| check.infer_field(term, environment),
+            },
+            Rule_::Types {
+                form: |form| matches!(form, Form::Cut { .. }),
+                is: |check, term, environment| check.infer_cut(term, environment),
+            },
+            Rule_::Types {
+                form: |form| matches!(form, Form::Mend { .. }),
+                is: |check, term, environment| check.infer_mend(term, environment),
+            },
+            Rule_::Types {
+                form: |form| matches!(form, Form::Array { .. }),
+                is: |check, term, environment| check.infer_array(term, environment),
+            },
+            Rule_::Types {
+                form: |form| matches!(form, Form::Sized { .. }),
+                is: |check, term, environment| check.infer_sized(term, environment),
+            },
+        ]
     }
 }
 
@@ -93,18 +98,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `NotAFieldAddress` where `field` is no address of a field.
-    fn outer_result(
-        &mut self,
-        function: Value<R::Unknown>,
-        telescope: &Telescope,
-    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
-        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
-            return Ok(None);
-        };
-        let global = self.state.region.rigids[rigid.0].global();
-        if self.known_name(global) != Some(Known::Outer) {
-            return Ok(None);
-        }
+    fn outer_result(&mut self, telescope: &Telescope) -> Rule<'s, Value<R::Unknown>, R> {
         let given = self.given(telescope);
         let field = self
             .state
@@ -116,7 +110,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::NotAFieldAddress.into());
         };
         match self.type_of_waiting(record)? {
-            Some(type_) => Ok(Some(type_)),
+            Some(type_) => Ok(type_),
             None => Err(Wrong::NotAFieldAddress.into()),
         }
     }
