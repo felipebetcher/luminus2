@@ -33,7 +33,7 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
         Command::Rules => {
             for rule in luminus_kernel::rules() {
                 written.push_str(&format!(
-                    "{:9} {:13} {:22} {}\n",
+                    "{:9} {:15} {:22} {}\n",
                     rule.extension, rule.question, rule.about, rule.name
                 ));
             }

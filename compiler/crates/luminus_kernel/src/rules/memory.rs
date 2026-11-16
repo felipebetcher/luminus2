@@ -32,7 +32,7 @@ use crate::rules::value::{
 pub struct Memory;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
-    const RULES: Table<'s, R> = Table::of("memory")
+    const RULES: Table<'s, R> = Table::<'s, R>::of("memory")
         // The address the field is at is entered, with the field
         // waiting for its value.
         .evaluates(
@@ -128,30 +128,14 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
             "the type of the record a field's address is of",
             |check, _, telescope| check.outer_result(telescope),
         )
-        .types(
-            Tag::Field,
-            "the address of a field",
-            |check, term, environment| check.infer_field(term, environment),
-        )
-        .types(
-            Tag::Cut,
-            "the cut of an access by field",
-            |check, term, environment| check.infer_cut(term, environment),
-        )
-        .types(
-            Tag::Mend,
-            "the mend of an access",
-            |check, term, environment| check.infer_mend(term, environment),
-        )
-        .types(
-            Tag::Array,
-            "an array where code runs",
-            |check, term, environment| check.infer_array(term, environment),
-        )
+        .types(Tag::Field, "the address of a field", Check::infer_field)
+        .types(Tag::Cut, "the cut of an access by field", Check::infer_cut)
+        .types(Tag::Mend, "the mend of an access", Check::infer_mend)
+        .types(Tag::Array, "an array where code runs", Check::infer_array)
         .types(
             Tag::Sized,
             "a list of cells seen as an array",
-            |check, term, environment| check.infer_sized(term, environment),
+            Check::infer_sized,
         );
 }
 

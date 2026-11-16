@@ -2,19 +2,21 @@
 //! mention of a declared name, a sort, and an unknown of the block in
 //! work.
 
-use luminus_terms::{Form, Tag};
+use luminus_terms::{Form, Read, Tag, Term};
 
+use crate::rules::check::Check;
 use crate::rules::evaluate::Control;
-use crate::rules::extension::{Extension, Table};
+use crate::rules::extension::{Extension, Rule, Table};
 use crate::rules::level::Found;
 use crate::rules::run::{Run, Wrong};
-use crate::rules::value::{ClosureNode, Flexible, FlexibleNode, Value};
+use crate::rules::typed::Typed;
+use crate::rules::value::{ClosureNode, Environment, Flexible, FlexibleNode, Value};
 
 /// The rules of the forms with no part.
 pub struct Atoms;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Atoms {
-    const RULES: Table<'s, R> = Table::of("atoms")
+    const RULES: Table<'s, R> = Table::<'s, R>::of("atoms")
         .evaluates(Tag::Variable, "a variable", |state, run, closure| {
             let Form::Variable(index) = state.form_at(run, closure) else {
                 return Err(Wrong::Malformed);
@@ -63,5 +65,64 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Atoms {
                     },
                 )))),
             })
-        });
+        })
+        .types(Tag::Variable, "a variable", Check::infer_variable)
+        .types(Tag::Mention, "a mention", Check::infer_mention)
+        .types(Tag::Sort, "a sort", Check::infer_sort)
+        .types(Tag::Unknown, "an unknown", Check::infer_unknown);
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// The type of a variable of a finished term.
+    fn infer_variable(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Form::Variable(index) = self.run.root().form(term) else {
+            return Err(Wrong::Malformed.into());
+        };
+        match self.state.lookup(environment, index)? {
+            Value::Local(local) => self.variable(Self::read_node(term, environment), local),
+            _ => Err(Wrong::Malformed.into()),
+        }
+    }
+
+    /// The type of a mention of a finished term.
+    fn infer_mention(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Form::Mention(target, _) = self.run.root().form(term) else {
+            return Err(Wrong::Malformed.into());
+        };
+        self.mention(Self::read_node(term, environment), target)
+    }
+
+    /// The type of a sort of a finished term.
+    fn infer_sort(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Form::Sort(class, site) = self.run.root().form(term) else {
+            return Err(Wrong::Malformed.into());
+        };
+        self.sort(Self::read_node(term, environment), class, site.is_none())
+    }
+
+    /// The type of an unknown. A finished term holds none; one of the
+    /// block in work has the type whoever runs the rules gave it.
+    fn infer_unknown(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Form::Unknown { unknown, .. } = self.run.root().form(term) else {
+            return Err(Wrong::Malformed.into());
+        };
+        let type_ = self.run.unknown_type(unknown).ok_or(Wrong::Malformed)?;
+        Ok(self.found(term, environment, type_, None))
+    }
 }

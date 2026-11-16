@@ -36,7 +36,7 @@ pub type Evaluates<'s, R> = fn(
     ClosureNode,
 ) -> Result<Control<<R as Run<'s>>::Unknown>, Wrong>;
 
-/// The type of a finished term of a form.
+/// The type found for a finished term of a form.
 pub type Types<'s, R> =
     fn(&mut Check<'s, R>, Term, Environment) -> Rule<'s, Typed<<R as Run<'s>>::Unknown>, R>;
 
@@ -47,6 +47,37 @@ pub type Checks<'s, R> = fn(
     Environment,
     Value<<R as Run<'s>>::Unknown>,
 ) -> Rule<'s, Typed<<R as Run<'s>>::Unknown>, R>;
+
+/// The term whose having a type of its own decides whether a term has
+/// one: none where it has none.
+pub type Alone<'s, R> = fn(&<R as Run<'s>>::Root, Term) -> Option<Term>;
+
+/// How a finished term of a form is typed.
+pub enum Typing<'s, R: Run<'s>> {
+    /// Its type is found.
+    Found(Types<'s, R>),
+    /// It has no type of its own: it is checked against the type
+    /// expected of it, and refused with `otherwise` where none is.
+    Against {
+        checks: Checks<'s, R>,
+        otherwise: Wrong,
+    },
+    /// It is checked against the type expected of it where one is, and
+    /// its type is found otherwise, where `alone` says it has one.
+    Either {
+        types: Types<'s, R>,
+        checks: Checks<'s, R>,
+        alone: Alone<'s, R>,
+    },
+}
+
+impl<'s, R: Run<'s>> Clone for Typing<'s, R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<'s, R: Run<'s>> Copy for Typing<'s, R> {}
 
 /// What a call of a declared function with no body computes to, where
 /// it computes.
@@ -126,8 +157,7 @@ const fn one<K: Copy, F: Copy, const N: usize>(
 pub struct Table<'s, R: Run<'s>> {
     extension: &'static str,
     evaluates: Slots<Tag, Evaluates<'s, R>, { Tag::COUNT }>,
-    types: Slots<Tag, Types<'s, R>, { Tag::COUNT }>,
-    checks: Slots<Tag, Checks<'s, R>, { Tag::COUNT }>,
+    typing: Slots<Tag, Typing<'s, R>, { Tag::COUNT }>,
     computes: Slots<KnownKind, Computes<'s, R>, { KnownKind::COUNT }>,
     call_type: Slots<KnownKind, CallType<'s, R>, { KnownKind::COUNT }>,
     same: Slots<ValueKind, Same<'s, R>, { ValueKind::COUNT }>,
@@ -143,8 +173,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         Self {
             extension,
             evaluates: [None; Tag::COUNT],
-            types: [None; Tag::COUNT],
-            checks: [None; Tag::COUNT],
+            typing: [None; Tag::COUNT],
             computes: [None; KnownKind::COUNT],
             call_type: [None; KnownKind::COUNT],
             same: [None; ValueKind::COUNT],
@@ -164,22 +193,51 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self
     }
 
-    /// With the rule that finds the type of a finished term of a form.
-    #[must_use]
-    pub const fn types(mut self, form: Tag, name: &'static str, rule: Types<'s, R>) -> Self {
+    /// With how a finished term of a form is typed.
+    const fn typing(mut self, form: Tag, name: &'static str, rule: Typing<'s, R>) -> Self {
         let rule = one(self.extension, form, form as usize, name, rule);
-        self.types = joined(self.types, rule);
+        self.typing = joined(self.typing, rule);
         self
     }
 
-    /// With the rule that checks a finished term of a form against a
-    /// type: one for a form with no type of its own, or whose type the
-    /// one expected decides.
+    /// With the rule that finds the type of a finished term of a form.
     #[must_use]
-    pub const fn checks(mut self, form: Tag, name: &'static str, rule: Checks<'s, R>) -> Self {
-        let rule = one(self.extension, form, form as usize, name, rule);
-        self.checks = joined(self.checks, rule);
-        self
+    pub const fn types(self, form: Tag, name: &'static str, rule: Types<'s, R>) -> Self {
+        self.typing(form, name, Typing::Found(rule))
+    }
+
+    /// With the rule that checks a finished term of a form with no type
+    /// of its own against the type expected of it. Where none is
+    /// expected the term is refused with `otherwise`.
+    #[must_use]
+    pub const fn checks(
+        self,
+        form: Tag,
+        name: &'static str,
+        otherwise: Wrong,
+        checks: Checks<'s, R>,
+    ) -> Self {
+        self.typing(form, name, Typing::Against { checks, otherwise })
+    }
+
+    /// With the two rules of a form whose terms are checked against the
+    /// type expected where one is, and have their type found otherwise,
+    /// where `alone` says so.
+    #[must_use]
+    pub const fn types_or_checks(
+        self,
+        form: Tag,
+        name: &'static str,
+        types: Types<'s, R>,
+        checks: Checks<'s, R>,
+        alone: Alone<'s, R>,
+    ) -> Self {
+        let rule = Typing::Either {
+            types,
+            checks,
+            alone,
+        };
+        self.typing(form, name, rule)
     }
 
     /// With the rule of what a call of a declared function stated a
@@ -222,8 +280,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     #[must_use]
     pub const fn with(mut self, other: Self) -> Self {
         self.evaluates = joined(self.evaluates, other.evaluates);
-        self.types = joined(self.types, other.types);
-        self.checks = joined(self.checks, other.checks);
+        self.typing = joined(self.typing, other.typing);
         self.computes = joined(self.computes, other.computes);
         self.call_type = joined(self.call_type, other.call_type);
         self.same = joined(self.same, other.same);
@@ -231,8 +288,8 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     }
 
     /// The table, where every form of a term has a rule that evaluates
-    /// it and one that types it or checks it; the build is refused
-    /// otherwise. `Tag::Branch` is the form of no term.
+    /// it and one that types it; the build is refused otherwise.
+    /// `Tag::Branch` is the form of no term.
     #[must_use]
     pub const fn whole(self) -> Self {
         let mut at = 0;
@@ -243,7 +300,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
                     "a form of a term has no rule that evaluates it"
                 );
                 assert!(
-                    self.types[at].is_some() || self.checks[at].is_some(),
+                    self.typing[at].is_some(),
                     "a form of a term has no rule that types it"
                 );
             }
@@ -261,13 +318,8 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     }
 
     #[inline]
-    pub(crate) fn typing(&self, form: Tag) -> Option<Types<'s, R>> {
-        self.types[form as usize].map(|slot| slot.rule)
-    }
-
-    #[inline]
-    pub(crate) fn checking(&self, form: Tag) -> Option<Checks<'s, R>> {
-        self.checks[form as usize].map(|slot| slot.rule)
+    pub(crate) fn typing_of(&self, form: Tag) -> Option<Typing<'s, R>> {
+        self.typing[form as usize].map(|slot| slot.rule)
     }
 
     #[inline]
@@ -288,26 +340,29 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     /// Every rule of the table, in the order of the kinds and, in a
     /// kind, of what the rules are about.
     pub fn listed(&self) -> Vec<Listed> {
-        fn kind<K: std::fmt::Debug, F, const N: usize>(
+        fn kind<K: std::fmt::Debug, F>(
             listed: &mut Vec<Listed>,
-            question: &'static str,
             about: &'static str,
-            slots: &Slots<K, F, N>,
+            slots: &[Option<Slot<K, F>>],
+            question: impl Fn(&F) -> &'static str,
         ) {
             listed.extend(slots.iter().flatten().map(|slot| Listed {
                 extension: slot.extension,
-                question,
+                question: question(&slot.rule),
                 about: format!("{about}{:?}", slot.about),
                 name: slot.name,
             }));
         }
         let mut listed = Vec::new();
-        kind(&mut listed, "evaluates", "", &self.evaluates);
-        kind(&mut listed, "types", "", &self.types);
-        kind(&mut listed, "checks", "", &self.checks);
-        kind(&mut listed, "computes", "call of ", &self.computes);
-        kind(&mut listed, "types a call", "call of ", &self.call_type);
-        kind(&mut listed, "compares", "two ", &self.same);
+        kind(&mut listed, "", &self.evaluates, |_| "evaluates");
+        kind(&mut listed, "", &self.typing, |typing| match typing {
+            Typing::Found(_) => "types",
+            Typing::Against { .. } => "checks",
+            Typing::Either { .. } => "types or checks",
+        });
+        kind(&mut listed, "call of ", &self.computes, |_| "computes");
+        kind(&mut listed, "call of ", &self.call_type, |_| "types a call");
+        kind(&mut listed, "two ", &self.same, |_| "compares");
         listed
     }
 }

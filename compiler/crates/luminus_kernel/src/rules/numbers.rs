@@ -80,7 +80,7 @@
 //! and O(1) for a list. Space: the result.
 
 use luminus_structures::natural;
-use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read, Tag, Target};
+use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read, Tag, Target, Term};
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::{Control, State};
@@ -88,15 +88,23 @@ use crate::rules::extension::{Extension, Table};
 use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed};
 use crate::rules::value::{
-    Arguments, ClosureNode, Elimination, Global, Head, Literal, LiteralNode, Neutral, Rigid,
-    RigidNode, Value,
+    Arguments, ClosureNode, Elimination, Environment, Global, Head, Literal, LiteralNode, Neutral,
+    Rigid, RigidNode, Value,
 };
+
+/// How the term of the type of a literal is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Written {
+    Mention,
+    Applied,
+    Other,
+}
 
 /// The rules of numbers in binary and of lists.
 pub struct Numbers;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Numbers {
-    const RULES: Table<'s, R> = Table::of("numbers")
+    const RULES: Table<'s, R> = Table::<'s, R>::of("numbers")
         .evaluates(Tag::Number, "a number", |state, run, closure| {
             state.number_written(run, closure).map(Control::Return)
         })
@@ -107,7 +115,14 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Numbers {
         )
         .evaluates(Tag::List, "a list", |state, run, closure| {
             state.list_written(run, closure).map(Control::Return)
-        });
+        })
+        .types(Tag::Number, "a number", Check::infer_literal)
+        .types(
+            Tag::Offset,
+            "a number more than a value",
+            Check::infer_literal,
+        )
+        .types(Tag::List, "a list", Check::infer_literal);
 }
 
 /// A value of a `Natural` read one layer deep: a closed part, and what
@@ -1252,6 +1267,105 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             | Numeric::Rational
             | Numeric::Float { .. }
             | Numeric::Other => Err(Wrong::NoNumber.into()),
+        }
+    }
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// The type of a number or of a list of a finished term: the type it
+    /// states, which its rule checks it against. Evaluation reads the
+    /// type as it is written, so the term of the type of a `Natural`
+    /// is the mention of the `type`, and that of a list the `type`
+    /// applied.
+    #[inline(never)]
+    fn infer_literal(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let (stated, number, items) = match self.run.root().form(term) {
+            Form::Number {
+                type_,
+                negative,
+                magnitude,
+            } => (type_, Some((negative, magnitude.to_vec())), Vec::new()),
+            // More than a value by a closed number above zero: both are of
+            // the `Natural`, and the number is written with no zero word
+            // at its high end.
+            Form::Offset { type_, by, rest } => {
+                if by.last().is_none_or(|high| *high == 0) {
+                    return Err(Wrong::Malformed.into());
+                }
+                (type_, Some((false, Vec::new())), vec![rest])
+            }
+            Form::List { type_, items } => (type_, None, items.iter().collect()),
+            _ => return Err(Wrong::Malformed.into()),
+        };
+        self.enter_type();
+        let sort = self.infer(stated, environment).map(|typed| typed.type_());
+        self.leave();
+        self.is_sort(sort?)?;
+        let type_ = self.evaluate(stated, environment)?;
+        let root = self.state.root;
+        let known = |check: &mut Self, term: Term| match check.run.root().form(term) {
+            Form::Mention(target, _) => {
+                let global = check.state.resolve(&check.run, root, target);
+                check.known_name(global)
+            }
+            _ => None,
+        };
+        let function = match self.run.root().form(stated) {
+            Form::Application { function, .. } => Some(function),
+            _ => None,
+        };
+        let written = if known(self, stated) == Some(Known::Natural) {
+            Written::Mention
+        } else if function.is_some_and(|function| known(self, function) == Some(Known::List)) {
+            Written::Applied
+        } else {
+            Written::Other
+        };
+        match number {
+            Some((negative, magnitude)) => {
+                let natural = self.numeric(type_)? == Numeric::Natural;
+                if natural && written != Written::Mention {
+                    return Err(Wrong::Malformed.into());
+                }
+                if let [rest] = items[..] {
+                    if !natural {
+                        return Err(Wrong::Malformed.into());
+                    }
+                    self.number_fits(type_, negative, &magnitude)?;
+                    // The number holds what its rest holds, read at the
+                    // whole number: the `.Successor`s it stands for write
+                    // no fields to place it under, and a place nearer the
+                    // root only refuses more.
+                    let mut rest = self.check(rest, environment, type_)?;
+                    let holding = rest.holding_taken();
+                    return Ok(self.found(term, environment, type_, holding));
+                }
+                let expected = self.expected(type_);
+                self.number(
+                    Self::read_node(term, environment),
+                    expected,
+                    negative,
+                    &magnitude,
+                )
+            }
+            None => {
+                if written != Written::Applied {
+                    return Err(Wrong::Malformed.into());
+                }
+                let expected = self.expected(type_);
+                self.list(
+                    Self::read_node(term, environment),
+                    expected,
+                    items.len(),
+                    |check, position, expected| {
+                        check.check(items[position], environment, expected.type_())
+                    },
+                )
+            }
         }
     }
 }

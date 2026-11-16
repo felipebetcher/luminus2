@@ -74,34 +74,21 @@
 //! of a binder.
 
 use luminus_terms::{
-    Binder, Bound, Class, Declaration, Default, Form, Kind, Kinded, Known, Name, Read,
-    SequenceStatement, Site, StatementCursor, Tag, Target, Term, Variable,
+    Binder, Bound, Class, Declaration, Default, Form, Kind, Kinded, Known, Name, Read, Site,
+    Target, Term, Variable,
 };
 
 use crate::rules::action::Verdict;
-use crate::rules::asked::Asked;
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
-use crate::rules::evaluate::Arm;
-use crate::rules::extension::law;
+use crate::rules::extension::{Typing, law};
 use crate::rules::level::Found;
-use crate::rules::matching::{
-    BranchPart, Hypothesis, Motive, Offer, Respects, RespectsPart, Taking,
-};
-use crate::rules::numbers::Numeric;
+use crate::rules::matching::Taking;
 use crate::rules::run::{Conversion, Differ, Part, Refusal, Run, Wrong};
 use crate::rules::shape::DefaultShape;
 use crate::rules::typed::{Expected, Over, Typed, Writing};
 use crate::rules::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
-
-/// How the term of the type of a literal is written.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Written {
-    Mention,
-    Applied,
-    Other,
-}
 
 /// The binders of a function type, or of a function, some given.
 #[derive(Clone, Copy, Debug)]
@@ -445,7 +432,7 @@ fn written_binders(written: &[(Option<Variable>, Binder)]) -> Vec<(Variable, Bin
 }
 
 /// A statement of a sequence of a finished term, with nothing borrowed.
-enum Statement {
+pub(crate) enum Statement {
     Bind {
         type_: Term,
         mark: Option<Class>,
@@ -3471,7 +3458,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A term the driver read, of the type a rule found for it, and what
     /// it holds that may not end.
-    fn found(
+    pub(crate) fn found(
         &mut self,
         term: Term,
         environment: Environment,
@@ -3481,23 +3468,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.typed(Self::read_node(term, environment), type_, holding, |_| term)
     }
 
-    /// Why the kernel's driver finds no type for a term of this form, but
-    /// checks it against one: a function and a tuple, whose binders and
-    /// fields a type gives. O(1).
-    fn checked_only<U>(form: &Form<'_, U>) -> Option<Wrong> {
-        match form {
-            Form::Function { .. } => Some(Wrong::FunctionUnexpected),
-            Form::Tuple { .. } => Some(Wrong::TupleUnexpected),
-            _ => None,
-        }
-    }
-
     /// Whether the kernel's driver finds the type of a part (`infer`), or
-    /// only checks it against one: a function and a tuple, and a sequence
-    /// that takes a value apart (`take_statement`) or whose result is one
-    /// of those. A driver that writes a part where the kernel's driver
-    /// infers binds it with its type where it is not. A loop down the
-    /// results of sequences: O(their statements).
+    /// only checks it against one, by how its form is typed
+    /// (`extension.rs`, `Typing`). A driver that writes a part where the
+    /// kernel's driver infers binds it with its type where it is not. A
+    /// loop down the terms a form says decide for it: O(their number).
     pub fn inferable(&self, part: &Typed<R::Unknown>) -> bool {
         self.inferable_term(part.term)
     }
@@ -3505,67 +3480,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// As `inferable`, of a term of the block in work.
     pub(crate) fn inferable_term(&self, mut term: Term) -> bool {
         loop {
-            let form = self.run.root().form(term);
-            if Self::checked_only(&form).is_some() {
-                return false;
+            match law::<R>().typing_of(self.run.root().tag(term)) {
+                Some(Typing::Found(_)) => return true,
+                Some(Typing::Either { alone, .. }) => match alone(self.run.root(), term) {
+                    Some(decides) => term = decides,
+                    None => return false,
+                },
+                Some(Typing::Against { .. }) | None => return false,
             }
-            let Form::Sequence { statements, result } = form else {
-                return true;
-            };
-            if statements
-                .iter()
-                .any(|statement| matches!(statement, SequenceStatement::Take { .. }))
-            {
-                return false;
-            }
-            term = result;
         }
     }
 
+    /// The type of a finished term, by the rule of its form.
     fn infer_form(
         &mut self,
         term: Term,
         environment: Environment,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let node = Self::read_node(term, environment);
-        let form = self.run.root().form(term);
-        if let Some(wrong) = Self::checked_only(&form) {
-            return Err(wrong.into());
-        }
-        match form {
-            Form::Cast { .. } => self.infer_cast(term, environment),
-            Form::Ap { .. } => self.infer_ap(term, environment),
-            Form::Decided { .. } => self.infer_decided(term, environment),
-            Form::Variable(index) => self.infer_variable(term, index, environment),
-            Form::Mention(target, _) => self.mention(node, target),
-            Form::Sort(class, site) => self.sort(node, class, site.is_none()),
-            // A finished term holds no unknown; one of the block in work
-            // has the type whoever runs the rules gave it.
-            // Where it stands is the builder's, which answers its type.
-            Form::Unknown { unknown, under: _ } => {
-                let type_ = self.run.unknown_type(unknown).ok_or(Wrong::Malformed)?;
-                Ok(self.found(term, environment, type_, None))
+        match law::<R>().typing_of(self.run.root().tag(term)) {
+            Some(Typing::Found(types) | Typing::Either { types, .. }) => {
+                types(self, term, environment)
             }
-            // Refused above (`checked_only`).
-            Form::Function { .. } | Form::Tuple { .. } => Err(Wrong::Malformed.into()),
-            Form::Number { .. } | Form::List { .. } | Form::Offset { .. } => {
-                self.infer_literal(term, environment)
-            }
-            // The forms an extension has the rule of.
-            Form::Field { .. }
-            | Form::Cut { .. }
-            | Form::Mend { .. }
-            | Form::Array { .. }
-            | Form::Sized { .. }
-            | Form::Projection { .. }
-            | Form::TupleType { .. } => match law::<R>().typing(self.run.root().tag(term)) {
-                Some(rule) => rule(self, term, environment),
-                None => Err(Wrong::Malformed.into()),
-            },
-            Form::Sequence { .. } => self.infer_sequence(term, environment),
-            Form::FunctionType { .. } => self.infer_function_type(term, environment, None),
-            Form::Application { .. } => self.infer_application(term, environment),
-            Form::Match { .. } => self.infer_match(term, environment),
+            Some(Typing::Against { otherwise, .. }) => Err(otherwise.into()),
+            None => Err(Wrong::Malformed.into()),
         }
     }
 
@@ -3646,117 +3583,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(self.typed(node, type_, None, |builder| builder.list(stated, &items)))
     }
 
-    /// The type of a number or of a list of a finished term: the type it
-    /// states, which its rule checks it against. Evaluation reads the
-    /// type as it is written, so the term of the type of a `Natural`
-    /// is the mention of the `type`, and that of a list the `type`
-    /// applied.
-    #[inline(never)]
-    fn infer_literal(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let (stated, number, items) = match self.run.root().form(term) {
-            Form::Number {
-                type_,
-                negative,
-                magnitude,
-            } => (type_, Some((negative, magnitude.to_vec())), Vec::new()),
-            // More than a value by a closed number above zero: both are of
-            // the `Natural`, and the number is written with no zero word
-            // at its high end.
-            Form::Offset { type_, by, rest } => {
-                if by.last().is_none_or(|high| *high == 0) {
-                    return Err(Wrong::Malformed.into());
-                }
-                (type_, Some((false, Vec::new())), vec![rest])
-            }
-            Form::List { type_, items } => (type_, None, items.iter().collect()),
-            _ => return Err(Wrong::Malformed.into()),
-        };
-        self.enter_type();
-        let sort = self.infer(stated, environment).map(|typed| typed.type_());
-        self.leave();
-        self.is_sort(sort?)?;
-        let type_ = self.evaluate(stated, environment)?;
-        let root = self.state.root;
-        let known = |check: &mut Self, term: Term| match check.run.root().form(term) {
-            Form::Mention(target, _) => {
-                let global = check.state.resolve(&check.run, root, target);
-                check.known_name(global)
-            }
-            _ => None,
-        };
-        let function = match self.run.root().form(stated) {
-            Form::Application { function, .. } => Some(function),
-            _ => None,
-        };
-        let written = if known(self, stated) == Some(Known::Natural) {
-            Written::Mention
-        } else if function.is_some_and(|function| known(self, function) == Some(Known::List)) {
-            Written::Applied
-        } else {
-            Written::Other
-        };
-        match number {
-            Some((negative, magnitude)) => {
-                let natural = self.numeric(type_)? == Numeric::Natural;
-                if natural && written != Written::Mention {
-                    return Err(Wrong::Malformed.into());
-                }
-                if let [rest] = items[..] {
-                    if !natural {
-                        return Err(Wrong::Malformed.into());
-                    }
-                    self.number_fits(type_, negative, &magnitude)?;
-                    // The number holds what its rest holds, read at the
-                    // whole number: the `.Successor`s it stands for write
-                    // no fields to place it under, and a place nearer the
-                    // root only refuses more.
-                    let mut rest = self.check(rest, environment, type_)?;
-                    let holding = rest.holding_taken();
-                    return Ok(self.found(term, environment, type_, holding));
-                }
-                let expected = self.expected(type_);
-                self.number(
-                    Self::read_node(term, environment),
-                    expected,
-                    negative,
-                    &magnitude,
-                )
-            }
-            None => {
-                if written != Written::Applied {
-                    return Err(Wrong::Malformed.into());
-                }
-                let expected = self.expected(type_);
-                self.list(
-                    Self::read_node(term, environment),
-                    expected,
-                    items.len(),
-                    |check, position, expected| {
-                        check.check(items[position], environment, expected.type_())
-                    },
-                )
-            }
-        }
-    }
-
-    /// The type of a variable of a finished term.
-    #[inline(never)]
-    fn infer_variable(
-        &mut self,
-        term: Term,
-        index: u32,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        match self.state.lookup(environment, index)? {
-            Value::Local(local) => self.variable(Self::read_node(term, environment), local),
-            _ => Err(Wrong::Malformed.into()),
-        }
-    }
-
     /// The rule of a variable: a local in scope, of the type of its
     /// binder, used where it stands. A run that writes writes the
     /// variable of the binder of the local (`Run::level_of`).
@@ -3781,547 +3607,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut typed = self.typed(node, type_, holding, |builder| builder.at(level));
         typed.made.frame = self.holds_frame(type_)?;
         Ok(typed)
-    }
-
-    /// The type of a sequence of a finished term where none is expected.
-    #[inline(never)]
-    fn infer_sequence(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let (sequence, result) = self.statements(term, environment, None)?;
-        let inside = sequence.inside();
-        let result = self.infer(result, inside)?;
-        self.sequence_ends(Self::read_node(term, environment), sequence, result)
-    }
-
-    /// The type of a call of a finished term.
-    #[inline(never)]
-    fn infer_application(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Application {
-            function,
-            arguments,
-        } = self.run.root().form(term)
-        else {
-            return Err(Wrong::Malformed.into());
-        };
-        let arguments: Vec<Term> = arguments.iter().collect();
-        let subject = self.subject();
-        let function = self.infer(function, environment)?;
-        self.call(
-            Self::read_node(term, environment),
-            function,
-            &subject,
-            arguments.len(),
-            |check, parameter| {
-                check.check(
-                    arguments[parameter.position],
-                    environment,
-                    parameter.expected.type_(),
-                )
-            },
-        )
-    }
-
-    /// The type of a `match` of a finished term.
-    #[inline(never)]
-    fn infer_match(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Match {
-            scrutinee,
-            motive,
-            branches,
-            default,
-            respects,
-        } = self.run.root().form(term)
-        else {
-            return Err(Wrong::Malformed.into());
-        };
-        let own: Vec<u32> = branches.iter().map(|(number, _)| number).collect();
-        let default = default.is_some();
-        let motive = self.run.root().branch_form(motive);
-        if motive.names.len() != 1 {
-            return Err(Wrong::BinderCount.into());
-        }
-        let motive = motive.body;
-        let subject = self.subject();
-        let scrutinee = self.infer(scrutinee, environment)?;
-        let mut read = Asked::new(usize::from(respects.is_some()));
-        let typed = self.eliminate(
-            Self::read_node(term, environment),
-            scrutinee,
-            &subject,
-            &own,
-            default,
-            |check, inside, _| Ok(Motive::Family(check.infer(motive, inside)?)),
-            |check, hypothesis| check.stated_hypothesis(term, None, &hypothesis),
-            |check, offer| check.branch(term, None, &offer),
-            |_, _| Wrong::MissingBranch.into(),
-            |check, asked| {
-                // A proof the term lacks is said by the rule of the part.
-                if matches!(asked, Respects::Proof { .. }) && respects.is_some() {
-                    read.ask(0)?;
-                }
-                check.stated_respects(term, &asked)
-            },
-        )?;
-        read.whole()?;
-        Ok(typed)
-    }
-
-    /// The type of a `cast` of a finished term.
-    #[inline(never)]
-    fn infer_cast(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Cast {
-            from,
-            to,
-            proof,
-            value,
-        } = self.run.root().form(term)
-        else {
-            return Err(Wrong::Malformed.into());
-        };
-        self.cast(
-            Self::read_node(term, environment),
-            |check| check.infer(from, environment),
-            |check| check.infer(to, environment),
-            |check| check.infer(proof, environment),
-            |check, asked| check.check(value, environment, asked.type_()),
-        )
-    }
-
-    /// The type of a decided hole of a finished term: its goal is read
-    /// where no local is visible, so the term reads nothing of the scope.
-    #[inline(never)]
-    fn infer_decided(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Decided {
-            goal,
-            locals,
-            certificate,
-        } = self.run.root().form(term)
-        else {
-            return Err(Wrong::Malformed.into());
-        };
-        let certificate = certificate.to_vec();
-        self.decided(
-            Self::read_node(term, environment),
-            |check| check.infer(goal, Environment::EMPTY),
-            locals,
-            &certificate,
-        )
-    }
-
-    /// The type of an `ap` of a finished term, apart as `infer_cast` is.
-    #[inline(never)]
-    fn infer_ap(&mut self, term: Term, environment: Environment) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Ap {
-            family,
-            left,
-            right,
-            proof,
-        } = self.run.root().form(term)
-        else {
-            return Err(Wrong::Malformed.into());
-        };
-        self.ap(
-            Self::read_node(term, environment),
-            |check| check.infer(family, environment),
-            |check, asked| check.check(left, environment, asked.type_()),
-            |check, asked| check.check(right, environment, asked.type_()),
-            |check| check.infer(proof, environment),
-        )
-    }
-
-    /// The branch of an arm of a `match` of a finished term, or of the
-    /// statement at a cursor of a sequence of one; none where the arm
-    /// has no branch.
-    fn branch_of(
-        &self,
-        term: Term,
-        statement: Option<StatementCursor>,
-        arm: Arm,
-    ) -> Result<Option<luminus_terms::Branch>, Wrong> {
-        let (branches, default) = match (self.run.root().form(term), statement) {
-            (
-                Form::Match {
-                    branches, default, ..
-                },
-                None,
-            ) => (branches, default),
-            (Form::Sequence { statements, .. }, Some(cursor)) => match statements.read(cursor) {
-                Some((
-                    SequenceStatement::Take {
-                        others, default, ..
-                    },
-                    _,
-                )) => (others, default),
-                _ => return Err(Wrong::Malformed),
-            },
-            _ => return Err(Wrong::Malformed),
-        };
-        Ok(match arm {
-            Arm::Constructor(number) => branches.get(number),
-            Arm::Default => default,
-            Arm::Motive | Arm::Respects => None,
-        })
-    }
-
-    /// A branch a rule offers, of a `match` of a finished term or of the
-    /// statement at a cursor of a sequence of one: it binds the fields
-    /// and the hypotheses offered, and its body has the type expected.
-    fn branch(
-        &mut self,
-        term: Term,
-        statement: Option<StatementCursor>,
-        offer: &Offer<'_, R::Unknown>,
-    ) -> Rule<'s, BranchPart<R::Unknown>, R> {
-        let branch = self.branch_of(term, statement, offer.arm)?;
-        let form = self
-            .run
-            .root()
-            .branch_form(branch.ok_or(Wrong::MissingBranch)?);
-        if form.names.len() != offer.fields.len() + offer.hypotheses.len()
-            || form.hypotheses.len() != offer.hypotheses.len()
-        {
-            return Err(Wrong::FieldCount.into());
-        }
-        let body = form.body;
-        Ok(BranchPart {
-            names: Vec::new(),
-            body: self.check(body, offer.inside, offer.expected.type_())?,
-        })
-    }
-
-    /// What a `match` of a finished term on a class of a quotient holds
-    /// of what the rule asks: its branch at a value, or the type of its
-    /// proof that related values give one value.
-    fn stated_respects(
-        &mut self,
-        term: Term,
-        respects: &Respects<'_, R::Unknown>,
-    ) -> Rule<'s, RespectsPart<R::Unknown>, R> {
-        match *respects {
-            Respects::Branch { field, environment } => {
-                let branch = self.branch_of(term, None, Arm::Constructor(0))?;
-                let branch = branch.ok_or(Wrong::MissingBranch)?;
-                Ok(RespectsPart::Branch(self.branch_at(
-                    branch,
-                    environment,
-                    &[field],
-                )?))
-            }
-            Respects::Proof { inside, .. } => {
-                let Form::Match {
-                    respects: Some(proof),
-                    ..
-                } = self.run.root().form(term)
-                else {
-                    return Err(Wrong::Fault(crate::rules::count::FaultKind::QuotientRead).into());
-                };
-                let form = self.run.root().branch_form(proof);
-                if form.names.len() != 3 || !form.hypotheses.is_empty() {
-                    return Err(Wrong::BinderCount.into());
-                }
-                let body = form.body;
-                Ok(RespectsPart::Proof(self.infer(body, inside)?))
-            }
-        }
-    }
-
-    /// The type a finished term states for a hypothesis a rule asks of:
-    /// the branch of the arm states it, or, for the constructor a
-    /// statement takes a value apart by, the statement.
-    fn stated_hypothesis(
-        &mut self,
-        term: Term,
-        statement: Option<StatementCursor>,
-        hypothesis: &Hypothesis<'_, R::Unknown>,
-    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
-        let taken = match (self.run.root().form(term), statement) {
-            (Form::Sequence { statements, .. }, Some(cursor)) => match statements.read(cursor) {
-                Some((
-                    SequenceStatement::Take {
-                        constructor,
-                        hypotheses,
-                        ..
-                    },
-                    _,
-                )) if hypothesis.arm == Arm::Constructor(constructor) => Some(hypotheses),
-                _ => None,
-            },
-            _ => None,
-        };
-        let stated = match taken {
-            Some(stated) => stated,
-            None => {
-                let branch = self.branch_of(term, statement, hypothesis.arm)?;
-                self.run
-                    .root()
-                    .branch_form(branch.ok_or(Wrong::MissingBranch)?)
-                    .hypotheses
-            }
-        };
-        // A default branch that states no hypothesis has none.
-        if hypothesis.arm == Arm::Default && stated.is_empty() {
-            return Ok(None);
-        }
-        if hypothesis.position >= stated.len() {
-            return Err(Wrong::FieldCount.into());
-        }
-        // The stated type is typed, and a type, before the rule compares
-        // it with its equation: conversion skips a part of it that is a
-        // proof, which no rule would read otherwise.
-        let type_ = stated.get(hypothesis.position);
-        let typed = self.infer(type_, hypothesis.inside)?;
-        self.is_sort(typed.type_())?;
-        Ok(Some(self.value(&typed)?))
-    }
-
-    /// The rule of a function type over a finished term. The kind the
-    /// term holds is stated: whoever wrote the term found it where the
-    /// source wrote none, and a type written back keeps the kind it had
-    /// before its parameters were given, which the rule would no longer
-    /// find. `builds` says the term is the type of a constructor, with
-    /// how many binders of its former it starts with.
-    pub(crate) fn infer_function_type(
-        &mut self,
-        term: Term,
-        environment: Environment,
-        builds: Option<usize>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        self.infer_function_type_levels(term, environment, builds)
-            .map(|(typed, _)| typed)
-    }
-
-    /// The rule of a function type over a finished term, with the level
-    /// of the sort of each binder.
-    pub(crate) fn infer_function_type_levels(
-        &mut self,
-        term: Term,
-        environment: Environment,
-        builds: Option<usize>,
-    ) -> Rule<'s, (Typed<R::Unknown>, Vec<Found>), R> {
-        let Form::FunctionType {
-            kind,
-            binders,
-            result,
-        } = self.run.root().form(term)
-        else {
-            return Err(Wrong::Malformed.into());
-        };
-        // A finished term states its kind.
-        let Kinded::Is(kind) = kind else {
-            return Err(Wrong::Malformed.into());
-        };
-        let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
-        let count = binders.len();
-        let (typed, _, levels) = self.function_type_levels(
-            Self::read_node(term, environment),
-            count,
-            Some(kind),
-            builds,
-            |check, position, inside| check.binder(binders[position], inside),
-            |check, position, inside, asked| check.default(binders[position], inside, asked),
-            |_, _, _| {},
-            |check, inside| check.infer(result, inside),
-        )?;
-        Ok((typed, levels))
-    }
-
-    /// The statements of a sequence of a finished term, each by its rule,
-    /// in a loop: the sequence they fill, and its result. One level of
-    /// nesting whatever their number. `expected` is the type of the
-    /// sequence where it is checked against one.
-    fn statements(
-        &mut self,
-        term: Term,
-        environment: Environment,
-        expected: Option<Expected<R::Unknown>>,
-    ) -> Rule<'s, (Sequence<R::Unknown>, Term), R> {
-        let Form::Sequence { statements, result } = self.run.root().form(term) else {
-            return Err(Wrong::Malformed.into());
-        };
-        let (slots, mut cursor) = (statements.slots() as usize, statements.start());
-        let mut sequence = self.sequence(Self::read_node(term, environment), expected, slots);
-        loop {
-            // The statement is read again from its place, so that nothing
-            // of the term is held while a rule runs.
-            let read: Option<(Statement, StatementCursor)> = match self.run.root().form(term) {
-                Form::Sequence { statements, .. } => {
-                    statements.read(cursor).map(|(statement, next)| {
-                        let statement = match statement {
-                            SequenceStatement::Bind {
-                                type_,
-                                mark,
-                                constant,
-                                value,
-                                ..
-                            } => Statement::Bind {
-                                type_,
-                                mark,
-                                constant,
-                                value,
-                            },
-                            SequenceStatement::Open { value, names } => Statement::Open {
-                                value,
-                                count: names.len(),
-                            },
-                            SequenceStatement::Join {
-                                type_, value, ends, ..
-                            } => match ends {
-                                luminus_terms::Ends::Order(order) => Statement::Join {
-                                    type_,
-                                    value,
-                                    order: Some(order.to_vec()),
-                                },
-                                luminus_terms::Ends::Unbounded => Statement::Join {
-                                    type_,
-                                    value,
-                                    order: None,
-                                },
-                                luminus_terms::Ends::Rest(_) => Statement::Label {
-                                    type_,
-                                    entry: value,
-                                },
-                            },
-                            SequenceStatement::Take {
-                                value,
-                                type_,
-                                constructor,
-                                names,
-                                others,
-                                default,
-                                ..
-                            } => Statement::Take {
-                                value,
-                                type_,
-                                constructor,
-                                count: names.len(),
-                                own: others.iter().map(|(number, _)| number).collect(),
-                                default: default.is_some(),
-                            },
-                        };
-                        (statement, next)
-                    })
-                }
-                _ => None,
-            };
-            let Some((statement, next)) = read else {
-                break;
-            };
-            self.state.step()?;
-            match statement {
-                Statement::Bind {
-                    type_,
-                    mark,
-                    constant,
-                    value,
-                } => {
-                    let inside = sequence.inside();
-                    let binding = self.bind_type(
-                        Self::read_node(term, inside),
-                        mark,
-                        constant,
-                        |check, inside| check.infer(type_, inside).map(Some),
-                    )?;
-                    let declared = binding.declared().ok_or(Wrong::Malformed)?;
-                    let inside = sequence.inside();
-                    let value = self.check(value, inside, declared)?;
-                    self.bind_value(&mut sequence, binding, value, None)?;
-                }
-                Statement::Join {
-                    type_,
-                    value,
-                    order,
-                } => {
-                    let inside = sequence.inside();
-                    let binding = self.join_begins(
-                        Self::read_node(term, inside),
-                        &mut sequence,
-                        None,
-                        |check, inside| check.infer(type_, inside),
-                    )?;
-                    let inside = sequence.inside();
-                    let value = self.check(value, inside, binding.type_())?;
-                    self.join_ends(&mut sequence, binding, value, order.as_deref())?;
-                }
-                Statement::Label { type_, entry } => {
-                    let inside = sequence.inside();
-                    let binding = self.label_begins(
-                        Self::read_node(term, inside),
-                        &mut sequence,
-                        None,
-                        |check, inside| check.infer(type_, inside),
-                    )?;
-                    let inside = sequence.inside();
-                    let entry = self.check(entry, inside, binding.expected().type_())?;
-                    self.label_ends(&mut sequence, binding, entry, |_, _, _| None)?;
-                }
-                Statement::Open { value, count } => {
-                    let inside = sequence.inside();
-                    let subject = self.subject();
-                    let value = self.infer(value, inside)?;
-                    self.open_statement(&mut sequence, value, &subject, count, |_, _, _| None)?;
-                }
-                Statement::Take {
-                    value,
-                    type_,
-                    constructor,
-                    count,
-                    own,
-                    default,
-                } => {
-                    let inside = sequence.inside();
-                    let subject = self.subject();
-                    let value = self.infer(value, inside)?;
-                    let mut fields = 0;
-                    // A statement that failed left its branches open: the
-                    // member is refused whole.
-                    self.take_statement(
-                        &mut sequence,
-                        value,
-                        &subject,
-                        constructor,
-                        &own,
-                        default,
-                        |check, inside, _| check.infer(type_, inside),
-                        |_, _, _| {
-                            fields += 1;
-                            None
-                        },
-                        |check, hypothesis| {
-                            check.stated_hypothesis(term, Some(cursor), &hypothesis)
-                        },
-                        |check, offer| check.branch(term, Some(cursor), &offer),
-                        |_, _| Wrong::MissingBranch.into(),
-                    )?;
-                    if fields != count {
-                        return Err(Wrong::FieldCount.into());
-                    }
-                }
-            }
-            cursor = next;
-        }
-        if sequence.names.given != sequence.names.slots {
-            return Err(Wrong::Malformed.into());
-        }
-        Ok((sequence, result))
     }
 
     /// One binder of a function or of a function type of a finished term,
@@ -4369,22 +3654,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         expected: Value<R::Unknown>,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
         R::walks(self, term, environment, Some(expected));
-        match self.run.root().form(term) {
-            Form::Function { .. } => {
-                return self.nested(|check| check.check_function(term, environment, expected));
-            }
-            // A form an extension has the rule of, which has no type of
-            // its own.
-            Form::Tuple { .. } => {
-                return self.nested(|check| match law::<R>().checking(Tag::Tuple) {
-                    Some(rule) => rule(check, term, environment, expected),
-                    None => Err(Wrong::Malformed.into()),
-                });
-            }
-            Form::Sequence { .. } => {
-                return self.nested(|check| check.check_sequence(term, environment, expected));
-            }
-            _ => {}
+        if let Some(Typing::Against { checks, .. } | Typing::Either { checks, .. }) =
+            law::<R>().typing_of(self.run.root().tag(term))
+        {
+            return self.nested(|check| checks(check, term, environment, expected));
         }
         let found = self.infer(term, environment)?;
         // The part found, at the type expected, by the one rule of a part
@@ -4393,79 +3666,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Ok(typed) => Ok(typed),
             Err(_) => Err(Wrong::Mismatch.into()),
         }
-    }
-
-    /// A function of a finished term against the type expected of it,
-    /// apart from `check` as the forms of `infer_form` are from it.
-    #[inline(never)]
-    fn check_function(
-        &mut self,
-        term: Term,
-        environment: Environment,
-        expected: Value<R::Unknown>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Function {
-            kind,
-            binders,
-            body,
-        } = self.run.root().form(term)
-        else {
-            return Err(Wrong::Malformed.into());
-        };
-        let Kinded::Is(kind) = kind else {
-            return Err(Wrong::Malformed.into());
-        };
-        let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
-        let count = binders.len();
-        let expected = self.expected(expected);
-        self.function(
-            Self::read_node(term, environment),
-            expected,
-            Some(kind),
-            count,
-            |check, position, inside, _| {
-                let part = check.binder(binders[position], inside)?;
-                let asked = check.value(&part.type_)?;
-                let asked = check.expected(asked);
-                let default = check.default(binders[position], inside, asked)?;
-                Ok(Binds::Written { part, default })
-            },
-            |_, _, _, _| {},
-            |check, inside, asked| check.check(body, inside, asked.type_()),
-        )
-    }
-
-    /// A sequence of a finished term against the type expected of it.
-    #[inline(never)]
-    fn check_sequence(
-        &mut self,
-        term: Term,
-        environment: Environment,
-        expected: Value<R::Unknown>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let asked = self.expected(expected);
-        let (sequence, result) = self.statements(term, environment, Some(asked))?;
-        let inside = sequence.inside();
-        let checked = self.check(result, inside, expected);
-        let result = match checked {
-            Ok(result) => result,
-            Err(refused) => {
-                let mut sequence = sequence;
-                for opened in sequence.opened.drain(..).rev() {
-                    match opened {
-                        Opened::Taking(taking) => self.take_ends(taking),
-                        Opened::Refined(before) => self.state.region.restore(before),
-                        // The member is refused whole: the label's body
-                        // ends as it is.
-                        Opened::Label(frame) => {
-                            let _ = self.label_frame_ends(frame);
-                        }
-                    }
-                }
-                return Err(refused);
-            }
-        };
-        self.sequence_ends(Self::read_node(term, environment), sequence, result)
     }
 
     /// The value of a term of the block in work under one more value

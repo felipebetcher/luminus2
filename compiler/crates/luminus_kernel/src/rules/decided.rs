@@ -30,33 +30,34 @@
 //! Time: the goal, the reading and the check of the certificate. Space:
 //! the problem read.
 
-use luminus_terms::Tag;
 use luminus_terms::arithmetic::Certificate;
+use luminus_terms::{Form, Read, Tag, Term};
 
 use crate::rules::asked::Asked;
 use crate::rules::certificate::refutes;
 use crate::rules::check::Check;
 use crate::rules::evaluate::Control;
-use crate::rules::extension::{Extension, Table};
+use crate::rules::extension::{Extension, Rule, Table};
 use crate::rules::judgment::{FactAsked, Judgment};
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::{Over, Typed};
-use crate::rules::value::{Head, Value};
+use crate::rules::value::{Environment, Head, Value};
 
 /// The rule of a hole the checker decided.
 pub struct Decided;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Decided {
     // A proof nothing opens.
-    const RULES: Table<'s, R> =
-        Table::of("decided").evaluates(Tag::Decided, "a decided proof", |state, _, closure| {
+    const RULES: Table<'s, R> = Table::<'s, R>::of("decided")
+        .evaluates(Tag::Decided, "a decided proof", |state, _, closure| {
             let closure = state.region.closure(closure);
             Ok(Control::Return(state.region.neutral(
                 Head::Decided(closure),
                 None,
                 None,
             )))
-        });
+        })
+        .types(Tag::Decided, "a decided proof", Check::infer_decided);
 }
 
 /// The binders of a closed goal opened: the types of its hypotheses, and
@@ -200,5 +201,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let holds = self.judge_type(judgment, part, &mut facts)?.is_none();
         let places = (0..types.len()).filter(|&place| read[place]).collect();
         Ok(holds.then_some(places))
+    }
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// The type of a decided hole of a finished term: its goal is read
+    /// where no local is visible, so the term reads nothing of the scope.
+    #[inline(never)]
+    fn infer_decided(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Form::Decided {
+            goal,
+            locals,
+            certificate,
+        } = self.run.root().form(term)
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        let certificate = certificate.to_vec();
+        self.decided(
+            Self::read_node(term, environment),
+            |check| check.infer(goal, Environment::EMPTY),
+            locals,
+            &certificate,
+        )
     }
 }

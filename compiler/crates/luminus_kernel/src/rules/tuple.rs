@@ -17,7 +17,7 @@ use crate::rules::value::{ClosureNode, Elimination, Environment, Value, ValueKin
 pub struct Tuples;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
-    const RULES: Table<'s, R> = Table::of("tuples")
+    const RULES: Table<'s, R> = Table::<'s, R>::of("tuples")
         .evaluates(Tag::TupleType, "a tuple type", |state, _, closure| {
             Ok(Control::Return(Value::TupleType(
                 state.region.closure(closure),
@@ -48,20 +48,17 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                 }))
             },
         )
-        .types(
-            Tag::TupleType,
-            "a tuple type",
-            |check, term, environment| check.infer_tuple_type(term, environment),
-        )
+        .types(Tag::TupleType, "a tuple type", Check::infer_tuple_type)
         .types(
             Tag::Projection,
             "the field of a tuple",
-            |check, term, environment| check.infer_projection(term, environment),
+            Check::infer_projection,
         )
         .checks(
             Tag::Tuple,
-            "a tuple against a tuple type",
-            |check, term, environment, expected| check.check_tuple(term, environment, expected),
+            "a tuple",
+            Wrong::TupleUnexpected,
+            Check::check_tuple,
         )
         .same(
             ValueKind::TupleType,

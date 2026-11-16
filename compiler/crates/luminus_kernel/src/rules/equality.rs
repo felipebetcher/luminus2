@@ -97,7 +97,7 @@ use crate::rules::value::{
 pub struct Casts;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Casts {
-    const RULES: Table<'s, R> = Table::of("casts")
+    const RULES: Table<'s, R> = Table::<'s, R>::of("casts")
         .evaluates(Tag::Cast, "a cast", |state, run, closure| {
             let Form::Cast {
                 from,
@@ -136,7 +136,9 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Casts {
                 proof: part(proof)?,
             };
             Ok(Control::Return(state.region.ap(node)))
-        });
+        })
+        .types(Tag::Cast, "a cast", Check::infer_cast)
+        .types(Tag::Ap, "an ap", Check::infer_ap);
 }
 
 type Answer<T> = Result<T, Wrong>;
@@ -1395,5 +1397,53 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(self.typed(node, type_, None, |builder| {
             builder.ap(parts[0], parts[1], parts[2], parts[3])
         }))
+    }
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// The type of a `cast` of a finished term.
+    #[inline(never)]
+    fn infer_cast(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Form::Cast {
+            from,
+            to,
+            proof,
+            value,
+        } = self.run.root().form(term)
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        self.cast(
+            Self::read_node(term, environment),
+            |check| check.infer(from, environment),
+            |check| check.infer(to, environment),
+            |check| check.infer(proof, environment),
+            |check, asked| check.check(value, environment, asked.type_()),
+        )
+    }
+
+    /// The type of an `ap` of a finished term, apart as `infer_cast` is.
+    #[inline(never)]
+    fn infer_ap(&mut self, term: Term, environment: Environment) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Form::Ap {
+            family,
+            left,
+            right,
+            proof,
+        } = self.run.root().form(term)
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        self.ap(
+            Self::read_node(term, environment),
+            |check| check.infer(family, environment),
+            |check, asked| check.check(left, environment, asked.type_()),
+            |check, asked| check.check(right, environment, asked.type_()),
+            |check| check.infer(proof, environment),
+        )
     }
 }
