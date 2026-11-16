@@ -576,14 +576,6 @@ const DECIDERS: &[Decider] = &[
         "luminus_elaborator/",
         &[
             (
-                "luminus_elaborator/src/rows.rs free match_rows",
-                "the scrutinee of a `match`, which the first split or name takes",
-            ),
-            (
-                "luminus_elaborator/src/rows.rs free bind_rows",
-                "the value a pattern opens, which the first split or name takes",
-            ),
-            (
                 "luminus_elaborator/src/rows.rs method branch",
                 "the scrutinee the default branch is given back, for the rows there",
             ),

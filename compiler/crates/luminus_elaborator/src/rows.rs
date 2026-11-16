@@ -71,7 +71,16 @@
 //! branch of its own, are written by the rule of a function type
 //! (`excluded`). The default branch is handed the scrutinee by its rule
 //! (`Offer::given_back`), so a row there that names it takes it from the
-//! rule. The rules reach `Equal` only through a mention, so the type of a
+//! rule, and a scrutinee that is a local is mentioned again where the
+//! name stands, as the kernel walks the term there.
+//!
+//! **Where the scrutinee is counted.** The scrutinee, and the value a
+//! pattern opens, is walked apart (`Check::walked_apart`), and the rows
+//! keep it so (`scrutinee_apart`): its uses count where it stands in the
+//! term written, in the subject of the split that looks at it or as the
+//! value of the binding of the name a row gives it, by the rule of a
+//! binding. So `match count { other { 0 } }` counts as `other = count; 0`.
+//! The rules reach `Equal` only through a mention, so the type of a
 //! hypothesis is the role `Equal`, whatever the file binds that name to
 //! (`expression.rs`, `role_mention`), and a branch that has one in a run
 //! that does not play it is LUS1004. A `match` on a class of a quotient that
@@ -265,7 +274,7 @@ pub(crate) fn match_rows<'s>(
         node,
         scrutinee,
         untaken: true,
-        root: Some(root.kept()),
+        root: Some(scrutinee_apart(root)?),
         order: None,
         from: Map::default(),
         taken: Map::default(),
@@ -320,7 +329,7 @@ pub(crate) fn bind_rows<'s>(
         node,
         scrutinee,
         untaken: true,
-        root: Some(root.kept()),
+        root: Some(scrutinee_apart(root)?),
         order: None,
         from: Map::default(),
         taken: Map::default(),
@@ -363,6 +372,14 @@ pub(crate) fn bind_rows<'s>(
         }
         false => rows.statements(check, writing, written),
     }
+}
+
+/// The scrutinee, as the rows keep it until a split or a name takes it:
+/// walked apart, so that its uses count where it stands then, or where
+/// nothing is counted. A part walked in a counted position of its own
+/// would leave its uses there, whatever the rows make of it.
+fn scrutinee_apart(root: Typed<Unknown>) -> Elab<luminus_kernel::Walked<Unknown>> {
+    root.walked().map_err(|_| Wrong::Misplaced.into())
 }
 
 impl Rows {

@@ -374,9 +374,10 @@ impl<U: Copy> Typed<U> {
 
     /// The part kept across the closures of a rule that takes it later,
     /// still taken only in the position it was made in (`Check::take`
-    /// refuses it elsewhere): the scrutinee the rows of a `match` hold
-    /// until a split or a name takes it. Whoever keeps a part so is
-    /// listed (`luminus_cli/tests/structure.rs`, `DECIDERS`).
+    /// refuses it elsewhere): the list a `Sized` sees as an array, which
+    /// stands where the `Sized` does. Whoever keeps a part so is listed
+    /// (`luminus_cli/tests/structure.rs`, `DECIDERS`). A part whose place
+    /// a later rule decides is walked apart instead.
     pub fn kept(self) -> Walked<U> {
         Walked {
             term: self.term,
