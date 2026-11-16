@@ -23,3 +23,14 @@ Is = type (n: Natural) {
 };
 value_of = function (n: Natural = _, is: Is(n)) -> Natural { match is { .IsZero { 0 } .IsOne { 1 } .IsTwo { 2 } } };
 indexed = function (is: Is(.Successor(.Zero))) -> value_of(is) == 1 { _ };
+// A branch is written under its fields probed again: a variable of the
+// search and the one of the writing are one binder, also in the terms a
+// branch closes over, as `.Make(n)` where `b` is refined. Here the range of
+// `natural(n)`, and a field whose type reads an earlier proof field.
+Byte = type { Make(n: u8), Other };
+byte_size = function (b: Byte) -> Natural { match b { .Make(n) { natural(n) + 1 } .Other { 0 } } };
+byte_below = ghost function (b: Byte) -> byte_size(b) < 257 { _ };
+Small = function (n: Natural, p: n < 5) -> proposition Type { n < 5 };
+Box = type { Make(n: Natural, p: n < 5, q: Small(n, p)), Other };
+box_size = function (b: Box) -> Natural { match b { .Make(n, _, _) { n } .Other { 0 } } };
+box_below = ghost function (b: Box) -> box_size(b) < 5 { _ };

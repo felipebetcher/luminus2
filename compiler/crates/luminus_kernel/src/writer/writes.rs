@@ -233,6 +233,16 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             binders.push((at, binder(type_)));
             let level = self.run.writing().builder.depth() - 1;
             naming.push((*local, level));
+            // A branch of a proof by cases is written under its fields
+            // probed again, each the variable of the search's field at
+            // one place of `outer`: the term reads either as the binder.
+            if let Some(&(_, place)) = outer.iter().find(|(named, _)| named == local) {
+                for &(alias, at) in outer {
+                    if at == place && alias != *local {
+                        naming.push((alias, level));
+                    }
+                }
+            }
         }
         for type_ in stated {
             let type_ = quote_closed(self, *type_, &naming)?;
