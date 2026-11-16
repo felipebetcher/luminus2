@@ -59,6 +59,24 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Functions {
                 state.apply(run, value, arguments)
             },
         )
+        .decides(
+            &[crate::rules::convert::Compared::Over],
+            &[crate::rules::convert::Compared::Over],
+            "two row types",
+            |check, left, right, mode, _| check.decide_rows(left, right, mode),
+        )
+        .decides(
+            &[crate::rules::convert::Compared::Over],
+            crate::rules::convert::Compared::BESIDE_OVER,
+            "a row type against a type",
+            |check, left, right, mode, _| check.decide_rows(left, right, mode),
+        )
+        .decides(
+            crate::rules::convert::Compared::BESIDE_OVER,
+            &[crate::rules::convert::Compared::Over],
+            "a type against a row type",
+            |check, left, right, mode, _| check.decide_rows(left, right, mode),
+        )
         .same(
             ValueKind::FunctionType,
             "two function types",

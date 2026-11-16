@@ -106,6 +106,54 @@ pub struct Numbers;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Numbers {
     const RULES: Table<'s, R> = Table::<'s, R>::of("numbers")
+        .decides(
+            &[crate::rules::convert::Compared::Natural],
+            &[crate::rules::convert::Compared::Natural],
+            "two numbers",
+            |check, left, right, mode, _| check.decide_literals(left, right, mode),
+        )
+        .decides(
+            &[crate::rules::convert::Compared::Natural],
+            crate::rules::convert::Compared::BESIDE_NATURAL,
+            "a number against a value",
+            |check, left, right, mode, _| check.decide_literals(left, right, mode),
+        )
+        .decides(
+            crate::rules::convert::Compared::BESIDE_NATURAL,
+            &[crate::rules::convert::Compared::Natural],
+            "a value against a number",
+            |check, left, right, mode, _| check.decide_literals(left, right, mode),
+        )
+        .decides(
+            &[crate::rules::convert::Compared::Word],
+            &[crate::rules::convert::Compared::Word],
+            "two words",
+            |check, left, right, mode, _| check.decide_literals(left, right, mode),
+        )
+        .decides(
+            &[crate::rules::convert::Compared::List],
+            &[crate::rules::convert::Compared::List],
+            "two lists",
+            |check, left, right, mode, _| check.decide_literals(left, right, mode),
+        )
+        .decides(
+            &[crate::rules::convert::Compared::List],
+            &[
+                crate::rules::convert::Compared::Rigid,
+                crate::rules::convert::Compared::Equal,
+            ],
+            "a list against a value written with a constructor",
+            |check, left, right, mode, _| check.decide_literals(left, right, mode),
+        )
+        .decides(
+            &[
+                crate::rules::convert::Compared::Rigid,
+                crate::rules::convert::Compared::Equal,
+            ],
+            &[crate::rules::convert::Compared::List],
+            "a value written with a constructor against a list",
+            |check, left, right, mode, _| check.decide_literals(left, right, mode),
+        )
         .evaluates(Tag::Number, "a number", |state, run, closure| {
             state.number_written(run, closure).map(Control::Return)
         })

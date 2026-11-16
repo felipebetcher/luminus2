@@ -227,6 +227,99 @@ pub enum Next<U> {
 
 type Answer<T> = Result<T, Wrong>;
 
+/// What a value at its weak head is to a comparison: what the rule
+/// that decides a pair is found by (`Table::decides`). It is finer
+/// than the shape of a value where one shape holds what different
+/// rules decide: a mention at its arguments that is an `Equal`, and a
+/// literal by what it is of. As written, nothing is opened, so an
+/// `Equal` is a mention as any other and a literal is `Other`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Compared {
+    Sort,
+    FunctionType,
+    Function,
+    Rigid,
+    Equal,
+    TupleType,
+    Tuple,
+    /// A variable, or a value that waits on one.
+    Waiting,
+    Over,
+    /// A number of the `Natural`, closed or more than a value.
+    Natural,
+    Word,
+    List,
+    Other,
+}
+
+impl Compared {
+    /// How many there are: a table by pair holds as many squared.
+    pub(crate) const COUNT: usize = Self::Other as usize + 1;
+
+    pub(crate) const WAITING: &'static [Self] = &[Self::Waiting];
+
+    /// Every head but one that waits and a number: what a value that
+    /// waits is compared with by its own rule.
+    pub(crate) const BESIDE_WAITING: &'static [Self] = &[
+        Self::Sort,
+        Self::FunctionType,
+        Self::Function,
+        Self::Rigid,
+        Self::Equal,
+        Self::TupleType,
+        Self::Tuple,
+        Self::Over,
+        Self::Word,
+        Self::List,
+        Self::Other,
+    ];
+
+    /// Every head an `Equal` is compared with by the rule of
+    /// equalities, but `Equal` itself: not one that waits, a number or
+    /// a list, which have rules of their own.
+    pub(crate) const BESIDE_EQUAL: &'static [Self] = &[
+        Self::Sort,
+        Self::FunctionType,
+        Self::Function,
+        Self::Rigid,
+        Self::TupleType,
+        Self::Tuple,
+        Self::Over,
+        Self::Word,
+        Self::Other,
+    ];
+
+    /// Every head a row type is compared with by the rule of rows, but
+    /// a row type itself.
+    pub(crate) const BESIDE_OVER: &'static [Self] = &[
+        Self::Sort,
+        Self::FunctionType,
+        Self::Function,
+        Self::Rigid,
+        Self::TupleType,
+        Self::Tuple,
+        Self::Word,
+        Self::List,
+        Self::Other,
+    ];
+
+    /// Every head but a number.
+    pub(crate) const BESIDE_NATURAL: &'static [Self] = &[
+        Self::Sort,
+        Self::FunctionType,
+        Self::Function,
+        Self::Rigid,
+        Self::Equal,
+        Self::TupleType,
+        Self::Tuple,
+        Self::Waiting,
+        Self::Over,
+        Self::Word,
+        Self::List,
+        Self::Other,
+    ];
+}
+
 /// The type found for each neutral that waits (`type_of_waiting`), in
 /// the order found. The region holds it and cuts it by length where a
 /// refinement or an attempt ends; what is inside is this module's
@@ -746,35 +839,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 });
             }
         }
-        if mode != Mode::AsWritten
-            && let Some(next) = self.compare_literals(left, right, mode)?
-        {
-            return Ok(next);
-        }
-        let waits = |value| matches!(value, Value::Local(_) | Value::Neutral(_));
-        match (waits(left), waits(right)) {
-            (true, true) => return self.compare_waiting(left, right, mode, fit),
-            (true, false) => return self.compare_with_waiting(left, right, mode, false),
-            (false, true) => return self.compare_with_waiting(right, left, mode, true),
-            (false, false) => {}
-        }
-        if mode != Mode::AsWritten
-            && let Some(answer) = self.compare_equalities(left, right, mode)?
-        {
-            return Ok(Next::Answer(answer));
-        }
-        // A row type against a function type, or another row type:
-        // binder by binder, then the two results.
-        if matches!((left, right), (Value::Over(_), _) | (_, Value::Over(_))) {
-            let answer = match (self.binders_of(left)?, self.binders_of(right)?) {
-                (Some(one), Some(other)) => {
-                    let mut compare =
-                        |check: &mut Self, one, other| check.compare(one, other, mode);
-                    self.telescopes_one(one, other, true, &mut compare)?
-                }
-                _ => self.different(),
-            };
-            return Ok(Next::Answer(answer));
+        // The rule of the two heads decides the pair: one read of the
+        // table, and no rule tried before another.
+        let opened = mode != Mode::AsWritten;
+        let heads = (self.compared(left, opened), self.compared(right, opened));
+        if let Some(rule) = law::<R>().deciding(heads.0, heads.1) {
+            return rule(self, left, right, mode, fit);
         }
         // Two values of one shape, by the rule of the shape.
         if left.kind() == right.kind()
@@ -783,6 +853,75 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return rule(self, left, right, mode, fit);
         }
         Ok(Next::Answer(self.different()))
+    }
+
+    /// What a value at its weak head is to a comparison (`Compared`).
+    /// O(1) beside the known name of a mention, read where the
+    /// comparison opens.
+    fn compared(&self, value: Value<R::Unknown>, opened: bool) -> Compared {
+        match value {
+            Value::Sort(..) => Compared::Sort,
+            Value::FunctionType(_) => Compared::FunctionType,
+            Value::Function(_) => Compared::Function,
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                match opened && self.equality_of(node).is_some() {
+                    true => Compared::Equal,
+                    false => Compared::Rigid,
+                }
+            }
+            Value::TupleType(_) => Compared::TupleType,
+            Value::Tuple(_) => Compared::Tuple,
+            Value::Local(_) | Value::Neutral(_) => Compared::Waiting,
+            Value::Over(_) => Compared::Over,
+            Value::Literal(literal) if opened => match self.state.region.literals[literal.0] {
+                LiteralNode::Natural { .. } | LiteralNode::Offset { .. } => Compared::Natural,
+                LiteralNode::Word { .. } => Compared::Word,
+                LiteralNode::List { .. } => Compared::List,
+            },
+            Value::Literal(_) | Value::Unknown(_) | Value::Suspended(_) => Compared::Other,
+        }
+    }
+
+    /// A pair one of whose values is a number or a list, which has a
+    /// rule of numbers (`compare_literals`).
+    pub(crate) fn decide_literals(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Next<R::Unknown>> {
+        self.compare_literals(left, right, mode)?
+            .ok_or(Wrong::Malformed)
+    }
+
+    /// A pair one of whose values is an `Equal` (`compare_equalities`).
+    pub(crate) fn decide_equalities(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Next<R::Unknown>> {
+        let answer = self.compare_equalities(left, right, mode)?;
+        Ok(Next::Answer(answer.ok_or(Wrong::Malformed)?))
+    }
+
+    /// A row type against a function type, or another row type: binder
+    /// by binder, then the two results.
+    pub(crate) fn decide_rows(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Next<R::Unknown>> {
+        let answer = match (self.binders_of(left)?, self.binders_of(right)?) {
+            (Some(one), Some(other)) => {
+                let mut compare = |check: &mut Self, one, other| check.compare(one, other, mode);
+                self.telescopes_one(one, other, true, &mut compare)?
+            }
+            _ => self.different(),
+        };
+        Ok(Next::Answer(answer))
     }
 
     /// Two sorts are one where their classes and their levels are; the
@@ -1673,7 +1812,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Two values that wait, a local or a neutral each.
-    fn compare_waiting(
+    pub(crate) fn compare_waiting(
         &mut self,
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
@@ -1872,7 +2011,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A value that waits against one that does not: the first is opened
     /// where it opens, and eta answers where it does not. `right` says
     /// the value that waits is the right one of the pair asked.
-    fn compare_with_waiting(
+    pub(crate) fn compare_with_waiting(
         &mut self,
         waiting: Value<R::Unknown>,
         other: Value<R::Unknown>,

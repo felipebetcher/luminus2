@@ -1077,6 +1077,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "how many kinds of a node there are: the size of a table by kind",
     ),
     (
+        "luminus_kernel/src/rules/convert.rs",
+        &["COUNT"],
+        "how many heads a comparison tells apart there are: the size of a table by pair",
+    ),
+    (
         "luminus_kernel/src/rules/value.rs",
         &["COUNT"],
         "how many shapes of a value, and how many eliminations, there are: the \
@@ -1523,6 +1528,11 @@ const WALKS: &[(&str, &str, &[&str])] = &[
         "luminus_kernel/src/rules/typing.rs",
         "method inferable_term",
         &["Form::", "Tag::"],
+    ),
+    (
+        "luminus_kernel/src/rules/convert.rs",
+        "method compare_heads",
+        &["Value::", "Head::", "LiteralNode::", "Elimination::"],
     ),
 ];
 

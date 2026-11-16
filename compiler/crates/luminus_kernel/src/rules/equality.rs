@@ -98,6 +98,24 @@ pub struct Casts;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Casts {
     const RULES: Table<'s, R> = Table::<'s, R>::of("casts")
+        .decides(
+            &[crate::rules::convert::Compared::Equal],
+            &[crate::rules::convert::Compared::Equal],
+            "two equalities",
+            |check, left, right, mode, _| check.decide_equalities(left, right, mode),
+        )
+        .decides(
+            &[crate::rules::convert::Compared::Equal],
+            crate::rules::convert::Compared::BESIDE_EQUAL,
+            "an equality against a type",
+            |check, left, right, mode, _| check.decide_equalities(left, right, mode),
+        )
+        .decides(
+            crate::rules::convert::Compared::BESIDE_EQUAL,
+            &[crate::rules::convert::Compared::Equal],
+            "a type against an equality",
+            |check, left, right, mode, _| check.decide_equalities(left, right, mode),
+        )
         .evaluates(Tag::Cast, "a cast", |state, run, closure| {
             let Form::Cast {
                 from,
