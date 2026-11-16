@@ -41,6 +41,7 @@ pub(crate) mod run;
 pub(crate) mod shape;
 pub(crate) mod spine;
 pub(crate) mod termination;
+pub(crate) mod tuple;
 pub(crate) mod typed;
 pub(crate) mod typing;
 pub(crate) mod unify;

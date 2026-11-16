@@ -154,6 +154,7 @@ use luminus_terms::{Declaration, Kinded, Known, OneKind, Polarity, Term};
 use crate::rules::arithmetic::Cancelled;
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
+use crate::rules::extension::Extension;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::spine::{DefinitionCalled, Spine, Stepped};
 use crate::rules::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
@@ -198,7 +199,7 @@ pub(crate) struct Comparing {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Mode {
+pub enum Mode {
     /// Definitions are opened as needed, and two calls of one definition
     /// are first tried as written.
     Lazy,
@@ -209,7 +210,7 @@ pub(crate) enum Mode {
 }
 
 /// What comparing one pair comes to.
-enum Next<U> {
+pub enum Next<U> {
     Answer(Conversion<U>),
     /// The answer is that of another pair, with `before` holding too.
     /// `keeps` says the pair is the one asked, opened: it is compared in
@@ -766,8 +767,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     _ => self.different(),
                 }
             }
-            (Value::TupleType(left), Value::TupleType(right)) => {
-                self.compare_binders(left, right, mode, false)?
+            // Two values of shapes an extension has the rule of.
+            (Value::TupleType(_), Value::TupleType(_)) | (Value::Tuple(_), Value::Tuple(_)) => {
+                return R::Law::same(self, left, right, mode).unwrap_or(Err(Wrong::Malformed));
             }
             (Value::Function(left), Value::Function(right)) => {
                 self.compare_functions(left, right, mode)?
@@ -818,13 +820,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.give_up(trial);
                 }
                 answer
-            }
-            (Value::Tuple(left), Value::Tuple(right)) => {
-                let (left, right) = (
-                    self.state.region.tuples[left.0].fields,
-                    self.state.region.tuples[right.0].fields,
-                );
-                return self.compare_calls(left, right, mode, None);
             }
             _ => self.different(),
         };
@@ -2470,7 +2465,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Compares the arguments of two calls of one rigid member; the last
     /// pair is left to the caller's loop.
-    fn compare_calls(
+    pub(crate) fn compare_calls(
         &mut self,
         left: Arguments,
         right: Arguments,
@@ -2713,7 +2708,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Two function types, or two tuple types: the same kind and count,
     /// each binder's mark and type under the same variables, then the
     /// results where they have one.
-    fn compare_binders(
+    pub(crate) fn compare_binders(
         &mut self,
         left: Closure,
         right: Closure,

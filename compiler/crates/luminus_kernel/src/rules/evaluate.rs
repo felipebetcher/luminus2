@@ -86,6 +86,7 @@ use std::sync::Arc;
 use luminus_structures::{GrowingStack, deeper};
 
 use crate::rules::collect::Visitor;
+use crate::rules::extension::Extension;
 use crate::rules::run::{Collection, Limits, Part, Run, Shortcuts, Wrong};
 use crate::rules::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
@@ -122,7 +123,7 @@ pub(crate) struct StateMark<'s, U> {
 }
 
 /// The state of one check, apart from who runs it.
-pub(crate) struct State<'s, U> {
+pub struct State<'s, U> {
     pub(crate) region: Region<U>,
     sources: Vec<SourceNode<'s>>,
     /// The reading of the block in work.
@@ -205,7 +206,7 @@ pub enum Arm {
 
 /// What the machine does next.
 #[derive(Clone, Copy)]
-enum Control<U> {
+pub enum Control<U> {
     /// Evaluates a term in an environment.
     Enter(ClosureNode),
     /// Gives a value to what waits for it, which may need it forced.
@@ -1447,6 +1448,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
+    /// What an elimination does to the value of the term entered next:
+    /// an extension pushes it before it answers `Control::Enter`.
+    pub(crate) fn eliminates_next(&mut self, elimination: Elimination) {
+        self.pending.push(Pending::Eliminate(elimination));
+    }
+
     /// One step of a term: its value, or what it waits for pushed and
     /// the term to go on with.
     fn enter<R: Run<'s, Unknown = U>>(
@@ -1477,19 +1484,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             ),
             Form::FunctionType { .. } => Value::FunctionType(self.region.closure(closure)),
             Form::Function { .. } => Value::Function(self.region.closure(closure)),
-            Form::TupleType { .. } => Value::TupleType(self.region.closure(closure)),
-            Form::Tuple { fields } => {
-                let given = self.region.reserve(fields.len());
-                for (position, field) in fields.iter().enumerate() {
-                    let value = self.argument(run, instance, field, environment)?;
-                    self.region.give(given.start + position as u32, value);
-                }
-                self.region.tuple(given)
-            }
-            Form::Projection { value, field } => {
-                self.pending
-                    .push(Pending::Eliminate(Elimination::Project(field)));
-                return Ok(Control::Enter(inside(value)));
+            // The forms an extension has the rule of.
+            Form::TupleType { .. } | Form::Tuple { .. } | Form::Projection { .. } => {
+                return R::Law::evaluates(self, run, closure).unwrap_or(Err(Wrong::Malformed));
             }
             Form::Field { at, type_, field } => {
                 let type_ = self.region.closure(inside(type_));

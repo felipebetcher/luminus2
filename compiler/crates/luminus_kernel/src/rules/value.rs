@@ -450,7 +450,7 @@ impl Arguments {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ClosureNode {
+pub struct ClosureNode {
     pub(crate) instance: Instance,
     pub(crate) term: Term,
     pub(crate) environment: Environment,

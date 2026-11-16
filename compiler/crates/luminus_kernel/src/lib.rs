@@ -9,7 +9,7 @@ pub use luminus_structures::Stacks;
 /// The law a block is written and admitted under: the core with the
 /// subjects beside it (`rules/extension.rs`). The kernel's own runs and
 /// an elaborator's name this one type.
-pub type Law = rules::memory::Memory;
+pub type Law = (rules::tuple::Tuples, rules::memory::Memory);
 
 pub use oracle::admit::{Admitted, AdmittedBlocks, Declared, Kernel, Refused, Shown};
 pub use oracle::facts::{Facts, Node, Ranks};

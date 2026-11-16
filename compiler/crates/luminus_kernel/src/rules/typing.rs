@@ -3527,7 +3527,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(wrong.into());
         }
         match form {
-            Form::Projection { .. } => self.infer_projection(term, environment),
             Form::Cast { .. } => self.infer_cast(term, environment),
             Form::Ap { .. } => self.infer_ap(term, environment),
             Form::Decided { .. } => self.infer_decided(term, environment),
@@ -3543,7 +3542,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             // Refused above (`checked_only`).
             Form::Function { .. } | Form::Tuple { .. } => Err(Wrong::Malformed.into()),
-            Form::TupleType { .. } => self.infer_tuple_type(term, environment),
             Form::Number { .. } | Form::List { .. } | Form::Offset { .. } => {
                 self.infer_literal(term, environment)
             }
@@ -3552,7 +3550,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             | Form::Cut { .. }
             | Form::Mend { .. }
             | Form::Array { .. }
-            | Form::Sized { .. } => R::Law::typed(self, term, environment)
+            | Form::Sized { .. }
+            | Form::Projection { .. }
+            | Form::TupleType { .. } => R::Law::typed(self, term, environment)
                 .unwrap_or_else(|| Err(Wrong::Malformed.into())),
             Form::Sequence { .. } => self.infer_sequence(term, environment),
             Form::FunctionType { .. } => self.infer_function_type(term, environment, None),
@@ -3735,30 +3735,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// The type of a tuple type of a finished term. Each form that holds
-    /// parts stands apart from the walk of the forms, as this one does,
-    /// so that the frame of that walk holds the locals of no form: the
-    /// walk nests once for each level of a term, and a build that is not
-    /// optimized gives every arm of a `match` its own place in the frame.
-    #[inline(never)]
-    fn infer_tuple_type(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::TupleType { binders } = self.run.root().form(term) else {
-            return Err(Wrong::Malformed.into());
-        };
-        let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
-        self.tuple_type(
-            Self::read_node(term, environment),
-            binders.len(),
-            |check, position, inside| check.binder(binders[position], inside),
-            |check, position, inside, asked| check.default(binders[position], inside, asked),
-            |_, _, _| {},
-        )
-    }
-
     /// The type of a variable of a finished term.
     #[inline(never)]
     fn infer_variable(
@@ -3810,21 +3786,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let inside = sequence.inside();
         let result = self.infer(result, inside)?;
         self.sequence_ends(Self::read_node(term, environment), sequence, result)
-    }
-
-    /// The type of a field of a value of a finished term.
-    #[inline(never)]
-    fn infer_projection(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Projection { value, field } = self.run.root().form(term) else {
-            return Err(Wrong::Malformed.into());
-        };
-        let subject = self.subject();
-        let value = self.infer(value, environment)?;
-        self.projection(Self::read_node(term, environment), value, &subject, field)
     }
 
     /// The type of a call of a finished term.
@@ -4357,7 +4318,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// One binder of a function or of a function type of a finished term,
     /// typed in the environment of the binders before it.
-    fn binder(
+    pub(crate) fn binder(
         &mut self,
         binder: Binder,
         inside: Environment,
@@ -4372,7 +4333,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The default of a binder of a finished term, which has the type of
     /// the binder where it is given.
-    fn default(
+    pub(crate) fn default(
         &mut self,
         binder: Binder,
         inside: Environment,
@@ -4404,8 +4365,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Form::Function { .. } => {
                 return self.nested(|check| check.check_function(term, environment, expected));
             }
+            // A form an extension has the rule of, which has no type of
+            // its own.
             Form::Tuple { .. } => {
-                return self.nested(|check| check.check_tuple(term, environment, expected));
+                return self.nested(|check| {
+                    R::Law::checked(check, term, environment, expected)
+                        .unwrap_or_else(|| Err(Wrong::Malformed.into()))
+                });
             }
             Form::Sequence { .. } => {
                 return self.nested(|check| check.check_sequence(term, environment, expected));
@@ -4458,33 +4424,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             },
             |_, _, _, _| {},
             |check, inside, asked| check.check(body, inside, asked.type_()),
-        )
-    }
-
-    /// A tuple of a finished term against the type expected of it.
-    #[inline(never)]
-    fn check_tuple(
-        &mut self,
-        term: Term,
-        environment: Environment,
-        expected: Value<R::Unknown>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Tuple { fields } = self.run.root().form(term) else {
-            return Err(Wrong::Malformed.into());
-        };
-        let fields: Vec<Term> = fields.iter().collect();
-        let expected = self.expected(expected);
-        self.tuple(
-            Self::read_node(term, environment),
-            expected,
-            fields.len(),
-            |check, parameter| {
-                check.check(
-                    fields[parameter.position],
-                    environment,
-                    parameter.expected.type_(),
-                )
-            },
         )
     }
 
