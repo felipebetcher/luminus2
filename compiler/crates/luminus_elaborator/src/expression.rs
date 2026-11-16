@@ -552,13 +552,25 @@ fn check_form<'s>(
             crate::literals::number(check, node, token, Some(expected), false)
         }
         Expression::Float(_) => crate::literals::float(check, node, Some(expected)),
-        Expression::List { items } => match crate::arrays::list(check, node, items, expected)? {
-            Some(array) => Ok(array),
-            None => crate::literals::list(check, items, expected),
-        },
-        Expression::Array { item, count } => {
-            match crate::arrays::repeated(check, node, item, count, expected)? {
-                Some(array) => Ok(array),
+        Expression::List { items } => {
+            match crate::deciders::translated(
+                check,
+                crate::deciders::SourceForm::List,
+                node,
+                expected,
+            )? {
+                Some(written) => Ok(written),
+                None => crate::literals::list(check, items, expected),
+            }
+        }
+        Expression::Array { .. } => {
+            match crate::deciders::translated(
+                check,
+                crate::deciders::SourceForm::Repeated,
+                node,
+                expected,
+            )? {
+                Some(written) => Ok(written),
                 None => check_inferred(check, node, expected),
             }
         }

@@ -395,6 +395,51 @@ pub(crate) type Decider = fn(&mut Ck<'_>, &Goal<'_>) -> Elab<Answer>;
 pub(crate) enum Writes {
     /// A goal whose head plays a role is proved by a decider.
     Proves { goal: Role, by: Decider },
+    /// A form of the source, where a type is expected of it, is written
+    /// by the extension: none where it is not the extension's to write,
+    /// and the next rule, or the core, writes it.
+    Translates { form: SourceForm, by: Translator },
+}
+
+/// A form of the source a rule of an extension is about.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SourceForm {
+    /// `[a, b, c]`.
+    List,
+    /// `[item; count]`.
+    Repeated,
+}
+
+/// A form of the source written at the type expected of it.
+pub(crate) type Translator = fn(
+    &mut Ck<'_>,
+    luminus_syntax::Node,
+    luminus_kernel::Expected<Unknown>,
+) -> Elab<Option<luminus_kernel::Typed<Unknown>>>;
+
+/// A form of the source as the first extension that takes it writes it,
+/// in the order of the lists; none where none does.
+pub(crate) fn translated(
+    check: &mut Ck<'_>,
+    form: SourceForm,
+    node: luminus_syntax::Node,
+    expected: luminus_kernel::Expected<Unknown>,
+) -> Elab<Option<luminus_kernel::Typed<Unknown>>> {
+    let mut rules = Vec::new();
+    Subjects::first::<()>(&mut |rule| {
+        if let Writes::Translates { form: of, by } = rule
+            && *of == form
+        {
+            rules.push(*by);
+        }
+        None
+    });
+    for by in rules {
+        if let Some(written) = by(check, node, expected)? {
+            return Ok(Some(written));
+        }
+    }
+    Ok(None)
 }
 
 /// A subject as the elaborator writes it: the list of its rules.
@@ -1319,7 +1364,9 @@ fn opened<'g>(
 fn played(check: &mut Ck<'_>, mentioned: luminus_kernel::Mentioned<'_>) -> Option<(Role, Decider)> {
     let block = mentioned.block?;
     Subjects::first(&mut |rule| {
-        let Writes::Proves { goal, by } = *rule;
+        let Writes::Proves { goal, by } = *rule else {
+            return None;
+        };
         let (played, member) = check.run_mut().role(goal)?;
         (member == mentioned.member && std::sync::Arc::ptr_eq(played, block)).then_some((goal, by))
     })

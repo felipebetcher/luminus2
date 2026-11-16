@@ -76,6 +76,29 @@ impl crate::deciders::Extension for Memory {
                 goal: Role::Kept,
                 by: crate::valid::kept,
             },
+            Writes::Translates {
+                form: crate::deciders::SourceForm::List,
+                by: |check, node, expected| {
+                    let statement = check.run().statement;
+                    let luminus_syntax::Expression::List { items } = statement.expression(node)
+                    else {
+                        return Ok(None);
+                    };
+                    crate::arrays::list(check, node, items, expected)
+                },
+            },
+            Writes::Translates {
+                form: crate::deciders::SourceForm::Repeated,
+                by: |check, node, expected| {
+                    let statement = check.run().statement;
+                    let luminus_syntax::Expression::Array { item, count } =
+                        statement.expression(node)
+                    else {
+                        return Ok(None);
+                    };
+                    crate::arrays::repeated(check, node, item, count, expected)
+                },
+            },
         ]
     }
 }
