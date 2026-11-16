@@ -45,6 +45,19 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         self.form(run, instance, term).parts(branch_form, part);
     }
 
+    /// Each part of a term, one level deep, with how many binders of
+    /// the term stand around it and what it is to the term.
+    pub(crate) fn parts_as<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        instance: Instance,
+        term: Term,
+        part: &mut dyn FnMut(Term, u32, luminus_terms::Role),
+    ) {
+        let branch_form = |branch| self.branch_form(run, instance, branch);
+        self.form(run, instance, term).parts_as(branch_form, part);
+    }
+
     /// What the term of a closure reads of its environment: each variable
     /// by its index there, with the field it is read by or `WHOLE`, in
     /// the order of the indices, a variable read whole once. None where

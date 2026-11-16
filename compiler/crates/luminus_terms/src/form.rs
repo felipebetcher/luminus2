@@ -1465,17 +1465,56 @@ pub enum Form<'t, U> {
     },
 }
 
+/// What a part of a term is to the term (`Form::parts_as`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Role {
+    /// A value that exists where the term runs: code runs it there.
+    Runs,
+    /// A value the checker alone reads: no code holds it.
+    Read,
+    /// A type.
+    Type,
+    /// A proof, or the type of one: no rule reads what it is.
+    Proof,
+}
+
 impl<'t, U> Form<'t, U> {
     /// Each part of a term of this form, one level deep, with how many
     /// binders of the term stand around it; `branch_form` opens a branch.
-    /// A variable, a mention, a sort and an unknown have none. This is
-    /// the one table of the parts of a form: whoever walks terms as
-    /// written goes through it, on a stack of its own.
+    /// A variable, a mention, a sort and an unknown have none.
     pub fn parts<'b>(
         self,
         branch_form: impl Fn(Branch) -> BranchForm<'b>,
         part: &mut dyn FnMut(Term, u32),
     ) {
+        self.parts_as(branch_form, &mut |term, under, _| part(term, under));
+    }
+
+    /// Each part of a term of this form, one level deep, with how many
+    /// binders of the term stand around it and what it is to the term
+    /// (`Role`); `branch_form` opens a branch. This is the one table of
+    /// the parts of a form: whoever walks terms as written goes through
+    /// it, on a stack of its own, and a walk that treats every form
+    /// alike by the roles of its parts names no form.
+    pub fn parts_as<'b>(
+        self,
+        branch_form: impl Fn(Branch) -> BranchForm<'b>,
+        part: &mut dyn FnMut(Term, u32, Role),
+    ) {
+        let inside_as = match self {
+            Self::Function { .. } => Role::Runs,
+            _ => Role::Type,
+        };
+        let branch = |branch: Branch, body: Role, part: &mut dyn FnMut(Term, u32, Role)| {
+            let mut parts = branch_form(branch).parts().peekable();
+            while let Some((term, under)) = parts.next() {
+                let role = match parts.peek() {
+                    Some(_) => Role::Proof,
+                    None => body,
+                };
+                part(term, under, role);
+            }
+        };
         match self {
             Self::Variable(_) | Self::Mention(..) | Self::Sort(..) | Self::Unknown { .. } => {}
             Self::FunctionType {
@@ -1490,19 +1529,19 @@ impl<'t, U> Form<'t, U> {
             } => {
                 for position in 0..binders.len() {
                     let binder = binders.get(position);
-                    part(binder.type_, position as u32);
+                    part(binder.type_, position as u32, Role::Type);
                     if let Default::Given(default) = binder.default {
-                        part(default, position as u32);
+                        part(default, position as u32, Role::Read);
                     }
                 }
-                part(inside, binders.len() as u32);
+                part(inside, binders.len() as u32, inside_as);
             }
             Self::TupleType { binders } => {
                 for position in 0..binders.len() {
                     let binder = binders.get(position);
-                    part(binder.type_, position as u32);
+                    part(binder.type_, position as u32, Role::Type);
                     if let Default::Given(default) = binder.default {
-                        part(default, position as u32);
+                        part(default, position as u32, Role::Read);
                     }
                 }
             }
@@ -1510,9 +1549,9 @@ impl<'t, U> Form<'t, U> {
                 function,
                 arguments,
             } => {
-                part(function, 0);
+                part(function, 0, Role::Runs);
                 for argument in arguments.iter() {
-                    part(argument, 0);
+                    part(argument, 0, Role::Runs);
                 }
             }
             Self::Match {
@@ -1522,15 +1561,13 @@ impl<'t, U> Form<'t, U> {
                 default,
                 respects,
             } => {
-                part(scrutinee, 0);
-                let branches = std::iter::once(motive)
-                    .chain(branches.iter().map(|(_, branch)| branch))
-                    .chain(default)
-                    .chain(respects);
-                for branch in branches {
-                    for (term, under) in branch_form(branch).parts() {
-                        part(term, under);
-                    }
+                part(scrutinee, 0, Role::Runs);
+                branch(motive, Role::Type, part);
+                for arm in branches.iter().map(|(_, arm)| arm).chain(default) {
+                    branch(arm, Role::Runs, part);
+                }
+                if let Some(respects) = respects {
+                    branch(respects, Role::Proof, part);
                 }
             }
             Self::Sequence { statements, result } => {
@@ -1538,13 +1575,13 @@ impl<'t, U> Form<'t, U> {
                 for statement in statements.iter() {
                     match statement {
                         SequenceStatement::Bind { type_, value, .. } => {
-                            part(type_, before);
-                            part(value, before);
+                            part(type_, before, Role::Type);
+                            part(value, before, Role::Runs);
                         }
-                        SequenceStatement::Open { value, .. } => part(value, before),
+                        SequenceStatement::Open { value, .. } => part(value, before, Role::Runs),
                         SequenceStatement::Join { type_, value, .. } => {
-                            part(type_, before);
-                            part(value, before + 1);
+                            part(type_, before, Role::Type);
+                            part(value, before + 1, Role::Runs);
                         }
                         SequenceStatement::Take {
                             value,
@@ -1553,56 +1590,56 @@ impl<'t, U> Form<'t, U> {
                             default,
                             ..
                         } => {
-                            part(value, before);
-                            part(type_, before);
+                            part(value, before, Role::Runs);
+                            part(type_, before, Role::Type);
                             for (type_, under) in statement.stated() {
-                                part(type_, before + under);
+                                part(type_, before + under, Role::Type);
                             }
                             for other in others.iter().map(|(_, other)| other).chain(default) {
-                                for (term, under) in branch_form(other).parts() {
-                                    part(term, before + under);
-                                }
+                                branch(other, Role::Runs, &mut |term, under, role| {
+                                    part(term, before + under, role);
+                                });
                             }
                         }
                     }
                     before += statement.slots();
                 }
-                part(result, before);
+                part(result, before, Role::Runs);
             }
             Self::Tuple { fields } => {
                 for field in fields.iter() {
-                    part(field, 0);
+                    part(field, 0, Role::Runs);
                 }
             }
-            Self::Projection { value, .. } => part(value, 0),
+            Self::Projection { value, .. } => part(value, 0, Role::Runs),
             Self::Field { at, type_, .. } => {
-                part(at, 0);
-                part(type_, 0);
+                part(at, 0, Role::Runs);
+                part(type_, 0, Role::Type);
             }
             Self::Cut { access, pieces } => {
-                part(access, 0);
-                part(pieces, 0);
+                part(access, 0, Role::Runs);
+                part(pieces, 0, Role::Read);
             }
             Self::Mend {
                 type_,
                 shell,
                 pieces,
             } => {
-                part(type_, 0);
-                part(shell, 0);
+                part(type_, 0, Role::Type);
+                part(shell, 0, Role::Runs);
                 for piece in pieces.iter() {
-                    part(piece, 0);
+                    part(piece, 0, Role::Runs);
                 }
             }
-            Self::Number { type_, .. } => part(type_, 0),
+            Self::Number { type_, .. } => part(type_, 0, Role::Type),
             Self::Offset { type_, rest, .. } => {
-                part(type_, 0);
-                part(rest, 0);
+                part(type_, 0, Role::Type);
+                part(rest, 0, Role::Read);
             }
             Self::List { type_, items } => {
-                part(type_, 0);
+                part(type_, 0, Role::Type);
                 for item in items.iter() {
-                    part(item, 0);
+                    part(item, 0, Role::Read);
                 }
             }
             Self::Array {
@@ -1611,10 +1648,10 @@ impl<'t, U> Form<'t, U> {
                 items,
                 ..
             } => {
-                part(type_, 0);
-                part(cells, 0);
+                part(type_, 0, Role::Type);
+                part(cells, 0, Role::Read);
                 for item in items.iter() {
-                    part(item, 0);
+                    part(item, 0, Role::Runs);
                 }
             }
             Self::Sized {
@@ -1623,9 +1660,10 @@ impl<'t, U> Form<'t, U> {
                 length,
                 statement,
             } => {
-                for term in [type_, cells, length, statement] {
-                    part(term, 0);
-                }
+                part(type_, 0, Role::Type);
+                part(cells, 0, Role::Read);
+                part(length, 0, Role::Proof);
+                part(statement, 0, Role::Proof);
             }
             Self::Cast {
                 from,
@@ -1633,9 +1671,10 @@ impl<'t, U> Form<'t, U> {
                 proof,
                 value,
             } => {
-                for term in [from, to, proof, value] {
-                    part(term, 0);
-                }
+                part(from, 0, Role::Type);
+                part(to, 0, Role::Type);
+                part(proof, 0, Role::Proof);
+                part(value, 0, Role::Runs);
             }
             Self::Ap {
                 family,
@@ -1644,10 +1683,10 @@ impl<'t, U> Form<'t, U> {
                 proof,
             } => {
                 for term in [family, left, right, proof] {
-                    part(term, 0);
+                    part(term, 0, Role::Proof);
                 }
             }
-            Self::Decided { goal, .. } => part(goal, 0),
+            Self::Decided { goal, .. } => part(goal, 0, Role::Proof),
         }
     }
 

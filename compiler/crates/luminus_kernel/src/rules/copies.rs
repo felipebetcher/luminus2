@@ -612,34 +612,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Part2 { term, environment } = part;
         let at = |term| Part2 { term, environment };
         match self.state.form(&self.run, instance, term) {
-            Form::Variable(_)
-            | Form::Mention(..)
-            | Form::Sort(..)
-            | Form::FunctionType { .. }
-            | Form::TupleType { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Sized { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Unknown { .. } => {}
             Form::Function { kind, .. } => {
                 // A lambda that runs is code; any other is not.
                 if kind == Kinded::Is(Kind::Runs) {
                     return self.copy_lambda(layout, instance, part, parts);
                 }
             }
-            Form::Tuple { fields } => parts.extend(fields.iter().map(at)),
-            Form::Projection { value, .. } => parts.push(at(value)),
-            Form::Field { at: address, .. } => parts.push(at(address)),
-            Form::Cut { access, .. } => parts.push(at(access)),
-            Form::Mend { shell, pieces, .. } => {
-                parts.push(at(shell));
-                parts.extend(pieces.iter().map(at));
-            }
-            Form::Cast { value, .. } => parts.push(at(value)),
-            Form::Array { items, .. } => parts.extend(items.iter().map(at)),
             Form::Application {
                 function,
                 arguments,
@@ -732,6 +710,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 };
                 return self.copy_sequence(layout, instance, environment, &sequence, parts);
             }
+            // A term of any other form runs its parts that run, and no
+            // other (`Form::parts_as`): the walk names none of them.
+            _ => self
+                .state
+                .parts_as(&self.run, instance, term, &mut |part, _, role| {
+                    if role == luminus_terms::Role::Runs {
+                        parts.push(at(part));
+                    }
+                }),
         }
         Ok(None)
     }
