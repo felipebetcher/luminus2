@@ -32,6 +32,8 @@ pub enum Command {
     /// `dump core`, with the arguments of `check`.
     DumpCore(Check),
     Codes,
+    /// EXPERIMENT: lists the native rules of the kernel.
+    Rules,
 }
 
 /// The arguments of `check`.
@@ -65,6 +67,7 @@ pub fn read(arguments: &[String]) -> Result<Command, WrongUse> {
     match command.as_str() {
         "codes" if rest.is_empty() => Ok(Command::Codes),
         "codes" => wrong("`codes` takes no argument".to_owned()),
+        "rules" => Ok(Command::Rules),
         "dump" => match rest.split_first() {
             Some((core, rest)) if core == "core" => Ok(Command::DumpCore(checked(rest)?)),
             _ => wrong("`dump` takes `core`".to_owned()),

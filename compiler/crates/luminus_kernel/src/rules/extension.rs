@@ -74,36 +74,57 @@ pub type OfForm<'s, R> = for<'t> fn(&Form<'t, <R as Run<'s>>::Unknown>) -> bool;
 pub enum Rule_<'s, R: Run<'s>> {
     /// A call of a declared function stated a known name computes.
     Computes {
+        name: &'static str,
         of: fn(&Known) -> bool,
         to: Computes<'s, R>,
     },
     /// A call of a declared function stated a known name is typed
     /// otherwise than by the result of its function type.
     CallType {
+        name: &'static str,
         of: fn(&Known) -> bool,
         is: CallType<'s, R>,
     },
     /// A term of a form evaluates.
     Evaluates {
+        name: &'static str,
         form: OfForm<'s, R>,
         to: Evaluates<'s, R>,
     },
     /// A finished term of a form has a type.
     Types {
+        name: &'static str,
         form: OfForm<'s, R>,
         is: Types<'s, R>,
     },
     /// A finished term of a form with no type of its own is checked
     /// against a type.
     Checks {
+        name: &'static str,
         form: OfForm<'s, R>,
         against: Checks<'s, R>,
     },
     /// Two values at their weak heads, of these shapes, are compared.
     Same {
+        name: &'static str,
         shapes: fn(&Value<<R as Run<'s>>::Unknown>, &Value<<R as Run<'s>>::Unknown>) -> bool,
         when: Same<'s, R>,
     },
+}
+
+impl<'s, R: Run<'s>> Rule_<'s, R> {
+    /// The question the rule answers, and its name.
+    #[must_use]
+    pub fn listed(&self) -> (&'static str, &'static str) {
+        match self {
+            Self::Computes { name, .. } => ("computes", name),
+            Self::CallType { name, .. } => ("types a call", name),
+            Self::Evaluates { name, .. } => ("evaluates", name),
+            Self::Types { name, .. } => ("types", name),
+            Self::Checks { name, .. } => ("checks", name),
+            Self::Same { name, .. } => ("compares", name),
+        }
+    }
 }
 
 /// A subject beside the core: the list of its rules. The questions
@@ -113,6 +134,19 @@ pub trait Extension<'s, R: Run<'s>> {
     /// The rules of the extension.
     fn rules<'a>() -> &'a [Rule_<'s, R>];
 
+    /// The name of the extension.
+    fn name() -> &'static str {
+        ""
+    }
+
+    /// Every rule of the extension, with the name of the extension it
+    /// is of.
+    fn each(visit: &mut dyn FnMut(&'static str, &Rule_<'s, R>)) {
+        for rule in Self::rules() {
+            visit(Self::name(), rule);
+        }
+    }
+
     fn computes(
         check: &mut Check<'s, R>,
         member: RigidNode,
@@ -120,7 +154,7 @@ pub trait Extension<'s, R: Run<'s>> {
     ) -> Option<Result<Option<Value<R::Unknown>>, Wrong>> {
         let known = check.known_name(member.global())?;
         let to = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::Computes { of, to } if of(&known) => Some(*to),
+            Rule_::Computes { of, to, .. } if of(&known) => Some(*to),
             _ => None,
         })?;
         Some(to(check, member, runs))
@@ -139,7 +173,7 @@ pub trait Extension<'s, R: Run<'s>> {
             Err(wrong) => return Some(Err(wrong.into())),
         };
         let is = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::CallType { of, is } if of(&known) => Some(*is),
+            Rule_::CallType { of, is, .. } if of(&known) => Some(*is),
             _ => None,
         })?;
         Some(is(check, function, telescope))
@@ -152,7 +186,7 @@ pub trait Extension<'s, R: Run<'s>> {
     ) -> Option<Result<Control<R::Unknown>, Wrong>> {
         let form = state.form(run, closure.instance, closure.term);
         let to = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::Evaluates { form: of, to } if of(&form) => Some(*to),
+            Rule_::Evaluates { form: of, to, .. } if of(&form) => Some(*to),
             _ => None,
         })?;
         Some(to(state, run, closure))
@@ -165,7 +199,7 @@ pub trait Extension<'s, R: Run<'s>> {
     ) -> Option<Rule<'s, Typed<R::Unknown>, R>> {
         let form = luminus_terms::Read::form(check.run.root(), term);
         let is = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::Types { form: of, is } if of(&form) => Some(*is),
+            Rule_::Types { form: of, is, .. } if of(&form) => Some(*is),
             _ => None,
         })?;
         Some(is(check, term, environment))
@@ -179,7 +213,9 @@ pub trait Extension<'s, R: Run<'s>> {
     ) -> Option<Rule<'s, Typed<R::Unknown>, R>> {
         let form = luminus_terms::Read::form(check.run.root(), term);
         let against = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::Checks { form: of, against } if of(&form) => Some(*against),
+            Rule_::Checks {
+                form: of, against, ..
+            } if of(&form) => Some(*against),
             _ => None,
         })?;
         Some(against(check, term, environment, expected))
@@ -192,7 +228,7 @@ pub trait Extension<'s, R: Run<'s>> {
         mode: Mode,
     ) -> Option<Result<Next<R::Unknown>, Wrong>> {
         let when = Self::rules().iter().find_map(|rule| match rule {
-            Rule_::Same { shapes, when } if shapes(&left, &right) => Some(*when),
+            Rule_::Same { shapes, when, .. } if shapes(&left, &right) => Some(*when),
             _ => None,
         })?;
         Some(when(check, left, right, mode))
@@ -204,6 +240,11 @@ pub trait Extension<'s, R: Run<'s>> {
 impl<'s, R: Run<'s>, A: Extension<'s, R>, B: Extension<'s, R>> Extension<'s, R> for (A, B) {
     fn rules<'a>() -> &'a [Rule_<'s, R>] {
         &[]
+    }
+
+    fn each(visit: &mut dyn FnMut(&'static str, &Rule_<'s, R>)) {
+        A::each(visit);
+        B::each(visit);
     }
 
     fn computes(

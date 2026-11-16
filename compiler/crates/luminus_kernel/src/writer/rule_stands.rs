@@ -1234,3 +1234,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(joins)
     }
 }
+
+/// Every native rule of the kernel beside its own calculus, as the
+/// extension it is of, the question it answers and its name: what the
+/// kernel is trusted to know that no declaration states.
+#[must_use]
+pub fn native_rules() -> Vec<(&'static str, &'static str, &'static str)> {
+    use crate::rules::extension::Extension;
+    let mut listed = Vec::new();
+    <crate::Law as Extension<'static, Proposal<'static>>>::each(&mut |extension, rule| {
+        let (question, name) = rule.listed();
+        listed.push((extension, question, name));
+    });
+    listed
+}

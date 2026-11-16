@@ -17,9 +17,14 @@ use crate::rules::value::{ClosureNode, Elimination, Environment, Value};
 pub struct Tuples;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
+    fn name() -> &'static str {
+        "tuples"
+    }
+
     fn rules<'a>() -> &'a [Rule_<'s, R>] {
         &[
             Rule_::Evaluates {
+                name: "a tuple type",
                 form: |form| matches!(form, Form::TupleType { .. }),
                 to: |state, _, closure| {
                     Ok(Control::Return(Value::TupleType(
@@ -28,6 +33,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                 },
             },
             Rule_::Evaluates {
+                name: "a tuple",
                 form: |form| matches!(form, Form::Tuple { .. }),
                 to: |state, run, closure| {
                     let Form::Tuple { fields } = state.form(run, closure.instance, closure.term)
@@ -44,6 +50,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                 },
             },
             Rule_::Evaluates {
+                name: "the field of a tuple",
                 form: |form| matches!(form, Form::Projection { .. }),
                 to: |state, run, closure| {
                     let Form::Projection { value, field } =
@@ -59,6 +66,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                 },
             },
             Rule_::Same {
+                name: "two tuple types",
                 shapes: |left, right| {
                     matches!((left, right), (Value::TupleType(_), Value::TupleType(_)))
                 },
@@ -72,6 +80,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                 },
             },
             Rule_::Same {
+                name: "two tuples",
                 shapes: |left, right| matches!((left, right), (Value::Tuple(_), Value::Tuple(_))),
                 when: |check, left, right, mode| {
                     let (Value::Tuple(left), Value::Tuple(right)) = (left, right) else {
@@ -85,14 +94,17 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                 },
             },
             Rule_::Types {
+                name: "a tuple type",
                 form: |form| matches!(form, Form::TupleType { .. }),
                 is: |check, term, environment| check.infer_tuple_type(term, environment),
             },
             Rule_::Types {
+                name: "the field of a tuple",
                 form: |form| matches!(form, Form::Projection { .. }),
                 is: |check, term, environment| check.infer_projection(term, environment),
             },
             Rule_::Checks {
+                name: "a tuple against a tuple type",
                 form: |form| matches!(form, Form::Tuple { .. }),
                 against: |check, term, environment, expected| {
                     check.check_tuple(term, environment, expected)

@@ -29,41 +29,54 @@ use crate::rules::value::{Arguments, Environment, Value};
 pub struct Memory;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
+    fn name() -> &'static str {
+        "memory"
+    }
+
     fn rules<'a>() -> &'a [Rule_<'s, R>] {
         &[
             Rule_::Computes {
+                name: "the layout of a type",
                 of: |known| matches!(known, Known::Layout),
                 to: |check, member, runs| check.layout_call(member, runs),
             },
             Rule_::Computes {
+                name: "a value seen through its layout",
                 of: |known| matches!(known, Known::Rep { .. }),
                 to: |check, member, runs| check.rep_call(member, runs),
             },
             Rule_::Computes {
+                name: "the record a field's address is of",
                 of: |known| matches!(known, Known::Outer),
                 to: |check, _, runs| check.outer_call(runs),
             },
             Rule_::CallType {
+                name: "the type of the record a field's address is of",
                 of: |known| matches!(known, Known::Outer),
                 is: |check, _, telescope| check.outer_result(telescope),
             },
             Rule_::Types {
+                name: "the address of a field",
                 form: |form| matches!(form, Form::Field { .. }),
                 is: |check, term, environment| check.infer_field(term, environment),
             },
             Rule_::Types {
+                name: "the cut of an access by field",
                 form: |form| matches!(form, Form::Cut { .. }),
                 is: |check, term, environment| check.infer_cut(term, environment),
             },
             Rule_::Types {
+                name: "the mend of an access",
                 form: |form| matches!(form, Form::Mend { .. }),
                 is: |check, term, environment| check.infer_mend(term, environment),
             },
             Rule_::Types {
+                name: "an array where code runs",
                 form: |form| matches!(form, Form::Array { .. }),
                 is: |check, term, environment| check.infer_array(term, environment),
             },
             Rule_::Types {
+                name: "a list of cells seen as an array",
                 form: |form| matches!(form, Form::Sized { .. }),
                 is: |check, term, environment| check.infer_sized(term, environment),
             },

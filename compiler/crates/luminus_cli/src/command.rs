@@ -30,6 +30,12 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
     };
     let mut written = String::new();
     let status = match command {
+        Command::Rules => {
+            for (extension, question, name) in luminus_kernel::native_rules() {
+                written.push_str(&format!("{extension:8} {question:13} {name}\n"));
+            }
+            PASSED
+        }
         Command::Codes => {
             for code in Code::all() {
                 let warning = match code.severity() {

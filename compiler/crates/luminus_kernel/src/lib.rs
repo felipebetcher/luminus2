@@ -72,6 +72,6 @@ pub use writer::quote::{
     quote_settled,
 };
 pub use writer::ranks::LeastRanks;
-pub use writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};
+pub use writer::rule_stands::{Rank, RuleRefused, Stood, native_rules, rule_stands};
 pub use writer::search::Probe;
 pub use writer::writes::{ConstructorAt, Late, Reserved, Writes};
