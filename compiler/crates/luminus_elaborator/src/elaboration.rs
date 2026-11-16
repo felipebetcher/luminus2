@@ -6,8 +6,9 @@
 //! block read and what it gives. What lives shorter is held apart, each
 //! with its own way to end: the unknowns and their trail (`unknowns.rs`),
 //! what the block appends, which an attempt drops (`logs.rs`), the parts
-//! in work, which nest (`context.rs`), and what lives for one statement
-//! (`OfStatement`), which `start` makes anew.
+//! in work, which nest (`context.rs`), and what the walk reads of where
+//! it stands, set for the length of a part or for one statement
+//! (`scoped.rs`), which `start` makes anew.
 //!
 //! **Scope.** The names in scope are a stack of entries, one for each
 //! binder open in the builder, and a map from a name to its innermost
@@ -65,15 +66,12 @@ use luminus_kernel::{
     Budget, Check, Checkpoint, Conversion, Environment, KindQuestion, Local, Part, Refinement,
     Refusal, Rules, Run, Symbol, Value, Writer, Writes, Writing, Wrong,
 };
-use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Class, Import, Kind, Member, Site, Target, Term, Unknown};
 
 use crate::context::Context;
 use crate::logs::Logs;
-use crate::names::{
-    At, Constructor, Failure, Found, Module, NameRead, Names, Place, Program, Stands,
-};
+use crate::names::{At, Constructor, Found, Module, NameRead, Names, Place, Program, Stands};
 use crate::unknowns::{Purpose, UnknownEntry, Unknowns, Waiting, Waits};
 use luminus_structures::{Map, Set};
 
@@ -123,33 +121,33 @@ pub(crate) fn elsewhere<'s, T>(
     to: Surroundings,
     walk: impl FnOnce(&mut Ck<'s>) -> T,
 ) -> T {
+    use crate::scoped::{Scoped, during};
     let run = check.run_mut();
-    let from = (run.standing(), run.of_statement.result_parameters.take());
+    let from = run.standing();
     let standing = to.standing;
     run.move_to(standing.scope);
     let detached = run.writer.detach(to.depth);
     run.writer
         .stand_in(luminus_kernel::Fresh::NEW, standing.environment);
-    (run.of_statement.self_value, run.of_statement.self_type) =
-        (standing.self_value, standing.self_type);
-    run.aliases = standing.aliases;
     let parts = match to.parts {
         Parts::Kept => None,
         Parts::Apart => Some(std::mem::take(&mut run.context)),
     };
-    let answer = walk(check);
+    let setting = (
+        Scoped::SELF_VALUE.to(standing.self_value),
+        Scoped::SELF_TYPE.to(standing.self_type),
+        Scoped::ALIASES.to(standing.aliases),
+        Scoped::RESULT_PARAMETERS.to(None),
+    );
+    let answer = during(check, setting, walk);
     let run = check.run_mut();
     if let Some(context) = parts {
         run.context = context;
     }
     run.writer.attach(detached);
-    run.move_to(from.0.scope);
+    run.move_to(from.scope);
     run.writer
-        .stand_in(luminus_kernel::Fresh::NEW, from.0.environment);
-    (run.of_statement.self_value, run.of_statement.self_type) =
-        (from.0.self_value, from.0.self_type);
-    run.aliases = from.0.aliases;
-    run.of_statement.result_parameters = from.1;
+        .stand_in(luminus_kernel::Fresh::NEW, from.environment);
     answer
 }
 
@@ -276,13 +274,6 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) names: &'s Names,
     /// The modules of the run.
     pub(crate) program: &'s Program,
-    /// The names bound in the blocks around the walk to a module or to a
-    /// field of one, each with how many binders stood outside it: such a
-    /// name is no local and has no term. A version is kept for each
-    /// state, so a walk that waits comes back to the one it stood under.
-    alias_versions: Vec<PersistentMap<&'s str, (&'s Stands, u32)>>,
-    /// The version in force.
-    pub(crate) aliases: u32,
     /// The names looked up in other modules, each once.
     names_read: Vec<NameRead>,
     names_seen: Set<(usize, &'s str)>,
@@ -311,9 +302,6 @@ pub(crate) struct Elaboration<'s> {
             Value<luminus_terms::Unknown>,
         ),
     >,
-    /// The role whose expected type the walk reads, where it reads one
-    /// (`roles.rs`, `fits_expected`): its names are roles.
-    pub(crate) reading_role: Option<crate::roles::Reading>,
     imported: Vec<(&'s Arc<Block>, Member)>,
     pub(crate) own: Map<&'s str, Own>,
     pub(crate) own_types: Map<Member, Vec<Constructor>>,
@@ -345,23 +333,12 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) logs: Logs,
     /// The parts in work around the walk (`context.rs`).
     pub(crate) context: Context<'s>,
-    /// What lives for the statement in work.
-    pub(crate) of_statement: OfStatement<'s>,
-    /// Whether the closure of decided equality is asking the arithmetic
-    /// of two numbers (`equality.rs`): that hole does not ask the closure
-    /// again.
-    pub(crate) closing: bool,
+    /// What the walk reads of where it stands (`scoped.rs`).
+    pub(crate) scoped: crate::scoped::Scoped<'s>,
     /// Each `match` on an unknown a comparison met against a value written
     /// with a constructor, with that value: what the comparison inverts
     /// once the rules give it back (`unify.rs`, `inverted`).
     pub(crate) inversions: Vec<(Unknown, Value<Unknown>, Value<Unknown>)>,
-    /// What the outermost goal the driver asks may still spend, with
-    /// every goal asked while it is: one budget for the whole question
-    /// (`deciders.rs`); none where no goal is asked.
-    pub(crate) searching: Option<Searching>,
-    /// The definition in work ends (`unify.rs`, `finish`): what is still
-    /// open now is open for good.
-    pub(crate) finishing: bool,
     /// The calls whose rules' conditions are being decided
     /// (`conditional.rs`): a condition asked again under itself, through
     /// the hypotheses that read the same call, is not taken up.
@@ -402,70 +379,12 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) reservations_open: Vec<(u32, Unknown)>,
     /// The `match`es whose ends meet, in work or decided (`meetings.rs`).
     pub(crate) meetings: Vec<crate::meetings::Meeting<'s>>,
-    /// How many branches around the walk are for a constructor that does
-    /// not fit: an end there is reached by no value (`rows.rs`).
-    pub(crate) unreached: u32,
     /// The locals of the scope by the locals their types name
     /// (`loops.rs`, `Dependents`).
     pub(crate) dependents: crate::loops::Dependents,
     /// The members decided while the block is written: an action by its
     /// type, or an erased function, which is none.
     pub(crate) decided: Map<Member, bool>,
-}
-
-/// What lives for the statement in work: `start` makes it anew, so
-/// nothing of it outlives its statement.
-#[derive(Default)]
-pub(crate) struct OfStatement<'s> {
-    /// The part in work each block, `match` or loop ends, by its node
-    /// (`loops.rs`, `hand_on`).
-    pub(crate) ends_at: Map<Node, usize>,
-    /// The `type` whose constructors are being written.
-    pub(crate) forming: Option<Member>,
-    /// Where the binders of the function type whose result is written
-    /// next start in the scope: a bare name of that result names one.
-    pub(crate) result_parameters: Option<usize>,
-    /// Each `_` of the signatures in work that is a binder with no name:
-    /// its node, the level of its binder and its variable.
-    pub(crate) signature_holes: Vec<(Node, u32, Local<Unknown>)>,
-    /// The `n` of `budget(n)` on the statement, which the block states
-    /// on what it defines.
-    pub(crate) budget: Option<std::num::NonZeroU64>,
-    /// Whether the statement is written `#[unfolds_only_when_closed]`,
-    /// which the block states on the member it defines.
-    pub(crate) only_when_closed: bool,
-    /// The member `self` names, inside the function of a definition.
-    pub(crate) self_value: Option<Member>,
-    /// The function that is the value of a definition whose type is
-    /// stated apart: `self` names the definition inside it, as it does
-    /// in a function whose signature gives the type.
-    pub(crate) self_function: Option<luminus_syntax::Node>,
-    /// The member `Self` names, inside a `type`.
-    pub(crate) self_type: Option<Member>,
-    /// The label of the function that is the value of the definition in
-    /// work, which names the definition anywhere in its body, inside a
-    /// lambda or a function written there too (`language/syntax.md`,
-    /// Recursion).
-    pub(crate) self_label: Option<(&'s str, Member)>,
-    /// The binders `Self` is applied to first, inside a `type` a block
-    /// binds.
-    pub(crate) self_closed: Option<Vec<crate::signatures::Item>>,
-    /// The binders `self` and the label are applied to first, inside a
-    /// function a block binds that is a member of its own (`local.rs`).
-    pub(crate) self_value_closed: Option<Vec<crate::signatures::Item>>,
-    /// The name with no type that the definition in work mentions, and
-    /// where it failed where that is another block.
-    pub(crate) mentions_untyped: Option<(&'s str, Option<Failure>)>,
-    /// What the statement in work does with its locals (`blocks.rs`,
-    /// `uses`), read when first asked.
-    pub(crate) uses: Option<crate::blocks::Uses<'s>>,
-    /// The body of the function in work, while it is walked.
-    pub(crate) body: Option<Node>,
-    /// Where each name is written in the statement in work, by the place
-    /// of its token, read when first asked (`loops.rs`, `read_after`).
-    pub(crate) name_places: Option<crate::loops::NamePlaces<'s>>,
-    /// The member whose body the statement in work gives.
-    pub(crate) defining: Option<Member>,
 }
 
 #[derive(Default)]
@@ -483,8 +402,6 @@ impl<'s> Elaboration<'s> {
         Self {
             kernel,
             program,
-            alias_versions: vec![PersistentMap::new()],
-            aliases: 0,
             names_read: Vec::new(),
             names_seen: Set::default(),
             roles_read: Vec::new(),
@@ -493,7 +410,6 @@ impl<'s> Elaboration<'s> {
             instances_failed: Vec::new(),
             held: Map::default(),
             premises: Map::default(),
-            reading_role: None,
             writer: Writer::new(),
             statement,
             statement_index: 0,
@@ -517,11 +433,8 @@ impl<'s> Elaboration<'s> {
             unknowns: Unknowns::default(),
             logs: Logs::default(),
             context: Context::default(),
-            of_statement: OfStatement::default(),
-            closing: false,
+            scoped: crate::scoped::Scoped::new(),
             inversions: Vec::new(),
-            searching: None,
-            finishing: false,
             conditions_asked: Vec::new(),
             cycles: crate::termination::Cycles::default(),
             places: Vec::new(),
@@ -533,7 +446,6 @@ impl<'s> Elaboration<'s> {
             local_members: Vec::new(),
             reservations_open: Vec::new(),
             meetings: Vec::new(),
-            unreached: 0,
             dependents: crate::loops::Dependents::default(),
             decided: Map::default(),
         }
@@ -558,17 +470,14 @@ impl<'s> Elaboration<'s> {
         // The binders a failed statement left open are given up.
         drop(self.writer.detach(0));
         self.leave(0);
-        self.alias_versions.truncate(1);
-        self.aliases = 0;
         self.writer
             .stand_in(luminus_kernel::Fresh::NEW, Environment::EMPTY);
         self.unknowns.start();
-        self.finishing = false;
         self.logs.kept_decisions.clear();
         self.logs.fueled.clear();
         self.logs.fuel_makers.clear();
         self.context = Context::default();
-        self.of_statement = OfStatement::default();
+        self.scoped.start();
     }
 
     /// Brings a binder into scope, the innermost. O(1).
@@ -753,9 +662,9 @@ impl<'s> Elaboration<'s> {
         Standing {
             scope: self.here(),
             environment: self.writer.environment_now(),
-            self_value: self.of_statement.self_value,
-            self_type: self.of_statement.self_type,
-            aliases: self.aliases,
+            self_value: self.scoped.self_value(),
+            self_type: self.scoped.self_type(),
+            aliases: self.scoped.aliases(),
         }
     }
 
@@ -992,7 +901,7 @@ impl<'s> Elaboration<'s> {
     /// around the walk stands for, where no binder inside that block
     /// hides it.
     pub(crate) fn alias(&self, name: &'s str) -> Option<&'s Stands> {
-        let (stands, outside) = self.alias_versions[self.aliases as usize].get(&name)?;
+        let (stands, outside) = self.scoped.alias(name)?;
         match self.innermost.get(name) {
             Some(binder) if *binder as u32 >= *outside => None,
             _ => Some(stands),
@@ -1003,9 +912,7 @@ impl<'s> Elaboration<'s> {
     /// ends in, from here to the end of the block.
     pub(crate) fn bind_alias(&mut self, name: &'s str, stands: &'s Stands) {
         let outside = self.scope.len() as u32;
-        let version = self.alias_versions[self.aliases as usize].with(name, (stands, outside));
-        self.alias_versions.push(version);
-        self.aliases = self.alias_versions.len() as u32 - 1;
+        self.scoped.bind_alias(name, stands, outside);
     }
 
     pub(crate) fn reads(&self) -> Vec<(&'s Arc<Block>, Member, Part)> {
@@ -1090,7 +997,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
     }
 
     fn former_whole(&self, member: Member) -> bool {
-        self.of_statement.forming != Some(member)
+        self.scoped.forming() != Some(member)
     }
 
     fn fitted(check: &mut Ck<'s>, differ: Option<luminus_kernel::Differ<Unknown>>) {
@@ -1503,7 +1410,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
         // step (`walk.rs`): before the definition ends, one that refused
         // instead is a fault of the compiler, whatever rule it was, and
         // only what is still open at the end cannot be inferred.
-        Refusal::Stuck(_) if !check.run().finishing => {
+        Refusal::Stuck(_) if !check.run().scoped.finishing() => {
             return check.run_mut().error(
                 Code::CompilerFault,
                 at,

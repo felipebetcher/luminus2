@@ -87,6 +87,7 @@ use crate::deciders::{Failure, Quietly};
 use crate::elaboration::{Ck, Elab, Elaboration};
 use crate::names::{At, Place};
 use crate::roles::Role;
+use crate::scoped::{Scoped, during};
 use crate::unknowns::Purpose;
 
 /// A measure the checker may take, with how a reader would write it.
@@ -1729,9 +1730,7 @@ fn in_statement<'s>(
     let statement = statements[index as usize];
     let run = check.run_mut();
     if run.statement_index != index {
-        run.of_statement.uses = None;
-        run.of_statement.name_places = None;
-        run.of_statement.ends_at = luminus_structures::Map::default();
+        run.scoped.forget_syntax();
     }
     run.statement = statement;
     run.statement_index = index;
@@ -1787,9 +1786,20 @@ fn walk_fueled<'s>(
         luminus_syntax::Expression::Function { name, .. } => name,
         _ => None,
     };
-    let run = check.run_mut();
-    run.of_statement.self_value = Some(again.member);
-    run.of_statement.self_label = label.map(|label| (statement.token_text(label), again.member));
+    let setting = (
+        Scoped::SELF_VALUE.to(Some(again.member)),
+        Scoped::SELF_LABEL.to(label.map(|label| (statement.token_text(label), again.member))),
+    );
+    during(check, setting, |check| fueled_body(check, again, body))
+}
+
+/// The function of a definition with a fuel, walked as the member in
+/// work.
+fn fueled_body<'s>(
+    check: &mut Ck<'s>,
+    again: &Again<'s>,
+    body: luminus_syntax::Node,
+) -> Elab<Typed<Unknown>> {
     check.member_begins(again.fueled);
     check.caller_begins(again.fueled, true);
     check.signature_first();
@@ -1832,9 +1842,6 @@ fn walk_fueled<'s>(
     check.run_mut().leave(depth);
     check.caller_ends();
     check.member_ends();
-    let run = check.run_mut();
-    run.of_statement.self_value = None;
-    run.of_statement.self_label = None;
     walked
 }
 
@@ -1856,7 +1863,7 @@ fn rewritten<'s>(
     let run = check.run_mut();
     let diagnostics = run.logs.diagnostics.len();
     let declared = run.places.len();
-    run.of_statement.defining = Some(again.member);
+    run.scoped.state_defining(again.member);
     let first_unknown = check.run().unknowns.len();
     check.caller_begins(again.member, true);
     check.signature_first();

@@ -451,8 +451,8 @@ pub(crate) fn hole(
     // A `_` of a signature is the binder made for it.
     let run = check.run_mut();
     let of_signature = run
-        .of_statement
-        .signature_holes
+        .scoped
+        .signature_holes()
         .iter()
         .rev()
         .find(|(hole, _, _)| *hole == node)

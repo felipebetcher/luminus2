@@ -337,7 +337,7 @@ pub(crate) fn broken<'s>(
 /// a type no constructor of which can be built (rule 5 of
 /// `language/theory.md`, Rules).
 fn reached(check: &mut Ck<'_>) -> Elab<bool> {
-    Ok(check.run().unreached == 0 && crate::unify::never_built_here(check)?.is_none())
+    Ok(check.run().scoped.unreached() == 0 && crate::unify::never_built_here(check)?.is_none())
 }
 
 /// An end once its value is made and its cells ended: what crosses

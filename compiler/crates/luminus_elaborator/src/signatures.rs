@@ -16,6 +16,7 @@ use luminus_terms::{Class, Kind, Kinded, Unknown};
 use crate::constructors::marked_type;
 use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
 use crate::expression::{check_against, not_built, stand_at, text, unknown_type, written_type};
+use crate::scoped::{Scoped, during, holes_within};
 
 /// A binder of a list of the source, as its rule sees it.
 #[derive(Clone, Copy)]
@@ -147,7 +148,7 @@ impl<'a> SourceBinders<'a> {
     pub(crate) fn new(check: &mut Ck<'_>, binders: &'a [Item]) -> Self {
         Self {
             binders,
-            parameters: check.run_mut().of_statement.result_parameters.take(),
+            parameters: check.run().scoped.result_parameters(),
         }
     }
 
@@ -330,9 +331,8 @@ impl<'a> SourceBinders<'a> {
         };
         let run = check.run_mut();
         if let (Item::Hole(hole), Value::Local(local)) = (self.binders[position], local) {
-            run.of_statement
-                .signature_holes
-                .push((hole, run.scope.len() as u32, local));
+            run.scoped
+                .signature_hole((hole, run.scope.len() as u32, local));
         }
         run.enter_marked(written, local, mark);
     }
@@ -350,32 +350,33 @@ pub(crate) fn binders_to<'s>(
     binders: &[Item],
     result: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>> + Send,
 ) -> Elab<(Typed<Unknown>, Kinded<Unknown>)> {
-    let run = check.run_mut();
-    let depth = run.scope.len();
-    let holes = run.of_statement.signature_holes.len();
+    let depth = check.run().scope.len();
     let source = SourceBinders::new(check, binders);
-    let typed = check.function_type(
-        Fresh::NEW,
-        binders.len(),
-        stated,
-        builds,
-        |check, position, _| source.binder(check, position),
-        |check, position, _, asked| source.default(check, position, asked),
-        |check, position, local| source.bound(check, position, local),
-        |check, _| {
-            check.run_mut().of_statement.result_parameters = Some(depth);
-            // A fact the result leaves out is found among the binders,
-            // while they are in scope.
-            let since = crate::unify::Since::begin(check);
-            let result = result(check);
-            check.run_mut().of_statement.result_parameters = None;
-            let result = result?;
-            crate::unify::settle_hypotheses(check, since)?;
-            Ok::<_, Stop>(result)
-        },
-    );
-    let run = check.run_mut();
-    run.leave(depth);
-    run.of_statement.signature_holes.truncate(holes);
+    // The result parameters are those of this result alone: the binders
+    // walked here are no result.
+    let outside = Scoped::RESULT_PARAMETERS.to(None);
+    let typed = holes_within(check, |check| {
+        during(check, outside, |check| {
+            check.function_type(
+                Fresh::NEW,
+                binders.len(),
+                stated,
+                builds,
+                |check, position, _| source.binder(check, position),
+                |check, position, _, asked| source.default(check, position, asked),
+                |check, position, local| source.bound(check, position, local),
+                |check, _| {
+                    // A fact the result leaves out is found among the
+                    // binders, while they are in scope.
+                    let since = crate::unify::Since::begin(check);
+                    let parameters = Scoped::RESULT_PARAMETERS.to(Some(depth));
+                    let result = during(check, parameters, result)?;
+                    crate::unify::settle_hypotheses(check, since)?;
+                    Ok::<_, Stop>(result)
+                },
+            )
+        })
+    });
+    check.run_mut().leave(depth);
     typed
 }

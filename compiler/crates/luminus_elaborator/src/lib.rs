@@ -47,6 +47,7 @@ mod resolve;
 mod roles;
 mod root_module;
 mod rows;
+mod scoped;
 mod signatures;
 mod some;
 mod statements;

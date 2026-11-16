@@ -224,7 +224,7 @@ struct Reader {
 /// the goal, then the closure of the equations in scope.
 pub(crate) fn equal(check: &mut Ck<'_>, goal: &deciders::Goal<'_>) -> Elab<Answer> {
     let arithmetic = crate::decided::arithmetic(check, goal)?;
-    if matches!(arithmetic, Answer::Proved(_) | Answer::Waits(_)) || check.run().closing {
+    if matches!(arithmetic, Answer::Proved(_) | Answer::Waits(_)) || check.run().scoped.closing() {
         return Ok(arithmetic);
     }
     Ok(deciders::first_failure(arithmetic, closure(check, goal)?))
@@ -344,7 +344,9 @@ pub(crate) fn of_atoms(
     (atoms, fractions, calls): ReadAtoms<'_>,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Elab<Of> {
-    if (atoms.is_empty() && fractions.is_empty() && calls.is_empty()) || check.run().closing {
+    if (atoms.is_empty() && fractions.is_empty() && calls.is_empty())
+        || check.run().scoped.closing()
+    {
         return Ok(Of::default());
     }
     let mut equations = Vec::new();
@@ -2147,9 +2149,10 @@ fn numbers_equal(
         )?
         .0;
     // The arithmetic alone: the closure in work asks it.
-    let closing = std::mem::replace(&mut check.run_mut().closing, true);
-    let decided = crate::decided::from_given(check, goal, hypotheses);
-    check.run_mut().closing = closing;
+    let closing = crate::scoped::Scoped::CLOSING.to(true);
+    let decided = crate::scoped::during(check, closing, |check| {
+        crate::decided::from_given(check, goal, hypotheses)
+    });
     Ok(match decided? {
         deciders::Quietly::Proved(proof) => Some(Given { proof, type_: goal }),
         _ => None,
@@ -2180,9 +2183,10 @@ fn numbers_apart(
     let Some(goal) = crate::contents::library_value(check, Role::Not, &[equation])? else {
         return Ok(false);
     };
-    let closing = std::mem::replace(&mut check.run_mut().closing, true);
-    let decided = crate::decided::from_given(check, goal, hypotheses);
-    check.run_mut().closing = closing;
+    let closing = crate::scoped::Scoped::CLOSING.to(true);
+    let decided = crate::scoped::during(check, closing, |check| {
+        crate::decided::from_given(check, goal, hypotheses)
+    });
     Ok(matches!(decided?, deciders::Quietly::Proved(_)))
 }
 

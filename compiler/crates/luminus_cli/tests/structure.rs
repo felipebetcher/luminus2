@@ -919,6 +919,18 @@ const DECIDERS: &[Decider] = &[
                 "the one maker of the budget of the question in work",
             ),
             (
+                "luminus_elaborator/src/scoped.rs the module",
+                "the slot of the budget, which `during` alone sets",
+            ),
+            (
+                "luminus_elaborator/src/scoped.rs method searching",
+                "the budget read",
+            ),
+            (
+                "luminus_elaborator/src/scoped.rs method searching_mut",
+                "the budget spent, through `budget`",
+            ),
+            (
                 "luminus_elaborator/src/deciders.rs free budget",
                 "the budget, through the goal asked",
             ),
@@ -1950,7 +1962,7 @@ fn integer_constants(text: &str) -> Vec<String> {
 /// table added fails here until it says which.
 const TABLES: &[(&str, &str)] = &[
     (
-        "luminus_elaborator/src/elaboration.rs Elaboration alias_versions",
+        "luminus_elaborator/src/scoped.rs Scoped alias_versions",
         "no answer: the names a block binds to a module, a version for each state of the walk",
     ),
     (
@@ -1998,7 +2010,7 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the members decided while the block is written, which the block states",
     ),
     (
-        "luminus_elaborator/src/elaboration.rs OfStatement ends_at",
+        "luminus_elaborator/src/scoped.rs OfStatement ends_at",
         "no answer: the part in work each block, `match` or loop ends, by its node",
     ),
     (
@@ -2116,6 +2128,7 @@ fn every_table_of_the_elaborator_is_listed() {
         for (owner, opening) in [
             ("Elaboration", "pub(crate) struct Elaboration<'s>"),
             ("OfStatement", "pub(crate) struct OfStatement<'s>"),
+            ("Scoped", "pub(crate) struct Scoped<'s>"),
             ("Logs", "logs! "),
             ("Hypotheses", "pub(crate) struct Hypotheses"),
             ("Dependents", "pub(crate) struct Dependents"),

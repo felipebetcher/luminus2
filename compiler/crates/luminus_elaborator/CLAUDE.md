@@ -132,6 +132,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   where it may be named.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
   the one level of constructors the core sees.
+- `scoped`: what the walk reads of where it stands, each value set for
+  the length of a part by `during` alone, which puts back what stood,
+  or written once for the statement; the fields are private, so a write
+  by hand does not compile.
 - `signatures`: the binders of a function type as the source writes
   them, and the holes in the place of their arguments.
 - `some`: some value of a type, which is a tuple type to the kernel.

@@ -13,13 +13,14 @@ use luminus_diagnostics::{Code, Message};
 
 use luminus_kernel::{Asked, Binds, Expected, Fresh, Refusal, Typed, Value};
 use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
-use luminus_terms::{Kind, Unknown};
+use luminus_terms::{Kind, Member, Unknown};
 
 use crate::call::{Callee, Entries, One, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{stand_at, text, written_type};
 use crate::front::{self};
 use crate::marks::{Marking, marking};
+use crate::scoped::{Scoped, during};
 use crate::signatures::{Item, argument_holes, binders_to, of_signature};
 use crate::statements::{unit_typed, writing};
 use crate::unify::{Since, settle_statement};
@@ -38,8 +39,9 @@ pub(crate) enum Before<'a, 's> {
     /// The type expected of the function.
     Expected(Value<Unknown>),
     /// The member it is the whole value of, told its type, which ends
-    /// the walk of the signature itself (`definition.rs`).
-    Declare(Declare<'a, 's>),
+    /// the walk of the signature itself (`definition.rs`); with the
+    /// member and the label that `self` and the label name in its body.
+    Declare(Declare<'a, 's>, (Member, Option<(&'s str, Member)>)),
     /// The member it is the whole value of, told its type once what the
     /// signature leaves open is filled as at the end of a statement: a
     /// member a block binds (`local.rs`).
@@ -173,10 +175,16 @@ fn function_with<'s>(
     let depth = check.run().scope.len();
     // `self` inside a function written in a body is no name of the
     // definition around it, and names it again once the function ends.
-    let outer_self = check.run().of_statement.self_value;
-    let declare_none = !matches!(before, Before::Declare(_) | Before::Settled(_));
+    // A function that is the whole value of a definition names it.
+    let scoped = &check.run().scoped;
+    let (mut self_value, mut self_label) = (scoped.self_value(), scoped.self_label());
+    let own = scoped.self_function() == Some(node);
+    let declare_none = !matches!(before, Before::Declare(..) | Before::Settled(_));
     match before {
-        Before::Declare(declare) => declare(check, &signature)?,
+        Before::Declare(declare, (member, label)) => {
+            declare(check, &signature)?;
+            (self_value, self_label) = (Some(member), label);
+        }
         Before::Settled(declare) => {
             settle_statement(check, since)?;
             declare(check, &signature)?;
@@ -187,15 +195,38 @@ fn function_with<'s>(
         }
         Before::Nothing => settle_statement(check, since)?,
     }
-    if declare_none && check.run().of_statement.self_function != Some(node) {
-        check.run_mut().of_statement.self_value = None;
+    if declare_none && !own {
+        self_value = None;
     }
+    let setting = (
+        Scoped::SELF_VALUE.to(self_value),
+        Scoped::SELF_LABEL.to(self_label),
+    );
+    during(check, setting, |check| {
+        own_body(
+            check,
+            (node, label, body),
+            (signature, type_, &binders),
+            declare_none && !own,
+            depth,
+        )
+    })
+}
+
+/// The body of a function whose signature is walked: `recursive` where
+/// it is a function written in a body, which may call itself.
+fn own_body<'s>(
+    check: &mut Ck<'s>,
+    (node, label, body): (Node, Option<luminus_syntax::Token>, Node),
+    (signature, type_, binders): (Typed<Unknown>, Value<Unknown>, &[Item]),
+    in_body: bool,
+    depth: usize,
+) -> Elab<Written> {
+    let statement = check.run().statement;
     // A function written in a body that calls itself, by `self` or by
     // its label, is a function whose body is a join point called with
     // its binders (`loops.rs`, `local_recursion`).
-    let recursive = declare_none
-        && check.run().of_statement.self_function != Some(node)
-        && crate::loops::calls_itself(check, label, Some(body));
+    let recursive = in_body && crate::loops::calls_itself(check, label, Some(body));
     let names: Vec<Option<&'s str>> = binders
         .iter()
         .map(|item| match item {
@@ -238,9 +269,6 @@ fn function_with<'s>(
         },
     );
     check.run_mut().leave(depth);
-    if declare_none {
-        check.run_mut().of_statement.self_value = outer_self;
-    }
     Ok(Written {
         typed: function?,
         type_,

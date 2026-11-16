@@ -59,6 +59,7 @@ use crate::elaboration::{
 };
 use crate::expression::{Operand, call_with, own};
 use crate::names::At;
+use crate::scoped::{Scoped, during};
 
 /// A local of the scope a member closes over, which is a binder of the
 /// member: its name, the local, its type there, whether it is a
@@ -336,25 +337,15 @@ pub(crate) fn function(check: &mut Ck<'_>, name: Token, node: Node) -> Elab<()> 
             } => Some(check.run().statement.token_text(label)),
             _ => None,
         };
-        let run = check.run_mut();
-        let around = (
-            run.of_statement.self_value.replace(member),
-            run.of_statement.self_function.replace(node),
-            std::mem::replace(
-                &mut run.of_statement.self_label,
-                label.map(|label| (label, member)),
-            ),
-            run.of_statement.self_value_closed.replace(prefix.clone()),
+        let setting = (
+            Scoped::SELF_VALUE.to(Some(member)),
+            Scoped::SELF_FUNCTION.to(Some(node)),
+            Scoped::SELF_LABEL.to(label.map(|label| (label, member))),
+            Scoped::SELF_VALUE_CLOSED.to(Some(prefix.clone())),
         );
-        let written = function_member(check, member, node, prefix);
-        let run = check.run_mut();
-        (
-            run.of_statement.self_value,
-            run.of_statement.self_function,
-            run.of_statement.self_label,
-            run.of_statement.self_value_closed,
-        ) = around;
-        written
+        during(check, setting, |check| {
+            function_member(check, member, node, prefix)
+        })
     });
     written.map(|_| ())
 }
@@ -504,17 +495,12 @@ fn former_over_locals(
     check: &mut Ck<'_>,
     (name, at, class, node): (Option<Token>, At, Option<luminus_terms::Class>, Node),
 ) -> Elab<(Member, Vec<Local<Unknown>>)> {
-    let self_type = check.run().of_statement.self_type;
-    let written = over_locals(check, (name, node, true), |check, prefix| {
-        let run = check.run_mut();
-        let around = run.of_statement.self_closed.replace(prefix.clone());
-        let written =
-            crate::definition::type_in_block(check, (at, class, node), (&prefix, name.is_none()));
-        check.run_mut().of_statement.self_closed = around;
-        written
-    });
-    check.run_mut().of_statement.self_type = self_type;
-    written
+    over_locals(check, (name, node, true), |check, prefix| {
+        let setting = Scoped::SELF_CLOSED.to(Some(prefix.clone()));
+        during(check, setting, |check| {
+            crate::definition::type_in_block(check, (at, class, node), (&prefix, name.is_none()))
+        })
+    })
 }
 
 /// Writes a member at the top of the block, over the locals the node
@@ -544,8 +530,8 @@ fn over_locals<'s>(
             scope: None,
             environment: luminus_kernel::Environment::EMPTY,
             self_value: None,
-            self_type: run.of_statement.self_type,
-            aliases: run.aliases,
+            self_type: run.scoped.self_type(),
+            aliases: run.scoped.aliases(),
         },
         depth: 0,
         parts: Parts::Apart,
@@ -711,10 +697,10 @@ pub(crate) fn self_called<'s>(
 ) -> Elab<Typed<Unknown>> {
     let run = check.run();
     let former = run
-        .of_statement
-        .self_type
+        .scoped
+        .self_type()
         .ok_or(luminus_kernel::Wrong::Malformed)?;
-    let closed = run.of_statement.self_closed.clone().unwrap_or_default();
+    let closed = run.scoped.self_closed().cloned().unwrap_or_default();
     member_at(check, node, (former, &closed), entries, subject)
 }
 

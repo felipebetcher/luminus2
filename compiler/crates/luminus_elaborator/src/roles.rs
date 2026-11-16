@@ -46,6 +46,7 @@ use luminus_terms::{Block, Member, Read, Stating, Term, Unknown};
 use crate::elaboration::{Ck, Elab, Elaboration, Stop, node as at_node};
 use crate::expression::{own, role_mention};
 use crate::names::Stands;
+use crate::scoped::{Scoped, during};
 use luminus_structures::Map;
 
 macro_rules! roles {
@@ -676,19 +677,28 @@ fn part_fits(
     let tried = crate::elaboration::attempt(check, |check| {
         let run = check.run_mut();
         let statement = std::mem::replace(&mut run.statement, statement);
-        let of_statement = std::mem::take(&mut run.of_statement);
         let context = std::mem::take(&mut run.context);
-        run.reading_role = Some(Reading {
+        let reading = Reading {
             role,
             member,
             missing: None,
+        };
+        let setting = (
+            Scoped::STATEMENT.to(crate::scoped::OfStatement::default()),
+            Scoped::READING_ROLE.to(Some(reading)),
+        );
+        let (fits, missing) = during(check, setting, |check| {
+            let first = check.run().unknowns.len();
+            let fits = compared(check, node, declared, first, part.is_some());
+            let missing = check
+                .run()
+                .scoped
+                .reading_role()
+                .and_then(|reading| reading.missing);
+            (fits, missing)
         });
-        let first = run.unknowns.len();
-        let fits = compared(check, node, declared, first, part.is_some());
         let run = check.run_mut();
-        let missing = run.reading_role.take().and_then(|reading| reading.missing);
         run.statement = statement;
-        run.of_statement = of_statement;
         run.context = context;
         Ok(crate::elaboration::Tried::<(), _>::GivenUp((
             matches!(fits, Ok(true)),
@@ -801,7 +811,12 @@ fn signatures_agree(
 /// binds it: the member that plays the role it names, which is the member
 /// checked for the role read.
 pub(crate) fn mention_in_text(check: &mut Ck<'_>, written: &str) -> Elab<Typed<Unknown>> {
-    let reading = check.run().reading_role.expect("a text of a role is read");
+    let reading = check
+        .run()
+        .scoped
+        .reading_role()
+        .copied()
+        .expect("a text of a role is read");
     let role = Role::of_name(written);
     debug_assert!(
         role.is_some(),
@@ -815,7 +830,7 @@ pub(crate) fn mention_in_text(check: &mut Ck<'_>, written: &str) -> Elab<Typed<U
     match role_mention(check, role)? {
         Some(mention) => Ok(mention),
         None => {
-            if let Some(reading) = &mut check.run_mut().reading_role {
+            if let Some(reading) = check.run_mut().scoped.reading_role_mut() {
                 reading.missing.get_or_insert(role);
             }
             Err(Wrong::Malformed.into())

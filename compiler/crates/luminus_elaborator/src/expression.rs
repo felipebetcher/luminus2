@@ -257,15 +257,15 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             let binders: Vec<Node> = binders.collect();
             tuple_type(check, &binders)
         }
-        Expression::SelfType if check.run().of_statement.self_closed.is_some() => {
+        Expression::SelfType if check.run().scoped.self_closed().is_some() => {
             let subject = check.subject();
             crate::local::self_called(check, node, None, subject)
         }
-        Expression::SelfType if check.run().of_statement.self_type.is_some() => {
+        Expression::SelfType if check.run().scoped.self_type().is_some() => {
             let former = check
                 .run()
-                .of_statement
-                .self_type
+                .scoped
+                .self_type()
                 .ok_or(luminus_kernel::Wrong::Malformed)?;
             own(check, former)
         }
@@ -273,16 +273,16 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             let join = crate::loops::self_join(check).ok_or(luminus_kernel::Wrong::Malformed)?;
             Ok(check.variable(Fresh::NEW, join)?)
         }
-        Expression::SelfValue if check.run().of_statement.self_value_closed.is_some() => {
+        Expression::SelfValue if check.run().scoped.self_value_closed().is_some() => {
             let (member, closed) = self_with_closed(check)?;
             let subject = check.subject();
             crate::local::member_at(check, node, (member, &closed), None, subject)
         }
-        Expression::SelfValue if check.run().of_statement.self_value.is_some() => {
+        Expression::SelfValue if check.run().scoped.self_value().is_some() => {
             let member = check
                 .run()
-                .of_statement
-                .self_value
+                .scoped
+                .self_value()
                 .ok_or(luminus_kernel::Wrong::Malformed)?;
             crate::root_module::named_inside(check, member, at_node(node));
             own(check, member)
@@ -294,9 +294,10 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
 /// The member `self` names inside a function a block binds that is a
 /// member of its own, with the binders it is applied to first.
 fn self_with_closed(check: &Ck<'_>) -> Elab<(Member, Vec<crate::signatures::Item>)> {
-    let of = &check.run().of_statement;
-    of.self_value
-        .zip(of.self_value_closed.clone())
+    let scoped = &check.run().scoped;
+    scoped
+        .self_value()
+        .zip(scoped.self_value_closed().cloned())
         .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
 
@@ -1100,9 +1101,7 @@ fn lifted<'s>(
     check.member_begins(member);
     check.caller_begins(member, true);
     check.signature_first();
-    let self_value = check.run_mut().of_statement.self_value.take();
-    let walked = walk(check);
-    check.run_mut().of_statement.self_value = self_value;
+    let walked = crate::scoped::during(check, crate::scoped::Scoped::SELF_VALUE.to(None), walk);
     check.caller_ends();
     check.member_ends();
     let run = check.run_mut();
@@ -1206,7 +1205,7 @@ pub(crate) fn own(check: &mut Ck<'_>, member: Member) -> Elab<Typed<Unknown>> {
 fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknown>> {
     let written = check.run().statement.token_text(name);
     // A name of the expected type of a role is a role (`roles.rs`).
-    if check.run().reading_role.is_some() && check.run().find(written).is_none() {
+    if check.run().scoped.reading_role().is_some() && check.run().find(written).is_none() {
         return crate::roles::mention_in_text(check, written);
     }
     if crate::loops::loop_named(check, written).is_some() {
@@ -1217,12 +1216,12 @@ fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknow
     }
     // The label of the function of the definition in work names the
     // definition, as `self` does there, where no binder hides it.
-    if let Some((label, member)) = check.run().of_statement.self_label
+    if let Some((label, member)) = check.run().scoped.self_label()
         && label == written
         && check.run().find(written).is_none()
     {
         crate::root_module::named_inside(check, member, at_token(name));
-        if check.run().of_statement.self_value_closed.is_some() {
+        if check.run().scoped.self_value_closed().is_some() {
             let (member, closed) = self_with_closed(check)?;
             let subject = check.subject();
             return crate::local::member_at(check, node, (member, &closed), None, subject);
@@ -1424,22 +1423,22 @@ pub(crate) fn operand<'s>(
     let closed = match statement.expression(primary) {
         Expression::SelfType => check
             .run()
-            .of_statement
-            .self_closed
-            .clone()
-            .zip(check.run().of_statement.self_type),
+            .scoped
+            .self_closed()
+            .cloned()
+            .zip(check.run().scoped.self_type()),
         Expression::SelfValue => check
             .run()
-            .of_statement
-            .self_value_closed
-            .clone()
-            .zip(check.run().of_statement.self_value),
+            .scoped
+            .self_value_closed()
+            .cloned()
+            .zip(check.run().scoped.self_value()),
         Expression::Name(name)
-            if check.run().of_statement.self_value_closed.is_some()
+            if check.run().scoped.self_value_closed().is_some()
                 && check
                     .run()
-                    .of_statement
-                    .self_label
+                    .scoped
+                    .self_label()
                     .is_some_and(|(label, _)| label == statement.token_text(name))
                 && check.run().find(statement.token_text(name)).is_none() =>
         {

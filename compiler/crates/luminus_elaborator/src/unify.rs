@@ -2502,7 +2502,7 @@ fn patterns_asked(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<()> {
 /// and an unknown made since `first` that has no solution cannot be
 /// inferred.
 pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
-    check.run_mut().finishing = true;
+    check.run_mut().scoped.finishing_begins();
     at_an_end(check, |check| finished(check, first))
 }
 

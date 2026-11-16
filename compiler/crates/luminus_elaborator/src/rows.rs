@@ -1126,12 +1126,14 @@ impl Rows {
         let expected = offer.expected;
         let dead = u32::from(offer.dead);
         self.dead += dead;
-        check.run_mut().unreached += dead;
         let ends = self.ends(check);
-        let body = front::body(check, (expected, ends), |check| {
-            check.nested(|check| self.tree(check, inner, expected))
+        let unreached = check.run().scoped.unreached() + dead;
+        let unreached = crate::scoped::Scoped::UNREACHED.to(unreached);
+        let body = crate::scoped::during(check, unreached, |check| {
+            front::body(check, (expected, ends), |check| {
+                check.nested(|check| self.tree(check, inner, expected))
+            })
         });
-        check.run_mut().unreached -= dead;
         self.dead -= dead;
         if let Some(root) = root {
             self.root = root;
