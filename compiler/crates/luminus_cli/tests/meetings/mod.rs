@@ -270,16 +270,24 @@ fn select(
     for index in least.into_values() {
         chosen[index] = true;
     }
+    // Each rewrite and each pair a line of the waits names is checked,
+    // so the line is held in every run.
     for (index, (job, _)) in candidates.iter().enumerate() {
-        if let Job::Rewrite(program, rewrite, _) = job {
-            let name = &originals[*program].name;
-            let rewrite = options.rewrites[*rewrite].name();
-            chosen[index] |= options
-                .waits
-                .lines
-                .iter()
-                .any(|wait| wait.program == *name && wait.rewrite == rewrite);
-        }
+        let (program, rewrite) = match job {
+            Job::Rewrite(program, rewrite, _) => {
+                (*program, options.rewrites[*rewrite].name().to_owned())
+            }
+            Job::Pair(program, (first, second)) => {
+                (*program, format!("{}+{}", first.name(), second.name()))
+            }
+            Job::Count(..) => continue,
+        };
+        let name = &originals[program].name;
+        chosen[index] |= options
+            .waits
+            .lines
+            .iter()
+            .any(|wait| wait.program == *name && wait.rewrite == rewrite);
     }
     chosen
 }
@@ -307,7 +315,9 @@ pub fn finish(
 ) -> bool {
     let waits = &options.waits;
     if options.whole {
-        total.failures.extend(waits.stale(&total.waited));
+        total
+            .failures
+            .extend(waits.stale(&total.waited, options.pairs));
         total.failures.extend(unclaimed_folders());
         if let Err(how) = table_stands(&total.table, options.write_table) {
             total.failures.push(how);
@@ -362,10 +372,13 @@ impl Outcome {
 /// The failures that are known and owed: `tests/meetings/waits.txt`, one
 /// on a line as `program rewrite statement code phase`. The rewrite is
 /// `-` where the program itself is marked with the code, a fault of the
-/// compiler it shows as written. The phase is who fixes it. A line
-/// stands for the code reported in that statement of that program under
-/// that rewrite, and for nothing else; one that no longer stands for a
-/// failure fails the run, so the list holds only what is still wrong.
+/// compiler it shows as written, and a pair `first+second` where the
+/// pair fails and neither rewrite alone does. The phase is who fixes it.
+/// A line stands for the code reported in that statement of that
+/// program under that rewrite, or under a pair a rewrite alone is in,
+/// and for nothing else; one that no longer stands for a failure fails
+/// the run, so the list holds only what is still wrong. A line of a pair
+/// is held where the run takes pairs.
 struct Waits {
     lines: Vec<Wait>,
 }
@@ -421,18 +434,18 @@ impl Waits {
         self.lines.iter().position(|wait| {
             // A failure of a rewrite is one of each pair it is in.
             wait.program == program
-                && rewrite.split('+').any(|part| part == wait.rewrite)
+                && (wait.rewrite == rewrite || rewrite.split('+').any(|part| part == wait.rewrite))
                 && wait.statement == statement
                 && wait.code == code
         })
     }
 
     /// A failure for each line that stood for none in a whole run.
-    fn stale(&self, waited: &BTreeSet<usize>) -> Vec<String> {
+    fn stale(&self, waited: &BTreeSet<usize>, pairs: bool) -> Vec<String> {
         self.lines
             .iter()
             .enumerate()
-            .filter(|(line, _)| !waited.contains(line))
+            .filter(|(line, wait)| !waited.contains(line) && (pairs || !wait.rewrite.contains('+')))
             .map(|(_, wait)| {
                 format!(
                     "FAILED waits.txt\n  `{}` no longer fails: take the line out\n",

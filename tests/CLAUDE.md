@@ -240,7 +240,8 @@ fail, as the statements that changed. Read it. It is one of two things:
   `program rewrite statement code phase`: the code reported in that
   statement of that program under that rewrite, and the phase that fixes
   it. The rewrite is `-` where the program itself is marked with a code
-  that is a fault of the compiler. A line that no longer fails is a
+  that is a fault of the compiler, and a pair `first+second` where only
+  the pair fails, held by the runs that take pairs. A line that no longer fails is a
   failure, so the list holds only what is still wrong, and every run
   checks each rewrite of a program a line names. It is no place
   for a defect to rest: a line is written only where the fix is the
