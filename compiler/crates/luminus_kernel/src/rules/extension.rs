@@ -299,3 +299,59 @@ impl<'s, R: Run<'s>, A: Extension<'s, R>, B: Extension<'s, R>> Extension<'s, R> 
             .or_else(|| B::call_type(check, function, telescope))
     }
 }
+
+/// What the extensions keep while a check runs: one state for each
+/// extension that asked for one, saved and restored with the check
+/// (`Check::checkpoint`). The core holds them and reads none: a state is
+/// found by its type, and an extension keeps that type to itself, so
+/// only the extension reaches what it keeps. O(the extensions that keep
+/// a state) to find one, and to save them.
+pub struct States {
+    kept: Vec<Box<dyn Kept>>,
+}
+
+/// A state the core can copy without knowing what it is.
+trait Kept: std::any::Any {
+    fn copied(&self) -> Box<dyn Kept>;
+    fn opened(&mut self) -> &mut dyn std::any::Any;
+}
+
+impl<S: Clone + 'static> Kept for S {
+    fn copied(&self) -> Box<dyn Kept> {
+        Box::new(self.clone())
+    }
+
+    fn opened(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
+impl States {
+    pub(crate) fn new() -> Self {
+        Self { kept: Vec::new() }
+    }
+
+    /// The state of the type asked, made empty where the check has none
+    /// yet.
+    pub(crate) fn of<S: Default + Clone + 'static>(&mut self) -> &mut S {
+        let found = self
+            .kept
+            .iter_mut()
+            .position(|kept| kept.opened().is::<S>());
+        let at = found.unwrap_or_else(|| {
+            self.kept.push(Box::new(S::default()));
+            self.kept.len() - 1
+        });
+        self.kept[at]
+            .opened()
+            .downcast_mut()
+            .expect("the state found is of the type asked")
+    }
+
+    /// The states as they stand, to come back to.
+    pub(crate) fn saved(&self) -> Self {
+        Self {
+            kept: self.kept.iter().map(|kept| (**kept).copied()).collect(),
+        }
+    }
+}

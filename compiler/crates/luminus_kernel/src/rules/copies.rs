@@ -450,11 +450,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(words) = self.layout_words(layout)? else {
             return Ok(true);
         };
-        let outer = self
-            .layout_stuck
-            .replace(crate::rules::memory::layout::Stuck::default());
-        let laid = self.laid(words, type_, &mut Vec::new());
-        let stuck = std::mem::replace(&mut self.layout_stuck, outer).unwrap_or_default();
+        let (laid, stuck) = self.asking_layout(|check| check.laid(words, type_, &mut Vec::new()));
         if laid?.is_some() {
             return Ok(true);
         }

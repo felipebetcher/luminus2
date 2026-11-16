@@ -105,6 +105,20 @@ impl<U> Default for Stuck<U> {
     }
 }
 
+/// What memory keeps while a check runs: what a layout that is asked
+/// stopped at, while one is asked. The type is this module's alone, so
+/// no other rule reaches it.
+#[derive(Clone)]
+struct Kept<U> {
+    stuck: Option<Stuck<U>>,
+}
+
+impl<U> Default for Kept<U> {
+    fn default() -> Self {
+        Self { stuck: None }
+    }
+}
+
 /// The values the facts among the fields of a record leave an unsigned
 /// field of `width` bytes: those from `lowest` to `highest`, but those
 /// in `out`.
@@ -548,10 +562,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A layout stopped at a value that is not known: kept for whoever
     /// asks what it waits on (`copies.rs`, `has_layout`).
     fn stuck_on(&mut self, value: Value<R::Unknown>) -> Option<Laid<R::Unknown>> {
-        if let Some(stuck) = &mut self.layout_stuck {
+        if let Some(stuck) = &mut self.kept.of::<Kept<R::Unknown>>().stuck {
             stuck.at.push(value);
         }
         None
+    }
+
+    /// Whether a layout is being asked what it stops at.
+    fn asked(&mut self) -> bool {
+        self.kept.of::<Kept<R::Unknown>>().stuck.is_some()
+    }
+
+    /// Runs `asking`, with each value a layout stops at meanwhile kept,
+    /// and gives them back with its answer: for whoever asks whether a
+    /// type has a layout wherever it is used (`copies.rs`, `has_layout`).
+    pub(crate) fn asking_layout<T>(
+        &mut self,
+        asking: impl FnOnce(&mut Self) -> T,
+    ) -> (T, Stuck<R::Unknown>) {
+        let outer = self
+            .kept
+            .of::<Kept<R::Unknown>>()
+            .stuck
+            .replace(Stuck::default());
+        let answer = asking(self);
+        let kept = self.kept.of::<Kept<R::Unknown>>();
+        let stuck = std::mem::replace(&mut kept.stuck, outer).unwrap_or_default();
+        (answer, stuck)
     }
 
     /// The layout of a former applied to its arguments.
@@ -724,9 +761,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // decision of what waits: a constructor whose building waits on a
         // variable may be built there, and is laid out (`copies.rs`,
         // `has_layout`).
-        let (yes, waits) = match self.layout_stuck {
-            Some(_) => (count(Built::Yes) + count(Built::Waits), 0),
-            None => (count(Built::Yes), count(Built::Waits)),
+        let (yes, waits) = match self.asked() {
+            true => (count(Built::Yes) + count(Built::Waits), 0),
+            false => (count(Built::Yes), count(Built::Waits)),
         };
         match (yes, waits) {
             (0, 0) => return self.laid_empty(words, false).map(Some),
@@ -737,7 +774,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             (2.., _) => {}
             _ => {
-                if self.layout_stuck.is_some() {
+                if self.asked() {
                     let type_ = self.state.region.rigid(node);
                     self.stuck_on(type_);
                 }

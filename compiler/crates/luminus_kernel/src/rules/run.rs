@@ -21,7 +21,7 @@ use crate::rules::value::{Environment, Instance, Value};
 /// `'s` is how long the blocks a check reads are held.
 pub trait Run<'s>: Sized {
     /// What an unknown is. The kernel's has no value.
-    type Unknown: Copy + Eq + Ord + Hash + Debug;
+    type Unknown: Copy + Eq + Ord + Hash + Debug + 'static;
 
     /// Where a use stands, for whoever writes an error: the kernel's has
     /// one value.

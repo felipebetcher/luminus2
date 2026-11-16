@@ -39,9 +39,8 @@ pub struct Check<'s, R: Run<'s>> {
     /// The variables that stand for arguments given last while the
     /// other arguments of their call are walked (`typing.rs`, `fill`).
     pub(crate) given_last: Vec<crate::rules::value::Local<R::Unknown>>,
-    /// While a layout is asked by `has_layout`, what it stopped at
-    /// (`layout.rs`, `stuck_on`).
-    pub(crate) layout_stuck: Option<crate::rules::memory::layout::Stuck<R::Unknown>>,
+    /// What the extensions keep (`extension.rs`, `States`).
+    pub(crate) kept: crate::rules::extension::States,
 }
 
 /// The state of a check to come back to (`Check::checkpoint`).
@@ -57,7 +56,7 @@ pub struct Checkpoint<'s, U, P> {
     frame_taken: bool,
     frame_binder: Option<usize>,
     given_last: Vec<crate::rules::value::Local<U>>,
-    layout_stuck: Option<crate::rules::memory::layout::Stuck<U>>,
+    kept: crate::rules::extension::States,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -70,7 +69,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             frame_taken: false,
             frame_binder: None,
             given_last: Vec::new(),
-            layout_stuck: None,
+            kept: crate::rules::extension::States::new(),
             class_least: false,
             walking: crate::rules::walk::Walking::new(),
             level_refused: false,
@@ -125,7 +124,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             frame_taken,
             frame_binder,
             given_last,
-            layout_stuck,
+            kept,
         } = self;
         Checkpoint {
             region: state.region.checkpoint(),
@@ -139,7 +138,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             frame_taken: *frame_taken,
             frame_binder: *frame_binder,
             given_last: given_last.clone(),
-            layout_stuck: layout_stuck.clone(),
+            kept: kept.saved(),
         }
     }
 
@@ -162,7 +161,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             frame_taken,
             frame_binder,
             given_last,
-            layout_stuck,
+            kept,
         } = checkpoint;
         self.state.region.rollback(region);
         self.state.back(state);
@@ -175,7 +174,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.frame_taken = frame_taken;
         self.frame_binder = frame_binder;
         self.given_last = given_last;
-        self.layout_stuck = layout_stuck;
+        self.kept = kept;
     }
 
     /// Keeps what was done since a checkpoint.
