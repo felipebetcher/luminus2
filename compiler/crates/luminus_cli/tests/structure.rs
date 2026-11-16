@@ -1062,6 +1062,22 @@ const DECIDERS: &[Decider] = &[
 /// depends on it.
 const CONSTANTS: &[(&str, &[&str], &str)] = &[
     (
+        "luminus_kernel/src/rules/value.rs",
+        &["COUNT"],
+        "how many shapes of a value, and how many eliminations, there are: the \
+         size of a table by each",
+    ),
+    (
+        "luminus_terms/src/form.rs",
+        &["COUNT"],
+        "how many kinds of a known name there are: the size of a table by kind",
+    ),
+    (
+        "luminus_terms/src/store.rs",
+        &["COUNT"],
+        "how many tags there are: the size of a table by tag",
+    ),
+    (
         "luminus_cli/src/command.rs",
         &["PASSED", "FAILED", "WRONG_USE"],
         "the exit statuses of the program",
@@ -1361,12 +1377,19 @@ fn the_oracle_and_the_rules_name_nothing_of_the_writer() {
     assert!(found.is_empty(), "these name the writer: {found:?}");
 }
 
-/// The files of the kernel's driver of a finished term: the core's, and
-/// that of each extension, which reads the forms it has the rule of
-/// (`luminus_kernel`, `extension.rs`, `typed`).
+/// The files of the kernel's driver of a finished term: that of each
+/// extension, which reads the forms it has the rule of (`luminus_kernel`,
+/// `extension.rs`).
 const DRIVERS: &[&str] = &[
-    "luminus_kernel/src/rules/typing.rs",
+    "luminus_kernel/src/rules/atoms.rs",
+    "luminus_kernel/src/rules/decided.rs",
+    "luminus_kernel/src/rules/equality.rs",
+    "luminus_kernel/src/rules/function.rs",
+    "luminus_kernel/src/rules/matching.rs",
     "luminus_kernel/src/rules/memory.rs",
+    "luminus_kernel/src/rules/numbers.rs",
+    "luminus_kernel/src/rules/sequence.rs",
+    "luminus_kernel/src/rules/tuple.rs",
 ];
 
 /// The files of each extension of the core (`luminus_kernel`,
@@ -1382,8 +1405,8 @@ const EXTENSIONS: &[(&str, &[(&str, &str)])] = &[(
              declared function crosses to C",
         ),
         (
-            "luminus_kernel/src/rules/check.rs",
-            "the state of a check holds what a layout asked stopped at",
+            "luminus_kernel/src/rules/law.rs",
+            "the law joins the table of every extension",
         ),
         (
             "luminus_kernel/src/rules/known.rs",

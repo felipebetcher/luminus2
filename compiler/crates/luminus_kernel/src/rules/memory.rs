@@ -16,7 +16,7 @@ pub(crate) mod layout;
 pub(crate) mod layout_node;
 pub(crate) mod rep;
 
-use luminus_terms::{Form, KnownKind, Read, Tag, Term};
+use luminus_terms::{Form, Known, KnownKind, Read, Tag, Term};
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::Control;
@@ -25,7 +25,8 @@ use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::Typed;
 use crate::rules::typing::Telescope;
 use crate::rules::value::{
-    Arguments, CastNode, ClosureNode, Elimination, Environment, Head, Seen, Value,
+    Arguments, CastNode, ClosureNode, Elimination, EliminationKind, Environment, Head, RigidNode,
+    Seen, Value,
 };
 
 /// The rules of memory.
@@ -119,6 +120,11 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
             |check, member, runs| check.rep_call(member, runs),
         )
         .computes(
+            KnownKind::Packing,
+            "a value packed and unpacked",
+            |check, member, runs| check.packing_call(member, runs),
+        )
+        .computes(
             KnownKind::Outer,
             "the record a field's address is of",
             |check, _, runs| check.outer_call(runs),
@@ -127,6 +133,15 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
             KnownKind::Outer,
             "the type of the record a field's address is of",
             |check, _, telescope| check.outer_result(telescope),
+        )
+        // The address of a field is the address it is of and a step:
+        // nothing opens it.
+        .eliminates(
+            EliminationKind::Address,
+            "the address of a field of an address",
+            |state, _, value, elimination| {
+                Ok(Control::Return(state.eliminated(value, elimination)?))
+            },
         )
         .types(Tag::Field, "the address of a field", Check::infer_field)
         .types(Tag::Cut, "the cut of an access by field", Check::infer_cut)
@@ -140,6 +155,45 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
+    /// `unpack(pack(x))` and `pack(unpack(x))` are `x`: the bits are the
+    /// same.
+    fn packing_call(
+        &mut self,
+        member: RigidNode,
+        runs: &[Arguments],
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let Some(Known::Packing { packs, .. }) = self.known_name(member.global()) else {
+            return Ok(None);
+        };
+        let [run] = runs else {
+            return Ok(None);
+        };
+        if run.count != 2 {
+            return Ok(None);
+        }
+        let item = self
+            .state
+            .region
+            .value(run.start + 1)
+            .ok_or(Wrong::Malformed)?;
+        let Value::Rigid(rigid) = self.weak_head(item)? else {
+            return Ok(None);
+        };
+        let inner = self.state.region.rigids[rigid.0];
+        let Some(given) = inner.arguments.filter(|given| given.count == 2) else {
+            return Ok(None);
+        };
+        Ok(match self.known_name(inner.global()) {
+            Some(Known::Packing { packs: other, .. }) if other != packs => Some(
+                self.state
+                    .region
+                    .value(given.start + 1)
+                    .ok_or(Wrong::Malformed)?,
+            ),
+            _ => None,
+        })
+    }
+
     /// `outer` of the address of a field is the record's address.
     fn outer_call(&mut self, runs: &[Arguments]) -> Result<Option<Value<R::Unknown>>, Wrong> {
         let [run] = runs else {

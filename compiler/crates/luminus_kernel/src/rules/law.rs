@@ -25,5 +25,6 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Law {
         .with(<Numbers as Extension<'s, R>>::RULES)
         .with(<Casts as Extension<'s, R>>::RULES)
         .with(<Decided as Extension<'s, R>>::RULES)
-        .with(<Memory as Extension<'s, R>>::RULES);
+        .with(<Memory as Extension<'s, R>>::RULES)
+        .whole();
 }

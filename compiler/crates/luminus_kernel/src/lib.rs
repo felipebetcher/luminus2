@@ -24,7 +24,7 @@ pub use rules::count::{
     StatementDepth, StuckAt, Subject,
 };
 pub use rules::evaluate::Arm;
-pub use rules::extension::Extension;
+pub use rules::extension::Listed;
 pub use rules::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use rules::join::JoinBinding;
 pub use rules::judgment::{Bound as Reached, DepthBinder, FactAsked, JudgedFacts, Judgment};

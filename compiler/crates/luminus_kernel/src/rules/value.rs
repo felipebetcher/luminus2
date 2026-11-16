@@ -764,6 +764,36 @@ pub(crate) enum Elimination {
     Address(Closure, u32),
 }
 
+/// Which elimination one is, without what it holds: what a rule about a
+/// value that is eliminated says it is about.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum EliminationKind {
+    Apply,
+    Match,
+    Take,
+    Project,
+    Address,
+}
+
+impl EliminationKind {
+    /// How many eliminations there are: a table by elimination holds as
+    /// many.
+    pub const COUNT: usize = Self::Address as usize + 1;
+}
+
+impl Elimination {
+    /// Which elimination this is. O(1).
+    pub(crate) const fn kind(&self) -> EliminationKind {
+        match self {
+            Self::Apply(..) => EliminationKind::Apply,
+            Self::Match(..) => EliminationKind::Match,
+            Self::Take(..) => EliminationKind::Take,
+            Self::Project(..) => EliminationKind::Project,
+            Self::Address(..) => EliminationKind::Address,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct NeutralNode<U> {
     pub(crate) head: Head<U>,

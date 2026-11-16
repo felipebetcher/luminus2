@@ -4,13 +4,16 @@
 use luminus_terms::{Binder, Form, Kinded, Read, Tag, Term};
 
 use crate::rules::check::Check;
+use crate::rules::convert::Next;
 use crate::rules::evaluate::Control;
 use crate::rules::extension::{Extension, Rule, Table};
 use crate::rules::level::Found;
 use crate::rules::run::{Run, Wrong};
 use crate::rules::typed::Typed;
 use crate::rules::typing::Binds;
-use crate::rules::value::{ClosureNode, Elimination, Environment, Value};
+use crate::rules::value::{
+    ClosureNode, Elimination, EliminationKind, Environment, Value, ValueKind,
+};
 
 /// The rules of functions.
 pub struct Functions;
@@ -48,6 +51,38 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Functions {
                 ..closure
             }))
         })
+        .eliminates(
+            EliminationKind::Apply,
+            "a function given its arguments",
+            |state, run, value, elimination| {
+                let Elimination::Apply(arguments) = elimination else {
+                    return Err(Wrong::Malformed);
+                };
+                state.apply(run, value, arguments)
+            },
+        )
+        .same(
+            ValueKind::FunctionType,
+            "two function types",
+            |check, left, right, mode, fit| {
+                let (Value::FunctionType(left), Value::FunctionType(right)) = (left, right) else {
+                    return Err(Wrong::Malformed);
+                };
+                check
+                    .compare_binders(left, right, mode, fit)
+                    .map(Next::Answer)
+            },
+        )
+        .same(
+            ValueKind::Function,
+            "two functions",
+            |check, left, right, mode, _| {
+                let (Value::Function(left), Value::Function(right)) = (left, right) else {
+                    return Err(Wrong::Malformed);
+                };
+                check.compare_functions(left, right, mode).map(Next::Answer)
+            },
+        )
         .types(
             Tag::FunctionType,
             "a function type",

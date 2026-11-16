@@ -23,25 +23,36 @@ use crate::rules::evaluate::{Control, State};
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::Typed;
 use crate::rules::typing::Telescope;
-use crate::rules::value::{Arguments, ClosureNode, Environment, RigidNode, Value, ValueKind};
+use crate::rules::value::{
+    Arguments, ClosureNode, Elimination, EliminationKind, Environment, RigidNode, Value, ValueKind,
+};
 
 /// What a rule of typing answers.
-pub type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+pub(crate) type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
 /// One step of a term of a form: its value, or what it waits for pushed
 /// and the term to go on with.
-pub type Evaluates<'s, R> = fn(
+pub(crate) type Evaluates<'s, R> = fn(
     &mut State<'s, <R as Run<'s>>::Unknown>,
     &R,
     ClosureNode,
 ) -> Result<Control<<R as Run<'s>>::Unknown>, Wrong>;
 
+/// What an elimination does to the value it waited for: what the
+/// machine does next.
+pub(crate) type Eliminates<'s, R> = fn(
+    &mut State<'s, <R as Run<'s>>::Unknown>,
+    &R,
+    Value<<R as Run<'s>>::Unknown>,
+    Elimination,
+) -> Result<Control<<R as Run<'s>>::Unknown>, Wrong>;
+
 /// The type found for a finished term of a form.
-pub type Types<'s, R> =
+pub(crate) type Types<'s, R> =
     fn(&mut Check<'s, R>, Term, Environment) -> Rule<'s, Typed<<R as Run<'s>>::Unknown>, R>;
 
 /// A finished term of a form against the type expected of it.
-pub type Checks<'s, R> = fn(
+pub(crate) type Checks<'s, R> = fn(
     &mut Check<'s, R>,
     Term,
     Environment,
@@ -50,10 +61,10 @@ pub type Checks<'s, R> = fn(
 
 /// The term whose having a type of its own decides whether a term has
 /// one: none where it has none.
-pub type Alone<'s, R> = fn(&<R as Run<'s>>::Root, Term) -> Option<Term>;
+pub(crate) type Alone<'s, R> = fn(&<R as Run<'s>>::Root, Term) -> Option<Term>;
 
 /// How a finished term of a form is typed.
-pub enum Typing<'s, R: Run<'s>> {
+pub(crate) enum Typing<'s, R: Run<'s>> {
     /// Its type is found.
     Found(Types<'s, R>),
     /// It has no type of its own: it is checked against the type
@@ -81,7 +92,7 @@ impl<'s, R: Run<'s>> Copy for Typing<'s, R> {}
 
 /// What a call of a declared function with no body computes to, where
 /// it computes.
-pub type Computes<'s, R> = fn(
+pub(crate) type Computes<'s, R> = fn(
     &mut Check<'s, R>,
     RigidNode,
     &[Arguments],
@@ -89,24 +100,26 @@ pub type Computes<'s, R> = fn(
 
 /// The type of a call of a declared function, otherwise than by the
 /// result of its function type.
-pub type CallType<'s, R> = fn(
+pub(crate) type CallType<'s, R> = fn(
     &mut Check<'s, R>,
     Value<<R as Run<'s>>::Unknown>,
     &Telescope,
 ) -> Rule<'s, Value<<R as Run<'s>>::Unknown>, R>;
 
-/// Whether two values at their weak heads, of one shape, are the same.
-pub type Same<'s, R> = fn(
+/// Whether two values at their weak heads, of one shape, are the same,
+/// or the first fits where the second is expected where `fit` says so.
+pub(crate) type Same<'s, R> = fn(
     &mut Check<'s, R>,
     Value<<R as Run<'s>>::Unknown>,
     Value<<R as Run<'s>>::Unknown>,
     Mode,
+    bool,
 ) -> Result<Next<<R as Run<'s>>::Unknown>, Wrong>;
 
 /// A rule in the table: whose it is, what it is about, its name, and
 /// what runs.
 #[derive(Clone, Copy)]
-pub struct Slot<K, F> {
+pub(crate) struct Slot<K, F> {
     extension: &'static str,
     about: K,
     name: &'static str,
@@ -154,9 +167,10 @@ const fn one<K: Copy, F: Copy, const N: usize>(
 
 /// The rules of an extension, or of several: each kind of rule by what
 /// a rule of it is about.
-pub struct Table<'s, R: Run<'s>> {
+pub(crate) struct Table<'s, R: Run<'s>> {
     extension: &'static str,
     evaluates: Slots<Tag, Evaluates<'s, R>, { Tag::COUNT }>,
+    eliminates: Slots<EliminationKind, Eliminates<'s, R>, { EliminationKind::COUNT }>,
     typing: Slots<Tag, Typing<'s, R>, { Tag::COUNT }>,
     computes: Slots<KnownKind, Computes<'s, R>, { KnownKind::COUNT }>,
     call_type: Slots<KnownKind, CallType<'s, R>, { KnownKind::COUNT }>,
@@ -169,10 +183,11 @@ pub struct Table<'s, R: Run<'s>> {
 impl<'s, R: Run<'s>> Table<'s, R> {
     /// The table of an extension of a name, with no rule yet.
     #[must_use]
-    pub const fn of(extension: &'static str) -> Self {
+    pub(crate) const fn of(extension: &'static str) -> Self {
         Self {
             extension,
             evaluates: [None; Tag::COUNT],
+            eliminates: [None; EliminationKind::COUNT],
             typing: [None; Tag::COUNT],
             computes: [None; KnownKind::COUNT],
             call_type: [None; KnownKind::COUNT],
@@ -182,7 +197,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
 
     /// With the rule that evaluates a term of a form.
     #[must_use]
-    pub const fn evaluates(
+    pub(crate) const fn evaluates(
         mut self,
         form: Tag,
         name: &'static str,
@@ -190,6 +205,20 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     ) -> Self {
         let rule = one(self.extension, form, form as usize, name, rule);
         self.evaluates = joined(self.evaluates, rule);
+        self
+    }
+
+    /// With the rule of what an elimination does to the value it waited
+    /// for.
+    #[must_use]
+    pub(crate) const fn eliminates(
+        mut self,
+        by: EliminationKind,
+        name: &'static str,
+        rule: Eliminates<'s, R>,
+    ) -> Self {
+        let rule = one(self.extension, by, by as usize, name, rule);
+        self.eliminates = joined(self.eliminates, rule);
         self
     }
 
@@ -202,7 +231,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
 
     /// With the rule that finds the type of a finished term of a form.
     #[must_use]
-    pub const fn types(self, form: Tag, name: &'static str, rule: Types<'s, R>) -> Self {
+    pub(crate) const fn types(self, form: Tag, name: &'static str, rule: Types<'s, R>) -> Self {
         self.typing(form, name, Typing::Found(rule))
     }
 
@@ -210,7 +239,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     /// of its own against the type expected of it. Where none is
     /// expected the term is refused with `otherwise`.
     #[must_use]
-    pub const fn checks(
+    pub(crate) const fn checks(
         self,
         form: Tag,
         name: &'static str,
@@ -224,7 +253,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     /// type expected where one is, and have their type found otherwise,
     /// where `alone` says so.
     #[must_use]
-    pub const fn types_or_checks(
+    pub(crate) const fn types_or_checks(
         self,
         form: Tag,
         name: &'static str,
@@ -243,7 +272,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     /// With the rule of what a call of a declared function stated a
     /// known name computes to.
     #[must_use]
-    pub const fn computes(
+    pub(crate) const fn computes(
         mut self,
         of: KnownKind,
         name: &'static str,
@@ -257,7 +286,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     /// With the rule of the type of a call of a declared function
     /// stated a known name.
     #[must_use]
-    pub const fn call_type(
+    pub(crate) const fn call_type(
         mut self,
         of: KnownKind,
         name: &'static str,
@@ -270,7 +299,12 @@ impl<'s, R: Run<'s>> Table<'s, R> {
 
     /// With the rule that compares two values of a shape.
     #[must_use]
-    pub const fn same(mut self, shape: ValueKind, name: &'static str, rule: Same<'s, R>) -> Self {
+    pub(crate) const fn same(
+        mut self,
+        shape: ValueKind,
+        name: &'static str,
+        rule: Same<'s, R>,
+    ) -> Self {
         let rule = one(self.extension, shape, shape as usize, name, rule);
         self.same = joined(self.same, rule);
         self
@@ -278,8 +312,9 @@ impl<'s, R: Run<'s>> Table<'s, R> {
 
     /// With the rules of another extension.
     #[must_use]
-    pub const fn with(mut self, other: Self) -> Self {
+    pub(crate) const fn with(mut self, other: Self) -> Self {
         self.evaluates = joined(self.evaluates, other.evaluates);
+        self.eliminates = joined(self.eliminates, other.eliminates);
         self.typing = joined(self.typing, other.typing);
         self.computes = joined(self.computes, other.computes);
         self.call_type = joined(self.call_type, other.call_type);
@@ -288,10 +323,15 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     }
 
     /// The table, where every form of a term has a rule that evaluates
-    /// it and one that types it; the build is refused otherwise.
-    /// `Tag::Branch` is the form of no term.
+    /// it and one that types it, and every elimination has its rule; the
+    /// build is refused otherwise. `Tag::Branch` is the form of no term.
     #[must_use]
-    pub const fn whole(self) -> Self {
+    pub(crate) const fn whole(self) -> Self {
+        let mut at = 0;
+        while at < EliminationKind::COUNT {
+            assert!(self.eliminates[at].is_some(), "an elimination has no rule");
+            at += 1;
+        }
         let mut at = 0;
         while at < Tag::COUNT {
             if at != Tag::Branch as usize {
@@ -318,6 +358,11 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     }
 
     #[inline]
+    pub(crate) fn eliminating(&self, by: EliminationKind) -> Option<Eliminates<'s, R>> {
+        self.eliminates[by as usize].map(|slot| slot.rule)
+    }
+
+    #[inline]
     pub(crate) fn typing_of(&self, form: Tag) -> Option<Typing<'s, R>> {
         self.typing[form as usize].map(|slot| slot.rule)
     }
@@ -339,7 +384,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
 
     /// Every rule of the table, in the order of the kinds and, in a
     /// kind, of what the rules are about.
-    pub fn listed(&self) -> Vec<Listed> {
+    pub(crate) fn listed(&self) -> Vec<Listed> {
         fn kind<K: std::fmt::Debug, F>(
             listed: &mut Vec<Listed>,
             about: &'static str,
@@ -355,6 +400,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         }
         let mut listed = Vec::new();
         kind(&mut listed, "", &self.evaluates, |_| "evaluates");
+        kind(&mut listed, "", &self.eliminates, |_| "eliminates");
         kind(&mut listed, "", &self.typing, |typing| match typing {
             Typing::Found(_) => "types",
             Typing::Against { .. } => "checks",
@@ -380,7 +426,7 @@ pub struct Listed {
 
 /// A construct of the calculus, or a subject beside it: the table of
 /// its rules.
-pub trait Extension<'s, R: Run<'s>> {
+pub(crate) trait Extension<'s, R: Run<'s>> {
     const RULES: Table<'s, R>;
 }
 

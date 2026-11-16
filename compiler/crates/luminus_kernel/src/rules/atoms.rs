@@ -5,12 +5,13 @@
 use luminus_terms::{Form, Read, Tag, Term};
 
 use crate::rules::check::Check;
+use crate::rules::convert::Next;
 use crate::rules::evaluate::Control;
 use crate::rules::extension::{Extension, Rule, Table};
 use crate::rules::level::Found;
 use crate::rules::run::{Run, Wrong};
 use crate::rules::typed::Typed;
-use crate::rules::value::{ClosureNode, Environment, Flexible, FlexibleNode, Value};
+use crate::rules::value::{ClosureNode, Environment, Flexible, FlexibleNode, Value, ValueKind};
 
 /// The rules of the forms with no part.
 pub struct Atoms;
@@ -66,6 +67,16 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Atoms {
                 )))),
             })
         })
+        .same(
+            ValueKind::Sort,
+            "two sorts",
+            |check, left, right, _, fit| check.compare_sorts(left, right, fit).map(Next::Answer),
+        )
+        .same(
+            ValueKind::Rigid,
+            "two mentions at their arguments",
+            Check::compare_rigids,
+        )
         .types(Tag::Variable, "a variable", Check::infer_variable)
         .types(Tag::Mention, "a mention", Check::infer_mention)
         .types(Tag::Sort, "a sort", Check::infer_sort)

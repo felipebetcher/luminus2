@@ -326,12 +326,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             loop {
                 self.state.step()?;
                 at = self.state.force(&self.run, at)?;
-                // EXPERIMENT: an argument that is itself a call a rule reads
-                // is read by its rule before it is matched.
-                if let Reading::Read(read) = self.nested(|check| check.rule_step(at))? {
-                    at = read;
-                    continue;
-                }
                 if !node.numbers.is_empty() {
                     match self.closed_number(at)? {
                         Written::Unknown(unknown) => {
@@ -486,10 +480,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((_, lemma)) = self.stated_mention(Stating::Rule, Some((lemma, member)))? else {
             return Ok(None);
         };
-        // EXPERIMENT: a declared lemma is a rigid member.
-        if let Value::Rigid(rigid) = lemma {
-            return Ok(Some(self.state.region.rigids[rigid.0].mention));
-        }
         let Value::Neutral(neutral) = lemma else {
             return Err(Wrong::NoRule);
         };

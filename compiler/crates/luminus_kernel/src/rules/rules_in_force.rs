@@ -176,8 +176,7 @@ impl Rule {
     pub fn is_stated(block: &Arc<Block>, member: Member) -> bool {
         matches!(
             block.declaration(member),
-            Some(Declaration::Definition { type_, .. } | Declaration::External { type_, .. })
-                if stated(block, type_).is_some()
+            Some(Declaration::Definition { type_, .. }) if stated(block, type_).is_some()
         )
     }
 
@@ -211,9 +210,7 @@ impl Rule {
     /// the left side does not name is a condition. O(the left side).
     #[must_use]
     pub fn read(block: &Arc<Block>, member: Member) -> Option<Self> {
-        let Some(Declaration::Definition { type_, .. } | Declaration::External { type_, .. }) =
-            block.declaration(member)
-        else {
+        let Some(Declaration::Definition { type_, .. }) = block.declaration(member) else {
             return None;
         };
         let (binders, lhs, rhs) = stated(block, type_)?;

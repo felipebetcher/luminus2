@@ -8,7 +8,7 @@ use crate::rules::extension::{Extension, Rule, Table};
 use crate::rules::run::{Run, Wrong};
 use crate::rules::typed::{Expected, Typed};
 use crate::rules::typing::{Opened, Sequence, Statement};
-use crate::rules::value::{Environment, Value};
+use crate::rules::value::{Elimination, EliminationKind, Environment, Value};
 
 /// The rules of sequences.
 pub struct Sequences;
@@ -24,6 +24,17 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Sequences {
                 .frame(closure.environment, statements.slots() as usize);
             state.sequence_from(run, closure, frame, 0, None, None)
         })
+        .eliminates(
+            EliminationKind::Take,
+            "a sequence given the value a statement takes apart",
+            |state, run, value, elimination| {
+                let Elimination::Take(stopped, cursor) = elimination else {
+                    return Err(Wrong::Malformed);
+                };
+                let stopped = state.region.closures[stopped.0];
+                state.sequence_taken_up(run, stopped, cursor, value)
+            },
+        )
         // A sequence that takes a value apart is checked against a type
         // and never has its type found (`matching.rs`); any other has
         // one where its result does.

@@ -743,89 +743,97 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             return Ok(Next::Answer(answer));
         }
-        let answer = match (left, right) {
-            (Value::Sort(left, left_level), Value::Sort(right, right_level)) => {
-                let levels = if fit {
-                    self.levels_at_most(left_level, 0, right_level)?
-                } else {
-                    self.levels_equal(left_level, right_level)?
-                };
-                self.equal_if(left == right && levels)
-            }
-            (Value::FunctionType(left), Value::FunctionType(right)) => {
-                self.compare_binders(left, right, mode, fit)?
-            }
-            // A row type against a function type, or another row type:
-            // binder by binder, then the two results.
-            (Value::Over(_), _) | (_, Value::Over(_)) => {
-                match (self.binders_of(left)?, self.binders_of(right)?) {
-                    (Some(one), Some(other)) => {
-                        let mut compare =
-                            |check: &mut Self, one, other| check.compare(one, other, mode);
-                        self.telescopes_one(one, other, true, &mut compare)?
-                    }
-                    _ => self.different(),
+        // A row type against a function type, or another row type:
+        // binder by binder, then the two results.
+        if matches!((left, right), (Value::Over(_), _) | (_, Value::Over(_))) {
+            let answer = match (self.binders_of(left)?, self.binders_of(right)?) {
+                (Some(one), Some(other)) => {
+                    let mut compare =
+                        |check: &mut Self, one, other| check.compare(one, other, mode);
+                    self.telescopes_one(one, other, true, &mut compare)?
                 }
-            }
-            // Two values of shapes an extension has the rule of.
-            (Value::TupleType(_), Value::TupleType(_)) | (Value::Tuple(_), Value::Tuple(_)) => {
-                return match law::<R>().comparing(left.kind()) {
-                    Some(rule) => rule(self, left, right, mode),
-                    None => Err(Wrong::Malformed),
-                };
-            }
-            (Value::Function(left), Value::Function(right)) => {
-                self.compare_functions(left, right, mode)?
-            }
-            (Value::Rigid(left), Value::Rigid(right)) => {
-                let (left, right) = (
-                    self.state.region.rigids[left.0],
-                    self.state.region.rigids[right.0],
-                );
-                if !self.state.same_global(left.global(), right.global()) {
-                    // An array is the list of its cells: it fits a list
-                    // of the contents of its element.
-                    if fit {
-                        let met = self.state.region.met_length();
-                        if let Some(next) = self.array_as_cells(left, right, mode)? {
-                            return Ok(next);
-                        }
-                        self.state.region.unmet(met);
-                    }
-                    return Ok(Next::Answer(self.different()));
-                }
-                let (Some(left_given), Some(right_given)) = (left.arguments, right.arguments)
-                else {
-                    let bare = left.arguments.is_none() && right.arguments.is_none();
-                    let one = bare && self.rigids_one(left, right, fit)?;
-                    return Ok(Next::Answer(self.equal_if(one)));
-                };
-                // The arguments first: two mentions are one where their
-                // arguments are. Where the mentions read one instance
-                // nothing is asked, and the last pair is left to the loop.
-                let (left_at, right_at) = (left.mention.reading(), right.mention.reading());
-                let skipped = self.skipped_positions(left.global(), left_given.count)?;
-                if left_at == right_at {
-                    return self.compare_calls(left_given, right_given, mode, skipped);
-                }
-                let trial = self.trial();
-                let mut answer = self.compare_arguments(
-                    left_given,
-                    right_given,
-                    left_given.count,
-                    mode,
-                    skipped,
-                )?;
-                if answer == Conversion::Equal && !self.rigids_one(left, right, fit)? {
-                    answer = self.different();
-                }
-                if answer != Conversion::Equal {
-                    self.give_up(trial);
-                }
-                answer
-            }
-            _ => self.different(),
+                _ => self.different(),
+            };
+            return Ok(Next::Answer(answer));
+        }
+        // Two values of one shape, by the rule of the shape.
+        if left.kind() == right.kind()
+            && let Some(rule) = law::<R>().comparing(left.kind())
+        {
+            return rule(self, left, right, mode, fit);
+        }
+        Ok(Next::Answer(self.different()))
+    }
+
+    /// Two sorts are one where their classes and their levels are; the
+    /// first fits the second where its level is at most the other's.
+    pub(crate) fn compare_sorts(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+        fit: bool,
+    ) -> Answer<Conversion<R::Unknown>> {
+        let (Value::Sort(left, left_level), Value::Sort(right, right_level)) = (left, right) else {
+            return Err(Wrong::Malformed);
         };
+        let levels = if fit {
+            self.levels_at_most(left_level, 0, right_level)?
+        } else {
+            self.levels_equal(left_level, right_level)?
+        };
+        Ok(self.equal_if(left == right && levels))
+    }
+
+    /// Two mentions of declared names, each at its arguments, are one
+    /// where the names and the arguments are.
+    pub(crate) fn compare_rigids(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+        mode: Mode,
+        fit: bool,
+    ) -> Answer<Next<R::Unknown>> {
+        let (Value::Rigid(left), Value::Rigid(right)) = (left, right) else {
+            return Err(Wrong::Malformed);
+        };
+        let (left, right) = (
+            self.state.region.rigids[left.0],
+            self.state.region.rigids[right.0],
+        );
+        if !self.state.same_global(left.global(), right.global()) {
+            // An array is the list of its cells: it fits a list
+            // of the contents of its element.
+            if fit {
+                let met = self.state.region.met_length();
+                if let Some(next) = self.array_as_cells(left, right, mode)? {
+                    return Ok(next);
+                }
+                self.state.region.unmet(met);
+            }
+            return Ok(Next::Answer(self.different()));
+        }
+        let (Some(left_given), Some(right_given)) = (left.arguments, right.arguments) else {
+            let bare = left.arguments.is_none() && right.arguments.is_none();
+            let one = bare && self.rigids_one(left, right, fit)?;
+            return Ok(Next::Answer(self.equal_if(one)));
+        };
+        // The arguments first: two mentions are one where their
+        // arguments are. Where the mentions read one instance
+        // nothing is asked, and the last pair is left to the loop.
+        let (left_at, right_at) = (left.mention.reading(), right.mention.reading());
+        let skipped = self.skipped_positions(left.global(), left_given.count)?;
+        if left_at == right_at {
+            return self.compare_calls(left_given, right_given, mode, skipped);
+        }
+        let trial = self.trial();
+        let mut answer =
+            self.compare_arguments(left_given, right_given, left_given.count, mode, skipped)?;
+        if answer == Conversion::Equal && !self.rigids_one(left, right, fit)? {
+            answer = self.different();
+        }
+        if answer != Conversion::Equal {
+            self.give_up(trial);
+        }
         Ok(Next::Answer(answer))
     }
 
@@ -2841,7 +2849,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Two functions of one type are one where their bodies are, under the
     /// same variables.
-    fn compare_functions(
+    pub(crate) fn compare_functions(
         &mut self,
         left: Closure,
         right: Closure,

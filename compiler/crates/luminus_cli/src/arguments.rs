@@ -11,6 +11,7 @@ usage: luminus check [--root NAME=DIRECTORY]... [--budget NAME=N]...
                      [--format text|json] [--deny-warnings] PATH...
        luminus dump core [--root NAME=DIRECTORY]... [--budget NAME=N]... PATH...
        luminus codes
+       luminus rules
 
 check   reports the errors and the warnings of the files; a PATH that is a
         directory names every .lus file under it, and a root names a
@@ -22,6 +23,8 @@ dump core
         the files the paths name as the core holds it: every call by its
         name, every argument, every constructor with its type
 codes   lists every code with what it names and the sections of its rule
+rules   lists every rule of the kernel: the extension it is of, its kind,
+        what it is about and its name
 
 exit status: 0 with no error, 1 with an error in the files, 2 on a wrong use
 ";
@@ -32,7 +35,6 @@ pub enum Command {
     /// `dump core`, with the arguments of `check`.
     DumpCore(Check),
     Codes,
-    /// EXPERIMENT: lists the native rules of the kernel.
     Rules,
 }
 

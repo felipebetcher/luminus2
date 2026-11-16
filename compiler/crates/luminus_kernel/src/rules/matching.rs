@@ -81,7 +81,8 @@ use crate::rules::typed::{Expected, Over, Typed, Writing};
 use crate::rules::typing::Telescope;
 use crate::rules::unify::{Equation, Fit};
 use crate::rules::value::{
-    Arguments, ClosureNode, Environment, Global, Mention, Refinement, RigidNode, Value,
+    Arguments, ClosureNode, Elimination, EliminationKind, Environment, Global, Mention, Refinement,
+    RigidNode, Value,
 };
 
 /// The rules of a `match`.
@@ -100,6 +101,17 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Matches {
                 ..closure
             }))
         })
+        .eliminates(
+            EliminationKind::Match,
+            "a match given its scrutinee",
+            |state, run, value, elimination| {
+                let Elimination::Match(made) = elimination else {
+                    return Err(Wrong::Malformed);
+                };
+                let closure = state.region.closures[made.0];
+                state.scrutinize(run, value, closure, Some(made))
+            },
+        )
         .types(Tag::Match, "a match", Check::infer_match);
 }
 

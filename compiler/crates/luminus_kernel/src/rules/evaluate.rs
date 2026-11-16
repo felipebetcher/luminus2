@@ -1582,25 +1582,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             return Ok(Control::Return(cells));
         }
         Ok(match waiting {
-            Pending::Eliminate(Elimination::Apply(arguments)) => {
-                self.apply(run, value, arguments)?
-            }
-            Pending::Eliminate(Elimination::Project(field)) => {
-                Control::Return(self.field(run, value, field)?)
-            }
-            // The address of a field is the address it is of and a step:
-            // nothing opens it.
-            Pending::Eliminate(elimination @ Elimination::Address(..)) => {
-                Control::Return(self.eliminated(value, elimination)?)
-            }
-            Pending::Eliminate(Elimination::Match(made)) => {
-                let closure = self.region.closures[made.0];
-                self.scrutinize(run, value, closure, Some(made))?
-            }
-            Pending::Eliminate(Elimination::Take(stopped, cursor)) => {
-                let stopped = self.region.closures[stopped.0];
-                self.sequence_taken_up(run, stopped, cursor, value)?
-            }
+            Pending::Eliminate(elimination) => match law::<R>().eliminating(elimination.kind()) {
+                Some(rule) => rule(self, run, value, elimination)?,
+                None => return Err(Wrong::Malformed),
+            },
             Pending::Match(closure) => self.scrutinize(run, value, closure, None)?,
             Pending::Statement {
                 closure,
@@ -1874,7 +1859,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// the statement are copied into a frame of its own, since the frame
     /// they stand in may be taken up again at another value. O(those
     /// names) beside the statements that follow.
-    fn sequence_taken_up<R: Run<'s, Unknown = U>>(
+    pub(crate) fn sequence_taken_up<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
         stopped: ClosureNode,
@@ -2307,7 +2292,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// The neutral that eliminates a value whose head does not reduce.
-    fn eliminated(&mut self, value: Value<U>, elimination: Elimination) -> Result<Value<U>, Wrong> {
+    pub(crate) fn eliminated(
+        &mut self,
+        value: Value<U>,
+        elimination: Elimination,
+    ) -> Result<Value<U>, Wrong> {
         let (head, of) = match value {
             Value::Local(local) => (Head::Local(local), None),
             Value::Unknown(flexible) => (Head::Unknown(flexible), None),
@@ -2321,7 +2310,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// A function, forced, at its arguments.
-    fn apply<R: Run<'s, Unknown = U>>(
+    pub(crate) fn apply<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
         function: Value<U>,
@@ -2407,7 +2396,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// The field of that number of a value that is forced.
-    fn field<R: Run<'s, Unknown = U>>(
+    pub(crate) fn field<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
         value: Value<U>,
@@ -2497,7 +2486,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// The `match` of a closure on the value of its scrutinee, forced.
     /// `made` is the closure in the region, where it is there already.
-    fn scrutinize<R: Run<'s, Unknown = U>>(
+    pub(crate) fn scrutinize<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
         scrutinee: Value<U>,

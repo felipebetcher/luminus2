@@ -11,7 +11,9 @@ use crate::rules::evaluate::Control;
 use crate::rules::extension::{Extension, Rule, Table};
 use crate::rules::run::{Run, Wrong};
 use crate::rules::typed::Typed;
-use crate::rules::value::{ClosureNode, Elimination, Environment, Value, ValueKind};
+use crate::rules::value::{
+    ClosureNode, Elimination, EliminationKind, Environment, Value, ValueKind,
+};
 
 /// The rules of tuples.
 pub struct Tuples;
@@ -48,6 +50,16 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                 }))
             },
         )
+        .eliminates(
+            EliminationKind::Project,
+            "the field of a tuple taken",
+            |state, run, value, elimination| {
+                let Elimination::Project(field) = elimination else {
+                    return Err(Wrong::Malformed);
+                };
+                Ok(Control::Return(state.field(run, value, field)?))
+            },
+        )
         .types(Tag::TupleType, "a tuple type", Check::infer_tuple_type)
         .types(
             Tag::Projection,
@@ -63,7 +75,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
         .same(
             ValueKind::TupleType,
             "two tuple types",
-            |check, left, right, mode| {
+            |check, left, right, mode, _| {
                 let (Value::TupleType(left), Value::TupleType(right)) = (left, right) else {
                     return Err(Wrong::Malformed);
                 };
@@ -75,7 +87,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
         .same(
             ValueKind::Tuple,
             "two tuples",
-            |check, left, right, mode| {
+            |check, left, right, mode, _| {
                 let (Value::Tuple(left), Value::Tuple(right)) = (left, right) else {
                     return Err(Wrong::Malformed);
                 };

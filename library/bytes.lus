@@ -2823,9 +2823,9 @@ public external pack: function (T: free Type = _, item: T) -> Unaligned(T);
 #[role(unpack)]
 public external unpack: function (T: free Type = _, item: Unaligned(T)) -> T;
 
-public external unpack_pack: function (T: free Type, item: T = _) -> Computes(unpack(item = pack(item)), item);
+public external unpack_pack: function (T: free Type, item: T = _) -> unpack(item = pack(item)) == item;
 public external pack_unpack: function (T: free Type = _, item: Unaligned(T) = _)
-    -> Computes(pack(item = unpack(item)), item);
+    -> pack(item = unpack(item)) == item;
 
 // A value at alignment 1 has the bytes it has at T. `rep` reads `pack(x)` at
 // T, and the layout of Unaligned(T) is that of T, which `serialize` fits to
