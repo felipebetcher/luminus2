@@ -1075,6 +1075,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         pieces: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
         access: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
+        // What it moves stands where it begins, not where its parts end.
+        let place = self.count.place;
         self.enter_type();
         let stated = (|| {
             let pieces = pieces(self)?;
@@ -1120,6 +1122,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // It gives a new value, and emits no code: it moves tokens, as a
         // tracked function does.
         self.called(
+            place,
             luminus_terms::Kind::Tracked,
             crate::rules::action::Verdict::NoTerm,
             &[],
@@ -1174,6 +1177,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         count: usize,
         mut piece: impl FnMut(&mut Self, usize) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
+        // What it moves stands where it begins, not where its parts end.
+        let place = self.count.place;
         self.enter_type();
         let stated = (|| {
             let type_ = type_(self)?;
@@ -1264,6 +1269,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // It gives a new value, and emits no code: it moves tokens, as a
         // tracked function does.
         self.called(
+            place,
             luminus_terms::Kind::Tracked,
             crate::rules::action::Verdict::NoTerm,
             &[],

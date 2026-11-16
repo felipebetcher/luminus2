@@ -1231,13 +1231,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         count: usize,
         argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
+        // The call stands where it begins, not where its arguments end.
+        let place = self.count.place;
         let holding = self.take_passing(&function).map_err(refusal)?;
         let function_type = function.type_();
         let called = self.value(&function).map_err(refusal)?;
         let (telescope, in_cycle, builds) = self.callee(called, function_type, subject, count)?;
         let (result, arguments, held) = match builds {
             Some(builds) => self.call_that_builds(telescope, builds, argument)?,
-            None => self.call_of_function(called, function_type, telescope, in_cycle, argument)?,
+            None => self.call_of_function(
+                place,
+                (called, function_type),
+                telescope,
+                in_cycle,
+                argument,
+            )?,
         };
         let function = self.here(&function);
         let holding = match builds {
@@ -1304,8 +1312,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     #[inline(never)]
     fn call_of_function<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
         &mut self,
-        function: Value<R::Unknown>,
-        function_type: Value<R::Unknown>,
+        place: R::Place,
+        (function, function_type): (Value<R::Unknown>, Value<R::Unknown>),
         mut telescope: Telescope,
         in_cycle: Option<usize>,
         mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
@@ -1396,7 +1404,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let instruction = self.instruction(function, &telescope).map_err(refusal)?;
         let callee = self.state.force(&self.run, function).map_err(refusal)?;
         let runs = kind == Kind::Runs && !self.jumps_to(callee);
-        self.called(kind, verdict, &members, (runs_action, runs), instruction);
+        self.called(
+            place,
+            kind,
+            verdict,
+            &members,
+            (runs_action, runs),
+            instruction,
+        );
         self.held_in_hand(function, &telescope).map_err(refusal)?;
         let result = self.call_result(function, &telescope)?;
         // A call compiled here of a function with instance binders may

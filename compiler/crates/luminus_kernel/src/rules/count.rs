@@ -2218,16 +2218,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// where code runs. `members` are those not decided yet that the
     /// verdict leans on; `runs_action` says the callee is an action that
     /// runs, and `runs` that it is a function that runs and no label it
-    /// jumps to.
+    /// jumps to. `place` is where the rule began: its parts, walked since,
+    /// moved the place in force to the last of them.
     pub(crate) fn called(
         &mut self,
+        place: R::Place,
         kind: Kind,
         verdict: Verdict,
         members: &[Leaned<R::Unknown>],
         (runs_action, runs): (bool, bool),
         instruction: Option<Instructed<R::Unknown>>,
     ) {
-        let place = self.count.place;
         match verdict {
             Verdict::NoTerm if self.count.erased > 0 => {
                 self.fault(FaultKind::NoTermWhereNothingRuns, None, None);
