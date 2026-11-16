@@ -769,14 +769,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A part a rule took, handed back to a part of the rule that makes
     /// the use the rule made of it: the scrutinee, to the default branch
     /// of a `match`. Its term is the one the rule wrote, under the binders
-    /// open now. What it held stood where the rule took it.
+    /// open now. What it held stood where the rule took it. It logs no
+    /// event of its own, so it is a walk apart of none, taken where the
+    /// branch puts it: as the value of the binding of a name, a row there
+    /// that names the scrutinee.
     pub(crate) fn given_back(
         &mut self,
         term: Term,
         type_: Value<R::Unknown>,
         environment: Environment,
     ) -> Typed<R::Unknown> {
-        self.part_now(term, type_, environment)
+        let mut part = self.part_now(term, type_, environment);
+        part.made.apart = Some(self.apart_of_nothing());
+        part
     }
 
     /// A part of a term a rule wrote under the binders open now, read in

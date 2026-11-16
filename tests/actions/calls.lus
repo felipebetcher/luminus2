@@ -60,3 +60,23 @@ bound = function (word: Word) -> Word {
     proof: Same(twice, double(word)) = same(twice);
     twice
 };
+
+// A part that is no call but holds one that gives a new value is bound in
+// front whole, and what flows through it is counted where its name holds
+// it: a value used once is used once.
+external both_of: function (pair: (first: Resource, second: Resource)) -> Word;
+block_ends_in = function (resource: Resource, word: Word) -> Word {
+    eat(resource = { other = make(word); add(left = eat(resource = other), right = word); resource })
+};
+tuple_holds = function (resource: Resource, word: Word) -> Word {
+    both_of(pair = (first = resource, second = make(word)))
+};
+block_ends_in_tuple = function (resource: Resource, word: Word) -> Word {
+    both_of(pair = { made = make(word); (first = resource, second = made) })
+};
+match_gives = function (resource: Resource, choice: Choice, word: Word) -> Word {
+    eat(resource = match choice {
+        .Left { resource }
+        .Right { add(left = eat(resource), right = word); make(word) }
+    })
+};

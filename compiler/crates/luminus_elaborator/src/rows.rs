@@ -308,7 +308,6 @@ pub(crate) fn match_rows<'s>(
 /// A binding by a pattern, as statements of the sequence being written:
 /// the pattern on a value, and the branches after `else`. `expected` is
 /// the type of the block, which each of those branches gives.
-#[expect(clippy::too_many_arguments, reason = "the parts of the statement")]
 pub(crate) fn bind_rows<'s>(
     check: &mut Ck<'s>,
     writing: &mut Writing<'s>,

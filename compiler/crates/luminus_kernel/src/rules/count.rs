@@ -1875,6 +1875,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         (answer, apart)
     }
 
+    /// The events of a part that logged none: placed anywhere, they are
+    /// nothing. O(1).
+    pub(crate) fn apart_of_nothing(&self) -> Apart {
+        let at = self.count.events.len() as u32;
+        Apart { start: at, end: at }
+    }
+
     /// Says that a part walked apart stands here.
     pub fn stands(&mut self, apart: Apart) {
         if self.count.erased == 0 && apart.start != apart.end {

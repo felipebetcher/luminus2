@@ -38,14 +38,22 @@ instances.
    (`kept.rs`, `Stamp`); an attempt given up lets only `Leaves` out; a
    message is a function of the value (`quote_settled`); and a `decided`
    term is closed by its form. Units 26, 33, 40 and 41 stand on it.
-2. **A use is counted where the value ends, not where it was walked.**
-   `only = function (count: ghost Natural) -> u64 { match count { other
-   { 0 } } };` is LUS4001 and `other = count; 0` passes, with one term
-   written for both: the scrutinee is walked before its rows are read,
-   its use logged at that position, and a row that only names it binds
-   the walked part (`rows.rs`, `bind_place` and `root`; the statement
-   binds inside its binder, `statements.rs`, `bound`). Units 40, 41 and
-   42 are in the count.
+2. **A use is counted where the value ends, not where it was walked**:
+   done. The scrutinee of a `match` and the value a pattern opens are
+   walked apart; a split takes them under its subject and a name by
+   the rule of a binding, in the name's position, so
+   `match count { other { 0 } }` counts as `other = count; 0`
+   (`tests/usage/scrutinee_named.lus`). The rows keep the scrutinee
+   only as walked apart (`rows.rs`, `scrutinee_apart`), `Check::take`
+   refuses a part made elsewhere, and `.kept()` is no longer allowed
+   there (`luminus_cli/tests/structure.rs`). The count stays in the
+   walk: the search for tokens, the meetings and rule 6 read the
+   positions, the uses on the path and the new values as the walk
+   goes. A part bound in front after it was walked in place
+   (`front::named` and its kin) keeps its uses where it was walked:
+   a binder there holds a value as a name of its type does, and an
+   erased one binds nothing in front (`tests/actions/calls.lus`).
+   Units 40, 41 and 42 stand on it.
 3. **The cost follows what is read.** Measured on one machine of 4
    cores, the morning of November 15 against `main` that evening:
    `check.sh` grew 14% and the closing run 22%.
