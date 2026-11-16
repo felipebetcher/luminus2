@@ -390,22 +390,78 @@ type Given = Rc<[(Value<Unknown>, Value<Unknown>)]>;
 /// A decider: a goal to its answer.
 pub(crate) type Decider = fn(&mut Ck<'_>, &Goal<'_>) -> Elab<Answer>;
 
-/// The deciders by the role of the head of their goal.
-const TABLE: &[(Role, Decider)] = &[
-    (Role::Equal, crate::equality::equal),
-    (Role::Empty, contradiction),
-    (Role::Objective, crate::judgment::judged),
-    (Role::Splits, crate::judgment::judged),
-    (Role::Capturable, crate::judgment::judged),
-    (Role::NoSize, crate::judgment::judged),
-    (Role::Plain, crate::judgment::judged),
-    (Role::NoMask, crate::judgment::judged),
-    (Role::Full, crate::contents::full),
-    (Role::Filled, crate::contents::filled_goal),
-    (Role::FilledCells, crate::contents::filled_cells),
-    (Role::Valid, crate::valid::valid),
-    (Role::Kept, crate::valid::kept),
-];
+/// One rule of an extension of the elaborator: when it applies, and what
+/// it writes. What it writes is checked by the kernel as any term.
+pub(crate) enum Writes {
+    /// A goal whose head plays a role is proved by a decider.
+    Proves { goal: Role, by: Decider },
+}
+
+/// A subject as the elaborator writes it: the list of its rules.
+pub(crate) trait Extension {
+    fn rules() -> &'static [Writes];
+
+    /// The first rule `found` answers of, in the order of the lists.
+    fn first<T>(found: &mut dyn FnMut(&Writes) -> Option<T>) -> Option<T> {
+        Self::rules().iter().find_map(found)
+    }
+}
+
+impl<A: Extension, B: Extension> Extension for (A, B) {
+    fn rules() -> &'static [Writes] {
+        &[]
+    }
+
+    fn first<T>(found: &mut dyn FnMut(&Writes) -> Option<T>) -> Option<T> {
+        A::first(found).or_else(|| B::first(found))
+    }
+}
+
+/// What the elaborator writes of the core: equality, a contradiction
+/// and the judgments read off a type.
+pub(crate) struct Core;
+
+impl Extension for Core {
+    fn rules() -> &'static [Writes] {
+        &[
+            Writes::Proves {
+                goal: Role::Equal,
+                by: crate::equality::equal,
+            },
+            Writes::Proves {
+                goal: Role::Empty,
+                by: contradiction,
+            },
+            Writes::Proves {
+                goal: Role::Objective,
+                by: crate::judgment::judged,
+            },
+            Writes::Proves {
+                goal: Role::Splits,
+                by: crate::judgment::judged,
+            },
+            Writes::Proves {
+                goal: Role::Capturable,
+                by: crate::judgment::judged,
+            },
+            Writes::Proves {
+                goal: Role::NoSize,
+                by: crate::judgment::judged,
+            },
+            Writes::Proves {
+                goal: Role::Plain,
+                by: crate::judgment::judged,
+            },
+            Writes::Proves {
+                goal: Role::NoMask,
+                by: crate::judgment::judged,
+            },
+        ]
+    }
+}
+
+/// The extensions the elaborator writes with.
+pub(crate) type Subjects = (Core, crate::contents::Memory);
 
 /// Which hypotheses a goal sets aside: none, those whose proof holds the
 /// hole, or those too whose proof may come to hold it.
@@ -1262,10 +1318,10 @@ fn opened<'g>(
 /// O(the table).
 fn played(check: &mut Ck<'_>, mentioned: luminus_kernel::Mentioned<'_>) -> Option<(Role, Decider)> {
     let block = mentioned.block?;
-    TABLE.iter().find_map(|&(role, decider)| {
-        let (played, member) = check.run_mut().role(role)?;
-        (member == mentioned.member && std::sync::Arc::ptr_eq(played, block))
-            .then_some((role, decider))
+    Subjects::first(&mut |rule| {
+        let Writes::Proves { goal, by } = *rule;
+        let (played, member) = check.run_mut().role(goal)?;
+        (member == mentioned.member && std::sync::Arc::ptr_eq(played, block)).then_some((goal, by))
     })
 }
 

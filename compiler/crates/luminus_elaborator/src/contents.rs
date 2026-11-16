@@ -48,6 +48,38 @@ use crate::deciders::{Answer, Failure, Goal, Proof};
 use crate::elaboration::{Ck, Elab};
 use crate::roles::Role;
 
+/// What the elaborator writes of memory: the goals of what a cell holds
+/// and of the bytes of a value.
+pub(crate) struct Memory;
+
+impl crate::deciders::Extension for Memory {
+    fn rules() -> &'static [crate::deciders::Writes] {
+        use crate::deciders::Writes;
+        &[
+            Writes::Proves {
+                goal: Role::Full,
+                by: full,
+            },
+            Writes::Proves {
+                goal: Role::Filled,
+                by: filled_goal,
+            },
+            Writes::Proves {
+                goal: Role::FilledCells,
+                by: filled_cells,
+            },
+            Writes::Proves {
+                goal: Role::Valid,
+                by: crate::valid::valid,
+            },
+            Writes::Proves {
+                goal: Role::Kept,
+                by: crate::valid::kept,
+            },
+        ]
+    }
+}
+
 /// The decider of `Full(content)` (`deciders.rs`): a content
 /// `.Initialized(v)` is the constructor of `Full` at `v` with `Filled(v)`
 /// a part. Any other content is the rules' (`Gives`).
