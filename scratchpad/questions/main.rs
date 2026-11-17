@@ -13,9 +13,9 @@ mod classes;
 mod direct;
 mod elaborator;
 mod engine;
+mod levels;
 mod program;
 mod typing;
-mod universe;
 
 use std::rc::Rc;
 use std::time::Instant;
@@ -27,14 +27,15 @@ use typing::{Call, Defined, Equal, Flag, Function, FunctionType, Instance, Natur
 /// checks run.
 fn engine() -> Engine {
     let built = Engine::new(vec![
-        ("kernel", vec![typing::kernel(), universe::kernel(), classes::kernel()]),
-        ("elaborator", vec![elaborator::elaborator(), universe::elaborator(), classes::elaborator()]),
+        ("kernel", vec![typing::kernel(), classes::kernel(), levels::kernel()]),
+        ("elaborator", vec![elaborator::elaborator(), classes::elaborator(), levels::elaborator()]),
     ]);
     built.unwrap_or_else(|faults| panic!("the rules are refused: {:?}", faults.0))
 }
 
 /// The cases of each feature.
 fn cases() {
+    engine().run(levels::cases);
     engine().run(classes::cases);
     engine().run(program::cases);
 }
