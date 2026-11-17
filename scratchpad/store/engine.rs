@@ -3642,7 +3642,7 @@ impl<L: Language> Cx<L> {
         let found = free_in(core, value, &mut |level| {
             let refined = now.entries().get(level as usize).and_then(|entry| entry.known);
             let before = then.entries().get(level as usize).and_then(|entry| entry.known);
-            if level < depth && refined.is_some() {
+            if level < depth {
                 read.push(level);
             }
             level < depth && before.is_none() && refined.is_some_and(|known| known.reach() <= depth)
@@ -3763,11 +3763,9 @@ impl<L: Language> Cx<L> {
         let core = core();
         if value.0.kind() == FREE {
             let level = value.0.index();
-            let known = self.scope.entries().get(level as usize).and_then(|entry| entry.known);
-            if known.is_some() {
-                self.mark(level);
-            }
-            return Ok(known);
+            // Whether the branch knows it or not is read.
+            self.mark(level);
+            return Ok(self.scope.entries().get(level as usize).and_then(|entry| entry.known));
         }
         if let Some(used) = used_value(core, value) {
             let head = self.head(used)?;
@@ -4175,10 +4173,16 @@ impl<L: Language> Cx<L> {
         self.closed(core);
     }
 
-    /// Closes a frame that has no answer: all it did is taken back.
+    /// Closes a frame that has no answer: all it did is taken back, and
+    /// nothing it read: whoever goes on from its failure read what it read.
     fn fail(&mut self) {
         let core = core();
         let frame = self.frames.pop().expect("a frame open");
+        if let Some(parent) = self.frames.last_mut() {
+            parent.reads_depth |= frame.reads_depth;
+            parent.mask |= frame.mask;
+            parent.wide |= frame.wide;
+        }
         while self.done.len() > frame.done as usize {
             match self.done.pop().expect("a thing done since") {
                 Done::Entry(table) => self.tables[table as usize].1.undo(),

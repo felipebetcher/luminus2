@@ -660,6 +660,82 @@ fn the_choices() {
     println!("the same, where the questions and attempts open may take 1 MiB of stack\n      -> {bounded}");
 }
 
+/// Whether the variable at level 0 is a `Natural`, tried in an attempt
+/// whose failure is the answer `false`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct FirstIsNatural {
+    key: engine::Value,
+}
+
+impl engine::Question for FirstIsNatural {
+    type Answer = bool;
+    type Subject = engine::Value;
+    const NAME: &'static str = "first is natural";
+    fn subject(&self) -> engine::Value {
+        self.key
+    }
+    fn otherwise<L: Language>(self, cx: &mut Cx<L>) -> engine::Got<bool> {
+        let natural = cx.attempt(|cx| {
+            let type_ = cx.entry(0).ok_or(engine::refuse("no variable"))?;
+            match cx.head(type_)?.is::<Natural>() {
+                Some(_) => Ok(()),
+                None => Err(engine::refuse("not natural")),
+            }
+        });
+        Ok(natural.is_ok())
+    }
+}
+
+/// Whether a value takes no step.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Stuck {
+    of: engine::Value,
+}
+
+impl engine::Question for Stuck {
+    type Answer = bool;
+    type Subject = engine::Value;
+    const NAME: &'static str = "stuck";
+    fn subject(&self) -> engine::Value {
+        self.of
+    }
+    fn otherwise<L: Language>(self, cx: &mut Cx<L>) -> engine::Got<bool> {
+        Ok(cx.head(self.of)? == self.of)
+    }
+}
+
+/// An answer is given again only where what it read gives the same: each
+/// case answers the same with answers kept and with none.
+fn the_records() {
+    println!();
+    println!("== MEMORY: an answer is given again only where what it read gives the same");
+    let run = |remember: bool| {
+        let tuning = engine::Tuning { remember, ..engine::Tuning::default() };
+        engine().tuned(tuning).run(|| {
+            let mut cx = Cx::<Base>::new();
+            let key = make(Zero);
+            let flag_first = cx.scope(|cx| {
+                cx.bind(make(Flag))?;
+                cx.ask(FirstIsNatural { key })
+            });
+            let natural_then = cx.scope(|cx| {
+                cx.bind(make(Natural))?;
+                cx.ask(FirstIsNatural { key })
+            });
+            let refined = cx.scope(|cx| {
+                let n = cx.bind(make(Natural))?;
+                let outside = cx.ask(Stuck { of: n })?;
+                cx.refine(0, make(Zero))?;
+                Ok((outside, cx.ask(Stuck { of: n })?))
+            });
+            format!("{:?}, {:?}; {:?}", flag_first.ok(), natural_then.ok(), refined.ok())
+        })
+    };
+    let (kept, forgotten) = (run(true), run(false));
+    let same = if kept == forgotten { "the same" } else { "NOT THE SAME" };
+    println!("a failed attempt that read a variable's type; a head found stuck, then refined\n      -> kept: {kept}; forgotten: {forgotten}: {same}");
+}
+
 fn main() {
     RUNS.store(std::env::var_os("RUNS").is_some(), Ordering::Relaxed);
     let bench_only = std::env::args().nth(1).is_some_and(|argument| argument == "bench");
@@ -672,6 +748,7 @@ fn main() {
         the_sharing();
         the_attempts();
         the_choices();
+        the_records();
         the_depth();
         the_speed();
     };
