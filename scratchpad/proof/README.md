@@ -79,7 +79,8 @@ says how far it is forced:
 | the key of a question across runs: its shape, with no run numbering, names, places of variables or module in it | answers are kept from one run to the next, by shape | over every design | `key_is_forced`, `run_numbering_is_excluded` |
 | a question's name (or its structure): what identifies its kind across builds | answers are kept from one run to the next | over every design, given that criterion | `key_is_forced` (a build's own number for a kind is set aside) |
 | a record keeps what each read found, by value | a record is judged in another run | over every design | `record_is_forced`, `handle_is_not_a_read` |
-| a read of another question keeps that question and its answer, not that question's reads | a change of one line redoes almost nothing (early cutoff) | over every design | `answer_read_is_maximal`, `merged_reads_miss_reuse`, `merged_reads_are_sound` |
+| the record of an answer: its own reads, and for each question it asked, that question and its answer; judged by finding that answer again | every answer that can be reused is (early cutoff); no more kept per answer than must be | over every design | `cutoff_is_forced`, `absorbing_implies_cutoff`, `cutoff_reuses_more`, `chain_space` |
+| the key of a question: its kind (a name or its structure), its canonical form, and the types of the variables it uses in the order it uses them; no level, no handle | the same shape wherever it stands, in any run | over every design | `key_is_forced`, `found_wherever_it_stands`, `translated_back`, `positions_miss_it` |
 | which records are kept | cost | a policy: forces nothing of meaning | `keeping_is_a_policy` |
 | nothing about one feature | nothing is about one feature | no part: a feature is new questions and rules | `every_operation_is_a_program` |
 
@@ -128,6 +129,68 @@ says how far it is forced:
   that found nothing). A bound must pass through `attempt` and `?`
   unseen (`caught_bound_changes_an_answer`). In Rust that means
   splitting `Got` into a refusal a rule can match and a stop it cannot.
+
+### The record and the key, settled
+
+- **One record.** An answer keeps what it read itself, and for each
+  question it asked, that question and its answer. It is judged by
+  finding each answer again, once in a run. This record is forced over
+  every design (`cutoff_is_forced`). It reuses everything the record that
+  absorbs the inner reads reuses (`absorbing_implies_cutoff`), and
+  strictly more (`cutoff_reuses_more`). It keeps one entry per thing
+  looked at: along a chain of n questions, about 2n entries in all,
+  where the absorbing records keep about n²/2 (`chain_space`).
+- **What a check costs.** Each look is read once, and each inner answer
+  is found again once in a run. No sound check reads fewer
+  (`check_reads_every_item`). Where a rule's work is only its looks,
+  judging the record costs what running the asker again costs with
+  every inner answer found in memory. The gain is in what is kept, and
+  in not running the rule's own computation, not in the count of looks.
+- **One key, one mechanism for "a question does not know where it
+  stands".**
+  - The key is the question's kind, its canonical form and the types of
+    the variables it uses, in order of use (`Canonical.v`).
+  - A part handed back by its question and its puts (`Parts.v`) is the
+    same mechanism seen from the asker. The puts are the types of the
+    part's own variables; the asker's variables the part uses are read
+    as types.
+  - A whole scope is never kept (`absolute_scope_is_wrong`).
+- **Where this holds in the full model.**
+  - `cutoff_is_forced` is stated over any kinds of look, so it covers
+    entries of the scope, facts found or found empty, facts that improve
+    (a read of the fact's value), and contexts.
+  - Two things are argued, not proved:
+    - A question that tells facts: for cutoff, its output is its answer
+      together with what it told and the cells it made. A proof needs
+      `Reuse.v`'s lockstep with each inner question answered from the
+      record.
+    - Answers inside a cycle: they are new each time (gap 7's fix), so
+      the cycle's head carries the record.
+- **Nothing proven before changes statement.**
+  - `reuse_is_sound` (`Reuse.v`) is, as stated, the soundness of the
+    absorbing record. That record is sound and not maximal.
+  - `record_is_forced` (`Designs.v`), with the inner answers as looks,
+    is `cutoff_is_forced`.
+  - `answer_read_is_maximal` (`Persist.v`) is one case of it.
+  - The semantics of `Model.v` is unchanged, so the guarantees and
+    exactness stand as they were.
+
+## What the engine changes, once
+
+1. `otherwise` goes: the question's author writes it as a rule that
+   names anything.
+2. A part hands back its question and its puts, not an entry and a
+   whole scope.
+3. `parts` and `FactsTold` become two readings of one record.
+4. `Got` is split: a stop (a bound) passes through `?` and `attempt`,
+   and no rule can match on it.
+5. The record of an answer keeps, for each question it asked, the
+   question and its answer, not that question's reads (early cutoff).
+6. Reads are kept by what they found (value or fingerprint), never by a
+   run's handle (entry number, scope address, table number).
+7. A question's key is its kind (a name), its canonical form, and the
+   types of the variables it uses, numbered in order of use; the answer
+   is translated back.
 
 ## How far "least" holds
 
