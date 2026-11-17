@@ -1,0 +1,9 @@
+// A constructor with no name, `.(...)`, has no type of its own: where
+// nothing gives it one it is LUS2025.
+
+no_type = .(1, 2); //~ ERROR LUS2025
+
+runs = function () -> u64 {
+    pair = .(left = 1, right = 2); //~ ERROR LUS2025
+    7
+};

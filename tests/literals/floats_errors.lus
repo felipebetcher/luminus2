@@ -1,0 +1,9 @@
+// A float literal takes its type from the type expected of it, as a number
+// does: where nothing fixes the type there is none to read (LUS2002).
+
+no_type = 1.5; //~ ERROR LUS2002
+
+runs = function () -> u8 {
+    scale = 2.5; //~ ERROR LUS2002
+    7
+};

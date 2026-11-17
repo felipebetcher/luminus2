@@ -1,0 +1,11 @@
+// `self` in a function a block binds that is a member of its own, a `Type`
+// binder making it one, names that member and is no value: it stands as a
+// call (LUS5001).
+
+local = function (x: u64) -> u64 {
+    same = function (T: Type, v: T) -> T {
+        again = self; //~ ERROR LUS5001
+        v
+    };
+    same(T = u64, v = x)
+};

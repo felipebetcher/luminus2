@@ -1,0 +1,24 @@
+// A cast between two types that are sorts of different classes: the
+// value, a type, is seen at the other sort and is the same type.
+
+Sorted = function (n: Natural) -> Type {
+    match n {
+        .Zero { free Type }
+        .Successor(m) { linear Type }
+    }
+};
+
+along = function (e: Equal(Natural.Zero, 1), x: Sorted(.Zero)) -> Sorted(1) {
+    cast(Family = Sorted, value = x, equal = e)
+};
+
+Judged = function (n: Natural) -> Type {
+    match n {
+        .Zero { proposition Type }
+        .Successor(m) { ghost Type }
+    }
+};
+
+along_judged = function (e: Equal(Natural.Zero, 1), x: Judged(.Zero)) -> Judged(1) {
+    cast(Family = Judged, value = x, equal = e)
+};

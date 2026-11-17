@@ -1,0 +1,9 @@
+// A lambda, `function (x) { x }`, has no type of its own: where nothing
+// gives it one it is LUS2002.
+
+no_type = function (n) { n }; //~ ERROR LUS2002
+
+runs = function () -> u64 {
+    same = function (m) { m }; //~ ERROR LUS2002
+    7
+};
