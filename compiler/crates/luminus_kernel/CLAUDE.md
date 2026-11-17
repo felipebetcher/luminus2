@@ -51,12 +51,17 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `checks`, `types_or_checks`), what a call of a declared function
   stated a known name computes to and is typed as (`computes`,
   `call_type`), whether two values are the same, by the rule of their
-  two heads (`decides`, `Compared`) or of their one shape (`same`),
-  what a value of a type is seen as at another type, by the heads of
-  the two (`sees`), and the fields of a type of a head (`fields`). A
-  rule about two constructs is found by its pair as the rule of one is
-  found: a pair has one rule, no rule is tried before another, and two
-  that claim one pair refuse the build. An extension is a file of
+  two heads (`decides`, `Compared`), what two eliminations of one kind
+  of two values that wait are (`spine`), what a value of a type is
+  seen as at another type, by the heads of the two (`sees`), and the
+  fields of a type, by the name the library states of its former
+  where that name has a rule and by its head otherwise
+  (`fields_of_known`, `fields`). A rule about two constructs is found
+  by its pair as the rule of one is found: a pair has one rule, no
+  rule is tried before another, and two that claim one pair refuse the
+  build. Every pair of heads has a rule or is said apart (`apart`): the
+  build refuses a pair with neither (`whole`), so a head a construct
+  adds is decided against every other. An extension is a file of
   `rules/` with the table of its rules (`Extension::RULES`) and the
   rules a driver hands parts to; `law.rs` joins them, and the build
   refuses two rules about one thing and a form or an elimination with
@@ -77,7 +82,19 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   that the region holds and cuts and cannot read (`matching.rs`,
   `Tags`; `convert.rs`, `TypesOfWaiting`). A rule that enters a term
   to eliminate its value answers so (`Control::EnterFor`), and the
-  machine keeps what waits.
+  machine keeps what waits. An answer one rule keeps to read again is
+  an `Answers` of the region, read and kept through `Check::recalled`,
+  `remember` and `kept_or_found` alone, which ask the mark of its
+  owner and read none where the shortcut of kept answers is off. What
+  an extension keeps beside that is a state found by its type
+  (`extension.rs`, `States`), copied the first time an attempt writes
+  it and never at a checkpoint.
+- A rule of a construct may be handed a `Door` in place of the check
+  (`door.rs`): the check inside is private to that file, so the rule
+  reads no field of the engine and calls nothing the door does not
+  give. The rules of a tuple are written against it, whole
+  (`tuple.rs`); whoever drives them calls an entry that hands the rule
+  its door.
 - The rules are the methods of `Check<R>`, where `R: Run` is who runs
   them: evaluation (`evaluate.rs`), conversion (`convert.rs`), typing and
   the telescope (`typing.rs`), and the rules of a declaration (`admit.rs`).
