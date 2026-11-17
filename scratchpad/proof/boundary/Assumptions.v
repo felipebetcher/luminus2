@@ -1,7 +1,7 @@
 (* Prints what each theorem the boundary's tables cite rests on. Each
    should print "Closed under the global context". *)
-From Proof Require DCore DReuse.
-From Boundary Require Intake Leaving Diagnostics.
+From Proof Require DCore DReuse DCoverage DBounds.
+From Boundary Require Intake Leaving Diagnostics Inputs.
 
 Print Assumptions Proof.DCore.extent.
 Print Assumptions Proof.DReuse.reuse_is_sound.
@@ -19,3 +19,10 @@ Print Assumptions Boundary.Leaving.the_way_leaves.
 Print Assumptions Boundary.Diagnostics.second_place.
 Print Assumptions Boundary.Diagnostics.warning_is_not_a_refusal.
 Print Assumptions Boundary.Diagnostics.waking_keeps_one_refusal.
+
+Print Assumptions Proof.DCoverage.readings_decide.
+Print Assumptions Proof.DBounds.budget_only_refuses.
+Print Assumptions Boundary.Inputs.option_is_read.
+Print Assumptions Boundary.Inputs.assumed_is_an_input.
+Print Assumptions Boundary.Inputs.order_is_data.
+Print Assumptions Boundary.Inputs.exports_leave.
