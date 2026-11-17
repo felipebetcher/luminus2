@@ -594,7 +594,10 @@ type Store<C> = Kept<C, Piece>;
 /// What the engine does with the terms of a kind.
 #[derive(Clone, Copy)]
 struct TermDoes {
-    evaluate: fn(&Core, Piece, Environment) -> Value,
+    /// The parts evaluating a term of the kind evaluates, in order, and
+    /// the value made of their values.
+    pieces: fn(&Core, Piece, &mut Vec<Term>),
+    build: fn(&Core, Piece, Environment, Option<&[Value]>) -> Option<Value>,
     rewrite: fn(&Rewriting, Piece, u32) -> Term,
     used: fn(&Core, Piece) -> Option<Term>,
     parts: fn(&Core, Piece, &mut Vec<Term>),
@@ -815,6 +818,7 @@ pub struct Core {
     /// The cells and facts the answers being found read and found empty.
     empties: Shared<Vec<On>>,
     spare: Shared<Vec<Vec<Value>>>,
+    evaluations: Shared<Evaluations>,
     scopes: Shared<Map<TypeId, Box<dyn Any>>>,
     /// The questions open, in every context.
     open: Flag<u32>,
@@ -852,6 +856,7 @@ impl Core {
             log: Shared::default(),
             empties: Shared::default(),
             spare: Shared::default(),
+            evaluations: Shared::default(),
             scopes: Shared::default(),
             open: Flag::new(0),
             frozen: Flag::new(false),
@@ -971,7 +976,8 @@ impl Makes for Term {
         let kinds = core.terms.borrow_mut();
         let kind = kinds.number::<C>(C::NAME);
         kinds.list[kind as usize].does.get_or_insert(TermDoes {
-            evaluate: evaluate_kind::<C>,
+            pieces: pieces_kind::<C>,
+            build: build_kind::<C>,
             rewrite: rewrite_kind::<C>,
             used: used_term::<C>,
             parts: term_parts::<C>,
@@ -1123,51 +1129,178 @@ fn content(core: &Core, cell: Cell) -> Option<Value> {
 
 // ------------------------------------------------------------ evaluation
 
+/// What a term comes to in an environment: a loop over the term with a
+/// stack of its own, each part evaluated before the piece it is part of,
+/// so that a term as deep as it is long takes no stack of the thread.
+/// What is under a binder is not evaluated: it is kept with the
+/// environment (`Closure`). Time: the parts evaluated, those already kept
+/// for a closed term or the identity read once.
 fn evaluate_in(core: &Core, term: Term, environment: Environment) -> Value {
-    let piece = term.0;
-    match piece.kind() {
-        VARIABLE => lookup(core, environment, piece.index()),
-        REFERENCE => {
-            let cell = Cell(piece.index());
-            content(core, cell).unwrap_or_else(|| {
-                core.read_empty(On::Cell(cell));
-                Value::waiting(core, cell)
-            })
-        }
-        kind if piece.reach() == 0 || environment.is_identity() => {
-            let environment = if piece.reach() == 0 { Environment::EMPTY } else { environment };
-            let index = piece.index() as usize;
-            let kept = core.terms.borrow().kept(kind, index);
-            if let Some((at, value)) = kept
-                && at == environment
-            {
-                return value;
-            }
-            let value = (core.terms.borrow().does(kind).evaluate)(core, piece, environment);
-            writes(core);
-            let values = &mut core.terms.borrow_mut().list[kind as usize].values;
-            if values.len() <= index {
-                values.resize(index + 1, None);
-            }
-            values[index] = Some((environment, value));
-            // Only a value read from a cell can be taken back.
-            if piece.waits() && core.open.get() > 0 {
-                core.log.borrow_mut().push(Undone::Kept(term, kept));
-            }
-            value
-        }
-        kind => (core.terms.borrow().does(kind).evaluate)(core, piece, environment),
+    match nested(core, term, environment) {
+        Some(value) => value,
+        None => deep(core, term, environment),
     }
 }
 
-struct Evaluating<'c> {
-    core: &'c Core,
-    environment: Environment,
+/// What a term too deep to nest on the thread's stack comes to, in the
+/// loop.
+#[cold]
+#[inline(never)]
+fn deep(core: &Core, term: Term, environment: Environment) -> Value {
+    // Each term, its environment, and once its parts are on the stack of
+    // values, how many there are. The stacks are the run's, taken and
+    // given back, so that an evaluation allocates nothing once warm.
+    let Evaluations { mut work, mut values, mut parts } = std::mem::take(core.evaluations.borrow_mut());
+    work.push((term, environment, None));
+    while let Some((term, environment, ready)) = work.pop() {
+        let kind = term.0.kind();
+        match ready {
+            None => {
+                if let Some(value) = evaluated(core, term, environment) {
+                    values.push(value);
+                    continue;
+                }
+                let does = core.terms.borrow().does(kind);
+                // Where every part is found with none evaluated, the piece
+                // is made at once.
+                if let Some(value) = (does.build)(core, term.0, environment, None) {
+                    keep(core, term, environment, value);
+                    values.push(value);
+                    continue;
+                }
+                parts.clear();
+                (does.pieces)(core, term.0, &mut parts);
+                work.push((term, environment, Some(parts.len())));
+                work.extend(parts.iter().rev().map(|&part| (part, environment, None)));
+            }
+            Some(count) => {
+                let start = values.len() - count;
+                let value = (core.terms.borrow().does(kind).build)(core, term.0, environment, Some(&values[start..])).expect("a value for each part");
+                values.truncate(start);
+                keep(core, term, environment, value);
+                values.push(value);
+            }
+        }
+    }
+    let value = values.pop().expect("the value of the term");
+    *core.evaluations.borrow_mut() = Evaluations { work, values, parts };
+    value
 }
 
-impl Parts<Term, Value> for Evaluating<'_> {
-    fn piece(&mut self, piece: Term) -> Value {
-        evaluate_in(self.core, piece, self.environment)
+/// The stacks of an evaluation, kept between evaluations.
+#[derive(Default)]
+struct Evaluations {
+    work: Vec<(Term, Environment, Option<usize>)>,
+    values: Vec<Value>,
+    parts: Vec<Term>,
+}
+
+/// The bytes of the thread's stack taken since the run began.
+fn stack_taken(core: &Core) -> usize {
+    let here = 0u8;
+    core.stack.get().saturating_sub(std::hint::black_box(&here) as *const u8 as usize)
+}
+
+/// The value of a term evaluated nesting on the thread's stack, where it
+/// needs no more of it than the questions may take (`Tuning::stack`):
+/// a shortcut for the terms most are, which changes no value. Deeper,
+/// it is not found, and is evaluated in the loop.
+fn nested(core: &Core, term: Term, environment: Environment) -> Option<Value> {
+    if let Some(value) = evaluated(core, term, environment) {
+        return Some(value);
+    }
+    if stack_taken(core) > core.tuning.get().stack {
+        return None;
+    }
+    let value = (core.terms.borrow().does(term.0.kind()).build)(core, term.0, environment, None)?;
+    keep(core, term, environment, value);
+    Some(value)
+}
+
+/// The value of a term found with no part evaluated: a variable, a cell,
+/// or a value kept for a closed term or the identity.
+fn evaluated(core: &Core, term: Term, environment: Environment) -> Option<Value> {
+    let piece = term.0;
+    match piece.kind() {
+        VARIABLE => Some(lookup(core, environment, piece.index())),
+        REFERENCE => {
+            let cell = Cell(piece.index());
+            Some(content(core, cell).unwrap_or_else(|| {
+                core.read_empty(On::Cell(cell));
+                Value::waiting(core, cell)
+            }))
+        }
+        kind if piece.reach() == 0 || environment.is_identity() => {
+            let environment = if piece.reach() == 0 { Environment::EMPTY } else { environment };
+            core.terms.borrow().kept(kind, piece.index() as usize).filter(|&(at, _)| at == environment).map(|(_, value)| value)
+        }
+        _ => None,
+    }
+}
+
+/// Keeps the value of a closed term, or of a term under the identity.
+fn keep(core: &Core, term: Term, environment: Environment, value: Value) {
+    let piece = term.0;
+    if !(piece.reach() == 0 || environment.is_identity()) {
+        return;
+    }
+    let environment = if piece.reach() == 0 { Environment::EMPTY } else { environment };
+    let (kind, index) = (piece.kind(), piece.index() as usize);
+    // Only a value read from a cell can be taken back.
+    if piece.waits() && core.open.get() > 0 {
+        let kept = core.terms.borrow().kept(kind, index);
+        core.log.borrow_mut().push(Undone::Kept(term, kept));
+    }
+    writes(core);
+    let values = &mut core.terms.borrow_mut().list[kind as usize].values;
+    if values.len() <= index {
+        values.resize(index + 1, None);
+    }
+    values[index] = Some((environment, value));
+}
+
+/// The parts of a term that evaluating it evaluates, in order.
+struct PiecesOf<'p>(&'p mut Vec<Term>);
+
+impl Parts<Term, Outline> for PiecesOf<'_> {
+    fn piece(&mut self, piece: Term) -> Outline {
+        self.0.push(piece);
+        Outline
+    }
+    fn under(&mut self, _: Body) -> Outline {
+        Outline
+    }
+    fn list(&mut self, _: Terms) -> u32 {
+        0
+    }
+}
+
+fn pieces_kind<C: Kind<Term>>(core: &Core, piece: Piece, parts: &mut Vec<Term>) {
+    let construct: C = core.terms.borrow().read(piece);
+    construct.map::<Outline>(&mut PiecesOf(parts));
+}
+
+/// A piece made of the values of its parts: those evaluated already, in
+/// order, or where none were, those evaluated nesting (`nested`). Where
+/// one is not, the piece is not made.
+struct Evaluating<'c, 'v> {
+    core: &'c Core,
+    values: Option<std::slice::Iter<'v, Value>>,
+    environment: Environment,
+    missing: bool,
+}
+
+impl Parts<Term, Value> for Evaluating<'_, '_> {
+    fn piece(&mut self, part: Term) -> Value {
+        let found = match &mut self.values {
+            Some(values) => values.next().copied(),
+            None if self.missing => None,
+            None => nested(self.core, part, self.environment),
+        };
+        found.unwrap_or_else(|| {
+            self.missing = true;
+            Value::free(0)
+        })
     }
     fn under(&mut self, body: Body) -> Closure {
         let environment = if body.0.0.reach() <= 1 { Environment::EMPTY } else { self.environment };
@@ -1179,9 +1312,11 @@ impl Parts<Term, Value> for Evaluating<'_> {
     }
 }
 
-fn evaluate_kind<C: Kind<Term>>(core: &Core, piece: Piece, environment: Environment) -> Value {
+fn build_kind<C: Kind<Term>>(core: &Core, piece: Piece, environment: Environment, values: Option<&[Value]>) -> Option<Value> {
     let construct: C = core.terms.borrow().read(piece);
-    Value::made(core, construct.map::<Value>(&mut Evaluating { core, environment }))
+    let mut evaluating = Evaluating { core, values: values.map(<[Value]>::iter), environment, missing: false };
+    let made = construct.map::<Value>(&mut evaluating);
+    (!evaluating.missing).then(|| Value::made(core, made))
 }
 
 /// The value with every cell filled since it was made read through, as
@@ -3649,9 +3784,7 @@ impl<L: Language> Cx<L> {
         if core.open.get() >= LONGEST {
             return Err(Stop::Bound(Limit::Questions));
         }
-        let here = 0u8;
-        let depth = core.stack.get().saturating_sub(std::hint::black_box(&here) as *const u8 as usize);
-        if depth > core.tuning.get().stack {
+        if stack_taken(core) > core.tuning.get().stack {
             return Err(Stop::Bound(Limit::Stack));
         }
         let mut assumed = question.assumed();

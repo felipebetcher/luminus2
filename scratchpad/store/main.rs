@@ -532,6 +532,27 @@ fn the_sharing() {
     }
 }
 
+/// A term nested a million deep, evaluated on a small thread where no
+/// stack may be taken: the loop makes its value, nesting nothing.
+fn the_depth() {
+    println!();
+    println!("== DEPTH: evaluation is a loop with a stack of its own");
+    let small = std::thread::Builder::new().stack_size(1 << 20).spawn(|| {
+        let tuning = engine::Tuning { stack: 0, ..engine::Tuning::default() };
+        engine().tuned(tuning).run(|| {
+            let nested = (0..1_000_000).fold(make(Zero), |of, _| make(typing::Successor { of }));
+            let mut value = Cx::<Kernel>::new().value(nested);
+            let mut deep = 0;
+            while let Some(successor) = value.is::<typing::Successor<engine::Value>>() {
+                (value, deep) = (successor.of, deep + 1);
+            }
+            deep
+        })
+    });
+    let deepest = small.expect("a thread").join().expect("the evaluation ends");
+    println!("successor (successor (... 0)), nested 1,000,000 deep, evaluated on a thread of 1 MiB with no stack to take\n      -> a value {deepest} deep");
+}
+
 fn main() {
     RUNS.store(std::env::var_os("RUNS").is_some(), Ordering::Relaxed);
     let bench_only = std::env::args().nth(1).is_some_and(|argument| argument == "bench");
@@ -542,6 +563,7 @@ fn main() {
         cases();
         the_faults();
         the_sharing();
+        the_depth();
         the_speed();
     };
     std::thread::Builder::new().stack_size(1 << 28).spawn(run).unwrap().join().unwrap();
