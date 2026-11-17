@@ -30,7 +30,7 @@ use std::rc::Rc;
 use crate::elaborator::Elaborates;
 use crate::elaborator::{Elaborate, Elaborated};
 use crate::engine::{
-    App, Asked, Beneath, Context, Free, Got, Has, Language, Numbered, Parts, Phase, Question, Rules, Scope, Shaped, Stop, Table, Term,
+    App, Asked, Beneath, Context, Free, Got, Has, Language, Numbered, Parts, Phase, Question, Rules, Scope, Shaped, Stop, Term,
     Value, Variable, Waiting, Written, Wrote, fresh, make, no_rule, write,
 };
 use crate::program::{Program, apply, digits, lambda, named, sort};
@@ -373,11 +373,6 @@ impl Question for KindOf {
             _ => self,
         }
     }
-    /// The kind of a type that mentions no variable is found once: it
-    /// walks every binder of the type.
-    fn kept(&self) -> bool {
-        self.function.reach() == 0
-    }
 }
 
 impl<L: Language> Asked<L> for KindOf {
@@ -415,9 +410,15 @@ impl At {
 /// What the count finds of a term, before its parent says where it
 /// stands: the variables it uses once, and the variables that are its
 /// value, each with how its binder holds it, for each way its branches
-/// may go. Variables are counted from the innermost.
+/// may go. Variables are counted from the innermost. A variable alone,
+/// the most common, is held with nothing made for it.
 #[derive(Clone, Default, PartialEq)]
-pub struct Counted(Option<Rc<Usage>>);
+pub enum Counted {
+    #[default]
+    Nothing,
+    Variable(u32, Holding),
+    Usage(Rc<Usage>),
+}
 
 #[derive(PartialEq)]
 pub struct Usage {
@@ -438,11 +439,22 @@ struct Way {
 
 impl Counted {
     fn faulty(fault: Fault) -> Counted {
-        Counted(Some(Rc::new(Usage { fault: Some(fault), ways: Vec::new(), looks_at_nothing: false })))
+        Counted::Usage(Rc::new(Usage { fault: Some(fault), ways: Vec::new(), looks_at_nothing: false }))
     }
     fn of_ways(ways: Vec<Way>, looks_at_nothing: bool) -> Counted {
         let nothing = !looks_at_nothing && ways.iter().all(|way| way.used.is_empty() && way.values.is_empty());
-        if nothing { Counted::default() } else { Counted(Some(Rc::new(Usage { fault: None, ways, looks_at_nothing }))) }
+        if nothing { Counted::default() } else { Counted::Usage(Rc::new(Usage { fault: None, ways, looks_at_nothing })) }
+    }
+    /// What the count found, as ways.
+    fn usage(&self) -> Option<Rc<Usage>> {
+        match self {
+            Counted::Nothing => None,
+            &Counted::Variable(index, held) => {
+                let ways = vec![Way { used: Vec::new(), values: vec![(index, held)] }];
+                Some(Rc::new(Usage { fault: None, ways, looks_at_nothing: false }))
+            }
+            Counted::Usage(usage) => Some(usage.clone()),
+        }
     }
     fn used(used: Vec<u32>) -> Counted {
         if used.is_empty() {
@@ -457,10 +469,12 @@ impl Counted {
     /// The variables used once where the parent says the term stands. Every
     /// way the branches may go must use the same.
     fn at(&self, at: At) -> Result<Vec<u32>, Fault> {
-        let Some(usage) = &self.0 else { return Ok(Vec::new()) };
-        if at == At::Erased {
-            return Ok(Vec::new());
-        }
+        let usage = match self {
+            Counted::Nothing => return Ok(Vec::new()),
+            _ if at == At::Erased => return Ok(Vec::new()),
+            &Counted::Variable(index, held) => return Ok(held_at(at, held)?.then(|| vec![index]).unwrap_or_default()),
+            Counted::Usage(usage) => usage,
+        };
         if let Some(fault) = usage.fault {
             return Err(fault);
         }
@@ -471,17 +485,9 @@ impl Counted {
         for way in &usage.ways {
             let mut used = way.used.clone();
             for &(index, held) in &way.values {
-                let fault = match (at, held) {
-                    (At::Unheld | At::Callee, _) | (_, Holding::Free) | (At::Taken, Holding::Ghost) => continue,
-                    (_, Holding::Ghost) => Fault::ErasedUsed,
-                    (At::Copied, Holding::Linear) => Fault::Copied,
-                    (At::Copied | At::Once { tracked: false }, Holding::Tracked) => Fault::TokenWhereValueRuns,
-                    _ => {
-                        used = both(&used, &[index])?;
-                        continue;
-                    }
-                };
-                return Err(fault);
+                if held_at(at, held)? {
+                    used = both(&used, &[index])?;
+                }
             }
             match &agreed {
                 Some(agreed) if *agreed != used => return Err(Fault::BranchesDisagree),
@@ -494,7 +500,11 @@ impl Counted {
 
     /// The same, outside the innermost binder, and whether some way used it.
     fn outside(&self) -> Counted {
-        let Some(usage) = &self.0 else { return Counted::default() };
+        let usage = match self {
+            Counted::Nothing | Counted::Variable(0, _) => return Counted::default(),
+            &Counted::Variable(index, held) => return Counted::Variable(index - 1, held),
+            Counted::Usage(usage) => usage,
+        };
         if usage.fault.is_some() {
             return self.clone();
         }
@@ -508,6 +518,17 @@ impl Counted {
             })
             .collect();
         Counted::of_ways(ways, usage.looks_at_nothing)
+    }
+}
+
+/// Whether a value held so is used once where it stands here, or a fault.
+fn held_at(at: At, held: Holding) -> Result<bool, Fault> {
+    match (at, held) {
+        (At::Unheld | At::Callee, _) | (_, Holding::Free) | (At::Taken, Holding::Ghost) => Ok(false),
+        (_, Holding::Ghost) => Err(Fault::ErasedUsed),
+        (At::Copied, Holding::Linear) => Err(Fault::Copied),
+        (At::Copied | At::Once { tracked: false }, Holding::Tracked) => Err(Fault::TokenWhereValueRuns),
+        _ => Ok(true),
     }
 }
 
@@ -720,15 +741,7 @@ fn count_variable<L: Language<Host = Type>>(
     let Some(type_) = question.scope.entry(variable.index) else { return Counted::default() };
     match holding(context, type_, question.scope) {
         Ok(Holding::Free) => Counted::default(),
-        Ok(held) => {
-            let one = context.state::<Table<(u32, Holding), Counted>>();
-            if let Some(counted) = one.get(&(variable.index, held)) {
-                return counted.clone();
-            }
-            let counted = Counted::of_ways(vec![Way { used: Vec::new(), values: vec![(variable.index, held)] }], false);
-            one.add((variable.index, held), counted.clone());
-            counted
-        }
+        Ok(held) => Counted::Variable(variable.index, held),
         Err(_) => Counted::default(),
     }
 }
@@ -817,7 +830,7 @@ fn count_branches<L: Language>(
         let looked = looked.map_or(Ok(Vec::new()), |looked| looked.at(At::Taken))?;
         let mut ways = Vec::new();
         for branch in branches.iter().flatten() {
-            let Some(usage) = &branch.0 else {
+            let Some(usage) = &branch.usage() else {
                 ways.push(Way { used: looked.clone(), values: Vec::new() });
                 continue;
             };
