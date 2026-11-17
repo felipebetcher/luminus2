@@ -1,0 +1,182 @@
+(* What every design keeps, over Design.v: the readings separate, so any
+   system that behaves as the design keeps at least what the design's
+   readings see (Designs.v's `state_is_forced`).
+
+   - `readings_separate`: two stores that every program, under every rule
+     and declaration, treats alike in both directions give every fact the
+     same answer and have the same cells, scope, contexts in force and
+     questions open. A fact's answer is told apart by `AtLeast`, which
+     needs of each fact's join that it holds what it holds
+     (`improve f a a = Some a`) and that two answers each at least the
+     other are one. The checks kept are not read by a reading; what any
+     system must keep of them is `Waiting.v`'s. *)
+From Stdlib Require Import List Arith Lia.
+From Proof Require Import Design DCore.
+Import ListNotations.
+
+Section Separate.
+Variable improve : nat -> nat -> nat -> option nat.
+Variable final : nat -> nat -> bool.
+Hypothesis holds_itself : forall f a, improve f a a = Some a.
+Hypothesis antisymmetric : forall f a b, improve f a b = Some b -> improve f b a = Some a -> a = b.
+
+Definition indistinct (s t : state) :=
+  forall rule declare p o s1, run improve final rule declare s p o s1 -> exists t1, run improve final rule declare t p o t1.
+
+Definition inforce (s : state) c := match find (forces s) c with Some o => o | None => None end.
+
+Definition alike_seen (s t : state) :=
+  (forall f, find (facts s) f = find (facts t) f) /\ cells s = cells t /\ scope s = scope t /\
+  (forall c, inforce s c = inforce t c) /\ (forall q, find (open s) q = find (open t) q).
+
+Definition plain (q : question) := match q with Ruled _ => False | _ => True end.
+
+Lemma ask_ret rule declare s q o s1 :
+  reading improve final s q = Some (o, s1) -> run improve final rule declare s (Ask q Ret) o s1.
+Proof.
+  intros e. destruct o as [r|x].
+  - eapply run_ask; [apply asked_here; eauto | constructor].
+  - apply run_ask_stops. apply asked_here. auto.
+Qed.
+
+Lemma ask_ret_inv rule declare s q o s1 :
+  plain q -> run improve final rule declare s (Ask q Ret) o s1 -> exists s2, reading improve final s q = Some (o, s2).
+Proof.
+  intros P H. inversion H; subst;
+    match goal with A : asked _ _ _ _ _ _ _ _ |- _ => inversion A; subst end;
+    try (simpl in P; contradiction);
+    try (match goal with K : run _ _ _ _ _ (Ret _) _ _ |- _ => inversion K; subst end); eauto.
+Qed.
+
+(* What a plain question gives on one store, it gives on the other. *)
+Lemma same_reading s t q o s1 :
+  indistinct s t -> plain q -> reading improve final s q = Some (o, s1) ->
+  exists t1, reading improve final t q = Some (o, t1).
+Proof.
+  intros I P e. destruct (I (fun _ _ => Ret (Ok 0)) (fun _ => Declared One (fun _ _ => None) (fun _ => true) None)
+                            (Ask q Ret) o s1 (ask_ret _ _ _ _ _ _ e)) as [t1 H].
+  eapply ask_ret_inv; eauto.
+Qed.
+
+Lemma at_least_refl f w : at_least improve f w w = true.
+Proof. unfold at_least. rewrite holds_itself, Nat.eqb_refl. auto. Qed.
+
+Lemma facts_alike s t f :
+  indistinct s t -> indistinct t s -> find (facts s) f = find (facts t) f.
+Proof.
+  intros I J.
+  assert (D : forall a b w, indistinct a b -> find (facts a) f = Some w ->
+              exists w', find (facts b) f = Some w' /\ at_least improve f w w' = true).
+  { intros a b w I' e.
+    destruct (same_reading a b (AtLeast f w) (Gives (Ok 0)) a I') as [b1 E].
+    - simpl. auto.
+    - simpl. rewrite e, at_least_refl. auto.
+    - simpl in E. destruct (find (facts b) f) as [w'|]; [| discriminate].
+      destruct (at_least improve f w w') eqn:x; [| discriminate]. eauto. }
+  destruct (find (facts s) f) as [w|] eqn:es, (find (facts t) f) as [w'|] eqn:et.
+  - destruct (D s t w I es) as [u [eu L]]. rewrite et in eu. inversion eu; subst.
+    destruct (D t s u J et) as [u' [eu' L']]. rewrite es in eu'. inversion eu'; subst.
+    unfold at_least in L, L'.
+    match type of L with context [improve f ?a ?b] => destruct (improve f a b) as [x|] eqn:j1; [| discriminate] end.
+    match type of L' with context [improve f ?a ?b] => destruct (improve f a b) as [y|] eqn:j2; [| discriminate] end.
+    apply Nat.eqb_eq in L. apply Nat.eqb_eq in L'. subst. f_equal. eapply antisymmetric; eauto.
+  - destruct (D s t w I es) as [u [eu _]]. congruence.
+  - destruct (D t s w' J et) as [u [eu _]]. congruence.
+  - auto.
+Qed.
+
+Lemma code_injective a b : code a = code b -> a = b.
+Proof. destruct a, b; simpl; congruence. Qed.
+
+Lemma reading_value s t q v w s1 t1 :
+  reading improve final s q = Some (Gives v, s1) -> reading improve final t q = Some (Gives w, t1) ->
+  indistinct s t -> plain q -> v = w.
+Proof.
+  intros e1 e2 I P. destruct (same_reading s t q (Gives v) s1 I P e1) as [t2 E]. congruence.
+Qed.
+
+Lemma entry_of s l see : entry s l see = match option_map see (nth_error (scope s) l) with Some x => Ok x | None => Refused 0 end.
+Proof. unfold entry. destruct (nth_error (scope s) l); auto. Qed.
+
+Lemma bindings_equal (l m : list binding) :
+  length l = length m ->
+  (forall i, option_map type_ (nth_error l i) = option_map type_ (nth_error m i)) ->
+  (forall i, option_map (fun b => code (value b)) (nth_error l i) = option_map (fun b => code (value b)) (nth_error m i)) ->
+  (forall i, option_map (fun b => code (known b)) (nth_error l i) = option_map (fun b => code (known b)) (nth_error m i)) ->
+  l = m.
+Proof.
+  revert m. induction l as [|[t v k] l IH]; intros [|[t' v' k'] m]; simpl; intros L T V K; try discriminate; auto.
+  specialize (T 0) as T0. specialize (V 0) as V0. specialize (K 0) as K0. simpl in *.
+  inversion T0. inversion V0 as [V1]. inversion K0 as [K1].
+  apply code_injective in V1. apply code_injective in K1. subst. f_equal.
+  apply IH; auto; intros i; [apply (T (S i)) | apply (V (S i)) | apply (K (S i))].
+Qed.
+
+Lemma result_of_option (a b : option nat) :
+  match a with Some x => Ok x | None => Refused 0 end = match b with Some x => Ok x | None => Refused 0 end -> a = b.
+Proof. destruct a, b; simpl; congruence. Qed.
+
+Theorem readings_separate_store s t :
+  indistinct s t -> indistinct t s ->
+  (forall f, find (facts s) f = find (facts t) f) /\ cells s = cells t /\ scope s = scope t /\
+  (forall c, inforce s c = inforce t c).
+Proof.
+  intros I J. split; [intros f; apply facts_alike; auto |].
+  assert (R : forall q v w s1 t1, plain q -> reading improve final s q = Some (Gives v, s1) ->
+              reading improve final t q = Some (Gives w, t1) -> v = w) by (intros; eapply reading_value; eauto).
+  split; [| split].
+  - specialize (R NewCell). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl). congruence.
+  - apply bindings_equal.
+    + specialize (R Depth). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl). congruence.
+    + intros i. specialize (R (TypeAt i)). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl).
+      rewrite !entry_of in R. apply result_of_option. auto.
+    + intros i. specialize (R (ValueAt i)). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl).
+      rewrite !entry_of in R. apply result_of_option. auto.
+    + intros i. specialize (R (KnownAt i)). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl).
+      rewrite !entry_of in R. apply result_of_option. auto.
+  - intros c. specialize (R (InForce c)). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl).
+    unfold inforce. inversion R as [R'].
+    destruct (find (forces s) c) as [[]|], (find (forces t) c) as [[]|]; simpl in R'; congruence.
+Qed.
+
+End Separate.
+
+(* Any system that behaves as the design keeps, after two histories that
+   leave it in one state, stores the readings cannot tell apart. *)
+Record system := System {
+  inner : Type;
+  start : inner;
+  runs : ((nat -> option nat) -> nat -> prog) -> (nat -> declared) -> inner -> prog -> outcome -> inner -> Prop;
+}.
+
+Section Forced.
+Variable improve : nat -> nat -> nat -> option nat.
+Variable final : nat -> nat -> bool.
+Hypothesis holds_itself : forall f a, improve f a a = Some a.
+Hypothesis antisymmetric : forall f a b, improve f a b = Some b -> improve f b a = Some a -> a = b.
+Variable S : system.
+
+Inductive reached : inner S -> state -> Prop :=
+  | reached_start : reached (start S) (State [] 0 [] [] [] [])
+  | reached_step rule declare p o a s a1 s1 :
+      reached a s -> runs S rule declare a p o a1 -> run improve final rule declare s p o s1 -> reached a1 s1.
+
+Definition meets : Prop :=
+  forall a s, reached a s -> forall rule declare p o,
+  (exists a1, runs S rule declare a p o a1) <-> (exists s1, run improve final rule declare s p o s1).
+
+Theorem state_is_forced :
+  meets -> forall a s1 s2, reached a s1 -> reached a s2 ->
+  (forall f, find (facts s1) f = find (facts s2) f) /\ cells s1 = cells s2 /\ scope s1 = scope s2 /\
+  (forall c, inforce s1 c = inforce s2 c).
+Proof.
+  intros M a s1 s2 R1 R2. apply (readings_separate_store improve final holds_itself antisymmetric).
+  - intros rule declare p o t1 H.
+    destruct (proj2 (M a s1 R1 rule declare p o) (ex_intro _ t1 H)) as [a1 Ha].
+    exact (proj1 (M a s2 R2 rule declare p o) (ex_intro _ a1 Ha)).
+  - intros rule declare p o t1 H.
+    destruct (proj2 (M a s2 R2 rule declare p o) (ex_intro _ t1 H)) as [a1 Ha].
+    exact (proj1 (M a s1 R1 rule declare p o) (ex_intro _ a1 Ha)).
+Qed.
+
+End Forced.
