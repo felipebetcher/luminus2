@@ -1,6 +1,6 @@
 (* What each theorem reported rests on: every one prints "Closed under the
    global context", that is no axiom and nothing admitted. *)
-From Proof Require Import Model Coverage Guarantees Exact Reuse Cost Designs Waiting Joins Bounds Laws Declares Parts Persist.
+From Proof Require Import Model Coverage Guarantees Exact Reuse Cost Designs Waiting Joins Bounds Laws Declares Parts Persist Headline.
 
 Print Assumptions deterministic.
 Print Assumptions extent.
@@ -82,3 +82,5 @@ Print Assumptions merged_reads_are_sound.
 Print Assumptions answer_read_is_maximal.
 Print Assumptions merged_reads_miss_reuse.
 Print Assumptions keeping_is_a_policy.
+Print Assumptions every_behaviour_is_a_program.
+Print Assumptions what_is_out.

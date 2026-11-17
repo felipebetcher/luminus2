@@ -7,6 +7,37 @@ only its standard library. `Assumptions.v` prints what each theorem rests
 on. Every one is closed under the global context: no axiom, nothing
 admitted.
 
+## It serves every case that can be written
+
+`Headline.v`. A *behaviour* of a rule is any way of deciding, from what
+it has been given so far, what to read next, and at the end what to tell,
+how many cells to make and what to answer: any decision tree over the
+readings, of any size, each choice any function of the answers before.
+
+- `every_behaviour_is_a_program`: every behaviour is a program of the
+  verbs that does, at every state, exactly what the behaviour does.
+- `what_is_out` (`net_effects_exact`): a change of the state is made by
+  some program exactly where it keeps the guarantees.
+
+What is in: every behaviour, for any rule whatever. Trying, putting in
+force for an extent and asking a question a rule answers are ways of
+writing one; their outcome is again an answer and a change of this kind
+(`extent`, `undo_restores`, `grows`).
+
+What is out, and why:
+- behaviours that overwrite or forget what was told, forget a cell, or
+  leave in force what was put. Each breaks a guarantee
+  (`outside_operations_break_guarantees`).
+- behaviours that choose at random, or read an answer still being found.
+  Both are out by the one assumption made of a rule: it is a
+  deterministic function of what it was given. An answer still being
+  found depends on the order the engine works in, not on the state.
+
+The catalogue of what the kernel and elaborator ask (#1036, #1038) is
+not "all cases". It is evidence that the list of criteria is complete.
+The state is forced by the criteria, so a real need that no criterion
+covers would be a new criterion, and perhaps a new part.
+
 ## Criteria, and what each part of the design rests on
 
 A *system* is any type of state with any way of running rules it cannot
