@@ -103,7 +103,13 @@ const FREE: u16 = 0;
 const WAITING: u16 = 1;
 
 /// As many variables may be open at once. One more is refused.
-pub const DEEPEST: u32 = 0x7ffe;
+pub const DEEPEST: u32 = REACH - 1;
+
+/// How far a piece reaches, as a handle keeps it: one more is kept as this.
+const REACH: u32 = (1 << 21) - 1;
+
+/// As many kinds of piece in a phase.
+const KINDS: usize = 1 << 10;
 
 /// As many questions may be open at once. One more is refused.
 const LONGEST: u32 = 200_000;
@@ -117,16 +123,16 @@ struct Piece(u64);
 
 impl Piece {
     fn new(kind: u16, index: u32, reach: u32, waits: bool) -> Piece {
-        Piece((waits as u64) << 63 | (reach.min(0x7fff) as u64) << 48 | (kind as u64) << 32 | index as u64)
+        Piece((waits as u64) << 63 | (reach.min(REACH) as u64) << 42 | (kind as u64) << 32 | index as u64)
     }
     fn kind(self) -> u16 {
-        (self.0 >> 32) as u16
+        (self.0 >> 32) as u16 & (KINDS as u16 - 1)
     }
     fn index(self) -> u32 {
         self.0 as u32
     }
     fn reach(self) -> u32 {
-        (self.0 >> 48) as u32 & 0x7fff
+        (self.0 >> 42) as u32 & REACH
     }
     fn waits(self) -> bool {
         self.0 >> 63 == 1
@@ -297,18 +303,24 @@ impl Waiting {
 pub trait Phase: Copy + Eq + Hash + 'static {
     /// A part under one more variable.
     type Under: Copy + Eq + Hash + 'static;
+    /// A part that is a list, each item under the items before it.
+    type List: Copy + Eq + Hash + 'static;
 }
 
 impl Phase for Term {
     type Under = Body;
+    type List = Terms;
 }
 
 impl Phase for Value {
     type Under = Closure;
+    type List = Values;
 }
 
+/// A list left out is its length.
 impl Phase for Outline {
     type Under = Outline;
+    type List = u32;
 }
 
 /// A kind of piece: one struct for the term and the value, whose parts
@@ -329,6 +341,85 @@ pub trait Parts<P: Phase, Q: Phase> {
         self.piece(piece)
     }
     fn under(&mut self, under: P::Under) -> Q::Under;
+    fn list(&mut self, list: P::List) -> Q::List;
+}
+
+/// A list of terms, each under the items before it: an item may mention
+/// the items before it as variables, the nearest first. A sequence of
+/// statements, the fields of a record, a literal: a loop over an array,
+/// never a nesting. Kept once for each list.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Terms(u32);
+
+/// A list of terms each under the items before it, with the values of the
+/// variables around: an item is computed where it is read, given the
+/// values of the items before it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Values {
+    environment: Environment,
+    terms: Terms,
+}
+
+/// The lists of terms, each kept once.
+#[derive(Default)]
+struct Lists {
+    items: Vec<Box<[Term]>>,
+    /// How far each reaches past its items' binders, and whether it reads
+    /// a cell.
+    reach: Vec<(u32, bool)>,
+    found: Map<Box<[Term]>, u32>,
+}
+
+impl Terms {
+    /// The list of these items.
+    pub fn of(items: &[Term]) -> Terms {
+        let lists = core().lists.borrow_mut();
+        if let Some(&list) = lists.found.get(items) {
+            return Terms(list);
+        }
+        let reach = items.iter().enumerate().map(|(at, item)| item.0.reach().saturating_sub(at as u32)).max().unwrap_or(0);
+        let waits = items.iter().any(|item| item.0.waits());
+        lists.items.push(items.into());
+        lists.reach.push((reach, waits));
+        lists.found.insert(items.into(), lists.items.len() as u32 - 1);
+        Terms(lists.items.len() as u32 - 1)
+    }
+    /// The items, read at once.
+    pub fn items(self) -> &'static [Term] {
+        let lists = core().lists.borrow();
+        // A list is boxed and kept as long as the run.
+        unsafe { &*(&*lists.items[self.0 as usize] as *const [Term]) }
+    }
+    fn reach(self) -> (u32, bool) {
+        core().lists.borrow().reach[self.0 as usize]
+    }
+}
+
+impl Values {
+    /// How many items.
+    pub fn len(self) -> usize {
+        self.terms.items().len()
+    }
+    /// The item at a place, given values for the items before it, the
+    /// first first.
+    pub fn given(self, at: usize, before: &[Value]) -> Value {
+        let core = core();
+        let environment = before[..at].iter().fold(self.environment, |environment, &value| push(core, environment, value));
+        evaluate_in(core, self.terms.items()[at], environment)
+    }
+    /// Each item, given the values of the items before it: the values of
+    /// a sequence, computed in a loop.
+    pub fn sequenced(self) -> Vec<Value> {
+        let core = core();
+        let mut environment = self.environment;
+        let mut values = Vec::with_capacity(self.len());
+        for &term in self.terms.items() {
+            let value = evaluate_in(core, term, environment);
+            environment = push(core, environment, value);
+            values.push(value);
+        }
+        values
+    }
 }
 
 /// What a rule may ask to be given in place of a handle: a piece of one
@@ -521,6 +612,7 @@ impl<D> Kinds<D> {
             return number;
         }
         let number = self.list.len() as u16;
+        assert!(self.list.len() < KINDS, "as many kinds of piece in a phase as a handle holds");
         let store = Box::new(Store::<C> { items: Vec::new(), found: Map::default() });
         self.list.push(Known { name, of: TypeId::of::<C>(), store, does: None, values: Vec::new() });
         self.numbers.insert(TypeId::of::<C>(), number);
@@ -595,7 +687,10 @@ impl<T> Shared<T> {
 pub struct Core {
     terms: Shared<Kinds<TermDoes>>,
     values: Shared<Kinds<ValueDoes>>,
-    environments: Shared<Vec<(Environment, Value)>>,
+    environments: Shared<Environments>,
+    lists: Shared<Lists>,
+    /// The lists of parts handed back, by the question asked of them.
+    asks: Shared<Map<TypeId, Box<dyn Any>>>,
     cells: Shared<Cells>,
     /// What was filled and kept while a question is open.
     log: Shared<Vec<Undone>>,
@@ -619,7 +714,9 @@ impl Core {
         Core {
             terms: Shared::new(Kinds::new::<Variable, Reference>("variable", "reference")),
             values: Shared::new(Kinds::new::<Free, Waiting>("free variable", "empty cell")),
-            environments: Shared::new(vec![(Environment::EMPTY, nothing)]),
+            environments: Shared::new(Environments { entries: vec![(Environment::EMPTY, nothing)], found: Map::default() }),
+            lists: Shared::default(),
+            asks: Shared::default(),
             cells: Shared::default(),
             log: Shared::default(),
             empties: Shared::default(),
@@ -698,9 +795,15 @@ impl Parts<Term, Outline> for TermReach {
     }
     fn under(&mut self, body: Body) -> Outline {
         let reach = body.0.0.reach();
-        self.0 = self.0.max(if reach == 0x7fff { reach } else { reach.saturating_sub(1) });
+        self.0 = self.0.max(if reach == REACH { reach } else { reach.saturating_sub(1) });
         self.1 |= body.0.0.waits();
         Outline
+    }
+    fn list(&mut self, list: Terms) -> u32 {
+        let (reach, waits) = list.reach();
+        self.0 = self.0.max(reach);
+        self.1 |= waits;
+        list.items().len() as u32
     }
 }
 
@@ -740,6 +843,10 @@ impl Parts<Value, Outline> for ValueReach {
         self.reach = self.reach.max(closure.environment.reach());
         Outline
     }
+    fn list(&mut self, list: Values) -> u32 {
+        self.reach = self.reach.max(list.environment.reach());
+        list.len() as u32
+    }
 }
 
 impl Makes for Value {
@@ -768,19 +875,34 @@ impl Makes for Value {
         }
         let kinds = core.values.borrow_mut();
         let store = kinds.store::<C>(kind);
+        if let Some(&piece) = store.found.get(&construct) {
+            return Value(piece);
+        }
         let piece = Piece::new(kind, store.items.len() as u32, measure.reach, waits);
         store.items.push(construct);
+        store.found.insert(construct, piece);
         Value(piece)
     }
 }
 
 // ----------------------------------------------------------- environments
 
+/// The environments, each kept once: equal values in equal environments
+/// are one environment, so equal closures are one value.
+struct Environments {
+    entries: Vec<(Environment, Value)>,
+    found: Map<(Environment, Value), Environment>,
+}
+
 fn push(core: &Core, environment: Environment, value: Value) -> Environment {
     let all = core.environments.borrow_mut();
+    if let Some(&made) = all.found.get(&(environment, value)) {
+        return made;
+    }
     let reach = environment.reach().max(value.0.reach());
-    let made = Environment((reach as u64) << 32 | all.len() as u64);
-    all.push((environment, value));
+    let made = Environment((reach as u64) << 32 | all.entries.len() as u64);
+    all.entries.push((environment, value));
+    all.found.insert((environment, value), made);
     made
 }
 
@@ -794,7 +916,7 @@ fn lookup(core: &Core, environment: Environment, index: u32) -> Value {
             return Value::free(depth - 1 - index);
         }
         assert!(at.index() != 0, "a term is evaluated with its variables open");
-        let (rest, value) = all[at.index()];
+        let (rest, value) = all.entries[at.index()];
         if index == 0 {
             return value;
         }
@@ -871,6 +993,10 @@ impl Parts<Term, Value> for Evaluating<'_> {
         let environment = if body.0.0.reach() <= 1 { Environment::EMPTY } else { self.environment };
         Closure { environment, body }
     }
+    fn list(&mut self, terms: Terms) -> Values {
+        let environment = if terms.reach().0 == 0 { Environment::EMPTY } else { self.environment };
+        Values { environment, terms }
+    }
 }
 
 fn evaluate_kind<C: Kind<Term>>(core: &Core, piece: Piece, environment: Environment) -> Value {
@@ -914,6 +1040,9 @@ impl Parts<Value, Value> for Forcing<'_> {
     fn under(&mut self, closure: Closure) -> Closure {
         closure
     }
+    fn list(&mut self, list: Values) -> Values {
+        list
+    }
 }
 
 /// A use with its used part in place of the one it has.
@@ -928,6 +1057,9 @@ impl Parts<Value, Value> for Reusing {
     }
     fn under(&mut self, closure: Closure) -> Closure {
         closure
+    }
+    fn list(&mut self, list: Values) -> Values {
+        list
     }
 }
 
@@ -964,6 +1096,9 @@ impl Parts<Term, Outline> for TermUsed {
     }
     fn under(&mut self, _: Body) -> Outline {
         Outline
+    }
+    fn list(&mut self, list: Terms) -> u32 {
+        list.items().len() as u32
     }
 }
 
@@ -1023,6 +1158,11 @@ impl Parts<Value, Term> for Quoting<'_> {
     fn under(&mut self, closure: Closure) -> Body {
         Body(quote_in(self.core, closure.given(Value::free(self.depth)), self.depth + 1))
     }
+    fn list(&mut self, list: Values) -> Terms {
+        let variables: Vec<Value> = (0..list.len() as u32).map(|at| Value::free(self.depth + at)).collect();
+        let items: Vec<Term> = (0..list.len()).map(|at| quote_in(self.core, list.given(at, &variables), self.depth + at as u32)).collect();
+        Terms::of(&items)
+    }
 }
 
 fn quote_kind<C: Kind<Value>>(core: &Core, piece: Piece, depth: u32) -> Term {
@@ -1044,6 +1184,12 @@ impl Parts<Value, Outline> for Listing<'_> {
         self.parts.push(closure.given(self.variable));
         Outline
     }
+    fn list(&mut self, list: Values) -> u32 {
+        let level = self.variable.0.index();
+        let variables: Vec<Value> = (0..list.len() as u32).map(|at| Value::free(level + at)).collect();
+        self.parts.extend((0..list.len()).map(|at| list.given(at, &variables)));
+        list.len() as u32
+    }
 }
 
 fn parts_kind<C: Kind<Value>>(core: &Core, piece: Piece, variable: Value, parts: &mut Vec<Value>) {
@@ -1059,6 +1205,9 @@ impl Parts<Value, Outline> for Blanking {
     }
     fn under(&mut self, _: Closure) -> Outline {
         Outline
+    }
+    fn list(&mut self, list: Values) -> u32 {
+        list.len() as u32
     }
 }
 
@@ -1165,6 +1314,10 @@ impl Parts<Term, Term> for RewritingAt<'_, '_> {
     fn under(&mut self, body: Body) -> Body {
         Body(self.rewriting.term(body.0, self.depth + 1))
     }
+    fn list(&mut self, list: Terms) -> Terms {
+        let items: Vec<Term> = list.items().iter().enumerate().map(|(at, &item)| self.rewriting.term(item, self.depth + at as u32)).collect();
+        Terms::of(&items)
+    }
 }
 
 fn rewrite_kind<C: Kind<Term>>(rewriting: &Rewriting, piece: Piece, depth: u32) -> Term {
@@ -1227,6 +1380,8 @@ struct ScopeNode<E: 'static> {
     /// variables are a list, built once.
     defined: bool,
     environment: Flag<Option<Environment>>,
+    /// The scope it opened a variable beside, where it did.
+    parent: *const ScopeNode<E>,
 }
 
 /// What is known of an open variable: its type, and what it is where a
@@ -1303,8 +1458,8 @@ impl<E: Copy + Eq + Hash + 'static> Scope<E> {
         unsafe { &mut *(scopes as *mut Scopes<E>) }
     }
 
-    fn made(scopes: &mut Scopes<E>, arena: u32, length: u32, defined: bool) -> Scope<E> {
-        let node = Box::new(ScopeNode { scopes, arena, length, defined, environment: Flag::new(None) });
+    fn made(scopes: &mut Scopes<E>, arena: u32, length: u32, defined: bool, parent: *const ScopeNode<E>) -> Scope<E> {
+        let node = Box::new(ScopeNode { scopes, arena, length, defined, environment: Flag::new(None), parent });
         let pointer: *const ScopeNode<E> = &*node;
         scopes.nodes.push(node);
         Scope(pointer)
@@ -1332,7 +1487,7 @@ impl<E: Copy + Eq + Hash + 'static> Scope<E> {
             }
         };
         let defined = self.node().is_some_and(|node| node.defined);
-        let scope = Self::made(scopes, arena, depth + 1, defined);
+        let scope = Self::made(scopes, arena, depth + 1, defined, self.0);
         scopes.found.insert((self.0 as usize, entry), scope.0);
         Ok((scope, variable))
     }
@@ -1344,7 +1499,7 @@ impl<E: Copy + Eq + Hash + 'static> Scope<E> {
         let mut entries: Vec<E> = self.entries().to_vec();
         entries[level as usize] = entry;
         scopes.arenas.push(entries);
-        Self::made(scopes, scopes.arenas.len() as u32 - 1, self.depth(), defined || self.node().is_some_and(|node| node.defined))
+        Self::made(scopes, scopes.arenas.len() as u32 - 1, self.depth(), defined || self.node().is_some_and(|node| node.defined), std::ptr::null())
     }
 }
 
@@ -1359,12 +1514,37 @@ impl Scope<Binding> {
         if let Some(environment) = node.environment.get() {
             return environment;
         }
+        // The values are built from those of the nearest scope this one
+        // opened variables beside whose values are built, one variable at a
+        // time: a sequence builds them in a loop.
         let core = core();
-        let mut environment = Environment::EMPTY;
-        for (level, entry) in self.entries().to_vec().into_iter().enumerate() {
-            environment = push(core, environment, entry.value.unwrap_or(Value::free(level as u32)));
+        let mut opened = Vec::new();
+        let mut at = self;
+        let mut environment = loop {
+            let node = at.node().expect("a scope with variables");
+            if let Some(environment) = node.environment.get() {
+                break environment;
+            }
+            if !node.defined {
+                break Environment::identity(node.length);
+            }
+            if node.parent.is_null() {
+                let mut environment = Environment::EMPTY;
+                for (level, entry) in at.entries().to_vec().into_iter().enumerate() {
+                    environment = push(core, environment, entry.value.unwrap_or(Value::free(level as u32)));
+                }
+                node.environment.set(Some(environment));
+                break environment;
+            }
+            opened.push(at);
+            at = Scope(node.parent);
+        };
+        for scope in opened.into_iter().rev() {
+            let node = scope.node().expect("a scope with variables");
+            let entry = scope.entries()[node.length as usize - 1];
+            environment = push(core, environment, entry.value.unwrap_or(Value::free(node.length - 1)));
+            node.environment.set(Some(environment));
         }
-        node.environment.set(Some(environment));
         environment
     }
 }
@@ -1810,6 +1990,57 @@ where
     Q::Answer: Copy,
 {
     type Under = Asked<Q>;
+    type List = Asks<Q>;
+}
+
+/// A list of parts handed back, kept for the run.
+pub struct Asks<Q: Question> {
+    index: u32,
+    length: u32,
+    of: PhantomData<fn() -> Q>,
+}
+
+impl<Q: Question> Clone for Asks<Q> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<Q: Question> Copy for Asks<Q> {}
+impl<Q: Question> PartialEq for Asks<Q> {
+    fn eq(&self, other: &Self) -> bool {
+        (self.index, self.length) == (other.index, other.length)
+    }
+}
+impl<Q: Question> Eq for Asks<Q> {}
+impl<Q: Question> Hash for Asks<Q> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        (self.index, self.length).hash(state)
+    }
+}
+
+impl<Q: Question + Copy> Asks<Q>
+where
+    Q::Answer: Copy,
+{
+    fn kept() -> &'static mut Vec<Asked<Q>> {
+        let all = core().asks.borrow_mut();
+        let kept: &mut Vec<Asked<Q>> =
+            all.entry(TypeId::of::<Q>()).or_insert_with(|| Box::new(Vec::<Asked<Q>>::new())).downcast_mut().expect("the parts of one question");
+        // Kept in the core, which outlives the run.
+        unsafe { &mut *(kept as *mut Vec<Asked<Q>>) }
+    }
+    /// The list of these parts.
+    pub fn of(items: Vec<Asked<Q>>) -> Asks<Q> {
+        let kept = Self::kept();
+        let index = kept.len() as u32;
+        let length = items.len() as u32;
+        kept.extend(items);
+        Asks { index, length, of: PhantomData }
+    }
+    /// The parts, read at once.
+    pub fn items(self) -> &'static [Asked<Q>] {
+        &Self::kept()[self.index as usize..(self.index + self.length) as usize]
+    }
 }
 
 /// What a rule handed back of a part: the entry asked of it, or `NONE`,
@@ -1843,6 +2074,10 @@ impl Parts<Term, Outline> for PartsOf<'_> {
         self.0.push(body.0);
         Outline
     }
+    fn list(&mut self, list: Terms) -> u32 {
+        self.0.extend_from_slice(list.items());
+        list.items().len() as u32
+    }
 }
 
 /// Each part handed back, against the terms of the piece.
@@ -1864,6 +2099,12 @@ where
     }
     fn under(&mut self, asked: Asked<Q>) -> Outline {
         self.piece(asked)
+    }
+    fn list(&mut self, list: Asks<Q>) -> u32 {
+        for &asked in list.items() {
+            self.piece(asked);
+        }
+        list.items().len() as u32
     }
 }
 
@@ -1890,6 +2131,10 @@ where
     }
     fn under(&mut self, body: Body) -> Asked<Q> {
         self.piece(body.0)
+    }
+    fn list(&mut self, list: Terms) -> Asks<Q> {
+        let items: Vec<Asked<Q>> = list.items().iter().map(|&item| self.piece(item)).collect();
+        Asks::of(items)
     }
 }
 
@@ -2557,6 +2802,41 @@ struct Frame {
     records: (u32, u32, u32),
 }
 
+/// A scope a rule extends in a loop, inside `Cx::sequence`.
+pub struct Sequence<'c, L: Language> {
+    cx: &'c mut Cx<L>,
+}
+
+impl<L: Language> Sequence<'_, L> {
+    /// Opens one more variable, of this type, to the end of the sequence.
+    #[allow(dead_code, reason = "offered to the features")]
+    pub fn bind(&mut self, type_: Value) -> Got<Value> {
+        let (scope, variable) = self.cx.scope.bind(Binding { type_, value: None })?;
+        self.cx.scope = scope;
+        Ok(variable)
+    }
+    /// Opens one more variable, of this type, that is this value: every
+    /// question beneath reads it as the value.
+    pub fn define(&mut self, type_: Value, value: Value) -> Got<()> {
+        let (scope, _) = self.cx.scope.bind(Binding { type_, value: Some(value) })?;
+        self.cx.scope = scope;
+        Ok(())
+    }
+}
+
+impl<L: Language> std::ops::Deref for Sequence<'_, L> {
+    type Target = Cx<L>;
+    fn deref(&self) -> &Cx<L> {
+        self.cx
+    }
+}
+
+impl<L: Language> std::ops::DerefMut for Sequence<'_, L> {
+    fn deref_mut(&mut self) -> &mut Cx<L> {
+        self.cx
+    }
+}
+
 /// The values of one type of context that flows down, each kept once, and
 /// the one in force.
 struct Contexts<C> {
@@ -2783,12 +3063,15 @@ impl<L: Language> Cx<L> {
         self.inside(scope, |cx| inside(cx, variable))
     }
 
-    /// Runs `inside` with one more variable open, of this type, that is
-    /// this value: every question beneath reads it as the value.
-    pub fn define<T>(&mut self, type_: Value, value: Value, inside: impl FnOnce(&mut Cx<L>) -> Got<T>) -> Got<T> {
+    /// Runs `inside` with a scope it extends in a loop (`Sequence`): each
+    /// variable it opens stays open to the end, and all close together,
+    /// whether or not it has an answer. Nothing nests.
+    pub fn sequence<T>(&mut self, inside: impl FnOnce(&mut Sequence<L>) -> Got<T>) -> Got<T> {
         self.reads_depth();
-        let (scope, _) = self.scope.bind(Binding { type_, value: Some(value) })?;
-        self.inside(scope, inside)
+        let outer = self.scope;
+        let answer = inside(&mut Sequence { cx: self });
+        self.scope = outer;
+        answer
     }
 
     /// Runs `inside` with an open variable, at a level counted from the
@@ -3007,6 +3290,9 @@ impl<L: Language> Cx<L> {
             }
             let entry = &answers.entries[id as usize];
             if entry.question == *question {
+                // The latest answer of the question holds here, or none
+                // does: an answer found in another scope is found again
+                // here, and the chain is not walked further.
                 match entry.how {
                     How::Answering | How::Leaned if entry.answer.is_none() => return Err(refuse("a question asks itself")),
                     How::Answering | How::Leaned => {
@@ -3018,7 +3304,7 @@ impl<L: Language> Cx<L> {
                     }
                     How::Told => break Some(id),
                     How::Answered if !entry.record.fresh && self.holds(&entry.record) => break Some(id),
-                    How::Answered => {}
+                    How::Answered => break None,
                 }
             }
             id = entry.previous;

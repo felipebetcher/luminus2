@@ -31,7 +31,7 @@
 //! Time: a rule is O(its parts).
 
 use crate::engine::{
-    App, Asked, Body, Cell, Closure, Cx, Filled, Got, Kind, Language, Law, Parts, Phase, Question, Reference, Rules, refuse, Step, StepRule,
+    App, Asked, Asks, Body, Cell, Closure, Cx, Filled, Got, Kind, Language, Law, Parts, Phase, Question, Reference, Rules, refuse, Step, StepRule,
     Stop, Term, Value, Variable, Waiting, alike, fresh, make, rewrite,
 };
 
@@ -119,6 +119,14 @@ pub struct Choose<P: Phase> {
     pub result: P,
     pub off: P,
     pub on: P,
+}
+
+/// A sequence of statements: each the value of a variable the statements
+/// after it read, that is that value; the sequence is its last statement.
+/// Its statements are a list, walked by a loop.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Statements<P: Phase> {
+    pub items: P::List,
 }
 
 /// A block with a body, as it is shown: its cell, its own reading, its
@@ -263,6 +271,14 @@ impl<P: Phase> Kind<P> for Choose<P> {
     type In<Q: Phase> = Choose<Q>;
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Choose<Q> {
         Choose { flag: parts.used(self.flag), result: parts.piece(self.result), off: parts.piece(self.off), on: parts.piece(self.on) }
+    }
+}
+
+impl<P: Phase> Kind<P> for Statements<P> {
+    const NAME: &'static str = "statements";
+    type In<Q: Phase> = Statements<Q>;
+    fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Statements<Q> {
+        Statements { items: parts.list(self.items) }
     }
 }
 
@@ -960,6 +976,35 @@ fn type_of_sort<L: Language>(_: Type, sort: Sort<Term>, cx: &mut Cx<L>) -> Typed
     Ok((Sort { level: Asked::unasked(sort.level) }, make(Sort { level })))
 }
 
+/// A sequence is typed statement by statement, each read by those after
+/// it as a variable that is its value; its type is its last statement's.
+fn type_of_statements<L: Language>(question: Type, statements: Statements<Term>, cx: &mut Cx<L>) -> Typed<Statements<Asked<Type>>> {
+    let items = statements.items.items();
+    let Some(last) = items.len().checked_sub(1) else {
+        return Err(refuse("a sequence with no statement"));
+    };
+    let asked = cx.sequence(|sequence| {
+        let mut asked = Vec::with_capacity(items.len());
+        for (at, &item) in items.iter().enumerate() {
+            let typed = sequence.part(question.of(item, if at == last { question.expected } else { None }))?;
+            if at < last {
+                let value = sequence.value(item);
+                sequence.define(typed.answer()?, value)?;
+            }
+            asked.push(typed);
+        }
+        Ok(asked)
+    })?;
+    let type_ = asked[last].answer()?;
+    Ok((Statements { items: Asks::of(asked) }, type_))
+}
+
+/// A sequence steps to the value of its last statement, its statements
+/// computed in a loop.
+fn unfold_statements<L: Language>(_: crate::engine::Unfold, statements: Statements<Value>, _: &mut Cx<L>) -> Got<Option<Value>> {
+    Ok(statements.items.sequenced().last().copied())
+}
+
 fn type_of_lowest<L: Language>(_: Type, _: Lowest, _: &mut Cx<L>) -> Typed<Lowest> {
     Err(refuse("a level is no term with a type"))
 }
@@ -1099,6 +1144,8 @@ pub fn kernel<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> 
         .by_parts(type_of_choose)
         .by_parts(type_of_sort)
         .by_parts(type_of_lowest)
+        .by_parts(type_of_statements)
+        .answer(unfold_statements)
         .answer(admit_defined)
         .answer(admit_declared)
         .steps(steps)

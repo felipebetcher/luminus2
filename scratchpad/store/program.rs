@@ -3,8 +3,8 @@
 //! admitted block is shown beside it.
 
 use crate::elaborator::{Apply, Arrow, Backwards, Blank, Cases, Found, Lambda, Name, Number, Universe, block, define, name};
-use crate::engine::{Cell, Cx, Language, Refusal, Stop, Term, cell, make, quote};
-use crate::typing::{Admit, BaseSort, Declared, Defined, Flag, Natural};
+use crate::engine::{Cell, Cx, Language, Refusal, Stop, Term, Terms, cell, make, quote};
+use crate::typing::{Admit, BaseSort, Declared, Defined, Flag, Natural, Off, Statements, Successor, Zero};
 
 pub fn said(stop: Stop) -> String {
     match stop {
@@ -159,6 +159,14 @@ pub fn cases<E: Language, K: Language>() {
     program.block("refined : function (n: Natural) -> Natural = fn n. cases n { zero => only (kind n) 3; successor m => 0 }", "refined", counted(), Some(lambda(&["n"], cases(named("n"), only_three(), digits(0)))));
     program.block("wrong branch : function (n: Natural) -> Natural = fn n. cases n { zero => 0; successor m => only (kind n) 3 }", "wrong_branch", counted(), Some(lambda(&["n"], cases(named("n"), digits(0), only_three()))));
     program.block("outside : function (n: Natural) -> Natural = fn n. only (kind n) 3", "outside", counted(), Some(lambda(&["n"], only_three())));
+    println!("-- a sequence is a loop: statements each read by those after it, checked with no nesting");
+    let statements = |count: usize, last: Term| {
+        let items: Vec<Term> = std::iter::once(make(Zero)).chain(std::iter::repeat_n(make(Successor { of: Term::variable(0) }), count - 2)).chain([last]).collect();
+        make(Statements { items: Terms::of(&items) })
+    };
+    let next = || make(Successor { of: Term::variable(0) });
+    program.by_hand("x0 = 0; x1 = successor x0; ... x99999 = successor x99998 : Natural", |_, _| (make(Natural), Some(statements(100_000, next()))));
+    program.by_hand("the same, its last statement `off` : Natural", |_, _| (make(Natural), Some(statements(100_000, make(Off)))));
     println!("-- Find: a term from its type alone");
     program.block(
         "constant : function (n: Natural) -> Natural = found",

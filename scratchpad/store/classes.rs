@@ -32,12 +32,12 @@ use std::rc::Rc;
 
 use crate::elaborator::{Cases, Elaborate, Elaborated, Pick, type_written};
 use crate::engine::{
-    App, Asked, Cx, Free, Got, Kind, Language, Parts, Phase, Question, Reason, Rules, refuse, Stop, Term, Value, Variable, Waiting, cell, fresh, make,
+    App, Asked, Cx, Free, Got, Kind, Language, Node, Parts, Phase, Question, Reason, Rules, refuse, Stop, Term, Value, Variable, Waiting, cell, fresh, make,
 };
 use crate::program::{Program, apply, digits, lambda, named, sort};
 use crate::typing::{
     Admit, Bare, BlockOf, Call, Choose, Defined, Equal, Fits, Flag, Function, FunctionType, Instance, IsSort, Lowest, Match, Natural,
-    Read, Sort, Successor, Type, Typed, Valid, bare, compare, sort_of,
+    Read, Sort, Statements, Successor, Type, Typed, Valid, bare, compare, sort_of,
 };
 
 /// A mark on a binder or on `Type`, and the class a declared type states.
@@ -387,10 +387,7 @@ impl Question for Count {
     fn subject(&self) -> Term {
         self.typed.of
     }
-    /// A piece no rule of the count names uses nothing once.
-    fn otherwise<L: Language>(self, _: &mut Cx<L>) -> Got<Counted> {
-        Ok(Counted::Nothing)
-    }
+
 }
 
 /// What the count finds of a term, before its parent says where it
@@ -843,6 +840,75 @@ fn count_choose<L: Language>(question: Count, chosen: Choose<Term>, cx: &mut Cx<
     count_branches(make(Flag), flag, branches, cx)
 }
 
+/// What a sequence uses: from its last statement back, what the
+/// statements after a statement use with its binder, given what the
+/// statement's value uses where the binder takes it. A value whose binder
+/// is the value of what follows flows out as the sequence's value.
+fn count_statements<L: Language>(question: Count, statements: Statements<Term>, cx: &mut Cx<L>) -> Got<Counted> {
+    let typed = cx.parts(question.typed, statements)?;
+    let items = typed.items.items();
+    let Some((&last, before)) = items.split_last() else { return Err(refuse("a sequence with no statement")) };
+    let mut after = count_part(cx, last)?;
+    for &item in before.iter().rev() {
+        let type_ = item.answer()?;
+        let held = cx.under(&item, |cx| holding(cx, type_))?;
+        let value = count_part(cx, item)?;
+        after = Counted::from(bound(&after, &value, held));
+    }
+    Ok(after)
+}
+
+/// What follows a binder, outside it, with the value the binder holds.
+fn bound(after: &Counted, value: &Counted, held: Holding) -> Result<Counted, Fault> {
+    let at = match held {
+        Holding::Ghost => At::Erased,
+        Holding::Free => At::Copied,
+        Holding::Linear => At::Once { tracked: false },
+        Holding::Tracked => At::Once { tracked: true },
+    };
+    let Some(usage) = after.usage() else {
+        return match held.once() {
+            true => Err(Fault::NeverUsed),
+            false => Ok(Counted::used(value.at(at)?)),
+        };
+    };
+    if let Some(fault) = usage.fault {
+        return Err(fault);
+    }
+    let shift = |index: &u32| index.checked_sub(1);
+    let mut ways = Vec::new();
+    for way in &usage.ways {
+        let flows = way.values.iter().any(|&(index, _)| index == 0);
+        if held.once() && !flows && !way.used.contains(&0) {
+            return Err(Fault::NeverUsed);
+        }
+        let used: Vec<u32> = way.used.iter().filter_map(shift).collect();
+        let values: Vec<(u32, Holding)> = way.values.iter().filter_map(|&(index, held)| Some((shift(&index)?, held))).collect();
+        if !flows {
+            ways.push(Way { used: both(&used, &value.at(at)?)?, values });
+            continue;
+        }
+        match value.usage() {
+            None => ways.push(Way { used, values }),
+            Some(flowing) => {
+                if let Some(fault) = flowing.fault {
+                    return Err(fault);
+                }
+                for out in &flowing.ways {
+                    ways.push(Way { used: both(&used, &out.used)?, values: values.iter().chain(&out.values).copied().collect() });
+                }
+            }
+        }
+    }
+    Ok(Counted::of_ways(ways, usage.looks_at_nothing))
+}
+
+/// A piece that holds no value used once, where it stands: a type, a
+/// constant, a mention of a block.
+fn uses_nothing<L: Language, N: Node<Term>>(_: Count, _: N, _: &mut Cx<L>) -> Got<Counted> {
+    Ok(Counted::Nothing)
+}
+
 /// A successor is its number, where it stands.
 fn count_successor<L: Language>(question: Count, successor: Successor<Term>, cx: &mut Cx<L>) -> Got<Counted> {
     let typed = cx.parts(question.typed, successor)?;
@@ -889,6 +955,18 @@ pub fn kernel<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> 
         .answer(count_match)
         .answer(count_choose)
         .answer(count_successor)
+        .answer(count_statements)
+        .answer(uses_nothing::<L, Natural>)
+        .answer(uses_nothing::<L, crate::typing::Zero>)
+        .answer(uses_nothing::<L, Flag>)
+        .answer(uses_nothing::<L, crate::typing::Off>)
+        .answer(uses_nothing::<L, crate::typing::On>)
+        .answer(uses_nothing::<L, Read<Term>>)
+        .answer(uses_nothing::<L, Sort<Term>>)
+        .answer(uses_nothing::<L, FunctionType<Term>>)
+        .answer(uses_nothing::<L, Held<Term>>)
+        .answer(uses_nothing::<L, Classed<Term>>)
+        .answer(uses_nothing::<L, Stated<Term>>)
         .answer(count_block)
 }
 
