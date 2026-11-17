@@ -1295,7 +1295,6 @@ mod container {
     pub trait Container: Any {
         fn mark(&self) -> usize;
         fn back(&mut self, mark: usize);
-        fn as_any(&mut self) -> &mut dyn Any;
     }
 }
 
@@ -1336,9 +1335,6 @@ impl<T: 'static> Container for List<T> {
     }
     fn back(&mut self, mark: usize) {
         self.items.truncate(mark);
-    }
-    fn as_any(&mut self) -> &mut dyn Any {
-        self
     }
 }
 
@@ -1392,9 +1388,6 @@ impl<K: Clone + Eq + Hash + 'static, V: 'static> Container for Table<K, V> {
         for key in self.order.drain(mark..) {
             self.found.remove(&key);
         }
-    }
-    fn as_any(&mut self) -> &mut dyn Any {
-        self
     }
 }
 
@@ -2267,9 +2260,6 @@ impl<Q: Question, D: 'static, F: 'static> Container for Remembered<Q, D, F> {
             self.places[kind as usize][index as usize] = before;
         }
     }
-    fn as_any(&mut self) -> &mut dyn Any {
-        self
-    }
 }
 
 /// Where a language's questions are asked: the answers it remembers, the
@@ -2309,9 +2299,9 @@ impl<L: Language> Context<L> {
     pub fn ask<Q: Asked<L>>(&mut self, question: Q) -> Got<Q::Answer> {
         let core = core();
         let question = question.alone();
-        let _open = core.deeper()?;
         let place = question.subject().place();
         if place.is_none() && as_host::<L, Q>(&question).is_none() {
+            let _open = core.deeper()?;
             let subject = question.subject().forced(core);
             let rules = L::build();
             let mut answer = None;
@@ -2334,8 +2324,11 @@ impl<L: Language> Context<L> {
             _ => L::Down::default(),
         };
         let key = (question.clone(), down);
-        let remembered = place.and_then(|place| self.remembered::<Q>().at(place, &key.0, &key.1).cloned());
-        if let Some((_, _, answer, conditions, found)) = remembered {
+        let remembered = place.and_then(|place| {
+            let (_, _, answer, conditions, found) = self.remembered::<Q>().at(place, &key.0, &key.1)?;
+            Some((answer.clone(), conditions.clone(), found.clone()))
+        });
+        if let Some((answer, conditions, found)) = remembered {
             if let Some(conditions) = conditions {
                 self.parts.push(conditions);
             }
@@ -2344,6 +2337,7 @@ impl<L: Language> Context<L> {
             }
             return Ok(answer);
         }
+        let _open = core.deeper()?;
         let marks = (self.items.len(), self.parts.len(), self.found.len());
         let writes = core.writes.get();
         let subject = question.subject().forced(core);
@@ -2430,7 +2424,9 @@ impl<L: Language> Context<L> {
                 self.remembered.len() - 1
             }
         };
-        self.remembered[at].1.as_any().downcast_mut().expect("the answers of one question")
+        // Each question's answers are kept under its own type's id, and only
+        // there.
+        unsafe { &mut *(self.remembered[at].1.as_mut() as *mut dyn Container as *mut Remembered<Q, L::Down, L::Found>) }
     }
 
     /// Requires a condition of the answer being found: it goes with the
@@ -2486,7 +2482,8 @@ impl<L: Language> Context<L> {
                 self.states.len() - 1
             }
         };
-        self.states[at].1.as_any().downcast_mut().expect("a state of one type")
+        // Each state is kept under its own type's id, and only there.
+        unsafe { &mut *(self.states[at].1.as_mut() as *mut dyn Container as *mut S) }
     }
 
     /// Runs `inside`, and where it has no answer takes back all it did:
