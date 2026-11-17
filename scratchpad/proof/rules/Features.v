@@ -5,14 +5,20 @@
    reads the fact first and, where nobody told it, declines, and the
    rules after it answer. The engine turns a listing into the rule of each
    question (`rule_of`): under `One`, the rules that name the question,
-   the most precise first, each passing to the next only by declining;
-   under `Every`, each in turn, their answers joined. The engine is the
-   same for every listing: a feature adds rules, never code.
+   the most precise first and, of two with one pattern, the guarded one
+   first (`rank`), each passing to the next only by declining; under
+   `Every`, each in turn, their answers joined. The engine is the same
+   for every listing: a feature adds rules, never code. A guard is a part
+   of the pattern: a rule names a subject where its kinds match and its
+   fact about the subject is told.
 
    A feature owns kinds of subject, questions (by name) and facts. It is
    *confined* where each of its rules answers a question it owns, or
    names a kind it owns, or is guarded by a fact it owns.
 
+   - `extension_by_question`: a feature changes no run that asks only
+     questions it leaves alone (each of its rules that names the question
+     is guarded by a fact of its own about it) and tells none of its facts.
    - `extension`: a confined feature changes no run of a program that
      asks no question it owns or about a kind it owns, and tells no fact
      it owns. Same result, same state, and a run that does not end still
@@ -56,10 +62,16 @@ Definition names_question (r : rule) (q : nat) : bool :=
 
 Definition named (l : list rule) (q : nat) := filter (fun r => names_question r q) l.
 
-Definition at_precision (n : nat) (l : list rule) := filter (fun r => Nat.eqb (precision (pattern_of r)) n) l.
+(* Where a rule stands in the choice: the precision of its pattern
+   first, and of two rules with one pattern, the guarded one first. *)
+Definition rank (r : rule) : nat :=
+  2 * precision (pattern_of r) + match guard r with Some _ => 1 | None => 0 end.
 
-Definition by_precision (l : list rule) :=
-  at_precision 3 l ++ at_precision 2 l ++ at_precision 1 l ++ at_precision 0 l.
+Definition at_rank (n : nat) (l : list rule) := filter (fun r => Nat.eqb (rank r) n) l.
+
+Definition ranks := [7; 6; 5; 4; 3; 2; 1; 0].
+
+Definition by_precision (l : list rule) := flat_map (fun n => at_rank n l) ranks.
 
 (* A rule, and what answers where it declines. *)
 Definition guarded (r : rule) (q : nat) (next : prog) : prog :=
@@ -180,12 +192,12 @@ Proof. induction 1; simpl; try constructor; destruct (f r); try constructor; aut
 
 Lemma interleave_precision a b : interleave (by_precision a) (by_precision b) (by_precision (a ++ b)).
 Proof.
-  unfold by_precision.
-  repeat apply interleave_join; apply interleave_filter, interleave_app.
+  unfold by_precision. induction ranks as [|n ns IH]; simpl; [constructor |].
+  apply interleave_join; auto. apply interleave_filter, interleave_app.
 Qed.
 
 Lemma in_by_precision r l : In r (by_precision l) -> In r l.
-Proof. unfold by_precision, at_precision. intros I. repeat (apply in_app_or in I; destruct I as [I|I]); apply filter_In in I; tauto. Qed.
+Proof. unfold by_precision, at_rank. intros I. apply in_flat_map in I. destruct I as [n [_ I]]. apply filter_In in I. tauto. Qed.
 
 (* ------------------------------------------- a guarded rule declining *)
 
@@ -193,7 +205,7 @@ Section Declining.
 Variable skip : nat -> Prop.
 Variable q : nat.
 
-Definition declines (r : rule) := exists g, guard r = Some g /\ forall q, skip (g q).
+Definition declines (r : rule) := exists g, guard r = Some g /\ skip (g q).
 
 Lemma chain_declines a b c :
   interleave a b c -> (forall r, In r b -> declines r) -> rel skip (chain c q) (chain a q).
@@ -239,14 +251,22 @@ End Declining.
 Lemma named_app l m q : named (l ++ m) q = named l q ++ named m q.
 Proof. apply filter_app. Qed.
 
-(* The rule of a foreign question, with a confined feature added, is the
-   rule without it, but for reading facts of the feature first. *)
-Lemma dispatch_declines L F q :
-  confined F -> foreign F q -> rel (own_fact F) (rule_of (L ++ rules_of F) q) (rule_of L q).
+(* A feature leaves a question alone where each of its rules that names
+   the question is guarded by a fact of the feature's own about it. *)
+Definition leaves (F : feature) (q : nat) :=
+  forall r, In r (named (rules_of F) q) -> exists g, guard r = Some g /\ own_fact F (g q).
+
+Lemma confined_leaves F q : confined F -> foreign F q -> leaves F q.
 Proof.
-  intros C Fq. unfold rule_of. rewrite named_app.
-  assert (D : forall r, In r (named (rules_of F) q) -> declines (own_fact F) r)
-    by (intros r I; apply (confined_named F q r C Fq I)).
+  intros C Fq r I. destruct (confined_named F q r C Fq I) as [g [G O]]. eauto.
+Qed.
+
+(* The rule of a question a feature leaves alone, with the feature added,
+   is the rule without it, but for reading facts of the feature first. *)
+Lemma dispatch_declines L F q :
+  leaves F q -> rel (own_fact F) (rule_of (L ++ rules_of F) q) (rule_of L q).
+Proof.
+  intros D. unfold rule_of. rewrite named_app.
   destruct (law_of (name_of q)).
   - apply (chain_declines _ q _ (by_precision (named (rules_of F) q))); [apply interleave_precision |].
     intros r I. apply D. apply in_by_precision. auto.
@@ -255,6 +275,20 @@ Qed.
 
 (* --------------------------------------------- a feature is an extension *)
 
+(* Per question: a run that asks only questions the feature leaves alone,
+   and tells none of its facts, is the same with the feature. *)
+Theorem extension_by_question L F s p r s1 :
+  absent (own_fact F) s ->
+  (forall q t, occurs join (rule_of L) s p (Asked q t) -> leaves F q) ->
+  (forall f, occurs join (rule_of L) s p (Told f) -> ~ own_fact F f) ->
+  (run join (rule_of L) s p r s1 <-> run join (rule_of (L ++ rules_of F)) s p r s1).
+Proof.
+  intros A Q T. apply (runs_agree join (own_fact F) (rule_of L) (rule_of (L ++ rules_of F))); auto.
+  intros [q t|f] O; simpl; [apply dispatch_declines; eapply Q; eauto | eapply T; eauto].
+Qed.
+
+(* By the shape of the feature's rules alone: a confined feature, and a
+   program that asks nothing of it and tells none of its facts. *)
 Theorem extension L F s p r s1 :
   confined F ->
   absent (own_fact F) s ->
@@ -262,8 +296,8 @@ Theorem extension L F s p r s1 :
   (forall f, occurs join (rule_of L) s p (Told f) -> ~ own_fact F f) ->
   (run join (rule_of L) s p r s1 <-> run join (rule_of (L ++ rules_of F)) s p r s1).
 Proof.
-  intros C A Q T. apply (runs_agree join (own_fact F) (rule_of L) (rule_of (L ++ rules_of F))); auto.
-  intros [q t|f] O; simpl; [apply dispatch_declines; auto; eapply Q; eauto | eapply T; eauto].
+  intros C A Q T. apply extension_by_question; auto.
+  intros q t O. apply confined_leaves; eauto.
 Qed.
 
 (* ------------------------------------------------ and only a confined one *)
@@ -295,8 +329,8 @@ Proof.
     eapply run_ask; [apply asked_here; simpl; rewrite f; reflexivity | constructor]. }
   unfold R at 2. unfold rule_of, named. simpl. unfold names_question in *. simpl. rewrite N.
   destruct (law_of (name_of q)).
-  - unfold by_precision, at_precision. simpl.
-    destruct (pattern_of r); simpl; apply Gd.
+  - unfold by_precision, at_rank, rank. simpl.
+    destruct (pattern_of r); destruct (guard r); simpl; apply Gd.
   - simpl. destruct (guard r) as [g|] eqn:e; [| constructor].
     destruct (find (facts t) (g q)) as [v|] eqn:f; [| destruct (G g eq_refl f)].
     eapply run_ask; [apply asked_here; simpl; rewrite f; reflexivity | constructor].
