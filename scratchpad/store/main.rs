@@ -16,7 +16,9 @@ mod classes;
 mod direct;
 mod elaborator;
 mod engine;
+mod equations;
 mod levels;
+mod opacity;
 mod program;
 mod typing;
 
@@ -34,7 +36,12 @@ pub struct Kernel;
 
 impl Language for Kernel {
     fn build() -> impl Rules<Self> {
-        App::new().add_plugin(typing::kernel).add_plugin(levels::kernel).add_plugin(classes::kernel)
+        App::new()
+            .add_plugin(typing::kernel)
+            .add_plugin(levels::kernel)
+            .add_plugin(classes::kernel)
+            .add_plugin(opacity::rules)
+            .add_plugin(equations::rules)
     }
 }
 
@@ -43,7 +50,12 @@ pub struct Elaborator;
 
 impl Language for Elaborator {
     fn build() -> impl Rules<Self> {
-        App::new().add_plugin(elaborator::elaborator).add_plugin(levels::elaborator).add_plugin(classes::elaborator)
+        App::new()
+            .add_plugin(elaborator::elaborator)
+            .add_plugin(levels::elaborator)
+            .add_plugin(classes::elaborator)
+            .add_plugin(opacity::rules)
+            .add_plugin(equations::rules)
     }
 }
 
@@ -61,6 +73,8 @@ fn cases() {
     engine().run(levels::cases::<Elaborator, Kernel>);
     engine().run(classes::cases::<Elaborator, Kernel>);
     engine().run(program::cases::<Elaborator, Kernel>);
+    engine().run(opacity::cases::<Elaborator, Kernel>);
+    engine().run(equations::cases::<Elaborator, Kernel>);
 }
 
 fn engine() -> Engine {
