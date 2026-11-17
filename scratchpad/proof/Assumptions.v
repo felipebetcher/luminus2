@@ -1,6 +1,6 @@
 (* What each theorem reported rests on: every one prints "Closed under the
    global context", that is no axiom and nothing admitted. *)
-From Proof Require Import Model Coverage Guarantees Exact Reuse Cost.
+From Proof Require Import Model Coverage Guarantees Exact Reuse Cost Designs Waiting Joins.
 
 Print Assumptions deterministic.
 Print Assumptions extent.
@@ -40,3 +40,14 @@ Print Assumptions refused_tell_is_a_read.
 Print Assumptions work_is_linear.
 Print Assumptions check_reads_every_item.
 Print Assumptions restoring_writes_every_change.
+Print Assumptions state_is_forced.
+Print Assumptions record_is_forced.
+Print Assumptions waiting_is_in_place.
+Print Assumptions keeps_the_check.
+Print Assumptions keeps_what_it_waits_on.
+Print Assumptions keeps_that_it_waits.
+Print Assumptions waiting_is_forced.
+Print Assumptions woken_once_depends_on_order.
+Print Assumptions order_free_iff.
+Print Assumptions told_twice_iff.
+Print Assumptions cycle_answer_is_least.

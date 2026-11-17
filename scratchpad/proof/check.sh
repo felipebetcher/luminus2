@@ -2,7 +2,7 @@
 # Builds every file of the model in order. Each takes a second or two.
 set -e
 cd "$(dirname "$0")"
-for file in Model.v Coverage.v Guarantees.v Exact.v Reuse.v Cost.v Assumptions.v; do
+for file in Model.v Coverage.v Guarantees.v Exact.v Reuse.v Cost.v Designs.v Waiting.v Joins.v Assumptions.v; do
   [ -f "$file" ] || continue
   opam exec --switch=luminus-model -- coqc -Q . Proof "$file"
 done

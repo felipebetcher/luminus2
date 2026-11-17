@@ -1,191 +1,130 @@
-# A model of the engine, and why its verbs are these
+# The least engine that meets the criteria
 
-A Rocq model of the state and verbs of `scratchpad/store/engine.rs`, with
-proofs of five metrics. `./check.sh` builds it in a few seconds, with
-Rocq 9.2 in the opam switch `luminus-model` and only its standard library.
-`Assumptions.v` prints what each theorem rests on: every one is closed
-under the global context, so none uses an axiom or `Admitted`.
+A Rocq model of the engine of `scratchpad/store/`, and proofs that its
+design is the least that meets the criteria below. `./check.sh` builds
+it in a few seconds, with Rocq 9.2 in the opam switch `luminus-model` and
+only its standard library. `Assumptions.v` prints what each theorem rests
+on. Every one is closed under the global context: no axiom, nothing
+admitted.
 
-## The claim
+## Criteria and what they force
 
-Among engines that own the state and treat a rule as a black box, this
-set of operations:
-- is complete;
-- has no operation that can be taken out;
-- is the largest set that keeps the guarantees;
-- reuses an answer exactly where what it read is the same;
-- costs at most a constant times the rule's own steps, plus a check that
-  no engine can do with less.
+A *system* is any type of state with any way of running rules it cannot
+look inside (`Designs.v`). The table says, for each criterion, what part
+every system that meets it must have, and the theorem that says so.
 
-Each clause is a theorem, listed below.
+| Criterion | Forced part | Theorem |
+|---|---|---|
+| Every case can be written: a rule reads and changes all the system keeps | facts, cells, scope, contexts in force, questions open: at least what the model's state keeps, and the model keeps no more | `state_is_forced`, `readings_separate`, `readings_decide`, `every_operation_is_a_program` |
+| Every case can be written: each capability | each look and each edit of the model; none can be taken out | `needed_ask_fact`, `needed_look`, `needed_open`, `needed_define`, `needed_refine`, `needed_context`, `needed_ask_ruled`, `needed_tell_and_new_cell` |
+| No invalid state: only what keeps the guarantees | the changes a run can make are exactly those that keep them; inside an extent, exactly those that only add knowledge | `net_effects_exact`, `puts_exact`, `outside_operations_break_guarantees` |
+| An answer given again is the answer computed, and every answer that can be reused is | per answer, what it looked at and what it found, and nothing else | `record_is_forced`, `reuse_is_sound`, `record_is_minimal` |
+| A failed try leaves nothing | what the try wrote, kept until it ends; taking it back writes each place once | `undo_restores`, `restoring_writes_every_change`, `work_is_linear` |
+| What is put holds for an extent | the scope and the contexts, given back at its end | `extent`, `puts_exact` |
+| Wait in place of doing again | each waiting check, the fact it waits on, and that it has not run | `waiting_is_in_place`, `keeps_the_check`, `keeps_what_it_waits_on`, `keeps_that_it_waits` |
+| What was told stays told; a fact may improve; order changes nothing | a join with one law: joining a then b gives what joining b then a gives | `told_stays_told`, `order_free_iff`, `told_twice_iff`, `order_of_telling` |
+| Several rules answer one question, in no order (`Every`) | the same join law | `order_free_iff` |
+| A question that asks itself has an answer | an assumed answer, and finding the answer again, joined, until nothing changes: the least answer the rule cannot raise | `cycle_answer_is_least` |
+| Constant work for each operation | a constant per step; taking back within the steps; checking a kept answer reads each item once, as any sound check must | `work_is_linear`, `check_reads_every_item` |
+| Nothing in the system is about one feature | no part: a feature is new questions and rules, never a new verb | `every_operation_is_a_program` |
+
+## Parts no criterion of meaning forces
+
+These parts are kept for cost alone. Each has a theorem showing it can
+be written from the others.
+
+| Part | Written from | Kept because |
+|---|---|---|
+| `Depth` | a chain of questions over `TypeAt` (`depth_by_types`) | one look in place of a search; every variable typed reads it |
+| `Attempt` | a question whose rule is its body, asked once (`attempt_is_an_unnamed_question`) | the body is a closure, not data, and a try needs no memory entry |
+| `Under` | `Bind`, `Define` and `Refine` put again (`puts_exact`) | taking the scope the edits lead to is one look; putting them again costs what the rule put, which is quadratic on a sequence |
+
+## How far "least" holds
+
+- The state is least over every design: any system that meets the
+  criteria keeps at least the model's state, up to `alike`
+  (`state_is_forced`), and the model keeps nothing more
+  (`readings_separate`). This is the minimal realization of a behaviour
+  (Myhill and Nerode).
+- The record is least over every design: reuse that is sound and
+  maximal decides exactly by what was read (`record_is_forced`).
+- The operations are least relative to two things:
+  - the grain of an operation. An operation is atomic where it makes one
+    edit (one element of one part) or one look; an edit held for an
+    extent is a bracket, counted once. At a coarser grain one operation
+    could do everything, and any count would mean nothing.
+  - the capabilities rules are written against. A design that offers
+    other capabilities is another language for rules. Against the list
+    of what must be writable, each capability is needed and none is
+    missing.
 
 What is assumed:
-- A rule is a deterministic tree of interactions (`prog` in `Model.v`).
-  The engine sees only the interactions, never the rule inside them.
-- Each operation reads or writes one part of the state.
-- For the clauses on improving facts, the join of two facts is a
-  semilattice: commutative, associative, idempotent.
-- The constants of cost are measured in the Rust prototype, not proved.
-
-## The state
-
-| Part | What it is | Written by | Read by | Holds for |
-|---|---|---|---|---|
-| facts | the latest answer told of each fact (cells are facts) | `Tell` | `Ask (Fact f)` | the run, unless an enclosing attempt fails |
-| cells | how many cells were made | `NewCell` | `NewCell` | the run; never taken back |
-| scope | each open variable: type, value, what is known of it | `Put Bind / Define / Refine` | `Depth`, `TypeAt`, `ValueAt`, `KnownAt` | the extent of the put |
-| forces | the context in force, by slot | `Put Context` | `InForce` | the extent of the put |
-| open | the questions being answered | `Ask (Ruled q)` | `Ask (Ruled q)`: a cycle | the answering of q |
-
-Memory, meaning the answers kept with their records, is not a part a rule
-can see: `Reuse.v` proves that a kept answer is the answer running the
-rule again would give.
-
-## The theorems
-
-**Coverage** (`Coverage.v`)
-- `readings_decide`: two states that the readings cannot tell apart
-  behave alike under every program.
-- `readings_separate`: two states that every program treats alike are
-  alike to the readings.
-- `told_reaches`, `puts_reach`: the verbs reach every store of facts,
-  every count of cells, every scope and every set of contexts.
-- `every_operation_is_a_program`: an operation that reads finitely many
-  readings and then tells facts is a program of the verbs.
-
-**Guarantees** (`Model.v`, `Guarantees.v`)
-- `deterministic`: a run gives one answer and one state.
-- `extent`: what is put ends with its extent.
-- `undo_restores`, `refused_leaves_nothing`: a failed attempt or a
-  refused question gives back the state before it. The cells it made
-  stay made, so a cell name it waited on never names another cell.
-- `told_stays_told`: a fact only improves.
-- `cells_are_new`: the count of cells only grows.
-- `order_of_telling`: facts told in any order leave the same store. A
-  check that is woken tells what it tells, so the order of waking changes
-  no fact.
-
-**Exactness** (`Exact.v`)
-
-An operation is atomic where it makes one edit or one look:
-- an *edit* changes one part by one element;
-- a *look* reads one element of one part;
-- an edit held for an extent is made in a bracket, and the edit and its
-  taking back count as one operation.
-
-This is the finest grain at which the state changes, so a count of
-operations at this grain cannot be gamed by one operation that does
-everything.
-
-Each verb is needed:
-- `needed_ask_fact`, `needed_look`, `each_look_sees`: without a given
-  look, no program tells apart two states that differ only in what that
-  look sees. Each is an instance of one theorem, `simulate`.
-- `needed_open`, `needed_define`, `needed_refine`, `needed_context`,
-  `needed_ask_ruled`, `needed_tell_and_new_cell`, `each_edit_is_made`:
-  without a given edit, no program passes through a state that has it.
-
-Two operations can be written from the others:
-- `depth_by_types`: Depth is a chain of questions over TypeAt. It stays
-  a reading because the chain costs depth + 1 steps and reads every
-  level, which takes away reuse.
-- `attempt_is_an_unnamed_question`: an attempt is a question whose rule
-  is its body. It stays a verb because in Rust the body is a closure,
-  not data, and a try needs no memory entry. Asking a ruled question is
-  an attempt plus the cycle check plus memory.
-
-Nothing more can be added:
-- `net_effects_exact`: a run can change the state from s to s' if and
-  only if the change keeps the guarantees.
-- `puts_exact`: inside a bracket, the scope can become exactly the
-  scopes that know more.
-- `outside_operations_break_guarantees`: each operation outside the set
-  breaks a named guarantee. The operations are: overwriting an answer,
-  forgetting a fact, forgetting a cell, putting with no extent, closing
-  or retyping a variable inside its extent, refining what is known, and
-  `Under` with an absolute scope.
-
-**Reuse** (`Reuse.v`)
-- `reuse_is_sound`: a run under a record gives the same answer on every
-  state that agrees with the record.
-- `record_is_minimal`: each kind of item is needed in a record.
-- `failed_reads_dropped_is_unsound`, `unknown_unrecorded_is_unsound`,
-  `depth_unrecorded_is_unsound`, `refused_tell_is_a_read`: each refutes,
-  with a counterexample, a rule of recording that leaves out a read.
-
-**Cost** (`Cost.v`)
-- `work_is_linear`: a run takes back at most what it wrote, and writes
-  at most one entry per step.
-- `check_reads_every_item`: any sound check that gives an answer again
-  looks at every item of its record.
-- `restoring_writes_every_change`: taking a store back writes at least
-  once each place that changed.
+- a rule is a deterministic tree of interactions, and the system sees
+  only those interactions;
+- facts join by a law that does not depend on order;
+- the constants of cost are measured in the Rust prototype.
 
 ## Not proved
 
-- **Waiting.** A check that waits is parked, and is woken when its fact
-  is told. The model has no parked checks.
-  - Conjecture: telling a check before its fact gives what telling it
-    after gives.
-  - What blocks it: the model needs a pending list and its wake rule.
-- **Cycles.** An answer found again from what it assumes of itself
-  (`assumed`, `Leaned`) is not modelled.
-  - Conjecture: for a rule that is monotone in the assumption, the
-    answer is the least fixed point above the assumption.
-  - Conjecture: an answer that read a provisional answer must carry the
-    record of the cycle's head (gap 7 below).
-  - What blocks both: the model needs an `assumed` answer and the
-    iteration.
-- **Laws.** The law `Every`, several rules joined, is not modelled.
-  `order_of_telling` covers the join being order-free.
-- **`parts` and `FactsTold`.** These read an answer's record. They are
-  not modelled. By `record_is_minimal`, the scope a handed part carries
-  is an item of the record.
+- **Laws.** The law `One` (the rule that names a kind most precisely)
+  is not modelled. The argument: answers must not depend on the order
+  rules were listed in, so two rules for one kind must be refused or
+  combined by an order-free join (`Every`, `order_free_iff`). Precision
+  is a choice that does not depend on order.
+- **Handing back parts.** `part`, `parts` and `FactsTold` are not
+  modelled. The argument: an analysis that cannot look inside typing,
+  and may not copy how typing asks, must read the question typing asked
+  of each part from typing's record. That makes the record per part a
+  forced part. `parts` and `FactsTold` both read a record, so they
+  should be one mechanism.
+- **What a question declares.** `answered`, `otherwise` and `BY_PARTS`
+  are not modelled. `join` and `assumed` are covered by `Joins.v`.
+- **Waiting with cascades.** In `Waiting.v` a woken check tells facts
+  but does not wake further checks.
+- **Limits.** The semantics is relational: a run that does not end has
+  no derivation, and no budget can change an answer. The engine's
+  bounds are not modelled.
+- **Cycles: the count of rounds.** `cycle_answer_is_least` bounds the
+  rounds by the height of the answers. No lower bound for a black-box
+  rule is proved.
+
+## Findings for the design
+
+- **A check woken once, on a fact that improves, makes the store depend
+  on the order of telling** (`woken_once_depends_on_order`). A check
+  that waits on a fact that may improve must run again as the fact
+  improves, or must wait only on facts told once, as cells are.
+- **Seven gaps in the prototype's records, all fixed by #1035 on
+  `explore/one-store`.** In each, a record left out a read. Each fix has
+  a case under `== MEMORY` in `main.rs` that runs with answers kept and
+  with none.
+  - **1 and 2** (`e6dc5203`): a failed frame's reads, and a variable
+    found not known. Theorems: `failed_reads_dropped_is_unsound`,
+    `unknown_unrecorded_is_unsound`.
+  - **3** (`dddf962c`): the scope of a handed part. Theorem:
+    `puts_exact`.
+  - **4** (`50405fb6`): a level past the depth. Theorem:
+    `depth_unrecorded_is_unsound`.
+  - **5** (`cd2d7105`): a refused tell. Theorem:
+    `refused_tell_is_a_read`.
+  - **6** (`cd2d7105`): refining a variable already known now refuses,
+    as in the model.
+  - **7** (`50405fb6`): reading an answer still being found in a cycle.
 
 ## The model and the Rust code
 
 | Rust (`engine.rs`, `derived.rs`) | Model |
 |---|---|
-| `Cx::ask` of a question a rule answers | `Ask (Ruled q)`, `asked_ruled` |
+| `Cx::ask` of a question a rule answers | `Ask (Ruled q)` |
 | `Cx::ask` of a fact, `Filled` | `Ask (Fact f)` |
 | `Depth`, `TypeAt`, `ValueOf`, `InForce`, `NewCell` | `Depth`, `TypeAt`, `ValueAt`, `InForce`, `NewCell` |
-| the engine's step of a refined variable (`taken`), `Unfold` | `KnownAt` |
+| the step of a refined variable (`taken`), `Unfold` | `KnownAt` |
 | `Cx::tell` of a fact | `Tell` |
-| `Cx::tell` of a question a rule answers (a check) | ask plus join; parking is not modelled |
+| `Cx::tell` of a question a rule answers (a check) | `check_on` in `Waiting.v` |
 | `Cx::scope` with `Bind`, `Define`, `Refine`, `Context` | `Put` |
-| `Under` | not a primitive: a replay of `Bind`, `Define` and `Refine` |
+| `Under` | a replay of `Bind`, `Define` and `Refine` |
 | `Cx::attempt` | `Attempt` |
-| `Cx::part`, `Cx::parts`, `FactsTold` | not modelled: readings of a record |
-| `Record` (scope, depth, mask, empties, contexts) | the items of `within` |
+| `Record` (scope, depth, mask, empties, contexts) | the record of `within` (`Reuse.v`) |
 | `Frame`, `fail`, `close_into_parent` | `settle`, `undo` |
-
-The model and the code differ in these places:
-- `Refine` in the model refuses a variable that is already known. Rust
-  overwrites it.
-- The model's join never refuses in `Reuse.v`. Rust's default join
-  refuses where two answers differ, and `refused_tell_is_a_read` covers
-  that case.
-- Rust compares a whole entry where the model compares a whole entry.
-  Rust holds levels of 64 and more as one flag. That record is coarser,
-  and soundness holds for any larger record.
-
-## The gaps found in the prototype
-
-Each gap is a read that a record left out. In each, an answer kept in
-memory could differ from the answer with memory off (`FORGET`).
-- **Gap 1.** A failed frame dropped its scope reads. Fixed in
-  `e6dc5203`. Theorem: `failed_reads_dropped_is_unsound`.
-- **Gap 2.** A variable found not refined was not recorded. Fixed in
-  `e6dc5203`. Theorem: `unknown_unrecorded_is_unsound`.
-- **Gap 3.** A handed part carried an absolute scope, which `Under`
-  put back. Fixed in `dddf962c` by replaying the difference. Theorems:
-  `puts_exact`, `record_is_minimal`.
-- **Gap 4.** A level looked at past the depth was recorded nowhere.
-  Theorem: `depth_unrecorded_is_unsound`.
-- **Gap 5.** A tell refused by its join was not recorded as a read of
-  the fact. Theorem: `refused_tell_is_a_read`.
-- **Gap 6.** `Refine` overwrites what is known. `puts_exact` allows only
-  growth.
-- **Gap 7.** A read of a provisional answer in a cycle records nothing
-  (`found` returns before `used`). Found by reading the code; not
-  modelled.
+| `Law::Every`, `Question::join` | `order_free_iff` |
+| `Question::assumed`, `How::Leaned` | `cycle_answer_is_least` |
