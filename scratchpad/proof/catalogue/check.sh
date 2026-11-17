@@ -5,7 +5,7 @@
 # directory.
 set -e
 cd "$(dirname "$0")"
-model="Model Coverage Guarantees Exact Design DBounds DCore Wakes DSimulate DCoverage DExact DPuts DNeeded DReuse"
+model="Design DBounds DCore Wakes DSimulate DCoverage DExact DPuts DNeeded DReuse Records"
 coqc() { opam exec --switch=luminus-model -- coqc "$@"; }
 rm -rf build && mkdir -p build
 for file in $model; do git show "HEAD:scratchpad/proof/$file.v" > "build/$file.v"; done

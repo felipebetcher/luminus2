@@ -265,6 +265,6 @@ Definition nested (_ : nat -> option nat) (q : nat) : prog :=
   match q with 0 => give 0 | S n => ask (Ruled n) (fun v => give (S v)) end.
 
 Theorem stopped_not_answered :
-  go (improve_by laws) (final_by laws) nested plain 10 (TRun (Ask (Ruled 50) Ret)) empty = Some (Stops Bounded, empty) /\
-  go (improve_by laws) (final_by laws) nested plain 1000 (TRun (Ask (Ruled 50) Ret)) empty = Some (Gives (Ok 50), empty).
+  go (improve_by laws) (final_by laws) nested plain false 10 (TRun (Ask (Ruled 50) Ret)) empty = Some (Stops Bounded, empty) /\
+  go (improve_by laws) (final_by laws) nested plain false 1000 (TRun (Ask (Ruled 50) Ret)) empty = Some (Gives (Ok 50), empty).
 Proof. split; vm_compute; reflexivity. Qed.

@@ -1,7 +1,7 @@
 (* Group 2 of the catalogue: remembering.
 
    An answer depends on what it read, and on nothing else; a record that
-   holds exactly that is forced (`record_is_forced`) and sound
+   holds exactly that is forced (`record_is_forced`, Records.v) and sound
    (`reuse_is_sound`, DReuse.v). So memory on and memory off give the
    same answers (2.2). Each theorem here runs an entry's smallest case:
    the answer where it was found, where something it did not read changed

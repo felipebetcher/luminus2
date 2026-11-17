@@ -29,8 +29,8 @@ Definition Runs := runs_in laws plain.
 Definition looping (_ : nat -> option nat) (q : nat) : prog := Ask (Ruled (S q)) Ret.
 
 Theorem loop_stops :
-  (exists s, go (improve_by laws) (final_by laws) looping plain 10 (TRun (Ask (Ruled 0) Ret)) empty = Some (Stops Bounded, s)) /\
-  (exists s, go (improve_by laws) (final_by laws) looping plain 200 (TRun (Ask (Ruled 0) Ret)) empty = Some (Stops Bounded, s)).
+  (exists s, go (improve_by laws) (final_by laws) looping plain false 10 (TRun (Ask (Ruled 0) Ret)) empty = Some (Stops Bounded, s)) /\
+  (exists s, go (improve_by laws) (final_by laws) looping plain false 200 (TRun (Ask (Ruled 0) Ret)) empty = Some (Stops Bounded, s)).
 Proof. split; eexists; vm_compute; reflexivity. Qed.
 
 (* ------------------------------------------------------------ 11.2 *)

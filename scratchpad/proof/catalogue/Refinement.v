@@ -2,7 +2,7 @@
 
    A branch refines a variable for its extent (`Put (Refine level v)`),
    every question beneath reads it (`KnownAt`), and a put only adds what
-   is known (`design_put_knows_more`, DPuts.v). An answer that read the
+   is known (`puts_exact`, DPuts.v). An answer that read the
    refinement differs outside the branch (`refinement_read`).
 
    - 5.1 `branch_reentered`: a check made in branch 1 waits; branch 2,

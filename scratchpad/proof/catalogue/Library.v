@@ -24,9 +24,9 @@ Import ListNotations.
 (* ------------------------------------------------------------ running *)
 
 Lemma computes improve final rule declare n s p o s1 :
-  go improve final rule declare n (TRun p) s = Some (o, s1) -> o <> Stops Bounded ->
+  go improve final rule declare false n (TRun p) s = Some (o, s1) -> o <> Stops Bounded ->
   run improve final rule declare s p o s1.
-Proof. intros E B. exact (budget_only_refuses improve final rule declare n (TRun p) s o s1 E B). Qed.
+Proof. intros E B. exact (budget_only_refuses improve final rule declare false eq_refl n (TRun p) s o s1 E B). Qed.
 
 Ltac runs := hnf; apply (computes _ _ _ _ 2000); [vm_compute; reflexivity | discriminate].
 
