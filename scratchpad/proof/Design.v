@@ -251,9 +251,9 @@ with asked : state -> question -> outcome -> state -> Prop :=
       find (open s) q = None ->
       rounds s q (assumed (declare q)) (Gives r) s1 ->
       asked s (Ruled q) (Gives (match r with Ok v => if passes (declare q) v then Ok v else Refused 0 | _ => r end))
-        (if refused r then undo s s1 else closed s s1)
+        (if refused r then undo s (closed s s1) else closed s s1)
   | asked_ruled_stops s q t s1 :
-      find (open s) q = None -> rounds s q (assumed (declare q)) (Stops t) s1 -> asked s (Ruled q) (Stops t) (undo s s1)
+      find (open s) q = None -> rounds s q (assumed (declare q)) (Stops t) s1 -> asked s (Ruled q) (Stops t) (undo s (closed s s1))
   | asked_cycle s q a : find (open s) q = Some (Some a) -> asked s (Ruled q) (Gives (Ok a)) s
   | asked_cycle_refused s q : find (open s) q = Some None -> asked s (Ruled q) (Gives (Refused 0)) s
 
