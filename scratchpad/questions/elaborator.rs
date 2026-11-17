@@ -222,9 +222,6 @@ impl Question for Elaborate {
     const VERB: &'static str = "elaborate";
     /// A rule may make a cell for what is not known yet: no answer is
     /// given again.
-    fn kept(&self) -> bool {
-        false
-    }
     fn subject(&self) -> Written {
         self.of
     }
@@ -256,9 +253,6 @@ impl Question for Find {
     type Subject = Value;
     type Answer = Term;
     const VERB: &'static str = "find";
-    fn kept(&self) -> bool {
-        false
-    }
     fn subject(&self) -> Value {
         self.type_
     }
@@ -409,9 +403,6 @@ impl Question for LevelOf {
     const VERB: &'static str = "give the level of";
     fn subject(&self) -> Written {
         self.of
-    }
-    fn kept(&self) -> bool {
-        false
     }
 }
 

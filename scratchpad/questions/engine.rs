@@ -1,6 +1,10 @@
 //! The engine: what every feature shares.
 //!
-//! A piece of a program is kept once for each shape, behind a handle. A
+//! A term, and what is written, is kept once for each shape, behind a
+//! handle. A value is made where it is computed and not kept by shape:
+//! two values are compared part by part. The value of a term is
+//! remembered where nothing but the term decides it: closed, or under the
+//! identity of a scope, where each variable is its own free variable. A
 //! kind of piece is a plain struct, and says its parts in one function
 //! (`Shaped::map`): from that the engine evaluates a term, reads a value
 //! back, compares two values part by part and finds what a term mentions.
@@ -20,9 +24,10 @@
 //! gone when compiled. The rule that names the kinds most precisely
 //! answers; two that name the same are refused at start (`faults`).
 //!
-//! An answer is remembered by its question where the question says so,
-//! with what it required of whoever is given it (`require`, `gather`):
-//! the open variables are a `Scope` kept once for each list of entries.
+//! An answer is remembered by its question where the question says that
+//! pays, with what it required of whoever is given it (`require`,
+//! `gather`); any other question is a call of its rule. The open
+//! variables are a `Scope` kept once for each list of entries.
 //! Beside the answers of the language's host question (typing), each
 //! finding finds something of every piece from what it found of the parts
 //! (`App::find`), with no walk of its own. A feature that keeps what
@@ -33,8 +38,8 @@
 //! what it uses was made, reads no state and is run when a value is made.
 //!
 //! Time: a piece is made or read in O(1) expected. A value is O(its
-//! term) the first time and O(1) after. Two values are compared in O(the
-//! parts they differ in or share).
+//! term) the first time and O(1) after where it is remembered. Two values
+//! are compared in O(the parts read until they differ).
 
 use std::any::{Any, TypeId};
 use std::cell::{Cell as Flag, RefCell};
@@ -142,7 +147,9 @@ pub struct Closure {
     body: Body,
 }
 
-/// The value of each open variable, the innermost first.
+/// The value of each open variable, the innermost first: a list, or the
+/// identity of a scope of some depth, where each variable is its own free
+/// variable and nothing is listed.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Environment(u64);
 
@@ -262,8 +269,17 @@ impl Closure {
     }
 }
 
+const IDENTITY: u64 = 1 << 31;
+
 impl Environment {
     pub const EMPTY: Environment = Environment(0);
+    /// Each of `depth` variables is its own free variable.
+    fn identity(depth: u32) -> Environment {
+        Environment((depth as u64) << 32 | IDENTITY | depth as u64)
+    }
+    fn is_identity(self) -> bool {
+        self.0 & IDENTITY != 0
+    }
     fn index(self) -> usize {
         self.0 as u32 as usize
     }
@@ -504,7 +520,6 @@ impl Kinds {
 
 struct Environments {
     entries: Vec<(Environment, Value)>,
-    found: Map<(Environment, Value), Environment>,
 }
 
 #[derive(Default)]
@@ -525,6 +540,8 @@ pub struct Core {
     kinds: RefCell<Kinds>,
     environments: RefCell<Environments>,
     cells: RefCell<Cells>,
+    /// The value of each term evaluated closed, or under the identity of
+    /// a scope.
     values: RefCell<Map<(Term, Environment), Value>>,
     values_since: RefCell<Vec<(Term, Environment)>>,
     spare: RefCell<Vec<Vec<Value>>>,
@@ -546,7 +563,7 @@ impl Core {
         let nothing = Value(Piece::new(FREE, 0, 0, false));
         Core {
             kinds: RefCell::new(kinds),
-            environments: RefCell::new(Environments { entries: vec![(Environment::EMPTY, nothing)], found: Map::default() }),
+            environments: RefCell::new(Environments { entries: vec![(Environment::EMPTY, nothing)] }),
             cells: RefCell::default(),
             values: RefCell::default(),
             values_since: RefCell::default(),
@@ -712,9 +729,6 @@ impl Makes for Value {
                 alike: alike_shaped::<C>,
                 used: used_shaped::<C>,
             });
-            if let Some(&piece) = kinds.store::<C>(kind).found.get(&construct) {
-                return Value(piece);
-            }
             kind
         };
         let mut measure = ValueReach { reach: 0, used: None };
@@ -730,7 +744,6 @@ impl Makes for Value {
         let store = kinds.store::<C>(kind);
         let piece = Piece::new(kind, store.items.len() as u32, measure.reach, waits);
         store.items.push(construct);
-        store.found.insert(construct, piece);
         Value(piece)
     }
 }
@@ -739,24 +752,28 @@ impl Makes for Value {
 
 fn push(core: &Core, environment: Environment, value: Value) -> Environment {
     let mut all = core.environments.borrow_mut();
-    if let Some(&found) = all.found.get(&(environment, value)) {
-        return found;
-    }
     let reach = environment.reach().max(value.0.reach());
     let made = Environment((reach as u64) << 32 | all.entries.len() as u64);
     all.entries.push((environment, value));
-    all.found.insert((environment, value), made);
     made
 }
 
 fn lookup(core: &Core, environment: Environment, index: u32) -> Value {
     let all = core.environments.borrow();
-    let mut at = environment;
-    for _ in 0..index {
-        at = all.entries[at.index()].0;
+    let (mut at, mut index) = (environment, index);
+    loop {
+        if at.is_identity() {
+            let depth = at.reach();
+            assert!(index < depth, "a term is evaluated with its variables open");
+            return Value::free(depth - 1 - index);
+        }
+        assert!(at.index() != 0, "a term is evaluated with its variables open");
+        let (rest, value) = all.entries[at.index()];
+        if index == 0 {
+            return value;
+        }
+        (at, index) = (rest, index - 1);
     }
-    assert!(at.index() != 0, "a term is evaluated with its variables open");
-    all.entries[at.index()].1
 }
 
 // ------------------------------------------------------------- the cells
@@ -796,7 +813,7 @@ fn evaluate_in(core: &Core, term: Term, environment: Environment) -> Value {
             let content = core.cells.borrow().content[piece.index() as usize];
             content.unwrap_or_else(|| Value::waiting(core, Cell(piece.index())))
         }
-        kind => {
+        kind if piece.reach() == 0 || environment.is_identity() => {
             let environment = if piece.reach() == 0 { Environment::EMPTY } else { environment };
             if let Some(&value) = core.values.borrow().get(&(term, environment)) {
                 return value;
@@ -808,6 +825,7 @@ fn evaluate_in(core: &Core, term: Term, environment: Environment) -> Value {
             }
             value
         }
+        kind => (core.term_kind(kind).evaluate)(core, piece, environment),
     }
 }
 
@@ -1106,7 +1124,6 @@ pub struct Scope<E: 'static>(*const ScopeNode<E>);
 
 struct ScopeNode<E> {
     entries: Box<[E]>,
-    environment: Environment,
 }
 
 impl<E> Clone for Scope<E> {
@@ -1152,7 +1169,10 @@ impl<E: Copy + Eq + Hash + 'static> Scope<E> {
 
     /// The value of each open variable.
     pub fn environment(self) -> Environment {
-        self.node().map_or(Environment::EMPTY, |node| node.environment)
+        match self.depth() {
+            0 => Environment::EMPTY,
+            depth => Environment::identity(depth),
+        }
     }
 
     /// What is known of a variable, counted from the innermost.
@@ -1185,7 +1205,7 @@ impl<E: Copy + Eq + Hash + 'static> Scope<E> {
             return Ok((Scope(node), variable));
         }
         let entries: Box<[E]> = self.entries().iter().copied().chain([entry]).collect();
-        let node = Box::new(ScopeNode { entries, environment: push(core, self.environment(), variable) });
+        let node = Box::new(ScopeNode { entries });
         let pointer: *const ScopeNode<E> = &*node;
         scopes.nodes.push(node);
         scopes.found.insert((self.0 as usize, entry), pointer);
@@ -1428,9 +1448,11 @@ pub trait Question: Clone + Eq + Hash + 'static {
         self
     }
     /// Whether the answer is remembered: where nothing but the question
-    /// decides it, and remembering pays.
+    /// decides it, and remembering pays. A question that is not
+    /// remembered, other than the host, is a call of its rule: what the
+    /// rule requires goes straight to whoever asked.
     fn kept(&self) -> bool {
-        true
+        false
     }
 }
 
@@ -2184,6 +2206,23 @@ impl<L: Language> Context<L> {
         let question = question.alone();
         let _open = core.deeper()?;
         let kept = question.kept();
+        if !kept && as_host::<L, Q>(&question).is_none() {
+            let subject = question.subject().forced(core);
+            let rules = L::build();
+            let mut answer = None;
+            for precision in [3, 2, 1, 0] {
+                answer = rules.answer(precision, &question, subject, self);
+                if answer.is_some() {
+                    break;
+                }
+            }
+            let answer = match answer {
+                Some(answer) => answer?,
+                None => question.clone().otherwise(self)?,
+            };
+            question.answered(&answer, self)?;
+            return Ok(answer);
+        }
         let host = as_host::<L, Q>(&question).cloned();
         let down = match &host {
             Some(host) if sends::<L>() => self.sent(host)?,

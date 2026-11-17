@@ -652,9 +652,6 @@ impl Question for BlockOf {
     type Subject = Value;
     type Answer = Option<Block>;
     const VERB: &'static str = "find the block of";
-    fn kept(&self) -> bool {
-        false
-    }
     fn subject(&self) -> Value {
         self.cell
     }
