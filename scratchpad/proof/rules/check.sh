@@ -9,7 +9,7 @@ trap 'rm -rf "$build"' EXIT
 cp "$here/../Model.v" "$here/../Laws.v" "$build/"
 cp "$here"/*.v "$build/"
 cd "$build"
-for file in Model.v Laws.v Runs.v Features.v Listing.v Readers.v Handing.v Trying.v Form.v Restriction.v Axioms.v; do
+for file in Model.v Laws.v Runs.v Features.v Listing.v Readers.v Handing.v Trying.v Form.v Restriction.v Relaxation.v Axioms.v; do
   [ -f "$file" ] || continue
   opam exec --switch=luminus-model -- coqc -Q . Proof "$file"
 done
