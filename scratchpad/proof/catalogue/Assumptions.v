@@ -2,7 +2,7 @@
    should print "Closed under the global context": no axiom, nothing
    admitted. *)
 From Proof Require Model Coverage Guarantees Exact Reuse Bounds Waiting Designs RefusalModel.
-From Catalogue Require Context Remembering Improving TakingBack Refinement Waking Refusals.
+From Catalogue Require Context Remembering Improving TakingBack Refinement Waking Choosing Walks Evidence Refusals.
 
 (* The model's theorems the tables cite. *)
 Print Assumptions Proof.Model.deterministic.
@@ -58,6 +58,31 @@ Print Assumptions Catalogue.Waking.kept_context.
 Print Assumptions Catalogue.Waking.lean_then_settle.
 Print Assumptions Catalogue.Waking.reserved_slot.
 Print Assumptions Catalogue.Waking.owed_to_the_end.
+(* Group 7 *)
+Print Assumptions Catalogue.Choosing.chain.
+Print Assumptions Catalogue.Choosing.vetoes.
+Print Assumptions Catalogue.Choosing.chosen_by_data.
+Print Assumptions Catalogue.Choosing.stated_rules.
+Print Assumptions Catalogue.Choosing.joins.
+(* Group 8 *)
+Print Assumptions Catalogue.Walks.replay_once.
+Print Assumptions Catalogue.Walks.branches_disagree.
+Print Assumptions Catalogue.Walks.spent_on_the_path.
+Print Assumptions Catalogue.Walks.quiet_walk.
+Print Assumptions Catalogue.Walks.in_front.
+Print Assumptions Catalogue.Walks.passes_in_order.
+Print Assumptions Catalogue.Walks.copies.
+Print Assumptions Catalogue.Walks.actions.
+Print Assumptions Catalogue.Walks.mentions_checked.
+Print Assumptions Catalogue.Walks.tail_puts_are_one_extent.
+Print Assumptions Catalogue.Walks.stopped_not_answered.
+Print Assumptions Proof.Bounds.more_budget_same_answer.
+(* Group 9 *)
+Print Assumptions Catalogue.Evidence.certificate_checked.
+Print Assumptions Catalogue.Evidence.every_part_read.
+Print Assumptions Catalogue.Evidence.same_reading.
+Print Assumptions Catalogue.Evidence.tokens_split.
+Print Assumptions Catalogue.Evidence.deciders_exchange.
 (* The variant where a refusal carries a reason *)
 Print Assumptions Proof.RefusalModel.deterministic.
 Print Assumptions Proof.RefusalModel.undo_restores.

@@ -87,6 +87,44 @@ nothing a real checker does. An entry has one of three outcomes:
 | 6.8 a slot reserved now, filled later | 1 | `reserved_slot` |
 | 6.9 obligations owed to a boundary | 1 | `owed_to_the_end` |
 
+## Group 7: choosing among rules (`Choosing.v`)
+
+| Entry | Outcome | Theorem |
+|---|---|---|
+| 7.1 an ordered chain where a rule may decline | 1 | `chain` |
+| 7.2 vetoes: everything must permit | 1 | `vetoes` |
+| 7.3 choice by more than the head kind | 1 | `chosen_by_data` |
+| 7.4 rules the program states | 1 | `stated_rules` |
+| 7.5 joins of answers | 1 | `joins` |
+
+## Group 8: walks, logs, whole blocks (`Walks.v`)
+
+| Entry | Outcome | Theorem |
+|---|---|---|
+| 8.1 a log replayed once, each part placed once | 1 | `replay_once` |
+| 8.2 analyses joined at branch meets | 1 | `branches_disagree` |
+| 8.3 the log in progress, as of a point on the path | 1 | `spent_on_the_path` |
+| 8.4 a walk whose uses are told nowhere | 1 | `quiet_walk` |
+| 8.5 a statement written in front | 1 | `in_front` |
+| 8.6 whole-block passes in a fixed order | 1 | `passes_in_order` |
+| 8.7 a work list of copies; growth refused | 1 | `copies` |
+| 8.8 fixpoints over a whole block | 1 | `actions` |
+| 8.9 mentions checked against a certificate | 1 | `mentions_checked` |
+| 8.10 a sequence is a loop | 1 | `tail_puts_are_one_extent` |
+| 8.11 recursion as deep as the term, bounded | 1 | `stopped_not_answered`, `budget_only_refuses`, `more_budget_same_answer` |
+| 8.12 an evaluation machine with its stack in the heap | 3 | what is open is kept as data in the heap, not as frames of the thread |
+| 8.13 a collection of what one run made | 3 | space no root reaches is given back; no answer depends on when |
+
+## Group 9: search and evidence (`Evidence.v`)
+
+| Entry | Outcome | Theorem |
+|---|---|---|
+| 9.1 a certificate checked by lookups | 1 | `certificate_checked` |
+| 9.2 every part of the evidence read | 1 | `every_part_read` |
+| 9.3 one reading for proposer and checker | 1 | `same_reading` |
+| 9.4 a searcher's moves, then asked again | 1 | `tokens_split` |
+| 9.5 two deciders exchange until a fixpoint | 1 | `deciders_exchange` |
+
 ## What writing the entries shows of the model
 
 - **Waiting adds no part to the state.** What `Waiting.v` shows every
@@ -114,3 +152,14 @@ nothing a real checker does. An entry has one of three outcomes:
 - **A cycle is answered by the asker.** A question asked while open is
   refused before its rule runs. So whoever asks reads the assumption in
   force first (`built`, Remembering.v).
+- **What is not told yet is read only where it is final.** Some cases
+  read a fact that is not told and go on with an answer. Each is a tell
+  that may refuse, a fact read at an end, or a context in force (the
+  cycle in work for 2.6). Two read a log a part walked late may still
+  add to: 8.3 (spent on the path to here) and 9.4 (no token here). They
+  need a seal per point of the path: once every part before the point
+  is walked, what is told before it is final.
+- **A sequence of statements is one extent.** Entering each put, running
+  the body and giving back the scope once is the same run
+  (`tail_puts_are_one_extent`), so an implementation may keep one mark
+  for the whole sequence.
