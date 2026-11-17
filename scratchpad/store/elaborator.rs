@@ -268,10 +268,12 @@ impl Question for Find {
     }
 }
 
-/// The level of a `Type` written: with no levels, the one level.
+/// The level of a `Type` written in the block in work: with no levels,
+/// the one level.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct LevelOf {
     pub of: Term,
+    pub within: Within,
 }
 
 impl Question for LevelOf {
@@ -395,7 +397,7 @@ pub fn type_written<L: Language>(cx: &mut Cx<L>, question: Elaborate) -> Got<(Te
 
 /// A `Type` is the sort of a level, which is the sort one level above.
 fn write_universe<L: Language>(question: Elaborate, _: Universe, cx: &mut Cx<L>) -> Got<Elaborated> {
-    let level = cx.ask(LevelOf { of: question.of })?;
+    let level = cx.ask(LevelOf { of: question.of, within: question.within })?;
     let level_value = cx.value(level);
     let above = cx.ask(Raised { level: level_value, within: question.within })?;
     Ok(Elaborated { term: make(Sort { level }), type_: make(Sort { level: above }) })
