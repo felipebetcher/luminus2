@@ -29,7 +29,6 @@ use std::any::{Any, TypeId};
 use std::cell::{Cell as Flag, RefCell};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
-use std::marker::PhantomData;
 
 // ---------------------------------------------------------------- hashing
 
@@ -250,6 +249,12 @@ impl Body {
     pub fn term(self) -> Term {
         self.0
     }
+    /// The body as a value under its variable, where it mentions no
+    /// other variable.
+    pub fn alone(self) -> Closure {
+        assert!(self.0.0.reach() <= 1, "a body stands alone where it mentions its own variable only");
+        Closure { environment: Environment::EMPTY, body: self }
+    }
 }
 
 impl Closure {
@@ -317,10 +322,6 @@ pub trait Shaped<P: Phase>: Copy + Eq + Hash + 'static {
     /// The struct with each part taken to another phase. `used` is the
     /// part a use is of: a use whose used part was made is computed.
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Self::In<Q>;
-    /// The piece without its parts, to show it.
-    fn says(&self) -> String {
-        Self::NAME.to_string()
-    }
 }
 
 /// What takes each part of a piece from one phase to another.
@@ -447,8 +448,7 @@ struct Store<C> {
 #[derive(Clone, Copy)]
 struct TermKind {
     evaluate: fn(&Core, Piece, Environment) -> Value,
-    resolve: fn(&Core, Piece, u32, &dyn Fn(Cell) -> bool) -> Term,
-    show: fn(&Core, Piece) -> String,
+    rewrite: fn(&Rewriting, Piece, u32) -> Term,
 }
 
 /// What the engine does with the values of a kind.
@@ -506,11 +506,6 @@ struct Cells {
     deepest: u32,
 }
 
-struct Keeps<T> {
-    items: Vec<T>,
-    found: Map<T, u32>,
-}
-
 type StepRun = Box<dyn Fn(&Core, &dyn Any, Value) -> Value>;
 
 /// What a run shares: the pieces, the cells, the values kept and the
@@ -521,7 +516,6 @@ pub struct Core {
     cells: RefCell<Cells>,
     values: RefCell<Map<(Term, Environment), Value>>,
     values_since: RefCell<Vec<(Term, Environment)>>,
-    kept: RefCell<Map<TypeId, Box<dyn Any>>>,
     spare: RefCell<Vec<Vec<Value>>>,
     steps: Map<(u16, u16), StepRun>,
     laws: Vec<(TypeId, Box<dyn Installed>)>,
@@ -544,7 +538,6 @@ impl Core {
             cells: RefCell::default(),
             values: RefCell::default(),
             values_since: RefCell::default(),
-            kept: RefCell::default(),
             spare: RefCell::default(),
             steps: Map::default(),
             laws: Vec::new(),
@@ -663,11 +656,7 @@ impl Makes for Term {
     fn made<C: Shaped<Term>>(core: &Core, construct: C) -> Term {
         let mut kinds = core.kinds.borrow_mut();
         let kind = kinds.kind::<C>(C::NAME);
-        kinds.list[kind as usize].term.get_or_insert(TermKind {
-            evaluate: evaluate_shaped::<C>,
-            resolve: resolve_shaped::<C>,
-            show: show_shaped::<C>,
-        });
+        kinds.list[kind as usize].term.get_or_insert(TermKind { evaluate: evaluate_shaped::<C>, rewrite: rewrite_shaped::<C> });
         if let Some(&piece) = kinds.store::<C>(kind).found.get(&construct) {
             return Term(piece);
         }
@@ -733,56 +722,6 @@ impl Makes for Value {
         store.items.push(construct);
         store.found.insert(construct, piece);
         Value(piece)
-    }
-}
-
-/// A piece of any data, kept once for each shape.
-pub struct Kept<T> {
-    index: u32,
-    of: PhantomData<fn() -> T>,
-}
-
-impl<T> Clone for Kept<T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T> Copy for Kept<T> {}
-
-impl<T> PartialEq for Kept<T> {
-    fn eq(&self, other: &Self) -> bool {
-        self.index == other.index
-    }
-}
-
-impl<T> Eq for Kept<T> {}
-
-impl<T> Hash for Kept<T> {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.index.hash(state);
-    }
-}
-
-/// Keeps data of a law's own, so that a piece may hold it.
-pub fn keep<T: Clone + Eq + Hash + 'static>(data: T) -> Kept<T> {
-    let mut kept = core().kept.borrow_mut();
-    let keeps = kept.entry(TypeId::of::<T>()).or_insert_with(|| Box::new(Keeps::<T> { items: Vec::new(), found: Map::default() }));
-    let keeps: &mut Keeps<T> = keeps.downcast_mut().expect("the data of one type");
-    if let Some(&index) = keeps.found.get(&data) {
-        return Kept { index, of: PhantomData };
-    }
-    let index = keeps.items.len() as u32;
-    keeps.items.push(data.clone());
-    keeps.found.insert(data, index);
-    Kept { index, of: PhantomData }
-}
-
-impl<T: Clone + 'static> Kept<T> {
-    pub fn get(self) -> T {
-        let kept = core().kept.borrow();
-        let keeps: &Keeps<T> = kept[&TypeId::of::<T>()].downcast_ref().expect("the data of one type");
-        keeps.items[self.index as usize].clone()
     }
 }
 
@@ -1033,6 +972,12 @@ impl Reaches for Closure {
     }
 }
 
+impl<E> Reaches for &Scope<E> {
+    fn reach(&self) -> u32 {
+        self.depth()
+    }
+}
+
 /// A variable that neither side mentions, to open what the two bind.
 pub fn fresh(left: impl Reaches, right: impl Reaches) -> Got<Value> {
     let level = left.reach().max(right.reach()).max(core().cells.borrow().deepest);
@@ -1063,80 +1008,66 @@ fn mentions_in(core: &Core, value: Value, cell: Cell) -> bool {
 /// A term with each cell that `solved` names read through: what an
 /// elaborator hands on once it knows what it did not.
 pub fn resolve(term: Term, depth: u32, solved: &dyn Fn(Cell) -> bool) -> Term {
-    resolve_in(core(), term, depth, solved)
+    let core = core();
+    let read = |cell: Cell, depth: u32| {
+        let content = if solved(cell) { core.cells.borrow().content[cell.0 as usize] } else { None };
+        content.map(|content| quote_in(core, content, depth))
+    };
+    Rewriting { core, to: &read, written: RefCell::default() }.term(term, depth)
 }
 
-fn resolve_in(core: &Core, term: Term, depth: u32, solved: &dyn Fn(Cell) -> bool) -> Term {
-    match term.0.kind() {
-        VARIABLE => term,
-        REFERENCE => {
-            let cell = Cell(term.0.index());
-            let content = if solved(cell) { core.cells.borrow().content[cell.0 as usize] } else { None };
-            content.map_or(term, |content| quote_in(core, content, depth))
+/// A term that mentions no variable, as a body under a variable that
+/// stands where the term reads a cell: the term made a function of what
+/// the cell would hold.
+pub fn abstracted(term: Term, cell: Cell) -> Body {
+    assert!(term.closed(), "a term is made a function of a cell where it mentions no variable");
+    let to = |read: Cell, depth: u32| (read == cell).then(|| Term::variable(depth));
+    Body(Rewriting { core: core(), to: &to, written: RefCell::default() }.term(term, 0))
+}
+
+/// A term written again with each reference as `to` says, where it says;
+/// `to` is told how many variables are open at the reference. A part
+/// drawn once is written again once for each depth it stands at.
+struct Rewriting<'c> {
+    core: &'c Core,
+    to: &'c dyn Fn(Cell, u32) -> Option<Term>,
+    written: RefCell<Map<(Term, u32), Term>>,
+}
+
+impl Rewriting<'_> {
+    fn term(&self, term: Term, depth: u32) -> Term {
+        match term.0.kind() {
+            VARIABLE => term,
+            REFERENCE => (self.to)(Cell(term.0.index()), depth).unwrap_or(term),
+            kind => {
+                if let Some(&written) = self.written.borrow().get(&(term, depth)) {
+                    return written;
+                }
+                let written = (self.core.term_kind(kind).rewrite)(self, term.0, depth);
+                self.written.borrow_mut().insert((term, depth), written);
+                written
+            }
         }
-        kind => (core.term_kind(kind).resolve)(core, term.0, depth, solved),
     }
 }
 
-struct Resolving<'c> {
-    core: &'c Core,
+struct RewritingAt<'r, 'c> {
+    rewriting: &'r Rewriting<'c>,
     depth: u32,
-    solved: &'c dyn Fn(Cell) -> bool,
 }
 
-impl Parts<Term, Term> for Resolving<'_> {
+impl Parts<Term, Term> for RewritingAt<'_, '_> {
     fn piece(&mut self, piece: Term) -> Term {
-        resolve_in(self.core, piece, self.depth, self.solved)
+        self.rewriting.term(piece, self.depth)
     }
     fn under(&mut self, body: Body) -> Body {
-        Body(resolve_in(self.core, body.0, self.depth + 1, self.solved))
+        Body(self.rewriting.term(body.0, self.depth + 1))
     }
 }
 
-fn resolve_shaped<C: Shaped<Term>>(core: &Core, piece: Piece, depth: u32, solved: &dyn Fn(Cell) -> bool) -> Term {
-    let construct: C = core.read(piece);
-    Term::made(core, construct.map::<Term>(&mut Resolving { core, depth, solved }))
-}
-
-/// A term, as text.
-pub fn show(term: Term) -> String {
-    show_in(core(), term)
-}
-
-/// A value, as the text of the term that comes to it.
-pub fn show_value(value: Value) -> String {
-    show(quote(value, value.reach().max(core().cells.borrow().deepest)))
-}
-
-fn show_in(core: &Core, term: Term) -> String {
-    match term.0.kind() {
-        VARIABLE => format!("#{}", term.0.index()),
-        REFERENCE => format!("@{}", term.0.index()),
-        kind => (core.term_kind(kind).show)(core, term.0),
-    }
-}
-
-struct Showing<'c> {
-    core: &'c Core,
-    parts: Vec<String>,
-}
-
-impl Parts<Term, Outline> for Showing<'_> {
-    fn piece(&mut self, piece: Term) -> Outline {
-        self.parts.push(show_in(self.core, piece));
-        Outline
-    }
-    fn under(&mut self, body: Body) -> Outline {
-        self.parts.push(show_in(self.core, body.0));
-        Outline
-    }
-}
-
-fn show_shaped<C: Shaped<Term>>(core: &Core, piece: Piece) -> String {
-    let construct: C = core.read(piece);
-    let mut showing = Showing { core, parts: Vec::new() };
-    construct.map::<Outline>(&mut showing);
-    if showing.parts.is_empty() { construct.says() } else { format!("{}({})", construct.says(), showing.parts.join(", ")) }
+fn rewrite_shaped<C: Shaped<Term>>(rewriting: &Rewriting, piece: Piece, depth: u32) -> Term {
+    let construct: C = rewriting.core.read(piece);
+    Term::made(rewriting.core, construct.map::<Term>(&mut RewritingAt { rewriting, depth }))
 }
 
 // ---------------------------------------------------------------- answers
@@ -1216,10 +1147,25 @@ pub trait Law: Sized + 'static {
     type Typed: Copy + 'static;
     /// What `Find` answers.
     type Found: 'static;
+    /// What typing writes down beside its answer, for the law to read
+    /// later. It is kept with the answer of a term that mentions no
+    /// variable, and written again where the answer is used again.
+    type Trace: Clone + 'static;
     fn around(&mut self) -> &mut Self::Around;
     fn comparing(&mut self) -> &mut Self::Comparing;
     /// The type in an answer of `Type`.
     fn type_of(typed: Self::Typed) -> Value;
+    /// Runs `inside` and gives what it wrote down, as one trace.
+    fn traced<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> (T, Self::Trace);
+    /// Writes down again what a kept answer wrote.
+    fn again(&mut self, trace: &Self::Trace);
+    /// That a subject whose type was found fits the type expected of it.
+    /// The engine asks it of every answer of `Type` whose type is not
+    /// the one expected, so no rule can leave it out.
+    fn fits(&mut self, of: Self::Subject, typed: Self::Typed, expected: Value) -> Got<()> {
+        let _ = of;
+        Equal { left: Self::type_of(typed), right: expected, relation: Relation::Fits }.answer(self.comparing())
+    }
 }
 
 /// The context of `Equal` in a law.
@@ -1257,12 +1203,6 @@ pub fn bind<L: Law, T>(context: &mut L, bound: L::Bound, inside: impl FnOnce(&mu
     let bound = scope.entries.pop().expect("the variable that was opened");
     scope.environment = outer;
     Ok((answer?, bound))
-}
-
-/// A value that mentions the innermost variable just closed, as a value
-/// under that variable.
-pub fn close<E>(value: Value, scope: &Scope<E>) -> Closure {
-    Closure { environment: scope.environment, body: Body(quote(value, scope.depth() + 1)) }
 }
 
 /// Runs `inside`, and where it has no answer takes back all it did: the
@@ -1429,7 +1369,7 @@ struct Rules<L: Law> {
     on_right: Vec<bool>,
     finds: Vec<Option<FindRun<L>>>,
     any_find: Option<FindRun<L>>,
-    typed: RefCell<Map<(L::Subject, Option<Value>), L::Typed>>,
+    typed: RefCell<Map<(L::Subject, Option<Value>), (L::Typed, L::Trace)>>,
     typed_since: RefCell<Vec<(L::Subject, Option<Value>)>>,
     equal: RefCell<Map<(Value, Value, Relation), ()>>,
     equal_since: RefCell<Vec<(Value, Value, Relation)>>,
@@ -1492,20 +1432,22 @@ impl<L: Law> Question<L> for Type<L::Subject> {
         let _open = core.deeper()?;
         let closed = self.of.closed() && self.expected.is_none_or(Handle::closed);
         if closed {
-            if let Some(&typed) = rules.typed.borrow().get(&(self.of, self.expected)) {
+            let kept = rules.typed.borrow().get(&(self.of, self.expected)).cloned();
+            if let Some((typed, trace)) = kept {
+                context.again(&trace);
                 return Ok(typed);
             }
         }
         let kind = self.of.piece().kind();
         let rule = rules.types.get(kind as usize).and_then(Option::as_ref).or(rules.any_type.as_ref());
         let rule = rule.ok_or(Stop::NoRule { question: "type", about: core.name(kind) })?;
-        let (typed, open) = if closed {
+        let (typed, trace, open) = if closed {
             let around = std::mem::take(context.around());
-            let typed = rule(core, self.of, self.expected, context);
+            let (typed, trace) = context.traced(|context| rule(core, self.of, self.expected, context));
             *context.around() = around;
-            (typed?, 0)
+            (typed?, Some(trace), 0)
         } else {
-            (rule(core, self.of, self.expected, context)?, context.around().as_mut().depth())
+            (rule(core, self.of, self.expected, context)?, None, context.around().as_mut().depth())
         };
         let found = L::type_of(typed);
         if found.reach() > open {
@@ -1513,11 +1455,11 @@ impl<L: Law> Question<L> for Type<L::Subject> {
         }
         if let Some(expected) = self.expected {
             if found != expected {
-                Equal { left: found, right: expected, relation: Relation::Fits }.answer(context.comparing())?;
+                context.fits(self.of, typed, expected)?;
             }
         }
-        if closed {
-            rules.typed.borrow_mut().insert((self.of, self.expected), typed);
+        if let Some(trace) = trace {
+            rules.typed.borrow_mut().insert((self.of, self.expected), (typed, trace));
             if core.attempts.get() > 0 {
                 rules.typed_since.borrow_mut().push((self.of, self.expected));
             }
