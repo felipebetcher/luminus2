@@ -206,7 +206,7 @@ says how far it is forced:
   - The semantics of `Model.v` is unchanged, so the guarantees and
     exactness stand as they were.
 
-## What the engine changes, once
+## What the engine changes, once: the difference between the prototype and `Design.v`
 
 1. `otherwise` goes: the question's author writes it as a rule that
    names anything.
@@ -234,9 +234,24 @@ says how far it is forced:
 10. A woken check that read a fact that improves runs again when it
     improves (done, `55052c1a`). With 8 and 9, every check is monotone
     by construction, and the order of waking changes nothing.
-11. Where waking meets several refusals, the tell is refused with their
-    join (for instance the least datum), not the first one met, so the
-    refusal reported is the same in every order.
+11. Where waking meets several refusals, the tell is refused with the
+    least datum among them (`worse` in `Design.v`), not the first one met,
+    so the refusal reported is the same in every order.
+12. A refusal carries data: a refusal type the question declares beside
+    its answer type, or the engine's reason. Rules branch on it.
+13. One kind of fact: each fact has its own join and its final answers.
+    Sealing a fact is telling it a final answer; refusing what comes
+    after is a law of its join. A cell is a fact whose every answer is
+    final.
+14. A guard, read by the engine while it chooses a rule, sees only facts
+    whose answer is final; a rule whose guard is absent falls through to
+    the next by precision.
+15. The rules of an `Every` question run as checks, none stopping the
+    others, and combine with a refusal over a wait over the joined
+    answers (rules/Listing.v).
+16. Whoever searches leaves the way it took as the answer of its
+    question; the kernel follows that answer and checks it, and does not
+    search among ways (rules/Trying.v).
 
 ## How far "least" holds
 
