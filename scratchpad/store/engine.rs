@@ -366,38 +366,30 @@ pub struct Values {
 }
 
 /// The lists of terms, each kept once.
-#[derive(Default)]
-struct Lists {
-    items: Vec<Box<[Term]>>,
-    /// How far each reaches past its items' binders, and whether it reads
-    /// a cell.
-    reach: Vec<(u32, bool)>,
-    found: Map<Box<[Term]>, u32>,
-}
+/// The lists of terms, each kept once, marked with how far each reaches
+/// past its items' binders and whether it reads a cell.
+type Lists = Kept<Box<[Term]>, (u32, bool)>;
 
 impl Terms {
     /// The list of these items.
     pub fn of(items: &[Term]) -> Terms {
         let lists = core().lists.borrow_mut();
-        if let Some(&list) = lists.found.get(items) {
+        if let Some(list) = lists.find(items) {
             return Terms(list);
         }
         writes(core());
         let reach = items.iter().enumerate().map(|(at, item)| item.0.reach().saturating_sub(at as u32)).max().unwrap_or(0);
         let waits = items.iter().any(|item| item.0.waits());
-        lists.items.push(items.into());
-        lists.reach.push((reach, waits));
-        lists.found.insert(items.into(), lists.items.len() as u32 - 1);
-        Terms(lists.items.len() as u32 - 1)
+        Terms(lists.add(items.into(), (reach, waits)))
     }
     /// The items, read at once.
     pub fn items(self) -> &'static [Term] {
         let lists = core().lists.borrow();
         // A list is boxed and kept as long as the run.
-        unsafe { &*(&*lists.items[self.0 as usize] as *const [Term]) }
+        unsafe { &*(&**lists.item(self.0) as *const [Term]) }
     }
     fn reach(self) -> (u32, bool) {
-        core().lists.borrow().reach[self.0 as usize]
+        core().lists.borrow().mark(self.0)
     }
 }
 
@@ -562,10 +554,49 @@ impl<C: Kind<Value>> Pattern<Value> for C {
 
 // ------------------------------------------------------------ the pieces
 
-struct Store<C> {
-    items: Vec<C>,
-    found: Map<C, Piece>,
+/// What a store keeps, each once, numbered in the order it was made,
+/// with a mark of each: the pieces of a kind, the environments, the lists.
+struct Kept<T, M> {
+    items: Vec<T>,
+    marks: Vec<M>,
+    found: Map<T, u32>,
 }
+
+impl<T: Clone + Eq + Hash, M: Copy> Kept<T, M> {
+    fn new() -> Kept<T, M> {
+        Kept { items: Vec::new(), marks: Vec::new(), found: Map::default() }
+    }
+
+    fn next(&self) -> u32 {
+        self.items.len() as u32
+    }
+
+    fn find<K: Hash + Eq + ?Sized>(&self, item: &K) -> Option<u32>
+    where
+        T: std::borrow::Borrow<K>,
+    {
+        self.found.get(item).copied()
+    }
+
+    fn item(&self, index: u32) -> &T {
+        &self.items[index as usize]
+    }
+
+    fn mark(&self, index: u32) -> M {
+        self.marks[index as usize]
+    }
+
+    fn add(&mut self, item: T, mark: M) -> u32 {
+        let index = self.next();
+        self.found.insert(item.clone(), index);
+        self.items.push(item);
+        self.marks.push(mark);
+        index
+    }
+}
+
+/// The pieces of one kind.
+type Store<C> = Kept<C, Piece>;
 
 /// What the engine does with the terms of a kind.
 #[derive(Clone, Copy)]
@@ -614,20 +645,20 @@ impl<D> Kinds<D> {
 
     /// The number of a type of piece: its store is made the first time.
     #[inline]
-    fn number<C: 'static>(&mut self, name: &'static str) -> u16 {
+    fn number<C: Clone + Eq + Hash + 'static>(&mut self, name: &'static str) -> u16 {
         if let Some(&number) = self.numbers.get(&TypeId::of::<C>()) {
             return number;
         }
         let number = self.list.len() as u16;
         assert!(self.list.len() < KINDS, "as many kinds of piece in a phase as a handle holds");
-        let store = Box::new(Store::<C> { items: Vec::new(), found: Map::default() });
+        let store = Box::new(Store::<C>::new());
         self.list.push(Known { name, of: TypeId::of::<C>(), store, does: None, values: Vec::new() });
         self.numbers.insert(TypeId::of::<C>(), number);
         number
     }
 
     #[inline]
-    fn store<C: 'static>(&mut self, number: u16) -> &mut Store<C> {
+    fn store<C: Clone + Eq + Hash + 'static>(&mut self, number: u16) -> &mut Store<C> {
         let known = &mut self.list[number as usize];
         debug_assert!(known.of == TypeId::of::<C>(), "a kind keeps the pieces of one type");
         // The number was given the type when the store was made (`number`).
@@ -635,12 +666,12 @@ impl<D> Kinds<D> {
     }
 
     #[inline]
-    fn read<C: Copy + 'static>(&self, piece: Piece) -> C {
+    fn read<C: Copy + Eq + Hash + 'static>(&self, piece: Piece) -> C {
         let known = &self.list[piece.kind() as usize];
         debug_assert!(known.of == TypeId::of::<C>(), "a piece of another kind");
         // As in `store`: the number of a piece's kind is of one type.
         let store = unsafe { &*(known.store.as_ref() as *const dyn Any as *const Store<C>) };
-        store.items[piece.index() as usize]
+        *store.item(piece.index())
     }
 }
 
@@ -650,6 +681,7 @@ impl<D: Copy> Kinds<D> {
     }
 }
 
+/// The cells, numbered in the order made.
 #[derive(Default)]
 struct Cells {
     content: Vec<Option<Value>>,
@@ -657,6 +689,7 @@ struct Cells {
     /// The greatest depth a cell was made at.
     deepest: u32,
 }
+
 
 /// What the engine takes back when a question has no answer.
 enum Undone {
@@ -730,8 +763,12 @@ impl Core {
         Core {
             terms: Shared::new(Kinds::new::<Variable, Reference>("variable", "reference")),
             values: Shared::new(Kinds::new::<Free, Waiting>("free variable", "empty cell")),
-            environments: Shared::new(Environments { entries: vec![(Environment::EMPTY, nothing)], found: Map::default() }),
-            lists: Shared::default(),
+            environments: Shared::new({
+                let mut environments = Environments::new();
+                environments.add((Environment::EMPTY, nothing), Environment::EMPTY);
+                environments
+            }),
+            lists: Shared::new(Lists::new()),
             asks: Shared::default(),
             cells: Shared::default(),
             log: Shared::default(),
@@ -810,13 +847,17 @@ pub fn make<P: Makes, C: Kind<P>>(construct: C) -> P {
 }
 
 /// How far a term reaches, and whether it reads a cell.
-struct TermReach(u32, bool);
+struct TermReach(u32, bool, Option<Term>);
 
 impl Parts<Term, Outline> for TermReach {
     fn piece(&mut self, piece: Term) -> Outline {
         self.0 = self.0.max(piece.0.reach());
         self.1 |= piece.0.waits();
         Outline
+    }
+    fn used(&mut self, piece: Term) -> Outline {
+        self.2 = Some(piece);
+        self.piece(piece)
     }
     fn under(&mut self, body: Body) -> Outline {
         let reach = body.0.0.reach();
@@ -842,16 +883,16 @@ impl Makes for Term {
             used: used_term::<C>,
             parts: term_parts::<C>,
         });
-        if let Some(&piece) = kinds.store::<C>(kind).found.get(&construct) {
-            return Term(piece);
+        let store = kinds.store::<C>(kind);
+        if let Some(index) = store.find(&construct) {
+            return Term(store.mark(index));
         }
-        let mut reach = TermReach(0, false);
+        let mut reach = TermReach(0, false, None);
         construct.map::<Outline>(&mut reach);
         let store = kinds.store::<C>(kind);
         writes(core);
-        let piece = Piece::new(kind, store.items.len() as u32, reach.0, reach.1);
-        store.items.push(construct);
-        store.found.insert(construct, piece);
+        let piece = Piece::new(kind, store.next(), reach.0, reach.1);
+        store.add(construct, piece);
         Term(piece)
     }
 }
@@ -906,13 +947,12 @@ impl Makes for Value {
         }
         let kinds = core.values.borrow_mut();
         let store = kinds.store::<C>(kind);
-        if let Some(&piece) = store.found.get(&construct) {
-            return Value(piece);
+        if let Some(index) = store.find(&construct) {
+            return Value(store.mark(index));
         }
         writes(core);
-        let piece = Piece::new(kind, store.items.len() as u32, measure.reach, waits);
-        store.items.push(construct);
-        store.found.insert(construct, piece);
+        let piece = Piece::new(kind, store.next(), measure.reach, waits);
+        store.add(construct, piece);
         Value(piece)
     }
 }
@@ -921,21 +961,17 @@ impl Makes for Value {
 
 /// The environments, each kept once: equal values in equal environments
 /// are one environment, so equal closures are one value.
-struct Environments {
-    entries: Vec<(Environment, Value)>,
-    found: Map<(Environment, Value), Environment>,
-}
+type Environments = Kept<(Environment, Value), Environment>;
 
 fn push(core: &Core, environment: Environment, value: Value) -> Environment {
     let all = core.environments.borrow_mut();
-    if let Some(&made) = all.found.get(&(environment, value)) {
-        return made;
+    if let Some(index) = all.find(&(environment, value)) {
+        return all.mark(index);
     }
     writes(core);
     let reach = environment.reach().max(value.0.reach());
-    let made = Environment((reach as u64) << 32 | all.entries.len() as u64);
-    all.entries.push((environment, value));
-    all.found.insert((environment, value), made);
+    let made = Environment((reach as u64) << 32 | all.next() as u64);
+    all.add((environment, value), made);
     made
 }
 
@@ -949,7 +985,7 @@ fn lookup(core: &Core, environment: Environment, index: u32) -> Value {
             return Value::free(depth - 1 - index);
         }
         assert!(at.index() != 0, "a term is evaluated with its variables open");
-        let (rest, value) = all.entries[at.index()];
+        let (rest, value) = *all.item(at.index() as u32);
         if index == 0 {
             return value;
         }
@@ -1058,28 +1094,6 @@ fn force(core: &Core, value: Value) -> Value {
     (core.values.borrow().does(value.0.kind()).force)(core, value)
 }
 
-struct Forcing<'c> {
-    core: &'c Core,
-    moved: bool,
-}
-
-impl Parts<Value, Value> for Forcing<'_> {
-    fn piece(&mut self, piece: Value) -> Value {
-        piece
-    }
-    fn used(&mut self, piece: Value) -> Value {
-        let forced = force(self.core, piece);
-        self.moved |= forced != piece;
-        forced
-    }
-    fn under(&mut self, closure: Closure) -> Closure {
-        closure
-    }
-    fn list(&mut self, list: Values) -> Values {
-        list
-    }
-}
-
 /// A use with its used part in place of the one it has.
 struct Reusing(Value);
 
@@ -1111,37 +1125,18 @@ fn used_value(core: &Core, value: Value) -> Option<Value> {
     }
 }
 
+/// A use with every cell filled since read through in the part it uses.
 fn force_kind<C: Kind<Value>>(core: &Core, value: Value) -> Value {
-    let construct: C = core.values.borrow().read(value.0);
-    let mut forcing = Forcing { core, moved: false };
-    let forced = construct.map::<Value>(&mut forcing);
-    if forcing.moved { Value::made(core, forced) } else { value }
-}
-
-/// The part a term uses, where its kind names one.
-struct TermUsed(Option<Term>);
-
-impl Parts<Term, Outline> for TermUsed {
-    fn piece(&mut self, _: Term) -> Outline {
-        Outline
-    }
-    fn used(&mut self, piece: Term) -> Outline {
-        self.0 = Some(piece);
-        Outline
-    }
-    fn under(&mut self, _: Body) -> Outline {
-        Outline
-    }
-    fn list(&mut self, list: Terms) -> u32 {
-        list.items().len() as u32
-    }
+    let Some(used) = used_kind::<C>(core, value.0) else { return value };
+    let forced = force(core, used);
+    if forced == used { value } else { reuse_kind::<C>(core, value, forced) }
 }
 
 fn used_term<C: Kind<Term>>(core: &Core, piece: Piece) -> Option<Term> {
     let construct: C = core.terms.borrow().read(piece);
-    let mut used = TermUsed(None);
-    construct.map::<Outline>(&mut used);
-    used.0
+    let mut reach = TermReach(0, false, None);
+    construct.map::<Outline>(&mut reach);
+    reach.2
 }
 
 fn term_parts<C: Kind<Term>>(core: &Core, piece: Piece, parts: &mut Vec<Term>) {
