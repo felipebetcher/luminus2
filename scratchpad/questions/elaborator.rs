@@ -7,8 +7,12 @@
 //! yet. `Step` is the kernel's, unchanged. `Find` gives a term when only
 //! its type is known.
 //!
-//! What it hands on is a `kernel::Definition`: finished terms. Nothing it
-//! does is trusted.
+//! Of levels it writes the sites and keeps nothing: a `Type` gets a site
+//! of the block, a mention of another block the reading one site longer,
+//! and the facts it writes nobody reads. The kernel checks the facts.
+//!
+//! What it hands on is a `kernel::Definition`: finished terms, and the
+//! search for the ranks of their levels. Nothing it does is trusted.
 //!
 //! Every state is one of the engine's containers, listed in
 //! `Elaborator`: a try that fails is taken back by the engine.
@@ -17,10 +21,11 @@
 //! kernel's.
 
 use crate::engine::{
-    Answer, Body, Cell, Comparing, Context, Equal, Find, Got, Law, List, Rule, Scope, Stop, Table, Term, Type, Value, Waiting, Written,
-    Wrote, cell, evaluate, fill, make, mentions, quote, rewrite, write,
+    Answer, Body, Cell, Closure, Comparing, Context, Equal, Find, Fit, Got, Law, List, Rule, Scope, Stop, Table, Term, Type, Value,
+    Waiting, Written, Wrote, cell, evaluate, fill, make, mentions, quote, rewrite, write,
 };
-use crate::kernel::{Call, Choose, Definition, Flag, Function, FunctionType, Match, Natural, Sort, Successor, Zero, comparisons};
+use crate::kernel::{Call, Choose, Definition, Flag, Function, FunctionType, Match, Natural, Read, Sort, Successor, Zero, comparisons};
+use crate::levels::{Above, Declarations, Declared, Facts, Highest, Instance, Least, Level, Lowest, abstracted, at_most};
 
 // --------------------------------------------------------- what is written
 
@@ -51,9 +56,11 @@ pub struct Apply {
     pub argument: Written,
 }
 
-/// `Type`.
+/// `Type`. Its level is never written.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Universe;
+pub struct Universe {
+    pub lowest: bool,
+}
 
 /// `_`: what the rest of the program decides.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -168,8 +175,8 @@ impl Answer for Elaborated {
 pub enum Global {
     /// A term the kernel has a rule for.
     Built(Elaborated),
-    /// A block: its cell, and its type.
-    Block { cell: Cell, type_: Value },
+    /// A block: its cell, and its type as a function of the reading.
+    Block { cell: Cell, type_: Closure },
 }
 
 /// That a cell is not known yet, and may be filled by comparing.
@@ -184,6 +191,19 @@ pub struct Later {
     expected: Value,
 }
 
+/// A block the elaborator began, its own reading, and where its sites
+/// begin. The last one begun is the block in work.
+#[derive(Clone, Copy)]
+pub struct Begun {
+    cell: Cell,
+    root: Cell,
+    sites: usize,
+}
+
+/// A site of a block: a `Type`, or a mention of another block.
+#[derive(Clone, Copy)]
+pub struct Site;
+
 pub type Globals = Table<&'static str, Global>;
 pub type Unknowns = Table<Cell, Unknown>;
 
@@ -191,8 +211,18 @@ impl Law for Elaborator {
     type Subject = Written;
     type Typed = Elaborated;
     type Found = Term;
-    type Compared = (Unknowns, ());
-    type Typing = (Scope<Local>, (Globals, (List<Later>, ())));
+    type Compared = (Facts, (Declarations, (Unknowns, ())));
+    type Typing = (Scope<Local>, (Globals, (List<Later>, (List<Begun>, (List<Site>, ())))));
+}
+
+/// As the kernel has it: a type fits a sort by its level, and anything
+/// else by comparing.
+fn fit_sort(question: Fit<Elaborator, Sort<Value>>, context: &mut Context<Elaborator>) -> Got<()> {
+    let (typed, wanted) = (question.typed, question.expected);
+    let Some(found) = typed.type_.is::<Sort<Value>>() else {
+        return context.fits(typed.type_, make(wanted));
+    };
+    at_most(found.level, 0, wanted.level, context.comparing().state_mut::<Facts, _>())
 }
 
 /// Elaborates a block into what the kernel is shown: a definition, or
@@ -206,15 +236,20 @@ pub fn define(context: &mut Context<Elaborator>, name: &'static str, type_: Writ
 fn defined(context: &mut Context<Elaborator>, name: &'static str, type_: Written, body: Option<Written>) -> Got<Definition> {
     let made = context.state::<Unknowns, _>().place();
     let later = context.state::<List<Later>, _>().place();
-    let block = cell(0);
-    let type_ = type_written(context, type_)?;
+    let (block, root) = (cell(0), cell(0));
+    let sites = context.state::<List<Site>, _>().place();
+    context.state_mut::<List<Begun>, _>().push(Begun { cell: block, root, sites });
+    let (type_, _) = type_written(context, type_)?;
     let expected = value(context, type_);
-    if !context.state_mut::<Globals, _>().add(name, Global::Block { cell: block, type_: expected }) {
+    if !context.state_mut::<Globals, _>().add(name, Global::Block { cell: block, type_: abstracted(type_, root).alone() }) {
         return Err(Stop::Wrong("a name stands for one thing"));
     }
     let body = match body {
         Some(body) => Some(context.type_of(body, Some(expected))?.term),
-        None => None,
+        None => {
+            context.comparing().state_mut::<Declarations, _>().add(block, Declared);
+            None
+        }
     };
     let mut waited = Vec::new();
     context.state::<List<Later>, _>().each_once(later, |later| waited.push(*later));
@@ -229,12 +264,26 @@ fn defined(context: &mut Context<Elaborator>, name: &'static str, type_: Written
         true => cell.content().map(|content| quote(content, depth)),
         false => None,
     };
-    Ok(Definition { cell: block, type_: rewrite(type_, 0, &solved), body: body.map(|body| rewrite(body, 0, &solved)) })
+    Ok(Definition {
+        cell: block,
+        root,
+        type_: rewrite(type_, 0, &solved),
+        body: body.map(|body| rewrite(body, 0, &solved)),
+        ranks: Box::new(Least::default()),
+    })
 }
 
 /// A name that stands for a term the kernel has a rule for.
 pub fn name(context: &mut Context<Elaborator>, name: &'static str, term: Term, type_: Value) {
     context.state_mut::<Globals, _>().add(name, Global::Built(Elaborated { term, type_ }));
+}
+
+/// The cell of a block, by its name.
+pub fn block(context: &Context<Elaborator>, name: &str) -> Option<Cell> {
+    match context.state::<Globals, _>().get(&name) {
+        Some(Global::Block { cell, .. }) => Some(*cell),
+        _ => None,
+    }
 }
 
 /// A cell for what is not known yet, here.
@@ -248,11 +297,24 @@ fn value(context: &Context<Elaborator>, term: Term) -> Value {
     evaluate(term, context.state::<Scope<Local>, _>().environment())
 }
 
-/// The term of a type.
-fn type_written(context: &mut Context<Elaborator>, written: Written) -> Got<Term> {
+/// The block in work.
+fn in_work(context: &Context<Elaborator>) -> Option<Begun> {
+    context.state::<List<Begun>, _>().last().copied()
+}
+
+/// The reading of the block in work, and a new site of it.
+fn site(context: &mut Context<Elaborator>) -> Got<(Term, u32)> {
+    let begun = in_work(context).ok_or(Stop::Wrong("no block is in work"))?;
+    let sites = context.state_mut::<List<Site>, _>();
+    sites.push(Site);
+    Ok((Term::reference(begun.root), (sites.place() - begun.sites) as u32))
+}
+
+/// The term of a type, and the level of the type.
+fn type_written(context: &mut Context<Elaborator>, written: Written) -> Got<(Term, Value)> {
     let elaborated = context.type_of(written, None)?;
-    match elaborated.type_.is::<Sort>() {
-        Some(_) => Ok(elaborated.term),
+    match elaborated.type_.is::<Sort<Value>>() {
+        Some(sort) => Ok((elaborated.term, sort.level)),
         None => Err(Stop::Wrong("what stands for a type is not one")),
     }
 }
@@ -267,20 +329,36 @@ fn write_name(question: Type<Name>, context: &mut Context<Elaborator>) -> Got<El
     match context.state::<Globals, _>().get(&question.of.text).copied() {
         None => Err(Stop::Wrong("a name that nothing binds")),
         Some(Global::Built(elaborated)) => Ok(elaborated),
-        Some(Global::Block { cell, type_ }) => Ok(Elaborated { term: Term::reference(cell), type_ }),
+        Some(Global::Block { cell, type_ }) => {
+            let (root, site) = site(context)?;
+            let itself = in_work(context).is_some_and(|begun| begun.cell == cell);
+            let instance = if itself { root } else { make(Instance { under: root, site }) };
+            let term = make(Read { definition: Term::reference(cell), instance });
+            Ok(Elaborated { term, type_: type_.given(value(context, instance)) })
+        }
     }
 }
 
-fn write_universe(_: Type<Universe>, _: &mut Context<Elaborator>) -> Got<Elaborated> {
-    Ok(Elaborated { term: make(Sort), type_: make(Sort) })
+/// A `Type` names a new site of its block: a level nobody writes.
+fn write_universe(question: Type<Universe>, context: &mut Context<Elaborator>) -> Got<Elaborated> {
+    let level: Term = match question.of.lowest {
+        true => make(Lowest),
+        false => {
+            let (instance, site) = site(context)?;
+            make(Level { instance, site })
+        }
+    };
+    let above = make(Above { of: value(context, level) });
+    Ok(Elaborated { term: make(Sort { level }), type_: make(Sort { level: above }) })
 }
 
 fn write_arrow(question: Type<Arrow>, context: &mut Context<Elaborator>) -> Got<Elaborated> {
     let arrow = question.of;
-    let parameter = type_written(context, arrow.parameter)?;
+    let (parameter, parameter_level) = type_written(context, arrow.parameter)?;
     let local = Local { name: arrow.name, type_: value(context, parameter) };
-    let (result, _) = context.bind(local, |context, _| type_written(context, arrow.result))?;
-    Ok(Elaborated { term: make(FunctionType { parameter, result: Body::under(result) }), type_: make(Sort) })
+    let ((result, result_level), _) = context.bind(local, |context, _| type_written(context, arrow.result))?;
+    let term = make(FunctionType { parameter, result: Body::under(result) });
+    Ok(Elaborated { term, type_: make(Sort { level: make(Highest { left: parameter_level, right: result_level }) }) })
 }
 
 fn write_lambda(question: Type<Lambda>, context: &mut Context<Elaborator>) -> Got<Elaborated> {
@@ -458,6 +536,7 @@ pub fn rules() -> Vec<Rule<Elaborator>> {
         Find::rule(find_function),
         Find::rule(find_among_variables),
     ];
+    rules.push(Fit::rule(fit_sort));
     rules.extend(comparisons());
     rules
 }

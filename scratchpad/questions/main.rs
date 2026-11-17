@@ -3,20 +3,23 @@
 //!
 //! `engine.rs` is what every law shares. `kernel.rs` says what is valid,
 //! with three questions. `elaborator.rs` says how to arrive at a term,
-//! with the same three and one more. `direct.rs` is a checker with no
-//! rules, to measure against.
+//! with the same three and one more. `levels.rs` is universe levels as
+//! `language/theory.md` has them, kept in states of the laws' own.
+//! `direct.rs` is a checker with no rules, to measure against.
 
 mod direct;
 mod elaborator;
 mod engine;
 mod kernel;
+mod levels;
 
 use std::rc::Rc;
 use std::time::Instant;
 
 use elaborator::{Apply, Arrow, Backwards, Blank, Cases, Either, Elaborator, Found, Lambda, Name, Number, Universe};
 use engine::{Body, Cell, Comparing, Context, Engine, Equal, Got, Rule, Step, Stop, Term, Type, Value, Written, asked, cell, make, write};
-use kernel::{Call, Definition, Function, FunctionType, Kernel, Natural, Sort, Zero, admit};
+use kernel::{Call, Definition, Function, FunctionType, Kernel, Natural, Read, Sort, Zero, admit};
+use levels::{Instance, Least, Level, Lowest};
 
 fn said(stop: Stop) -> String {
     match stop {
@@ -48,7 +51,7 @@ fn digits(value: u32) -> Written {
     write(Number { value })
 }
 fn sort() -> Written {
-    write(Universe)
+    write(Universe { lowest: false })
 }
 /// `function (binders) -> result`: one function, however many binders.
 fn function(binders: &[(&'static str, Written)], result: Written) -> Written {
@@ -66,8 +69,8 @@ struct Program {
 impl Program {
     fn new() -> Program {
         let mut program = Program::default();
-        elaborator::name(&mut program.elaborator, "Natural", make(Natural), make(Sort));
-        elaborator::name(&mut program.elaborator, "Flag", make(kernel::Flag), make(Sort));
+        elaborator::name(&mut program.elaborator, "Natural", make(Natural), make(Sort { level: make(Lowest) }));
+        elaborator::name(&mut program.elaborator, "Flag", make(kernel::Flag), make(Sort { level: make(Lowest) }));
         program
     }
 
@@ -78,11 +81,67 @@ impl Program {
         let verdict = elaborator.attempt(|elaborator| {
             let definition =
                 elaborator::define(elaborator, name, type_, body).map_err(|stop| format!("the elaborator has no term: {}", said(stop)))?;
-            admit(kernel, definition).map_err(|stop| format!("refused by the kernel: {}", said(stop)))?;
-            Ok("admitted".to_string())
+            let admitted = admit(kernel, definition).map_err(|stop| format!("refused by the kernel: {}", said(stop)))?;
+            Ok(format!("admitted: {} facts of levels, {} levels raised", admitted.edges, admitted.raised))
         });
         println!("{text}\n      -> {}", verdict.unwrap_or_else(|refused: String| refused));
     }
+
+    fn declare(&mut self, name: &'static str, type_: Written) {
+        let declared =
+            elaborator::define(&mut self.elaborator, name, type_, None).and_then(|definition| admit(&mut self.kernel, definition));
+        declared.unwrap_or_else(|stop| panic!("`{name}` is declared: {}", said(stop)));
+    }
+
+    /// Shows the kernel a block written by hand, with no elaborator.
+    fn by_hand(&mut self, text: &str, block: impl FnOnce(&Context<Elaborator>, Term) -> (Term, Option<Term>)) {
+        let (cell, root) = (cell(0), cell(0));
+        let (type_, body) = block(&self.elaborator, Term::reference(root));
+        let verdict = match admit(&mut self.kernel, Definition { cell, root, type_, body, ranks: Box::new(Least::default()) }) {
+            Ok(_) => "admitted".to_string(),
+            Err(stop) => format!("refused by the kernel: {}", said(stop)),
+        };
+        println!("{text}\n      -> {verdict}");
+    }
+}
+
+// ------------------------------------------------------------------ levels
+
+fn the_levels() {
+    let mut program = Program::new();
+    let type_ = sort;
+    println!("== UNIVERSE LEVELS: nobody writes one; a block is polymorphic in its levels as one");
+    println!("-- two mentions of a block read it at levels of their own (tests/levels/basics.lus)");
+    program.block("Z : Type = Type", "Z", type_(), Some(type_()));
+    program.block("W : Z = Z", "W", name("Z"), Some(name("Z")));
+    program.by_hand("the same W, with its two mentions of Z at one site: one reading, so one level", |elaborator, root| {
+        let z = Term::reference(elaborator::block(elaborator, "Z").expect("Z is a block"));
+        let mention: Term = make(Read { definition: z, instance: make(Instance { under: root, site: 1 }) });
+        (mention, Some(mention))
+    });
+    program.by_hand("a `Type` that is its own type: one site in the sort and in its type", |_, root| {
+        let own: Term = make(Sort { level: make(Level { instance: root, site: 1 }) });
+        (own, Some(own))
+    });
+
+    println!("-- a type at a level is a type at every level above, through an instance");
+    let polymorphic = function(&[("A", type_()), ("x", name("A"))], name("A"));
+    program.block("identity : function (A: Type, x: A) -> A = fn A x. x", "identity", polymorphic, Some(lambda(&["A", "x"], name("x"))));
+    program.block("lifted : Type = identity Type Type", "lifted", type_(), Some(apply(name("identity"), &[type_(), type_()])));
+    program.block(
+        "Same : function (A: Type) -> Type = fn A. A",
+        "Same",
+        function(&[("A", type_())], type_()),
+        Some(lambda(&["A"], name("A"))),
+    );
+    program.block("S : Type = Same Type", "S", type_(), Some(apply(name("Same"), &[type_()])));
+    program.block("inside : S = Same S", "inside", name("S"), Some(apply(name("Same"), &[name("S")])));
+
+    println!("-- the lowest level: a value of a sort marked `lowest` holds no type");
+    let lowest = write(Universe { lowest: true });
+    program.declare("Keep", function(&[("T", lowest)], type_()));
+    program.block("kept : Type = Keep Natural", "kept", type_(), Some(apply(name("Keep"), &[name("Natural")])));
+    program.block("held : Type = Keep Type   (tests/levels/lowest.lus)", "held", type_(), Some(apply(name("Keep"), &[type_()])));
 }
 
 // ---------------------------------------------------------- the elaborator
@@ -91,6 +150,7 @@ fn the_elaborator() {
     let mut program = Program::new();
     let natural = || name("Natural");
     let blank = || write(Blank);
+    println!();
     println!("== THE ELABORATOR: the same three questions its way, and Find. What it hands on, the kernel types again.");
     let polymorphic = || function(&[("A", sort()), ("x", name("A"))], name("A"));
     program.block("identity : function (A: Type, x: A) -> A = fn A x. x", "identity", polymorphic(), Some(lambda(&["A", "x"], name("x"))));
@@ -222,8 +282,9 @@ impl Builds for Direct {
     }
 }
 
-/// Terms of the kernel.
+/// Terms of the kernel. A constant is read at one site.
 struct Ruled {
+    root: Cell,
     constants: Vec<Cell>,
 }
 
@@ -233,7 +294,8 @@ impl Builds for Ruled {
         Term::variable(index)
     }
     fn constant(&mut self, name: usize) -> Term {
-        Term::reference(self.constants[name])
+        let instance = make(Instance { under: Term::reference(self.root), site: name as u32 + 1 });
+        make(Read { definition: Term::reference(self.constants[name]), instance })
     }
     fn call(&mut self, function: Term, argument: Term) -> Term {
         make(Call { function, argument })
@@ -315,7 +377,7 @@ fn timed(run: impl FnOnce() -> bool) -> f64 {
 
 fn the_speed() {
     println!();
-    println!("== SPEED against a checker written directly (the best of 5 runs; the two check the same language)");
+    println!("== SPEED against a checker written directly (the best of 5 runs; the direct one keeps no levels)");
     let nothing = direct::Constants(Vec::new());
     let (term, type_) = bound(&mut Direct, 14);
     let direct_time = best(5, || {
@@ -329,11 +391,11 @@ fn the_speed() {
     let rules_time = best(5, || {
         engine().run(|| {
             let start = Instant::now();
-            let block = cell(0);
-            let (body, type_) = bound(&mut Ruled { constants: Vec::new() }, 14);
+            let (block, root) = (cell(0), cell(0));
+            let (body, type_) = bound(&mut Ruled { root, constants: Vec::new() }, 14);
             building = start.elapsed().as_secs_f64();
             let mut kernel = Context::<Kernel>::default();
-            let definition = Definition { cell: block, type_, body: Some(body) };
+            let definition = Definition { cell: block, root, type_, body: Some(body), ranks: Box::new(Least::default()) };
             let time = timed(|| admit(&mut kernel, definition).is_ok());
             questions = asked();
             time
@@ -361,11 +423,14 @@ fn the_speed() {
     let rules_time = best(3, || {
         engine().run(|| {
             let mut kernel = Context::<Kernel>::default();
-            let block = cell(0);
-            let (body, type_) = both(&mut Ruled { constants: Vec::new() });
-            assert!(admit(&mut kernel, Definition { cell: block, type_, body: Some(body) }).is_ok());
-            let body = shared(&mut Ruled { constants: vec![block] }, 20);
-            let definition = Definition { cell: cell(0), type_: make(Natural), body: Some(body) };
+            let (block, root) = (cell(0), cell(0));
+            let (body, type_) = both(&mut Ruled { root, constants: Vec::new() });
+            assert!(
+                admit(&mut kernel, Definition { cell: block, root, type_, body: Some(body), ranks: Box::new(Least::default()) }).is_ok()
+            );
+            let (user, root) = (cell(0), cell(0));
+            let body = shared(&mut Ruled { root, constants: vec![block] }, 20);
+            let definition = Definition { cell: user, root, type_: make(Natural), body: Some(body), ranks: Box::new(Least::default()) };
             let time = timed(|| admit(&mut kernel, definition).is_ok());
             questions = asked();
             time
@@ -381,6 +446,7 @@ fn the_speed() {
 
 fn main() {
     let run = || {
+        engine().run(the_levels);
         engine().run(the_elaborator);
         the_faults();
         the_speed();
