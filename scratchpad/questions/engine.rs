@@ -1413,6 +1413,8 @@ struct Asking<Q: Question> {
     rules: Map<(u16, u16), Run<Q>>,
     /// Where the context remembers the answers.
     slot: usize,
+    /// What features find beside each answer.
+    findings: Vec<Box<dyn Finds<Q>>>,
 }
 
 impl<Q: Question> Asking<Q> {
@@ -1448,6 +1450,139 @@ pub fn rule<Q: Question, N: Node<Q::Subject>>(function: fn(Q, N, &mut Context) -
     Rule { place: Box::new(place) }
 }
 
+// ------------------------------------------------------------- findings
+
+/// As many findings may stand beside the answers of one question.
+const FINDINGS: usize = 2;
+
+/// What was found beside one answer, by each finding.
+type FoundBeside = [Option<Rc<dyn Any>>; FINDINGS];
+
+/// What a feature finds of a piece beside the answer of a question about
+/// it: a value its function for the kind of the piece makes from that
+/// answer and from what it found of the parts, as the answer is given.
+/// No walk of the feature's own: it rides on the walk of the question.
+pub trait Finding: Clone + Default + PartialEq + 'static {}
+
+/// What a feature found of the parts of a piece, beside the answers of
+/// the questions asked about them while the piece was answered.
+pub struct Beneath<'b, Q: Question, F> {
+    entries: &'b [(Q, Q::Answer, F)],
+}
+
+impl<Q: Question, F> Beneath<'_, Q, F> {
+    /// The first part asked so, with its answer and what was found of it.
+    pub fn of(&self, asked: impl Fn(&Q) -> bool) -> Option<(&Q::Answer, &F)> {
+        self.entries.iter().find(|(question, _, _)| asked(question)).map(|(_, answer, found)| (answer, found))
+    }
+}
+
+/// What the parts of the pieces being answered found so far, for one
+/// finding of one question.
+struct Found<Q: Question, F> {
+    entries: Vec<(Q, Q::Answer, F)>,
+}
+
+/// One finding of a question, as the engine runs it.
+trait Finds<Q: Question> {
+    fn slot(&self) -> usize;
+    fn as_any(&mut self) -> &mut dyn Any;
+    /// Where the finds of the parts of the piece now asked begin.
+    fn begin(&self, context: &mut Context) -> usize;
+    /// What is found of a piece answered, from the finds of its parts: put
+    /// where the piece's own asker reads it, and given to be remembered.
+    fn finish(&self, core: &Core, context: &mut Context, question: &Q, answer: &Q::Answer, begun: usize) -> Option<Rc<dyn Any>>;
+    /// A remembered answer given again, with what was found beside it.
+    fn again(&self, context: &mut Context, question: &Q, answer: &Q::Answer, kept: Option<&Rc<dyn Any>>);
+    /// The piece had no answer: the finds of its parts go.
+    fn drop_since(&self, context: &mut Context, begun: usize);
+}
+
+type FindingRun<Q, F> = Box<dyn Fn(&Core, &Q, <Q as Question>::Subject, &<Q as Question>::Answer, &Beneath<Q, F>, &mut Context) -> F>;
+
+struct Finder<Q: Question, F> {
+    slot: usize,
+    rules: Vec<Option<FindingRun<Q, F>>>,
+}
+
+impl<Q: Question, F: Finding> Finder<Q, F> {
+    fn found<'c>(&self, context: &'c mut Context) -> &'c mut Found<Q, F> {
+        let held = context.findings[self.slot].get_or_insert_with(|| Box::new(Found::<Q, F> { entries: Vec::new() }));
+        held.downcast_mut().expect("the finds of one finding")
+    }
+}
+
+impl<Q: Question, F: Finding> Finds<Q> for Finder<Q, F> {
+    fn slot(&self) -> usize {
+        self.slot
+    }
+    fn as_any(&mut self) -> &mut dyn Any {
+        self
+    }
+    fn begin(&self, context: &mut Context) -> usize {
+        self.found(context).entries.len()
+    }
+    fn finish(&self, core: &Core, context: &mut Context, question: &Q, answer: &Q::Answer, begun: usize) -> Option<Rc<dyn Any>> {
+        let subject = question.subject().forced(core);
+        let (kind, _) = subject.kinds(core);
+        let entries = std::mem::take(&mut self.found(context).entries);
+        let found = match self.rules.get(kind as usize).and_then(Option::as_ref) {
+            Some(rule) => rule(core, question, subject, answer, &Beneath { entries: &entries[begun..] }, context),
+            None => F::default(),
+        };
+        let mut entries = entries;
+        entries.truncate(begun);
+        entries.push((question.clone(), answer.clone(), found.clone()));
+        self.found(context).entries = entries;
+        (found != F::default()).then(|| Rc::new(found) as Rc<dyn Any>)
+    }
+    fn again(&self, context: &mut Context, question: &Q, answer: &Q::Answer, kept: Option<&Rc<dyn Any>>) {
+        let found = kept.and_then(|kept| kept.downcast_ref::<F>()).cloned().unwrap_or_default();
+        self.found(context).entries.push((question.clone(), answer.clone(), found));
+    }
+    fn drop_since(&self, context: &mut Context, begun: usize) {
+        self.found(context).entries.truncate(begun);
+    }
+}
+
+/// A finding from a plain function: `fn(question, node, answer, beneath,
+/// context) -> found`, for the kind of piece the node names. A kind no
+/// function names finds nothing.
+pub fn finding<Q: Question, N: Node<Q::Subject>, F: Finding>(function: fn(&Q, N, &Q::Answer, &Beneath<Q, F>, &mut Context) -> F) -> Rule {
+    let place = move |core: &Core, set: &mut RuleSet, faults: &mut Vec<String>| {
+        let (kind, _) = N::kinds(core);
+        let Some(kind) = kind else {
+            faults.push(format!("a finding beside what rules {} names no kind", Q::VERB));
+            return;
+        };
+        let slot = set.finding_slot::<Q, F>();
+        let asking = set.asking_mut::<Q>();
+        let position = asking.findings.iter().position(|finds| finds.slot() == slot);
+        let at = match position {
+            Some(at) => at,
+            None => {
+                if asking.findings.len() == FINDINGS {
+                    faults.push(format!("more than {FINDINGS} findings beside what rules {}", Q::VERB));
+                    return;
+                }
+                asking.findings.push(Box::new(Finder::<Q, F> { slot, rules: Vec::new() }));
+                asking.findings.len() - 1
+            }
+        };
+        let finder: &mut Finder<Q, F> = asking.findings[at].as_any().downcast_mut().expect("the finder of one finding");
+        let run: FindingRun<Q, F> = Box::new(move |core, question, subject, answer, beneath, context| {
+            function(question, N::read(core, subject), answer, beneath, context)
+        });
+        if finder.rules.len() <= kind as usize {
+            finder.rules.resize_with(kind as usize + 1, || None);
+        }
+        if finder.rules[kind as usize].replace(run).is_some() {
+            faults.push(format!("two findings beside what rules {} name a `{}`", Q::VERB, core.name(kind)));
+        }
+    };
+    Rule { place: Box::new(place) }
+}
+
 /// A check of a whole node, as a feature makes it: it may ask anything,
 /// and says what it found, or refuses.
 pub type Check = fn(Term, &mut Context) -> Got<Option<String>>;
@@ -1464,6 +1599,11 @@ pub struct Feature {
 /// The rules a set of features gives one context.
 struct RuleSet {
     name: &'static str,
+    /// The slot of each finding, by the question and the finding.
+    finding_slots: Map<(TypeId, TypeId), usize>,
+    /// How far the finds of each finding stand, and taking them back.
+    finding_lengths: Vec<Box<dyn Fn(&mut Context) -> usize>>,
+    finding_backs: Vec<Box<dyn Fn(&mut Context, usize)>>,
     questions: Map<TypeId, (usize, Box<dyn Any>)>,
     /// The kinds each question's rules name, with its verb.
     kinds: Map<TypeId, (&'static str, Vec<(u16, u16)>)>,
@@ -1476,9 +1616,26 @@ impl RuleSet {
         let slots = &mut self.slots;
         let (_, asking) = self.questions.entry(TypeId::of::<Q>()).or_insert_with(|| {
             *slots += 1;
-            (*slots - 1, Box::new(Asking::<Q> { rules: Map::default(), slot: *slots - 1 }))
+            (*slots - 1, Box::new(Asking::<Q> { rules: Map::default(), slot: *slots - 1, findings: Vec::new() }))
         });
         asking.downcast_mut().expect("the rules of one question")
+    }
+    fn finding_slot<Q: Question, F: Finding>(&mut self) -> usize {
+        if let Some(&slot) = self.finding_slots.get(&(TypeId::of::<Q>(), TypeId::of::<F>())) {
+            return slot;
+        }
+        let slot = self.finding_slots.len();
+        self.finding_slots.insert((TypeId::of::<Q>(), TypeId::of::<F>()), slot);
+        fn found<Q: Question, F: Finding>(context: &mut Context, slot: usize) -> Option<&mut Found<Q, F>> {
+            context.findings[slot].as_mut()?.downcast_mut()
+        }
+        self.finding_lengths.push(Box::new(move |context| found::<Q, F>(context, slot).map_or(0, |found| found.entries.len())));
+        self.finding_backs.push(Box::new(move |context, mark| {
+            if let Some(found) = found::<Q, F>(context, slot) {
+                found.entries.truncate(mark);
+            }
+        }));
+        slot
     }
     fn asking<Q: Question>(&self) -> Option<&Asking<Q>> {
         self.questions.get(&TypeId::of::<Q>()).and_then(|(_, asking)| asking.downcast_ref())
@@ -1515,7 +1672,7 @@ impl Frame {
 
 /// The answers of one question remembered in a context.
 struct Remembered<Q: Question> {
-    answers: Table<Q, (Q::Answer, Option<Rc<Conditions>>)>,
+    answers: Table<Q, (Q::Answer, Option<Rc<Conditions>>, FoundBeside)>,
 }
 
 /// Where questions are asked: one set of rules, the answers it remembers,
@@ -1523,6 +1680,7 @@ struct Remembered<Q: Question> {
 pub struct Context {
     set: usize,
     remembered: Vec<Option<Box<dyn Container>>>,
+    findings: Vec<Option<Box<dyn Any>>>,
     states: Vec<(TypeId, Box<dyn Container>)>,
     frames: Vec<Frame>,
 }
@@ -1544,7 +1702,13 @@ impl Context {
     pub fn new(name: &str) -> Context {
         let core = core();
         let set = core.sets.iter().position(|set| set.name == name).expect("a set of rules of this name");
-        Context { set, remembered: (0..core.sets[set].slots).map(|_| None).collect(), states: Vec::new(), frames: vec![Frame::default()] }
+        Context {
+            set,
+            remembered: (0..core.sets[set].slots).map(|_| None).collect(),
+            findings: (0..core.sets[set].finding_slots.len()).map(|_| None).collect(),
+            states: Vec::new(),
+            frames: vec![Frame::default()],
+        }
     }
 
     /// Asks a question. The engine finds the rule by the kinds of what it
@@ -1559,13 +1723,21 @@ impl Context {
         let kept = Q::REMEMBERED;
         if kept
             && let Some(asking) = asking
-            && let Some((answer, conditions)) = self.remembered::<Q>(asking.slot).answers.get(&question)
+            && let Some((answer, conditions, found)) = self.remembered::<Q>(asking.slot).answers.get(&question)
         {
-            let answer = answer.clone();
-            if let Some(conditions) = conditions.clone() {
+            let (answer, conditions, found) = (answer.clone(), conditions.clone(), found.clone());
+            if let Some(conditions) = conditions {
                 self.frame().parts.push(conditions);
             }
+            for (finds, kept) in asking.findings.iter().zip(&found) {
+                finds.again(self, &question, &answer, kept.as_ref());
+            }
             return Ok(answer);
+        }
+        let findings: &[Box<dyn Finds<Q>>] = asking.map_or(&[], |asking| &asking.findings);
+        let mut begun = [0; FINDINGS];
+        for (finds, begun) in findings.iter().zip(&mut begun) {
+            *begun = finds.begin(self);
         }
         self.frames.push(Frame::default());
         let subject = question.subject().forced(core);
@@ -1575,14 +1747,48 @@ impl Context {
         };
         let answer = answer.and_then(|answer| question.answered(&answer, self).map(|()| answer));
         let conditions = self.frames.pop().expect("the frame of the answer").sealed();
-        let answer = answer?;
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(stop) => {
+                for (finds, begun) in findings.iter().zip(begun) {
+                    finds.drop_since(self, begun);
+                }
+                return Err(stop);
+            }
+        };
         if let Some(conditions) = &conditions {
             self.frame().parts.push(conditions.clone());
         }
+        let mut found: FoundBeside = Default::default();
+        for ((finds, begun), found) in findings.iter().zip(begun).zip(&mut found) {
+            *found = finds.finish(core, self, &question, &answer, begun);
+        }
         if kept && let Some(asking) = asking {
-            self.remembered::<Q>(asking.slot).answers.add(question, (answer.clone(), conditions));
+            self.remembered::<Q>(asking.slot).answers.add(question, (answer.clone(), conditions, found));
         }
         Ok(answer)
+    }
+
+    /// What a finding found beside the answer of a question asked last in
+    /// this frame.
+    pub fn found<Q: Question, F: Finding>(&mut self, question: &Q) -> Option<F> {
+        let slot = *core().sets[self.set].finding_slots.get(&(TypeId::of::<Q>(), TypeId::of::<F>()))?;
+        let found: &Found<Q, F> = self.findings[slot].as_ref()?.downcast_ref()?;
+        let question = question.clone().alone();
+        found.entries.iter().rev().find(|(asked, _, _)| *asked == question).map(|(_, _, found)| found.clone())
+    }
+
+    fn finding_marks(&mut self) -> Vec<usize> {
+        let core = core();
+        let set = &core.sets[self.set];
+        set.finding_lengths.iter().map(|length| length(self)).collect()
+    }
+
+    fn findings_back(&mut self, marks: Vec<usize>) {
+        let core = core();
+        for (slot, mark) in marks.into_iter().enumerate() {
+            core.sets[self.set].finding_backs[slot](self, mark);
+        }
     }
 
     fn frame(&mut self) -> &mut Frame {
@@ -1649,9 +1855,11 @@ impl Context {
         let tried = core.begin();
         let remembered: Vec<usize> = self.remembered.iter().map(|held| held.as_ref().map_or(0, |held| held.mark())).collect();
         let states: Vec<usize> = self.states.iter().map(|(_, state)| state.mark()).collect();
+        let findings = self.finding_marks();
         let frame = (self.frame().items.len(), self.frame().parts.len());
         let answer = inside(self);
         if answer.is_err() {
+            self.findings_back(findings);
             for (held, mark) in self.remembered.iter_mut().zip(remembered) {
                 if let Some(held) = held {
                     held.back(mark);
@@ -1673,7 +1881,8 @@ impl Context {
     /// features are listed. Where one refuses, nothing of the node is left.
     pub fn check(&mut self, node: Term) -> Got<Vec<String>> {
         let checks = core().sets[self.set].checks.clone();
-        self.attempt(|context| {
+        let findings = self.finding_marks();
+        let checked = self.attempt(|context| {
             let mut found = Vec::new();
             for check in checks {
                 context.frames.push(Frame::default());
@@ -1682,7 +1891,9 @@ impl Context {
                 found.extend(said?);
             }
             Ok(found)
-        })
+        });
+        self.findings_back(findings);
+        checked
     }
 }
 
@@ -1820,7 +2031,16 @@ impl Engine {
         let mut steps: Map<(u16, u16), StepRun> = Map::default();
         let mut built = Vec::new();
         for (name, features) in sets {
-            let mut set = RuleSet { name, questions: Map::default(), kinds: Map::default(), checks: Vec::new(), slots: 0 };
+            let mut set = RuleSet {
+                name,
+                finding_slots: Map::default(),
+                finding_lengths: Vec::new(),
+                finding_backs: Vec::new(),
+                questions: Map::default(),
+                kinds: Map::default(),
+                checks: Vec::new(),
+                slots: 0,
+            };
             for feature in features {
                 for step in feature.steps {
                     match (step.kinds)(&core) {
