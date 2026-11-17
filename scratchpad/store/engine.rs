@@ -710,6 +710,8 @@ impl<D: Copy> Kinds<D> {
 struct Cells {
     content: Vec<Option<Value>>,
     depth: Vec<u32>,
+    /// The scope each was made in, where a context made it (`Cx::cell`).
+    made_in: Vec<Scope<Binding>>,
     /// The greatest depth a cell was made at.
     deepest: u32,
     base: *const Cells,
@@ -718,7 +720,7 @@ struct Cells {
 
 impl Cells {
     fn new() -> Cells {
-        Cells { content: Vec::new(), depth: Vec::new(), deepest: 0, base: std::ptr::null(), start: 0 }
+        Cells { content: Vec::new(), depth: Vec::new(), made_in: Vec::new(), deepest: 0, base: std::ptr::null(), start: 0 }
     }
 
     fn over(base: &Cells) -> Cells {
@@ -744,9 +746,17 @@ impl Cells {
         }
     }
 
-    fn add(&mut self, depth: u32) -> Cell {
+    fn made_in(&self, cell: Cell) -> Scope<Binding> {
+        match cell.0.checked_sub(self.start) {
+            Some(own) => self.made_in[own as usize],
+            None => self.base().made_in(cell),
+        }
+    }
+
+    fn add(&mut self, depth: u32, made_in: Scope<Binding>) -> Cell {
         self.content.push(None);
         self.depth.push(depth);
+        self.made_in.push(made_in);
         self.deepest = self.deepest.max(depth);
         Cell(self.start + self.content.len() as u32 - 1)
     }
@@ -1078,10 +1088,33 @@ fn lookup(core: &Core, environment: Environment, index: u32) -> Value {
 /// An empty cell, made where `depth` variables are open. An answer found
 /// while a cell was made is new each time, and is not given again.
 pub fn cell(depth: u32) -> Cell {
+    made(depth, Scope::empty())
+}
+
+fn made(depth: u32, made_in: Scope<Binding>) -> Cell {
     let core = core();
     writes(core);
     core.made.set(core.made.get() + 1);
-    core.cells.borrow_mut().add(depth)
+    core.cells.borrow_mut().add(depth, made_in)
+}
+
+/// Gives each free variable a value mentions, by level, until `each` says
+/// it found what it sought. Time: the parts of the value, those under a
+/// binder opened at a fresh level.
+fn free_in(core: &Core, value: Value, each: &mut impl FnMut(u32) -> bool) -> bool {
+    let value = force(core, value);
+    match value.0.kind() {
+        FREE => each(value.0.index()),
+        WAITING => false,
+        kind => {
+            let Ok(variable) = fresh(value, value) else { return true };
+            let mut parts = core.borrowed();
+            (core.values.borrow().does(kind).parts)(core, value.0, variable, &mut parts);
+            let found = parts.iter().any(|&part| free_in(core, part, each));
+            core.returned(parts);
+            found
+        }
+    }
 }
 
 fn content(core: &Core, cell: Cell) -> Option<Value> {
@@ -2889,6 +2922,8 @@ impl<L: Language> Clone for Pending<L> {
 /// lists.
 #[derive(Clone, Copy)]
 struct Frame {
+    /// The entry it answers, by table and number, or none.
+    answers: (u16, u32),
     depth: u32,
     reads_depth: bool,
     mask: u64,
@@ -3009,6 +3044,8 @@ pub struct Cx<L: Language> {
     /// The contexts the frames open read, by type and value.
     read: Vec<(u16, u32)>,
     record_contexts: Vec<(u16, u32)>,
+    /// How many frames were open when the check woken last began.
+    waking: u32,
     /// The answers of this language in the frozen store under this one.
     base: *const Answered,
 }
@@ -3031,6 +3068,7 @@ impl<L: Language> Default for Cx<L> {
             unfolding: Vec::new(),
             read: Vec::new(),
             record_contexts: Vec::new(),
+            waking: 0,
             base: base_answers(TypeId::of::<L>()),
         }
     }
@@ -3212,6 +3250,40 @@ impl<L: Language> Cx<L> {
             work.extend(told.parts.iter().rev().cloned());
         }
         Ok(found)
+    }
+
+    /// An empty cell, made where the variables open now are, which a
+    /// branch entered after is not to fill with what holds only there.
+    pub fn cell(&mut self) -> Cell {
+        let depth = self.depth();
+        made(depth, self.scope)
+    }
+
+    /// Whether a value would fill a cell with what holds only in a branch
+    /// entered since the cell was made: it mentions a variable the branch
+    /// knows to be a value the cell could hold as well, so that the two
+    /// are one here and two outside. Time: the parts of the value.
+    fn ambiguous(&mut self, cell: Cell, value: Value) -> bool {
+        let core = core();
+        let made_in = core.cells.borrow().made_in(cell);
+        if made_in == self.scope {
+            return false;
+        }
+        let depth = core.cells.borrow().depth(cell);
+        let (now, then) = (self.scope, made_in);
+        let mut read = Vec::new();
+        let found = free_in(core, value, &mut |level| {
+            let refined = now.entries().get(level as usize).and_then(|entry| entry.known);
+            let before = then.entries().get(level as usize).and_then(|entry| entry.known);
+            if level < depth && refined.is_some() {
+                read.push(level);
+            }
+            level < depth && before.is_none() && refined.is_some_and(|known| known.reach() <= depth)
+        });
+        for level in read {
+            self.mark(level);
+        }
+        found
     }
 
     /// Runs `inside` with a scope it changes (`Scoped`): what it opens or
@@ -3465,6 +3537,9 @@ impl<L: Language> Cx<L> {
                 // does: an answer found in another scope is found again
                 // here, and the chain is not walked further.
                 match entry.how {
+                    // A check woken while it was being answered is no part
+                    // of it: it asks the question anew.
+                    How::Answering | How::Leaned if self.frames[..self.waking as usize].iter().any(|frame| frame.answers == (table, id)) => break None,
                     How::Answering | How::Leaned if entry.answer.is_none() => return Err(refuse("a question asks itself")),
                     How::Answering | How::Leaned => {
                         // Around a cycle: what the question assumes of
@@ -3589,6 +3664,7 @@ impl<L: Language> Cx<L> {
             let entry = Entry { question: question.clone(), answer: assumed.clone(), how: How::Answering, record: Record::none(), previous };
             answers.entries.push(entry);
             self.done.push(Done::Entry(table));
+            self.frames.last_mut().expect("the frame just opened").answers = (table, id);
             let subject = question.subject().forced(core);
             let kind = subject.kind(core);
             let rules = rules::<L>();
@@ -3669,6 +3745,7 @@ impl<L: Language> Cx<L> {
             pending: self.pending.len() as u32,
             contexts: self.read.len() as u32,
             records: (self.record_parts.len() as u32, self.record_empties.len() as u32, self.record_contexts.len() as u32),
+            answers: (u16::MAX, NONE),
         });
     }
 
@@ -3806,6 +3883,13 @@ impl<L: Language> Cx<L> {
             Some(_) => return Err(refuse("the cell is filled already")),
             None => {}
         }
+        if self.ambiguous(cell, value) {
+            // Outside the branch the value is one of two that hold here:
+            // the cell waits for what fills it everywhere.
+            let on = On::Cell(cell);
+            core.read_empty(on);
+            return Err(Stop::Waits(Blocked(on)));
+        }
         core.cells.borrow_mut().set(cell, Some(value))?;
         if core.open.get() > 0 {
             core.log.borrow_mut().push(Undone::Filled(cell));
@@ -3844,7 +3928,9 @@ impl<L: Language> Cx<L> {
                 for (slot, (_, contexts)) in self.contexts.iter_mut().enumerate() {
                     contexts.set(pending.contexts.get(slot).copied().unwrap_or(NONE));
                 }
+                let waking = std::mem::replace(&mut self.waking, self.frames.len() as u32);
                 let checked = (pending.check)(self);
+                self.waking = waking;
                 for (slot, (_, contexts)) in self.contexts.iter_mut().enumerate() {
                     contexts.set(around.get(slot).copied().unwrap_or(NONE));
                 }

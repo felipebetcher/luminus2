@@ -247,7 +247,7 @@ impl Question for Elaborate {
         match self.expected {
             Some(expected) if elaborated.type_ != expected => {
                 let subject = cx.value(elaborated.term);
-                cx.ask(Fits { subject, found: elaborated.type_, expected })
+                cx.tell(Fits { subject, found: elaborated.type_, expected }, ())
             }
             _ => Ok(()),
         }
@@ -499,7 +499,7 @@ fn argument<L: Language>(question: Elaborate, written: Term, parameter: Value, c
     match cx.ask(against) {
         Ok(elaborated) => Ok(elaborated.term),
         Err(Stop::Waits(_)) => {
-            let stands = cell(cx.depth());
+            let stands = cx.cell();
             cx.tell(Unknown { cell: stands }, ())?;
             cx.tell(Postponed { elaborate: against, cell: stands }, ())?;
             Ok(Term::reference(stands))
@@ -529,7 +529,7 @@ fn write_blank<L: Language>(question: Elaborate, _: Blank, cx: &mut Cx<L>) -> Go
     let Some(expected) = question.expected else {
         return Err(refuse("a blank needs the type expected of it"));
     };
-    let unknown = cell(cx.depth());
+    let unknown = cx.cell();
     cx.tell(Unknown { cell: unknown }, ())?;
     Ok(Elaborated { term: Term::reference(unknown), type_: expected })
 }

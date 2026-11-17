@@ -186,6 +186,11 @@ pub fn cases<E: Language, K: Language>() {
     let here = || apply(named("here"), &[named("n")]);
     let escape = lambda(&["Is", "here", "holds", "n"], apply(named("holds"), &[blank(), cases(named("n"), here(), here())]));
     program.block("escape : function (Is, here: (a) -> Is a a, holds: (a, p: Is a a) -> Natural, n: Natural) -> Natural = fn Is here holds n. holds _ (cases n { zero => here n; successor m => here n })", "escape", escaping, Some(escape));
+    let zero_here = || apply(named("here"), &[digits(0)]);
+    let first = lambda(&["Is", "here", "holds", "n"], apply(named("holds"), &[blank(), cases(named("n"), here(), zero_here())]));
+    program.block("escape first : ... = fn Is here holds n. holds _ (cases n { zero => here n; successor m => here 0 })", "escape_first", escaping, Some(first));
+    let last = lambda(&["Is", "here", "holds", "n"], apply(named("holds"), &[blank(), cases(named("n"), zero_here(), here())]));
+    program.block("escape last : ... = fn Is here holds n. holds _ (cases n { zero => here 0; successor m => here n })", "escape_last", escaping, Some(last));
     println!("-- a bound only refuses: a definition that does not end, and a term nested deeper than the stack allows");
     program.block("forever : Natural = forever", "forever", natural(), Some(named("forever")));
     program.block("endless : Natural = only (kind forever) 3", "endless", natural(), Some(apply(named("only"), &[apply(named("kind"), &[named("forever")]), digits(3)])));
