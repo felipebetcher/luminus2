@@ -9,7 +9,9 @@
 //!
 //! Of levels it writes the sites and keeps nothing: a `Type` gets a site
 //! of the block, a mention of another block the reading one site longer,
-//! and the facts it writes nobody reads. The kernel checks the facts.
+//! and every fact it is asked holds. Of classes it finds the kind each
+//! function type states, by the kernel's own `found_kind`, and counts no
+//! use. The kernel keeps the facts and counts.
 //!
 //! What it hands on is a `kernel::Definition`: finished terms, and the
 //! search for the ranks of their levels. Nothing it does is trusted.
@@ -24,8 +26,12 @@ use crate::engine::{
     Answer, Body, Cell, Closure, Comparing, Context, Equal, Find, Fit, Got, Law, List, Rule, Scope, Stop, Table, Term, Type, Value,
     Waiting, Written, Wrote, cell, evaluate, fill, make, mentions, quote, rewrite, write,
 };
-use crate::kernel::{Call, Choose, Definition, Flag, Function, FunctionType, Match, Natural, Read, Sort, Successor, Zero, comparisons};
+use crate::kernel::{
+    Call, Choose, Classes, Definition, Flag, Function, FunctionType, Match, Natural, Read, Sort, Successor, Zero, class_of, comparisons,
+    ending, found_kind, selected,
+};
 use crate::levels::{Above, Declarations, Declared, Facts, Highest, Instance, Least, Level, Lowest, abstracted, at_most};
+use crate::usage::{Class, Kind, TypeClass};
 
 // --------------------------------------------------------- what is written
 
@@ -42,10 +48,14 @@ pub struct Lambda {
     pub body: Written,
 }
 
-/// A binder of a function type.
+/// A binder of a function type. `first` says the function begins here,
+/// and `ghost` that it is written `ghost function`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Arrow {
     pub name: &'static str,
+    pub mark: Option<Class>,
+    pub first: bool,
+    pub ghost: bool,
     pub parameter: Written,
     pub result: Written,
 }
@@ -56,9 +66,10 @@ pub struct Apply {
     pub argument: Written,
 }
 
-/// `Type`. Its level is never written.
+/// `Type`, with the mark written before it. Its level is never written.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Universe {
+    pub class: Option<Class>,
     pub lowest: bool,
 }
 
@@ -155,6 +166,8 @@ pub struct Elaborator;
 pub struct Local {
     pub name: &'static str,
     pub type_: Value,
+    /// What a type headed by the variable is classed as.
+    pub selects: TypeClass,
 }
 
 /// A finished term and its type.
@@ -178,6 +191,10 @@ pub enum Global {
     /// A block: its cell, and its type as a function of the reading.
     Block { cell: Cell, type_: Closure },
 }
+
+/// The mark of the sort the type of a block ends in, where it ends in one.
+#[derive(Clone, Copy)]
+pub struct Ends(Option<Option<Class>>);
 
 /// That a cell is not known yet, and may be filled by comparing.
 #[derive(Clone, Copy)]
@@ -212,17 +229,33 @@ impl Law for Elaborator {
     type Typed = Elaborated;
     type Found = Term;
     type Compared = (Facts, (Declarations, (Unknowns, ())));
-    type Typing = (Scope<Local>, (Globals, (List<Later>, (List<Begun>, (List<Site>, ())))));
+    type Typing = (Scope<Local>, (Globals, (Table<Cell, Ends>, (List<Later>, (List<Begun>, (List<Site>, ()))))));
 }
 
-/// As the kernel has it: a type fits a sort by its level, and anything
-/// else by comparing.
+impl Classes for Context<Elaborator> {
+    fn selects(&self, level: u32) -> Option<TypeClass> {
+        self.state::<Scope<Local>, _>().entries().get(level as usize).map(|local| local.selects)
+    }
+    fn ends(&self, block: Cell) -> Option<Option<Option<Class>>> {
+        self.state::<Table<Cell, Ends>, _>().get(&block).map(|ends| ends.0)
+    }
+    fn depth(&self) -> u32 {
+        self.state::<Scope<Local>, _>().depth()
+    }
+}
+
+/// As the kernel has it: a type fits a sort by its level and its class,
+/// and anything else by comparing.
 fn fit_sort(question: Fit<Elaborator, Sort<Value>>, context: &mut Context<Elaborator>) -> Got<()> {
     let (typed, wanted) = (question.typed, question.expected);
     let Some(found) = typed.type_.is::<Sort<Value>>() else {
         return context.fits(typed.type_, make(wanted));
     };
-    at_most(found.level, 0, wanted.level, context.comparing().state_mut::<Facts, _>())
+    at_most(found.level, 0, wanted.level, context.comparing().state_mut::<Facts, _>())?;
+    match class_of(value(context, typed.term), context, &[]) {
+        Ok(class) if !class.belongs(wanted.class) => Err(Stop::Wrong("the class of a type is not one the sort holds")),
+        _ => Ok(()),
+    }
 }
 
 /// Elaborates a block into what the kernel is shown: a definition, or
@@ -244,6 +277,7 @@ fn defined(context: &mut Context<Elaborator>, name: &'static str, type_: Written
     if !context.state_mut::<Globals, _>().add(name, Global::Block { cell: block, type_: abstracted(type_, root).alone() }) {
         return Err(Stop::Wrong("a name stands for one thing"));
     }
+    context.state_mut::<Table<Cell, Ends>, _>().add(block, Ends(ending(expected)?));
     let body = match body {
         Some(body) => Some(context.type_of(body, Some(expected))?.term),
         None => {
@@ -349,16 +383,33 @@ fn write_universe(question: Type<Universe>, context: &mut Context<Elaborator>) -
         }
     };
     let above = make(Above { of: value(context, level) });
-    Ok(Elaborated { term: make(Sort { level }), type_: make(Sort { level: above }) })
+    Ok(Elaborated { term: make(Sort { class: question.of.class, level }), type_: make(Sort { class: None, level: above }) })
+}
+
+/// The binders of one function type with the kind stated on each.
+fn restated(term: Term, kind: Kind, first: bool) -> Term {
+    match term.is::<FunctionType<Term>>() {
+        Some(binder) if first || !binder.first => {
+            make(FunctionType { kind, result: Body::under(restated(binder.result.term(), kind, false)), ..binder })
+        }
+        _ => term,
+    }
 }
 
 fn write_arrow(question: Type<Arrow>, context: &mut Context<Elaborator>) -> Got<Elaborated> {
     let arrow = question.of;
     let (parameter, parameter_level) = type_written(context, arrow.parameter)?;
-    let local = Local { name: arrow.name, type_: value(context, parameter) };
+    let type_ = value(context, parameter);
+    let local = Local { name: arrow.name, type_, selects: selected(type_)? };
     let ((result, result_level), _) = context.bind(local, |context, _| type_written(context, arrow.result))?;
-    let term = make(FunctionType { parameter, result: Body::under(result) });
-    Ok(Elaborated { term, type_: make(Sort { level: make(Highest { left: parameter_level, right: result_level }) }) })
+    let stated = if arrow.ghost { Kind::Ghost } else { Kind::Runs };
+    let mut term: Term = make(FunctionType { kind: stated, first: arrow.first, mark: arrow.mark, parameter, result: Body::under(result) });
+    if arrow.first {
+        let whole = value(context, term).is::<FunctionType<Value>>().expect("a function type comes to one");
+        let kind = if arrow.ghost { Kind::Ghost } else { found_kind(whole, context, false)? };
+        term = restated(term, kind, true);
+    }
+    Ok(Elaborated { term, type_: make(Sort { class: None, level: make(Highest { left: parameter_level, right: result_level }) }) })
 }
 
 fn write_lambda(question: Type<Lambda>, context: &mut Context<Elaborator>) -> Got<Elaborated> {
@@ -368,7 +419,7 @@ fn write_lambda(question: Type<Lambda>, context: &mut Context<Elaborator>) -> Go
     let Some(expected) = whole.is::<FunctionType<Value>>() else {
         return Err(Stop::Wrong("a function is written where no function is expected"));
     };
-    let local = Local { name: question.of.name, type_: expected.parameter };
+    let local = Local { name: question.of.name, type_: expected.parameter, selects: selected(expected.parameter)? };
     let (body, _) = context.bind(local, |context, variable| context.type_of(question.of.body, Some(expected.result.given(variable))))?;
     Ok(Elaborated { term: make(Function { body: Body::under(body.term) }), type_: whole })
 }
@@ -422,7 +473,7 @@ fn write_cases(question: Type<Cases>, context: &mut Context<Elaborator>) -> Got<
     let natural = make(Natural);
     let on = context.type_of(cases.on, Some(natural))?;
     let zero = context.type_of(cases.zero, Some(expected))?;
-    let local = Local { name: cases.name, type_: natural };
+    let local = Local { name: cases.name, type_: natural, selects: TypeClass::UNKNOWN };
     let (successor, _) = context.bind(local, |context, _| context.type_of(cases.successor, Some(expected)))?;
     let result = quote(expected, context.state::<Scope<Local>, _>().depth());
     Ok(Elaborated { term: make(Match { on: on.term, result, zero: zero.term, successor: Body::under(successor.term) }), type_: expected })
@@ -495,7 +546,7 @@ fn find_natural(_: Find<Natural>, _: &mut Context<Elaborator>) -> Got<Term> {
 
 fn find_function(question: Find<FunctionType<Value>>, context: &mut Context<Elaborator>) -> Got<Term> {
     let function_type = question.type_;
-    let local = Local { name: "", type_: function_type.parameter };
+    let local = Local { name: "", type_: function_type.parameter, selects: selected(function_type.parameter)? };
     let (body, _) = context.bind(local, |context, variable| context.find(function_type.result.given(variable)))?;
     Ok(make(Function { body: Body::under(body) }))
 }
