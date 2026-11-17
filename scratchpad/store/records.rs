@@ -61,7 +61,6 @@ impl Question for FieldsOf {
     type Answer = Terms;
     type Subject = ();
     const NAME: &'static str = "fields of";
-    const IMPROVES: bool = true;
     fn subject(&self) {}
     /// The fields told before, and those told now that are new.
     fn join(first: Terms, second: Terms) -> Got<Terms> {

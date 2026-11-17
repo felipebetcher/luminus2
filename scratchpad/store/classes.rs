@@ -32,7 +32,7 @@ use std::rc::Rc;
 
 use crate::elaborator::{Cases, Elaborate, Elaborated, Pick, type_written};
 use crate::engine::{
-    App, Asked, Cx, Free, Got, Kind, Language, Node, Parts, Phase, Question, Reason, Rules, refuse, Stop, Term, Value, Variable, Waiting, cell, fresh, make,
+    App, Asked, Cx, Free, Got, Kind, Language, Node, Parts, Phase, Question, Rules, refuse, Stop, Term, Value, Variable, Waiting, cell, fresh, make,
 };
 use crate::program::{Program, apply, digits, lambda, named, sort};
 use crate::typing::{
@@ -358,7 +358,6 @@ impl Question for RuntimeOf {
     type Answer = Runtime;
     type Subject = Value;
     const NAME: &'static str = "runtime";
-    const VERB: &'static str = "tell the runtime of";
     fn subject(&self) -> Value {
         self.function
     }
@@ -532,12 +531,9 @@ fn held_at(at: At, held: Holding) -> Result<bool, Fault> {
     }
 }
 
-impl Reason for Fault {
-    fn says(&self) -> String {
-        Fault::says(*self).to_string()
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
+impl std::fmt::Display for Fault {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str(Fault::says(*self))
     }
 }
 

@@ -281,7 +281,6 @@ impl Question for LevelOf {
     type Answer = Term;
     type Subject = Term;
     const NAME: &'static str = "level of";
-    const VERB: &'static str = "give the level of";
     fn subject(&self) -> Term {
         self.of
     }

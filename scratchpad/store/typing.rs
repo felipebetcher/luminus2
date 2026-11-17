@@ -550,7 +550,6 @@ impl Question for BaseSort {
     type Answer = Value;
     type Subject = Value;
     const NAME: &'static str = "base sort";
-    const VERB: &'static str = "give the sort of";
     fn subject(&self) -> Value {
         self.of
     }
@@ -583,7 +582,6 @@ impl Question for IsSort {
     type Answer = bool;
     type Subject = Value;
     const NAME: &'static str = "is sort";
-    const VERB: &'static str = "tell a sort from";
     fn subject(&self) -> Value {
         self.of
     }
@@ -622,7 +620,6 @@ impl Question for Highest {
     type Answer = Value;
     type Subject = (Value, Value);
     const NAME: &'static str = "highest";
-    const VERB: &'static str = "join the levels";
     fn subject(&self) -> (Value, Value) {
         (self.left, self.right)
     }
@@ -643,7 +640,6 @@ impl Question for AtMost {
     type Answer = ();
     type Subject = (Value, Value);
     const NAME: &'static str = "at most";
-    const VERB: &'static str = "order the levels";
     fn subject(&self) -> (Value, Value) {
         (self.lower, self.upper)
     }
@@ -760,7 +756,6 @@ impl Question for Valid {
     type Answer = Vec<String>;
     type Subject = Term;
     const NAME: &'static str = "valid";
-    const VERB: &'static str = "check";
     const LAW: Law = Law::Every;
     fn subject(&self) -> Term {
         self.block

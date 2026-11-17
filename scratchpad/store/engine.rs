@@ -1592,28 +1592,24 @@ pub struct Refusal {
 impl Refusal {
     /// The reason, where it is of this type.
     pub fn is<R: Reason>(&self) -> Option<&R> {
-        self.reason.as_any().downcast_ref()
+        <dyn Reason>::as_any(&*self.reason).downcast_ref()
     }
 }
 
 impl std::fmt::Debug for Refusal {
     fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-        formatter.write_str(&self.reason.says())
+        std::fmt::Display::fmt(&self.reason, formatter)
     }
 }
 
-/// Why the law refuses: a type of a feature's own, which says it.
-pub trait Reason: 'static {
-    fn says(&self) -> String;
+/// Why the law refuses: a type of a feature's own that says it
+/// (`Display`), with what data it carries, or only what it says.
+pub trait Reason: std::fmt::Display + Any {
     #[doc(hidden)]
     fn as_any(&self) -> &dyn Any;
 }
 
-/// A reason with no data but what it says.
-impl Reason for &'static str {
-    fn says(&self) -> String {
-        self.to_string()
-    }
+impl<R: std::fmt::Display + Any> Reason for R {
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -1674,7 +1670,7 @@ enum On {
 /// That no rule answers a question for the kind of its subject.
 pub fn no_rule<Q: Question>(question: &Q) -> Stop {
     let core = core();
-    Stop::NoRule { question: Q::VERB, about: question.subject().forced(core).name(core) }
+    Stop::NoRule { question: Q::NAME, about: question.subject().forced(core).name(core) }
 }
 
 // ---------------------------------------------------------- the questions
@@ -1701,16 +1697,10 @@ pub trait Question: Clone + Eq + Hash + 'static {
     /// Its name, one in the program: what two rules are told apart by, and
     /// what it is known by beyond one run.
     const NAME: &'static str;
-    /// What a rule does, as a verb, for what the engine says.
-    const VERB: &'static str = Self::NAME;
     const LAW: Law = Law::One;
     /// Whether a rule hands back its piece with what asking about each
     /// part gave (`App::by_parts`), so that no part goes unanswered.
     const BY_PARTS: bool = false;
-    /// Whether a fact told of it may be improved by a later tell, which
-    /// its join makes another answer: an answer that read it is found
-    /// again once it is.
-    const IMPROVES: bool = false;
     fn subject(&self) -> Self::Subject;
     /// The answer where no rule names the subject's kind.
     fn otherwise<L: Language>(self, _: &mut Cx<L>) -> Got<Self::Answer> {
@@ -3373,9 +3363,8 @@ impl<L: Language> Cx<L> {
         let answers: &Answers<Q> = tables[table as usize].1.seen().downcast_ref().expect("the table of the question");
         let entry = &answers.entries[id as usize];
         if entry.how == How::Told {
-            if Q::IMPROVES {
-                read.push((IMPROVING | table, id));
-            }
+            // A later tell may join another answer to it.
+            read.push((IMPROVING | table, id));
             return;
         }
         let record = &entry.record;
