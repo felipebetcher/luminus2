@@ -16,13 +16,16 @@
 //! kernel's.
 
 use crate::engine::{
-    Body, Cell, Closure, Context, Environment, Feature, Got, List, Question, Scope, Stop, Table, Term, Value, Waiting, Written, Wrote,
-    cell, evaluate, fill, make, mentions, quote, rewrite, rule,
+    App, Asked, Body, Cell, Closure, Context, Environment, Got, Language, List, Numbered, Question, Rules, Scope, Stop, Table, Term, Value,
+    Waiting, Written, Wrote, cell, evaluate, fill, make, mentions, no_rule, quote, rewrite, write,
 };
 use crate::typing::{
-    Block, BlockOf, Call, Choose, Declared, Defined, Fits, Flag, Function, FunctionType, Instance, Match, Natural, Read, Successor, Types,
-    Zero, abstracted, comparisons, joined, sort_of_value,
+    Block, BlockOf, Call, Choose, Declared, Defined, Fits, Flag, Function, FunctionType, Instance, Lowest, Match, Natural, Raised, Read,
+    Sort, Successor, Types, Within, Zero, abstracted, comparisons, joined, sort_of_value,
 };
+
+/// The first number of the kinds of this file.
+const KINDS: u16 = crate::engine::FIRST_KIND + 3 * 32;
 
 // --------------------------------------------------------- what is written
 
@@ -54,7 +57,7 @@ pub struct Apply {
     pub argument: Written,
 }
 
-/// `Type`.
+/// `Type`. Its level is never written.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Universe;
 
@@ -104,38 +107,74 @@ pub struct Backwards {
     pub argument: Written,
 }
 
+impl Numbered for Name {
+    const KIND: u16 = KINDS + 0;
+}
 impl Wrote for Name {
     const NAME: &'static str = "name";
+}
+impl Numbered for Lambda {
+    const KIND: u16 = KINDS + 1;
 }
 impl Wrote for Lambda {
     const NAME: &'static str = "lambda";
 }
+impl Numbered for Arrow {
+    const KIND: u16 = KINDS + 2;
+}
 impl Wrote for Arrow {
     const NAME: &'static str = "arrow";
+}
+impl Numbered for Apply {
+    const KIND: u16 = KINDS + 3;
 }
 impl Wrote for Apply {
     const NAME: &'static str = "apply";
 }
+impl Numbered for Universe {
+    const KIND: u16 = KINDS + 4;
+}
 impl Wrote for Universe {
     const NAME: &'static str = "universe";
+}
+impl Numbered for Blank {
+    const KIND: u16 = KINDS + 5;
 }
 impl Wrote for Blank {
     const NAME: &'static str = "blank";
 }
+impl Numbered for Number {
+    const KIND: u16 = KINDS + 6;
+}
 impl Wrote for Number {
     const NAME: &'static str = "number";
+}
+impl Numbered for Cases {
+    const KIND: u16 = KINDS + 7;
 }
 impl Wrote for Cases {
     const NAME: &'static str = "cases";
 }
+impl Numbered for Pick {
+    const KIND: u16 = KINDS + 8;
+}
 impl Wrote for Pick {
     const NAME: &'static str = "pick";
+}
+impl Numbered for Found {
+    const KIND: u16 = KINDS + 9;
 }
 impl Wrote for Found {
     const NAME: &'static str = "found";
 }
+impl Numbered for Either {
+    const KIND: u16 = KINDS + 10;
+}
 impl Wrote for Either {
     const NAME: &'static str = "either";
+}
+impl Numbered for Backwards {
+    const KIND: u16 = KINDS + 11;
 }
 impl Wrote for Backwards {
     const NAME: &'static str = "backwards";
@@ -183,17 +222,25 @@ impl Question for Elaborate {
     const VERB: &'static str = "elaborate";
     /// A rule may make a cell for what is not known yet: no answer is
     /// given again.
-    const REMEMBERED: bool = false;
+    fn kept(&self) -> bool {
+        false
+    }
     fn subject(&self) -> Written {
         self.of
     }
-    fn answered(&self, elaborated: &Elaborated, context: &mut Context) -> Got<()> {
+}
+
+impl<L: Language> Asked<L> for Elaborate {
+    fn answered(&self, elaborated: &Elaborated, context: &mut Context<L>) -> Got<()> {
         match self.expected {
             Some(expected) if elaborated.type_ != expected => {
                 context.ask(Fits { subject: self.value(elaborated.term), found: elaborated.type_, expected, scope: self.types })
             }
             _ => Ok(()),
         }
+    }
+    fn otherwise(self, _: &mut Context<L>) -> Got<Self::Answer> {
+        Err(no_rule(&self))
     }
 }
 
@@ -209,9 +256,21 @@ impl Question for Find {
     type Subject = Value;
     type Answer = Term;
     const VERB: &'static str = "find";
-    const REMEMBERED: bool = false;
+    fn kept(&self) -> bool {
+        false
+    }
     fn subject(&self) -> Value {
         self.type_
+    }
+}
+
+/// A language that elaborates: it may search, as the kernel may not.
+pub trait Elaborates: Language {}
+
+/// Only a language that elaborates can ask what to find.
+impl<L: Elaborates> Asked<L> for Find {
+    fn otherwise(self, _: &mut Context<L>) -> Got<Self::Answer> {
+        Err(no_rule(&self))
     }
 }
 
@@ -259,11 +318,11 @@ pub type Blocks = Table<Cell, Block>;
 /// with no body a declared one. The name stands for the block from here
 /// on, inside its own body too. Where there is no term to hand on,
 /// nothing of the try is left.
-pub fn define(context: &mut Context, name: &'static str, type_: Written, body: Option<Written>) -> Got<Term> {
+pub fn define<L: Language>(context: &mut Context<L>, name: &'static str, type_: Written, body: Option<Written>) -> Got<Term> {
     context.attempt(|context| defined(context, name, type_, body))
 }
 
-fn defined(context: &mut Context, name: &'static str, type_: Written, body: Option<Written>) -> Got<Term> {
+fn defined<L: Language>(context: &mut Context<L>, name: &'static str, type_: Written, body: Option<Written>) -> Got<Term> {
     let made = context.state::<Unknowns>().place();
     let (block, root) = (cell(0), cell(0));
     let sites = context.state::<List<Site>>().place();
@@ -302,13 +361,13 @@ fn defined(context: &mut Context, name: &'static str, type_: Written, body: Opti
 }
 
 /// A name that stands for a term the kernel has a rule for.
-pub fn name(context: &mut Context, name: &'static str, term: Term, type_: Value) {
+pub fn name<L: Language>(context: &mut Context<L>, name: &'static str, term: Term, type_: Value) {
     context.state::<Globals>().add(name, Global::Built(Elaborated { term, type_ }));
 }
 
 /// The cell of a block, by its name.
 #[allow(dead_code, reason = "offered to the features' cases")]
-pub fn block(context: &mut Context, name: &'static str) -> Option<Cell> {
+pub fn block<L: Language>(context: &mut Context<L>, name: &'static str) -> Option<Cell> {
     match context.state::<Globals>().get(&name) {
         Some(Global::Block { cell, .. }) => Some(*cell),
         _ => None,
@@ -316,7 +375,7 @@ pub fn block(context: &mut Context, name: &'static str) -> Option<Cell> {
 }
 
 /// The reading of the block in work, and a new site of it.
-pub fn site(context: &mut Context) -> Got<(Term, u32)> {
+pub fn site<L: Language>(context: &mut Context<L>) -> Got<(Term, u32)> {
     let begun = *context.state::<List<Begun>>().last().ok_or(Stop::Wrong("no block is in work"))?;
     let sites = context.state::<List<Site>>();
     sites.push(Site);
@@ -324,21 +383,59 @@ pub fn site(context: &mut Context) -> Got<(Term, u32)> {
 }
 
 /// A cell for what is not known yet, here.
-fn unknown(context: &mut Context, depth: u32) -> Cell {
+fn unknown<L: Language>(context: &mut Context<L>, depth: u32) -> Cell {
     let cell = cell(depth);
     context.state::<Unknowns>().add(cell, Unknown);
     cell
 }
 
 /// The term of a type, and its sort.
-pub fn type_written(context: &mut Context, question: Elaborate) -> Got<(Term, Value)> {
+pub fn type_written<L: Language>(context: &mut Context<L>, question: Elaborate) -> Got<(Term, Value)> {
     let elaborated = context.ask(Elaborate { expected: None, ..question })?;
     Ok((elaborated.term, sort_of_value(context, elaborated.type_)?))
 }
 
 // ------------------------------------------------------------------ writing
 
-fn write_name(question: Elaborate, name: Name, context: &mut Context) -> Got<Elaborated> {
+/// The level of a `Type` written: with no levels, the one level.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LevelOf {
+    pub of: Written,
+}
+
+impl Question for LevelOf {
+    type Subject = Written;
+    type Answer = Term;
+    const VERB: &'static str = "give the level of";
+    fn subject(&self) -> Written {
+        self.of
+    }
+    fn kept(&self) -> bool {
+        false
+    }
+}
+
+impl<L: Language> Asked<L> for LevelOf {
+    fn otherwise(self, _: &mut Context<L>) -> Got<Term> {
+        Ok(make(Lowest))
+    }
+}
+
+/// A `Type` is the sort of a level, which is the sort one level above.
+fn write_universe<L: Language>(question: Elaborate, universe: Universe, context: &mut Context<L>) -> Got<Elaborated> {
+    let level = context.ask(LevelOf { of: write(universe) })?;
+    let within = in_work(context)?;
+    let above = context.ask(Raised { level: question.value(level), within })?;
+    Ok(Elaborated { term: make(Sort { level }), type_: make(Sort { level: above }) })
+}
+
+/// The block in work, as typing names it.
+pub fn in_work<L: Language>(context: &mut Context<L>) -> Got<Within> {
+    let begun = *context.state::<List<Begun>>().last().ok_or(Stop::Wrong("no block is in work"))?;
+    Ok(Within { block: begun.cell, root: begun.root })
+}
+
+fn write_name<L: Language>(question: Elaborate, name: Name, context: &mut Context<L>) -> Got<Elaborated> {
     if let Some(index) = question.names.entries().iter().rev().position(|&entry| entry == name.text) {
         let type_ = question.types.entry(index as u32).ok_or(Stop::Wrong("a name with no type"))?;
         return Ok(Elaborated { term: Term::variable(index as u32), type_ });
@@ -356,7 +453,7 @@ fn write_name(question: Elaborate, name: Name, context: &mut Context) -> Got<Ela
     }
 }
 
-fn write_arrow(question: Elaborate, arrow: Arrow, context: &mut Context) -> Got<Elaborated> {
+fn write_arrow<L: Language>(question: Elaborate, arrow: Arrow, context: &mut Context<L>) -> Got<Elaborated> {
     let (parameter, left) = type_written(context, question.of(arrow.parameter, None))?;
     let (inner, _) = question.bind(arrow.name, question.value(parameter))?;
     let (result, right) = type_written(context, inner.of(arrow.result, None))?;
@@ -364,7 +461,7 @@ fn write_arrow(question: Elaborate, arrow: Arrow, context: &mut Context) -> Got<
     Ok(Elaborated { term, type_: joined(context, left, right)? })
 }
 
-fn write_lambda(question: Elaborate, lambda: Lambda, context: &mut Context) -> Got<Elaborated> {
+fn write_lambda<L: Language>(question: Elaborate, lambda: Lambda, context: &mut Context<L>) -> Got<Elaborated> {
     let Some(whole) = question.expected else {
         return Err(Stop::Wrong("a function needs the type expected of it"));
     };
@@ -379,7 +476,7 @@ fn write_lambda(question: Elaborate, lambda: Lambda, context: &mut Context) -> G
 /// The argument of a call against the parameter. Where the two cannot be
 /// compared until a cell not known yet is filled, the argument is
 /// elaborated alone and the comparison is required of the block.
-fn argument(question: Elaborate, written: Written, parameter: Value, context: &mut Context) -> Got<Term> {
+fn argument<L: Language>(question: Elaborate, written: Written, parameter: Value, context: &mut Context<L>) -> Got<Term> {
     let against = context.attempt(|context| context.ask(question.of(written, Some(parameter))));
     let waits = match against {
         Err(Stop::Waits(cell)) => context.state::<Unknowns>().contains(&cell),
@@ -399,7 +496,7 @@ fn argument(question: Elaborate, written: Written, parameter: Value, context: &m
     }
 }
 
-fn write_apply(question: Elaborate, apply: Apply, context: &mut Context) -> Got<Elaborated> {
+fn write_apply<L: Language>(question: Elaborate, apply: Apply, context: &mut Context<L>) -> Got<Elaborated> {
     let function = context.ask(question.of(apply.function, None))?;
     let Some(function_type) = function.type_.is::<FunctionType<Value>>() else {
         return Err(Stop::Wrong("what is called is not a function"));
@@ -409,26 +506,26 @@ fn write_apply(question: Elaborate, apply: Apply, context: &mut Context) -> Got<
     Ok(Elaborated { term: make(Call { function: function.term, argument }), type_ })
 }
 
-fn write_backwards(question: Elaborate, backwards: Backwards, context: &mut Context) -> Got<Elaborated> {
+fn write_backwards<L: Language>(question: Elaborate, backwards: Backwards, context: &mut Context<L>) -> Got<Elaborated> {
     let apply = crate::engine::write(Apply { function: backwards.function, argument: backwards.argument });
     let right = context.ask(question.of(apply, None))?;
     let Some(call) = right.term.is::<Call<Term>>() else { return Ok(right) };
     Ok(Elaborated { term: make(Call { function: call.argument, argument: call.function }), type_: right.type_ })
 }
 
-fn write_blank(question: Elaborate, _: Blank, context: &mut Context) -> Got<Elaborated> {
+fn write_blank<L: Language>(question: Elaborate, _: Blank, context: &mut Context<L>) -> Got<Elaborated> {
     let Some(expected) = question.expected else {
         return Err(Stop::Wrong("a blank needs the type expected of it"));
     };
     Ok(Elaborated { term: Term::reference(unknown(context, question.types.depth())), type_: expected })
 }
 
-fn write_number(_: Elaborate, number: Number, _: &mut Context) -> Got<Elaborated> {
+fn write_number<L: Language>(_: Elaborate, number: Number, _: &mut Context<L>) -> Got<Elaborated> {
     let term = (0..number.value).fold(make(Zero), |of, _| make(Successor { of }));
     Ok(Elaborated { term, type_: make(Natural) })
 }
 
-fn write_cases(question: Elaborate, cases: Cases, context: &mut Context) -> Got<Elaborated> {
+fn write_cases<L: Language>(question: Elaborate, cases: Cases, context: &mut Context<L>) -> Got<Elaborated> {
     let Some(expected) = question.expected else {
         return Err(Stop::Wrong("cases need the type expected of them"));
     };
@@ -442,7 +539,7 @@ fn write_cases(question: Elaborate, cases: Cases, context: &mut Context) -> Got<
     Ok(Elaborated { term, type_: expected })
 }
 
-fn write_pick(question: Elaborate, pick: Pick, context: &mut Context) -> Got<Elaborated> {
+fn write_pick<L: Language>(question: Elaborate, pick: Pick, context: &mut Context<L>) -> Got<Elaborated> {
     let Some(expected) = question.expected else {
         return Err(Stop::Wrong("a pick needs the type expected of it"));
     };
@@ -453,7 +550,7 @@ fn write_pick(question: Elaborate, pick: Pick, context: &mut Context) -> Got<Ela
     Ok(Elaborated { term: make(Choose { flag: flag.term, result, off: off.term, on: on.term }), type_: expected })
 }
 
-fn write_found(question: Elaborate, _: Found, context: &mut Context) -> Got<Elaborated> {
+fn write_found<L: Elaborates>(question: Elaborate, _: Found, context: &mut Context<L>) -> Got<Elaborated> {
     let Some(expected) = question.expected else {
         return Err(Stop::Wrong("what is to be found needs the type expected of it"));
     };
@@ -461,19 +558,19 @@ fn write_found(question: Elaborate, _: Found, context: &mut Context) -> Got<Elab
     Ok(Elaborated { term, type_: expected })
 }
 
-fn write_either(question: Elaborate, either: Either, context: &mut Context) -> Got<Elaborated> {
+fn write_either<L: Language>(question: Elaborate, either: Either, context: &mut Context<L>) -> Got<Elaborated> {
     let first = context.attempt(|context| context.ask(question.of(either.first, question.expected)));
     first.or_else(|_| context.ask(question.of(either.second, question.expected)))
 }
 
-fn block_of(_: BlockOf, waiting: Waiting, context: &mut Context) -> Got<Option<Block>> {
+fn block_of<L: Language>(_: BlockOf, waiting: Waiting, context: &mut Context<L>) -> Got<Option<Block>> {
     Ok(context.state::<Blocks>().get(&waiting.cell).copied())
 }
 
 // --------------------------------------------------------------- comparing
 
 /// Fills a cell that is not known yet with what it is compared to.
-fn solve(cell: Cell, value: Value, context: &mut Context) -> Got<()> {
+fn solve<L: Language>(cell: Cell, value: Value, context: &mut Context<L>) -> Got<()> {
     if !context.state::<Unknowns>().contains(&cell) {
         return Err(Stop::Waits(cell));
     }
@@ -486,34 +583,34 @@ fn solve(cell: Cell, value: Value, context: &mut Context) -> Got<()> {
     fill(cell, value)
 }
 
-fn equal_unknown_and_other(_: crate::typing::Equal, pair: (Waiting, Value), context: &mut Context) -> Got<()> {
+fn equal_unknown_and_other<L: Language>(_: crate::typing::Equal, pair: (Waiting, Value), context: &mut Context<L>) -> Got<()> {
     solve(pair.0.cell, pair.1, context)
 }
 
-fn equal_other_and_unknown(_: crate::typing::Equal, pair: (Value, Waiting), context: &mut Context) -> Got<()> {
+fn equal_other_and_unknown<L: Language>(_: crate::typing::Equal, pair: (Value, Waiting), context: &mut Context<L>) -> Got<()> {
     solve(pair.1.cell, pair.0, context)
 }
 
-fn equal_unknowns(_: crate::typing::Equal, pair: (Waiting, Waiting), context: &mut Context) -> Got<()> {
+fn equal_unknowns<L: Language>(_: crate::typing::Equal, pair: (Waiting, Waiting), context: &mut Context<L>) -> Got<()> {
     let (left, right) = pair;
     solve(left.cell, right.value(), context).or_else(|_| solve(right.cell, left.value(), context))
 }
 
-fn equal_unknown_and_function(_: crate::typing::Equal, pair: (Waiting, Function<Value>), context: &mut Context) -> Got<()> {
+fn equal_unknown_and_function<L: Language>(_: crate::typing::Equal, pair: (Waiting, Function<Value>), context: &mut Context<L>) -> Got<()> {
     solve(pair.0.cell, make(pair.1), context)
 }
 
-fn equal_function_and_unknown(_: crate::typing::Equal, pair: (Function<Value>, Waiting), context: &mut Context) -> Got<()> {
+fn equal_function_and_unknown<L: Language>(_: crate::typing::Equal, pair: (Function<Value>, Waiting), context: &mut Context<L>) -> Got<()> {
     solve(pair.1.cell, make(pair.0), context)
 }
 
 // ----------------------------------------------------------------- finding
 
-fn find_natural(_: Find, _: Natural, _: &mut Context) -> Got<Term> {
+fn find_natural<L: Elaborates>(_: Find, _: Natural, _: &mut Context<L>) -> Got<Term> {
     Ok(make(Zero))
 }
 
-fn find_function(question: Find, function_type: FunctionType<Value>, context: &mut Context) -> Got<Term> {
+fn find_function<L: Elaborates>(question: Find, function_type: FunctionType<Value>, context: &mut Context<L>) -> Got<Term> {
     let (names, _) = question.names.bind("")?;
     let (types, variable) = question.types.bind(function_type.parameter)?;
     let body = context.ask(Find { type_: function_type.result.given(variable), names, types })?;
@@ -521,7 +618,7 @@ fn find_function(question: Find, function_type: FunctionType<Value>, context: &m
 }
 
 /// A value of any other type: the innermost open variable of the type.
-fn find_among_variables(question: Find, wanted: Value, context: &mut Context) -> Got<Term> {
+fn find_among_variables<L: Elaborates>(question: Find, wanted: Value, context: &mut Context<L>) -> Got<Term> {
     let types: Vec<Value> = question.types.entries().iter().rev().copied().collect();
     for (index, type_) in types.into_iter().enumerate() {
         let subject = evaluate(Term::variable(index as u32), question.types.environment());
@@ -534,29 +631,27 @@ fn find_among_variables(question: Find, wanted: Value, context: &mut Context) ->
 }
 
 /// The elaborator: its own rules, and the kernel's comparisons.
-pub fn elaborator() -> Feature {
-    let mut rules = vec![
-        rule(write_name),
-        rule(write_arrow),
-        rule(write_lambda),
-        rule(write_apply),
-        rule(write_backwards),
-        rule(write_blank),
-        rule(write_number),
-        rule(write_cases),
-        rule(write_pick),
-        rule(write_found),
-        rule(write_either),
-        rule(block_of),
-        rule(equal_unknown_and_other),
-        rule(equal_other_and_unknown),
-        rule(equal_unknowns),
-        rule(equal_unknown_and_function),
-        rule(equal_function_and_unknown),
-        rule(find_natural),
-        rule(find_function),
-        rule(find_among_variables),
-    ];
-    rules.extend(comparisons());
-    Feature { rules, ..Feature::default() }
+pub fn elaborator<L: Elaborates<Host = Elaborate>>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
+    app.add_plugin(comparisons)
+        .answer(write_name)
+        .answer(write_universe)
+        .answer(write_arrow)
+        .answer(write_lambda)
+        .answer(write_apply)
+        .answer(write_backwards)
+        .answer(write_blank)
+        .answer(write_number)
+        .answer(write_cases)
+        .answer(write_pick)
+        .answer(write_found)
+        .answer(write_either)
+        .answer(block_of)
+        .answer(equal_unknown_and_other)
+        .answer(equal_other_and_unknown)
+        .answer(equal_unknowns)
+        .answer(equal_unknown_and_function)
+        .answer(equal_function_and_unknown)
+        .answer(find_natural)
+        .answer(find_function)
+        .answer(find_among_variables)
 }

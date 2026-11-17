@@ -7,7 +7,14 @@
 //! expected (`Type::answered`), whichever rule gave it. `Equal` compares
 //! two values, `Fits` says whether a subject whose type was found fits
 //! the type expected. Typing never names a sort: it asks `BaseSort`,
-//! `Joined` and `IsSort`, which a universe answers.
+//! `Joined` and `IsSort`, and its own universe answers them.
+//!
+//! **The universe of the base** has one level, `Lowest`: a sort's sort is
+//! the sort one level above (`Raised`), a function type is of the sort of
+//! the highest of two levels (`Highest`), and a sort fits another where
+//! its level is at most the other's (`AtMost`). With one level each of
+//! these is trivial, and says so where no rule answers; a feature of
+//! levels answers them with levels of its own.
 //!
 //! A block is read under a reading: the block in work at an empty cell,
 //! its root, and an admitted block at the reading one site longer. When a
@@ -21,9 +28,12 @@
 //! Time: a rule is O(its parts).
 
 use crate::engine::{
-    Body, Cell, Closure, Context, Environment, Feature, Got, Handle, Parts, Phase, Question, Reference, Rule, Scope, Shaped, Step, Stop,
-    Table, Term, Value, Variable, Waiting, alike, evaluate, fill, fresh, make, rewrite, rule,
+    App, Asked, Body, Cell, Closure, Context, Environment, Got, Handle, Language, Numbered, Parts, Phase, Question, Reference, Rules,
+    Scope, Shaped, Step, StepRule, Stop, Table, Term, Value, Variable, Waiting, alike, evaluate, fill, fresh, make, no_rule, rewrite,
 };
+
+/// The first number of the kinds of this file.
+const KINDS: u16 = crate::engine::FIRST_KIND;
 
 // ---------------------------------------------------------------- the kinds
 
@@ -128,12 +138,20 @@ pub struct Declared<P: Phase> {
     pub type_: P,
 }
 
+impl<P: Phase> Numbered for FunctionType<P> {
+    const KIND: u16 = KINDS + 3 * 0 + P::PHASE;
+}
+
 impl<P: Phase> Shaped<P> for FunctionType<P> {
     const NAME: &'static str = "function type";
     type In<Q: Phase> = FunctionType<Q>;
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> FunctionType<Q> {
         FunctionType { first: self.first, parameter: parts.piece(self.parameter), result: parts.under(self.result) }
     }
+}
+
+impl<P: Phase> Numbered for Function<P> {
+    const KIND: u16 = KINDS + 3 * 1 + P::PHASE;
 }
 
 impl<P: Phase> Shaped<P> for Function<P> {
@@ -144,12 +162,20 @@ impl<P: Phase> Shaped<P> for Function<P> {
     }
 }
 
+impl<P: Phase> Numbered for Call<P> {
+    const KIND: u16 = KINDS + 3 * 2 + P::PHASE;
+}
+
 impl<P: Phase> Shaped<P> for Call<P> {
     const NAME: &'static str = "call";
     type In<Q: Phase> = Call<Q>;
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Call<Q> {
         Call { function: parts.used(self.function), argument: parts.piece(self.argument) }
     }
+}
+
+impl<P: Phase> Numbered for Read<P> {
+    const KIND: u16 = KINDS + 3 * 3 + P::PHASE;
 }
 
 impl<P: Phase> Shaped<P> for Read<P> {
@@ -160,12 +186,20 @@ impl<P: Phase> Shaped<P> for Read<P> {
     }
 }
 
+impl<P: Phase> Numbered for Instance<P> {
+    const KIND: u16 = KINDS + 3 * 4 + P::PHASE;
+}
+
 impl<P: Phase> Shaped<P> for Instance<P> {
     const NAME: &'static str = "instance";
     type In<Q: Phase> = Instance<Q>;
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Instance<Q> {
         Instance { under: parts.piece(self.under), site: self.site }
     }
+}
+
+impl<P: Phase> Numbered for Reading<P> {
+    const KIND: u16 = KINDS + 3 * 5 + P::PHASE;
 }
 
 impl<P: Phase> Shaped<P> for Reading<P> {
@@ -176,12 +210,20 @@ impl<P: Phase> Shaped<P> for Reading<P> {
     }
 }
 
+impl Numbered for Natural {
+    const KIND: u16 = KINDS + 3 * 6;
+}
+
 impl<P: Phase> Shaped<P> for Natural {
     const NAME: &'static str = "natural";
     type In<Q: Phase> = Natural;
     fn map<Q: Phase>(self, _: &mut impl Parts<P, Q>) -> Natural {
         self
     }
+}
+
+impl Numbered for Zero {
+    const KIND: u16 = KINDS + 3 * 7;
 }
 
 impl<P: Phase> Shaped<P> for Zero {
@@ -192,12 +234,20 @@ impl<P: Phase> Shaped<P> for Zero {
     }
 }
 
+impl<P: Phase> Numbered for Successor<P> {
+    const KIND: u16 = KINDS + 3 * 8 + P::PHASE;
+}
+
 impl<P: Phase> Shaped<P> for Successor<P> {
     const NAME: &'static str = "successor";
     type In<Q: Phase> = Successor<Q>;
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Successor<Q> {
         Successor { of: parts.piece(self.of) }
     }
+}
+
+impl<P: Phase> Numbered for Match<P> {
+    const KIND: u16 = KINDS + 3 * 9 + P::PHASE;
 }
 
 impl<P: Phase> Shaped<P> for Match<P> {
@@ -213,12 +263,20 @@ impl<P: Phase> Shaped<P> for Match<P> {
     }
 }
 
+impl Numbered for Flag {
+    const KIND: u16 = KINDS + 3 * 10;
+}
+
 impl<P: Phase> Shaped<P> for Flag {
     const NAME: &'static str = "flag";
     type In<Q: Phase> = Flag;
     fn map<Q: Phase>(self, _: &mut impl Parts<P, Q>) -> Flag {
         self
     }
+}
+
+impl Numbered for Off {
+    const KIND: u16 = KINDS + 3 * 11;
 }
 
 impl<P: Phase> Shaped<P> for Off {
@@ -229,12 +287,20 @@ impl<P: Phase> Shaped<P> for Off {
     }
 }
 
+impl Numbered for On {
+    const KIND: u16 = KINDS + 3 * 12;
+}
+
 impl<P: Phase> Shaped<P> for On {
     const NAME: &'static str = "on";
     type In<Q: Phase> = On;
     fn map<Q: Phase>(self, _: &mut impl Parts<P, Q>) -> On {
         self
     }
+}
+
+impl<P: Phase> Numbered for Choose<P> {
+    const KIND: u16 = KINDS + 3 * 13 + P::PHASE;
 }
 
 impl<P: Phase> Shaped<P> for Choose<P> {
@@ -245,6 +311,10 @@ impl<P: Phase> Shaped<P> for Choose<P> {
     }
 }
 
+impl<P: Phase> Numbered for Defined<P> {
+    const KIND: u16 = KINDS + 3 * 14 + P::PHASE;
+}
+
 impl<P: Phase> Shaped<P> for Defined<P> {
     const NAME: &'static str = "defined block";
     type In<Q: Phase> = Defined<Q>;
@@ -253,11 +323,49 @@ impl<P: Phase> Shaped<P> for Defined<P> {
     }
 }
 
+impl<P: Phase> Numbered for Declared<P> {
+    const KIND: u16 = KINDS + 3 * 15 + P::PHASE;
+}
+
 impl<P: Phase> Shaped<P> for Declared<P> {
     const NAME: &'static str = "declared block";
     type In<Q: Phase> = Declared<Q>;
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Declared<Q> {
         Declared { cell: self.cell, root: self.root, type_: parts.piece(self.type_) }
+    }
+}
+
+/// The type of the types of a level.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Sort<P: Phase> {
+    pub level: P,
+}
+
+/// The lowest level: in the language with no levels, the one level.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Lowest;
+
+impl<P: Phase> Numbered for Sort<P> {
+    const KIND: u16 = KINDS + 3 * 16 + P::PHASE;
+}
+
+impl<P: Phase> Shaped<P> for Sort<P> {
+    const NAME: &'static str = "sort";
+    type In<Q: Phase> = Sort<Q>;
+    fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Sort<Q> {
+        Sort { level: parts.piece(self.level) }
+    }
+}
+
+impl Numbered for Lowest {
+    const KIND: u16 = KINDS + 3 * 17;
+}
+
+impl<P: Phase> Shaped<P> for Lowest {
+    const NAME: &'static str = "lowest";
+    type In<Q: Phase> = Lowest;
+    fn map<Q: Phase>(self, _: &mut impl Parts<P, Q>) -> Lowest {
+        self
     }
 }
 
@@ -331,6 +439,11 @@ impl Question for Type {
     fn subject(&self) -> Term {
         self.of
     }
+    /// Only the type of what mentions no variable is remembered: shared
+    /// parts are found again by their shape.
+    fn kept(&self) -> bool {
+        self.scope == Scope::empty()
+    }
     /// A term that mentions no variable, against a type that mentions
     /// none, is typed with no variable open.
     fn alone(self) -> Type {
@@ -339,7 +452,10 @@ impl Question for Type {
             false => self,
         }
     }
-    fn answered(&self, found: &Value, context: &mut Context) -> Got<()> {
+}
+
+impl<L: Language> Asked<L> for Type {
+    fn answered(&self, found: &Value, context: &mut Context<L>) -> Got<()> {
         if found.reach() > self.scope.depth() {
             return Err(Stop::Wrong("a rule answered with a type that mentions a variable that is not open"));
         }
@@ -349,6 +465,9 @@ impl Question for Type {
             }
             _ => Ok(()),
         }
+    }
+    fn otherwise(self, _: &mut Context<L>) -> Got<Self::Answer> {
+        Err(no_rule(&self))
     }
 }
 
@@ -376,20 +495,23 @@ impl Question for Equal {
     fn subject(&self) -> (Value, Value) {
         (self.left, self.right)
     }
+}
+
+impl<L: Language> Asked<L> for Equal {
     /// Two values no rule compares: the same kind of piece with the same
     /// data, whose parts are the same.
-    fn otherwise(self, context: &mut Context) -> Got<()> {
+    fn otherwise(self, context: &mut Context<L>) -> Got<()> {
         alike(self.left, self.right, |left, right| same(context, left, right))
     }
 }
 
 /// Whether two values are the same.
-pub fn same(context: &mut Context, left: Value, right: Value) -> Got<()> {
+pub fn same<L: Language>(context: &mut Context<L>, left: Value, right: Value) -> Got<()> {
     compare(context, left, right, Relation::Same)
 }
 
 /// Whether two values are the same, or the left fits the right.
-pub fn compare(context: &mut Context, left: Value, right: Value, relation: Relation) -> Got<()> {
+pub fn compare<L: Language>(context: &mut Context<L>, left: Value, right: Value, relation: Relation) -> Got<()> {
     if left == right { Ok(()) } else { context.ask(Equal { left, right, relation }) }
 }
 
@@ -410,8 +532,11 @@ impl Question for Fits {
     fn subject(&self) -> (Value, Value) {
         (self.found, self.expected)
     }
+}
+
+impl<L: Language> Asked<L> for Fits {
     /// The two types bare, compared.
-    fn otherwise(self, context: &mut Context) -> Got<()> {
+    fn otherwise(self, context: &mut Context<L>) -> Got<()> {
         let (found, expected) = (bare(context, self.found)?, bare(context, self.expected)?);
         compare(context, found, expected, Relation::Fits)
     }
@@ -431,19 +556,22 @@ impl Question for Bare {
     fn subject(&self) -> Value {
         self.of
     }
-    fn otherwise(self, _: &mut Context) -> Got<Value> {
+}
+
+impl<L: Language> Asked<L> for Bare {
+    fn otherwise(self, _: &mut Context<L>) -> Got<Value> {
         Ok(self.of)
     }
 }
 
 /// A type with nothing a feature put on it.
-pub fn bare(context: &mut Context, type_: Value) -> Got<Value> {
+pub fn bare<L: Language>(context: &mut Context<L>, type_: Value) -> Got<Value> {
     context.ask(Bare { of: type_ })
 }
 
 /// The sort of a function type, from the sorts of its binder and its
 /// result.
-pub fn joined(context: &mut Context, left: Value, right: Value) -> Got<Value> {
+pub fn joined<L: Language>(context: &mut Context<L>, left: Value, right: Value) -> Got<Value> {
     let (left, right) = (bare(context, left)?, bare(context, right)?);
     context.ask(Joined { left, right })
 }
@@ -460,6 +588,12 @@ impl Question for BaseSort {
     const VERB: &'static str = "give the sort of";
     fn subject(&self) -> Value {
         self.of
+    }
+}
+
+impl<L: Language> Asked<L> for BaseSort {
+    fn otherwise(self, _: &mut Context<L>) -> Got<Self::Answer> {
+        Err(no_rule(&self))
     }
 }
 
@@ -480,6 +614,12 @@ impl Question for Joined {
     }
 }
 
+impl<L: Language> Asked<L> for Joined {
+    fn otherwise(self, _: &mut Context<L>) -> Got<Self::Answer> {
+        Err(no_rule(&self))
+    }
+}
+
 /// Whether a value is a sort: the type of types.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct IsSort {
@@ -493,7 +633,10 @@ impl Question for IsSort {
     fn subject(&self) -> Value {
         self.of
     }
-    fn otherwise(self, _: &mut Context) -> Got<bool> {
+}
+
+impl<L: Language> Asked<L> for IsSort {
+    fn otherwise(self, _: &mut Context<L>) -> Got<bool> {
         Ok(false)
     }
 }
@@ -509,12 +652,86 @@ impl Question for BlockOf {
     type Subject = Value;
     type Answer = Option<Block>;
     const VERB: &'static str = "find the block of";
-    const REMEMBERED: bool = false;
+    fn kept(&self) -> bool {
+        false
+    }
     fn subject(&self) -> Value {
         self.cell
     }
-    fn otherwise(self, _: &mut Context) -> Got<Option<Block>> {
+}
+
+impl<L: Language> Asked<L> for BlockOf {
+    fn otherwise(self, _: &mut Context<L>) -> Got<Option<Block>> {
         Ok(None)
+    }
+}
+
+/// The level one above a level, of a sort's sort, in the block in work.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Raised {
+    pub level: Value,
+    pub within: Within,
+}
+
+impl Question for Raised {
+    type Subject = Value;
+    type Answer = Value;
+    const VERB: &'static str = "raise";
+    fn subject(&self) -> Value {
+        self.level
+    }
+}
+
+/// With one level, the level above is the level.
+impl<L: Language> Asked<L> for Raised {
+    fn otherwise(self, _: &mut Context<L>) -> Got<Value> {
+        Ok(self.level)
+    }
+}
+
+/// The least level that is at least two others.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Highest {
+    pub left: Value,
+    pub right: Value,
+}
+
+impl Question for Highest {
+    type Subject = (Value, Value);
+    type Answer = Value;
+    const VERB: &'static str = "join the levels";
+    fn subject(&self) -> (Value, Value) {
+        (self.left, self.right)
+    }
+}
+
+/// With one level, the highest of two is either.
+impl<L: Language> Asked<L> for Highest {
+    fn otherwise(self, _: &mut Context<L>) -> Got<Value> {
+        Ok(self.left)
+    }
+}
+
+/// That one level is at most another.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct AtMost {
+    pub lower: Value,
+    pub upper: Value,
+}
+
+impl Question for AtMost {
+    type Subject = (Value, Value);
+    type Answer = ();
+    const VERB: &'static str = "order the levels";
+    fn subject(&self) -> (Value, Value) {
+        (self.lower, self.upper)
+    }
+}
+
+/// With one level, every level is at most every other.
+impl<L: Language> Asked<L> for AtMost {
+    fn otherwise(self, _: &mut Context<L>) -> Got<()> {
+        Ok(())
     }
 }
 
@@ -562,7 +779,7 @@ pub fn abstracted(term: Term, cell: Cell) -> Body {
 }
 
 /// Admits a block: types it, keeps its type and fills its cell.
-fn admit(node: Term, context: &mut Context) -> Got<Option<String>> {
+fn admit<L: Language>(node: Term, context: &mut Context<L>) -> Got<Option<String>> {
     let (cell, root, type_, body) = match (node.is::<Defined<Term>>(), node.is::<Declared<Term>>()) {
         (Some(block), _) => (block.cell, block.root, block.type_, Some(block.body)),
         (_, Some(block)) => (block.cell, block.root, block.type_, None),
@@ -584,13 +801,13 @@ fn admit(node: Term, context: &mut Context) -> Got<Option<String>> {
 }
 
 /// The sort of a type: that what stands for a type is one.
-pub fn sort_of(context: &mut Context, question: Type) -> Got<Value> {
+pub fn sort_of<L: Language>(context: &mut Context<L>, question: Type) -> Got<Value> {
     let found = context.ask(Type { expected: None, ..question })?;
     sort_of_value(context, found)
 }
 
 /// That the type found of what stands for a type is a sort.
-pub fn sort_of_value(context: &mut Context, found: Value) -> Got<Value> {
+pub fn sort_of_value<L: Language>(context: &mut Context<L>, found: Value) -> Got<Value> {
     let of = bare(context, found)?;
     match context.ask(IsSort { of })? {
         true => Ok(found),
@@ -600,13 +817,13 @@ pub fn sort_of_value(context: &mut Context, found: Value) -> Got<Value> {
 
 // ------------------------------------------------------------------ typing
 
-fn type_of_variable(question: Type, variable: Variable, _: &mut Context) -> Got<Value> {
+fn type_of_variable<L: Language>(question: Type, variable: Variable, _: &mut Context<L>) -> Got<Value> {
     question.scope.entry(variable.index).ok_or(Stop::Wrong("a variable that nothing binds"))
 }
 
 /// A mention of a block: of the block in work at its own reading, or of
 /// an admitted block at the reading one site longer.
-fn type_of_read(question: Type, read: Read<Term>, context: &mut Context) -> Got<Value> {
+fn type_of_read<L: Language>(question: Type, read: Read<Term>, context: &mut Context<L>) -> Got<Value> {
     let Some(reference) = read.definition.is::<Reference>() else {
         return Err(Stop::Wrong("what is read under an instance is no block"));
     };
@@ -625,11 +842,11 @@ fn type_of_read(question: Type, read: Read<Term>, context: &mut Context) -> Got<
     Ok(block.type_.given(instance))
 }
 
-fn block_of(_: BlockOf, waiting: Waiting, context: &mut Context) -> Got<Option<Block>> {
+fn block_of<L: Language>(_: BlockOf, waiting: Waiting, context: &mut Context<L>) -> Got<Option<Block>> {
     Ok(context.state::<Blocks>().get(&waiting.cell).copied())
 }
 
-fn type_of_function_type(question: Type, function_type: FunctionType<Term>, context: &mut Context) -> Got<Value> {
+fn type_of_function_type<L: Language>(question: Type, function_type: FunctionType<Term>, context: &mut Context<L>) -> Got<Value> {
     let parameter = sort_of(context, question.of(function_type.parameter, None))?;
     let (scope, _) = question.scope.bind(question.value(function_type.parameter))?;
     let result = sort_of(context, question.under(function_type.result.term(), scope, None))?;
@@ -637,7 +854,7 @@ fn type_of_function_type(question: Type, function_type: FunctionType<Term>, cont
 }
 
 /// A function has the type expected of it.
-fn type_of_function(question: Type, function: Function<Term>, context: &mut Context) -> Got<Value> {
+fn type_of_function<L: Language>(question: Type, function: Function<Term>, context: &mut Context<L>) -> Got<Value> {
     let Some(whole) = question.expected else {
         return Err(Stop::Wrong("a function is typed against the type expected of it"));
     };
@@ -649,7 +866,7 @@ fn type_of_function(question: Type, function: Function<Term>, context: &mut Cont
     Ok(whole)
 }
 
-fn type_of_call(question: Type, call: Call<Term>, context: &mut Context) -> Got<Value> {
+fn type_of_call<L: Language>(question: Type, call: Call<Term>, context: &mut Context<L>) -> Got<Value> {
     let function = context.ask(question.of(call.function, None))?;
     let Some(function_type) = function.is::<FunctionType<Value>>() else {
         return Err(Stop::Wrong("what is called is not a function"));
@@ -658,21 +875,21 @@ fn type_of_call(question: Type, call: Call<Term>, context: &mut Context) -> Got<
     Ok(function_type.result.given(question.value(call.argument)))
 }
 
-fn type_of_natural(_: Type, _: Natural, context: &mut Context) -> Got<Value> {
+fn type_of_natural<L: Language>(_: Type, _: Natural, context: &mut Context<L>) -> Got<Value> {
     context.ask(BaseSort { of: make(Natural) })
 }
 
-fn type_of_zero(_: Type, _: Zero, _: &mut Context) -> Got<Value> {
+fn type_of_zero<L: Language>(_: Type, _: Zero, _: &mut Context<L>) -> Got<Value> {
     Ok(make(Natural))
 }
 
-fn type_of_successor(question: Type, successor: Successor<Term>, context: &mut Context) -> Got<Value> {
+fn type_of_successor<L: Language>(question: Type, successor: Successor<Term>, context: &mut Context<L>) -> Got<Value> {
     let natural = make(Natural);
     context.ask(question.of(successor.of, Some(natural)))?;
     Ok(natural)
 }
 
-fn type_of_match(question: Type, matched: Match<Term>, context: &mut Context) -> Got<Value> {
+fn type_of_match<L: Language>(question: Type, matched: Match<Term>, context: &mut Context<L>) -> Got<Value> {
     sort_of(context, question.of(matched.result, None))?;
     let result = question.value(matched.result);
     let natural = make(Natural);
@@ -683,19 +900,19 @@ fn type_of_match(question: Type, matched: Match<Term>, context: &mut Context) ->
     Ok(result)
 }
 
-fn type_of_flag(_: Type, _: Flag, context: &mut Context) -> Got<Value> {
+fn type_of_flag<L: Language>(_: Type, _: Flag, context: &mut Context<L>) -> Got<Value> {
     context.ask(BaseSort { of: make(Flag) })
 }
 
-fn type_of_off(_: Type, _: Off, _: &mut Context) -> Got<Value> {
+fn type_of_off<L: Language>(_: Type, _: Off, _: &mut Context<L>) -> Got<Value> {
     Ok(make(Flag))
 }
 
-fn type_of_on(_: Type, _: On, _: &mut Context) -> Got<Value> {
+fn type_of_on<L: Language>(_: Type, _: On, _: &mut Context<L>) -> Got<Value> {
     Ok(make(Flag))
 }
 
-fn type_of_choose(question: Type, chosen: Choose<Term>, context: &mut Context) -> Got<Value> {
+fn type_of_choose<L: Language>(question: Type, chosen: Choose<Term>, context: &mut Context<L>) -> Got<Value> {
     sort_of(context, question.of(chosen.result, None))?;
     let result = question.value(chosen.result);
     context.ask(question.of(chosen.flag, Some(make(Flag))))?;
@@ -704,11 +921,52 @@ fn type_of_choose(question: Type, chosen: Choose<Term>, context: &mut Context) -
     Ok(result)
 }
 
+/// The sort of a sort is the sort one level above.
+fn type_of_sort<L: Language>(question: Type, sort: Sort<Term>, context: &mut Context<L>) -> Got<Value> {
+    let level = context.ask(Raised { level: question.value(sort.level), within: question.within })?;
+    Ok(make(Sort { level }))
+}
+
+fn type_of_lowest<L: Language>(_: Type, _: Lowest, _: &mut Context<L>) -> Got<Value> {
+    Err(Stop::Wrong("a level is no term with a type"))
+}
+
+fn is_sort<L: Language>(_: IsSort, _: Sort<Value>, _: &mut Context<L>) -> Got<bool> {
+    Ok(true)
+}
+
+/// A type the language gives is of the lowest sort.
+fn base_sort<L: Language>(_: BaseSort, _: Value, _: &mut Context<L>) -> Got<Value> {
+    Ok(make(Sort { level: make(Lowest) }))
+}
+
+/// A function type is of the sort of the highest of its binder's level and
+/// its result's.
+fn joined_sorts<L: Language>(_: Joined, sorts: (Sort<Value>, Sort<Value>), context: &mut Context<L>) -> Got<Value> {
+    let level = context.ask(Highest { left: sorts.0.level, right: sorts.1.level })?;
+    Ok(make(Sort { level }))
+}
+
+/// Two sorts are one where their levels are; one fits another where its
+/// level is at most the other's.
+fn equal_sorts<L: Language>(question: Equal, sorts: (Sort<Value>, Sort<Value>), context: &mut Context<L>) -> Got<()> {
+    let (left, right) = sorts;
+    context.ask(AtMost { lower: left.level, upper: right.level })?;
+    match question.relation {
+        Relation::Fits => Ok(()),
+        Relation::Same => context.ask(AtMost { lower: right.level, upper: left.level }),
+    }
+}
+
 // --------------------------------------------------------------- comparing
 
 /// Two function types are one binder for binder; one fits another by its
 /// result.
-fn equal_function_types(question: Equal, types: (FunctionType<Value>, FunctionType<Value>), context: &mut Context) -> Got<()> {
+fn equal_function_types<L: Language>(
+    question: Equal,
+    types: (FunctionType<Value>, FunctionType<Value>),
+    context: &mut Context<L>,
+) -> Got<()> {
     let (left, right) = types;
     if left.first != right.first {
         return Err(Stop::Wrong("the two function types differ in where a function begins"));
@@ -719,20 +977,20 @@ fn equal_function_types(question: Equal, types: (FunctionType<Value>, FunctionTy
 }
 
 /// Two functions are the same where they give the same for a variable.
-fn equal_functions(_: Equal, functions: (Function<Value>, Function<Value>), context: &mut Context) -> Got<()> {
+fn equal_functions<L: Language>(_: Equal, functions: (Function<Value>, Function<Value>), context: &mut Context<L>) -> Got<()> {
     let (left, right) = functions;
     let variable = fresh(left.body, right.body)?;
     same(context, left.body.given(variable), right.body.given(variable))
 }
 
 /// A function is the same as what gives the same when it is called.
-fn equal_function_and_other(_: Equal, pair: (Function<Value>, Value), context: &mut Context) -> Got<()> {
+fn equal_function_and_other<L: Language>(_: Equal, pair: (Function<Value>, Value), context: &mut Context<L>) -> Got<()> {
     let (function, other) = pair;
     let variable = fresh(function.body, other)?;
     same(context, function.body.given(variable), make(Call { function: other, argument: variable }))
 }
 
-fn equal_other_and_function(_: Equal, pair: (Value, Function<Value>), context: &mut Context) -> Got<()> {
+fn equal_other_and_function<L: Language>(_: Equal, pair: (Value, Function<Value>), context: &mut Context<L>) -> Got<()> {
     let (other, function) = pair;
     let variable = fresh(other, function.body)?;
     same(context, make(Call { function: other, argument: variable }), function.body.given(variable))
@@ -741,7 +999,7 @@ fn equal_other_and_function(_: Equal, pair: (Value, Function<Value>), context: &
 /// Two mentions that do not unfold are one where they are of one block
 /// and read it at one reading, or the block has no body: nothing of it
 /// depends on the reading.
-fn equal_reads(_: Equal, reads: (Read<Value>, Read<Value>), context: &mut Context) -> Got<()> {
+fn equal_reads<L: Language>(_: Equal, reads: (Read<Value>, Read<Value>), context: &mut Context<L>) -> Got<()> {
     let (left, right) = reads;
     same(context, left.definition, right.definition)?;
     if context.ask(BlockOf { cell: left.definition })?.is_some_and(|block| block.declared) {
@@ -751,43 +1009,50 @@ fn equal_reads(_: Equal, reads: (Read<Value>, Read<Value>), context: &mut Contex
 }
 
 /// How two values of the language are compared, where part by part is
-/// not the answer: the same for every set of rules.
-pub fn comparisons() -> Vec<Rule> {
-    vec![
-        rule(equal_function_types),
-        rule(equal_functions),
-        rule(equal_function_and_other),
-        rule(equal_other_and_function),
-        rule(equal_reads),
-    ]
+/// not the answer: the same in every language.
+pub fn comparisons<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
+    app.answer(equal_function_types)
+        .answer(equal_functions)
+        .answer(equal_function_and_other)
+        .answer(equal_other_and_function)
+        .answer(equal_reads)
+        .answer(equal_sorts)
+        .answer(is_sort)
+        .answer(base_sort)
+        .answer(joined_sorts)
 }
 
-/// Typing in the kernel: what is valid.
-pub fn kernel() -> Feature {
-    let mut rules = vec![
-        rule(type_of_variable),
-        rule(type_of_read),
-        rule(block_of),
-        rule(type_of_function_type),
-        rule(type_of_function),
-        rule(type_of_call),
-        rule(type_of_natural),
-        rule(type_of_zero),
-        rule(type_of_successor),
-        rule(type_of_match),
-        rule(type_of_flag),
-        rule(type_of_off),
-        rule(type_of_on),
-        rule(type_of_choose),
-    ];
-    rules.extend(comparisons());
-    let steps = vec![
+/// How the language computes.
+fn steps() -> Vec<StepRule> {
+    vec![
         Step::rule(call_of_function),
         Step::rule(read_of_block),
         Step::rule(match_of_zero),
         Step::rule(match_of_successor),
         Step::rule(choose_of_off),
         Step::rule(choose_of_on),
-    ];
-    Feature { rules, steps, checks: vec![admit] }
+    ]
+}
+
+/// Typing in the kernel: what is valid.
+pub fn kernel<L: Language<Host = Type>>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
+    app.add_plugin(comparisons)
+        .answer(type_of_variable)
+        .answer(type_of_read)
+        .answer(block_of)
+        .answer(type_of_function_type)
+        .answer(type_of_function)
+        .answer(type_of_call)
+        .answer(type_of_natural)
+        .answer(type_of_zero)
+        .answer(type_of_successor)
+        .answer(type_of_match)
+        .answer(type_of_flag)
+        .answer(type_of_off)
+        .answer(type_of_on)
+        .answer(type_of_choose)
+        .answer(type_of_sort)
+        .answer(type_of_lowest)
+        .steps(steps)
+        .check(admit)
 }

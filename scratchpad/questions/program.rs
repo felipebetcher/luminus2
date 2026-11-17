@@ -2,9 +2,11 @@
 //! it hands on through the kernel. What each feature found of an
 //! admitted block is shown beside it.
 
-use crate::elaborator::{Apply, Arrow, Backwards, Blank, Found, Lambda, Name, Number, Universe, block, define, name};
-use crate::engine::{Cell, Context, Stop, Term, Written, cell, make, write};
-use crate::typing::{BaseSort, Declared, Defined, Flag, Natural};
+use crate::elaborator::{
+    Apply, Arrow, Backwards, Blank, Elaborate, Elaborates, Found, Lambda, Name, Number, Universe, block, define, name,
+};
+use crate::engine::{Cell, Context, Language, Stop, Term, Written, cell, make, write};
+use crate::typing::{BaseSort, Declared, Defined, Flag, Natural, Type};
 
 pub fn said(stop: Stop) -> String {
     match stop {
@@ -37,15 +39,15 @@ pub fn function(binders: &[(&'static str, Written)], result: Written) -> Written
     binders.iter().enumerate().rev().fold(result, binder)
 }
 
-/// The elaborator and the kernel, each a context of its own set of rules.
-pub struct Program {
-    pub elaborator: Context,
-    pub kernel: Context,
+/// The elaborator and the kernel, each a context of its own language.
+pub struct Program<E: Elaborates<Host = Elaborate>, K: Language<Host = Type>> {
+    pub elaborator: Context<E>,
+    pub kernel: Context<K>,
 }
 
-impl Program {
-    pub fn new() -> Program {
-        let mut program = Program { elaborator: Context::new("elaborator"), kernel: Context::new("kernel") };
+impl<E: Elaborates<Host = Elaborate>, K: Language<Host = Type>> Program<E, K> {
+    pub fn new() -> Self {
+        let mut program = Program { elaborator: Context::new(), kernel: Context::new() };
         for (text, type_) in [("Natural", make(Natural)), ("Flag", make(Flag))] {
             let sort = program.elaborator.ask(BaseSort { of: type_ }).unwrap_or_else(|stop| panic!("`{text}` has a sort: {}", said(stop)));
             name(&mut program.elaborator, text, make_term(type_), sort);
@@ -80,7 +82,7 @@ impl Program {
     /// Shows the kernel a block written by hand, with no elaborator: its
     /// type and its body, given the reading of the block itself.
     #[allow(dead_code, reason = "offered to the features' cases")]
-    pub fn by_hand(&mut self, text: &str, block: impl FnOnce(&mut Program, Term) -> (Term, Option<Term>)) {
+    pub fn by_hand(&mut self, text: &str, block: impl FnOnce(&mut Self, Term) -> (Term, Option<Term>)) {
         let (cell, root) = (cell(0), cell(0));
         let (type_, body) = block(self, Term::reference(root));
         let node = match body {
@@ -108,8 +110,8 @@ fn make_term(value: crate::engine::Value) -> Term {
 }
 
 /// The elaborator's own cases: what the language with no feature shows.
-pub fn cases() {
-    let mut program = Program::new();
+pub fn cases<E: Elaborates<Host = Elaborate>, K: Language<Host = Type>>() {
+    let mut program = Program::<E, K>::new();
     let natural = || named("Natural");
     let blank = || write(Blank);
     println!();

@@ -1,43 +1,63 @@
 //! A prototype of the compiler's rules as plain functions:
 //! `rustc --edition 2024 -O main.rs && ./main`.
 //!
-//! `engine.rs` is what every feature shares. A feature is a file of
-//! plain functions: `typing.rs` is the base language and what is valid of
-//! it, `universe.rs` a universe with one sort, `elaborator.rs` how to
-//! arrive at a term. This file is the one place that lists the features
-//! of the kernel and of the elaborator, and the cases each shows.
-//! `program.rs` runs a program through the two; `direct.rs` is a checker
-//! with no rules, to measure against.
+//! `engine.rs` is what every feature shares. A feature is a file of plain
+//! functions, and a plugin function that gives a language its rules, as a
+//! Bevy plugin gives an app its systems: `typing.rs` is the base language
+//! and what is valid of it, `elaborator.rs` how to arrive at a term. This
+//! file is the one place that lists, for each language, its plugins, and
+//! the cases each feature shows. `program.rs` runs a program through the
+//! two languages; `direct.rs` is a checker with no rules, to measure
+//! against.
 
-mod classes;
 mod direct;
 mod elaborator;
 mod engine;
-mod levels;
 mod program;
 mod typing;
 
 use std::rc::Rc;
 use std::time::Instant;
 
-use engine::{Body, Cell, Context, Engine, Feature, Got, Step, Term, Value, asked, cell, make, rule};
-use typing::{Call, Defined, Equal, Flag, Function, FunctionType, Instance, Natural, Off, Read, Type, Zero};
+use elaborator::{Elaborate, Elaborates};
+use engine::{App, Body, Cell, Context, Engine, Got, Language, Rules, Step, Term, Value, asked, cell, make};
+use typing::{Call, Defined, Flag, Function, FunctionType, Instance, Natural, Off, Read, Type, Zero};
 
-/// The features of the kernel and of the elaborator, in the order their
-/// checks run.
-fn engine() -> Engine {
-    let built = Engine::new(vec![
-        ("kernel", vec![typing::kernel(), classes::kernel(), levels::kernel()]),
-        ("elaborator", vec![elaborator::elaborator(), classes::elaborator(), levels::elaborator()]),
-    ]);
-    built.unwrap_or_else(|faults| panic!("the rules are refused: {:?}", faults.0))
+/// What is valid: the kernel's language.
+pub struct Kernel;
+
+impl Language for Kernel {
+    type Host = Type;
+    type Found = ();
+    fn build() -> impl Rules<Self> {
+        App::new().add_plugin(typing::kernel)
+    }
 }
+
+/// How to arrive at a term: the elaborator's language.
+pub struct Elaborator;
+
+impl Language for Elaborator {
+    type Host = Elaborate;
+    type Found = ();
+    fn build() -> impl Rules<Self> {
+        App::new().add_plugin(elaborator::elaborator)
+    }
+}
+
+impl Elaborates for Elaborator {}
 
 /// The cases of each feature.
 fn cases() {
-    engine().run(levels::cases);
-    engine().run(classes::cases);
-    engine().run(program::cases);
+    engine().run(program::cases::<Elaborator, Kernel>);
+}
+
+fn engine() -> Engine {
+    let built = Engine::new(engine::steps::<Kernel>());
+    let built = built.unwrap_or_else(|faults| panic!("the rules are refused: {:?}", faults.0));
+    let faults = built.run(|| [engine::faults::<Kernel>(), engine::faults::<Elaborator>()].concat());
+    assert!(faults.is_empty(), "the rules are refused: {faults:?}");
+    built
 }
 
 fn runs() -> bool {
@@ -46,28 +66,30 @@ fn runs() -> bool {
 
 // ------------------------------------------------- rules that are refused
 
+/// A language given the base and one rule more that answers what a rule
+/// of the base answers.
+struct Twice;
+
+fn types_zero<L: Language>(_: Type, _: Zero, _: &mut Context<L>) -> Got<Value> {
+    Ok(make(Natural))
+}
+
+impl Language for Twice {
+    type Host = Type;
+    type Found = ();
+    fn build() -> impl Rules<Self> {
+        App::new().add_plugin(typing::kernel).answer(types_zero)
+    }
+}
+
 fn the_faults() {
-    fn types_zero(_: Type, _: Zero, _: &mut Context) -> Got<Value> {
-        Ok(make(Natural))
-    }
-    fn zero_and_other(_: Equal, _: (Zero, Value), _: &mut Context) -> Got<()> {
-        Ok(())
-    }
-    fn other_and_natural(_: Equal, _: (Value, Natural), _: &mut Context) -> Got<()> {
-        Ok(())
-    }
     fn call_of_anything(step: Step<Call<Value>, Value>) -> Value {
         step.made
     }
-    let refused = |feature: Feature| match Engine::new(vec![("kernel", vec![feature])]) {
-        Ok(_) => "built".to_string(),
-        Err(faults) => faults.0.join("; "),
-    };
     println!();
     println!("== RULES THAT CANNOT STAND are refused when the engine is built");
-    println!("{}", refused(Feature { rules: vec![rule(types_zero), rule(types_zero)], ..Feature::default() }));
-    println!("{}", refused(Feature { rules: vec![rule(zero_and_other), rule(other_and_natural)], ..Feature::default() }));
-    println!("{}", refused(Feature { steps: vec![Step::rule(call_of_anything)], ..Feature::default() }));
+    println!("{}", engine().run(|| engine::faults::<Twice>().join("; ")));
+    println!("{}", Engine::new(vec![Step::rule(call_of_anything)]).err().map_or("built".to_string(), |faults| faults.0.join("; ")));
 }
 
 // ---------------------------------------------------------------- how fast
@@ -229,7 +251,7 @@ fn the_speed() {
             let (block, root) = (cell(0), cell(0));
             let (body, type_) = bound(&mut Ruled { root, constants: Vec::new() }, 14);
             building = start.elapsed().as_secs_f64();
-            let mut kernel = Context::new("kernel");
+            let mut kernel = Context::<Kernel>::new();
             let node = make(Defined { cell: block, root, type_, body });
             let time = timed(|| kernel.check(node).is_ok());
             questions = asked();
@@ -257,7 +279,7 @@ fn the_speed() {
     });
     let rules_time = best(3, || {
         engine().run(|| {
-            let mut kernel = Context::new("kernel");
+            let mut kernel = Context::<Kernel>::new();
             let (block, root) = (cell(0), cell(0));
             let (body, type_) = both(&mut Ruled { root, constants: Vec::new() });
             assert!(kernel.check(make(Defined { cell: block, root, type_, body })).is_ok());
