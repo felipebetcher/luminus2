@@ -71,8 +71,9 @@ impl<E: Language, K: Language> Program<E, K> {
     /// Shows one block and what came of it. Where the kernel refuses it,
     /// the elaborator takes it back too.
     pub fn block(&mut self, text: &str, name: &'static str, type_: Term, body: Option<Term>) {
+        let before = crate::engine::ran();
         let verdict = self.verdict(name, type_, body);
-        println!("{text}\n      -> {verdict}");
+        println!("{text}\n      -> {verdict}{}", rules_run(before));
     }
 
     /// What came of one block.
@@ -116,6 +117,7 @@ impl<E: Language, K: Language> Program<E, K> {
     #[allow(dead_code, reason = "offered to the features' cases")]
     pub fn by_hand(&mut self, text: &str, block: impl FnOnce(&mut Self, Term) -> (Term, Option<Term>)) -> Cell {
         let (cell, root) = (cell(0), cell(0));
+        let before = crate::engine::ran();
         let (type_, body) = block(self, Term::reference(root));
         let node = match body {
             Some(body) => make(Defined { cell, root, type_, body }),
@@ -125,8 +127,16 @@ impl<E: Language, K: Language> Program<E, K> {
             Ok(found) => admitted(&found),
             Err(stop) => format!("refused by the kernel: {}", said(stop)),
         };
-        println!("{text}\n      -> {verdict}");
+        println!("{text}\n      -> {verdict}{}", rules_run(before));
         cell
+    }
+}
+
+/// How many rules ran for a block, where `COUNT_RULES` asks for it.
+fn rules_run(before: u64) -> String {
+    match std::env::var_os("COUNT_RULES") {
+        Some(_) => format!(" [{} rules run]", crate::engine::ran() - before),
+        None => String::new(),
     }
 }
 

@@ -13,6 +13,7 @@
 #![recursion_limit = "512"]
 
 mod classes;
+mod derived;
 mod direct;
 mod elaborator;
 mod engine;

@@ -835,6 +835,8 @@ pub struct Core {
     /// each time, and is not given again.
     made: Flag<u64>,
     asked: Flag<u64>,
+    /// How many times a rule was run for an answer not found.
+    ran: Flag<u64>,
     /// The frozen store this one is over, where it is.
     base: Option<std::sync::Arc<Base>>,
 }
@@ -865,6 +867,7 @@ impl Core {
             stack: Flag::new(0),
             made: Flag::new(0),
             asked: Flag::new(0),
+            ran: Flag::new(0),
             base: None,
         }
     }
@@ -3256,10 +3259,8 @@ impl<L: Language> Cx<L> {
         if TypeId::of::<Q>() == TypeId::of::<Unfold>() {
             // The engine's own part of a step comes before any rule's.
             let unfold: Unfold = unsafe { std::mem::transmute_copy(&question) };
-            let value = force(core, unfold.of);
-            if let Some(stepped) = self.taken(value)? {
-                return Ok(unsafe { std::mem::transmute_copy(&Some(stepped)) });
-            }
+            let stepped = self.unfold(unfold.of)?;
+            return Ok(unsafe { std::mem::transmute_copy(&stepped) });
         }
         let (table, id) = self.entry_of(question)?;
         Ok(self.answers::<Q>(table).entries[id as usize].answer.clone().expect("an answer found"))
@@ -3501,26 +3502,32 @@ impl<L: Language> Cx<L> {
         self.scope.depth()
     }
 
-    /// What a value comes to, taking every step it takes, in a loop: its
-    /// weak head.
-    pub fn head(&mut self, value: Value) -> Got<Value> {
+    /// The one step a value takes (`Unfold`): a cell filled since it was
+    /// made steps to what fills it; then the engine's own part of a step;
+    /// then, where a rule may say what a value of its kind steps to, the
+    /// rules. Each step is spent of the bound (`Tuning::steps`).
+    fn unfold(&mut self, of: Value) -> Got<Option<Value>> {
         let core = core();
-        let mut value = force(core, value);
-        while let Some(next) = self.step(value)? {
+        let value = force(core, of);
+        if value != of {
+            return Ok(Some(value));
+        }
+        let stepped = match self.taken(value)? {
+            Some(stepped) => Some(stepped),
+            None if self.unfolds(value) => {
+                let (table, id) = self.entry_of(Unfold { of: value })?;
+                self.answers::<Unfold>(table).entries[id as usize].answer.expect("an answer found")
+            }
+            None => None,
+        };
+        if stepped.is_some() {
             let spent = core.spent.get() + 1;
             if spent > core.tuning.get().steps {
                 return Err(Stop::Bound(Limit::Steps));
             }
             core.spent.set(spent);
-            value = force(core, next);
         }
-        Ok(value)
-    }
-
-    /// The one step a value takes, where it takes one (`Unfold`).
-    fn step(&mut self, value: Value) -> Got<Option<Value>> {
-        let value = force(core(), value);
-        if self.unfolds(value) { self.ask(Unfold { of: value }) } else { self.taken(value) }
+        Ok(stepped)
     }
 
     /// The engine's own part of a step, before any rule's: a variable a
@@ -3788,6 +3795,7 @@ impl<L: Language> Cx<L> {
             return Err(Stop::Bound(Limit::Stack));
         }
         let mut assumed = question.assumed();
+        core.ran.set(core.ran.get() + 1);
         loop {
             self.open();
             let answers = self.answers::<Q>(table);
@@ -4184,4 +4192,9 @@ impl Frozen {
 /// How many questions were asked in this run.
 pub fn asked() -> u64 {
     core().asked.get()
+}
+
+/// How many times a rule was run in this run, for an answer not found.
+pub fn ran() -> u64 {
+    core().ran.get()
 }
