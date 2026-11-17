@@ -1,6 +1,6 @@
 (* What each theorem of this directory rests on. Each prints "Closed
    under the global context": no axiom, nothing admitted. *)
-From Proof Require Import Runs Features Listing.
+From Proof Require Import Runs Features Listing Readers.
 
 Print Assumptions runs_agree.
 Print Assumptions extension.
@@ -11,3 +11,6 @@ Print Assumptions same_key_first_answers.
 Print Assumptions every_depends_on_order.
 Print Assumptions every_stop_depends_on_order.
 Print Assumptions outcomes_order_free.
+Print Assumptions two_readers.
+Print Assumptions stable_is_needed.
+Print Assumptions postponed_is_needed.
