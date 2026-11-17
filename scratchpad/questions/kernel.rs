@@ -36,9 +36,8 @@
 use std::rc::Rc;
 
 use crate::engine::{
-    Cell, Closure, Comparing, Context, Entry, Environment, Equal, Fit, Free, Got, Has, Law, List, Map, Never, Parts, Phase, Reaches,
-    Reference, Relation, Rule, Scope, Shaped, Step, StepRule, Stop, Table, Term, Type, Value, Variable, Waiting, evaluate, fill, fresh,
-    make,
+    Cell, Closure, Comparing, Context, Entry, Environment, Equal, Fit, Free, Got, Law, Lends, List, Map, Parts, Phase, Reaches, Reference,
+    Relation, Rule, Scope, Shaped, Step, StepRule, Stop, Table, Term, Type, Value, Variable, Waiting, evaluate, fill, fresh, make,
 };
 use crate::levels::{
     Above, Declarations, Declared, Facts, Highest, Lowest, Mention, Ranks, Statements, abstracted, at_most, parts, sites, state,
@@ -297,15 +296,11 @@ pub fn steps() -> Vec<StepRule> {
 
 /// Two sorts are one where their classes are and their levels are; one
 /// fits another where its level is at most the other's.
-fn equal_sorts<L: Law, F>(question: Equal<Sort<Value>, Sort<Value>>, context: &mut Comparing<L>) -> Got<()>
-where
-    L::Compared: Has<Facts, F>,
-{
+fn equal_sorts(question: Equal<Sort<Value>, Sort<Value>>, facts: &mut Facts) -> Got<()> {
     let (left, right) = (question.left, question.right);
     if left.class != right.class {
         return Err(Stop::Wrong("the two sorts select different classes"));
     }
-    let facts = context.state_mut::<Facts, _>();
     at_most(left.level, 0, right.level, facts)?;
     match question.relation {
         Relation::Fits => Ok(()),
@@ -347,13 +342,13 @@ fn equal_other_and_function<L: Law>(question: Equal<Value, Function<Value>>, con
 /// Two mentions that do not unfold are one where they are of one block
 /// and read it at one instance, or the block has no body: its levels are
 /// irrelevant.
-fn equal_reads<L: Law, D>(question: Equal<Read<Value>, Read<Value>>, context: &mut Comparing<L>) -> Got<()>
+fn equal_reads<L: Law, D: 'static>(question: Equal<Read<Value>, Read<Value>>, context: &mut Comparing<L>) -> Got<()>
 where
-    L::Compared: Has<Declarations, D>,
+    Comparing<L>: Lends<Declarations, D>,
 {
     let (left, right) = (question.left, question.right);
     context.same(left.definition, right.definition)?;
-    let declared = |cell: Cell| context.state::<Declarations, _>().contains(&cell);
+    let declared = |cell: Cell| context.read::<Declarations, _>().contains(&cell);
     if left.definition.is::<Waiting>().is_some_and(|waiting| declared(waiting.cell)) {
         return Ok(());
     }
@@ -361,11 +356,11 @@ where
 }
 
 /// How two values of the language are compared, where part by part is
-/// not the answer. Written once for every law whose comparing keeps facts
-/// of levels and knows the blocks declared.
-pub fn comparisons<L: Law, F, D>() -> Vec<Rule<L>>
+/// not the answer. Written once for every law that keeps facts of levels
+/// and knows the blocks declared.
+pub fn comparisons<L: Law, F: 'static, D: 'static>() -> Vec<Rule<L>>
 where
-    L::Compared: Has<Facts, F> + Has<Declarations, D>,
+    Comparing<L>: Lends<Facts, F> + Lends<Declarations, D>,
 {
     vec![
         Equal::rule(equal_sorts),
@@ -520,20 +515,18 @@ pub type Blocks = Table<Cell, Block>;
 impl Law for Kernel {
     type Subject = Term;
     type Typed = Value;
-    type Found = Never;
-    type Compared = (Facts, (Declarations, ()));
-    type Typing = (Scope<Bound>, (Blocks, (Statements, (Log, (List<Begun>, (List<Mention>, ()))))));
+    type States = (Scope<Bound>, Blocks, Statements, Log, List<Begun>, List<Mention>, Facts, Declarations);
 }
 
 impl Classes for Context<Kernel> {
     fn selects(&self, level: u32) -> Option<TypeClass> {
-        self.state::<Scope<Bound>, _>().entries().get(level as usize).map(|bound| bound.selects)
+        self.read::<Scope<Bound>, _>().entries().get(level as usize).map(|bound| bound.selects)
     }
     fn ends(&self, block: Cell) -> Option<Option<Option<Class>>> {
-        self.state::<Blocks, _>().get(&block).map(|block| block.ends)
+        self.read::<Blocks, _>().get(&block).map(|block| block.ends)
     }
     fn depth(&self) -> u32 {
-        self.state::<Scope<Bound>, _>().depth()
+        self.read::<Scope<Bound>, _>().depth()
     }
 }
 
@@ -577,34 +570,34 @@ pub fn admit(context: &mut Context<Kernel>, definition: Definition) -> Got<Admit
 
 fn admitted(context: &mut Context<Kernel>, definition: Definition) -> Got<Admitted> {
     let Definition { cell, root, type_, body, ranks } = definition;
-    let blocks = context.state::<Blocks, _>();
+    let blocks = context.read::<Blocks, _>();
     if root.content().is_some() || cell.content().is_some() || blocks.contains(&cell) || blocks.contains(&root) {
         return Err(Stop::Wrong("the cells of a block are its own"));
     }
-    let facts = context.state::<Facts, _>().place();
-    let log = context.state::<Log, _>().place();
-    let mentions = context.state::<List<Mention>, _>().place();
-    context.state_mut::<List<Begun>, _>().push(Begun { cell, root });
+    let facts = context.read::<Facts, _>().place();
+    let log = context.read::<Log, _>().place();
+    let mentions = context.read::<List<Mention>, _>().place();
+    context.state::<List<Begun>, _>().push(Begun { cell, root });
     level_of(context, type_)?;
     let expected = evaluate(type_, Environment::EMPTY);
-    context.state_mut::<Blocks, _>().add(cell, Block { type_: abstracted(type_, root).alone(), ends: ending(expected)? });
+    context.state::<Blocks, _>().add(cell, Block { type_: abstracted(type_, root).alone(), ends: ending(expected)? });
     if let Some(body) = body {
         context.type_of(body, Some(expected))?;
     }
     let stated = {
         let (mut found, mut read) = (Vec::new(), Vec::new());
-        context.state::<Facts, _>().each_once(facts, |fact| found.push(fact));
-        context.state::<List<Mention>, _>().each_once(mentions, |mention| read.push(mention));
-        state(root, found, read, ranks, context.state::<Statements, _>())?
+        context.read::<Facts, _>().each_once(facts, |fact| found.push(fact));
+        context.read::<List<Mention>, _>().each_once(mentions, |mention| read.push(mention));
+        state(root, found, read, ranks, context.read::<Statements, _>())?
     };
     if body.is_some() {
-        replay(context.state::<Log, _>().since(log)).map_err(|fault| Stop::Wrong(fault.says()))?;
+        replay(context.read::<Log, _>().since(log)).map_err(|fault| Stop::Wrong(fault.says()))?;
     } else {
-        context.state_mut::<Declarations, _>().add(cell, Declared);
+        context.state::<Declarations, _>().add(cell, Declared);
     }
-    let events = written(context.state::<Log, _>().since(log), &mut Map::default());
+    let events = written(context.read::<Log, _>().since(log), &mut Map::default());
     let admitted = Admitted { edges: stated.edges(), raised: stated.raised(), events };
-    context.state_mut::<Statements, _>().add(cell, Rc::new(stated));
+    context.state::<Statements, _>().add(cell, Rc::new(stated));
     if let Some(body) = body {
         fill(cell, make(Leveled { body: abstracted(body, root).alone() }))?;
     }
@@ -612,7 +605,7 @@ fn admitted(context: &mut Context<Kernel>, definition: Definition) -> Got<Admitt
 }
 
 fn log(context: &mut Context<Kernel>) -> &mut Log {
-    context.state_mut::<Log, _>()
+    context.state()
 }
 
 /// The level of a type. Nothing inside a type is counted.
@@ -627,7 +620,7 @@ fn level_of(context: &mut Context<Kernel>, type_: Term) -> Got<Value> {
 }
 
 fn value(context: &Context<Kernel>, term: Term) -> Value {
-    evaluate(term, context.state::<Scope<Bound>, _>().environment())
+    evaluate(term, context.read::<Scope<Bound>, _>().environment())
 }
 
 fn bound(type_: Value) -> Got<Bound> {
@@ -636,7 +629,7 @@ fn bound(type_: Value) -> Got<Bound> {
 
 /// The block in work.
 fn in_work(context: &Context<Kernel>) -> Got<Begun> {
-    context.state::<List<Begun>, _>().last().copied().ok_or(Stop::Wrong("no block is in work"))
+    context.read::<List<Begun>, _>().last().copied().ok_or(Stop::Wrong("no block is in work"))
 }
 
 /// A type fits a sort where its level is at most the sort's and its class
@@ -646,7 +639,7 @@ fn fit_sort(question: Fit<Kernel, Sort<Value>>, context: &mut Context<Kernel>) -
     let Some(found) = question.typed.is::<Sort<Value>>() else {
         return context.fits(question.typed, make(wanted));
     };
-    at_most(found.level, 0, wanted.level, context.comparing().state_mut::<Facts, _>())?;
+    at_most(found.level, 0, wanted.level, context.state())?;
     if wanted.class.is_some() && !class_of(value(context, question.of), context, &[])?.belongs(wanted.class) {
         return Err(Stop::Wrong("the class of a type is not one the sort holds"));
     }
@@ -656,7 +649,7 @@ fn fit_sort(question: Fit<Kernel, Sort<Value>>, context: &mut Context<Kernel>) -
 // ------------------------------------------------------------------ typing
 
 fn type_of_variable(question: Type<Variable>, context: &mut Context<Kernel>) -> Got<Value> {
-    let Some(bound) = context.state::<Scope<Bound>, _>().entry(question.of.index) else {
+    let Some(bound) = context.read::<Scope<Bound>, _>().entry(question.of.index) else {
         return Err(Stop::Wrong("a variable that nothing binds"));
     };
     let type_ = bound.type_;
@@ -679,11 +672,11 @@ fn type_of_read(question: Type<Read<Term>>, context: &mut Context<Kernel>) -> Go
     match named.path.as_slice() {
         [] if work.cell == reference.cell => {}
         [site] if work.cell != reference.cell => {
-            context.state_mut::<List<Mention>, _>().push(Mention { root: work.root, site: *site, block: reference.cell })
+            context.state::<List<Mention>, _>().push(Mention { root: work.root, site: *site, block: reference.cell })
         }
         _ => return Err(Stop::Wrong("a mention reads a block one site under the block in work")),
     }
-    let block = context.state::<Blocks, _>().get(&reference.cell).ok_or(Stop::Wrong("a cell that is of no block"))?;
+    let block = context.read::<Blocks, _>().get(&reference.cell).ok_or(Stop::Wrong("a cell that is of no block"))?;
     Ok(block.type_.given(instance))
 }
 
@@ -758,11 +751,11 @@ fn type_of_call(question: Type<Call<Term>>, context: &mut Context<Kernel>) -> Go
     Ok(function_type.result.given(value(context, call.argument)))
 }
 
-fn type_of_natural(_: Type<Natural>, _: &mut Context<Kernel>) -> Got<Value> {
+fn type_of_natural(_: Type<Natural>) -> Got<Value> {
     Ok(make(Sort { class: None, level: make(Lowest) }))
 }
 
-fn type_of_zero(_: Type<Zero>, _: &mut Context<Kernel>) -> Got<Value> {
+fn type_of_zero(_: Type<Zero>) -> Got<Value> {
     Ok(make(Natural))
 }
 
@@ -791,15 +784,15 @@ fn type_of_match(question: Type<Match<Term>>, context: &mut Context<Kernel>) -> 
     Ok(result)
 }
 
-fn type_of_flag(_: Type<Flag>, _: &mut Context<Kernel>) -> Got<Value> {
+fn type_of_flag(_: Type<Flag>) -> Got<Value> {
     Ok(make(Sort { class: Some(Class::Free), level: make(Lowest) }))
 }
 
-fn type_of_off(_: Type<Off>, _: &mut Context<Kernel>) -> Got<Value> {
+fn type_of_off(_: Type<Off>) -> Got<Value> {
     Ok(make(Flag))
 }
 
-fn type_of_on(_: Type<On>, _: &mut Context<Kernel>) -> Got<Value> {
+fn type_of_on(_: Type<On>) -> Got<Value> {
     Ok(make(Flag))
 }
 

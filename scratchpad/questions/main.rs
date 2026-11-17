@@ -19,7 +19,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use elaborator::{Apply, Arrow, Backwards, Blank, Cases, Either, Elaborator, Found, Lambda, Name, Number, Pick, Universe};
-use engine::{Body, Cell, Comparing, Context, Engine, Equal, Got, Rule, Step, Stop, Term, Type, Value, Written, asked, cell, make, write};
+use engine::{Body, Cell, Context, Engine, Equal, Got, Rule, Step, Stop, Term, Type, Value, Written, asked, cell, make, write};
 use kernel::{Call, Definition, Function, FunctionType, Kernel, Natural, Read, Sort, Zero, admit};
 use levels::{Instance, Least, Level, Lowest};
 use usage::{Class, Kind};
@@ -372,13 +372,13 @@ fn the_elaborator() {
 // ------------------------------------------------- rules that are refused
 
 fn the_faults() {
-    fn types_zero(_: Type<Zero>, _: &mut Context<Kernel>) -> Got<Value> {
+    fn types_zero(_: Type<Zero>) -> Got<Value> {
         Ok(make(Natural))
     }
-    fn zero_and_other(_: Equal<Zero, Value>, _: &mut Comparing<Kernel>) -> Got<()> {
+    fn zero_and_other(_: Equal<Zero, Value>) -> Got<()> {
         Ok(())
     }
-    fn other_and_natural(_: Equal<Value, Natural>, _: &mut Comparing<Kernel>) -> Got<()> {
+    fn other_and_natural(_: Equal<Value, Natural>) -> Got<()> {
         Ok(())
     }
     fn call_of_anything(step: Step<Call<Value>, Value>) -> Value {

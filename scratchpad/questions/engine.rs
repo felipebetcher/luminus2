@@ -9,17 +9,18 @@
 //! The questions are a closed list, each a method of a context. `Step`
 //! says what a use of a thing comes to once the thing was made; it has no
 //! context, so computing depends on nothing but the pieces. `Equal` is
-//! answered in `Comparing`, which reaches only the states a law lists as
-//! compared. `Type` and `Find` are answered in `Context`, which reaches
+//! answered in `Comparing`, which lends only the states whose items are
+//! `Comparable`. `Type` and `Find` are answered in `Context`, which lends
 //! every state of the law; after a rule of `Type` answers, the engine
 //! checks that the type found fits the one expected (`Fit`). A rule is a
-//! plain function from a question and its context to the answer, and is
-//! given when the engine is built.
+//! plain function of the question and what it uses: nothing, the one
+//! state it names, or its context where it asks again. It is given when
+//! the engine is built.
 //!
 //! A law keeps what its rules change in states the engine owns: a list
 //! that grows, a table that grows, the open variables. The law lists
-//! them as types, and a rule takes the one it names by its type, which
-//! the compiler finds. Each kind of state says how it goes back to a
+//! them as one tuple of types, and a rule takes the one it names by its
+//! type, which the compiler finds. Each kind of state says how it goes back to a
 //! mark, what it took in since one, and how that is written again, so
 //! the engine does these for every state with no code of the law's.
 //!
@@ -1112,14 +1113,19 @@ mod container {
 use container::Container;
 
 /// A state a law keeps: one of the engine's containers, or a list of
-/// them, `(first, (second, ()))`. A law has no other place to keep what
+/// them, `(first, second, third)`. A law has no other place to keep what
 /// its rules change, so what a try takes back and what a kept answer
 /// writes again hold for every state, whatever it is for.
 pub trait State: Container {}
 
-/// A state that does not depend on which variables are open: what
-/// comparing may read and change. The open variables are not one.
-pub trait Comparable: State {}
+/// That comparing may reach a state of these items. Whoever declares the
+/// items says it once, beside them; comparing reaches no other state,
+/// and never the open variables.
+#[diagnostic::on_unimplemented(
+    message = "comparing may not reach a state of `{Self}`",
+    note = "where comparing may reach it, say so beside the items: `impl Comparable for {Self} {{}}`"
+)]
+pub trait Comparable {}
 
 impl Container for () {
     type Mark = ();
@@ -1136,46 +1142,69 @@ impl Container for () {
     }
 }
 
-impl<H: Container, T: Container> Container for (H, T) {
-    type Mark = (H::Mark, T::Mark);
-    type Written = (H::Written, T::Written);
-    type Aside = (H::Aside, T::Aside);
-    fn mark(&self) -> Self::Mark {
-        (self.0.mark(), self.1.mark())
-    }
-    fn back(&mut self, mark: Self::Mark) {
-        self.0.back(mark.0);
-        self.1.back(mark.1);
-    }
-    fn written(&mut self, since: Self::Mark) -> Self::Written {
-        (self.0.written(since.0), self.1.written(since.1))
-    }
-    fn again(&mut self, written: &Self::Written) {
-        self.0.again(&written.0);
-        self.1.again(&written.1);
-    }
-    fn aside(&mut self) -> Self::Aside {
-        (self.0.aside(), self.1.aside())
-    }
-    fn restore(&mut self, aside: Self::Aside) {
-        self.0.restore(aside.0);
-        self.1.restore(aside.1);
-    }
-    fn open(&self) -> u32 {
-        self.0.open().max(self.1.open())
-    }
+impl State for () {}
+
+/// A list of states is one state: each part does what the list does.
+macro_rules! lists {
+    ($($state:ident $at:tt),*) => {
+        impl<$($state: Container),*> Container for ($($state,)*) {
+            type Mark = ($(<$state as Container>::Mark,)*);
+            type Written = ($(<$state as Container>::Written,)*);
+            type Aside = ($(<$state as Container>::Aside,)*);
+            fn mark(&self) -> Self::Mark {
+                ($(self.$at.mark(),)*)
+            }
+            fn back(&mut self, mark: Self::Mark) {
+                $(self.$at.back(mark.$at);)*
+            }
+            fn written(&mut self, since: Self::Mark) -> Self::Written {
+                ($(self.$at.written(since.$at),)*)
+            }
+            fn again(&mut self, written: &Self::Written) {
+                $(self.$at.again(&written.$at);)*
+            }
+            fn aside(&mut self) -> Self::Aside {
+                ($(self.$at.aside(),)*)
+            }
+            fn restore(&mut self, aside: Self::Aside) {
+                $(self.$at.restore(aside.$at);)*
+            }
+            fn open(&self) -> u32 {
+                0 $(.max(self.$at.open()))*
+            }
+        }
+        impl<$($state: State),*> State for ($($state,)*) {}
+    };
 }
 
-impl State for () {}
-impl<H: State, T: State> State for (H, T) {}
-impl Comparable for () {}
-impl<H: Comparable, T: Comparable> Comparable for (H, T) {}
+lists!(A 0);
+lists!(A 0, B 1);
+lists!(A 0, B 1, C 2);
+lists!(A 0, B 1, C 2, D 3);
+lists!(A 0, B 1, C 2, D 3, E 4);
+lists!(A 0, B 1, C 2, D 3, E 4, F 5);
+lists!(A 0, B 1, C 2, D 3, E 4, F 5, G 6);
+lists!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7);
+lists!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8);
+lists!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9);
+lists!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10);
+lists!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);
 
-/// The place of a state in a list: the first, or one in the rest. The
-/// compiler finds it from the type of the state, so a rule names the
-/// state it reads and never where it is.
-pub struct Here;
-pub struct There<I>(std::marker::PhantomData<I>);
+/// The place of a state in a list. The compiler finds it from the type of
+/// the state, so a rule names the state it reads and never where it is;
+/// a list that holds one type twice is refused where the state is asked.
+pub struct First;
+pub struct Second;
+pub struct Third;
+pub struct Fourth;
+pub struct Fifth;
+pub struct Sixth;
+pub struct Seventh;
+pub struct Eighth;
+pub struct Ninth;
+pub struct Tenth;
+pub struct Eleventh;
+pub struct Twelfth;
 
 /// A list that holds a state of type `S` at the place `I`.
 pub trait Has<S, I> {
@@ -1183,23 +1212,48 @@ pub trait Has<S, I> {
     fn get_mut(&mut self) -> &mut S;
 }
 
-impl<S, T> Has<S, Here> for (S, T) {
-    fn get(&self) -> &S {
-        &self.0
-    }
-    fn get_mut(&mut self) -> &mut S {
-        &mut self.0
-    }
+/// Each place of a list of this many states.
+macro_rules! places {
+    ($all:tt; $($at:tt $state:ident $place:ident),*) => {
+        $(places!(@one $all $at $state $place);)*
+    };
+    (@one [$($all:ident),*] $at:tt $state:ident $place:ident) => {
+        impl<$($all),*> Has<$state, $place> for ($($all,)*) {
+            fn get(&self) -> &$state {
+                &self.$at
+            }
+            fn get_mut(&mut self) -> &mut $state {
+                &mut self.$at
+            }
+        }
+    };
 }
 
-impl<S, H, T: Has<S, I>, I> Has<S, There<I>> for (H, T) {
-    fn get(&self) -> &S {
-        self.1.get()
-    }
-    fn get_mut(&mut self) -> &mut S {
-        self.1.get_mut()
-    }
-}
+places!([A]; 0 A First);
+places!([A, B]; 0 A First, 1 B Second);
+places!([A, B, C]; 0 A First, 1 B Second, 2 C Third);
+places!([A, B, C, D]; 0 A First, 1 B Second, 2 C Third, 3 D Fourth);
+places!([A, B, C, D, E]; 0 A First, 1 B Second, 2 C Third, 3 D Fourth, 4 E Fifth);
+places!([A, B, C, D, E, F]; 0 A First, 1 B Second, 2 C Third, 3 D Fourth, 4 E Fifth, 5 F Sixth);
+places!([A, B, C, D, E, F, G]; 0 A First, 1 B Second, 2 C Third, 3 D Fourth, 4 E Fifth, 5 F Sixth, 6 G Seventh);
+places!([A, B, C, D, E, F, G, H]; 0 A First, 1 B Second, 2 C Third, 3 D Fourth, 4 E Fifth, 5 F Sixth, 6 G Seventh, 7 H Eighth);
+places!(
+    [A, B, C, D, E, F, G, H, I];
+    0 A First, 1 B Second, 2 C Third, 3 D Fourth, 4 E Fifth, 5 F Sixth, 6 G Seventh, 7 H Eighth, 8 I Ninth
+);
+places!(
+    [A, B, C, D, E, F, G, H, I, J];
+    0 A First, 1 B Second, 2 C Third, 3 D Fourth, 4 E Fifth, 5 F Sixth, 6 G Seventh, 7 H Eighth, 8 I Ninth, 9 J Tenth
+);
+places!(
+    [A, B, C, D, E, F, G, H, I, J, K];
+    0 A First, 1 B Second, 2 C Third, 3 D Fourth, 4 E Fifth, 5 F Sixth, 6 G Seventh, 7 H Eighth, 8 I Ninth, 9 J Tenth, 10 K Eleventh
+);
+places!(
+    [A, B, C, D, E, F, G, H, I, J, K, L];
+    0 A First, 1 B Second, 2 C Third, 3 D Fourth, 4 E Fifth, 5 F Sixth, 6 G Seventh, 7 H Eighth, 8 I Ninth, 9 J Tenth, 10 K Eleventh,
+    11 L Twelfth
+);
 
 /// One item of a list, or a part a kept answer wrote, held once however
 /// often the answer is used.
@@ -1300,7 +1354,7 @@ impl<T: 'static> Container for List<T> {
 }
 
 impl<T: 'static> State for List<T> {}
-impl<T: 'static> Comparable for List<T> {}
+impl<T: Comparable + 'static> Comparable for List<T> {}
 
 /// A table that only grows: a key is added once, with its value, and
 /// never changed.
@@ -1370,7 +1424,7 @@ impl<K: Copy + Eq + Hash + 'static, V: Clone + 'static> Container for Table<K, V
 }
 
 impl<K: Copy + Eq + Hash + 'static, V: Clone + 'static> State for Table<K, V> {}
-impl<K: Copy + Eq + Hash + 'static, V: Clone + 'static> Comparable for Table<K, V> {}
+impl<K: Copy + Eq + Hash + 'static, V: Comparable + Clone + 'static> Comparable for Table<K, V> {}
 
 /// The open variables as a law knows them: the engine keeps the value of
 /// each, and the law what it wants known of each. Only `bind` opens and
@@ -1437,88 +1491,80 @@ impl<E> Reaches for &Scope<E> {
 // ---------------------------------------------------------------- the law
 
 /// A law: whoever writes the rules defines it. The engine knows of it the
-/// types of its questions and the two lists of its states, and nothing of
-/// what a state is for.
+/// types of its questions and the list of its states, and nothing of what
+/// a state is for.
 pub trait Law: Sized + 'static {
     /// What `Type` is asked of: a term, or what was written.
     type Subject: Handle;
     /// What `Type` answers.
     type Typed: Answer;
-    /// What `Find` answers.
-    type Found: 'static;
-    /// What comparing may read and change.
-    type Compared: Comparable;
-    /// What typing and finding may read and change besides.
-    type Typing: State;
+    /// What the rules read and change.
+    type States: State;
 }
 
-/// An answer of `Type`: it holds the type found.
+/// An answer of `Type`: the type found, and what typing made besides,
+/// which is also what `Find` makes. A law that makes nothing cannot find.
 pub trait Answer: Copy + 'static {
+    type Made: 'static;
     fn type_(self) -> Value;
 }
 
 impl Answer for Value {
+    type Made = Never;
     fn type_(self) -> Value {
         self
     }
 }
 
-/// The context of `Equal` in a law: what comparing may reach.
-pub struct Comparing<L: Law> {
-    states: L::Compared,
-    kept: Table<(Value, Value, Relation), <L::Compared as Container>::Written>,
-}
+/// What `Find` answers in a law.
+pub type Made<L> = <<L as Law>::Typed as Answer>::Made;
 
-/// The context of `Type` and `Find` in a law: every state of the law.
+/// The context of `Type`, `Fit` and `Find` in a law: every state of the
+/// law, and the answers kept.
 pub struct Context<L: Law> {
-    typing: L::Typing,
-    kept: Table<(L::Subject, Option<Value>), (L::Typed, <L::Typing as Container>::Written, <L::Compared as Container>::Written)>,
-    comparing: Comparing<L>,
+    states: L::States,
+    types: Table<(L::Subject, Option<Value>), (L::Typed, <L::States as Container>::Written)>,
+    equals: Table<(Value, Value, Relation), <L::States as Container>::Written>,
 }
 
-impl<L: Law> Default for Comparing<L> {
-    fn default() -> Self {
-        Comparing { states: Default::default(), kept: Table::default() }
-    }
-}
+/// The context of `Equal` in a law: the same, seen through what reaches
+/// only the states comparing may reach.
+#[repr(transparent)]
+pub struct Comparing<L: Law>(Context<L>);
 
 impl<L: Law> Default for Context<L> {
     fn default() -> Self {
-        Context { typing: Default::default(), kept: Table::default(), comparing: Comparing::default() }
+        Context { states: Default::default(), types: Table::default(), equals: Table::default() }
     }
 }
 
-/// The place of a state among those of a context.
-pub struct InCompared<I>(std::marker::PhantomData<I>);
-pub struct InTyping<I>(std::marker::PhantomData<I>);
-
-/// A context that holds a state of type `S` at the place `I`.
-pub trait Holds<S, I> {
-    fn held(&self) -> &S;
-    fn held_mut(&mut self) -> &mut S;
+/// A context that lends a state of type `S`, found at the place `I`.
+pub trait Lends<S, I> {
+    fn lent(&self) -> &S;
+    fn lent_mut(&mut self) -> &mut S;
 }
 
-impl<L: Law, S, I> Holds<S, InCompared<I>> for Context<L>
+impl<L: Law, S, I> Lends<S, I> for Context<L>
 where
-    L::Compared: Has<S, I>,
+    L::States: Has<S, I>,
 {
-    fn held(&self) -> &S {
-        self.comparing.states.get()
+    fn lent(&self) -> &S {
+        self.states.get()
     }
-    fn held_mut(&mut self) -> &mut S {
-        self.comparing.states.get_mut()
+    fn lent_mut(&mut self) -> &mut S {
+        self.states.get_mut()
     }
 }
 
-impl<L: Law, S, I> Holds<S, InTyping<I>> for Context<L>
+impl<L: Law, S: Comparable, I> Lends<S, I> for Comparing<L>
 where
-    L::Typing: Has<S, I>,
+    L::States: Has<S, I>,
 {
-    fn held(&self) -> &S {
-        self.typing.get()
+    fn lent(&self) -> &S {
+        self.0.states.get()
     }
-    fn held_mut(&mut self) -> &mut S {
-        self.typing.get_mut()
+    fn lent_mut(&mut self) -> &mut S {
+        self.0.states.get_mut()
     }
 }
 
@@ -1557,17 +1603,12 @@ impl Core {
 }
 
 impl<L: Law> Comparing<L> {
-    pub fn state<S, I>(&self) -> &S
+    /// The state of the type expected, where comparing may reach it.
+    pub fn read<S, I>(&self) -> &S
     where
-        L::Compared: Has<S, I>,
+        Self: Lends<S, I>,
     {
-        self.states.get()
-    }
-    pub fn state_mut<S, I>(&mut self) -> &mut S
-    where
-        L::Compared: Has<S, I>,
-    {
-        self.states.get_mut()
+        self.lent()
     }
 
     /// Whether two values are the same.
@@ -1588,43 +1629,47 @@ impl<L: Law> Comparing<L> {
         let rules = core.law::<L>();
         let _open = core.deeper()?;
         let key = (left, right, relation);
-        if let Some(written) = self.kept.get(&key) {
-            self.states.again(written);
+        let context = &mut self.0;
+        if let Some(written) = context.equals.get(&key) {
+            context.states.again(written);
             return Ok(());
         }
-        let mark = self.states.mark();
+        let mark = context.states.mark();
         match rules.equal_rule(left.0.kind(), right.0.kind()) {
             Some(rule) => rule(core, left, right, relation, self)?,
             None => part_by_part(core, left, right, self)?,
         }
-        let written = self.states.written(mark);
-        self.kept.add(key, written);
+        let context = &mut self.0;
+        let written = context.states.written(mark);
+        context.equals.add(key, written);
         Ok(())
     }
 }
 
 impl<L: Law> Context<L> {
-    pub fn state<S, I>(&self) -> &S
+    /// The state of the type expected.
+    pub fn state<S, I>(&mut self) -> &mut S
     where
-        Self: Holds<S, I>,
+        Self: Lends<S, I>,
     {
-        self.held()
+        self.lent_mut()
     }
-    pub fn state_mut<S, I>(&mut self) -> &mut S
+    pub fn read<S, I>(&self) -> &S
     where
-        Self: Holds<S, I>,
+        Self: Lends<S, I>,
     {
-        self.held_mut()
+        self.lent()
     }
 
-    /// The context of comparing, which reaches part of this one.
+    /// The same context, as comparing sees it.
     pub fn comparing(&mut self) -> &mut Comparing<L> {
-        &mut self.comparing
+        // `Comparing` is `Context` with one field, transparent.
+        unsafe { &mut *(self as *mut Context<L> as *mut Comparing<L>) }
     }
 
     /// Whether the left is a type whose values are values of the right.
     pub fn fits(&mut self, left: Value, right: Value) -> Got<()> {
-        self.comparing.equal(left, right, Relation::Fits)
+        self.comparing().equal(left, right, Relation::Fits)
     }
 
     /// Asks `Type`. The engine finds the rule by the kind of the subject,
@@ -1638,24 +1683,21 @@ impl<L: Law> Context<L> {
         let rules = core.law::<L>();
         let _open = core.deeper()?;
         if !(of.closed() && expected.is_none_or(Handle::closed)) {
-            let open = self.typing.open().max(self.comparing.states.open());
+            let open = self.states.open();
             return self.typed_by_rule(core, rules, of, expected, open);
         }
         let key = (of, expected);
-        if let Some((typed, typing, compared)) = self.kept.get(&key) {
-            self.typing.again(typing);
-            self.comparing.states.again(compared);
+        if let Some((typed, written)) = self.types.get(&key) {
+            self.states.again(written);
             return Ok(*typed);
         }
-        let aside = (self.typing.aside(), self.comparing.states.aside());
-        let marks = (self.typing.mark(), self.comparing.states.mark());
+        let aside = self.states.aside();
+        let mark = self.states.mark();
         let answer = self.typed_by_rule(core, rules, of, expected, 0);
-        let written = answer.is_ok().then(|| (self.typing.written(marks.0), self.comparing.states.written(marks.1)));
-        self.typing.restore(aside.0);
-        self.comparing.states.restore(aside.1);
+        let written = answer.is_ok().then(|| self.states.written(mark));
+        self.states.restore(aside);
         let typed = answer?;
-        let (typing, compared) = written.expect("an answer writes what it wrote");
-        self.kept.add(key, (typed, typing, compared));
+        self.types.add(key, (typed, written.expect("an answer writes what it wrote")));
         Ok(typed)
     }
 
@@ -1674,14 +1716,14 @@ impl<L: Law> Context<L> {
             let kind = force(core, expected).0.kind();
             match rules.fits.get(kind as usize).and_then(Option::as_ref) {
                 Some(fit) => fit(core, of, typed, expected, self)?,
-                None => self.comparing.equal(found, expected, Relation::Fits)?,
+                None => self.fits(found, expected)?,
             }
         }
         Ok(typed)
     }
 
     /// Asks `Find`. The engine finds the rule by the kind of the type.
-    pub fn find(&mut self, type_: Value) -> Got<L::Found> {
+    pub fn find(&mut self, type_: Value) -> Got<Made<L>> {
         let core = core();
         let rules = core.law::<L>();
         let _open = core.deeper()?;
@@ -1697,9 +1739,9 @@ impl<L: Law> Context<L> {
     /// end.
     pub fn bind<E: 'static, I, T>(&mut self, entry: E, inside: impl FnOnce(&mut Self, Value) -> Got<T>) -> Got<(T, E)>
     where
-        Self: Holds<Scope<E>, I>,
+        Self: Lends<Scope<E>, I>,
     {
-        let scope = self.held_mut();
+        let scope = self.lent_mut();
         let level = scope.depth();
         if level >= DEEPEST {
             return Err(Stop::TooDeep);
@@ -1709,7 +1751,7 @@ impl<L: Law> Context<L> {
         scope.environment = push(core(), outer, variable);
         scope.entries.push(entry);
         let answer = inside(self, variable);
-        let scope = self.held_mut();
+        let scope = self.lent_mut();
         assert!(scope.depth() == level + 1, "a variable is closed where it was opened");
         let entry = scope.entries.pop().expect("the variable that was opened");
         scope.environment = outer;
@@ -1721,13 +1763,12 @@ impl<L: Law> Context<L> {
     pub fn attempt<T, E>(&mut self, inside: impl FnOnce(&mut Self) -> Result<T, E>) -> Result<T, E> {
         let core = core();
         let tried = core.begin();
-        let marks = (self.typing.mark(), self.kept.mark(), self.comparing.states.mark(), self.comparing.kept.mark());
+        let marks = (self.states.mark(), self.types.mark(), self.equals.mark());
         let answer = inside(self);
         if answer.is_err() {
-            self.typing.back(marks.0);
-            self.kept.back(marks.1);
-            self.comparing.states.back(marks.2);
-            self.comparing.kept.back(marks.3);
+            self.states.back(marks.0);
+            self.types.back(marks.1);
+            self.equals.back(marks.2);
         }
         core.end(tried, answer.is_err());
         answer
@@ -1819,10 +1860,46 @@ fn part_by_part<L: Law>(core: &Core, left: Value, right: Value, context: &mut Co
 type TypeRun<L> = Box<dyn Fn(&Core, <L as Law>::Subject, Option<Value>, &mut Context<L>) -> Got<<L as Law>::Typed>>;
 type FitRun<L> = Box<dyn Fn(&Core, <L as Law>::Subject, <L as Law>::Typed, Value, &mut Context<L>) -> Got<()>>;
 type EqualRun<L> = Box<dyn Fn(&Core, Value, Value, Relation, &mut Comparing<L>) -> Got<()>>;
-type FindRun<L> = Box<dyn Fn(&Core, Value, &mut Context<L>) -> Got<<L as Law>::Found>>;
+type FindRun<L> = Box<dyn Fn(&Core, Value, &mut Context<L>) -> Got<Made<L>>>;
+
+/// The shapes of a rule: it takes the question alone, the question and
+/// the one state it uses, or the question and its context, where it asks
+/// again. The engine tells them apart by these types, which no law names.
+pub struct Alone;
+pub struct OneState<S, I>(std::marker::PhantomData<(S, I)>);
+pub struct WholeContext;
+
+/// A plain function that answers a question in a context, in one of the
+/// three shapes.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a rule answered in `{C}`",
+    note = "a rule takes the question alone, the question and one state its context lends, or the question and the context",
+    note = "comparing lends a state only where its items are `Comparable`"
+)]
+pub trait Answers<Q, C, A, Shape> {
+    fn answer(&self, question: Q, context: &mut C) -> A;
+}
+
+impl<Q, C, A, F: Fn(Q) -> A> Answers<Q, C, A, Alone> for F {
+    fn answer(&self, question: Q, _: &mut C) -> A {
+        self(question)
+    }
+}
+
+impl<Q, C: Lends<S, I>, A, S, I, F: Fn(Q, &mut S) -> A> Answers<Q, C, A, OneState<S, I>> for F {
+    fn answer(&self, question: Q, context: &mut C) -> A {
+        self(question, context.lent_mut())
+    }
+}
+
+impl<Q, C, A, F: Fn(Q, &mut C) -> A> Answers<Q, C, A, WholeContext> for F {
+    fn answer(&self, question: Q, context: &mut C) -> A {
+        self(question, context)
+    }
+}
 
 /// A rule of a law: a plain function that answers one question for the
-/// kinds of piece its parameter names.
+/// kinds of piece its question names.
 pub struct Rule<L: Law>(Asked<L>);
 
 enum Asked<L: Law> {
@@ -1839,34 +1916,34 @@ pub struct StepRule {
 }
 
 impl<S> Type<S> {
-    pub fn rule<L: Law>(function: fn(Type<S>, &mut Context<L>) -> Got<L::Typed>) -> Rule<L>
+    pub fn rule<L: Law, Shape>(function: impl Answers<Type<S>, Context<L>, Got<L::Typed>, Shape> + 'static) -> Rule<L>
     where
         S: Pattern<L::Subject>,
     {
         Rule(Asked::Type {
             kind: S::kind,
-            run: Box::new(move |core, of, expected, context| function(Type { of: S::read(core, of), expected }, context)),
+            run: Box::new(move |core, of, expected, context| function.answer(Type { of: S::read(core, of), expected }, context)),
         })
     }
 }
 
 impl<L: Law, E: Pattern<Value>> Fit<L, E> {
-    pub fn rule(function: fn(Fit<L, E>, &mut Context<L>) -> Got<()>) -> Rule<L> {
+    pub fn rule<Shape>(function: impl Answers<Fit<L, E>, Context<L>, Got<()>, Shape> + 'static) -> Rule<L> {
         Rule(Asked::Fit {
             kind: E::kind,
             run: Box::new(move |core, of, typed, expected, context| {
-                function(Fit { of, typed, expected: E::read(core, force(core, expected)) }, context)
+                function.answer(Fit { of, typed, expected: E::read(core, force(core, expected)) }, context)
             }),
         })
     }
 }
 
 impl<A: Pattern<Value>, B: Pattern<Value>> Equal<A, B> {
-    pub fn rule<L: Law>(function: fn(Equal<A, B>, &mut Comparing<L>) -> Got<()>) -> Rule<L> {
+    pub fn rule<L: Law, Shape>(function: impl Answers<Equal<A, B>, Comparing<L>, Got<()>, Shape> + 'static) -> Rule<L> {
         Rule(Asked::Equal {
             kinds: |core| (A::kind(core), B::kind(core)),
             run: Box::new(move |core, left, right, relation, context| {
-                function(Equal { left: A::read(core, left), right: B::read(core, right), relation }, context)
+                function.answer(Equal { left: A::read(core, left), right: B::read(core, right), relation }, context)
             }),
         })
     }
@@ -1888,10 +1965,10 @@ impl<U: Shaped<Value>, M: Pattern<Value>> Step<U, M> {
 }
 
 impl<T: Pattern<Value>> Find<T> {
-    pub fn rule<L: Law>(function: fn(Find<T>, &mut Context<L>) -> Got<L::Found>) -> Rule<L> {
+    pub fn rule<L: Law, Shape>(function: impl Answers<Find<T>, Context<L>, Got<Made<L>>, Shape> + 'static) -> Rule<L> {
         Rule(Asked::Find {
             kind: T::kind,
-            run: Box::new(move |core, type_, context| function(Find { type_: T::read(core, type_) }, context)),
+            run: Box::new(move |core, type_, context| function.answer(Find { type_: T::read(core, type_) }, context)),
         })
     }
 }

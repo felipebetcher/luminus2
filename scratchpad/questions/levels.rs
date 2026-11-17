@@ -44,7 +44,7 @@
 
 use std::rc::Rc;
 
-use crate::engine::{Body, Cell, Got, List, Map, Parts, Phase, Shaped, Stop, Table, Term, Value, Waiting, rewrite};
+use crate::engine::{Body, Cell, Comparable, Got, List, Map, Parts, Phase, Shaped, Stop, Table, Term, Value, Waiting, rewrite};
 
 // ---------------------------------------------------------------- pieces
 
@@ -186,14 +186,18 @@ pub struct Fact {
     pub upper: Option<Named>,
 }
 
-/// The facts the rules found: a state that comparing reaches.
+impl Comparable for Fact {}
+
+/// The facts the rules found.
 pub type Facts = List<Fact>;
 
 /// That a block is declared with no body: its levels are irrelevant.
 #[derive(Clone, Copy)]
 pub struct Declared;
 
-/// The blocks declared with no body: a state that comparing reaches.
+impl Comparable for Declared {}
+
+/// The blocks declared with no body.
 pub type Declarations = Table<Cell, Declared>;
 
 /// That a found level, some steps up, is at most another: by what the
