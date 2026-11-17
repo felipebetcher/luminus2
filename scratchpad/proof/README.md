@@ -93,7 +93,12 @@ What is assumed:
 - **A check woken once, on a fact that improves, makes the store depend
   on the order of telling** (`woken_once_depends_on_order`). A check
   that waits on a fact that may improve must run again as the fact
-  improves, or must wait only on facts told once, as cells are.
+  improves, or must wait only on facts told once, as cells are. The
+  engine has such a fact (`FieldsOf`, joined by union). The fix
+  planned: a woken check that read a fact that improves waits on it
+  again, and runs again each time it changes. Then the order of telling
+  changes nothing where the check is monotone: what it tells only grows
+  as what it read grows.
 - **Seven gaps in the prototype's records, all fixed by #1035 on
   `explore/one-store`.** In each, a record left out a read. Each fix has
   a case under `== MEMORY` in `main.rs` that runs with answers kept and
