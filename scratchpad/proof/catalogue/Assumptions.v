@@ -1,23 +1,18 @@
 (* Prints what each theorem the catalogue's tables cite rests on. Each
    should print "Closed under the global context": no axiom, nothing
    admitted. *)
-From Proof Require Model Coverage Guarantees Exact Reuse Bounds Waiting Designs RefusalModel.
-From Catalogue Require Context Remembering Improving TakingBack Refinement Waking Choosing Walks Evidence Limits Reporting Computing Refusals.
+From Proof Require Design DBounds DCore Wakes DExact DPuts DReuse.
+From Catalogue Require Context Remembering Improving TakingBack Refinement Waking Choosing Walks Evidence Limits Reporting Computing.
 
-(* The model's theorems the tables cite. *)
-Print Assumptions Proof.Model.deterministic.
-Print Assumptions Proof.Model.extent.
-Print Assumptions Proof.Model.undo_restores.
-Print Assumptions Proof.Reuse.reuse_is_sound.
-Print Assumptions Proof.Reuse.record_is_minimal.
-Print Assumptions Proof.Reuse.failed_reads_dropped_is_unsound.
-Print Assumptions Proof.Reuse.unknown_unrecorded_is_unsound.
-Print Assumptions Proof.Designs.record_is_forced.
-Print Assumptions Proof.Guarantees.order_of_telling.
-Print Assumptions Proof.Waiting.woken_once_depends_on_order.
-Print Assumptions Proof.Exact.puts_exact.
-Print Assumptions Proof.Bounds.budget_only_refuses.
-Print Assumptions Proof.Bounds.caught_bound_changes_an_answer.
+(* The design's theorems the tables cite. *)
+Print Assumptions Proof.DCore.extent.
+Print Assumptions Proof.DCore.undo_restores.
+Print Assumptions Proof.DCore.told_stays_told.
+Print Assumptions Proof.DBounds.budget_only_refuses.
+Print Assumptions Proof.Wakes.every_order_ends_alike.
+Print Assumptions Proof.DExact.only_final_gives_values.
+Print Assumptions Proof.DPuts.design_put_knows_more.
+Print Assumptions Proof.DReuse.reuse_is_sound.
 
 (* Group 1 *)
 Print Assumptions Catalogue.Context.positions.
@@ -40,19 +35,19 @@ Print Assumptions Catalogue.Improving.defined_at_the_end.
 (* Group 4 *)
 Print Assumptions Catalogue.TakingBack.attempt_over_everything.
 Print Assumptions Catalogue.TakingBack.what_a_failure_leaves.
-Print Assumptions Catalogue.TakingBack.summary_rides_on_waits.
+Print Assumptions Catalogue.TakingBack.probe.
 Print Assumptions Catalogue.TakingBack.trial.
 Print Assumptions Catalogue.TakingBack.backtracking.
 Print Assumptions Catalogue.TakingBack.tentative_fact.
+Print Assumptions Catalogue.TakingBack.oracle_try.
 (* Group 5 *)
-Print Assumptions Catalogue.Refinement.branch_sees_its_own.
 Print Assumptions Catalogue.Refinement.branch_reentered.
 Print Assumptions Catalogue.Refinement.outside_unknown.
 (* Group 6 *)
 Print Assumptions Catalogue.Waking.wait_and_wake.
 Print Assumptions Catalogue.Waking.taken_up_later.
 Print Assumptions Catalogue.Waking.order_of_waking.
-Print Assumptions Catalogue.Waking.attempt_floor.
+Print Assumptions Catalogue.Waking.outside_check_decides_attempt.
 Print Assumptions Catalogue.Waking.stages.
 Print Assumptions Catalogue.Waking.kept_context.
 Print Assumptions Catalogue.Waking.lean_then_settle.
@@ -76,7 +71,6 @@ Print Assumptions Catalogue.Walks.actions.
 Print Assumptions Catalogue.Walks.mentions_checked.
 Print Assumptions Catalogue.Walks.tail_puts_are_one_extent.
 Print Assumptions Catalogue.Walks.stopped_not_answered.
-Print Assumptions Proof.Bounds.more_budget_same_answer.
 (* Group 9 *)
 Print Assumptions Catalogue.Evidence.certificate_checked.
 Print Assumptions Catalogue.Evidence.every_part_read.
@@ -87,6 +81,7 @@ Print Assumptions Catalogue.Evidence.deciders_exchange.
 Print Assumptions Catalogue.Limits.loop_stops.
 Print Assumptions Catalogue.Limits.one_block_per_shape.
 (* Group 12 *)
+Print Assumptions Catalogue.Reporting.refusal_is_data.
 Print Assumptions Catalogue.Reporting.reported_once.
 Print Assumptions Catalogue.Reporting.blame_by_phase.
 (* Group 13 *)
@@ -94,9 +89,3 @@ Print Assumptions Catalogue.Computing.shortcut_changes_nothing.
 Print Assumptions Catalogue.Computing.generative_call.
 Print Assumptions Catalogue.Computing.quoted_in_modes.
 Print Assumptions Catalogue.Computing.pattern_unification.
-(* The variant where a refusal carries a reason *)
-Print Assumptions Proof.RefusalModel.deterministic.
-Print Assumptions Proof.RefusalModel.undo_restores.
-Print Assumptions Catalogue.Refusals.probe.
-Print Assumptions Catalogue.Refusals.refusal_is_data.
-Print Assumptions Catalogue.Refusals.oracle_try.

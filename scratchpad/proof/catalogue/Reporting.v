@@ -1,31 +1,61 @@
 (* Group 12 of the catalogue: reporting.
 
-   A diagnostic is a fact told, keyed by its place and code, improved by
-   union. 12.1 (a refusal carries data) is in Refusals.v.
+   A refusal carries data (`Refused carried`, Design.v): the question's
+   own, or the engine's reason. A diagnostic that is not a refusal is a
+   fact told, keyed by its place and code.
 
+   - 12.1 `refusal_is_data`: a comparison refuses carrying its place and
+     both types; the driver reports them. The engine's own refusals carry
+     its reason (0 in Design.v for every one: a level past the scope, a
+     tell or a put refused, a question that refuses to assume).
    - 12.2 `reported_once`: a part reached on two paths, and asked again,
      tells its diagnostic each time, and it is one entry.
    - 12.3 `blame_by_phase`: what a stuck read is blamed as reads the
      phase in force: a fault while waiting is still possible, "cannot
-     infer" once finishing; a hole's failure is said in the words of
-     what parked it, which its check's id names. *)
+     infer" once finishing; a hole's failure is said in the words of what
+     parked it, which its question names. *)
 From Stdlib Require Import List Arith Lia.
-From Proof Require Import Model.
+From Proof Require Import Design.
 From Catalogue Require Import Library.
 Import ListNotations.
 
+Definition diagnostics := 520.
+Definition laws (f : nat) := if Nat.eqb f diagnostics then Collection else Once.
+Definition Runs := runs_in laws plain.
+
+(* ------------------------------------------------------------ 12.1 *)
+
+Definition comparison := 2.
+Definition reported := 850.
+Definition place := 4.
+Definition nat_type := 7.
+Definition bool_type := 8.
+
+Definition comparing (_ : nat -> option nat) (q : nat) : prog :=
+  if Nat.eqb q comparison then Ret (Refused (100 * place + 10 * nat_type + bool_type)) else refuse.
+
+Definition driver : prog :=
+  Attempt (Ask (Ruled comparison) Ret) (fun r => match r with
+    | Refused why => tell reported why (give 0)
+    | Ok _ => give 1
+    end).
+
+Theorem refusal_is_data :
+  Runs comparing empty driver (Gives (Ok 0)) (State [(reported, 478)] 0 [] [] [] []) /\
+  Runs comparing empty (Ask (TypeAt 0) Ret) (Gives (Refused 0)) empty.
+Proof. split; runs. Qed.
+
 (* ------------------------------------------------------------ 12.2 *)
 
-Definition diagnostics := 520.
 Definition the_part := 1.
 
-Definition reporting (q : nat) : prog :=
-  if Nat.eqb q the_part then tell diagnostics (union (2 ^ 3)) (give 0) else refuse.
+Definition reporting (_ : nat -> option nat) (q : nat) : prog :=
+  if Nat.eqb q the_part then tell diagnostics (member 3) (give 0) else refuse.
 
 Theorem reported_once :
-  run by_law reporting empty
+  Runs reporting empty
     (Put (Bind 0) (Ask (Ruled the_part) Ret) (fun _ => Put (Bind 1) (Ask (Ruled the_part) Ret) (fun _ => Ask (Ruled the_part) Ret)))
-    (Ok 0) (State [(diagnostics, union 8)] 0 [] [] []).
+    (Gives (Ok 0)) (State [(diagnostics, member 3)] 0 [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------ 12.3 *)
@@ -38,15 +68,14 @@ Definition literal_code := 3.
 Definition blamed := 530.
 
 Definition blame_stuck : prog :=
-  in_force phase (fun p => tell blamed (told_once (if Nat.eqb p (S finishing) then cannot_infer else fault)) (give 0)).
+  in_force phase (fun p => tell blamed (if Nat.eqb p (S finishing) then cannot_infer else fault) (give 0)).
 
-(* A hole parked by a literal fails in the literal's words. *)
 Definition hole_fails (parked_by : nat) : prog :=
-  tell blamed (told_once (if Nat.eqb parked_by literal_code then literal_code else cannot_infer)) (give 0).
+  tell blamed (if Nat.eqb parked_by literal_code then literal_code else cannot_infer) (give 0).
 
 Theorem blame_by_phase :
-  run by_law (fun _ => refuse) empty blame_stuck (Ok 0) (State [(blamed, told_once fault)] 0 [] [] []) /\
-  run by_law (fun _ => refuse) empty (Put (Context phase (Some finishing)) blame_stuck Ret) (Ok 0)
-    (State [(blamed, told_once cannot_infer)] 0 [] [] []) /\
-  run by_law (fun _ => refuse) empty (hole_fails literal_code) (Ok 0) (State [(blamed, told_once literal_code)] 0 [] [] []).
+  Runs (fun _ _ => refuse) empty blame_stuck (Gives (Ok 0)) (State [(blamed, fault)] 0 [] [] [] []) /\
+  Runs (fun _ _ => refuse) empty (Put (Context phase (Some finishing)) blame_stuck Ret) (Gives (Ok 0))
+    (State [(blamed, cannot_infer)] 0 [] [] [] []) /\
+  Runs (fun _ _ => refuse) empty (hole_fails literal_code) (Gives (Ok 0)) (State [(blamed, literal_code)] 0 [] [] [] []).
 Proof. repeat split; runs. Qed.

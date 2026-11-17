@@ -18,65 +18,72 @@
      unknown not yet solved, it waits on it.
    - 13.4 `pattern_unification`: ?F(a, b) == a + b solves ?F to
      fun a b => a + b, by inverse renaming of the spine; ?F(a, a) is not
-     a pattern and waits; a variable outside the spine is refused. *)
+     a pattern and waits for ?F to be solved otherwise; a variable outside
+     the spine is refused. *)
 From Stdlib Require Import List Arith Lia.
-From Proof Require Import Model.
+From Proof Require Import Design.
 From Catalogue Require Import Library.
 Import ListNotations.
 
+Definition laws (_ : nat) := Once.
+Definition Runs := runs_in laws plain.
+Definition no_rule (_ : nat -> option nat) (_ : nat) := refuse.
+
 (* ------------------------------------------------------------ 13.1 *)
 
-Definition by_definition (a b : nat) : prog :=
+Definition by_definition (a : nat) (_ : nat -> option nat) (b : nat) : prog :=
   match b with 0 => give a | S b' => ask (Ruled b') (fun v => give (S v)) end.
 
-Definition by_shortcut (a b : nat) : prog := give (a + b).
+Definition by_shortcut (a : nat) (_ : nat -> option nat) (b : nat) : prog := give (a + b).
 
-Lemma closed_opened q s : closed s (opened q s) = s.
+Lemma closed_opened q x s : closed s (opened q x s) = s.
 Proof. destruct s; reflexivity. Qed.
 
-Lemma definition_sums join a : forall b s,
-  (forall q, In q (open s) -> b < q) -> asked join (by_definition a) s (Ruled b) (Ok (a + b)) s.
+Lemma definition_sums improve final a : forall b s,
+  (forall q, q <= b -> find (open s) q = None) ->
+  asked improve final (by_definition a) plain s (Ruled b) (Gives (Ok (a + b))) s.
 Proof.
   induction b as [|b IH]; intros s H.
-  - assert (n : ~ In 0 (open s)) by (intros i; specialize (H 0 i); lia).
-    pose proof (asked_ruled join (by_definition a) s 0 (Ok a) (opened 0 s) n (run_ret _ _ _ _)) as A.
-    unfold settle in A. simpl in A. rewrite closed_opened in A. rewrite Nat.add_0_r. exact A.
-  - assert (n : ~ In (S b) (open s)) by (intros i; specialize (H (S b) i); lia).
-    assert (R : run join (by_definition a) (opened (S b) s) (by_definition a (S b)) (Ok (S (a + b))) (opened (S b) s)).
+  - assert (R : rounds improve final (by_definition a) plain s 0 None (Gives (Ok a)) (opened 0 None s))
+      by (apply rounds_found; [constructor | exact I]).
+    pose proof (asked_ruled improve final (by_definition a) plain s 0 (Ok a) _ (H 0 (le_n 0)) R) as A.
+    simpl in A. rewrite closed_opened in A. rewrite Nat.add_0_r. exact A.
+  - assert (Rb : run improve final (by_definition a) plain (opened (S b) None s)
+                   (by_definition a (sealed_facts final s) (S b)) (Gives (Ok (S (a + b)))) (opened (S b) None s)).
     { simpl. eapply run_ask; [apply IH | constructor].
-      intros q [e | i]; [subst; lia | specialize (H q i); lia]. }
-    pose proof (asked_ruled join (by_definition a) s (S b) _ _ n R) as A.
-    unfold settle in A. simpl in A. rewrite closed_opened in A. rewrite Nat.add_succ_r. exact A.
+      intros q L. simpl. destruct (Nat.eqb q (S b)) eqn:e; [apply Nat.eqb_eq in e; lia | apply H; lia]. }
+    assert (R : rounds improve final (by_definition a) plain s (S b) None (Gives (Ok (S (a + b)))) (opened (S b) None s))
+      by (apply rounds_found; [exact Rb | exact I]).
+    pose proof (asked_ruled improve final (by_definition a) plain s (S b) _ _ (H (S b) (le_n _)) R) as A.
+    simpl in A. rewrite closed_opened in A. rewrite Nat.add_succ_r. exact A.
 Qed.
 
-Theorem shortcut_changes_nothing join a b :
-  run join (by_definition a) empty (Ask (Ruled b) Ret) (Ok (a + b)) empty /\
-  run join (by_shortcut a) empty (Ask (Ruled b) Ret) (Ok (a + b)) empty.
+Theorem shortcut_changes_nothing improve final a b :
+  run improve final (by_definition a) plain empty (Ask (Ruled b) Ret) (Gives (Ok (a + b))) empty /\
+  run improve final (by_shortcut a) plain empty (Ask (Ruled b) Ret) (Gives (Ok (a + b))) empty.
 Proof.
   split.
-  - eapply run_ask; [apply definition_sums; simpl; tauto | constructor].
+  - eapply run_ask; [apply definition_sums; reflexivity | constructor].
   - eapply run_ask; [| constructor].
-    pose proof (asked_ruled join (by_shortcut a) empty b (Ok (a + b)) (opened b empty) (fun i => i) (run_ret _ _ _ _)) as A.
-    exact A.
+    assert (R : rounds improve final (by_shortcut a) plain empty b None (Gives (Ok (a + b))) (opened b None empty))
+      by (apply rounds_found; [constructor | exact I]).
+    exact (asked_ruled improve final (by_shortcut a) plain empty b _ _ eq_refl R).
 Qed.
 
 (* ------------------------------------------------------------ 13.2 *)
 
 Definition allocated (level : nat) := 540 + level.
 
-(* alloc() bound at a level: the variable made for that binding, or a new
-   one. *)
-Definition allocating (level : nat) : prog :=
-  fact (allocated level) (fun c => give (c / 3))
-    (ask NewCell (fun c => tell (allocated level) (told_once c) (give c))).
+Definition allocating (_ : nat -> option nat) (level : nat) : prog :=
+  fill_once (allocated level) (fun k => ask NewCell k) give.
 
 Theorem generative_call :
-  run by_law allocating empty
+  Runs allocating empty
     (ask (Ruled 0) (fun a => ask (Ruled 1) (fun b => ask (Ruled 0) (fun a' =>
        give (10 * (if Nat.eqb a b then 1 else 0) + (if Nat.eqb a a' then 1 else 0))))))
-    (Ok 1) (State [(allocated 1, told_once 1); (allocated 0, told_once 0)] 2 [] [] []) /\
-  run by_law allocating empty (Attempt (ask (Ruled 2) (fun _ => refuse)) (fun _ => ask (Ruled 2) give))
-    (Ok 1) (State [(allocated 2, told_once 1)] 2 [] [] []).
+    (Gives (Ok 1)) (State [(allocated 1, 1); (allocated 0, 0)] 3 [] [] [] []) /\
+  Runs allocating empty (Attempt (ask (Ruled 2) (fun _ => refuse)) (fun _ => ask (Ruled 2) give))
+    (Gives (Ok 1)) (State [(allocated 2, 1)] 2 [] [] [] []).
 Proof. split; runs. Qed.
 
 (* ------------------------------------------------------------ 13.3 *)
@@ -87,19 +94,16 @@ Definition as_solution := 2.
 Definition unknown_u2 := 560.
 Definition quote := 1.
 
-(* A value that mentions ?u2: as a message, ?u2 is printed; as a solution,
-   it waits for ?u2. *)
-Definition quoting (q : nat) : prog :=
+Definition quoting (_ : nat -> option nat) (q : nat) : prog :=
   if Nat.eqb q quote then
-    in_force mode (fun m => if Nat.eqb m (S as_solution) then fact unknown_u2 (fun v => give (100 + v / 3)) (Ret (Waits unknown_u2))
-                            else give 1)
+    in_force mode (fun m => if Nat.eqb m (S as_solution) then final_of unknown_u2 (fun v => give (100 + v)) else give 1)
   else refuse.
 
 Theorem quoted_in_modes :
-  run by_law quoting empty (Put (Context mode (Some as_message)) (Ask (Ruled quote) Ret) Ret) (Ok 1) empty /\
-  run by_law quoting empty (Put (Context mode (Some as_solution)) (Ask (Ruled quote) Ret) Ret) (Waits unknown_u2) empty /\
-  run by_law quoting (State [(unknown_u2, told_once 4)] 0 [] [] [])
-    (Put (Context mode (Some as_solution)) (Ask (Ruled quote) Ret) Ret) (Ok 104) (State [(unknown_u2, told_once 4)] 0 [] [] []).
+  Runs quoting empty (Put (Context mode (Some as_message)) (Ask (Ruled quote) Ret) Ret) (Gives (Ok 1)) empty /\
+  Runs quoting empty (Put (Context mode (Some as_solution)) (Ask (Ruled quote) Ret) Ret) (Stops (Waits unknown_u2)) empty /\
+  Runs quoting (State [(unknown_u2, 4)] 0 [] [] [] [])
+    (Put (Context mode (Some as_solution)) (Ask (Ruled quote) Ret) Ret) (Gives (Ok 104)) (State [(unknown_u2, 4)] 0 [] [] [] []).
 Proof. repeat split; runs. Qed.
 
 (* ------------------------------------------------------------ 13.4 *)
@@ -134,14 +138,14 @@ Definition solution_f := 570.
 Definition unify (spine : list nat) (rhs : term) : prog :=
   if distinct spine then
     match rename spine rhs with
-    | Some body => tell solution_f (told_once (code body)) (give 0)
+    | Some body => tell solution_f (code body) (give 0)
     | None => refuse
     end
-  else Ret (Waits solution_f).
+  else final_of solution_f (fun _ => give 0).
 
 Theorem pattern_unification :
-  run by_law (fun _ => refuse) empty (unify [0; 1] (Add (Var 0) (Var 1))) (Ok 0)
-    (State [(solution_f, told_once (code (Add (Bound 0) (Bound 1))))] 0 [] [] []) /\
-  run by_law (fun _ => refuse) empty (unify [0; 0] (Add (Var 0) (Var 1))) (Waits solution_f) empty /\
-  run by_law (fun _ => refuse) empty (unify [0] (Add (Var 0) (Var 1))) Wrong empty.
+  Runs no_rule empty (unify [0; 1] (Add (Var 0) (Var 1))) (Gives (Ok 0))
+    (State [(solution_f, code (Add (Bound 0) (Bound 1)))] 0 [] [] [] []) /\
+  Runs no_rule empty (unify [0; 0] (Add (Var 0) (Var 1))) (Stops (Waits solution_f)) empty /\
+  Runs no_rule empty (unify [0] (Add (Var 0) (Var 1))) (Gives (Refused 0)) empty.
 Proof. repeat split; runs. Qed.

@@ -1,49 +1,48 @@
 (* Groups 10 and 11 of the catalogue: bounds, and sharing.
 
-   A bound is a budget that only refuses (Bounds.v): every answer given
-   within a budget is the answer of the run with none
-   (`budget_only_refuses`), more budget never changes an answer given
-   (`more_budget_same_answer`), and running out passes through every
-   attempt, or a budget would change an answer
-   (`caught_bound_changes_an_answer`). A stop is no answer, so it is never
-   kept as one (10.2): `stopped_not_answered` (Walks.v) stops with a small
+   A bound is a budget that only refuses (DBounds.v): whatever the
+   evaluator with a budget gives that is not running out is what the
+   design gives (`budget_only_refuses`), waking included. Running out is
+   a stop no rule sees, so no attempt catches it and it is never kept as
+   an answer (10.2): `stopped_not_answered` (Walks.v) stops with a small
    budget and answers with a larger.
 
    - 10.1 `loop_stops`: a question that asks a new question forever
-     stops, with any budget, and gives no answer.
+     stops, with every budget tried, and gives no answer.
    - 11.2 `one_block_per_shape`: two modules that write the same shape of
-     type get one block: the block is told for its shape once, and the
-     second module finds it.
+     type get one block: the block of a shape is told once, and the
+     second module's tell of another block refuses, so it reads the
+     first.
 
    11.1 (frozen blocks shared across threads with no lock) is about how
    an implementation shares what is finished. *)
 From Stdlib Require Import List Arith Lia.
-From Proof Require Import Model Bounds.
+From Proof Require Import Design DBounds.
 From Catalogue Require Import Library.
 Import ListNotations.
 
+Definition laws (_ : nat) := Once.
+Definition Runs := runs_in laws plain.
+
 (* ------------------------------------------------------------ 10.1 *)
 
-Definition looping (q : nat) : prog := Ask (Ruled (S q)) Ret.
+Definition looping (_ : nat -> option nat) (q : nat) : prog := Ask (Ruled (S q)) Ret.
 
 Theorem loop_stops :
-  eval by_law looping false 10 empty (Ask (Ruled 0) Ret) = None /\
-  eval by_law looping false 20 empty (Ask (Ruled 0) Ret) = None /\
-  eval by_law looping false 200 empty (Ask (Ruled 0) Ret) = None.
-Proof. repeat split; vm_compute; reflexivity. Qed.
+  (exists s, go (improve_by laws) (final_by laws) looping plain 10 (TRun (Ask (Ruled 0) Ret)) empty = Some (Stops Bounded, s)) /\
+  (exists s, go (improve_by laws) (final_by laws) looping plain 200 (TRun (Ask (Ruled 0) Ret)) empty = Some (Stops Bounded, s)).
+Proof. split; eexists; vm_compute; reflexivity. Qed.
 
 (* ------------------------------------------------------------ 11.2 *)
 
 Definition block_of (shape : nat) := 500 + shape.
 Definition shape_a_b := 7.
 
-(* The block of a shape: the one told for it, or a new one. *)
-Definition admitting (shape : nat) : prog :=
-  fact (block_of shape) (fun b => give (b / 3))
-    (ask NewCell (fun b => tell (block_of shape) (told_once b) (give b))).
+Definition admitting (_ : nat -> option nat) (shape : nat) : prog :=
+  fill_once (block_of shape) (fun k => ask NewCell k) give.
 
 Theorem one_block_per_shape :
-  run by_law admitting empty
+  Runs admitting empty
     (ask (Ruled shape_a_b) (fun first => ask (Ruled shape_a_b) (fun second => give (if Nat.eqb first second then 1 else 0))))
-    (Ok 1) (State [(block_of shape_a_b, told_once 0)] 1 [] [] []).
+    (Gives (Ok 1)) (State [(block_of shape_a_b, 0)] 2 [] [] [] []).
 Proof. runs. Qed.

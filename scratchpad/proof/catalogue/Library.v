@@ -1,135 +1,97 @@
-(* What every file of the catalogue writes its cases with.
+(* What every file of the catalogue writes its cases with, over Design.v.
 
-   - `computes`: a run found by the evaluator of Bounds.v, which never
-     catches running out, is a run of the model. With `deterministic`
-     (Model.v) the answer it gives is the only one, so a theorem that
-     says "this program gives this answer and leaves this state" says
-     what the program does, not one thing it may do.
-   - `by_law`: the model has one join for every fact. A fact's law is
-     carried in its value: told once (a cell), improved by the larger
-     (`most`), or a set improved by union. Two values of two laws
-     refuse. Each law is free of order (`by_law_comm`), so the one join
-     serves every fact at once, as one join per question would.
-   - A set of small numbers is a number, one bit for each member.
-   - The helpers of programs pass a failure up and go on with an
-     answer, as a rule written in Rust does with `?`. *)
+   - `computes`: a run found by the evaluator of DBounds.v that does not
+     run out is a run of the design (`budget_only_refuses`). The tactic
+     `runs` proves a run by computing it.
+   - Each fact has its own join and its own final answers, chosen here by
+     a table from facts to laws: told once (every answer final); rising,
+     a number that improves to the larger and is final once sealed; a
+     collection, a set that grows by union and is final once sealed.
+     Sealing is telling the final answer: a rising number with its last
+     bit set, a set with its seal bit and all its members. After a final
+     answer the join refuses what is above it. Whoever seals must know
+     the final answer, since it cannot read one that is not final: a set
+     many rules add to reaches its sealer in their answers.
+   - A rule reads a fact's value only where it is final (`Final`), or
+     goes on once it says at least something (`AtLeast`). What is not
+     final is never read: a fact that may still be told is waited on.
+   - The helpers of programs pass a refusal up and go on with an answer,
+     as a rule written in Rust does with `?`. *)
 From Stdlib Require Import List Arith Lia.
-From Proof Require Import Model Bounds.
+From Proof Require Import Design DBounds.
 Import ListNotations.
 
 (* ------------------------------------------------------------ running *)
 
-Lemma computes join rule n s p r s1 :
-  eval join rule false n s p = Some (r, s1) -> run join rule s p r s1.
-Proof. apply (budget_only_refuses join rule false eq_refl n). Qed.
+Lemma computes improve final rule declare n s p o s1 :
+  go improve final rule declare n (TRun p) s = Some (o, s1) -> o <> Stops Bounded ->
+  run improve final rule declare s p o s1.
+Proof. intros E B. exact (budget_only_refuses improve final rule declare n (TRun p) s o s1 E B). Qed.
 
-(* Proves a run by computing it. *)
-Ltac runs := apply (computes _ _ 1000); vm_compute; reflexivity.
+Ltac runs := hnf; apply (computes _ _ _ _ 2000); [vm_compute; reflexivity | discriminate].
 
-Definition empty := State [] 0 [] [] [].
+Definition empty := State [] 0 [] [] [] [].
 
 (* -------------------------------------------------------------- laws *)
 
-Definition told_once (x : nat) := 3 * x.
-Definition most (x : nat) := 3 * x + 1.
-Definition union (x : nat) := 3 * x + 2.
+Inductive fact_law := Once | Rising | Collection.
 
-Definition by_law (a b : nat) : option nat :=
-  if Nat.eqb (a mod 3) (b mod 3) then
-    match a mod 3 with
-    | 0 => if Nat.eqb a b then Some a else None
-    | 1 => Some (most (Nat.max (a / 3) (b / 3)))
-    | _ => Some (union (Nat.lor (a / 3) (b / 3)))
-    end
-  else None.
+Definition join_once (a b : nat) := if Nat.eqb a b then Some a else None.
 
-Lemma by_law_comm a b : by_law a b = by_law b a.
-Proof.
-  unfold by_law. rewrite (Nat.eqb_sym (a mod 3)).
-  destruct (Nat.eqb (b mod 3) (a mod 3)) eqn:e; auto.
-  apply Nat.eqb_eq in e. rewrite e.
-  destruct (a mod 3) as [|[|]].
-  - rewrite Nat.eqb_sym. destruct (Nat.eqb b a) eqn:x; auto. apply Nat.eqb_eq in x. subst. auto.
-  - rewrite Nat.max_comm. auto.
-  - rewrite Nat.lor_comm. auto.
-Qed.
+Definition rising (v : nat) := 2 * v.
+Definition rising_final (v : nat) := 2 * v + 1.
+Definition join_rising (a b : nat) :=
+  let x := a / 2 in let y := b / 2 in let m := Nat.max x y in
+  if orb (andb (Nat.odd a) (Nat.ltb x m)) (andb (Nat.odd b) (Nat.ltb y m)) then None
+  else Some (2 * m + (if orb (Nat.odd a) (Nat.odd b) then 1 else 0)).
 
-(* ---------------------------------------------------------------- sets *)
+(* A set: member i is bit i + 1; bit 0 seals it. *)
+Definition member (i : nat) := 2 ^ S i.
+Definition set_of (l : list nat) := fold_right (fun i acc => Nat.lor (member i) acc) 0 l.
+Definition sealed (x : nat) := Nat.lor 1 x.
+Definition members (x : nat) : list nat := filter (fun i => Nat.testbit x (S i)) (seq 0 (Nat.log2 x)).
+Definition join_collection (a b : nat) :=
+  if andb (Nat.odd a) (Nat.odd b) then (if Nat.eqb a b then Some a else None)
+  else if Nat.odd a then (if Nat.eqb (Nat.lor a b) a then Some a else None)
+  else if Nat.odd b then (if Nat.eqb (Nat.lor a b) b then Some b else None)
+  else Some (Nat.lor a b).
 
-Definition set_of (l : list nat) : nat := fold_right (fun i acc => Nat.lor (2 ^ i) acc) 0 l.
-Definition members (x : nat) : list nat := filter (fun i => Nat.testbit x i) (seq 0 (S (Nat.log2 x))).
+Definition improve_by (laws : nat -> fact_law) (f : nat) :=
+  match laws f with Once => join_once | Rising => join_rising | Collection => join_collection end.
+Definition final_by (laws : nat -> fact_law) (f v : nat) :=
+  match laws f with Once => true | Rising | Collection => Nat.odd v end.
+
+(* A question with one rule, answered once, assuming nothing of itself. *)
+Definition plain (_ : nat) : declared := Declared One join_once (fun _ => true) None.
+
+Definition runs_in laws declare rule s p o s1 := run (improve_by laws) (final_by laws) rule declare s p o s1.
 
 (* ------------------------------------------------------------ programs *)
 
 Definition on_ok (k : nat -> prog) (r : result) : prog :=
-  match r with Ok v => k v | other => Ret other end.
+  match r with Ok v => k v | Refused d => Ret (Refused d) end.
 
 Definition give v := Ret (Ok v).
-Definition refuse := Ret Wrong.
+Definition refuse := Ret (Refused 0).
 Definition ask q (k : nat -> prog) := Ask q (on_ok k).
 Definition tell f v (k : prog) := Tell f v (on_ok (fun _ => k)).
 Definition put p (body : prog) (k : nat -> prog) := Put p body (on_ok k).
-
-(* Asks a fact: with its answer, or with what to do while it is not told. *)
-Definition fact f (told : nat -> prog) (untold : prog) :=
-  Ask (Fact f) (fun r => match r with Ok v => told v | Waits _ => untold | Wrong => refuse end).
-
-(* What is in force for a slot: 0 for nothing, S v for v. *)
+Definition final_of f (k : nat -> prog) := ask (Final f) k.
+Definition at_least f v (k : prog) := ask (AtLeast f v) (fun _ => k).
 Definition in_force c (k : nat -> prog) := ask (InForce c) k.
 
-(* Runs `step` for each item of a list, in order, then `k`. *)
 Fixpoint each {A} (l : list A) (step : A -> prog -> prog) (k : prog) : prog :=
   match l with [] => k | x :: rest => step x (each rest step k) end.
 
-(* A failure passed through, kept apart from an answer. *)
-Definition failed (r : result) : bool := negb (ok r).
-
-(* Tries each choice in order, each in an attempt; the first that answers. *)
 Fixpoint first_of (choices : list nat) (try : nat -> prog) : prog :=
   match choices with
   | [] => refuse
-  | c :: rest => Attempt (try c) (fun r => if ok r then Ret r else first_of rest try)
+  | c :: rest => Attempt (try c) (fun r => match r with Ok v => give v | Refused _ => first_of rest try end)
   end.
 
-(* ------------------------------------------------------------- waiting
-
-   Waiting written as data and a program, with no part of the state of
-   its own. What waits on a fact is a set of checks, itself a fact
-   (`waiters`). A check is a question: its id names its body and the
-   scope it was made in, as any finite data can be a question's id. A
-   check whose body waits keeps itself on the fact and answers that it
-   waits (0); one whose body answers, that it passed (1). Waking a fact
-   asks again every check kept on it; a check refused when woken is
-   reported at its own place (`refused`). *)
-
-Definition floor := 9.
-Definition waiters_at (fl f : nat) := 1000 + f + 5000 * fl.
-Definition waiters (f : nat) := waiters_at 0 f.
-Definition refused (c : nat) := 2000 + c.
-
-(* A check is kept with the floor in force where it waits: an attempt
-   puts its own floor, so what waits inside it is kept apart from what
-   waits around it. *)
-Definition park (f c : nat) (k : prog) :=
-  in_force floor (fun fl => tell (waiters_at fl f) (union (2 ^ c)) k).
-
-Definition check (c : nat) (body : prog) : prog :=
-  Attempt body (fun r => match r with Waits f => park f c (give 0) | Ok _ => give 1 | Wrong => refuse end).
-
-Definition wake_all (checks : list nat) (k : prog) : prog :=
-  each checks (fun c next =>
-    Ask (Ruled c) (fun r => match r with Wrong => tell (refused c) (told_once 1) next | _ => next end)) k.
-
-(* Waking a fact asks again the checks kept on it at the floor in force:
-   inside an attempt, those made inside it. *)
-Definition wake (f : nat) (k : prog) : prog :=
-  in_force floor (fun fl => fact (waiters_at fl f) (fun w => wake_all (members (w / 3)) k) k).
-
-(* Telling an unknown, then waking what waits on it. *)
-Definition solve (f v : nat) (k : prog) := tell f v (wake f k).
-
-(* The body of a check, in the scope it was made in: woken at the depth
-   of an ancestor, the puts it was made under are put again; asked where
-   it stands, as is. *)
-Definition kept_in (base : nat) (puts : list Model.put) (body : prog) : prog :=
-  ask Depth (fun d => if Nat.eqb d base then fold_right (fun p b => Put p b Ret) body puts else body).
+(* A fact told once, filled where it is empty: what `make` gives is told;
+   where another value is told already, the tell refuses, what was made
+   is taken back, and the value told is read. *)
+Definition fill_once (f : nat) (make : (nat -> prog) -> prog) (k : nat -> prog) : prog :=
+  Attempt (make (fun v => tell f v (give v)))
+    (fun r => match r with Ok v => k v | Refused _ => final_of f k end).

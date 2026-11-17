@@ -1,39 +1,42 @@
 (* Group 4 of the catalogue: taking back.
 
-   An attempt that fails gives back the state before it, but for the
-   cells it made (`undo_restores`, Model.v): every part of the state
-   comes back, because there is no state outside the five parts. What a
-   failure lets out is its result alone.
+   An attempt whose body is refused gives back the state before it, but
+   for the cells it made, the checks kept included (`undo_restores`,
+   DCore.v). What leaves is the refusal and what it carries.
 
    - 4.1 `attempt_over_everything`: inside an attempt a fact is told, an
-     unknown solved, a comparison that waited on it woken and passed, a
-     use logged and a cell made; the attempt fails. Afterwards the store
-     is as before but for the count of cells, and the comparison waits
+     unknown solved, a comparison kept on it woken and passed, a use
+     logged and a cell made; the attempt is refused. Afterwards the store
+     is as before but for the count of cells, and the comparison is kept
      again.
-   - 4.2 `what_a_failure_leaves`: what a failed attempt read stays read
-     for the answer around it (the answer differs where the fact it read
-     differs); a cell made inside is never given again (`made_once` in
-     Remembering.v); a diagnostic reported inside keeps the attempt,
-     being an answer that carries it. The steps spent stay spent: a
-     failed body's steps are counted (`counted_attempt` in Cost.v), and
-     running out passes through every attempt (`budget_only_refuses`,
-     `caught_bound_changes_an_answer` in Bounds.v).
+   - 4.2 `what_a_failure_leaves`: an attempt that waits on ?k does not
+     fail: the wait passes through it, and the question around it waits
+     on ?k; a diagnostic reported inside keeps the attempt, being an
+     answer that carries it. A cell made inside is never given again
+     (`made_once`); a bound passes through every attempt (DBounds.v).
+   - 4.3 `probe`: each constructor is tried and taken back, the head it
+     gives carried out on the refusal; ?u is solved to the one that gives
+     head h, and nothing of the trials remains.
    - 4.4 `trial`: a trial that filled the cell of a definition's opening
-     and failed takes the cell back; asked again, the same answer is
-     found. Taking back more than the answers kept is safe; it costs
-     the opening done again.
+     is refused; the cell is taken back, and asked again the same answer
+     is found.
    - 4.5 `backtracking`: two holes and two hypotheses; the second hole
      needs the first solved to the second hypothesis; the first choice is
      given up and the next taken.
-   - 4.6 `tentative_fact`: a+1<=b is kept; b+1<=a is told in an attempt,
-     refused by the check of contradiction, and nothing of it stays; the
-     site is blamed and the rule goes the other way.
-
-   4.3 (a probe that keeps a summary) is in Refusals.v. *)
+   - 4.6 `tentative_fact`: what is known of b - a is one fact, an
+     interval, joined by intersection: a+1<=b is kept; b+1<=a empties it,
+     the tell refuses, nothing of it stays; the site is blamed and the
+     rule goes the other way.
+   - 14.2 `oracle_try`: a mutant walked from a state and given back, its
+     verdict carried out on the refusal. *)
 From Stdlib Require Import List Arith Lia.
-From Proof Require Import Model.
+From Proof Require Import Design.
 From Catalogue Require Import Library Improving.
 Import ListNotations.
+
+Definition laws (_ : nat) := Once.
+Definition Runs := runs_in laws plain.
+Definition no_rule (_ : nat -> option nat) (_ : nat) := refuse.
 
 (* ------------------------------------------------------------- 4.1 *)
 
@@ -43,27 +46,18 @@ Definition used_x := 802.
 Definition comparison := 1.
 Definition nat_type := 7.
 
-(* The comparison Equal(?u, Nat), a check. *)
-Definition comparing (q : nat) : prog :=
-  if Nat.eqb q comparison then
-    check comparison (fact unknown_u (fun v => if Nat.eqb v (told_once nat_type) then give 0 else refuse)
-                        (Ret (Waits unknown_u)))
-  else refuse.
-
-Definition parked := State [(waiters unknown_u, union (2 ^ comparison))] 0 [] [] [].
+Definition comparing (_ : nat -> option nat) (q : nat) : prog :=
+  if Nat.eqb q comparison then final_of unknown_u give else refuse.
 
 Definition everything_then_fail : prog :=
-  Attempt
-    (tell fact_a (told_once 1)
-      (solve unknown_u (told_once nat_type)
-        (tell used_x (union 1) (ask NewCell (fun _ => refuse)))))
-    (fun _ => Ask (Ruled comparison) Ret).
+  Check comparison nat_type (fun _ =>
+    Attempt (tell fact_a 1 (tell unknown_u nat_type (tell used_x 1 (ask NewCell (fun _ => refuse)))))
+      (fun _ => give 0)).
 
 Theorem attempt_over_everything :
-  run by_law comparing empty (Ask (Ruled comparison) Ret) (Ok 0) parked /\
-  run by_law comparing parked everything_then_fail (Ok 0)
-    (State [(waiters unknown_u, union (2 ^ comparison))] 1 [] [] []).
-Proof. repeat split; runs. Qed.
+  Runs comparing empty everything_then_fail (Gives (Ok 0))
+    (State [] 1 [] [] [] [Pending comparison nat_type unknown_u [] []]).
+Proof. runs. Qed.
 
 (* ------------------------------------------------------------- 4.2 *)
 
@@ -71,27 +65,51 @@ Definition unknown_k := 810.
 Definition diagnostic := 811.
 Definition reads_in_attempt := 2.
 
-(* An attempt reads ?k, and fails where it is not told. *)
-Definition leaving (q : nat) : prog :=
+Definition leaving (_ : nat -> option nat) (q : nat) : prog :=
   if Nat.eqb q reads_in_attempt then
-    Attempt (fact unknown_k (fun _ => give 1) refuse) (fun r => if ok r then Ret r else give 0)
+    Attempt (final_of unknown_k (fun _ => give 1)) (fun r => match r with Ok v => give v | Refused _ => give 0 end)
   else refuse.
 
 Theorem what_a_failure_leaves :
-  run by_law leaving empty (Ask (Ruled reads_in_attempt) Ret) (Ok 0) empty /\
-  run by_law leaving (State [(unknown_k, 0)] 0 [] [] []) (Ask (Ruled reads_in_attempt) Ret) (Ok 1)
-    (State [(unknown_k, 0)] 0 [] [] []) /\
-  run by_law leaving empty (Attempt (tell diagnostic (union 1) (give 9)) Ret) (Ok 9)
-    (State [(diagnostic, union 1)] 0 [] [] []).
+  Runs leaving empty (Ask (Ruled reads_in_attempt) Ret) (Stops (Waits unknown_k)) empty /\
+  Runs leaving (State [(unknown_k, 0)] 0 [] [] [] []) (Ask (Ruled reads_in_attempt) Ret) (Gives (Ok 1))
+    (State [(unknown_k, 0)] 0 [] [] [] []) /\
+  Runs leaving empty (Attempt (tell diagnostic 1 (give 9)) Ret) (Gives (Ok 9)) (State [(diagnostic, 1)] 0 [] [] [] []).
 Proof. repeat split; runs. Qed.
+
+(* ------------------------------------------------------------- 4.3 *)
+
+Definition head_after := 3.
+Definition head_h := 1.
+
+(* The head ?u has once solved: constructor 1 gives h, 2 and 3 others. *)
+Definition heads (_ : nat -> option nat) (q : nat) : prog :=
+  if Nat.eqb q head_after then final_of unknown_u give else refuse.
+
+Definition trial_of (c : nat) : prog :=
+  tell unknown_u c (ask (Ruled head_after) (fun h => Ret (Refused (S h)))).
+
+Fixpoint probing (cs found : list nat) : prog :=
+  match cs with
+  | [] => match found with [c] => tell unknown_u c (give c) | _ => refuse end
+  | c :: rest =>
+      Attempt (trial_of c) (fun r => match r with
+        | Refused (S h) => probing rest (if Nat.eqb h head_h then c :: found else found)
+        | _ => probing rest found
+        end)
+  end.
+
+Theorem probe :
+  Runs heads empty (probing [1; 2; 3] []) (Gives (Ok 1)) (State [(unknown_u, 1)] 0 [] [] [] []).
+Proof. runs. Qed.
 
 (* ------------------------------------------------------------- 4.4 *)
 
 Theorem trial :
-  run by_law Improving.comparing empty
+  Improving.Runs Improving.comparing empty
     (Attempt (ask (Ruled (compare name_d (number 3))) (fun _ => refuse))
        (fun _ => Ask (Ruled (compare name_d (number 3))) Ret))
-    (Ok 1) (State [(opened_d, most 2); (opened_d, most 1)] 0 [] [] []).
+    (Gives (Ok 1)) (State [(opened_d, rising 2); (opened_d, rising 1)] 0 [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------- 4.5 *)
@@ -101,56 +119,49 @@ Definition hole_2 := 821.
 Definition h1 := 1.
 Definition h2 := 2.
 
-(* The second hole takes a hypothesis that fits the first's choice: only
-   h2 does, and only where the first is h2. *)
 Definition second_hole : prog :=
-  fact hole_1 (fun c => if Nat.eqb c (told_once h2) then tell hole_2 (told_once h2) (give 0) else refuse) refuse.
+  final_of hole_1 (fun c => if Nat.eqb c h2 then tell hole_2 h2 (give 0) else refuse).
 
-Definition both_holes : prog :=
-  first_of [h1; h2] (fun c => tell hole_1 (told_once c) second_hole).
+Definition both_holes : prog := first_of [h1; h2] (fun c => tell hole_1 c second_hole).
 
 Theorem backtracking :
-  run by_law (fun _ => refuse) empty both_holes (Ok 0)
-    (State [(hole_2, told_once h2); (hole_1, told_once h2)] 0 [] [] []).
+  Runs no_rule empty both_holes (Gives (Ok 0)) (State [(hole_2, h2); (hole_1, h2)] 0 [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------- 4.6 *)
 
-Definition a_below_b := 830.
-Definition b_below_a := 831.
+(* b - a lies in [lo - 50, hi - 50], held as 100 * lo + hi; telling
+   intersects, and an empty interval refuses. *)
+Definition b_minus_a := 830.
 Definition blamed := 832.
-Definition contradiction := 3.
-
-Definition contradicting (q : nat) : prog :=
-  if Nat.eqb q contradiction then
-    fact a_below_b (fun _ => fact b_below_a (fun _ => refuse) (give 0)) (give 0)
-  else refuse.
+Definition interval (lo hi : nat) := 100 * lo + hi.
+Definition join_interval (x y : nat) :=
+  let lo := Nat.max (x / 100) (y / 100) in let hi := Nat.min (x mod 100) (y mod 100) in
+  if Nat.leb lo hi then Some (interval lo hi) else None.
+Definition improve_46 (f : nat) := if Nat.eqb f b_minus_a then join_interval else join_once.
 
 (* "Not one" is 0, "one" is 1. *)
 Definition tentative : prog :=
-  tell a_below_b (most 1)
-    (Attempt (tell b_below_a (most 1) (ask (Ruled contradiction) (fun _ => give 1)))
-       (fun r => if ok r then Ret r else tell blamed (told_once 5) (give 0))).
+  tell b_minus_a (interval 51 99)
+    (Attempt (tell b_minus_a (interval 0 49) (give 1))
+       (fun r => match r with Ok v => give v | Refused _ => tell blamed 5 (give 0) end)).
 
 Theorem tentative_fact :
-  run by_law contradicting empty tentative (Ok 0)
-    (State [(blamed, told_once 5); (a_below_b, most 1)] 0 [] [] []).
+  run improve_46 (fun f v => true) no_rule plain empty tentative (Gives (Ok 0))
+    (State [(blamed, 5); (b_minus_a, interval 51 99)] 0 [] [] [] []).
 Proof. runs. Qed.
 
-(* ------------------------------------------------------------- 4.3 *)
+(* ------------------------------------------------------------ 14.2 *)
 
-(* In the model as it is, what a failed attempt lets out is its result,
-   and only `Waits` carries a number. A probe can carry its summary there,
-   but a check takes it for a wait, and keeps itself on a fact that is no
-   fact and is never told. The variant that says 4.3 is in Refusals.v. *)
-Definition summary := 77.
-Definition probe_check := 5.
+(* The oracle: a mutant is walked from the state where the original was
+   first reached; the state is given back whole, and the mutant's verdict
+   is carried out on the refusal. *)
+Definition reached := State [(860, 1)] 0 [] [] [] [].
 
-Definition probe_as_wait : prog := tell unknown_u (told_once 1) (Ret (Waits summary)).
+Definition mutant : prog := tell 861 2 (final_of 860 (fun v => Ret (Refused (S v)))).
 
-Theorem summary_rides_on_waits :
-  run by_law (fun _ => refuse) empty
-    (Attempt probe_as_wait (fun r => match r with Waits h => give h | _ => refuse end)) (Ok summary) empty /\
-  run by_law (fun q => if Nat.eqb q probe_check then check probe_check probe_as_wait else refuse) empty
-    (Ask (Ruled probe_check) Ret) (Ok 0) (State [(waiters summary, union (2 ^ probe_check))] 0 [] [] []).
-Proof. split; runs. Qed.
+Theorem oracle_try :
+  Runs no_rule reached
+    (Attempt mutant (fun r => match r with Refused (S verdict) => give verdict | _ => refuse end))
+    (Gives (Ok 1)) reached.
+Proof. runs. Qed.
