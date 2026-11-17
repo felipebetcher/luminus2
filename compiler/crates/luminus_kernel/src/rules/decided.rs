@@ -57,7 +57,11 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Decided {
                 None,
             )))
         })
-        .types(Tag::Decided, "a decided proof", Check::infer_decided);
+        .types(
+            Tag::Decided,
+            "a decided proof",
+            |door, term, environment| door.engine().infer_decided(term, environment),
+        );
 }
 
 /// The binders of a closed goal opened: the types of its hypotheses, and

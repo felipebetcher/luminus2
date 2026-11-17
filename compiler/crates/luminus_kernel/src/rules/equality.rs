@@ -101,25 +101,25 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Casts {
         .fields_of_known(
             luminus_terms::KnownKind::Equal,
             "the fields of what an equality stands for",
-            Check::record_of_equality,
+            |door, type_| door.engine().record_of_equality(type_),
         )
         .decides(
             &[crate::rules::convert::Compared::Equal],
             &[crate::rules::convert::Compared::Equal],
             "two equalities",
-            |check, left, right, mode, _| check.decide_equalities(left, right, mode),
+            |door, left, right, mode, _| door.engine().decide_equalities(left, right, mode),
         )
         .decides(
             &[crate::rules::convert::Compared::Equal],
             crate::rules::convert::Compared::BESIDE_EQUAL,
             "an equality against a type",
-            |check, left, right, mode, _| check.decide_equalities(left, right, mode),
+            |door, left, right, mode, _| door.engine().decide_equalities(left, right, mode),
         )
         .decides(
             crate::rules::convert::Compared::BESIDE_EQUAL,
             &[crate::rules::convert::Compared::Equal],
             "a type against an equality",
-            |check, left, right, mode, _| check.decide_equalities(left, right, mode),
+            |door, left, right, mode, _| door.engine().decide_equalities(left, right, mode),
         )
         .evaluates(Tag::Cast, "a cast", |state, run, closure| {
             let Form::Cast {
@@ -160,8 +160,12 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Casts {
             };
             Ok(Control::Return(state.region.ap(node)))
         })
-        .types(Tag::Cast, "a cast", Check::infer_cast)
-        .types(Tag::Ap, "an ap", Check::infer_ap);
+        .types(Tag::Cast, "a cast", |door, term, environment| {
+            door.engine().infer_cast(term, environment)
+        })
+        .types(Tag::Ap, "an ap", |door, term, environment| {
+            door.engine().infer_ap(term, environment)
+        });
 }
 
 type Answer<T> = Result<T, Wrong>;

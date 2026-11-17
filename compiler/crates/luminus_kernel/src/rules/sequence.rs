@@ -28,7 +28,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Sequences {
             EliminationKind::Take,
             "two sequences that wait at a statement that takes one value apart",
             true,
-            Check::same_taken,
+            |door, left, right, mode| door.engine().same_taken(left, right, mode),
         )
         .eliminates(
             EliminationKind::Take,
@@ -47,8 +47,10 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Sequences {
         .types_or_checks(
             Tag::Sequence,
             "a sequence",
-            Check::infer_sequence,
-            Check::check_sequence,
+            |door, term, environment| door.engine().infer_sequence(term, environment),
+            |door, term, environment, expected| {
+                door.engine().check_sequence(term, environment, expected)
+            },
             |root, term| {
                 let Form::Sequence { statements, result } = root.form(term) else {
                     return None;

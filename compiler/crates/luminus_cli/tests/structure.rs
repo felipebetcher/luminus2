@@ -19,6 +19,11 @@
 //!   part added to a form does not compile there until the driver hands
 //!   it to a rule, and a form read only with `..` fails here in the
 //!   commit that writes it.
+//! - A rule is handed the door and not the engine (`luminus_kernel`,
+//!   `door.rs`). `ON_THE_ENGINE` lists the files that write a function
+//!   on the engine, and `TAKES_THE_ENGINE` how often each file takes the
+//!   engine from the door: a file in neither cannot reach the engine,
+//!   which the compiler holds, and one that starts to fails here.
 //! - A limit only refuses (`CLAUDE.md`). `CONSTANTS` lists each integer
 //!   constant of the sources, with whether it is a bound and what it
 //!   refuses, or why it changes no answer. A constant that would stand
@@ -1565,6 +1570,123 @@ fn the_walks_of_the_engine_name_no_construct() {
         }
     }
     assert!(found.is_empty(), "{found:#?}");
+}
+
+/// The files of the kernel that write a function on the engine itself
+/// (`luminus_kernel`, `check.rs`): a function there reads and writes
+/// whatever the check holds. A file not listed writes none, so what it
+/// does to the engine is an operation of the door (`door.rs`).
+const ON_THE_ENGINE: &[&str] = &[
+    "luminus_kernel/src/oracle/admit.rs",
+    "luminus_kernel/src/rules/action.rs",
+    "luminus_kernel/src/rules/arithmetic.rs",
+    "luminus_kernel/src/rules/atoms.rs",
+    "luminus_kernel/src/rules/built.rs",
+    "luminus_kernel/src/rules/cast.rs",
+    "luminus_kernel/src/rules/check.rs",
+    "luminus_kernel/src/rules/class.rs",
+    "luminus_kernel/src/rules/computation.rs",
+    "luminus_kernel/src/rules/constant.rs",
+    "luminus_kernel/src/rules/convert.rs",
+    "luminus_kernel/src/rules/copies.rs",
+    "luminus_kernel/src/rules/count.rs",
+    "luminus_kernel/src/rules/decided.rs",
+    "luminus_kernel/src/rules/door.rs",
+    "luminus_kernel/src/rules/equality.rs",
+    "luminus_kernel/src/rules/equation.rs",
+    "luminus_kernel/src/rules/evaluate.rs",
+    "luminus_kernel/src/rules/extension.rs",
+    "luminus_kernel/src/rules/floats.rs",
+    "luminus_kernel/src/rules/holds.rs",
+    "luminus_kernel/src/rules/join.rs",
+    "luminus_kernel/src/rules/judgment.rs",
+    "luminus_kernel/src/rules/known.rs",
+    "luminus_kernel/src/rules/level.rs",
+    "luminus_kernel/src/rules/matching.rs",
+    "luminus_kernel/src/rules/memory/cells.rs",
+    "luminus_kernel/src/rules/memory/crossing.rs",
+    "luminus_kernel/src/rules/memory/layout.rs",
+    "luminus_kernel/src/rules/memory/layout_node.rs",
+    "luminus_kernel/src/rules/memory/rep.rs",
+    "luminus_kernel/src/rules/memory.rs",
+    "luminus_kernel/src/rules/mentions.rs",
+    "luminus_kernel/src/rules/numbers.rs",
+    "luminus_kernel/src/rules/positive.rs",
+    "luminus_kernel/src/rules/proposition.rs",
+    "luminus_kernel/src/rules/reading.rs",
+    "luminus_kernel/src/rules/replay/captured.rs",
+    "luminus_kernel/src/rules/replay/closed.rs",
+    "luminus_kernel/src/rules/replay/region.rs",
+    "luminus_kernel/src/rules/replay/uses.rs",
+    "luminus_kernel/src/rules/replay.rs",
+    "luminus_kernel/src/rules/sequence.rs",
+    "luminus_kernel/src/rules/shape.rs",
+    "luminus_kernel/src/rules/spine.rs",
+    "luminus_kernel/src/rules/termination.rs",
+    "luminus_kernel/src/rules/typed.rs",
+    "luminus_kernel/src/rules/typing.rs",
+    "luminus_kernel/src/rules/unify.rs",
+    "luminus_kernel/src/rules/value.rs",
+    "luminus_kernel/src/rules/walk.rs",
+    "luminus_kernel/src/writer/applied.rs",
+    "luminus_kernel/src/writer/proof.rs",
+    "luminus_kernel/src/writer/rule_stands.rs",
+    "luminus_kernel/src/writer/search.rs",
+    "luminus_kernel/src/writer/writes.rs",
+];
+
+/// How many times each file of the kernel takes the engine from the
+/// door a rule of the table is handed. A file not listed never takes
+/// it.
+const TAKES_THE_ENGINE: &[(&str, usize)] = &[
+    ("luminus_kernel/src/rules/atoms.rs", 9),
+    ("luminus_kernel/src/rules/decided.rs", 1),
+    ("luminus_kernel/src/rules/equality.rs", 6),
+    ("luminus_kernel/src/rules/extension.rs", 1),
+    ("luminus_kernel/src/rules/matching.rs", 6),
+    ("luminus_kernel/src/rules/memory.rs", 11),
+    ("luminus_kernel/src/rules/numbers.rs", 10),
+    ("luminus_kernel/src/rules/sequence.rs", 3),
+];
+
+/// A rule is handed the door, and the engine is behind it. The one way
+/// from the door to the engine is `Door::engine`, and the functions
+/// written on the engine are in the files listed: so what may put the
+/// engine in a state its owner did not write is counted here, and a
+/// file that leaves both lists cannot reach the engine at all.
+#[test]
+fn the_engine_is_reached_where_it_is_listed() {
+    let mut on_the_engine = BTreeSet::new();
+    let mut takes = BTreeSet::new();
+    for source in sources() {
+        let file = name_of(&source);
+        if !file.starts_with("luminus_kernel/") {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&source).expect("a source is read"));
+        if text.lines().any(|line| {
+            line.starts_with("impl") && line.contains("Check<'s, R>") && !line.contains(" for ")
+        }) {
+            on_the_engine.insert(file.clone());
+        }
+        let count = text.matches(".engine()").count();
+        if count > 0 {
+            takes.insert((file, count));
+        }
+    }
+    let listed: BTreeSet<String> = ON_THE_ENGINE
+        .iter()
+        .map(|file| (*file).to_owned())
+        .collect();
+    assert_eq!(on_the_engine, listed, "the files that write on the engine");
+    let listed: BTreeSet<(String, usize)> = TAKES_THE_ENGINE
+        .iter()
+        .map(|(file, count)| ((*file).to_owned(), *count))
+        .collect();
+    assert_eq!(
+        takes, listed,
+        "the files that take the engine from the door"
+    );
 }
 
 /// The kernel's driver of a finished term names every part of each form

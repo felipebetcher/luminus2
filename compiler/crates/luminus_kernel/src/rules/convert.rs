@@ -829,7 +829,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let rule = law::<R>()
             .deciding(heads.0, heads.1)
             .ok_or(Wrong::Malformed)?;
-        rule(self, left, right, mode, fit)
+        rule(&mut self.door(), left, right, mode, fit)
     }
 
     /// Two values of two heads that are never the same
@@ -2551,7 +2551,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let last = match (left.elimination, right.elimination, spine) {
             (None, None, _) => Conversion::Equal,
-            (_, _, Some(spine)) => (spine.rule)(self, left, right, mode)?,
+            (_, _, Some(spine)) => (spine.rule)(&mut self.door(), left, right, mode)?,
             _ => self.different(),
         };
         Ok(before.and(last))

@@ -133,7 +133,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some(known) = self.known_name(member.global())
             && let Some(rule) = law::<R>().computing(known.kind())
         {
-            return rule(self, member, runs);
+            return rule(&mut self.door(), member, runs);
         }
         match self.known_name(member.global()) {
             // In a run of the checker an allocation never fails.

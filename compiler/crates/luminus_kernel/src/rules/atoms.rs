@@ -116,36 +116,52 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Atoms {
             crate::rules::convert::Compared::WAITING,
             crate::rules::convert::Compared::WAITING,
             "two values that wait",
-            |check, left, right, mode, fit| check.compare_waiting(left, right, mode, fit),
+            |door, left, right, mode, fit| door.engine().compare_waiting(left, right, mode, fit),
         )
         .decides(
             crate::rules::convert::Compared::WAITING,
             crate::rules::convert::Compared::BESIDE_WAITING,
             "a value that waits against one that does not",
-            |check, left, right, mode, _| check.compare_with_waiting(left, right, mode, false),
+            |door, left, right, mode, _| {
+                door.engine().compare_with_waiting(left, right, mode, false)
+            },
         )
         .decides(
             crate::rules::convert::Compared::BESIDE_WAITING,
             crate::rules::convert::Compared::WAITING,
             "a value against one that waits",
-            |check, left, right, mode, _| check.compare_with_waiting(right, left, mode, true),
+            |door, left, right, mode, _| {
+                door.engine().compare_with_waiting(right, left, mode, true)
+            },
         )
         .decides(
             &[crate::rules::convert::Compared::Sort],
             &[crate::rules::convert::Compared::Sort],
             "two sorts",
-            |check, left, right, _, fit| check.compare_sorts(left, right, fit).map(Next::Answer),
+            |door, left, right, _, fit| {
+                door.engine()
+                    .compare_sorts(left, right, fit)
+                    .map(Next::Answer)
+            },
         )
         .decides(
             &[crate::rules::convert::Compared::Rigid],
             &[crate::rules::convert::Compared::Rigid],
             "two mentions at their arguments",
-            Check::compare_rigids,
+            |door, left, right, mode, fit| door.engine().compare_rigids(left, right, mode, fit),
         )
-        .types(Tag::Variable, "a variable", Check::infer_variable)
-        .types(Tag::Mention, "a mention", Check::infer_mention)
-        .types(Tag::Sort, "a sort", Check::infer_sort)
-        .types(Tag::Unknown, "an unknown", Check::infer_unknown);
+        .types(Tag::Variable, "a variable", |door, term, environment| {
+            door.engine().infer_variable(term, environment)
+        })
+        .types(Tag::Mention, "a mention", |door, term, environment| {
+            door.engine().infer_mention(term, environment)
+        })
+        .types(Tag::Sort, "a sort", |door, term, environment| {
+            door.engine().infer_sort(term, environment)
+        })
+        .types(Tag::Unknown, "an unknown", |door, term, environment| {
+            door.engine().infer_unknown(term, environment)
+        });
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {

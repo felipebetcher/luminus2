@@ -99,7 +99,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Matches {
             crate::rules::value::EliminationKind::Match,
             "two matches that wait on one value",
             true,
-            Check::same_matched,
+            |door, left, right, mode| door.engine().same_matched(left, right, mode),
         )
         // A class of a quotient is no record: only a `match` reads its
         // value.
@@ -111,21 +111,22 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Matches {
         .fields(
             crate::rules::convert::Compared::Rigid,
             "the fields of a `type` of one constructor",
-            Check::record_of_former,
+            |door, type_| door.engine().record_of_former(type_),
         )
         .sees(
             crate::rules::value::ValueKind::Rigid,
             crate::rules::value::ValueKind::Rigid,
             "a value of a `type` seen at the `type` at other arguments",
-            |check, from, to, value| {
+            |door, from, to, value| {
                 let (Value::Rigid(left), Value::Rigid(right)) = (from, to) else {
                     return Err(Wrong::Malformed);
                 };
                 let (left, right) = (
-                    check.state.region.rigids[left.0],
-                    check.state.region.rigids[right.0],
+                    door.engine().state.region.rigids[left.0],
+                    door.engine().state.region.rigids[right.0],
                 );
-                check.cast_constructor(left, right, (from, to), value)
+                door.engine()
+                    .cast_constructor(left, right, (from, to), value)
             },
         )
         .evaluates(Tag::Match, "a match", |state, run, closure| {
@@ -151,7 +152,9 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Matches {
                 state.scrutinize(run, value, closure, Some(made))
             },
         )
-        .types(Tag::Match, "a match", Check::infer_match);
+        .types(Tag::Match, "a match", |door, term, environment| {
+            door.engine().infer_match(term, environment)
+        });
 }
 
 /// A branch a rule asks its driver to check.

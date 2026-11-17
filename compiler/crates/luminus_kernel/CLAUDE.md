@@ -89,12 +89,17 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   an extension keeps beside that is a state found by its type
   (`extension.rs`, `States`), copied the first time an attempt writes
   it and never at a checkpoint.
-- A rule of a construct may be handed a `Door` in place of the check
-  (`door.rs`): the check inside is private to that file, so the rule
-  reads no field of the engine and calls nothing the door does not
-  give. The rules of a tuple are written against it, whole
-  (`tuple.rs`); whoever drives them calls an entry that hands the rule
-  its door.
+- A rule of the table that types, compares or reads a type is handed
+  a `Door` in place of the check (`door.rs`), and so is every part a
+  driver gives a rule; a rule of evaluation is handed the machine
+  (`evaluate.rs`, `State`). The check
+  inside is private to that file, so a rule reads no field of the
+  engine and calls nothing the door does not offer. `Door::engine` is
+  the one way from a door to the engine, for the rules of a construct
+  not written against the door, and the structure test lists who takes
+  it and which files write a function on the engine. A file in neither
+  list, as those of the tuple and of the function, cannot reach the
+  engine: it does not compile.
 - The rules are the methods of `Check<R>`, where `R: Run` is who runs
   them: evaluation (`evaluate.rs`), conversion (`convert.rs`), typing and
   the telescope (`typing.rs`), and the rules of a declaration (`admit.rs`).

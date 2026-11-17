@@ -5,7 +5,6 @@
 
 use luminus_terms::{Binder, Class, Form, Tag, Term};
 
-use crate::rules::check::Check;
 use crate::rules::convert::Next;
 use crate::rules::count::{Given, Subject, SubjectKind};
 use crate::rules::door::Door;
@@ -63,39 +62,35 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                 Ok(Control::Return(state.field(run, value, field)?))
             },
         )
-        .types(
-            Tag::TupleType,
-            "a tuple type",
-            |check, term, environment| check.door().infer_tuple_type(term, environment),
-        )
+        .types(Tag::TupleType, "a tuple type", |door, term, environment| {
+            door.infer_tuple_type(term, environment)
+        })
         .types(
             Tag::Projection,
             "the field of a tuple",
-            |check, term, environment| check.door().infer_projection(term, environment),
+            |door, term, environment| door.infer_projection(term, environment),
         )
         .checks(
             Tag::Tuple,
             "a tuple",
             Wrong::TupleUnexpected,
-            |check, term, environment, expected| {
-                check.door().check_tuple(term, environment, expected)
-            },
+            |door, term, environment, expected| door.check_tuple(term, environment, expected),
         )
         .spine(
             EliminationKind::Project,
             "two fields of what waits",
             false,
-            Check::same_projected,
+            |door, left, right, mode| door.same_projected(left, right, mode),
         )
         .fields(
             crate::rules::convert::Compared::TupleType,
             "the fields of a tuple type",
-            |check, type_| {
+            |door, type_| {
                 let Value::TupleType(closure) = type_ else {
                     return Err(Wrong::Malformed);
                 };
                 Ok(Some(crate::rules::typing::Record {
-                    telescope: Some(check.door().telescope_of(closure)?),
+                    telescope: Some(door.telescope_of(closure)?),
                     parameters: 0,
                     constructor: None,
                 }))
@@ -105,11 +100,11 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
             ValueKind::TupleType,
             ValueKind::TupleType,
             "a tuple seen at another tuple type",
-            |check, from, to, value| {
+            |door, from, to, value| {
                 let (Value::TupleType(from), Value::TupleType(to)) = (from, to) else {
                     return Err(Wrong::Malformed);
                 };
-                check.door().cast_fields(from, to, value)
+                door.cast_fields(from, to, value)
             },
         )
         .apart(
@@ -142,13 +137,11 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
             &[crate::rules::convert::Compared::TupleType],
             &[crate::rules::convert::Compared::TupleType],
             "two tuple types",
-            |check, left, right, mode, _| {
+            |door, left, right, mode, _| {
                 let (Value::TupleType(left), Value::TupleType(right)) = (left, right) else {
                     return Err(Wrong::Malformed);
                 };
-                check
-                    .door()
-                    .compare_binders(left, right, mode, false)
+                door.compare_binders(left, right, mode, false)
                     .map(Next::Answer)
             },
         )
@@ -156,11 +149,10 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
             &[crate::rules::convert::Compared::Tuple],
             &[crate::rules::convert::Compared::Tuple],
             "two tuples",
-            |check, left, right, mode, _| {
+            |door, left, right, mode, _| {
                 let (Value::Tuple(left), Value::Tuple(right)) = (left, right) else {
                     return Err(Wrong::Malformed);
                 };
-                let mut door = check.door();
                 let (left, right) = (door.tuple_fields(left), door.tuple_fields(right));
                 door.compare_calls(left, right, mode, None)
             },
@@ -180,18 +172,18 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         node: Over<'s, R>,
         count: usize,
         mut binder: impl FnMut(
-            &mut Check<'s, R>,
+            &mut Door<'_, 's, R>,
             usize,
             Environment,
         ) -> Result<BinderPart<R::Unknown>, E>
         + Send,
         mut default: impl FnMut(
-            &mut Check<'s, R>,
+            &mut Door<'_, 's, R>,
             usize,
             Environment,
             Expected<R::Unknown>,
         ) -> Result<DefaultPart<R::Unknown>, E>,
-        mut bound: impl FnMut(&mut Check<'s, R>, usize, Value<R::Unknown>),
+        mut bound: impl FnMut(&mut Door<'_, 's, R>, usize, Value<R::Unknown>),
     ) -> Result<Typed<R::Unknown>, E> {
         let environment = self.environment_of(node);
         let mut levels = Vec::with_capacity(count);
@@ -236,7 +228,7 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         node: Over<'s, R>,
         expected: Expected<R::Unknown>,
         count: usize,
-        mut field: impl FnMut(&mut Check<'s, R>, Parameter<R::Unknown>) -> Result<A, E> + Send,
+        mut field: impl FnMut(&mut Door<'_, 's, R>, Parameter<R::Unknown>) -> Result<A, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         let mut telescope = match self.weak_head(expected.type_()).map_err(refusal)? {
             Value::TupleType(closure) => self.telescope_of(closure).map_err(refusal)?,
@@ -364,8 +356,8 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         self.tuple_type(
             Self::read_node(term, environment),
             binders.len(),
-            |check, position, inside| check.binder(binders[position], inside),
-            |check, position, inside, asked| check.default(binders[position], inside, asked),
+            |door, position, inside| door.binder(binders[position], inside),
+            |door, position, inside, asked| door.default(binders[position], inside, asked),
             |_, _, _| {},
         )
     }
@@ -402,83 +394,13 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
             Self::read_node(term, environment),
             expected,
             fields.len(),
-            |check, parameter| {
-                check.check(
+            |door, parameter| {
+                door.check(
                     fields[parameter.position],
                     environment,
                     parameter.expected.type_(),
                 )
             },
         )
-    }
-}
-
-/// What whoever drives the rules calls: each hands the rule of the
-/// construct its door, and does nothing else.
-impl<'s, R: Run<'s>> Check<'s, R> {
-    /// The rule of a tuple type (`Door::tuple_type`).
-    ///
-    /// # Errors
-    ///
-    /// `NotAType`, the unknown a type waits on, and what `binder` refuses.
-    pub fn tuple_type<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        count: usize,
-        binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E> + Send,
-        default: impl FnMut(
-            &mut Self,
-            usize,
-            Environment,
-            Expected<R::Unknown>,
-        ) -> Result<DefaultPart<R::Unknown>, E>,
-        bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
-    ) -> Result<Typed<R::Unknown>, E> {
-        self.door().tuple_type(node, count, binder, default, bound)
-    }
-
-    /// The rule of a tuple (`Door::tuple`).
-    ///
-    /// # Errors
-    ///
-    /// `TupleUnexpected`, `FieldCount`, the unknown the type waits on, and
-    /// what `field` refuses.
-    pub fn tuple<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        expected: Expected<R::Unknown>,
-        count: usize,
-        field: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
-        self.door().tuple(node, expected, count, field)
-    }
-
-    /// The rule of a projection (`Door::projection`).
-    ///
-    /// # Errors
-    ///
-    /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
-    pub fn projection(
-        &mut self,
-        node: Over<'s, R>,
-        value: Typed<R::Unknown>,
-        subject: &Subject,
-        field: u32,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        self.door().projection(node, value, subject, field)
-    }
-
-    /// The mark and the type of a field of a value (`Door::field_type`).
-    ///
-    /// # Errors
-    ///
-    /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
-    pub fn field_type(
-        &mut self,
-        value_type: Value<R::Unknown>,
-        whole: Value<R::Unknown>,
-        field: u32,
-    ) -> Rule<'s, (Option<Class>, Value<R::Unknown>), R> {
-        self.door().field_type(value_type, whole, field)
     }
 }

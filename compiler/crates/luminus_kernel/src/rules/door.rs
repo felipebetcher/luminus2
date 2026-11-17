@@ -6,8 +6,12 @@
 //! are counted by what its file calls, and a meeting written outside the
 //! table does not compile.
 //!
-//! A driver, which walks the parts a rule asks for, is handed the check
-//! itself: it is whoever runs the rules, not a rule.
+//! A driver, which walks the parts a rule asks for, holds the engine
+//! and gives each part as a function of the engine. The entries at the
+//! end of this module hand the rule each part as a function of the
+//! door, so a rule is never given the engine. `engine` is the one way
+//! from a door to the engine, for the rules of a construct not written
+//! against the door: `tests/structure.rs` lists who takes it.
 
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
@@ -25,8 +29,10 @@ use crate::rules::typed::*;
 use crate::rules::typing::*;
 use crate::rules::value::*;
 // One name of two modules, as the signatures here mean it.
+use crate::rules::class::Held;
 use crate::rules::holds::Holding;
 use crate::rules::typed::Over;
+use crate::rules::typing::Binds;
 
 type Answer<T> = Result<T, Wrong>;
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
@@ -73,11 +79,18 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         self.check.state.project(&self.check.run, whole, field)
     }
 
-    /// Hands the check to whoever drives the rule, for a part the rule
-    /// asks of it: `walk` calls what the driver gave the rule, and no
-    /// rule writes a walk of its own here.
-    pub(crate) fn driven<T>(&mut self, walk: impl FnOnce(&mut Check<'s, R>) -> T) -> T {
-        walk(self.check)
+    /// The engine behind the door, for a rule of a construct that is not
+    /// written against the door. It is the one way from a door to the
+    /// engine, and `tests/structure.rs` counts who takes it.
+    pub(crate) fn engine(&mut self) -> &mut Check<'s, R> {
+        self.check
+    }
+
+    /// Whether a value, as far as it is known, is an unknown that waits
+    /// to be found.
+    pub(crate) fn is_unknown(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+        let forced = self.check.state.force(&self.check.run, value)?;
+        Ok(self.check.state.flexible(forced).is_some())
     }
 
     /// The type of a call of a declared function by the rule of the
@@ -96,7 +109,7 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
             _ => None,
         };
         match rule {
-            Some(rule) => rule(self.check, function, telescope).map(Some),
+            Some(rule) => rule(self, function, telescope).map(Some),
             None => Ok(None),
         }
     }
@@ -180,17 +193,17 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         count: usize,
         (ghost, keys): (bool, bool),
         binder: &mut impl FnMut(
-            &mut Check<'s, R>,
+            &mut Door<'_, 's, R>,
             usize,
             Environment,
         ) -> Result<BinderPart<R::Unknown>, E>,
         default: &mut impl FnMut(
-            &mut Check<'s, R>,
+            &mut Door<'_, 's, R>,
             usize,
             Environment,
             Expected<R::Unknown>,
         ) -> Result<DefaultPart<R::Unknown>, E>,
-        bound: &mut impl FnMut(&mut Check<'s, R>, usize, Value<R::Unknown>),
+        bound: &mut impl FnMut(&mut Door<'_, 's, R>, usize, Value<R::Unknown>),
         typed: &mut Vec<(Option<Class>, Value<R::Unknown>)>,
         defaults: &mut Vec<Defaulted<R::Unknown>>,
         levels: &mut Vec<Found>,
@@ -201,9 +214,15 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
             environment,
             count,
             (ghost, keys),
-            binder,
-            default,
-            bound,
+            &mut |check: &mut Check<'s, R>, position, inside| {
+                binder(&mut check.door(), position, inside)
+            },
+            &mut |check: &mut Check<'s, R>, position, inside, asked| {
+                default(&mut check.door(), position, inside, asked)
+            },
+            &mut |check: &mut Check<'s, R>, position, local| {
+                bound(&mut check.door(), position, local);
+            },
             typed,
             defaults,
             levels,
@@ -264,17 +283,24 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         telescope: &mut Telescope,
         (erased, builds): (bool, Option<Builds>),
         to: Given,
-        argument: &mut (impl FnMut(&mut Check<'s, R>, Parameter<R::Unknown>) -> Result<A, E> + Send),
+        argument: &mut (impl FnMut(&mut Door<'_, 's, R>, Parameter<R::Unknown>) -> Result<A, E> + Send),
         given: &mut impl FnMut(
-            &mut Check<'s, R>,
+            &mut Door<'_, 's, R>,
             usize,
             Option<Class>,
             Value<R::Unknown>,
             Value<R::Unknown>,
         ) -> Rule<'s, (), R>,
     ) -> Result<Filled<R::Unknown>, E> {
-        self.check
-            .fill(telescope, (erased, builds), to, argument, given)
+        self.check.fill(
+            telescope,
+            (erased, builds),
+            to,
+            &mut |check: &mut Check<'s, R>, parameter| argument(&mut check.door(), parameter),
+            &mut |check: &mut Check<'s, R>, position, class, type_, value| {
+                given(&mut check.door(), position, class, type_, value)
+            },
+        )
     }
 
     /// `Check::built_holds` (`rules/holds.rs`).
@@ -453,9 +479,12 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         &mut self,
         telescope: Telescope,
         builds: Builds,
-        argument: impl FnMut(&mut Check<'s, R>, Parameter<R::Unknown>) -> Result<A, E> + Send,
+        mut argument: impl FnMut(&mut Door<'_, 's, R>, Parameter<R::Unknown>) -> Result<A, E> + Send,
     ) -> Result<Called<R::Unknown>, E> {
-        self.check.call_that_builds(telescope, builds, argument)
+        self.check
+            .call_that_builds(telescope, builds, |check: &mut Check<'s, R>, parameter| {
+                argument(&mut check.door(), parameter)
+            })
     }
 
     /// `Check::called` (`rules/count.rs`).
@@ -748,5 +777,379 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
     /// `Check::take` (`rules/typed.rs`).
     pub(crate) fn take(&mut self, part: &Typed<R::Unknown>) -> Result<(), Wrong> {
         self.check.take(part)
+    }
+
+    /// `Check::binder` (`rules/typing.rs`).
+    pub(crate) fn binder(
+        &mut self,
+        binder: Binder,
+        inside: Environment,
+    ) -> Rule<'s, BinderPart<R::Unknown>, R> {
+        self.check.binder(binder, inside)
+    }
+
+    /// `Check::default` (`rules/typing.rs`).
+    pub(crate) fn default(
+        &mut self,
+        binder: Binder,
+        inside: Environment,
+        asked: Expected<R::Unknown>,
+    ) -> Rule<'s, DefaultPart<R::Unknown>, R> {
+        self.check.default(binder, inside, asked)
+    }
+
+    /// `Check::check` (`rules/typing.rs`).
+    pub(crate) fn check(
+        &mut self,
+        term: Term,
+        environment: Environment,
+        expected: Value<R::Unknown>,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        self.check.check(term, environment, expected)
+    }
+
+    /// `Check::fits` (`rules/typing.rs`).
+    pub(crate) fn fits(
+        &mut self,
+        found: Value<R::Unknown>,
+        expected: Value<R::Unknown>,
+    ) -> Rule<'s, (), R> {
+        self.check.fits(found, expected)
+    }
+
+    /// `Check::marks_one` (`rules/class.rs`).
+    pub(crate) fn marks_one(
+        &mut self,
+        left: Option<Class>,
+        right: Option<Class>,
+        type_: Value<R::Unknown>,
+    ) -> Result<Conversion<R::Unknown>, Wrong> {
+        self.check.marks_one(left, right, type_)
+    }
+
+    /// `Check::held` (`rules/class.rs`).
+    pub(crate) fn held(
+        &mut self,
+        mark: Option<Class>,
+        type_: Value<R::Unknown>,
+        inside: Held,
+    ) -> Rule<'s, Held, R> {
+        self.check.held(mark, type_, inside)
+    }
+
+    /// `Check::holds_code` (`rules/action.rs`).
+    pub(crate) fn holds_code(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+        self.check.holds_code(type_)
+    }
+
+    /// `Check::known` (`rules/action.rs`).
+    pub(crate) fn known(
+        &mut self,
+        value: Value<R::Unknown>,
+        members: &mut Vec<Leaned<R::Unknown>>,
+    ) -> Rule<'s, Verdict, R> {
+        self.check.known(value, members)
+    }
+
+    /// `Check::lean_here` (`rules/count.rs`).
+    pub(crate) fn lean_here(&mut self, leaned: Leaned<R::Unknown>) {
+        self.check.lean_here(leaned)
+    }
+
+    /// `Check::called_through_not_known` (`rules/count.rs`).
+    pub(crate) fn called_through_not_known(&mut self) {
+        self.check.called_through_not_known()
+    }
+
+    /// `Check::stated` (`rules/typed.rs`).
+    pub(crate) fn stated(
+        &mut self,
+        node: Over<'s, R>,
+        value: Value<R::Unknown>,
+        type_: Value<R::Unknown>,
+        slot: impl FnOnce(Form<'_, R::Unknown>) -> Option<Term>,
+    ) -> Result<Term, Refusal<R::Unknown>> {
+        self.check.stated(node, value, type_, slot)
+    }
+
+    /// `Check::same_projected` (`rules/convert.rs`).
+    pub(crate) fn same_projected(
+        &mut self,
+        left: NeutralNode<R::Unknown>,
+        right: NeutralNode<R::Unknown>,
+        _mode: Mode,
+    ) -> Answer<Conversion<R::Unknown>> {
+        self.check.same_projected(left, right, _mode)
+    }
+
+    /// `Check::same_applied` (`rules/convert.rs`).
+    pub(crate) fn same_applied(
+        &mut self,
+        left: NeutralNode<R::Unknown>,
+        right: NeutralNode<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Conversion<R::Unknown>> {
+        self.check.same_applied(left, right, mode)
+    }
+
+    /// `Check::decide_rows` (`rules/convert.rs`).
+    pub(crate) fn decide_rows(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Next<R::Unknown>> {
+        self.check.decide_rows(left, right, mode)
+    }
+
+    /// `Check::compare_functions` (`rules/convert.rs`).
+    pub(crate) fn compare_functions(
+        &mut self,
+        left: Closure,
+        right: Closure,
+        mode: Mode,
+    ) -> Answer<Conversion<R::Unknown>> {
+        self.check.compare_functions(left, right, mode)
+    }
+}
+
+/// What whoever drives the rules calls. A driver holds the engine and
+/// gives the parts of a construct as functions of the engine; the rule
+/// of the construct is handed each as a function of the door, so no
+/// rule is ever given the engine.
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// The rule of a tuple type (`Door::tuple_type`).
+    ///
+    /// # Errors
+    ///
+    /// `NotAType`, the unknown a type waits on, and what `binder` refuses.
+    pub fn tuple_type<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        count: usize,
+        mut binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E>
+        + Send,
+        mut default: impl FnMut(
+            &mut Self,
+            usize,
+            Environment,
+            Expected<R::Unknown>,
+        ) -> Result<DefaultPart<R::Unknown>, E>,
+        mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
+    ) -> Result<Typed<R::Unknown>, E> {
+        self.door().tuple_type(
+            node,
+            count,
+            |door, position, inside| binder(door.check, position, inside),
+            |door, position, inside, asked| default(door.check, position, inside, asked),
+            |door, position, local| bound(door.check, position, local),
+        )
+    }
+
+    /// The rule of a tuple (`Door::tuple`).
+    ///
+    /// # Errors
+    ///
+    /// `TupleUnexpected`, `FieldCount`, the unknown the type waits on, and
+    /// what `field` refuses.
+    pub fn tuple<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        expected: Expected<R::Unknown>,
+        count: usize,
+        mut field: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
+    ) -> Result<Typed<R::Unknown>, E> {
+        self.door().tuple(node, expected, count, |door, parameter| {
+            field(door.check, parameter)
+        })
+    }
+
+    /// The rule of a projection (`Door::projection`).
+    ///
+    /// # Errors
+    ///
+    /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
+    pub fn projection(
+        &mut self,
+        node: Over<'s, R>,
+        value: Typed<R::Unknown>,
+        subject: &Subject,
+        field: u32,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        self.door().projection(node, value, subject, field)
+    }
+
+    /// The mark and the type of a field of a value (`Door::field_type`).
+    ///
+    /// # Errors
+    ///
+    /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
+    pub fn field_type(
+        &mut self,
+        value_type: Value<R::Unknown>,
+        whole: Value<R::Unknown>,
+        field: u32,
+    ) -> Rule<'s, (Option<Class>, Value<R::Unknown>), R> {
+        self.door().field_type(value_type, whole, field)
+    }
+}
+
+/// What whoever drives the rules calls. A driver holds the engine and
+/// gives the parts of a construct as functions of the engine; the rule
+/// of the construct is handed each as a function of the door, so no
+/// rule is ever given the engine.
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// `Door::call`.
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::type_complexity,
+        clippy::missing_errors_doc
+    )]
+    pub fn call<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        function: Typed<R::Unknown>,
+        subject: &Subject,
+        count: usize,
+        mut argument: impl FnMut(&mut Check<'s, R>, Parameter<R::Unknown>) -> Result<A, E> + Send,
+    ) -> Result<Typed<R::Unknown>, E> {
+        self.door()
+            .call(node, function, subject, count, |door, parameter| {
+                argument(door.check, parameter)
+            })
+    }
+
+    /// `Door::call_result`.
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::type_complexity,
+        clippy::missing_errors_doc
+    )]
+    pub(crate) fn call_result(
+        &mut self,
+        function: Value<R::Unknown>,
+        telescope: &Telescope,
+    ) -> Rule<'s, Value<R::Unknown>, R> {
+        self.door().call_result(function, telescope)
+    }
+
+    /// `Door::function_type`.
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::type_complexity,
+        clippy::missing_errors_doc
+    )]
+    pub fn function_type<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        count: usize,
+        stated: Option<Kind>,
+        builds: Option<usize>,
+        mut binder: impl FnMut(
+            &mut Check<'s, R>,
+            usize,
+            Environment,
+        ) -> Result<BinderPart<R::Unknown>, E>
+        + Send,
+        mut default: impl FnMut(
+            &mut Check<'s, R>,
+            usize,
+            Environment,
+            Expected<R::Unknown>,
+        ) -> Result<DefaultPart<R::Unknown>, E>,
+        mut bound: impl FnMut(&mut Check<'s, R>, usize, Value<R::Unknown>),
+        result: impl FnOnce(&mut Check<'s, R>, Environment) -> Result<Typed<R::Unknown>, E> + Send,
+    ) -> Result<(Typed<R::Unknown>, Kinded<R::Unknown>), E> {
+        self.door().function_type(
+            node,
+            count,
+            stated,
+            builds,
+            |door, position, inside| binder(door.check, position, inside),
+            |door, position, inside, asked| default(door.check, position, inside, asked),
+            |door, position, local| bound(door.check, position, local),
+            |door, inside| result(door.check, inside),
+        )
+    }
+
+    /// `Door::function`.
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::type_complexity,
+        clippy::missing_errors_doc
+    )]
+    pub fn function<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        expected: Expected<R::Unknown>,
+        stated: Option<Kind>,
+        count: usize,
+        mut binder: impl FnMut(
+            &mut Check<'s, R>,
+            usize,
+            Environment,
+            Expected<R::Unknown>,
+        ) -> Result<Binds<R::Unknown>, E>,
+        mut entered: impl FnMut(&mut Check<'s, R>, usize, Value<R::Unknown>, Option<Class>),
+        body: impl FnOnce(
+            &mut Check<'s, R>,
+            Environment,
+            Expected<R::Unknown>,
+        ) -> Result<Typed<R::Unknown>, E>
+        + Send,
+    ) -> Result<Typed<R::Unknown>, E> {
+        self.door().function(
+            node,
+            expected,
+            stated,
+            count,
+            |door, position, inside, asked| binder(door.check, position, inside, asked),
+            |door, position, local, class| entered(door.check, position, local, class),
+            |door, inside, asked| body(door.check, inside, asked),
+        )
+    }
+
+    /// `Door::function_of`.
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::type_complexity,
+        clippy::missing_errors_doc
+    )]
+    pub fn function_of<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        type_: &Typed<R::Unknown>,
+        count: usize,
+        mut entered: impl FnMut(&mut Check<'s, R>, usize, Value<R::Unknown>, Option<Class>),
+        body: impl FnOnce(
+            &mut Check<'s, R>,
+            Environment,
+            Expected<R::Unknown>,
+        ) -> Result<Typed<R::Unknown>, E>
+        + Send,
+    ) -> Result<Typed<R::Unknown>, E> {
+        self.door().function_of(
+            node,
+            type_,
+            count,
+            |door, position, local, class| entered(door.check, position, local, class),
+            |door, inside, asked| body(door.check, inside, asked),
+        )
+    }
+
+    /// `Door::infer_function_type_levels`.
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::type_complexity,
+        clippy::missing_errors_doc
+    )]
+    pub(crate) fn infer_function_type_levels(
+        &mut self,
+        term: Term,
+        environment: Environment,
+        builds: Option<usize>,
+    ) -> Rule<'s, (Typed<R::Unknown>, Vec<Found>), R> {
+        self.door()
+            .infer_function_type_levels(term, environment, builds)
     }
 }

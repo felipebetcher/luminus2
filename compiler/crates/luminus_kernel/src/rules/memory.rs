@@ -111,27 +111,27 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
         .computes(
             KnownKind::Layout,
             "the layout of a type",
-            |check, member, runs| check.layout_call(member, runs),
+            |door, member, runs| door.engine().layout_call(member, runs),
         )
         .computes(
             KnownKind::Rep,
             "a value seen through its layout",
-            |check, member, runs| check.rep_call(member, runs),
+            |door, member, runs| door.engine().rep_call(member, runs),
         )
         .computes(
             KnownKind::Packing,
             "a value packed and unpacked",
-            |check, member, runs| check.packing_call(member, runs),
+            |door, member, runs| door.engine().packing_call(member, runs),
         )
         .computes(
             KnownKind::Outer,
             "the record a field's address is of",
-            |check, _, runs| check.outer_call(runs),
+            |door, _, runs| door.engine().outer_call(runs),
         )
         .call_type(
             KnownKind::Outer,
             "the type of the record a field's address is of",
-            |check, _, telescope| check.outer_result(telescope),
+            |door, _, telescope| door.engine().outer_result(telescope),
         )
         // The address of a field is the address it is of and a step:
         // nothing opens it.
@@ -139,7 +139,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
             EliminationKind::Address,
             "two addresses of a field of what waits",
             false,
-            Check::same_addressed,
+            |door, left, right, mode| door.engine().same_addressed(left, right, mode),
         )
         .eliminates(
             EliminationKind::Address,
@@ -148,14 +148,30 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Memory {
                 Ok(Control::Return(state.eliminated(value, elimination)?))
             },
         )
-        .types(Tag::Field, "the address of a field", Check::infer_field)
-        .types(Tag::Cut, "the cut of an access by field", Check::infer_cut)
-        .types(Tag::Mend, "the mend of an access", Check::infer_mend)
-        .types(Tag::Array, "an array where code runs", Check::infer_array)
+        .types(
+            Tag::Field,
+            "the address of a field",
+            |door, term, environment| door.engine().infer_field(term, environment),
+        )
+        .types(
+            Tag::Cut,
+            "the cut of an access by field",
+            |door, term, environment| door.engine().infer_cut(term, environment),
+        )
+        .types(
+            Tag::Mend,
+            "the mend of an access",
+            |door, term, environment| door.engine().infer_mend(term, environment),
+        )
+        .types(
+            Tag::Array,
+            "an array where code runs",
+            |door, term, environment| door.engine().infer_array(term, environment),
+        )
         .types(
             Tag::Sized,
             "a list of cells seen as an array",
-            Check::infer_sized,
+            |door, term, environment| door.engine().infer_sized(term, environment),
         );
 }
 

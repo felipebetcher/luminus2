@@ -19,6 +19,7 @@ use luminus_terms::{KnownKind, Tag, Term};
 
 use crate::rules::check::Check;
 use crate::rules::convert::{Compared, Mode, Next};
+use crate::rules::door::Door;
 use crate::rules::evaluate::{Control, State};
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::Typed;
@@ -50,11 +51,11 @@ pub(crate) type Eliminates<'s, R> = fn(
 
 /// The type found for a finished term of a form.
 pub(crate) type Types<'s, R> =
-    fn(&mut Check<'s, R>, Term, Environment) -> Rule<'s, Typed<<R as Run<'s>>::Unknown>, R>;
+    fn(&mut Door<'_, 's, R>, Term, Environment) -> Rule<'s, Typed<<R as Run<'s>>::Unknown>, R>;
 
 /// A finished term of a form against the type expected of it.
 pub(crate) type Checks<'s, R> = fn(
-    &mut Check<'s, R>,
+    &mut Door<'_, 's, R>,
     Term,
     Environment,
     Value<<R as Run<'s>>::Unknown>,
@@ -94,7 +95,7 @@ impl<'s, R: Run<'s>> Copy for Typing<'s, R> {}
 /// What a call of a declared function with no body computes to, where
 /// it computes.
 pub(crate) type Computes<'s, R> = fn(
-    &mut Check<'s, R>,
+    &mut Door<'_, 's, R>,
     RigidNode,
     &[Arguments],
 ) -> Result<Option<Value<<R as Run<'s>>::Unknown>>, Wrong>;
@@ -102,7 +103,7 @@ pub(crate) type Computes<'s, R> = fn(
 /// The type of a call of a declared function, otherwise than by the
 /// result of its function type.
 pub(crate) type CallType<'s, R> = fn(
-    &mut Check<'s, R>,
+    &mut Door<'_, 's, R>,
     Value<<R as Run<'s>>::Unknown>,
     &Telescope,
 ) -> Rule<'s, Value<<R as Run<'s>>::Unknown>, R>;
@@ -110,7 +111,7 @@ pub(crate) type CallType<'s, R> = fn(
 /// Whether two values at their weak heads, of one shape, are the same,
 /// or the first fits where the second is expected where `fit` says so.
 pub(crate) type Same<'s, R> = fn(
-    &mut Check<'s, R>,
+    &mut Door<'_, 's, R>,
     Value<<R as Run<'s>>::Unknown>,
     Value<<R as Run<'s>>::Unknown>,
     Mode,
@@ -121,7 +122,7 @@ pub(crate) type Same<'s, R> = fn(
 /// types: the value at the second, or none where the two types of
 /// those heads give no way.
 pub(crate) type Sees<'s, R> = fn(
-    &mut Check<'s, R>,
+    &mut Door<'_, 's, R>,
     Value<<R as Run<'s>>::Unknown>,
     Value<<R as Run<'s>>::Unknown>,
     Value<<R as Run<'s>>::Unknown>,
@@ -130,7 +131,7 @@ pub(crate) type Sees<'s, R> = fn(
 /// The fields of a type, where it is a record: what a rule that reads
 /// a value field by field asks of its type, whatever made the type.
 pub(crate) type Fields<'s, R> = fn(
-    &mut Check<'s, R>,
+    &mut Door<'_, 's, R>,
     Value<<R as Run<'s>>::Unknown>,
 ) -> Result<Option<crate::rules::typing::Record>, Wrong>;
 
@@ -139,7 +140,7 @@ pub(crate) type Fields<'s, R> = fn(
 /// two spines.
 pub(crate) type SameSpine<'s, R> =
     fn(
-        &mut Check<'s, R>,
+        &mut Door<'_, 's, R>,
         NeutralNode<<R as Run<'s>>::Unknown>,
         NeutralNode<<R as Run<'s>>::Unknown>,
         Mode,
@@ -472,7 +473,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
             lefts,
             rights,
             "two heads that are never the same",
-            Check::<'s, R>::heads_apart,
+            |door, left, right, mode, fit| door.engine().heads_apart(left, right, mode, fit),
         )
     }
 

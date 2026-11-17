@@ -135,31 +135,31 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Numbers {
             &[crate::rules::convert::Compared::Natural],
             &[crate::rules::convert::Compared::Natural],
             "two numbers",
-            |check, left, right, mode, _| check.decide_literals(left, right, mode),
+            |door, left, right, mode, _| door.engine().decide_literals(left, right, mode),
         )
         .decides(
             &[crate::rules::convert::Compared::Natural],
             crate::rules::convert::Compared::BESIDE_NATURAL,
             "a number against a value",
-            |check, left, right, mode, _| check.decide_literals(left, right, mode),
+            |door, left, right, mode, _| door.engine().decide_literals(left, right, mode),
         )
         .decides(
             crate::rules::convert::Compared::BESIDE_NATURAL,
             &[crate::rules::convert::Compared::Natural],
             "a value against a number",
-            |check, left, right, mode, _| check.decide_literals(left, right, mode),
+            |door, left, right, mode, _| door.engine().decide_literals(left, right, mode),
         )
         .decides(
             &[crate::rules::convert::Compared::Word],
             &[crate::rules::convert::Compared::Word],
             "two words",
-            |check, left, right, mode, _| check.decide_literals(left, right, mode),
+            |door, left, right, mode, _| door.engine().decide_literals(left, right, mode),
         )
         .decides(
             &[crate::rules::convert::Compared::List],
             &[crate::rules::convert::Compared::List],
             "two lists",
-            |check, left, right, mode, _| check.decide_literals(left, right, mode),
+            |door, left, right, mode, _| door.engine().decide_literals(left, right, mode),
         )
         .decides(
             &[crate::rules::convert::Compared::List],
@@ -168,7 +168,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Numbers {
                 crate::rules::convert::Compared::Equal,
             ],
             "a list against a value written with a constructor",
-            |check, left, right, mode, _| check.decide_literals(left, right, mode),
+            |door, left, right, mode, _| door.engine().decide_literals(left, right, mode),
         )
         .decides(
             &[
@@ -177,7 +177,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Numbers {
             ],
             &[crate::rules::convert::Compared::List],
             "a value written with a constructor against a list",
-            |check, left, right, mode, _| check.decide_literals(left, right, mode),
+            |door, left, right, mode, _| door.engine().decide_literals(left, right, mode),
         )
         .evaluates(Tag::Number, "a number", |state, run, closure| {
             state.number_written(run, closure).map(Control::Return)
@@ -190,13 +190,17 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Numbers {
         .evaluates(Tag::List, "a list", |state, run, closure| {
             state.list_written(run, closure).map(Control::Return)
         })
-        .types(Tag::Number, "a number", Check::infer_literal)
+        .types(Tag::Number, "a number", |door, term, environment| {
+            door.engine().infer_literal(term, environment)
+        })
         .types(
             Tag::Offset,
             "a number more than a value",
-            Check::infer_literal,
+            |door, term, environment| door.engine().infer_literal(term, environment),
         )
-        .types(Tag::List, "a list", Check::infer_literal);
+        .types(Tag::List, "a list", |door, term, environment| {
+            door.engine().infer_literal(term, environment)
+        });
 }
 
 /// A value of a `Natural` read one layer deep: a closed part, and what

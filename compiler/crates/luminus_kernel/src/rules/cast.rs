@@ -128,7 +128,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         // The rule of the two heads, where the table has one.
         let by_heads = match crate::rules::extension::law::<R>().seeing(from.kind(), to.kind()) {
-            Some(rule) => rule(self, from, to, node.value)?,
+            Some(rule) => rule(&mut self.door(), from, to, node.value)?,
             None => None,
         };
         if by_heads.is_some() {

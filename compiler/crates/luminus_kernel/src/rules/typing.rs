@@ -596,7 +596,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => None,
         };
         match named.or_else(|| law.fields_of(self.compared(type_, false))) {
-            Some(rule) => rule(self, type_),
+            Some(rule) => rule(&mut self.door(), type_),
             None => Ok(None),
         }
     }
@@ -2666,7 +2666,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Rule<'s, Typed<R::Unknown>, R> {
         match law::<R>().typing_of(self.run.root().tag(term)) {
             Some(Typing::Found(types) | Typing::Either { types, .. }) => {
-                types(self, term, environment)
+                types(&mut self.door(), term, environment)
             }
             Some(Typing::Against { otherwise, .. }) => Err(otherwise.into()),
             None => Err(Wrong::Malformed.into()),
@@ -2824,7 +2824,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some(Typing::Against { checks, .. } | Typing::Either { checks, .. }) =
             law::<R>().typing_of(self.run.root().tag(term))
         {
-            return self.nested(|check| checks(check, term, environment, expected));
+            return self.nested(|check| checks(&mut check.door(), term, environment, expected));
         }
         let found = self.infer(term, environment)?;
         // The part found, at the type expected, by the one rule of a part

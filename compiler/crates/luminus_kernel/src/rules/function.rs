@@ -4,7 +4,6 @@
 use luminus_terms::*;
 
 use crate::rules::action::*;
-use crate::rules::check::Check;
 use crate::rules::convert::Next;
 use crate::rules::count::*;
 use crate::rules::door::Door;
@@ -70,7 +69,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Functions {
             EliminationKind::Apply,
             "two calls that wait",
             false,
-            Check::same_applied,
+            |door, left, right, mode| door.same_applied(left, right, mode),
         )
         .apart(
             &[crate::rules::convert::Compared::FunctionType],
@@ -102,30 +101,29 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Functions {
             &[crate::rules::convert::Compared::Over],
             &[crate::rules::convert::Compared::Over],
             "two row types",
-            |check, left, right, mode, _| check.decide_rows(left, right, mode),
+            |door, left, right, mode, _| door.decide_rows(left, right, mode),
         )
         .decides(
             &[crate::rules::convert::Compared::Over],
             crate::rules::convert::Compared::BESIDE_OVER,
             "a row type against a type",
-            |check, left, right, mode, _| check.decide_rows(left, right, mode),
+            |door, left, right, mode, _| door.decide_rows(left, right, mode),
         )
         .decides(
             crate::rules::convert::Compared::BESIDE_OVER,
             &[crate::rules::convert::Compared::Over],
             "a type against a row type",
-            |check, left, right, mode, _| check.decide_rows(left, right, mode),
+            |door, left, right, mode, _| door.decide_rows(left, right, mode),
         )
         .decides(
             &[crate::rules::convert::Compared::FunctionType],
             &[crate::rules::convert::Compared::FunctionType],
             "two function types",
-            |check, left, right, mode, fit| {
+            |door, left, right, mode, fit| {
                 let (Value::FunctionType(left), Value::FunctionType(right)) = (left, right) else {
                     return Err(Wrong::Malformed);
                 };
-                check
-                    .compare_binders(left, right, mode, fit)
+                door.compare_binders(left, right, mode, fit)
                     .map(Next::Answer)
             },
         )
@@ -133,28 +131,26 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Functions {
             &[crate::rules::convert::Compared::Function],
             &[crate::rules::convert::Compared::Function],
             "two functions",
-            |check, left, right, mode, _| {
+            |door, left, right, mode, _| {
                 let (Value::Function(left), Value::Function(right)) = (left, right) else {
                     return Err(Wrong::Malformed);
                 };
-                check.compare_functions(left, right, mode).map(Next::Answer)
+                door.compare_functions(left, right, mode).map(Next::Answer)
             },
         )
         .types(
             Tag::FunctionType,
             "a function type",
-            |check, term, environment| check.door().infer_function_type(term, environment, None),
+            |door, term, environment| door.infer_function_type(term, environment, None),
         )
         .checks(
             Tag::Function,
             "a function",
             Wrong::FunctionUnexpected,
-            |check, term, environment, expected| {
-                check.door().check_function(term, environment, expected)
-            },
+            |door, term, environment, expected| door.check_function(term, environment, expected),
         )
-        .types(Tag::Application, "a call", |check, term, environment| {
-            check.door().infer_application(term, environment)
+        .types(Tag::Application, "a call", |door, term, environment| {
+            door.infer_application(term, environment)
         });
 }
 
@@ -202,10 +198,10 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
             count,
             Some(kind),
             builds,
-            |check, position, inside| check.binder(binders[position], inside),
-            |check, position, inside, asked| check.default(binders[position], inside, asked),
+            |door, position, inside| door.binder(binders[position], inside),
+            |door, position, inside, asked| door.default(binders[position], inside, asked),
             |_, _, _| {},
-            |check, inside| check.infer(result, inside),
+            |door, inside| door.infer(result, inside),
         )?;
         Ok((typed, levels))
     }
@@ -232,8 +228,8 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
             function,
             &subject,
             arguments.len(),
-            |check, parameter| {
-                check.check(
+            |door, parameter| {
+                door.check(
                     arguments[parameter.position],
                     environment,
                     parameter.expected.type_(),
@@ -270,15 +266,15 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
             expected,
             Some(kind),
             count,
-            |check, position, inside, _| {
-                let part = check.binder(binders[position], inside)?;
-                let asked = check.value(&part.type_)?;
-                let asked = check.expected(asked);
-                let default = check.default(binders[position], inside, asked)?;
+            |door, position, inside, _| {
+                let part = door.binder(binders[position], inside)?;
+                let asked = door.value(&part.type_)?;
+                let asked = door.expected(asked);
+                let default = door.default(binders[position], inside, asked)?;
                 Ok(Binds::Written { part, default })
             },
             |_, _, _, _| {},
-            |check, inside, asked| check.check(body, inside, asked.type_()),
+            |door, inside, asked| door.check(body, inside, asked.type_()),
         )
     }
 
@@ -310,7 +306,7 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         function: Typed<R::Unknown>,
         subject: &Subject,
         count: usize,
-        argument: impl FnMut(&mut Check<'s, R>, Parameter<R::Unknown>) -> Result<A, E> + Send,
+        argument: impl FnMut(&mut Door<'_, 's, R>, Parameter<R::Unknown>) -> Result<A, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         // The call stands where it begins, not where its arguments end.
         let place = self.place();
@@ -357,7 +353,7 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         (function, function_type): (Value<R::Unknown>, Value<R::Unknown>),
         mut telescope: Telescope,
         in_cycle: Option<usize>,
-        mut argument: impl FnMut(&mut Check<'s, R>, Parameter<R::Unknown>) -> Result<A, E> + Send,
+        mut argument: impl FnMut(&mut Door<'_, 's, R>, Parameter<R::Unknown>) -> Result<A, E> + Send,
     ) -> Result<Called<R::Unknown>, E> {
         let kind = self.telescope_kind(&telescope)?;
         let erased = kind == Kind::Erased;
@@ -389,31 +385,28 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
             (erased, None),
             to,
             &mut argument,
-            &mut |check, position, mark, type_, value| {
+            &mut |door, position, mark, type_, value| {
                 if erased {
                     return Ok(());
                 }
                 // An argument for a binder in the program that may hold a
                 // code address is closed, and holds no action.
-                match check.held(mark, type_, Held::Linear) {
+                match door.held(mark, type_, Held::Linear) {
                     Ok(Held::Ghost | Held::Tracked) => return Ok(()),
                     Ok(_) | Err(Refusal::Stuck(_)) => {}
                     Err(wrong) => return Err(wrong),
                 }
-                if !check.holds_code(type_)? {
+                if !door.holds_code(type_)? {
                     return Ok(());
                 }
                 // An argument not known yet, as an instance the end of
                 // its statement fills, is asked where it is known.
-                if called.contains(&(position as u32)) {
-                    let forced = check.state.force(&check.run, value)?;
-                    if check.state.flexible(forced).is_some() {
-                        check.oblige(Obligation::CalledThrough { value })?;
-                        return Ok(());
-                    }
+                if called.contains(&(position as u32)) && door.is_unknown(value)? {
+                    door.oblige(Obligation::CalledThrough { value })?;
+                    return Ok(());
                 }
                 let before = given.len();
-                let known = check.known(value, &mut given)?;
+                let known = door.known(value, &mut given)?;
                 if called.contains(&(position as u32)) {
                     // A binder the type calls through is given a function
                     // that may stand in a type.
@@ -421,10 +414,10 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
                         Verdict::Term => {}
                         Verdict::Undecided => {
                             for member in given.split_off(before) {
-                                check.lean_here(member);
+                                door.lean_here(member);
                             }
                         }
-                        Verdict::NoTerm => check.called_through_not_known(),
+                        Verdict::NoTerm => door.called_through_not_known(),
                     }
                     return Ok(());
                 }
@@ -535,14 +528,14 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         stated: Option<Kind>,
         count: usize,
         mut binder: impl FnMut(
-            &mut Check<'s, R>,
+            &mut Door<'_, 's, R>,
             usize,
             Environment,
             Expected<R::Unknown>,
         ) -> Result<Binds<R::Unknown>, E>,
-        entered: impl FnMut(&mut Check<'s, R>, usize, Value<R::Unknown>, Option<Class>),
+        entered: impl FnMut(&mut Door<'_, 's, R>, usize, Value<R::Unknown>, Option<Class>),
         body: impl FnOnce(
-            &mut Check<'s, R>,
+            &mut Door<'_, 's, R>,
             Environment,
             Expected<R::Unknown>,
         ) -> Result<Typed<R::Unknown>, E>
@@ -553,11 +546,11 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
             expected,
             stated,
             count,
-            &mut |check, position, inside, asked, (mark, constant)| match binder(
-                check, position, inside, asked,
+            &mut |door, position, inside, asked, (mark, constant)| match binder(
+                door, position, inside, asked,
             )? {
                 Binds::Stated { name } => {
-                    let type_ = check
+                    let type_ = door
                         .stated(node, asked.type_(), Value::sort(None), |_| None)
                         .map_err(E::from)?;
                     Ok(Binder {
@@ -569,26 +562,26 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
                     })
                 }
                 Binds::Written { part, default } => {
-                    check.take(&part.type_).map_err(refusal)?;
-                    check.is_sort(part.type_.type_())?;
-                    let found = check.value(&part.type_).map_err(refusal)?;
+                    door.take(&part.type_).map_err(refusal)?;
+                    door.is_sort(part.type_.type_())?;
+                    let found = door.value(&part.type_).map_err(refusal)?;
                     let given = match default {
                         DefaultPart::Written => Default::Written,
                         DefaultPart::Found => Default::Found,
                         DefaultPart::Given(given) => {
-                            let at = check.expected(found);
-                            check.part_at::<E>(&given, at)?;
-                            Default::Given(check.here(&given))
+                            let at = door.expected(found);
+                            door.part_at::<E>(&given, at)?;
+                            Default::Given(door.here(&given))
                         }
                     };
-                    check.fits(found, asked.type_())?;
-                    match check.marks_one(part.mark, mark, found).map_err(refusal)? {
+                    door.fits(found, asked.type_())?;
+                    match door.marks_one(part.mark, mark, found).map_err(refusal)? {
                         Conversion::Equal => {}
                         Conversion::Different(_) => return Err(refusal(Wrong::Mark)),
                         Conversion::Stuck(unknown) => return Err(Refusal::Stuck(unknown).into()),
                     }
                     Ok(Binder {
-                        type_: check.here(&part.type_),
+                        type_: door.here(&part.type_),
                         name: part.name,
                         mark,
                         constant: part.constant,
@@ -640,16 +633,20 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         count: usize,
         stated: Option<Kind>,
         builds: Option<usize>,
-        binder: impl FnMut(&mut Check<'s, R>, usize, Environment) -> Result<BinderPart<R::Unknown>, E>
+        binder: impl FnMut(
+            &mut Door<'_, 's, R>,
+            usize,
+            Environment,
+        ) -> Result<BinderPart<R::Unknown>, E>
         + Send,
         default: impl FnMut(
-            &mut Check<'s, R>,
+            &mut Door<'_, 's, R>,
             usize,
             Environment,
             Expected<R::Unknown>,
         ) -> Result<DefaultPart<R::Unknown>, E>,
-        bound: impl FnMut(&mut Check<'s, R>, usize, Value<R::Unknown>),
-        result: impl FnOnce(&mut Check<'s, R>, Environment) -> Result<Typed<R::Unknown>, E> + Send,
+        bound: impl FnMut(&mut Door<'_, 's, R>, usize, Value<R::Unknown>),
+        result: impl FnOnce(&mut Door<'_, 's, R>, Environment) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<(Typed<R::Unknown>, Kinded<R::Unknown>), E> {
         self.function_type_levels(node, count, stated, builds, binder, default, bound, result)
             .map(|(typed, kind, _)| (typed, kind))
@@ -669,9 +666,9 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         node: Over<'s, R>,
         type_: &Typed<R::Unknown>,
         count: usize,
-        entered: impl FnMut(&mut Check<'s, R>, usize, Value<R::Unknown>, Option<Class>),
+        entered: impl FnMut(&mut Door<'_, 's, R>, usize, Value<R::Unknown>, Option<Class>),
         body: impl FnOnce(
-            &mut Check<'s, R>,
+            &mut Door<'_, 's, R>,
             Environment,
             Expected<R::Unknown>,
         ) -> Result<Typed<R::Unknown>, E>
@@ -720,15 +717,15 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         stated: Option<Kind>,
         count: usize,
         binder: &mut dyn FnMut(
-            &mut Check<'s, R>,
+            &mut Door<'_, 's, R>,
             usize,
             Environment,
             Expected<R::Unknown>,
             (Option<Class>, bool),
         ) -> Result<Binder, E>,
-        mut entered: impl FnMut(&mut Check<'s, R>, usize, Value<R::Unknown>, Option<Class>),
+        mut entered: impl FnMut(&mut Door<'_, 's, R>, usize, Value<R::Unknown>, Option<Class>),
         body: impl FnOnce(
-            &mut Check<'s, R>,
+            &mut Door<'_, 's, R>,
             Environment,
             Expected<R::Unknown>,
         ) -> Result<Typed<R::Unknown>, E>
@@ -790,15 +787,13 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
                 self.stands_in(node, inside(position));
                 self.enter_type();
                 let asked_at = self.expected(asked);
-                let written_binder = self.driven(|check| {
-                    binder(
-                        check,
-                        position,
-                        inside(position),
-                        asked_at,
-                        (mark, expected.constant),
-                    )
-                });
+                let written_binder = binder(
+                    self,
+                    position,
+                    inside(position),
+                    asked_at,
+                    (mark, expected.constant),
+                );
                 self.leave();
                 let written_binder = written_binder?;
                 // A constant a loop writes is a binder of its join point:
@@ -839,7 +834,7 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
                 if let (true, Value::Local(local)) = (called.contains(&(position as u32)), local) {
                     self.calls_through(local);
                 }
-                self.driven(|check| entered(check, position, local, mark));
+                entered(self, position, local, mark);
             }
             self.stands_in(node, inside(count));
             let result = self.result(&telescope).map_err(refusal)?;
@@ -852,12 +847,10 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
                 self.hold_here(mark);
             }
             let asked = self.expected(result);
-            let walked = self
-                .driven(|check| body(check, inside(count), asked))
-                .and_then(|body| {
-                    self.part_at::<E>(&body, asked)?;
-                    Ok(body)
-                });
+            let walked = body(self, inside(count), asked).and_then(|body| {
+                self.part_at::<E>(&body, asked)?;
+                Ok(body)
+            });
             self.value_ends_path(result);
             self.leave();
             walked
@@ -888,19 +881,19 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         stated: Option<Kind>,
         builds: Option<usize>,
         mut binder: impl FnMut(
-            &mut Check<'s, R>,
+            &mut Door<'_, 's, R>,
             usize,
             Environment,
         ) -> Result<BinderPart<R::Unknown>, E>
         + Send,
         mut default: impl FnMut(
-            &mut Check<'s, R>,
+            &mut Door<'_, 's, R>,
             usize,
             Environment,
             Expected<R::Unknown>,
         ) -> Result<DefaultPart<R::Unknown>, E>,
-        mut bound: impl FnMut(&mut Check<'s, R>, usize, Value<R::Unknown>),
-        result: impl FnOnce(&mut Check<'s, R>, Environment) -> Result<Typed<R::Unknown>, E> + Send,
+        mut bound: impl FnMut(&mut Door<'_, 's, R>, usize, Value<R::Unknown>),
+        result: impl FnOnce(&mut Door<'_, 's, R>, Environment) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<FunctionTyped<R::Unknown>, E> {
         let environment = self.environment_of(node);
         let mut binders = Vec::with_capacity(count);
@@ -914,11 +907,11 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         let of_signature = self.signature_of_caller();
         // A function written inside the declared type is not the body.
         let held = of_signature && self.hold_body();
-        let mut bound = |check: &mut Check<'s, R>, position: usize, local: Value<R::Unknown>| {
+        let mut bound = |door: &mut Door<'_, 's, R>, position: usize, local: Value<R::Unknown>| {
             if of_signature {
-                check.parameter_of_caller(local);
+                door.parameter_of_caller(local);
             }
-            bound(check, position, local);
+            bound(door, position, local);
         };
         let typed = self
             .binders(
@@ -935,7 +928,7 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
                 &mut written,
             )
             .and_then(|inside| {
-                let result = self.driven(|check| result(check, inside))?;
+                let result = result(self, inside)?;
                 self.take(&result).map_err(refusal)?;
                 Ok(result)
             });
@@ -995,135 +988,5 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
             builder.function_type(written_kind, &written_binders(&written), result)
         });
         Ok((typed, kind, levels))
-    }
-}
-
-/// What whoever drives the rules calls: each hands the rule of the
-/// construct its door, and does nothing else.
-impl<'s, R: Run<'s>> Check<'s, R> {
-    /// `Door::call`.
-    #[allow(
-        clippy::too_many_arguments,
-        clippy::type_complexity,
-        clippy::missing_errors_doc
-    )]
-    pub fn call<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        function: Typed<R::Unknown>,
-        subject: &Subject,
-        count: usize,
-        argument: impl FnMut(&mut Check<'s, R>, Parameter<R::Unknown>) -> Result<A, E> + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
-        self.door().call(node, function, subject, count, argument)
-    }
-
-    /// `Door::call_result`.
-    #[allow(
-        clippy::too_many_arguments,
-        clippy::type_complexity,
-        clippy::missing_errors_doc
-    )]
-    pub(crate) fn call_result(
-        &mut self,
-        function: Value<R::Unknown>,
-        telescope: &Telescope,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
-        self.door().call_result(function, telescope)
-    }
-
-    /// `Door::function_type`.
-    #[allow(
-        clippy::too_many_arguments,
-        clippy::type_complexity,
-        clippy::missing_errors_doc
-    )]
-    pub fn function_type<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        count: usize,
-        stated: Option<Kind>,
-        builds: Option<usize>,
-        binder: impl FnMut(&mut Check<'s, R>, usize, Environment) -> Result<BinderPart<R::Unknown>, E>
-        + Send,
-        default: impl FnMut(
-            &mut Check<'s, R>,
-            usize,
-            Environment,
-            Expected<R::Unknown>,
-        ) -> Result<DefaultPart<R::Unknown>, E>,
-        bound: impl FnMut(&mut Check<'s, R>, usize, Value<R::Unknown>),
-        result: impl FnOnce(&mut Check<'s, R>, Environment) -> Result<Typed<R::Unknown>, E> + Send,
-    ) -> Result<(Typed<R::Unknown>, Kinded<R::Unknown>), E> {
-        self.door()
-            .function_type(node, count, stated, builds, binder, default, bound, result)
-    }
-
-    /// `Door::function`.
-    #[allow(
-        clippy::too_many_arguments,
-        clippy::type_complexity,
-        clippy::missing_errors_doc
-    )]
-    pub fn function<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        expected: Expected<R::Unknown>,
-        stated: Option<Kind>,
-        count: usize,
-        binder: impl FnMut(
-            &mut Check<'s, R>,
-            usize,
-            Environment,
-            Expected<R::Unknown>,
-        ) -> Result<Binds<R::Unknown>, E>,
-        entered: impl FnMut(&mut Check<'s, R>, usize, Value<R::Unknown>, Option<Class>),
-        body: impl FnOnce(
-            &mut Check<'s, R>,
-            Environment,
-            Expected<R::Unknown>,
-        ) -> Result<Typed<R::Unknown>, E>
-        + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
-        self.door()
-            .function(node, expected, stated, count, binder, entered, body)
-    }
-
-    /// `Door::function_of`.
-    #[allow(
-        clippy::too_many_arguments,
-        clippy::type_complexity,
-        clippy::missing_errors_doc
-    )]
-    pub fn function_of<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        type_: &Typed<R::Unknown>,
-        count: usize,
-        entered: impl FnMut(&mut Check<'s, R>, usize, Value<R::Unknown>, Option<Class>),
-        body: impl FnOnce(
-            &mut Check<'s, R>,
-            Environment,
-            Expected<R::Unknown>,
-        ) -> Result<Typed<R::Unknown>, E>
-        + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
-        self.door().function_of(node, type_, count, entered, body)
-    }
-
-    /// `Door::infer_function_type_levels`.
-    #[allow(
-        clippy::too_many_arguments,
-        clippy::type_complexity,
-        clippy::missing_errors_doc
-    )]
-    pub(crate) fn infer_function_type_levels(
-        &mut self,
-        term: Term,
-        environment: Environment,
-        builds: Option<usize>,
-    ) -> Rule<'s, (Typed<R::Unknown>, Vec<Found>), R> {
-        self.door()
-            .infer_function_type_levels(term, environment, builds)
     }
 }
