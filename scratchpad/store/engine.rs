@@ -1430,12 +1430,15 @@ struct ScopeNode<E: 'static> {
     parent: *const ScopeNode<E>,
 }
 
-/// What is known of an open variable: its type, and what it is where a
-/// definition or a branch says.
+/// What is known of an open variable: its type; what it is, where a
+/// definition says, which evaluation reads in its place; and what a branch
+/// knows it is, which only its head reads, a step, so a value written of
+/// it holds outside the branch too.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Binding {
     pub type_: Value,
     pub value: Option<Value>,
+    pub known: Option<Value>,
 }
 
 impl<E> Clone for Scope<E> {
@@ -2897,14 +2900,14 @@ impl<L: Language> Sequence<'_, L> {
     /// Opens one more variable, of this type, to the end of the sequence.
     #[allow(dead_code, reason = "offered to the features")]
     pub fn bind(&mut self, type_: Value) -> Got<Value> {
-        let (scope, variable) = self.cx.scope.bind(Binding { type_, value: None })?;
+        let (scope, variable) = self.cx.scope.bind(Binding { type_, value: None, known: None })?;
         self.cx.scope = scope;
         Ok(variable)
     }
     /// Opens one more variable, of this type, that is this value: every
     /// question beneath reads it as the value.
     pub fn define(&mut self, type_: Value, value: Value) -> Got<()> {
-        let (scope, _) = self.cx.scope.bind(Binding { type_, value: Some(value) })?;
+        let (scope, _) = self.cx.scope.bind(Binding { type_, value: Some(value), known: None })?;
         self.cx.scope = scope;
         Ok(())
     }
@@ -3148,7 +3151,7 @@ impl<L: Language> Cx<L> {
     /// it the variable.
     pub fn bind<T>(&mut self, type_: Value, inside: impl FnOnce(&mut Cx<L>, Value) -> Got<T>) -> Got<T> {
         self.reads_depth();
-        let (scope, variable) = self.scope.bind(Binding { type_, value: None })?;
+        let (scope, variable) = self.scope.bind(Binding { type_, value: None, known: None })?;
         self.inside(scope, |cx| inside(cx, variable))
     }
 
@@ -3172,7 +3175,7 @@ impl<L: Language> Cx<L> {
             return Err(refuse("a variable that is not open is refined"));
         };
         self.mark(level);
-        let scope = self.scope.with(level, Binding { value: Some(value), ..entry }, true);
+        let scope = self.scope.with(level, Binding { known: Some(value), ..entry }, false);
         self.inside(scope, inside)
     }
 
@@ -3282,6 +3285,14 @@ impl<L: Language> Cx<L> {
     pub fn step(&mut self, value: Value) -> Got<Option<Value>> {
         let core = core();
         let value = force(core, value);
+        if value.0.kind() == FREE {
+            let level = value.0.index();
+            let known = self.scope.entries().get(level as usize).and_then(|entry| entry.known);
+            if known.is_some() {
+                self.mark(level);
+            }
+            return Ok(known);
+        }
         if let Some(used) = used_value(core, value) {
             let head = self.head(used)?;
             if head != used {

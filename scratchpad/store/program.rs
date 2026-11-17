@@ -159,6 +159,20 @@ pub fn cases<E: Language, K: Language>() {
     program.block("refined : function (n: Natural) -> Natural = fn n. cases n { zero => only (kind n) 3; successor m => 0 }", "refined", counted(), Some(lambda(&["n"], cases(named("n"), only_three(), digits(0)))));
     program.block("wrong branch : function (n: Natural) -> Natural = fn n. cases n { zero => 0; successor m => only (kind n) 3 }", "wrong_branch", counted(), Some(lambda(&["n"], cases(named("n"), digits(0), only_three()))));
     program.block("outside : function (n: Natural) -> Natural = fn n. only (kind n) 3", "outside", counted(), Some(lambda(&["n"], only_three())));
+    println!("-- a blank made outside a branch is not decided by what only the branch knows");
+    let is = |a: &'static str, b: &'static str| apply(named("Is"), &[named(a), named(b)]);
+    let escaping = function(
+        &[
+            ("Is", function(&[("a", natural()), ("b", natural())], sort())),
+            ("here", function(&[("a", natural())], is("a", "a"))),
+            ("holds", function(&[("a", natural()), ("p", is("a", "a"))], natural())),
+            ("n", natural()),
+        ],
+        natural(),
+    );
+    let here = || apply(named("here"), &[named("n")]);
+    let escape = lambda(&["Is", "here", "holds", "n"], apply(named("holds"), &[blank(), cases(named("n"), here(), here())]));
+    program.block("escape : function (Is, here: (a) -> Is a a, holds: (a, p: Is a a) -> Natural, n: Natural) -> Natural = fn Is here holds n. holds _ (cases n { zero => here n; successor m => here n })", "escape", escaping, Some(escape));
     println!("-- a bound only refuses: a definition that does not end, and a term nested deeper than the stack allows");
     program.block("forever : Natural = forever", "forever", natural(), Some(named("forever")));
     program.block("endless : Natural = only (kind forever) 3", "endless", natural(), Some(apply(named("only"), &[apply(named("kind"), &[named("forever")]), digits(3)])));
