@@ -317,17 +317,17 @@ let block = cx.<span class="a">ask</span>(BlockOf { cell })?;</code></pre>
 <div class="scroll">
 <table>
   <tr><th></th><th>Hoje</th><th>Na base</th></tr>
-  <tr><td>Traits que uma funcionalidade implementa</td><td class="num"><span class="bar now" style="width:60px"></span>6</td><td class="num"><span class="bar base" style="width:30px"></span>3: nó, pergunta, linguagem</td></tr>
-  <tr><td>Traits de cola do Rust</td><td class="num"><span class="bar now" style="width:150px"></span>15</td><td class="num"><span class="bar base" style="width:50px"></span>cerca de 5, escondidas</td></tr>
+  <tr><td>Traits que uma funcionalidade implementa</td><td class="num"><span class="bar now" style="width:60px"></span>6</td><td class="num"><span class="bar base" style="width:30px"></span>3: nó, pergunta, linguagem (medido)</td></tr>
+  <tr><td>Traits de cola do Rust</td><td class="num"><span class="bar now" style="width:150px"></span>15</td><td class="num"><span class="bar base" style="width:90px"></span>9 no protótipo novo</td></tr>
   <tr><td>Formas de regra</td><td class="num"><span class="bar now" style="width:50px"></span>5: answer, find, down, check, steps</td><td class="num"><span class="bar base" style="width:20px"></span>2: regra e passo</td></tr>
-  <tr><td>Verbos do contexto</td><td class="num"><span class="bar now" style="width:120px"></span>12</td><td class="num"><span class="bar base" style="width:50px"></span>5: ask, tell, record, bind, attempt</td></tr>
+  <tr><td>Verbos do contexto</td><td class="num"><span class="bar now" style="width:120px"></span>12</td><td class="num"><span class="bar base" style="width:60px"></span>6: ask, tell, told, asked, bind, attempt</td></tr>
   <tr><td>Lugares onde algo muda</td><td>células, <code>List</code>, <code>Table</code>, região, condições, achados, memória</td><td>um: o armazém</td></tr>
   <tr><td>Famílias de alça</td><td><code>Term</code>, <code>Value</code>, <code>Written</code></td><td><code>Term</code>, <code>Value</code></td></tr>
   <tr><td>Como várias regras respondem juntas</td><td>mecanismo próprio (<code>check</code>) e precisão do padrão</td><td>a lei da pergunta: uma, a primeira, todas</td></tr>
 </table>
 </div>
 
-<h2>Os cinco verbos</h2>
+<h2>Os verbos</h2>
 <div class="scroll">
 <table>
   <tr><th>Verbo</th><th>O que a regra faz</th><th>O que o motor faz sozinho</th></tr>
@@ -422,25 +422,26 @@ let block = cx.<span class="a">ask</span>(BlockOf { cell })?;</code></pre>
   <tr><td>Quem espera roda de novo sem refazer o que já achou</td><td><span class="tag small">teste pequeno</span> 1.537 regras na primeira vez, 2 na retomada</td></tr>
   <tr><td>Uma resposta vale em outro escopo quando o que ela leu é igual</td><td><span class="tag small">teste pequeno</span> reusa onde as leituras batem, refaz onde a variável lida muda de tipo</td></tr>
   <tr><td>A contagem como pergunta separada dá os mesmos vereditos que escrita junto</td><td><span class="tag small">teste pequeno</span> dez termos</td></tr>
-  <tr><td>O custo de manter uma análise separada cabe em 2%</td><td><span class="tag no">ainda não</span> 54 a 70 ns por nó na forma direta: 2,2% a 2,9% do kernel real</td></tr>
+  <tr><td>O custo de manter uma análise separada cabe em 2%</td><td><span class="tag no">no limite</span> 42 a 47 ns por nó no protótipo novo: 1,7% a 1,9% do kernel real, para uma análise só</td></tr>
   <tr><td>Chave do registro válida em outra execução e depois de renomear</td><td><span class="tag no">não construído</span></td></tr>
-  <tr><td>Junção de respostas para ciclos</td><td><span class="tag no">não construído</span></td></tr>
-  <tr><td>As regras reais de níveis e contagem escritas só com a base</td><td><span class="tag no">não construído</span></td></tr>
+  <tr><td>Junção de respostas para ciclos e respostas que melhoram</td><td><span class="tag no">não exercitado</span> hoje a junção só faz "igual, ou recusa"</td></tr>
+  <tr><td>As regras reais de tipagem, níveis, classes e elaborador escritas só com a base</td><td><span class="tag ok">no protótipo novo</span> <code>scratchpad/store</code>: os mesmos 26 admitidos e 18 recusados, sem nada no motor para uma funcionalidade</td></tr>
+  <tr><td>Esquecer de perguntar de uma parte não compila</td><td><span class="tag small">teste pequeno</span> ainda não está no protótipo</td></tr>
+  <tr><td>Duas regras para o mesmo nó não compilam</td><td><span class="tag small">teste pequeno</span> no protótipo ainda é recusa ao montar</td></tr>
 </table>
 </div>
 
 <h2>O que custa</h2>
-<p>O teste pequeno mediu a forma mais direta: um registro de cerca de 140 bytes para cada resposta, sem nenhuma otimização.</p>
+<p>Medido no protótipo novo, com as regras reais em pequeno: uma árvore de 81.918 chamadas, 164 mil nós tipados, tudo ligado.</p>
 <div class="scroll">
 <table>
-  <tr><th>Por nó</th><th>Tempo</th><th>Contra o kernel real (2.450 ns)</th></tr>
-  <tr><td>Verificador escrito direto, sem armazém</td><td class="num">3 ns</td><td class="num">0,1%</td></tr>
-  <tr><td>Protótipo de hoje, tudo ligado</td><td class="num">27 ns</td><td class="num">1,1%</td></tr>
-  <tr><td>Tipagem pelo armazém único</td><td class="num">57 a 72 ns</td><td class="num">2,3% a 2,9%</td></tr>
-  <tr><td>Mais a contagem como pergunta separada</td><td class="num">+54 a +70 ns</td><td class="num">+2,2% a +2,9%</td></tr>
+  <tr><th>Por nó tipado</th><th>Nada é contado</th><th>Com a contagem rodando</th></tr>
+  <tr><td>Escrito à mão, mesmo armazém (v1)</td><td class="num">22 ns</td><td class="num">24 ns</td></tr>
+  <tr><td>Protótipo anterior (achados ao lado da tipagem)</td><td class="num">26 ns</td><td class="num">28 ns</td></tr>
+  <tr><td>Protótipo novo (um armazém só)</td><td class="num">22 ns</td><td class="num">66 ns</td></tr>
 </table>
 </div>
-<p class="note">O custo é o do registro: cada resposta guardada custa de 40 a 55 ns. Passa do limite de 2% que você aceita, e o kernel real faz mais de duas perguntas por nó. A base é mais simples, mas o registro precisa ficar mais barato, ou o motor precisa decidir pelo custo quais respostas guardar, como a proposta do cache já pedia.</p>
+<p class="note">Sem a contagem, o armazém único empata com o código escrito à mão. Com a contagem como pergunta separada, custa 42 ns a mais por nó: 1,7% do que o kernel real gasta (2.450 ns). O custo é o do registro: cada resposta guardada custa perto de 35 ns e 124 bytes, e a contagem faz 2,6 perguntas a mais por chamada. Uma análise cabe no limite de 2%; várias não cabem enquanto o registro custar isso.</p>
 
 <h2>Uma decisão em aberto</h2>
 <div class="open">
