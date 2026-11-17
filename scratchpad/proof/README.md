@@ -38,6 +38,31 @@ not "all cases". It is evidence that the list of criteria is complete.
 The state is forced by the criteria, so a real need that no criterion
 covers would be a new criterion, and perhaps a new part.
 
+## What is assumed, and who makes it true
+
+Every theorem holds of `Design.v` under these assumptions and no others.
+
+| Assumption | Who makes it true | Where it is used |
+|---|---|---|
+| A rule is a deterministic function of what it was given; the engine sees only its interactions | the engine, by construction: a rule learns of the world only through the context | every theorem quantifying over rules |
+| A rule depends on what its guard sees only through the values (`rule_ext`) | the engine, by construction: it computes the guard and hands the rule its values | `simulate` and what rests on it |
+| Each fact's join is a semilattice: commutative, associative, idempotent | a feature's author, for each fact it declares | `order_of_telling`, `order_free_iff`, `every_order_ends_alike` |
+| Each fact improves finitely often in a run (its join has no rising chain without end) | a feature's author; where it fails, the budget stops the run, and a limit only refuses | `every_order_ends` |
+| A rule's continuation depends only on what is final | the engine, by construction: no rule sees a wait or a bound; a fact is read only by `AtLeast` or `Final`. The one exception is a language that searches, which must leave the way it took as the answer of its question | `need_is_monotone`, `at_least_is_monotone`, waking in any order |
+| The constants of the cost model | measured in the Rust prototype, not proved | the cost rows |
+
+**What "order-free" guarantees.** The guarantee that replaced
+"deterministic": for a run whose woken checks run in any order, these are
+the same in every order:
+- the store at the end;
+- whether a tell is refused.
+
+Which refusal a refused tell reports can differ when two woken checks
+refuse with different data. To keep that the same too, the tell's refusal
+should be the join of every refusal its waking met (for instance the least
+datum), not the first. `Design.v` today reports the first. This is a
+change the engine makes once (item 11 below).
+
 ## Criteria, and what each part of the design rests on
 
 A *system* is any type of state with any way of running rules it cannot
@@ -211,6 +236,9 @@ says how far it is forced:
 10. A woken check that read a fact that improves runs again when it
     improves (done, `55052c1a`). With 8 and 9, every check is monotone
     by construction, and the order of waking changes nothing.
+11. Where waking meets several refusals, the tell is refused with their
+    join (for instance the least datum), not the first one met, so the
+    refusal reported is the same in every order.
 
 ## How far "least" holds
 
