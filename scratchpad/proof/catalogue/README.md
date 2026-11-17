@@ -7,8 +7,9 @@ program of the design's verbs, and a theorem says what the program gives
 and leaves.
 
 `./check.sh` builds every file in about seven seconds. It takes the
-design's files as last committed, copies them into `build/`, and builds
-them there. `Assumptions.v` prints what each theorem cited below rests on,
+design's files as of the commit it names and prints (6464fbb0), copies
+them into `build/`, and builds them there. Every count here stands on
+that commit. `Assumptions.v` prints what each theorem cited below rests on,
 and each prints "Closed under the global context": no axiom, nothing
 admitted.
 
@@ -204,10 +205,6 @@ nothing a real checker does. An entry has one of three outcomes:
   whether a fact told once is told, so a second ask makes a cell, is
   refused, and reads the first (`made_once`: two cells made for one
   thing). Cells are never given twice, so no answer changes.
-- **The engine's own refusals all carry 0.** `refusal_is_data` shows a
-  rule's data carried out. The engine refuses with 0 for a level past
-  the scope, a tell or put refused, and a question that assumes nothing
-  of itself, so a rule cannot tell those apart.
 - **A sequence of statements is one extent.** Entering each put, running
   the body and giving back the scope once is the same run, for every
   outcome (`tail_puts_are_one_extent`), so an implementation may keep

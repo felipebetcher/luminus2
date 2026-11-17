@@ -6,8 +6,8 @@
 
    - 12.1 `refusal_is_data`: a comparison refuses carrying its place and
      both types; the driver reports them. The engine's own refusals carry
-     its reason (0 in Design.v for every one: a level past the scope, a
-     tell or a put refused, a question that refuses to assume).
+     their own reasons: a level past the scope, a question that asks
+     itself and assumes nothing.
    - 12.2 `reported_once`: a part reached on two paths, and asked again,
      tells its diagnostic each time, and it is one entry.
    - 12.3 `blame_by_phase`: what a stuck read is blamed as reads the
@@ -42,8 +42,9 @@ Definition driver : prog :=
 
 Theorem refusal_is_data :
   Runs comparing empty driver (Gives (Ok 0)) (State [(reported, 478)] 0 [] [] [] []) /\
-  Runs comparing empty (Ask (TypeAt 0) Ret) (Gives (Refused 0)) empty.
-Proof. split; runs. Qed.
+  Runs comparing empty (Ask (TypeAt 0) Ret) (Gives (Refused no_entry)) empty /\
+  Runs (fun _ q => Ask (Ruled q) Ret) empty (Ask (Ruled 5) Ret) (Gives (Refused asks_itself)) empty.
+Proof. repeat split; runs. Qed.
 
 (* ------------------------------------------------------------ 12.2 *)
 

@@ -65,7 +65,7 @@ Definition counted_twice : prog :=
 Theorem positions :
   (exists s1, Runs no_rule empty misplaced (Gives (Refused 0)) s1) /\
   Runs no_rule empty erased_twice (Gives (Ok 0)) (State [(made 2, S erased)] 0 [] [] [] []) /\
-  (exists s1, Runs no_rule empty counted_twice (Gives (Refused 0)) s1).
+  (exists s1, Runs no_rule empty counted_twice (Gives (Refused tell_refused)) s1).
 Proof. split; [eexists | split; [| eexists]]; runs. Qed.
 
 (* ------------------------------------------------------------- 1.2 *)
@@ -86,7 +86,7 @@ Theorem modes :
   Runs comparing empty (Put (Context solving (Some 1)) (Ask (Ruled equal_u_3) Ret) Ret)
     (Gives (Ok 1)) (State [(unknown_u, 3)] 0 [] [] [] []) /\
   Runs comparing (State [(unknown_u, 4)] 0 [] [] [] []) (Put (Context solving (Some 1)) (Ask (Ruled equal_u_3) Ret) Ret)
-    (Gives (Refused 0)) (State [(unknown_u, 4)] 0 [] [] [] []) /\
+    (Gives (Refused tell_refused)) (State [(unknown_u, 4)] 0 [] [] [] []) /\
   Runs comparing empty
     (Attempt (Put (Context solving (Some 1)) refuse Ret) (fun _ => Ask (InForce solving) Ret)) (Gives (Ok 0)) empty.
 Proof. repeat split; runs. Qed.
