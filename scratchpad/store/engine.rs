@@ -3223,6 +3223,8 @@ struct Frame {
     wide: bool,
     made: u64,
     woke: bool,
+    /// Whether it read an answer a cycle had not settled yet.
+    provisional: bool,
     told: u32,
     parts: u32,
     handed: u32,
@@ -3827,6 +3829,10 @@ impl<L: Language> Cx<L> {
 
     /// The type of the variable at a level, counted from the outermost.
     fn type_at(&mut self, level: u32) -> Option<Value> {
+        // Past the variables open, what is found is how many are open.
+        if level >= self.scope.depth() {
+            self.reads_depth();
+        }
         self.mark(level);
         self.scope.entries().get(level as usize).map(|entry| entry.type_)
     }
@@ -3949,8 +3955,13 @@ impl<L: Language> Cx<L> {
                     How::Answering | How::Leaned => {
                         // Around a cycle: what the question assumes of
                         // itself so far, which its answer is found again
-                        // from until it changes nothing.
+                        // from until it changes nothing. What reads it is
+                        // found anew each time: it read what was not yet
+                        // an answer.
                         self.answers::<Q>(table).entries[id as usize].how = How::Leaned;
+                        if let Some(frame) = self.frames.last_mut() {
+                            frame.provisional = true;
+                        }
                         return Ok(Some(id));
                     }
                     How::Told => break Some(id),
@@ -4140,6 +4151,7 @@ impl<L: Language> Cx<L> {
             wide: false,
             made: core.made.get(),
             woke: false,
+            provisional: false,
             told: self.told.len() as u32,
             parts: self.parts.len() as u32,
             handed: self.handed.len() as u32,
@@ -4189,7 +4201,7 @@ impl<L: Language> Cx<L> {
             depth: frame.reads_depth,
             mask,
             wide,
-            fresh: frame.woke || core.made.get() != frame.made,
+            fresh: frame.woke || frame.provisional || core.made.get() != frame.made,
             empties: (start, found),
             contexts: (contexts_start, read),
             parts: (parts_start, self.record_parts.len() as u32 - parts_start),
@@ -4209,6 +4221,7 @@ impl<L: Language> Cx<L> {
             parent.mask |= frame.mask;
             parent.wide |= frame.wide;
             parent.woke |= frame.woke;
+            parent.provisional |= frame.provisional;
         }
         self.closed(core);
     }
@@ -4222,6 +4235,7 @@ impl<L: Language> Cx<L> {
             parent.reads_depth |= frame.reads_depth;
             parent.mask |= frame.mask;
             parent.wide |= frame.wide;
+            parent.provisional |= frame.provisional;
         }
         while self.done.len() > frame.done as usize {
             match self.done.pop().expect("a thing done since") {

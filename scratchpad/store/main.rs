@@ -774,6 +774,75 @@ impl engine::Question for AcceptsOne {
     }
 }
 
+/// The type of the variable at level 1, where one is open.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct SecondType {
+    key: engine::Value,
+}
+
+impl engine::Question for SecondType {
+    type Answer = bool;
+    type Subject = engine::Value;
+    const NAME: &'static str = "second type";
+    fn subject(&self) -> engine::Value {
+        self.key
+    }
+    fn otherwise<L: Language>(self, cx: &mut Cx<L>) -> engine::Got<bool> {
+        Ok(cx.entry(1).is_some())
+    }
+}
+
+/// The head of a cycle: one where the variable at level 0 is a `Natural`,
+/// two otherwise, and the highest of that and what its tail says.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct CycleHead {
+    key: engine::Value,
+}
+
+impl engine::Question for CycleHead {
+    type Answer = u32;
+    type Subject = engine::Value;
+    const NAME: &'static str = "cycle head";
+    fn subject(&self) -> engine::Value {
+        self.key
+    }
+    fn assumed(&self) -> Option<u32> {
+        Some(0)
+    }
+    fn join(first: u32, second: u32) -> engine::Got<u32> {
+        Ok(first.max(second))
+    }
+    fn otherwise<L: Language>(self, cx: &mut Cx<L>) -> engine::Got<u32> {
+        let type_ = cx.entry(0).ok_or(engine::refuse("no variable"))?;
+        let own = if cx.head(type_)?.is::<Natural>().is_some() { 1 } else { 2 };
+        Ok(own.max(cx.ask(CycleTail { key: self.key })?))
+    }
+}
+
+/// The tail of a cycle: what its head says.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct CycleTail {
+    key: engine::Value,
+}
+
+impl engine::Question for CycleTail {
+    type Answer = u32;
+    type Subject = engine::Value;
+    const NAME: &'static str = "cycle tail";
+    fn subject(&self) -> engine::Value {
+        self.key
+    }
+    fn assumed(&self) -> Option<u32> {
+        Some(0)
+    }
+    fn join(first: u32, second: u32) -> engine::Got<u32> {
+        Ok(first.max(second))
+    }
+    fn otherwise<L: Language>(self, cx: &mut Cx<L>) -> engine::Got<u32> {
+        cx.ask(CycleHead { key: self.key })
+    }
+}
+
 /// An answer is given again only where what it read gives the same: each
 /// case answers the same with answers kept and with none.
 fn the_records() {
@@ -816,12 +885,38 @@ fn the_records() {
                 facts.tell(Odd, 3)?;
                 Ok((two, facts.ask(AcceptsOne { key })?))
             });
-            format!("{:?}, {:?}; {:?}; {:?}, {:?}; {:?}", flag_first.ok(), natural_then.ok(), refined.ok(), natural, flag, told.ok())
+            let mut more = Cx::<Base>::new();
+            let one = more.scope(|cx| {
+                cx.bind(make(Natural))?;
+                let one = cx.ask(SecondType { key })?;
+                cx.bind(make(Natural))?;
+                Ok((one, cx.ask(SecondType { key })?))
+            });
+            let cycle = more.scope(|cx| {
+                cx.bind(make(Natural))?;
+                cx.ask(CycleHead { key })
+            });
+            let tail = more.scope(|cx| {
+                cx.bind(make(Flag))?;
+                cx.ask(CycleTail { key })
+            });
+            format!(
+                "{:?}, {:?}; {:?}; {:?}, {:?}; {:?}; {:?}; {:?}, {:?}",
+                flag_first.ok(),
+                natural_then.ok(),
+                refined.ok(),
+                natural,
+                flag,
+                told.ok(),
+                one.ok(),
+                cycle.ok(),
+                tail.ok()
+            )
         })
     };
     let (kept, forgotten) = (run(true), run(false));
     let same = if kept == forgotten { "the same" } else { "NOT THE SAME" };
-    println!("a failed attempt that read a variable's type; a head found stuck, then refined; a rider on typing's parts of `fn x. x`, under `[A: Natural]` then `[A: Flag]`; telling one where two holds, then three\n      -> kept: {kept}\n         forgotten: {forgotten}: {same}");
+    println!("a failed attempt that read a variable's type; a head found stuck, then refined; a rider on typing's parts of `fn x. x`, under `[A: Natural]` then `[A: Flag]`; telling one where two holds, then three; the type at level 1 under one variable, then two; a cycle's head under `[x: Natural]`, then its tail under `[x: Flag]`\n      -> kept: {kept}\n         forgotten: {forgotten}: {same}");
 }
 
 fn main() {
