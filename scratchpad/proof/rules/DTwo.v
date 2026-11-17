@@ -41,7 +41,7 @@ Inductive occurs_run : state -> prog -> event -> Prop :=
   | o_tell_wake s f v k s1 e : tell_fact improve s f v = Some s1 -> occurs_wake s1 f e -> occurs_run s (Tell f v k) e
   | o_tell_after s f v k s1 r s2 e :
       tell_fact improve s f v = Some s1 -> wake s1 f (Gives r) s2 -> occurs_run s2 (k r) e -> occurs_run s (Tell f v k) e
-  | o_tell_refused s f v k e : tell_fact improve s f v = None -> occurs_run s (k (Refused 0)) e -> occurs_run s (Tell f v k) e
+  | o_tell_refused s f v k e : tell_fact improve s f v = None -> occurs_run s (k (Refused tell_refused)) e -> occurs_run s (Tell f v k) e
   | o_check_step s q a k : occurs_run s (Check q a k) (Did (SCheck q) s)
   | o_check_in s q a k e : occurs_checked s q a e -> occurs_run s (Check q a k) e
   | o_check_after s q a k r s1 e : checked s q a (Gives r) s1 -> occurs_run s1 (k r) e -> occurs_run s (Check q a k) e
@@ -49,7 +49,7 @@ Inductive occurs_run : state -> prog -> event -> Prop :=
   | o_put_body s p b k s0 e : enter p s = Some s0 -> occurs_run s0 b e -> occurs_run s (Put p b k) e
   | o_put_after s p b k s0 r s1 e :
       enter p s = Some s0 -> run s0 b (Gives r) s1 -> occurs_run (restore s s1) (k r) e -> occurs_run s (Put p b k) e
-  | o_put_refused s p b k e : enter p s = None -> occurs_run s (k (Refused 0)) e -> occurs_run s (Put p b k) e
+  | o_put_refused s p b k e : enter p s = None -> occurs_run s (k (Refused put_refused)) e -> occurs_run s (Put p b k) e
   | o_attempt_step s b k : occurs_run s (Attempt b k) (Did SAttempt s)
   | o_attempt_body s b k e : occurs_run s b e -> occurs_run s (Attempt b k) e
   | o_attempt_ok s b k v s1 e : run s b (Gives (Ok v)) s1 -> occurs_run s1 (k (Ok v)) e -> occurs_run s (Attempt b k) e
@@ -105,7 +105,7 @@ Hypothesis R_open : forall s t q, R s t -> allowed (SAsk (Ruled q)) -> find (ope
 Hypothesis R_opened : forall s t q a, R s t -> R (opened q a s) (opened q a t).
 Hypothesis R_closed : forall s t s1 t1, R s t -> R s1 t1 -> R (closed s s1) (closed t t1).
 Hypothesis R_keep : forall s t q a f,
-  R s t -> R (keep s (Pending q a f (scope s) (forces s))) (keep t (Pending q a f (scope t) (forces t))).
+  R s t -> allowed (SAsk (Ruled q)) -> R (keep s (Pending q a f (scope s) (forces s))) (keep t (Pending q a f (scope t) (forces t))).
 Hypothesis R_wake_none : forall s t f, R s t -> woken s f = [] -> woken t f = [].
 Hypothesis R_wake_pick : forall s t f c, R s t -> In c (woken s f) ->
   exists c', In c' (woken t f) /\ of_question c' = of_question c /\ told_answer c' = told_answer c /\
@@ -247,6 +247,7 @@ Proof.
   - intros s q a f s1 _ IH G t A.
     destruct (IH (fun e E => G e (o_checked_in _ _ _ _ _ _ _ _ E)) (G _ (o_checked_step _ _ _ _ _ _ _)) t A) as [t1 [Run1 Rel1]].
     exists (keep t (Pending q a f (scope t) (forces t))). split; [eapply checked_kept; eauto | apply R_keep; auto].
+    apply (G _ (o_checked_step _ _ _ _ _ _ _)).
   - intros s q a s1 _ IH G t A.
     destruct (IH (fun e E => G e (o_checked_in _ _ _ _ _ _ _ _ E)) (G _ (o_checked_step _ _ _ _ _ _ _)) t A) as [t1 [Run1 Rel1]].
     exists t1. split; [eapply checked_bounded; eauto | auto].
