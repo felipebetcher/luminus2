@@ -474,10 +474,11 @@ fn write_lambda<L: Language>(question: Elaborate, lambda: Lambda<Term>, cx: &mut
     let Some(whole) = question.expected else {
         return Err(refuse("a function needs the type expected of it"));
     };
-    if let Some(waiting) = whole.is::<Waiting>() {
+    let whole_head = cx.head(whole)?;
+    if let Some(waiting) = whole_head.is::<Waiting>() {
         cx.ask(Filled { cell: waiting.cell })?;
     }
-    let Some(expected) = whole.is::<FunctionType<Value>>() else {
+    let Some(expected) = whole_head.is::<FunctionType<Value>>() else {
         return Err(refuse("a function is written where no function is expected"));
     };
     let inner = question.named(lambda.name)?;
@@ -504,7 +505,7 @@ fn argument<L: Language>(question: Elaborate, written: Term, parameter: Value, c
 
 fn write_apply<L: Language>(question: Elaborate, apply: Apply<Term>, cx: &mut Cx<L>) -> Got<Elaborated> {
     let function = cx.ask(question.of(apply.function, None))?;
-    let Some(function_type) = function.type_.is::<FunctionType<Value>>() else {
+    let Some(function_type) = cx.head(function.type_)?.is::<FunctionType<Value>>() else {
         return Err(refuse("what is called is not a function"));
     };
     let argument = argument(question, apply.argument, function_type.parameter, cx)?;
@@ -566,7 +567,8 @@ fn write_found<L: Language>(question: Elaborate, _: Found, cx: &mut Cx<L>) -> Go
     let Some(expected) = question.expected else {
         return Err(refuse("what is to be found needs the type expected of it"));
     };
-    let term = cx.ask(Find { type_: expected, names: question.names })?;
+    let type_ = cx.head(expected)?;
+    let term = cx.ask(Find { type_, names: question.names })?;
     Ok(Elaborated { term, type_: expected })
 }
 

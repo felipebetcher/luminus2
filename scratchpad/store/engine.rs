@@ -486,6 +486,7 @@ struct ValueDoes {
     parts: fn(&Core, Piece, Value, &mut Vec<Value>),
     alike: fn(&Core, Piece, Piece) -> bool,
     used: fn(&Core, Piece) -> Option<Value>,
+    reuse: fn(&Core, Value, Value) -> Value,
 }
 
 /// A kind the engine knows: its name, the type of its pieces and its
@@ -752,6 +753,7 @@ impl Makes for Value {
                 parts: parts_kind::<C>,
                 alike: alike_kind::<C>,
                 used: used_kind::<C>,
+                reuse: reuse_kind::<C>,
             });
             kind
         };
@@ -911,6 +913,34 @@ impl Parts<Value, Value> for Forcing<'_> {
     }
     fn under(&mut self, closure: Closure) -> Closure {
         closure
+    }
+}
+
+/// A use with its used part in place of the one it has.
+struct Reusing(Value);
+
+impl Parts<Value, Value> for Reusing {
+    fn piece(&mut self, piece: Value) -> Value {
+        piece
+    }
+    fn used(&mut self, _: Value) -> Value {
+        self.0
+    }
+    fn under(&mut self, closure: Closure) -> Closure {
+        closure
+    }
+}
+
+fn reuse_kind<C: Kind<Value>>(core: &Core, value: Value, used: Value) -> Value {
+    let construct: C = core.values.borrow().read(value.0);
+    Value::made(core, construct.map::<Value>(&mut Reusing(used)))
+}
+
+/// The part a value uses, where its kind names one.
+fn used_value(core: &Core, value: Value) -> Option<Value> {
+    match value.0.kind() {
+        FREE | WAITING => None,
+        kind => (core.values.borrow().does(kind).used)(core, value.0),
     }
 }
 
@@ -1589,6 +1619,9 @@ pub trait Node<S: Subject>: Copy + 'static {
     /// Whether it names the subject, whose first kind is `kind`.
     #[doc(hidden)]
     fn names(core: &Core, subject: S, kind: TypeId) -> bool;
+    /// Whether it may name a subject whose first kind is `kind`.
+    #[doc(hidden)]
+    fn may_name(kind: TypeId) -> bool;
     #[doc(hidden)]
     fn read(core: &Core, subject: S) -> Self;
 }
@@ -1603,6 +1636,9 @@ impl<P: Pattern<Term>> Node<Term> for P {
     const NAMES: (&'static str, &'static str) = (P::NAME, "");
     #[inline(always)]
     fn names(_: &Core, _: Term, kind: TypeId) -> bool {
+        of_kind::<Term, P>(kind)
+    }
+    fn may_name(kind: TypeId) -> bool {
         of_kind::<Term, P>(kind)
     }
     #[inline(always)]
@@ -1620,6 +1656,9 @@ impl<C: Kind<Term>, M: Pattern<Term>> Node<Term> for (C, M) {
     fn names(core: &Core, subject: Term, kind: TypeId) -> bool {
         kind == TypeId::of::<C>() && used(core, subject).is_some_and(|used| of_kind::<Term, M>(used.kind(core)))
     }
+    fn may_name(kind: TypeId) -> bool {
+        kind == TypeId::of::<C>()
+    }
     #[inline(always)]
     fn read(core: &Core, subject: Term) -> (C, M) {
         let used = used(core, subject).expect("the part a term uses");
@@ -1632,6 +1671,9 @@ impl<P: Pattern<Value>> Node<Value> for P {
     const NAMES: (&'static str, &'static str) = (P::NAME, "");
     #[inline(always)]
     fn names(_: &Core, _: Value, kind: TypeId) -> bool {
+        of_kind::<Value, P>(kind)
+    }
+    fn may_name(kind: TypeId) -> bool {
         of_kind::<Value, P>(kind)
     }
     #[inline(always)]
@@ -1652,6 +1694,9 @@ impl<A: Pattern<Value>, B: Pattern<Value>> Node<(Value, Value)> for (A, B) {
     fn names(core: &Core, subject: (Value, Value), kind: TypeId) -> bool {
         of_kind::<Value, A>(kind) && (B::ANY || of_kind::<Value, B>(subject.1.kind(core)))
     }
+    fn may_name(kind: TypeId) -> bool {
+        of_kind::<Value, A>(kind)
+    }
     #[inline(always)]
     fn read(core: &Core, subject: (Value, Value)) -> (A, B) {
         (A::read(core, subject.0), B::read(core, subject.1))
@@ -1663,6 +1708,37 @@ fn used(core: &Core, term: Term) -> Option<Term> {
     match term.0.kind() {
         VARIABLE | REFERENCE => None,
         kind => (core.terms.borrow().does(kind).used)(core, term.0),
+    }
+}
+
+/// The step a value whose used part is a weak head takes, where a rule
+/// says it takes one: a value is computed as far as its steps of
+/// construction go (`Step`), and what more it takes, such as opening a
+/// definition or a rule the program states, is this question, so it may
+/// read what it needs, be refused, wait, or decline. Every rule that
+/// answers must agree.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Unfold {
+    pub of: Value,
+}
+
+impl Question for Unfold {
+    type Answer = Option<Value>;
+    type Subject = Value;
+    const NAME: &'static str = "unfold";
+    const LAW: Law = Law::Every;
+    fn subject(&self) -> Value {
+        self.of
+    }
+    fn otherwise<L: Language>(self, _: &mut Cx<L>) -> Got<Option<Value>> {
+        Ok(None)
+    }
+    fn join(first: Option<Value>, second: Option<Value>) -> Got<Option<Value>> {
+        match (first, second) {
+            (None, answer) | (answer, None) => Ok(answer),
+            (Some(first), Some(second)) if first == second => Ok(Some(first)),
+            _ => Err(refuse("two rules step one value to two values")),
+        }
     }
 }
 
@@ -1933,6 +2009,9 @@ pub trait Rules<L: Language>: Copy + 'static {
     ) -> Got<()>;
     #[doc(hidden)]
     fn steps(self, steps: &mut Vec<StepRule>);
+    /// Whether a rule of the question may name a subject of this kind.
+    #[doc(hidden)]
+    fn may_name<Q: Question>(self, kind: TypeId) -> bool;
 }
 
 /// No rule.
@@ -1952,6 +2031,9 @@ impl<L: Language> Rules<L> for Nothing {
         Ok(())
     }
     fn steps(self, _: &mut Vec<StepRule>) {}
+    fn may_name<Q: Question>(self, _: TypeId) -> bool {
+        false
+    }
 }
 
 /// How a rule hands back what it found: its answer whole, or its piece
@@ -2074,6 +2156,9 @@ impl<L: Language, Q: Question, N: Node<Q::Subject>, F: Copy + 'static, H: Hands<
     fn steps(self, steps: &mut Vec<StepRule>) {
         self.rest.steps(steps)
     }
+    fn may_name<A: Question>(self, kind: TypeId) -> bool {
+        (TypeId::of::<A>() == TypeId::of::<Q>() && N::may_name(kind)) || self.rest.may_name::<A>(kind)
+    }
 }
 
 /// The rules of two plugins.
@@ -2109,6 +2194,9 @@ impl<L: Language, A: Rules<L>, B: Rules<L>> Rules<L> for Both<A, B> {
     fn steps(self, steps: &mut Vec<StepRule>) {
         self.0.steps(steps);
         self.1.steps(steps)
+    }
+    fn may_name<Q: Question>(self, kind: TypeId) -> bool {
+        self.0.may_name::<Q>(kind) || self.1.may_name::<Q>(kind)
     }
 }
 
@@ -2147,6 +2235,9 @@ impl<L: Language, Rest: Rules<L>> Rules<L> for Steps<Rest> {
     fn steps(self, steps: &mut Vec<StepRule>) {
         self.rest.steps(steps);
         steps.extend((self.steps)());
+    }
+    fn may_name<Q: Question>(self, kind: TypeId) -> bool {
+        self.rest.may_name::<Q>(kind)
     }
 }
 
@@ -2239,6 +2330,9 @@ impl<L: Language, R: Rules<L>> Rules<L> for App<L, R> {
     }
     fn steps(self, steps: &mut Vec<StepRule>) {
         self.rules.steps(steps)
+    }
+    fn may_name<Q: Question>(self, kind: TypeId) -> bool {
+        self.rules.may_name::<Q>(kind)
     }
 }
 
@@ -2509,6 +2603,8 @@ pub struct Cx<L: Language> {
     scope: Scope<Binding>,
     /// Each type of context that flows down.
     contexts: Vec<(TypeId, Box<dyn InForce>)>,
+    /// For each kind of value, whether a rule may say what it steps to.
+    unfolding: Vec<Option<bool>>,
     /// The contexts the frames open read, by type and value.
     read: Vec<(u16, u32)>,
     record_contexts: Vec<(u16, u32)>,
@@ -2528,6 +2624,7 @@ impl<L: Language> Default for Cx<L> {
             pending: Vec::new(),
             scope: Scope::empty(),
             contexts: Vec::new(),
+            unfolding: Vec::new(),
             read: Vec::new(),
             record_contexts: Vec::new(),
         }
@@ -2789,6 +2886,45 @@ impl<L: Language> Cx<L> {
     pub fn depth(&mut self) -> u32 {
         self.reads_depth();
         self.scope.depth()
+    }
+
+    /// What a value comes to, taking every step it takes, in a loop: its
+    /// weak head.
+    pub fn head(&mut self, value: Value) -> Got<Value> {
+        let core = core();
+        let mut value = force(core, value);
+        while let Some(next) = self.step(value)? {
+            value = force(core, next);
+        }
+        Ok(value)
+    }
+
+    /// The one step a value takes, where it takes one: a use whose used
+    /// part is not a weak head takes the steps of that part, and one whose
+    /// part is takes what its rules say (`Unfold`).
+    pub fn step(&mut self, value: Value) -> Got<Option<Value>> {
+        let core = core();
+        let value = force(core, value);
+        if let Some(used) = used_value(core, value) {
+            let head = self.head(used)?;
+            if head != used {
+                return Ok(Some((core.values.borrow().does(value.0.kind()).reuse)(core, value, head)));
+            }
+        }
+        if !self.unfolds(value) {
+            return Ok(None);
+        }
+        self.ask(Unfold { of: value })
+    }
+
+    /// Whether a rule may say what a value of this kind steps to, kept for
+    /// each kind.
+    fn unfolds(&mut self, value: Value) -> bool {
+        let kind = value.0.kind() as usize;
+        if self.unfolding.len() <= kind {
+            self.unfolding.resize(kind + 1, None);
+        }
+        *self.unfolding[kind].get_or_insert_with(|| rules::<L>().may_name::<Unfold>(Subject::kind(value, core())))
     }
 
     /// The type of the variable at a level, counted from the outermost.

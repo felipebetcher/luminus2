@@ -9,7 +9,7 @@ use crate::typing::{Admit, BaseSort, Declared, Defined, Flag, Natural};
 pub fn said(stop: Stop) -> String {
     match stop {
         Stop::Wrong(refusal) => refusal.reason.says(),
-        Stop::Waits(on) => format!("it waits for {on:?}"),
+        Stop::Waits(_) => "it waits for what nobody told".to_string(),
         Stop::NoRule { question, about } => format!("no rule to {question} a {about}"),
         Stop::Bound(limit) => format!("stopped at a bound: {limit:?}"),
     }

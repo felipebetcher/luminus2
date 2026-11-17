@@ -76,6 +76,7 @@ pub struct Instance<P: Phase> {
 /// What an admitted block is: its body as a function of its reading.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Reading<P: Phase> {
+    pub block: Cell,
     pub body: P::Under,
 }
 
@@ -192,7 +193,7 @@ impl<P: Phase> Kind<P> for Reading<P> {
     const NAME: &'static str = "block";
     type In<Q: Phase> = Reading<Q>;
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Reading<Q> {
-        Reading { body: parts.under(self.body) }
+        Reading { block: self.block, body: parts.under(self.body) }
     }
 }
 
@@ -303,10 +304,6 @@ fn call_of_function(step: Step<Call<Value>, Function<Value>>) -> Value {
     step.made.body.given(step.use_of.argument)
 }
 
-fn read_of_block(step: Step<Read<Value>, Reading<Value>>) -> Value {
-    step.made.body.given(step.use_of.instance)
-}
-
 fn match_of_zero(step: Step<Match<Value>, Zero>) -> Value {
     step.use_of.zero
 }
@@ -407,7 +404,37 @@ impl Question for Equal {
     /// Two values no rule compares: the same kind of piece with the same
     /// data, whose parts are the same.
     fn otherwise<L: Language>(self, cx: &mut Cx<L>) -> Got<()> {
-        alike(self.left, self.right, |left, right| same(cx, left, right))
+        let as_written = alike(self.left, self.right, |left, right| same(cx, left, right));
+        as_written.or_else(|stop| unfolded(cx, self, stop))
+    }
+}
+
+/// Two values that differ as written, compared again once the higher of
+/// the two has taken a step: the one whose definition was admitted after
+/// the other's, or else either that takes one. Where neither steps, they
+/// differ as `stop` says.
+fn unfolded<L: Language>(cx: &mut Cx<L>, question: Equal, stop: Stop) -> Got<()> {
+    let (left, right) = (question.left, question.right);
+    let (higher, lower) = (height(cx, left)?, height(cx, right)?);
+    let order = if higher >= lower { [true, false] } else { [false, true] };
+    for unfold_left in order {
+        let side = if unfold_left { left } else { right };
+        if let Some(stepped) = cx.step(side)? {
+            let (left, right) = if unfold_left { (stepped, right) } else { (left, stepped) };
+            return compare(cx, left, right, question.relation);
+        }
+    }
+    Err(stop)
+}
+
+/// The height of a value: of the block whose mention it is, the one past
+/// the highest it mentions; nothing else has one.
+fn height<L: Language>(cx: &mut Cx<L>, value: Value) -> Got<u32> {
+    let Some(read) = value.is::<Read<Value>>() else { return Ok(0) };
+    let Some(reading) = read.definition.is::<Reading<Value>>() else { return Ok(0) };
+    match cx.ask(Height { block: reading.block }) {
+        Err(Stop::Waits(_)) => Ok(0),
+        height => height,
     }
 }
 
@@ -472,6 +499,7 @@ pub fn bare<L: Language>(cx: &mut Cx<L>, type_: Value) -> Got<Value> {
 /// result.
 pub fn joined<L: Language>(cx: &mut Cx<L>, left: Value, right: Value) -> Got<Value> {
     let (left, right) = (bare(cx, left)?, bare(cx, right)?);
+    let (left, right) = (cx.head(left)?, cx.head(right)?);
     cx.ask(Joined { left, right })
 }
 
@@ -630,6 +658,44 @@ impl Question for Mentioned {
     }
 }
 
+/// Whether a mention of an admitted block may unfold: every feature must
+/// permit it, and where none says, it may.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Unfolds {
+    pub read: Value,
+}
+
+impl Question for Unfolds {
+    type Answer = bool;
+    type Subject = Value;
+    const NAME: &'static str = "unfolds";
+    const LAW: Law = Law::Every;
+    fn subject(&self) -> Value {
+        self.read
+    }
+    fn otherwise<L: Language>(self, _: &mut Cx<L>) -> Got<bool> {
+        Ok(true)
+    }
+    fn join(first: bool, second: bool) -> Got<bool> {
+        Ok(first && second)
+    }
+}
+
+/// The height of an admitted block: one past the highest it mentions,
+/// told when it is admitted. Of two mentions that differ, the higher
+/// unfolds first.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Height {
+    pub block: Cell,
+}
+
+impl Question for Height {
+    type Answer = u32;
+    type Subject = ();
+    const NAME: &'static str = "height";
+    fn subject(&self) {}
+}
+
 /// That a block is admitted: what each feature found of it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Admit {
@@ -727,8 +793,15 @@ fn admit<L: Language>(cx: &mut Cx<L>, node: Term, cell: Cell, root: Cell, type_:
             cx.ask(question.of(body, Some(expected)))?;
         }
         let found = cx.ask(Valid { block: node })?;
+        let mut height = 0;
+        for question in [Some(question), body.map(|body| question.of(body, Some(expected)))].into_iter().flatten() {
+            for (_, mentioned) in cx.told::<Mentioned, _>(question)? {
+                height = height.max(cx.ask(Height { block: mentioned })?);
+            }
+        }
+        cx.tell(Height { block: cell }, height + 1)?;
         if let Some(body) = body {
-            cx.tell(Filled { cell }, make(Reading { body: abstracted(body, root).alone() }))?;
+            cx.tell(Filled { cell }, make(Reading { block: cell, body: abstracted(body, root).alone() }))?;
         }
         Ok(found)
     })
@@ -760,6 +833,7 @@ pub fn sort_of<L: Language>(cx: &mut Cx<L>, question: Type) -> Got<Asked<Type>> 
 /// That the type found of what stands for a type is a sort.
 pub fn sort_of_value<L: Language>(cx: &mut Cx<L>, found: Value) -> Got<Value> {
     let of = bare(cx, found)?;
+    let of = cx.head(of)?;
     match cx.ask(IsSort { of })? {
         true => Ok(found),
         false => Err(refuse("what stands for a type is not one")),
@@ -811,7 +885,7 @@ fn type_of_function<L: Language>(question: Type, function: Function<Term>, cx: &
     let Some(whole) = question.expected else {
         return Err(refuse("a function is typed against the type expected of it"));
     };
-    let Some(expected) = whole.is::<FunctionType<Value>>() else {
+    let Some(expected) = cx.head(whole)?.is::<FunctionType<Value>>() else {
         return Err(refuse("a function stands where no function is expected"));
     };
     let body =
@@ -821,7 +895,7 @@ fn type_of_function<L: Language>(question: Type, function: Function<Term>, cx: &
 
 fn type_of_call<L: Language>(question: Type, call: Call<Term>, cx: &mut Cx<L>) -> Typed<Call<Asked<Type>>> {
     let function = cx.part(question.of(call.function, None))?;
-    let Some(function_type) = function.answer()?.is::<FunctionType<Value>>() else {
+    let Some(function_type) = cx.head(function.answer()?)?.is::<FunctionType<Value>>() else {
         return Err(refuse("what is called is not a function"));
     };
     let argument = cx.part(question.of(call.argument, Some(function_type.parameter)))?;
@@ -965,6 +1039,22 @@ fn equal_reads<L: Language>(_: Equal, reads: (Read<Value>, Read<Value>), cx: &mu
     same(cx, left.instance, right.instance)
 }
 
+/// Two mentions compared as written: one where they are of one block read
+/// at one reading; otherwise compared again once one has taken a step.
+fn equal_reads_unfolding<L: Language>(question: Equal, reads: (Read<Value>, Read<Value>), cx: &mut Cx<L>) -> Got<()> {
+    equal_reads(question, reads, cx).or_else(|stop| unfolded(cx, question, stop))
+}
+
+/// A mention of an admitted block steps to its body at the mention's
+/// reading, where every feature permits it to unfold.
+fn unfold_read<L: Language>(question: crate::engine::Unfold, read: Read<Value>, cx: &mut Cx<L>) -> Got<Option<Value>> {
+    let Some(reading) = read.definition.is::<Reading<Value>>() else { return Ok(None) };
+    if !cx.ask(Unfolds { read: question.of })? {
+        return Ok(None);
+    }
+    Ok(Some(reading.body.given(read.instance)))
+}
+
 /// How two values of the language are compared, where part by part is
 /// not the answer: the same in every language.
 pub fn comparisons<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
@@ -972,7 +1062,8 @@ pub fn comparisons<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules
         .answer(equal_functions)
         .answer(equal_function_and_other)
         .answer(equal_other_and_function)
-        .answer(equal_reads)
+        .answer(equal_reads_unfolding)
+        .answer(unfold_read)
         .answer(equal_sorts)
         .answer(is_sort)
         .answer(base_sort)
@@ -983,7 +1074,6 @@ pub fn comparisons<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules
 fn steps() -> Vec<StepRule> {
     vec![
         Step::rule(call_of_function),
-        Step::rule(read_of_block),
         Step::rule(match_of_zero),
         Step::rule(match_of_successor),
         Step::rule(choose_of_off),

@@ -542,11 +542,13 @@ fn both(left: &[u32], right: &[u32]) -> Result<Vec<u32>, Fault> {
 
 /// The class of a type.
 pub fn class_of<L: Language>(cx: &mut Cx<L>, type_: Value) -> Got<TypeClass> {
+    let type_ = cx.head(type_)?;
     cx.ask(ClassOf { type_ })
 }
 
 /// What a function type is at run time.
 pub fn runtime_of<L: Language>(cx: &mut Cx<L>, function: Value) -> Got<Runtime> {
+    let function = cx.head(function)?;
     cx.ask(RuntimeOf { function })
 }
 
@@ -554,6 +556,7 @@ pub fn runtime_of<L: Language>(cx: &mut Cx<L>, function: Value) -> Got<Runtime> 
 /// one: what a variable or a block of this type selects.
 fn ending<L: Language>(cx: &mut Cx<L>, mut type_: Value) -> Got<Option<Option<Class>>> {
     loop {
+        type_ = cx.head(type_)?;
         if let Some(classed) = type_.is::<Classed<Value>>() {
             return Ok(Some(Some(classed.class)));
         }
@@ -572,6 +575,7 @@ fn ending<L: Language>(cx: &mut Cx<L>, mut type_: Value) -> Got<Option<Option<Cl
 
 /// How a binder of this type holds its value.
 fn holding<L: Language>(cx: &mut Cx<L>, type_: Value) -> Got<Holding> {
+    let type_ = cx.head(type_)?;
     match type_.is::<Held<Value>>() {
         Some(held) => Ok(Holding::of(Some(held.mark), class_of(cx, held.type_)?)),
         None => Ok(Holding::of(None, class_of(cx, type_)?)),
@@ -613,14 +617,14 @@ fn runtime_of_function_type<L: Language>(_: RuntimeOf, first: FunctionType<Value
 /// The rest of the binders of a function, from this one: `once` says one
 /// before it is of a type known to be used once.
 fn binders<L: Language>(cx: &mut Cx<L>, binder: FunctionType<Value>, once: bool) -> Got<Runtime> {
-    let (mark, type_) = match binder.parameter.is::<Held<Value>>() {
+    let (mark, type_) = match cx.head(binder.parameter)?.is::<Held<Value>>() {
         Some(held) => (Some(held.mark), held.type_),
         None => (None, binder.parameter),
     };
     let class = class_of(cx, type_)?;
     let once = once || mark == Some(Class::Tracked) || class.marked(mark).known_used_once();
     cx.bind(binder.parameter, |cx, variable| {
-        let result = binder.result.given(variable);
+        let result = cx.head(binder.result.given(variable))?;
         match result.is::<FunctionType<Value>>() {
             Some(next) if !next.first => binders(cx, next, once),
             _ if cx.ask(IsSort { of: result })? => Ok(Runtime::Erased),
@@ -654,7 +658,8 @@ fn type_of_classed<L: Language>(question: Type, classed: Classed<Term>, cx: &mut
 /// binders and its result give, or `ghost`.
 fn type_of_stated<L: Language>(question: Type, stated: Stated<Term>, cx: &mut Cx<L>) -> Typed<Stated<Asked<Type>>> {
     let function = sort_of(cx, question.of(stated.function, None))?;
-    let Some(function_type) = cx.value(stated.function).is::<FunctionType<Value>>() else {
+    let stated_function = cx.value(stated.function);
+    let Some(function_type) = cx.head(stated_function)?.is::<FunctionType<Value>>() else {
         return Err(refuse("what states a runtime is no function type"));
     };
     let found = runtime_of(cx, make(function_type))?;
@@ -760,7 +765,7 @@ fn standing<L: Language>(cx: &mut Cx<L>, function: Value, parameter: Value) -> G
 /// binder it is given to holds it.
 fn count_call<L: Language>(question: Count, call: Call<Term>, cx: &mut Cx<L>) -> Got<Counted> {
     let typed = cx.parts(question.typed, call)?;
-    let function_type = typed.function.answer()?;
+    let function_type = cx.head(typed.function.answer()?)?;
     let Some(binder) = function_type.is::<FunctionType<Value>>() else {
         return Err(refuse("what is called is not a function"));
     };
@@ -775,7 +780,7 @@ fn count_function<L: Language>(question: Count, function: Function<Term>, cx: &m
     let Some(whole) = question.typed.expected else {
         return Err(refuse("a function is typed against the type expected of it"));
     };
-    let Some(expected) = whole.is::<FunctionType<Value>>() else {
+    let Some(expected) = cx.head(whole)?.is::<FunctionType<Value>>() else {
         return Err(refuse("a function stands where no function is expected"));
     };
     if runtime_of(cx, whole)?.erased() {
