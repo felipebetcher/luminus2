@@ -16,6 +16,7 @@ mod classes;
 mod direct;
 mod elaborator;
 mod engine;
+mod levels;
 mod program;
 mod typing;
 
@@ -30,7 +31,7 @@ pub struct Kernel;
 
 impl Language for Kernel {
     fn build() -> impl Rules<Self> {
-        App::new().add_plugin(typing::kernel).add_plugin(classes::kernel)
+        App::new().add_plugin(typing::kernel).add_plugin(levels::kernel).add_plugin(classes::kernel)
     }
 }
 
@@ -39,7 +40,7 @@ pub struct Elaborator;
 
 impl Language for Elaborator {
     fn build() -> impl Rules<Self> {
-        App::new().add_plugin(elaborator::elaborator).add_plugin(classes::elaborator)
+        App::new().add_plugin(elaborator::elaborator).add_plugin(levels::elaborator).add_plugin(classes::elaborator)
     }
 }
 
@@ -54,6 +55,7 @@ impl Language for Base {
 
 /// The cases of each feature.
 fn cases() {
+    engine().run(levels::cases::<Elaborator, Kernel>);
     engine().run(classes::cases::<Elaborator, Kernel>);
     engine().run(program::cases::<Elaborator, Kernel>);
 }
