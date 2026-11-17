@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A base mínima do motor</title>
+<style>
+  :root {
+    --ink: #17203a;
+    --paper: #f2f4f8;
+    --surface: #ffffff;
+    --muted: #5e6a85;
+    --line: #d5dae5;
+    --ask: #2b59c3;
+    --ask-soft: #e3eafa;
+    --tell: #b86e0c;
+    --tell-soft: #fbeed8;
+    --read: #1a7f71;
+    --read-soft: #dcf1ec;
+    --stop: #b23a48;
+    --sans: "Avenir Next", Avenir, "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --mono: "SF Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body {
+    margin: 0;
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 17px;
+    line-height: 1.55;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 56px 28px 120px; }
+  h1 { font-size: clamp(34px, 5.2vw, 58px); line-height: 1.04; letter-spacing: -0.02em; font-weight: 600; margin: 0 0 20px; max-width: 17ch; }
+  h2 { font-size: 28px; line-height: 1.15; letter-spacing: -0.01em; font-weight: 600; margin: 88px 0 12px; }
+  h3 { font-size: 18px; font-weight: 600; margin: 0 0 6px; }
+  p { margin: 0 0 14px; max-width: 68ch; }
+  .lede { font-size: 20px; color: var(--muted); max-width: 60ch; }
+  code, pre { font-family: var(--mono); font-size: 13.5px; }
+  code { background: #e7ebf3; padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--ink); color: #e8ecf6; padding: 18px 20px; border-radius: 10px; overflow-x: auto; line-height: 1.5; margin: 0; }
+  pre code { background: none; padding: 0; color: inherit; }
+  pre .c { color: #8e9bbb; }
+  pre .a { color: #9db8ff; }
+  pre .t { color: #f3c078; }
+  .ask { color: var(--ask); font-weight: 600; }
+  .tell { color: var(--tell); font-weight: 600; }
+  .read { color: var(--read); font-weight: 600; }
+
+  .figure { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin: 28px 0 0; }
+  .figure svg { display: block; width: 100%; height: auto; }
+  .figure figcaption, .note { color: var(--muted); font-size: 15px; margin-top: 10px; max-width: 72ch; }
+  figure { margin: 0; }
+
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 26px; }
+  .three > div { min-width: 0; }
+  .three p { font-size: 15.5px; color: var(--muted); margin-top: 10px; }
+  .wide { margin-top: 18px; }
+
+  /* the record */
+  .record-wrap { display: grid; grid-template-columns: minmax(280px, 400px) 1fr; gap: 34px; margin-top: 28px; align-items: start; }
+  .record { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .field { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); transition: background-color .18s, opacity .18s; }
+  .field:last-child { border-bottom: 0; }
+  .field .name { font-weight: 600; }
+  .field .value { font-family: var(--mono); font-size: 13.5px; line-height: 1.6; }
+  .field.dim { opacity: .28; }
+  .field.on.q { background: var(--ask-soft); }
+  .field.on.r { background: #eceef4; }
+  .field.on.l { background: var(--read-soft); }
+  .field.on.d { background: var(--tell-soft); }
+  .uses { display: flex; flex-wrap: wrap; gap: 8px; }
+  .uses button {
+    font: inherit; font-size: 15.5px; color: var(--ink); background: var(--surface);
+    border: 1px solid var(--line); border-radius: 999px; padding: 7px 15px; cursor: pointer;
+  }
+  .uses button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .uses button:focus-visible, a:focus-visible { outline: 3px solid var(--ask); outline-offset: 2px; }
+  .explain { margin-top: 18px; min-height: 150px; }
+  .explain h3 { font-size: 21px; }
+  .explain .today { color: var(--muted); font-size: 15.5px; border-left: 3px solid var(--line); padding-left: 12px; margin-top: 12px; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 15.5px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font-weight: 600; background: #e9edf5; }
+  .scroll { overflow-x: auto; margin-top: 22px; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bar { display: inline-block; height: 10px; border-radius: 5px; vertical-align: middle; margin-right: 8px; }
+  .bar.now { background: #9aa5bf; }
+  .bar.base { background: var(--ask); }
+
+  .states { display: grid; grid-template-columns: repeat(auto-fill, minmax(26px, 1fr)); gap: 6px; max-width: 620px; margin: 22px 0 14px; }
+  .states i { display: block; aspect-ratio: 1; border-radius: 5px; }
+  .s-fit { background: var(--read); }
+  .s-change { background: var(--tell); }
+  .s-engine { background: #9aa5bf; }
+  .legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 15px; color: var(--muted); }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; background: var(--k); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 22px; }
+  ul { margin: 6px 0 0; padding-left: 20px; max-width: 68ch; }
+  li { margin-bottom: 6px; }
+  .tag { display: inline-block; font-size: 13.5px; padding: 1px 9px; border-radius: 999px; white-space: nowrap; }
+  .tag.ok { background: var(--read-soft); color: #0f5d52; }
+  .tag.small { background: var(--tell-soft); color: #7a4706; }
+  .tag.no { background: #f6dfe2; color: #8a2633; }
+  .open { background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--tell); border-radius: 10px; padding: 16px 20px; margin-top: 16px; }
+  .open p:last-child { margin-bottom: 0; }
+
+  @media (max-width: 820px) {
+    .three, .record-wrap, .cols { grid-template-columns: 1fr; }
+    main { padding: 36px 18px 80px; }
+    h2 { margin-top: 64px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .field { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Tudo que o verificador sabe é a resposta de uma pergunta.</h1>
+<p class="lede">Proposta de base mínima para o motor. Um armazém só, de pergunta para resposta. Uma regra <span class="ask">pergunta</span> ou <span class="tell">diz</span>; não existe outro lugar onde algo possa ser guardado. Memória, desfazer, espera e cache saem do mesmo registro.</p>
+
+<figure class="figure" aria-label="Diagrama: a funcionalidade escreve tipos de nó, perguntas e regras; o motor guarda um armazém de pergunta para resposta.">
+<svg viewBox="0 0 1000 470" role="img">
+  <defs>
+    <marker id="ah-ask" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2b59c3"/></marker>
+    <marker id="ah-tell" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#b86e0c"/></marker>
+    <marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#17203a"/></marker>
+  </defs>
+  <style>
+    .lbl { font: 600 15px "Avenir Next", Avenir, "Segoe UI", Arial, sans-serif; fill: #17203a; }
+    .sub { font: 13.5px "Avenir Next", Avenir, "Segoe UI", Arial, sans-serif; fill: #5e6a85; }
+    .mono { font: 13px "SF Mono", ui-monospace, Menlo, Consolas, monospace; fill: #17203a; }
+    .head { font: 600 13.5px "Avenir Next", Avenir, "Segoe UI", Arial, sans-serif; fill: #5e6a85; }
+  </style>
+
+  <!-- left: the feature -->
+  <text x="20" y="28" class="head">Um arquivo de funcionalidade</text>
+  <rect x="20" y="42" width="270" height="78" rx="10" fill="#f2f4f8" stroke="#d5dae5"/>
+  <text x="38" y="72" class="lbl">Tipo de nó</text>
+  <text x="38" y="94" class="sub">uma struct e as suas partes</text>
+  <rect x="20" y="136" width="270" height="78" rx="10" fill="#f2f4f8" stroke="#d5dae5"/>
+  <text x="38" y="166" class="lbl">Pergunta</text>
+  <text x="38" y="188" class="sub">uma struct e o tipo da resposta</text>
+  <rect x="20" y="230" width="270" height="100" rx="10" fill="#17203a"/>
+  <text x="38" y="260" class="lbl" style="fill:#fff">Regra</text>
+  <text x="38" y="282" class="sub" style="fill:#c9d2ea">uma função simples:</text>
+  <text x="38" y="304" class="mono" style="fill:#e8ecf6">fn(pergunta, peça, cx)</text>
+  <rect x="20" y="346" width="270" height="62" rx="10" fill="#f2f4f8" stroke="#d5dae5"/>
+  <text x="38" y="374" class="lbl">Passo</text>
+  <text x="38" y="394" class="sub">computação pura, sem contexto</text>
+
+  <!-- arrows -->
+  <path d="M290 244 C 372 244, 372 132, 446 132" fill="none" stroke="#2b59c3" stroke-width="2.5" marker-end="url(#ah-ask)"/>
+  <text x="318" y="160" class="lbl" style="fill:#2b59c3">ask</text>
+  <path d="M446 258 C 400 258, 360 264, 297 264" fill="none" stroke="#17203a" stroke-width="1.6" stroke-dasharray="5 5" marker-end="url(#ah-ink)"/>
+  <text x="304" y="288" class="sub">chama a regra do nó</text>
+  <path d="M290 314 C 370 314, 380 336, 446 336" fill="none" stroke="#b86e0c" stroke-width="2.5" marker-end="url(#ah-tell)"/>
+  <text x="340" y="362" class="lbl" style="fill:#b86e0c">tell</text>
+
+  <!-- centre: the store -->
+  <text x="450" y="28" class="head">O motor</text>
+  <rect x="450" y="42" width="530" height="366" rx="14" fill="#ffffff" stroke="#17203a" stroke-width="2"/>
+  <text x="472" y="74" class="lbl">Armazém: pergunta → resposta</text>
+  <text x="472" y="95" class="sub">só cresce; cada resposta é dada uma vez</text>
+
+  <g>
+    <rect x="472" y="112" width="486" height="42" rx="8" fill="#e3eafa"/>
+    <text x="486" y="138" class="mono">Type { of: f x }</text>
+    <text x="700" y="138" class="mono">Natural</text>
+    <text x="868" y="138" class="sub">por regra</text>
+
+    <rect x="472" y="160" width="486" height="42" rx="8" fill="#e3eafa"/>
+    <text x="486" y="186" class="mono">Count { of: f x }</text>
+    <text x="700" y="186" class="mono">usa x uma vez</text>
+    <text x="868" y="186" class="sub">por regra</text>
+
+    <rect x="472" y="208" width="486" height="42" rx="8" fill="#e3eafa"/>
+    <text x="486" y="234" class="mono">Same { left, right }</text>
+    <text x="700" y="234" class="mono">sim</text>
+    <text x="868" y="234" class="sub">por regra</text>
+
+    <rect x="472" y="270" width="486" height="42" rx="8" fill="#fbeed8"/>
+    <text x="486" y="296" class="mono">BlockOf { cell: c7 }</text>
+    <text x="700" y="296" class="mono">Block { .. }</text>
+    <text x="868" y="296" class="sub">dita</text>
+
+    <rect x="472" y="318" width="486" height="42" rx="8" fill="#fbeed8"/>
+    <text x="486" y="344" class="mono">Above { lower, upper }</text>
+    <text x="700" y="344" class="mono">vale</text>
+    <text x="868" y="344" class="sub">dita</text>
+
+    <rect x="472" y="366" width="486" height="32" rx="8" fill="#fff" stroke="#d5dae5" stroke-dasharray="5 4"/>
+    <text x="486" y="387" class="mono">Filled { cell: ?3 }</text>
+    <text x="700" y="387" class="sub">ninguém disse ainda: quem perguntar espera</text>
+  </g>
+
+  <text x="20" y="446" class="sub">Azul: a resposta veio de uma regra. Âmbar: a resposta foi dita por uma regra (é o que hoje se chama estado, célula ou tabela).</text>
+</svg>
+</figure>
+
+<h2>O que uma funcionalidade escreve</h2>
+<p>Três coisas, todas no arquivo dela. O motor não muda e os outros arquivos também não.</p>
+
+<div class="three">
+  <div>
+    <h3>Um tipo de nó</h3>
+<pre><code>pub struct Call&lt;P&gt; {
+    pub function: P,
+    pub argument: P,
+}
+
+impl&lt;P&gt; Kind&lt;P&gt; for Call&lt;P&gt; {
+    const NAME: &amp;str = "call";
+    fn parts(self, to: &amp;mut impl Parts) -> .. {
+        Call {
+            function: to.used(self.function),
+            argument: to.piece(self.argument),
+        }
+    }
+}</code></pre>
+    <p>Diz quais são as partes. Avaliar, citar de volta, comparar e percorrer saem daqui. O que foi escrito pelo usuário também é um nó comum.</p>
+  </div>
+  <div>
+    <h3>Uma pergunta</h3>
+<pre><code>pub struct Type {
+    pub of: Term,
+    pub expected: Option&lt;Value&gt;,
+}
+
+impl Question for Type {
+    type Answer = Value;
+}
+
+
+<span class="c">// o que desce é campo da pergunta</span>
+pub struct Count {
+    pub of: Term,
+    pub runs: bool,
+}</code></pre>
+    <p>Uma struct simples. O que precisa descer pela árvore (um modo, "pode não terminar") é um campo dela.</p>
+  </div>
+  <div>
+    <h3>Uma regra</h3>
+<pre><code>fn type_of_successor(
+    question: Type,
+    successor: Successor&lt;Term&gt;,
+    cx: &amp;mut Cx,
+) -> Got&lt;Value&gt; {
+    let natural = make(Natural);
+    cx.<span class="a">ask</span>(question.of(
+        successor.of,
+        Some(natural),
+    ))?;
+    Ok(natural)
+}</code></pre>
+    <p>Uma função simples, escolhida pelo tipo do nó. Só existe esta forma de regra, mais o passo de computação.</p>
+  </div>
+</div>
+
+<div class="cols">
+  <div>
+    <h3>Outra análise é outra pergunta</h3>
+<pre><code><span class="c">// classes.rs: a contagem não se mistura com a tipagem</span>
+fn count_call(question: Count, call: Call&lt;Term&gt;, cx: &amp;mut Cx) -> Got&lt;Counted&gt; {
+    <span class="c">// a tipagem já respondeu: vem da memória</span>
+    let function_type = cx.<span class="a">ask</span>(Type { of: call.function, expected: None })?;
+    let callee = cx.<span class="a">ask</span>(question.of(call.function))?;
+    let argument = cx.<span class="a">ask</span>(question.of(call.argument))?;
+    let at = standing(cx, function_type)?;
+    both(callee.at(At::Callee)?, argument.at(at)?)
+}</code></pre>
+  </div>
+  <div>
+    <h3>Estado é uma pergunta que alguém diz</h3>
+<pre><code><span class="c">// typing.rs: os blocos admitidos</span>
+pub struct BlockOf { pub cell: Cell }
+impl Question for BlockOf { type Answer = Block; }
+
+<span class="c">// quem admite o bloco diz</span>
+cx.<span class="t">tell</span>(BlockOf { cell }, block)?;
+
+<span class="c">// quem lê pergunta; se ninguém disse, espera</span>
+let block = cx.<span class="a">ask</span>(BlockOf { cell })?;</code></pre>
+  </div>
+</div>
+<p class="note">O código acima é a proposta, não o protótipo de hoje. No protótipo a contagem usa um mecanismo à parte (<code>find</code>, <code>Below</code>, <code>Part</code>) e o estado usa <code>context.state::&lt;Blocks&gt;()</code>.</p>
+
+<h2>Um registro, seis comportamentos</h2>
+<p>Para cada resposta o motor guarda um registro com quatro campos. Escolha um comportamento para ver de quais campos ele sai.</p>
+
+<div class="record-wrap">
+  <div class="record" id="record">
+    <div class="field q" data-f="q"><div class="name">pergunta</div><div class="value">Type { of: f x, expected: None }</div></div>
+    <div class="field r" data-f="r"><div class="name">resposta</div><div class="value">Natural</div></div>
+    <div class="field l" data-f="l"><div class="name">leu</div><div class="value">Type { of: f } → Natural -> Natural<br>VarType(0) → Natural<br>Filled { cell: ?3 } → nada</div></div>
+    <div class="field d" data-f="d"><div class="name">disse</div><div class="value">Above { lower: u1, upper: u2 }<br>(e o que disseram as respostas que usou)</div></div>
+  </div>
+  <div>
+    <div class="uses" role="group" aria-label="Comportamentos">
+      <button type="button" data-u="memory" aria-pressed="true">Lembrar</button>
+      <button type="button" data-u="replay" aria-pressed="false">Repetir o que disse</button>
+      <button type="button" data-u="undo" aria-pressed="false">Desfazer</button>
+      <button type="button" data-u="wait" aria-pressed="false">Esperar</button>
+      <button type="button" data-u="valid" aria-pressed="false">Valer em outro lugar</button>
+      <button type="button" data-u="cache" aria-pressed="false">Cache entre execuções</button>
+    </div>
+    <div class="explain" id="explain" aria-live="polite"></div>
+  </div>
+</div>
+
+<h2>O que some em relação ao protótipo de hoje</h2>
+<div class="scroll">
+<table>
+  <tr><th></th><th>Hoje</th><th>Na base</th></tr>
+  <tr><td>Traits que uma funcionalidade implementa</td><td class="num"><span class="bar now" style="width:60px"></span>6</td><td class="num"><span class="bar base" style="width:30px"></span>3: nó, pergunta, linguagem</td></tr>
+  <tr><td>Traits de cola do Rust</td><td class="num"><span class="bar now" style="width:150px"></span>15</td><td class="num"><span class="bar base" style="width:50px"></span>cerca de 5, escondidas</td></tr>
+  <tr><td>Formas de regra</td><td class="num"><span class="bar now" style="width:50px"></span>5: answer, find, down, check, steps</td><td class="num"><span class="bar base" style="width:20px"></span>2: regra e passo</td></tr>
+  <tr><td>Verbos do contexto</td><td class="num"><span class="bar now" style="width:120px"></span>12</td><td class="num"><span class="bar base" style="width:50px"></span>5: ask, tell, told, bind, attempt</td></tr>
+  <tr><td>Lugares onde algo muda</td><td>células, <code>List</code>, <code>Table</code>, região, condições, achados, memória</td><td>um: o armazém</td></tr>
+  <tr><td>Famílias de alça</td><td><code>Term</code>, <code>Value</code>, <code>Written</code></td><td><code>Term</code>, <code>Value</code></td></tr>
+  <tr><td>Como várias regras respondem juntas</td><td>mecanismo próprio (<code>check</code>) e precisão do padrão</td><td>a lei da pergunta: uma, a primeira, todas</td></tr>
+</table>
+</div>
+
+<h2>Os cinco verbos</h2>
+<div class="scroll">
+<table>
+  <tr><th>Verbo</th><th>O que a regra faz</th><th>O que o motor faz sozinho</th></tr>
+  <tr><td><code>ask(pergunta)</code></td><td>Quer saber algo.</td><td>Acha o registro ou roda a regra do nó; anota a leitura em quem perguntou.</td></tr>
+  <tr><td><code>tell(pergunta, resposta)</code></td><td>Afirma um fato.</td><td>Guarda uma vez, anota em quem disse, acorda quem esperava. Contradição recusa.</td></tr>
+  <tr><td><code>told::&lt;F&gt;(pergunta)</code></td><td>Lê os fatos ditos ao responder algo.</td><td>Percorre o registro; é assim que o bloco confere as restrições de nível.</td></tr>
+  <tr><td><code>bind(tipo, dentro)</code></td><td>Abre uma variável.</td><td>A variável é lida por pergunta, então o registro só depende das que leu.</td></tr>
+  <tr><td><code>attempt(dentro)</code></td><td>Tenta algo que pode falhar.</td><td>Se falhar, apaga os registros e fatos feitos dentro.</td></tr>
+</table>
+</div>
+
+<h2>Cabe no compilador real?</h2>
+<p>Um leitor inventariou tudo que muda ou é lembrado enquanto um bloco é verificado, no kernel e no elaborador de hoje. São 35 estados e memórias, cada um com seu desfazer escrito à mão (o ponto de retorno do kernel guarda 26 comprimentos de tabela).</p>
+
+<div class="states" aria-label="35 estados: 22 cabem direto, 9 com uma mudança, 4 são do motor">
+  <i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i>
+  <i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i><i class="s-fit"></i>
+  <i class="s-change"></i><i class="s-change"></i><i class="s-change"></i><i class="s-change"></i><i class="s-change"></i><i class="s-change"></i><i class="s-change"></i><i class="s-change"></i><i class="s-change"></i>
+  <i class="s-engine"></i><i class="s-engine"></i><i class="s-engine"></i><i class="s-engine"></i>
+</div>
+<div class="legend">
+  <span style="--k: var(--read)">22 cabem como estão</span>
+  <span style="--k: var(--tell)">9 cabem com uma mudança nomeável</span>
+  <span style="--k: #9aa5bf">4 não são estado da linguagem</span>
+</div>
+
+<div class="cols">
+  <div>
+    <h3>As 9 mudanças</h3>
+    <ul>
+      <li><strong>Respostas que melhoram</strong> (o tipo "menor até agora" de uma incógnita, o fato de nível mais forte, o valor de um neutro que avança): a pergunta declara como duas respostas se juntam.</li>
+      <li><strong>Refinamento dentro de um ramo:</strong> vira entrada do escopo, lida por pergunta.</li>
+      <li><strong>"Esquece tudo"</strong> quando um ciclo fecha, e o contador global de incógnitas resolvidas: viram leituras anotadas; só cai quem leu.</li>
+      <li><strong>Tipo lembrado só onde nada é contado:</strong> passa a valer em todo lugar, porque os eventos da contagem vão no registro e são repetidos.</li>
+      <li><strong>Menções da terminação:</strong> ditas uma vez, em vez de o termo ser percorrido de novo.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>As 4 que ficam fora</h3>
+    <ul>
+      <li><strong>Busca dos ranks de nível:</strong> é derivada dos fatos; refaz no fim do bloco.</li>
+      <li><strong>Coleta de memória:</strong> assunto do armazém, não das regras.</li>
+      <li><strong>Filas de quem espera:</strong> são do motor.</li>
+      <li><strong>Caminhada retomada onde parou:</strong> é uma continuação. Ver a decisão em aberto abaixo.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>Cada caso de uso, e em que ele cai</h2>
+<div class="scroll">
+<table>
+  <tr><th>Caso</th><th>Na base</th></tr>
+  <tr><td>Tipar, comparar, classe, nível</td><td>pergunta e regra</td></tr>
+  <tr><td>Algo que sobe (contagem de usos)</td><td>a resposta de outra pergunta</td></tr>
+  <tr><td>Algo que desce (modo, "pode não terminar")</td><td>campo da pergunta</td></tr>
+  <tr><td>Análises que leem uma à outra</td><td>uma regra faz a pergunta da outra</td></tr>
+  <tr><td>Conferência do bloco inteiro</td><td>pergunta sobre o bloco, com a lei "todas"</td></tr>
+  <tr><td>Veto, ou a primeira regra que vale</td><td>a lei da pergunta</td></tr>
+  <tr><td>Regra escolhida por mais que o nó de cima</td><td>padrão mais fundo na peça</td></tr>
+  <tr><td>Computar</td><td>passo</td></tr>
+  <tr><td>Tentar e voltar atrás</td><td><code>attempt</code></td></tr>
+  <tr><td>Incógnita preenchida depois</td><td>pergunta que ninguém disse ainda; <code>tell</code> acorda quem esperava</td></tr>
+  <tr><td>Restrições de nível com evidência</td><td><code>tell</code> ao tipar, <code>told</code> ao conferir o bloco</td></tr>
+  <tr><td>Elaborador busca, kernel não</td><td>a regra de busca só existe na lista do elaborador</td></tr>
+  <tr><td>Ciclo (classe de um tipo recursivo)</td><td>a pergunta diz por onde começar e como juntar; sem isso, ciclo recusa</td></tr>
+  <tr><td>Resposta que depende do que leu</td><td>o campo "leu" do registro</td></tr>
+  <tr><td>Cache entre execuções, sem nomes</td><td>o mesmo registro no disco</td></tr>
+</table>
+</div>
+
+<h2>O que os outros sistemas ensinaram</h2>
+<div class="scroll">
+<table>
+  <tr><th>De onde</th><th>O que entrou na base</th></tr>
+  <tr><td>rustc (resolvedor de traits), rust-analyzer</td><td>Ninguém põe estado mutável dentro do grafo de consultas. A resposta devolve as escritas e quem perguntou as aplica. Daí vem o campo "disse".</td></tr>
+  <tr><td>Lean 4</td><td>Um bug real (#1870) veio de lembrar uma resposta cuja chave dependia de uma incógnita desfeita. A chave do registro tem de incluir o que foi lido como preenchido.</td></tr>
+  <tr><td>Agda</td><td>Quem trava guarda exatamente em quê travou. O conjunto que invalida e o conjunto que acorda são o mesmo: o que foi lido vazio.</td></tr>
+  <tr><td>salsa, rustc incremental</td><td>Leituras com impressão digital e corte cedo: se a resposta refeita sai igual, a cascata para.</td></tr>
+  <tr><td>JastAdd, Datalog</td><td>Todo sistema desses precisou de um conceito para ciclos e outro para coleta. Na base são a junção de respostas e o <code>told</code>.</td></tr>
+  <tr><td>Bevy, axum</td><td>A lista de regras por chamadas de método, e funções simples com o que precisam nos parâmetros.</td></tr>
+</table>
+</div>
+
+<h2>O que está provado e o que não está</h2>
+<div class="scroll">
+<table id="proof">
+  <tr><th>Afirmação</th><th>Situação</th></tr>
+  <tr><td>Uma funcionalidade é um commit que toca só o próprio arquivo e a lista</td><td><span class="tag ok">no protótipo</span> níveis e contagem</td></tr>
+  <tr><td>A lista por métodos vira chamada direta, sem macro</td><td><span class="tag ok">no protótipo</span></td></tr>
+  <tr><td>O custo de manter uma análise separada cabe em 2%</td><td><span class="tag ok">medido</span> 5,8 ns por nó contra 2.450 ns do kernel real</td></tr>
+  <!--TEST-ROWS-->
+  <tr><td>Chave do registro válida em outra execução e depois de renomear</td><td><span class="tag no">não construído</span></td></tr>
+  <tr><td>Junção de respostas para ciclos</td><td><span class="tag no">não construído</span></td></tr>
+  <tr><td>As regras reais de níveis e contagem escritas só com a base</td><td><span class="tag no">não construído</span></td></tr>
+</table>
+</div>
+
+<h2>Uma decisão em aberto</h2>
+<div class="open">
+  <h3>Quem espera roda de novo, ou é retomado onde parou?</h3>
+  <p><strong>Rodar de novo</strong> não pede nada à regra: ela devolve "espero" com um <code>?</code>, e na segunda vez as respostas que já tinha vêm da memória. É o que Agda faz. O risco é um corpo de cem mil comandos que espera muitas vezes.</p>
+  <p><strong>Retomar onde parou</strong> pede que a regra seja <code>async fn</code> e cada pergunta leve um <code>.await</code>. Em troca a pilha fica plana e nada é refeito. Medi cerca de 10 ns por pergunta num teste pequeno, 0,4% do que o kernel real gasta por nó. O compilador de hoje retoma no lugar em pelo menos dois pontos: a caminhada do elaborador e a máquina de avaliação.</p>
+  <p>Minha recomendação é começar por rodar de novo, que é o mínimo, e medir no elaborador. A troca para <code>async</code> muda a assinatura das regras, então vale decidir antes de escrever muitas.</p>
+</div>
+
+</main>
+
+<script>
+const uses = {
+  memory: { fields: ["q", "r"], title: "Lembrar",
+    text: "A mesma pergunta recebe a mesma resposta sem a regra rodar de novo. Vale também para termos com variáveis abertas.",
+    today: "Hoje: o kernel real tem cerca de dez memórias escritas à mão, cada uma com a sua chave e a sua condição de uso." },
+  replay: { fields: ["d"], title: "Repetir o que disse",
+    text: "Ao reusar uma resposta, o motor diz de novo os fatos que ela disse, na mesma ordem. Um fato que contradiz outro recusa.",
+    today: "Hoje: uma resposta achada enquanto algo era escrito não é lembrada. Por isso o tipo de um termo só é reusado onde nada é contado." },
+  undo: { fields: ["q", "r", "d"], title: "Desfazer",
+    text: "Uma tentativa que falha apaga os registros e os fatos feitos dentro dela. Como não há outro lugar para escrever, nada escapa.",
+    today: "Hoje: o ponto de retorno do kernel guarda 26 comprimentos de tabela, e o elaborador tem mapas fora da tentativa." },
+  wait: { fields: ["l"], title: "Esperar",
+    text: "Quem leu uma pergunta que ninguém respondeu fica guardado nela. Quando alguém diz a resposta, o motor volta ao trabalho; o que já tinha sido achado vem da memória.",
+    today: "Hoje: quatro tipos de espera no elaborador, uns retomados e outros perguntados de novo." },
+  valid: { fields: ["l"], title: "Valer em outro lugar",
+    text: "O registro vale onde as leituras dele dão o mesmo. O que estava no escopo e não foi lido não conta, então uma resposta serve num escopo diferente.",
+    today: "Hoje: a memória de termos travados vale só enquanto um contador global de incógnitas resolvidas não muda, e tudo é esquecido quando um ciclo fecha." },
+  cache: { fields: ["q", "r", "l", "d"], title: "Cache entre execuções",
+    text: "O mesmo registro, escrito sem nomes, vai para o disco. Na execução seguinte ele vale se as leituras ainda dão o mesmo, e uma resposta refeita que sai igual corta a cascata.",
+    today: "Hoje: não existe. O reuso é do módulo inteiro, pelo texto." },
+};
+const fields = [...document.querySelectorAll("#record .field")];
+const buttons = [...document.querySelectorAll(".uses button")];
+const explain = document.getElementById("explain");
+function show(key) {
+  const use = uses[key];
+  fields.forEach(f => {
+    const on = use.fields.includes(f.dataset.f);
+    f.classList.toggle("on", on);
+    f.classList.toggle("dim", !on);
+  });
+  buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.u === key)));
+  explain.innerHTML = "";
+  const h = document.createElement("h3"); h.textContent = use.title;
+  const p = document.createElement("p"); p.textContent = use.text;
+  const t = document.createElement("p"); t.className = "today"; t.textContent = use.today;
+  explain.append(h, p, t);
+}
+buttons.forEach(b => b.addEventListener("click", () => show(b.dataset.u)));
+show("memory");
+</script>
+</body>
+</html>
