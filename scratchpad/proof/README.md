@@ -44,7 +44,12 @@ says how far it is forced:
 | `Depth` | cost | cost only | `depth_by_types` |
 | `Attempt` | cost | cost only | `attempt_is_an_unnamed_question` |
 | `Under` | cost | cost only | `puts_exact` |
-| a question's name | answers kept beyond one run | not forced within one run (see below) | none: the model has no run boundary |
+| `assumed`'s rounds: finding again from the assumption, once per answer | a question that asks itself, seen only by running its rule | over every design (no solver runs the rule fewer times) | `cycle_rounds_are_forced` |
+| the key of a question across runs: its shape, with no run numbering, names, places of variables or module in it | answers are kept from one run to the next, by shape | over every design | `key_is_forced`, `run_numbering_is_excluded` |
+| a question's name (or its structure): what identifies its kind across builds | answers are kept from one run to the next | over every design, given that criterion | `key_is_forced` (a build's own number for a kind is set aside) |
+| a record keeps what each read found, by value | a record is judged in another run | over every design | `record_is_forced`, `handle_is_not_a_read` |
+| a read of another question keeps that question and its answer, not that question's reads | a change of one line redoes almost nothing (early cutoff) | over every design | `answer_read_is_maximal`, `merged_reads_miss_reuse`, `merged_reads_are_sound` |
+| which records are kept | cost | a policy: forces nothing of meaning | `keeping_is_a_policy` |
 | nothing about one feature | nothing is about one feature | no part: a feature is new questions and rules | `every_operation_is_a_program` |
 
 ### The findings among these rows
@@ -52,10 +57,31 @@ says how far it is forced:
 - **`otherwise` is not forced.** Under `One` it is a rule that names
   anything. Under `Every` it is the join's unit. Either way, the
   question's author can write it as a rule.
-- **A question's name is not forced within one run.** The kind of the
-  question tells two rules apart there. It is forced only if answers
-  are kept beyond a run (on disk, or for another build). Keep it if that
-  is a criterion; otherwise it is not forced by any.
+- **What the cache's requirements force that neither the model nor
+  the engine has.** These are the findings that matter before the
+  engine is changed to match the proofs:
+  - *A read of another question merges that question's reads into the
+    asker's record.* In Rust this is `used`; in Reuse.v the record of
+    `within` does the same. It is sound but not maximal: the asker is
+    redone where the inner question's reads changed and its answer did
+    not (`merged_reads_miss_reuse`). The forced record keeps the inner
+    question and its answer, and judges it by finding that question's
+    answer again (early cutoff). This costs reuse within one run too.
+  - *Reads are named by a run's own handles.* The engine names them by
+    an entry's number, the scope's address and a table's number. A
+    record judged in another run must keep what each read found, by
+    value or fingerprint, under a key with no run numbering
+    (`handle_is_not_a_read`, `key_is_forced`).
+  - *Reads of the scope are by position* (a level, a mask of levels).
+    "The same shape wherever it is" sets positions aside, so the key and
+    the reads must name the variables a question uses canonically,
+    numbered in the order they appear, with the answer translated back
+    (`key_is_forced`). A hole decided with other facts in scope is found
+    again only so.
+- **A question's name is forced, now that keeping answers across runs
+  is a criterion.** A build's own number for a kind is set aside by
+  "the same shape", so the key must identify the kind by something that
+  holds across builds: a name, or the question's structure.
 - **What a part hands back today is more than is forced.** It carries an
   entry, a whole scope and the rule's scope. The least is the question
   and the puts. The rest is derived; the whole scope is wrong where the
@@ -102,12 +128,18 @@ What is assumed:
 - **Waiting with cascades.** Conjecture: where every check is monotone
   and runs again as what it read improves, the store at the end is the
   least store that holds every fact told and every check's answers. That
-  store depends on no order. What blocks it: a model of running again
-  in a fair order, and that it ends.
-- **The count of rounds in a cycle.** There is an upper bound by the
-  height of the answers. No lower bound for a black-box rule is proved.
-- **The name beyond one run.** The model has no run boundary. The reason
-  for the name is an argument only.
+  store depends on no order. A proof needs:
+  - a model of the pending checks as a set run again in any fair order;
+  - that the runs end: the facts a check may tell form chains of finite
+    height, so each fact improves finitely often;
+  - the Knaster–Tarski least fixed point of "told, joined with what
+    every check tells of the store", and that every fair order reaches
+    it.
+  The single-check case is proved (`monotone_check_order_free`).
+- **The canonical key as a function of terms.** `key_is_forced` is about
+  any key and any notion of "same shape". It does not build the
+  canonical form of Luminus terms (variables numbered in order of
+  appearance, levels, slots); that is work on how a term is held.
 
 ## Gaps found in the prototype, all closed or settled with #1035
 

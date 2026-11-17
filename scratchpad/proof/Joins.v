@@ -106,3 +106,61 @@ Proof.
 Qed.
 
 End Cycle.
+
+(* --------------------------------------------- the rounds of a cycle *)
+
+(* A system that answers a cycle sees the rule only by running it on an
+   assumption: a solver runs the rule on an answer, and goes on from what
+   it gave, or says the cycle's answer. *)
+Inductive solver := Run (x : nat) (next : nat -> solver) | Say (y : nat).
+
+Fixpoint says (s : solver) (rule : nat -> nat) : nat :=
+  match s with Run x next => says (next (rule x)) rule | Say y => y end.
+
+Fixpoint ran (s : solver) (rule : nat -> nat) : list nat :=
+  match s with Run x next => x :: ran (next (rule x)) rule | Say _ => [] end.
+
+(* A family of monotone rules: an answer stays where it is one the rule
+   cannot raise (in `stays`), and rises by one elsewhere. The least answer
+   above `low` is the least that stays. *)
+Definition rises (stays : nat -> bool) (x : nat) := if stays x then x else S x.
+
+Lemma rises_monotone stays a b : a <= b -> rises stays a <= rises stays b.
+Proof.
+  intros H. destruct (Nat.eq_dec a b) as [e|e]; [subst; lia |].
+  unfold rises. destruct (stays a), (stays b); lia.
+Qed.
+
+Definition least_above (low : nat) (stays : nat -> bool) (y : nat) :=
+  low <= y /\ stays y = true /\ forall x, low <= x < y -> stays x = false.
+
+Lemma same_path s (f g : nat -> nat) :
+  (forall x, In x (ran s f) -> f x = g x) -> says s g = says s f.
+Proof.
+  induction s as [x next IH | y]; simpl; intros A; auto.
+  rewrite <- (A x (or_introl eq_refl)). apply IH. intros z H. apply A. right. auto.
+Qed.
+
+(* A solver that gives the least answer for every rule of the family
+   runs the rule, on the rule whose only answer that stays is `top`, at
+   every answer from `low` up to `top`. Finding the answer again from the
+   assumption runs it at each of these, once: no system that sees the
+   rule only by running it does fewer runs. *)
+Theorem cycle_rounds_are_forced s low top :
+  (forall stays, stays top = true -> low <= top -> least_above low stays (says s (rises stays))) ->
+  low <= top -> forall y, low <= y < top -> In y (ran s (rises (fun x => Nat.eqb x top))).
+Proof.
+  intros C L y Y.
+  set (one := fun x => Nat.eqb x top). set (two := fun x => orb (Nat.eqb x top) (Nat.eqb x y)).
+  destruct (in_dec Nat.eq_dec y (ran s (rises one))) as [|n]; auto. exfalso.
+  assert (P : says s (rises two) = says s (rises one)).
+  { apply same_path. intros x H. unfold rises, one, two.
+    destruct (Nat.eq_dec x y) as [e|e]; [subst; contradiction |].
+    apply Nat.eqb_neq in e. rewrite e, Bool.orb_false_r. auto. }
+  destruct (C one) as [_ [S1 _]]; [unfold one; apply Nat.eqb_refl | auto |].
+  assert (O : says s (rises one) = top) by (unfold one in S1 |- *; apply Nat.eqb_eq in S1; auto).
+  destruct (C two) as [L2 [_ M2]]; [unfold two; rewrite Nat.eqb_refl; auto | auto |].
+  assert (T : says s (rises two) = top) by (rewrite P; auto).
+  rewrite T in M2. specialize (M2 y ltac:(lia)). unfold two in M2.
+  rewrite Nat.eqb_refl, Bool.orb_true_r in M2. discriminate.
+Qed.
