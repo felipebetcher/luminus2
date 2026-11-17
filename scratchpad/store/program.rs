@@ -1,0 +1,145 @@
+//! A program: what is written goes through the elaborator, and the block
+//! it hands on through the kernel. What each feature found of an
+//! admitted block is shown beside it.
+
+use crate::elaborator::{Apply, Arrow, Backwards, Blank, Found, Lambda, Name, Number, Universe, block, define, name};
+use crate::engine::{Cell, Cx, Language, Stop, Term, cell, make, quote};
+use crate::typing::{Admit, BaseSort, Declared, Defined, Flag, Natural};
+
+pub fn said(stop: Stop) -> String {
+    match stop {
+        Stop::Wrong(why) => why.to_string(),
+        Stop::Waits(on) => format!("it waits for {on:?}"),
+        Stop::NoRule { question, about } => format!("no rule to {question} a {about}"),
+        Stop::TooDeep => "too deep".to_string(),
+    }
+}
+
+pub fn named(text: &'static str) -> Term {
+    make(Name { text })
+}
+pub fn lambda(names: &[&'static str], body: Term) -> Term {
+    names.iter().rev().fold(body, |body, &name| make(Lambda { name, body }))
+}
+pub fn apply(function: Term, arguments: &[Term]) -> Term {
+    arguments.iter().fold(function, |function, &argument| make(Apply { function, argument }))
+}
+pub fn digits(value: u32) -> Term {
+    make(Number { value })
+}
+pub fn sort() -> Term {
+    make(Universe)
+}
+/// `function (binders) -> result`: one function, however many binders.
+pub fn function(binders: &[(&'static str, Term)], result: Term) -> Term {
+    let binder = |result, (at, &(name, parameter)): (usize, &(&'static str, Term))| make(Arrow { name, first: at == 0, parameter, result });
+    binders.iter().enumerate().rev().fold(result, binder)
+}
+
+/// Why a block shown is not admitted.
+struct Refused(String);
+
+impl From<Stop> for Refused {
+    fn from(stop: Stop) -> Refused {
+        Refused(format!("the elaborator has no term: {}", said(stop)))
+    }
+}
+
+/// The elaborator and the kernel, each a context of its own language.
+pub struct Program<E: Language, K: Language> {
+    pub elaborator: Cx<E>,
+    pub kernel: Cx<K>,
+}
+
+impl<E: Language, K: Language> Program<E, K> {
+    pub fn new() -> Self {
+        let mut program = Program { elaborator: Cx::new(), kernel: Cx::new() };
+        for (text, type_) in [("Natural", make(Natural)), ("Flag", make(Flag))] {
+            let sort = program.elaborator.ask(BaseSort { of: type_ }).unwrap_or_else(|stop| panic!("`{text}` has a sort: {}", said(stop)));
+            name(&mut program.elaborator, text, quote(type_, 0), sort).unwrap_or_else(|stop| panic!("`{text}` is named: {}", said(stop)));
+        }
+        program
+    }
+
+    /// Shows one block and what came of it. Where the kernel refuses it,
+    /// the elaborator takes it back too.
+    pub fn block(&mut self, text: &str, name: &'static str, type_: Term, body: Option<Term>) {
+        let Program { elaborator, kernel } = self;
+        let verdict = elaborator.attempt(|elaborator| {
+            let node = define(elaborator, name, type_, body)?;
+            kernel.ask(Admit { block: node }).map_err(|stop| Refused(format!("refused by the kernel: {}", said(stop))))
+        });
+        let verdict = match verdict {
+            Ok(found) => admitted(&found),
+            Err(Refused(why)) => why,
+        };
+        println!("{text}\n      -> {verdict}");
+    }
+
+    #[allow(dead_code, reason = "offered to the features' cases")]
+    pub fn declare(&mut self, name: &'static str, type_: Term) {
+        let node = define(&mut self.elaborator, name, type_, None).unwrap_or_else(|stop| panic!("`{name}` is declared: {}", said(stop)));
+        self.kernel.ask(Admit { block: node }).unwrap_or_else(|stop| panic!("`{name}` is admitted: {}", said(stop)));
+    }
+
+    /// The cell of a block, by its name.
+    #[allow(dead_code, reason = "offered to the features' cases")]
+    pub fn cell(&mut self, name: &'static str) -> Cell {
+        block(&mut self.elaborator, name).unwrap_or_else(|| panic!("`{name}` is a block"))
+    }
+
+    /// Shows the kernel a block written by hand, with no elaborator: its
+    /// type and its body, given the reading of the block itself.
+    #[allow(dead_code, reason = "offered to the features' cases")]
+    pub fn by_hand(&mut self, text: &str, block: impl FnOnce(&mut Self, Term) -> (Term, Option<Term>)) {
+        let (cell, root) = (cell(0), cell(0));
+        let (type_, body) = block(self, Term::reference(root));
+        let node = match body {
+            Some(body) => make(Defined { cell, root, type_, body }),
+            None => make(Declared { cell, root, type_ }),
+        };
+        let verdict = match self.kernel.ask(Admit { block: node }) {
+            Ok(found) => admitted(&found),
+            Err(stop) => format!("refused by the kernel: {}", said(stop)),
+        };
+        println!("{text}\n      -> {verdict}");
+    }
+}
+
+fn admitted(found: &[String]) -> String {
+    match found {
+        [] => "admitted".to_string(),
+        found => format!("admitted: {}", found.join(", ")),
+    }
+}
+
+/// The elaborator's own cases: what the language with no feature shows.
+pub fn cases<E: Language, K: Language>() {
+    let mut program = Program::<E, K>::new();
+    let natural = || named("Natural");
+    let blank = || make(Blank);
+    println!();
+    println!("== THE ELABORATOR: it types what was written, and Find. What it hands on, the kernel types again.");
+    let polymorphic = || function(&[("A", sort()), ("x", named("A"))], named("A"));
+    program.block("identity : function (A: Type, x: A) -> A = fn A x. x", "identity", polymorphic(), Some(lambda(&["A", "x"], named("x"))));
+    println!("-- a blank, decided by comparing");
+    program.block("three : Natural = identity _ 3", "three", natural(), Some(apply(named("identity"), &[blank(), digits(3)])));
+    program.block(
+        "ignore : function (A: Type) -> Natural = fn A. 0",
+        "ignore",
+        function(&[("A", sort())], natural()),
+        Some(lambda(&["A"], digits(0))),
+    );
+    program.block("lost : Natural = ignore _", "lost", natural(), Some(apply(named("ignore"), &[blank()])));
+    println!("-- Find: a term from its type alone");
+    program.block(
+        "constant : function (n: Natural) -> Natural = found",
+        "constant",
+        function(&[("n", natural())], natural()),
+        Some(make(Found)),
+    );
+    program.block("pick : function (A: Type, x: A) -> A = fn A x. found", "pick", polymorphic(), Some(lambda(&["A", "x"], make(Found))));
+    println!("-- an elaborator that is wrong: the kernel refuses what it hands on");
+    let backwards = make(Backwards { function: apply(named("identity"), &[natural()]), argument: digits(3) });
+    program.block("wrong : Natural = identity Natural 3, written with the two exchanged", "wrong", natural(), Some(backwards));
+}
