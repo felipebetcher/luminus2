@@ -187,29 +187,13 @@ pub struct Waiting {
 }
 
 /// A handle of a piece.
-pub trait Handle: Copy + Eq + Hash + 'static {
-    /// Whether nothing around the piece decides what it is.
-    #[doc(hidden)]
-    fn closed(self) -> bool;
-}
+pub trait Handle: Copy + Eq + Hash + 'static {}
 
-impl Handle for Term {
-    fn closed(self) -> bool {
-        self.0.reach() == 0
-    }
-}
+impl Handle for Term {}
 
-impl Handle for Value {
-    fn closed(self) -> bool {
-        self.0.reach() == 0
-    }
-}
+impl Handle for Value {}
 
-impl Handle for Written {
-    fn closed(self) -> bool {
-        false
-    }
-}
+impl Handle for Written {}
 
 impl Term {
     pub fn variable(index: u32) -> Term {
@@ -2275,11 +2259,21 @@ pub struct Context<L: Language> {
     /// The host questions being answered, the innermost last: each with
     /// what it was sent and where the finds of its parts begin.
     hosts: Vec<(L::Host, L::Down, usize)>,
+    /// The open variables, each with its type.
+    scope: Scope<Value>,
 }
 
 impl<L: Language> Default for Context<L> {
     fn default() -> Self {
-        Context { remembered: Vec::new(), states: Vec::new(), items: Vec::new(), parts: Vec::new(), found: Vec::new(), hosts: Vec::new() }
+        Context {
+            remembered: Vec::new(),
+            states: Vec::new(),
+            items: Vec::new(),
+            parts: Vec::new(),
+            found: Vec::new(),
+            hosts: Vec::new(),
+            scope: Scope::empty(),
+        }
     }
 }
 
@@ -2400,6 +2394,34 @@ impl<L: Language> Context<L> {
         let added = std::mem::replace(&mut self.found, entries);
         self.found.extend(added);
         sent.map(|()| down)
+    }
+
+    /// The open variables, each with its type.
+    pub fn scope(&self) -> Scope<Value> {
+        self.scope
+    }
+
+    /// What a term comes to with the open variables as they are.
+    pub fn value(&self, term: Term) -> Value {
+        evaluate(term, self.scope.environment())
+    }
+
+    /// Runs `inside` with one more variable open, of this type, and gives
+    /// it the variable. A question asked inside about a piece that
+    /// mentions the variable is answered there and not remembered; one
+    /// about a closed piece is the same whatever is open.
+    pub fn bind<T>(&mut self, type_: Value, inside: impl FnOnce(&mut Context<L>, Value) -> Got<T>) -> Got<T> {
+        let (scope, variable) = self.scope.bind(type_)?;
+        self.within(scope, |context| inside(context, variable))
+    }
+
+    /// Runs `inside` with these variables open: a walk that opens several
+    /// in turn makes its scopes (`Scope::bind`) and runs here once.
+    pub fn within<T>(&mut self, scope: Scope<Value>, inside: impl FnOnce(&mut Context<L>) -> Got<T>) -> Got<T> {
+        let outer = std::mem::replace(&mut self.scope, scope);
+        let answer = inside(self);
+        self.scope = outer;
+        answer
     }
 
     /// What was required since the marks, as one part.
