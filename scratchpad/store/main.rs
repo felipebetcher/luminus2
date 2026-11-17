@@ -77,9 +77,17 @@ fn cases() {
     engine().run(equations::cases::<Elaborator, Kernel>);
 }
 
+/// The engine, tuned as the environment says: `FORGET` gives no answer
+/// again, `LATEST` wakes the latest check first. No answer may change.
 fn engine() -> Engine {
     let built = Engine::new(engine::steps::<Kernel>());
     let built = built.unwrap_or_else(|faults| panic!("the rules are refused: {:?}", faults.0));
+    let tuning = engine::Tuning {
+        remember: std::env::var_os("FORGET").is_none(),
+        latest_first: std::env::var_os("LATEST").is_some(),
+        ..engine::Tuning::default()
+    };
+    let built = built.tuned(tuning);
     built
 }
 

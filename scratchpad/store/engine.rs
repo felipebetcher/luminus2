@@ -702,6 +702,12 @@ pub struct Core {
     scopes: Shared<Map<TypeId, Box<dyn Any>>>,
     /// The questions open, in every context.
     open: Flag<u32>,
+    tuning: Flag<Tuning>,
+    /// The steps taken since no question was open: spent, never taken
+    /// back.
+    spent: Flag<u64>,
+    /// Where the stack stood when the run began.
+    stack: Flag<usize>,
     /// How many cells were made: an answer found while one was is new
     /// each time, and is not given again.
     made: Flag<u64>,
@@ -724,6 +730,9 @@ impl Core {
             steps: Vec::new(),
             scopes: Shared::default(),
             open: Flag::new(0),
+            tuning: Flag::new(Tuning::default()),
+            spent: Flag::new(0),
+            stack: Flag::new(0),
             made: Flag::new(0),
             asked: Flag::new(0),
         }
@@ -1615,6 +1624,31 @@ pub enum Limit {
     Questions,
     /// As many variables open at once.
     Variables,
+    /// As many steps of computing in one question asked from outside.
+    Steps,
+    /// As many bytes of the thread's stack.
+    Stack,
+}
+
+/// How an engine runs: its bounds, which only refuse, and its shortcuts,
+/// none of which changes an answer. The test nets run every program under
+/// each and compare.
+#[derive(Clone, Copy, Debug)]
+pub struct Tuning {
+    /// Whether an answer found is given again.
+    pub remember: bool,
+    /// Whether the checks woken by one tell are taken the latest first.
+    pub latest_first: bool,
+    /// As many steps of computing in one question asked from outside.
+    pub steps: u64,
+    /// As many bytes of stack the questions open may take.
+    pub stack: usize,
+}
+
+impl Default for Tuning {
+    fn default() -> Tuning {
+        Tuning { remember: true, latest_first: false, steps: 1 << 22, stack: 192 << 20 }
+    }
 }
 
 pub type Got<T> = Result<T, Stop>;
@@ -3177,6 +3211,11 @@ impl<L: Language> Cx<L> {
         let core = core();
         let mut value = force(core, value);
         while let Some(next) = self.step(value)? {
+            let spent = core.spent.get() + 1;
+            if spent > core.tuning.get().steps {
+                return Err(Stop::Bound(Limit::Steps));
+            }
+            core.spent.set(spent);
             value = force(core, next);
         }
         Ok(value)
@@ -3303,7 +3342,7 @@ impl<L: Language> Cx<L> {
                         return Ok(Some(id));
                     }
                     How::Told => break Some(id),
-                    How::Answered if !entry.record.fresh && self.holds(&entry.record) => break Some(id),
+                    How::Answered if !entry.record.fresh && core().tuning.get().remember && self.holds(&entry.record) => break Some(id),
                     How::Answered => break None,
                 }
             }
@@ -3396,6 +3435,11 @@ impl<L: Language> Cx<L> {
         let core = core();
         if core.open.get() >= LONGEST {
             return Err(Stop::Bound(Limit::Questions));
+        }
+        let here = 0u8;
+        let depth = core.stack.get().saturating_sub(std::hint::black_box(&here) as *const u8 as usize);
+        if depth > core.tuning.get().stack {
+            return Err(Stop::Bound(Limit::Stack));
         }
         let mut assumed = question.assumed();
         loop {
@@ -3580,6 +3624,7 @@ impl<L: Language> Cx<L> {
             if core.open.get() == 0 {
                 core.log.borrow_mut().clear();
                 core.empties.borrow_mut().clear();
+                core.spent.set(0);
             }
         }
     }
@@ -3639,9 +3684,12 @@ impl<L: Language> Cx<L> {
 
     /// Checks again every answer told that waited for what was just told.
     fn wake(&mut self, on: On) -> Got<()> {
-        let mut at = 0;
-        while at < self.pending.len() {
-            if self.pending[at].as_ref().is_some_and(|pending| pending.on == on) {
+        let mut woken: Vec<usize> = (0..self.pending.len()).filter(|&at| self.pending[at].as_ref().is_some_and(|pending| pending.on == on)).collect();
+        if core().tuning.get().latest_first {
+            woken.reverse();
+        }
+        for at in woken {
+            if self.pending[at].is_some() {
                 let pending = self.pending[at].take().expect("a check waiting");
                 if let Some(frame) = self.frames.last_mut() {
                     frame.woke = true;
@@ -3659,7 +3707,6 @@ impl<L: Language> Cx<L> {
                 self.scope = outer;
                 checked?;
             }
-            at += 1;
         }
         Ok(())
     }
@@ -3755,8 +3802,16 @@ impl Engine {
         if faults.is_empty() { Ok(Engine { core }) } else { Err(Faults(faults)) }
     }
 
+    /// The engine, tuned so.
+    pub fn tuned(self, tuning: Tuning) -> Engine {
+        self.core.tuning.set(tuning);
+        self
+    }
+
     /// Runs with this engine: inside, pieces are made and questions asked.
     pub fn run<T>(&self, inside: impl FnOnce() -> T) -> T {
+        let here = 0u8;
+        self.core.stack.set(std::hint::black_box(&here) as *const u8 as usize);
         struct Restore(*const Core);
         impl Drop for Restore {
             fn drop(&mut self) {

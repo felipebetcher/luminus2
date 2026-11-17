@@ -159,6 +159,11 @@ pub fn cases<E: Language, K: Language>() {
     program.block("refined : function (n: Natural) -> Natural = fn n. cases n { zero => only (kind n) 3; successor m => 0 }", "refined", counted(), Some(lambda(&["n"], cases(named("n"), only_three(), digits(0)))));
     program.block("wrong branch : function (n: Natural) -> Natural = fn n. cases n { zero => 0; successor m => only (kind n) 3 }", "wrong_branch", counted(), Some(lambda(&["n"], cases(named("n"), digits(0), only_three()))));
     program.block("outside : function (n: Natural) -> Natural = fn n. only (kind n) 3", "outside", counted(), Some(lambda(&["n"], only_three())));
+    println!("-- a bound only refuses: a definition that does not end, and a term nested deeper than the stack allows");
+    program.block("forever : Natural = forever", "forever", natural(), Some(named("forever")));
+    program.block("endless : Natural = only (kind forever) 3", "endless", natural(), Some(apply(named("only"), &[apply(named("kind"), &[named("forever")]), digits(3)])));
+    let nested = (0..1_000_000).fold(make(Zero), |of, _| make(Successor { of }));
+    program.by_hand("successor (successor (... 0)), nested 1,000,000 deep : Natural", |_, _| (make(Natural), Some(nested)));
     println!("-- a sequence is a loop: statements each read by those after it, checked with no nesting");
     let statements = |count: usize, last: Term| {
         let items: Vec<Term> = std::iter::once(make(Zero)).chain(std::iter::repeat_n(make(Successor { of: Term::variable(0) }), count - 2)).chain([last]).collect();
