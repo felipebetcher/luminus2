@@ -233,6 +233,11 @@ impl Value {
         let of = core.values.borrow().list[value.0.kind() as usize].of;
         C::kind().is_none_or(|kind| kind == of).then(|| C::read(core, value))
     }
+    /// The name of its kind, cells filled since read through.
+    pub fn name(self) -> &'static str {
+        let core = core();
+        core.values.borrow().list[force(core, self).0.kind() as usize].name
+    }
     /// One more than the highest variable the value mentions.
     pub fn reach(self) -> u32 {
         self.0.reach()
@@ -1856,7 +1861,7 @@ impl Subject for (Value, Value) {
         (force(core, self.0), force(core, self.1))
     }
     fn name(self, core: &Core) -> &'static str {
-        self.0.name(core)
+        Subject::name(self.0, core)
     }
     #[inline(always)]
     fn place(self) -> Option<(u16, u32)> {

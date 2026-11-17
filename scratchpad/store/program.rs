@@ -3,8 +3,8 @@
 //! admitted block is shown beside it.
 
 use crate::elaborator::{Apply, Arrow, Backwards, Blank, Cases, Found, Lambda, Name, Number, Universe, block, define, name};
-use crate::engine::{Cell, Cx, Language, Refusal, Stop, Term, Terms, cell, make, quote};
-use crate::typing::{Admit, BaseSort, Declared, Defined, Flag, Natural, Off, Statements, Successor, Zero};
+use crate::engine::{Body, Cell, Cx, Language, Refusal, Stop, Term, Terms, cell, make, quote};
+use crate::typing::{Admit, BaseSort, Call, Declared, Defined, Flag, Function, FunctionType, Instance, Natural, Off, Read, Statements, Successor, Zero};
 
 pub fn said(stop: Stop) -> String {
     match stop {
@@ -102,7 +102,7 @@ impl<E: Language, K: Language> Program<E, K> {
     /// Shows the kernel a block written by hand, with no elaborator: its
     /// type and its body, given the reading of the block itself.
     #[allow(dead_code, reason = "offered to the features' cases")]
-    pub fn by_hand(&mut self, text: &str, block: impl FnOnce(&mut Self, Term) -> (Term, Option<Term>)) {
+    pub fn by_hand(&mut self, text: &str, block: impl FnOnce(&mut Self, Term) -> (Term, Option<Term>)) -> Cell {
         let (cell, root) = (cell(0), cell(0));
         let (type_, body) = block(self, Term::reference(root));
         let node = match body {
@@ -114,6 +114,7 @@ impl<E: Language, K: Language> Program<E, K> {
             Err(stop) => format!("refused by the kernel: {}", said(stop)),
         };
         println!("{text}\n      -> {verdict}");
+        cell
     }
 }
 
@@ -184,7 +185,19 @@ pub fn cases<E: Language, K: Language>() {
         make(Statements { items: Terms::of(&items) })
     };
     let next = || make(Successor { of: Term::variable(0) });
-    program.by_hand("x0 = 0; x1 = successor x0; ... x99999 = successor x99998 : Natural", |_, _| (make(Natural), Some(statements(100_000, next()))));
+    let big = program.by_hand("x0 = 0; x1 = successor x0; ... x99999 = successor x99998 : Natural", |_, _| (make(Natural), Some(statements(100_000, next()))));
+    println!("-- computing and comparing are loops: a function that calls itself 99,999 times, compared with 0");
+    let count_down = lambda(&["n"], cases(named("n"), digits(0), apply(named("count_down"), &[named("m")])));
+    program.block("count_down : function (n: Natural) -> Natural = fn n. cases n { zero => 0; successor m => count_down m }", "count_down", function(&[("n", natural())], natural()), Some(count_down));
+    program.declare("P", function(&[("n", natural())], sort()));
+    program.by_hand("down : function (p: P (count_down big)) -> P 0 = fn p. p", |program, root| {
+        let mention = |cell: Cell| -> Term { make(Read { definition: Term::reference(cell), instance: make(Instance { under: root, site: crate::engine::cell(0) }) }) };
+        let (p, down) = (mention(program.cell("P")), mention(program.cell("count_down")));
+        let counted = make(Call { function: down, argument: mention(big) });
+        let from = make(Call { function: p, argument: counted });
+        let to = make(Call { function: mention(program.cell("P")), argument: make(Zero) });
+        (make(FunctionType { first: true, parameter: from, result: Body::under(to) }), Some(make(Function { body: Body::under(Term::variable(0)) })))
+    });
     program.by_hand("the same, its last statement `off` : Natural", |_, _| (make(Natural), Some(statements(100_000, make(Off)))));
     println!("-- Find: a term from its type alone");
     program.block(

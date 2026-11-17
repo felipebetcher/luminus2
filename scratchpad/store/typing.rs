@@ -430,17 +430,38 @@ impl Question for Equal {
 /// the other's, or else either that takes one. Where neither steps, they
 /// differ as `stop` says.
 fn unfolded<L: Language>(cx: &mut Cx<L>, question: Equal, stop: Stop) -> Got<()> {
-    let (left, right) = (question.left, question.right);
-    let (higher, lower) = (height(cx, left)?, height(cx, right)?);
-    let order = if higher >= lower { [true, false] } else { [false, true] };
-    for unfold_left in order {
-        let side = if unfold_left { left } else { right };
-        if let Some(stepped) = cx.step(side)? {
-            let (left, right) = if unfold_left { (stepped, right) } else { (left, stepped) };
+    let (mut left, mut right) = (question.left, question.right);
+    let mut stop = Some(stop);
+    loop {
+        let (higher, lower) = (height(cx, left)?, height(cx, right)?);
+        let order = if higher >= lower { [true, false] } else { [false, true] };
+        let mut stepped = false;
+        for unfold_left in order {
+            let side = if unfold_left { left } else { right };
+            if let Some(next) = cx.step(side)? {
+                if unfold_left { left = next } else { right = next }
+                stepped = true;
+                break;
+            }
+        }
+        if !stepped {
+            // Where neither steps, the two differ as they stand now: or
+            // wait for what they wait for.
+            return match stop.take() {
+                Some(stop) => Err(stop),
+                None => alike(left, right, |left, right| compare(cx, left, right, question.relation)),
+            };
+        }
+        stop = None;
+        // Steps are taken in this loop until the two are of one kind, then
+        // compared as written: as many steps as they take nest nothing.
+        if left == right {
+            return Ok(());
+        }
+        if left.name() == right.name() {
             return compare(cx, left, right, question.relation);
         }
     }
-    Err(stop)
 }
 
 /// The height of a value: of the block whose mention it is, the one past
