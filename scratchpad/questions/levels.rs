@@ -519,7 +519,7 @@ fn check_levels<L: Language<Host = Type>>(node: Term, context: &mut Context<L>) 
     let typed = |context: &mut Context<L>| {
         context.ask(question)?;
         match body {
-            Some(body) => context.ask(question.of(body, Some(expected))).map(|_| ()),
+            Some(body) => context.ask(Type { of: body, expected: Some(expected), ..question }).map(|_| ()),
             None => Ok(()),
         }
     };

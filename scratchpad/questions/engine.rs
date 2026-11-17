@@ -30,9 +30,13 @@
 //! variables are a `Scope` kept once for each list of entries.
 //! Beside the answers of the language's host question (typing), each
 //! finding finds something of every piece from what it found of the parts
-//! (`App::find`), with no walk of its own. A feature that keeps what
-//! changes keeps it in a state of the engine's (`List`, `Table`), which a
-//! failed try takes back.
+//! (`App::find`), with no walk of its own. A rule about a term is given
+//! the piece with parts that know where they stand (`Part`); the host's
+//! question about a part keeps its answer and what was found at that
+//! place, and a rule that finds is given the same piece with those in
+//! place of the parts (`Below`). No rule says how another asked. A feature
+//! that keeps what changes keeps it in a state of the engine's (`List`,
+//! `Table`), which a failed try takes back.
 //!
 //! Computing is not a question: a `Step` says what a use comes to once
 //! what it uses was made, reads no state and is run when a value is made.
@@ -233,10 +237,6 @@ impl Body {
     pub fn under(term: Term) -> Body {
         Body(term)
     }
-    /// The term, to be read with its variable open (`bind`).
-    pub fn term(self) -> Term {
-        self.0
-    }
     /// The body as a value under its variable, where it mentions no
     /// other variable.
     pub fn alone(self) -> Closure {
@@ -314,6 +314,64 @@ impl Phase for Value {
 impl Phase for Outline {
     type Under = Outline;
     const PHASE: u16 = 2;
+}
+
+/// A part of a term, as a rule about the term is given it: the part, the
+/// term it is a part of, and where it stands among the parts of that term,
+/// counted in the order the kind names them (`Shaped::map`). A question
+/// asked with it (`Part::asked`) keeps its answer and what was found where
+/// the part stands, so a rule that finds reads them by the part's name.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Part {
+    term: Term,
+    of: Term,
+    at: u16,
+}
+
+impl Part {
+    /// The part as a term. A part under a binder is the term under it.
+    pub fn term(self) -> Term {
+        self.term
+    }
+    /// A question about this part.
+    pub fn asked<Q: Question<Subject = Term>>(self, question: Q) -> At<Q> {
+        At { question, part: self }
+    }
+}
+
+/// A question about a part of the piece being answered.
+pub struct At<Q> {
+    question: Q,
+    part: Part,
+}
+
+impl Phase for Part {
+    type Under = Part;
+    /// A piece seen so is the term: it has the term's number.
+    const PHASE: u16 = 0;
+}
+
+/// Gives each part of a term its place, in the order the kind names them.
+struct Standing {
+    of: Term,
+    next: u16,
+}
+
+impl Standing {
+    fn part(&mut self, term: Term) -> Part {
+        let at = self.next;
+        self.next += 1;
+        Part { term, of: self.of, at }
+    }
+}
+
+impl Parts<Term, Part> for Standing {
+    fn piece(&mut self, piece: Term) -> Part {
+        self.part(piece)
+    }
+    fn under(&mut self, body: Body) -> Part {
+        self.part(body.0)
+    }
 }
 
 /// A kind of term and of value: one struct for the two, whose parts are
@@ -1451,6 +1509,11 @@ pub trait Subject: Copy + Eq + Hash + 'static {
     fn place(self) -> Option<(u16, u32)> {
         None
     }
+    /// The subject as a term, where it is one.
+    #[doc(hidden)]
+    fn term(self) -> Option<Term> {
+        None
+    }
 }
 
 impl Subject for Term {
@@ -1465,6 +1528,10 @@ impl Subject for Term {
     #[inline(always)]
     fn place(self) -> Option<(u16, u32)> {
         (self.0.reach() == 0).then(|| (self.0.kind(), self.0.index()))
+    }
+    #[inline(always)]
+    fn term(self) -> Option<Term> {
+        Some(self)
     }
 }
 
@@ -1519,13 +1586,82 @@ pub trait Node<S: Subject>: Copy + 'static {
     fn read(core: &Core, subject: S) -> Self;
 }
 
-impl<H: Handle + Subject, P: Pattern<H>> Node<H> for P {
+impl<P: Pattern<Value>> Node<Value> for P {
     const PRECISION: u8 = if P::KIND.is_some() { 3 } else { 0 };
     const KINDS: (Option<u16>, Option<u16>) = (P::KIND, None);
     const NAMES: (&'static str, &'static str) = (P::NAME, "");
     #[inline(always)]
-    fn read(core: &Core, subject: H) -> P {
+    fn read(core: &Core, subject: Value) -> P {
         P::read(core, subject)
+    }
+}
+
+impl<P: Pattern<Written>> Node<Written> for P {
+    const PRECISION: u8 = if P::KIND.is_some() { 3 } else { 0 };
+    const KINDS: (Option<u16>, Option<u16>) = (P::KIND, None);
+    const NAMES: (&'static str, &'static str) = (P::NAME, "");
+    #[inline(always)]
+    fn read(core: &Core, subject: Written) -> P {
+        P::read(core, subject)
+    }
+}
+
+/// What a rule about a term names in place of the term: a piece of one
+/// kind, each part knowing where it stands (`Part`); a variable or a
+/// reference, which have no parts; or the term itself, for any kind.
+pub trait Parted: Copy + 'static {
+    #[doc(hidden)]
+    const KIND: Option<u16>;
+    #[doc(hidden)]
+    const NAME: &'static str;
+    #[doc(hidden)]
+    fn parted(core: &Core, term: Term) -> Self;
+}
+
+impl Parted for Term {
+    const KIND: Option<u16> = None;
+    const NAME: &'static str = "anything";
+    fn parted(_: &Core, term: Term) -> Term {
+        term
+    }
+}
+
+impl Parted for Variable {
+    const KIND: Option<u16> = Some(VARIABLE);
+    const NAME: &'static str = "variable";
+    fn parted(_: &Core, term: Term) -> Variable {
+        Variable { index: term.0.index() }
+    }
+}
+
+impl Parted for Reference {
+    const KIND: Option<u16> = Some(REFERENCE);
+    const NAME: &'static str = "reference";
+    fn parted(_: &Core, term: Term) -> Reference {
+        Reference { cell: Cell(term.0.index()) }
+    }
+}
+
+impl<V: Shaped<Part>> Parted for V
+where
+    V::In<Term>: Shaped<Term, In<Part> = V> + Numbered,
+{
+    const KIND: Option<u16> = Some(<V::In<Term> as Numbered>::KIND);
+    const NAME: &'static str = <V::In<Term> as Shaped<Term>>::NAME;
+    #[inline(always)]
+    fn parted(core: &Core, term: Term) -> V {
+        let construct: V::In<Term> = core.read(term.0);
+        construct.map::<Part>(&mut Standing { of: term, next: 0 })
+    }
+}
+
+impl<P: Parted> Node<Term> for P {
+    const PRECISION: u8 = if P::KIND.is_some() { 3 } else { 0 };
+    const KINDS: (Option<u16>, Option<u16>) = (P::KIND, None);
+    const NAMES: (&'static str, &'static str) = (P::NAME, "");
+    #[inline(always)]
+    fn read(core: &Core, subject: Term) -> P {
+        P::parted(core, subject)
     }
 }
 
@@ -1578,6 +1714,31 @@ pub trait Asked<L: Language>: Question {
     fn otherwise(self, context: &mut Context<L>) -> Got<Self::Answer>;
 }
 
+/// What is asked: a question, or a question about a part of the piece
+/// being answered (`Part::asked`). What the features find beside the
+/// host's answer about a part is kept where the part stands.
+pub trait Asking<L: Language> {
+    type Question: Asked<L>;
+    #[doc(hidden)]
+    fn asking(self) -> (Self::Question, Option<Part>);
+}
+
+impl<L: Language, Q: Asked<L>> Asking<L> for Q {
+    type Question = Q;
+    #[inline(always)]
+    fn asking(self) -> (Q, Option<Part>) {
+        (self, None)
+    }
+}
+
+impl<L: Language, Q: Asked<L>> Asking<L> for At<Q> {
+    type Question = Q;
+    #[inline(always)]
+    fn asking(self) -> (Q, Option<Part>) {
+        (self.question, Some(self.part))
+    }
+}
+
 // --------------------------------------------------------------- the rules
 
 /// The functions a language was given, as a list in its type: each rule
@@ -1598,7 +1759,7 @@ pub trait Rules<L: Language>: Copy + 'static {
         parts: Answered<'_, L>,
         context: &mut Context<L>,
         found: &mut L::Found,
-    );
+    ) -> Got<()>;
     /// What every feature sends down to a part of a piece the host is
     /// answering, from what it was sent and the answers of the parts
     /// asked before. Where no rule names the piece, the part is sent what
@@ -1635,7 +1796,9 @@ impl<L: Language> Rules<L> for Nothing {
         None
     }
     #[inline(always)]
-    fn find(self, _: &L::Host, _: &<L::Host as Question>::Answer, _: Answered<'_, L>, _: &mut Context<L>, _: &mut L::Found) {}
+    fn find(self, _: &L::Host, _: &<L::Host as Question>::Answer, _: Answered<'_, L>, _: &mut Context<L>, _: &mut L::Found) -> Got<()> {
+        Ok(())
+    }
     #[inline(always)]
     fn down(
         self,
@@ -1699,7 +1862,7 @@ where
         parts: Answered<'_, L>,
         context: &mut Context<L>,
         found: &mut L::Found,
-    ) {
+    ) -> Got<()> {
         self.rest.find(question, answer, parts, context, found)
     }
     #[inline(always)]
@@ -1727,14 +1890,15 @@ where
     }
 }
 
-/// What the parts of a piece came to while the host answered it: the
-/// subject of each part asked, in the order asked, its answer and what
-/// the features found.
+/// What the parts of a piece came to while the host answered it: for
+/// each question the host asked, where the part it was about stands in
+/// the piece (nowhere, for a question about a term that is no part of it),
+/// its answer and what the features found.
 pub struct Answered<'p, L: Language> {
-    entries: &'p [Asking<L>],
+    entries: &'p [PartFound<L>],
 }
 
-type Asking<L> = (<<L as Language>::Host as Question>::Subject, <<L as Language>::Host as Question>::Answer, <L as Language>::Found);
+type PartFound<L> = (Option<u16>, <<L as Language>::Host as Question>::Answer, <L as Language>::Found);
 
 impl<L: Language> Clone for Answered<'_, L> {
     fn clone(&self) -> Self {
@@ -1751,19 +1915,25 @@ pub struct Below<A, T>(Option<(A, T)>);
 
 #[allow(dead_code, reason = "offered to the features that find")]
 impl<A: Copy, T: Copy> Below<A, T> {
-    /// The answer and the finding together, where the host asked.
+    /// The answer and the finding together, or nothing where the host did
+    /// not ask about the part: for a rule of a kind whose parts the host
+    /// may leave unasked, which says what that means.
     pub fn asked(self) -> Option<(A, T)> {
         self.0
     }
-    /// What the host answered of the part, where it asked.
-    pub fn answer(self) -> Option<A> {
-        self.0.map(|(answer, _)| answer)
+    /// What the host answered of the part. A rule that reads it of a part
+    /// the host did not ask about has no answer: the piece is refused.
+    pub fn answer(self) -> Got<A> {
+        self.0.map(|(answer, _)| answer).ok_or(UNASKED)
     }
-    /// What the feature found of the part, where the host asked.
-    pub fn found(self) -> Option<T> {
-        self.0.map(|(_, found)| found)
+    /// What the feature found of the part. A rule that reads it of a part
+    /// the host did not ask about has no answer: the piece is refused.
+    pub fn found(self) -> Got<T> {
+        self.0.map(|(_, found)| found).ok_or(UNASKED)
     }
 }
+
+const UNASKED: Stop = Stop::Wrong("a rule reads what was found of a part that was not asked about");
 
 impl<A: Copy + Eq + Hash + 'static, T: Copy + Eq + Hash + 'static> Phase for Below<A, T> {
     type Under = Below<A, T>;
@@ -1775,9 +1945,9 @@ impl<A: Copy + Eq + Hash + 'static, T: Copy + Eq + Hash + 'static> Phase for Bel
 /// kind with no parts is given as it is.
 pub trait Seen<A, T>: Sized + 'static {
     /// The kind of piece seen so.
-    type Of: Node<Term>;
+    type Of: Pattern<Term>;
     #[doc(hidden)]
-    fn seen<F>(core: &Core, piece: Term, parts: &[(Term, A, F)], get: impl Fn(&F) -> T) -> Self;
+    fn seen<F>(core: &Core, piece: Term, parts: &[(Option<u16>, A, F)], get: impl Fn(&F) -> T) -> Self;
 }
 
 impl<A: Copy + Eq + Hash + 'static, T: Copy + Eq + Hash + 'static, V: Shaped<Below<A, T>>> Seen<A, T> for V
@@ -1786,53 +1956,44 @@ where
 {
     type Of = V::In<Term>;
     #[inline(always)]
-    fn seen<F>(core: &Core, piece: Term, parts: &[(Term, A, F)], get: impl Fn(&F) -> T) -> V {
+    fn seen<F>(core: &Core, piece: Term, parts: &[(Option<u16>, A, F)], get: impl Fn(&F) -> T) -> V {
         let construct: V::In<Term> = core.read(piece.0);
-        construct.map::<Below<A, T>>(&mut Filling { parts, get, used: 0 })
+        construct.map::<Below<A, T>>(&mut Filling { parts, get, next: 0 })
     }
 }
 
 impl<A: 'static, T: 'static> Seen<A, T> for Variable {
     type Of = Variable;
     #[inline(always)]
-    fn seen<F>(_: &Core, piece: Term, _: &[(Term, A, F)], _: impl Fn(&F) -> T) -> Variable {
+    fn seen<F>(_: &Core, piece: Term, _: &[(Option<u16>, A, F)], _: impl Fn(&F) -> T) -> Variable {
         Variable { index: piece.0.index() }
     }
 }
 
-/// Each part of a piece given what was asked of it: the first part asked
-/// about that is not given yet, or where every one is, the last.
+/// Each part of a piece given what was asked of it, by where it stands:
+/// the parts are counted in the order the kind names them, as `Standing`
+/// counted them for the host's rule. A part asked about twice is given the
+/// last.
 struct Filling<'p, A, F, G> {
-    parts: &'p [(Term, A, F)],
+    parts: &'p [(Option<u16>, A, F)],
     get: G,
-    used: u64,
+    next: u16,
 }
 
 impl<A: Copy, F, T, G: Fn(&F) -> T> Filling<'_, A, F, G> {
-    fn of(&mut self, term: Term) -> Below<A, T> {
-        let mut last = None;
-        for (at, (asked, answer, found)) in self.parts.iter().enumerate() {
-            if *asked != term {
-                continue;
-            }
-            if at >= 64 || self.used & 1 << at == 0 {
-                if at < 64 {
-                    self.used |= 1 << at;
-                }
-                return Below(Some((*answer, (self.get)(found))));
-            }
-            last = Some((*answer, (self.get)(found)));
-        }
-        Below(last)
+    fn part(&mut self) -> Below<A, T> {
+        let at = Some(self.next);
+        self.next += 1;
+        Below(self.parts.iter().rev().find(|(asked, _, _)| *asked == at).map(|(_, answer, found)| (*answer, (self.get)(found))))
     }
 }
 
 impl<A: Copy + Eq + Hash + 'static, F, T: Copy + Eq + Hash + 'static, G: Fn(&F) -> T> Parts<Term, Below<A, T>> for Filling<'_, A, F, G> {
-    fn piece(&mut self, piece: Term) -> Below<A, T> {
-        self.of(piece)
+    fn piece(&mut self, _: Term) -> Below<A, T> {
+        self.part()
     }
-    fn under(&mut self, body: Body) -> Below<A, T> {
-        self.of(body.0)
+    fn under(&mut self, _: Body) -> Below<A, T> {
+        self.part()
     }
 }
 
@@ -1858,7 +2019,7 @@ impl<L: Language, N: Seen<<L::Host as Question>::Answer, T>, T: Copy + 'static, 
 where
     L::Host: Question<Subject = Term>,
     L::Found: Has<T, I>,
-    F: Fn(&L::Host, N, &<L::Host as Question>::Answer, &mut Context<L>) -> T + Copy + 'static,
+    F: Fn(&L::Host, N, &<L::Host as Question>::Answer, &mut Context<L>) -> Got<T> + Copy + 'static,
 {
     #[inline(always)]
     fn answer<Q: Asked<L>>(self, precision: u8, question: &Q, subject: Q::Subject, context: &mut Context<L>) -> Option<Got<Q::Answer>> {
@@ -1872,13 +2033,14 @@ where
         parts: Answered<'_, L>,
         context: &mut Context<L>,
         found: &mut L::Found,
-    ) {
-        self.rest.find(question, answer, parts, context, found);
+    ) -> Got<()> {
+        self.rest.find(question, answer, parts, context, found)?;
         let subject = question.subject();
-        if named(N::Of::KINDS, subject.kinds()) {
+        if named((N::Of::KIND, None), subject.kinds()) {
             let view = N::seen(core(), subject, parts.entries, |all: &L::Found| *all.of_finds());
-            *found.of_finds_mut() = (self.function)(question, view, answer, context);
+            *found.of_finds_mut() = (self.function)(question, view, answer, context)?;
         }
+        Ok(())
     }
     #[inline(always)]
     fn down(
@@ -1939,7 +2101,7 @@ where
         parts: Answered<'_, L>,
         context: &mut Context<L>,
         found: &mut L::Found,
-    ) {
+    ) -> Got<()> {
         self.rest.find(question, answer, parts, context, found)
     }
     #[inline(always)]
@@ -1954,7 +2116,7 @@ where
     ) -> Got<()> {
         self.rest.down(parent, from, part, before, context, down)?;
         let subject = parent.subject();
-        if named(N::Of::KINDS, subject.kinds()) {
+        if named((N::Of::KIND, None), subject.kinds()) {
             let view = N::seen(core(), subject, before.entries, |all: &L::Found| *all);
             *down.of_finds_mut() = (self.function)(parent, from.of_finds(), view, part, context)?;
         }
@@ -1994,8 +2156,8 @@ impl<L: Language, A: Rules<L>, B: Rules<L>> Rules<L> for Both<A, B> {
         parts: Answered<'_, L>,
         context: &mut Context<L>,
         found: &mut L::Found,
-    ) {
-        self.0.find(question, answer, parts, context, found);
+    ) -> Got<()> {
+        self.0.find(question, answer, parts, context, found)?;
         self.1.find(question, answer, parts, context, found)
     }
     #[inline(always)]
@@ -2055,7 +2217,7 @@ where
         parts: Answered<'_, L>,
         context: &mut Context<L>,
         found: &mut L::Found,
-    ) {
+    ) -> Got<()> {
         self.rest.find(question, answer, parts, context, found)
     }
     #[inline(always)]
@@ -2109,7 +2271,7 @@ impl<L: Language, Rest: Rules<L>> Rules<L> for Steps<Rest> {
         parts: Answered<'_, L>,
         context: &mut Context<L>,
         found: &mut L::Found,
-    ) {
+    ) -> Got<()> {
         self.rest.find(question, answer, parts, context, found)
     }
     #[inline(always)]
@@ -2191,7 +2353,7 @@ impl<L: Language, R: Rules<L>> App<L, R> {
     ) -> App<L, Find<N, T, I, F, R>>
     where
         L::Found: Has<T, I>,
-        F: Fn(&L::Host, N, &<L::Host as Question>::Answer, &mut Context<L>) -> T + Copy + 'static,
+        F: Fn(&L::Host, N, &<L::Host as Question>::Answer, &mut Context<L>) -> Got<T> + Copy + 'static,
     {
         App { rules: Find { function, rest: self.rules, of: PhantomData }, language: PhantomData }
     }
@@ -2241,7 +2403,7 @@ impl<L: Language, R: Rules<L>> Rules<L> for App<L, R> {
         parts: Answered<'_, L>,
         context: &mut Context<L>,
         found: &mut L::Found,
-    ) {
+    ) -> Got<()> {
         self.rules.find(question, answer, parts, context, found)
     }
     #[inline(always)]
@@ -2385,7 +2547,10 @@ pub struct Context<L: Language> {
     states: Vec<(TypeId, Box<dyn Container>)>,
     items: Vec<Rc<dyn Any>>,
     parts: Vec<Rc<Conditions>>,
-    found: Vec<Asking<L>>,
+    found: Vec<PartFound<L>>,
+    /// The term the host is answering about, the innermost: the piece a
+    /// part asked about is a part of.
+    answering: Option<Term>,
     /// The host questions being answered, the innermost last: each with
     /// what it was sent and where the finds of its parts begin.
     hosts: Vec<(L::Host, L::Down, usize)>,
@@ -2401,6 +2566,7 @@ impl<L: Language> Default for Context<L> {
             items: Vec::new(),
             parts: Vec::new(),
             found: Vec::new(),
+            answering: None,
             hosts: Vec::new(),
             scope: Scope::empty(),
         }
@@ -2420,7 +2586,28 @@ impl<L: Language> Context<L> {
     /// the findings find beside the host's answers; and the answer is
     /// remembered where the question says so.
     #[inline]
-    pub fn ask<Q: Asked<L>>(&mut self, question: Q) -> Got<Q::Answer> {
+    pub fn ask<A: Asking<L>>(&mut self, asking: A) -> Got<<A::Question as Question>::Answer> {
+        let (question, part) = asking.asking();
+        self.answer(question, part)
+    }
+
+    /// Asks the host's question and gives, with its answer, what the
+    /// features found.
+    #[allow(dead_code, reason = "offered to the features that find")]
+    pub fn ask_with_findings(&mut self, question: L::Host) -> Got<(<L::Host as Question>::Answer, L::Found)>
+    where
+        L::Host: Asked<L>,
+    {
+        let answer = self.answer(question, None)?;
+        // The host's answer leaves its entry last.
+        let (_, _, found) = self.found.last().expect("the host's answer leaves what was found of it");
+        Ok((answer, *found))
+    }
+
+    /// The answer to a question; `part` is the part of the piece being
+    /// answered that the host's question is about, where it is about one.
+    #[inline]
+    fn answer<Q: Asked<L>>(&mut self, question: Q, part: Option<Part>) -> Got<Q::Answer> {
         let core = core();
         let question = question.alone();
         let place = question.subject().place();
@@ -2443,6 +2630,16 @@ impl<L: Language> Context<L> {
             return Ok(answer);
         }
         let host = as_host::<L, Q>(&question).cloned();
+        let at = match part {
+            None => None,
+            Some(part) if question.subject().term() != Some(part.term) => {
+                return Err(Stop::Wrong("a part is asked about with a question about another term"));
+            }
+            Some(part) if self.answering != Some(part.of) => {
+                return Err(Stop::Wrong("a part is asked about where its piece is not being answered"));
+            }
+            Some(part) => Some(part.at),
+        };
         let down = match &host {
             Some(host) if sends::<L>() => self.sent(host)?,
             _ => L::Down::default(),
@@ -2456,8 +2653,8 @@ impl<L: Language> Context<L> {
             if let Some(conditions) = conditions {
                 self.parts.push(conditions);
             }
-            if let Some(host) = as_host::<L, Q>(&question) {
-                self.found.push((host.subject(), host_answer::<L, Q>(&answer).clone(), found));
+            if host.is_some() {
+                self.found.push((at, host_answer::<L, Q>(&answer).clone(), found));
             }
             return Ok(answer);
         }
@@ -2471,6 +2668,10 @@ impl<L: Language> Context<L> {
         {
             self.hosts.push((host.clone(), key.1.clone(), marks.2));
         }
+        let around = self.answering;
+        if host.is_some() {
+            self.answering = subject.term();
+        }
         let mut answer = None;
         for precision in [3, 2, 1, 0] {
             answer = rules.answer(precision, &question, subject, self);
@@ -2478,6 +2679,7 @@ impl<L: Language> Context<L> {
                 break;
             }
         }
+        self.answering = around;
         if host.is_some() && sends::<L>() {
             self.hosts.pop();
         }
@@ -2494,19 +2696,18 @@ impl<L: Language> Context<L> {
                 return Err(stop);
             }
         };
-        if let Some(conditions) = &conditions {
-            self.parts.push(conditions.clone());
-        }
         let mut found = L::Found::default();
         if let Some(host) = as_host::<L, Q>(&question) {
             let entries = std::mem::take(&mut self.found);
             let host_answer = host_answer::<L, Q>(&answer);
-            rules.find(host, host_answer, Answered { entries: &entries[marks.2..] }, self, &mut found);
+            let finds = rules.find(host, host_answer, Answered { entries: &entries[marks.2..] }, self, &mut found);
             self.found = entries;
             self.found.truncate(marks.2);
-            let kept = place.is_some().then(|| found.clone());
-            self.found.push((host.subject(), host_answer.clone(), found));
-            found = kept.unwrap_or_default();
+            finds?;
+            self.found.push((at, host_answer.clone(), found));
+        }
+        if let Some(conditions) = &conditions {
+            self.parts.push(conditions.clone());
         }
         if let Some(place) = place
             && core.writes.get() == writes
@@ -2617,14 +2818,6 @@ impl<L: Language> Context<L> {
             }
         }
         Ok((answer, found))
-    }
-
-    /// What the features found beside the host's answer to a question asked
-    /// last.
-    #[allow(dead_code, reason = "offered to the features that find")]
-    pub fn found(&self, question: &L::Host) -> Option<L::Found> {
-        let subject = question.subject();
-        self.found.iter().rev().find(|(asked, _, _)| *asked == subject).map(|(_, _, found)| *found)
     }
 
     /// The state of this type the features keep in this context.

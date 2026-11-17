@@ -28,8 +28,8 @@
 //! Time: a rule is O(its parts).
 
 use crate::engine::{
-    App, Asked, Body, Cell, Closure, Context, Environment, Got, Language, Numbered, Parts, Phase, Question, Reference, Rules, Shaped, Step,
-    StepRule, Stop, Table, Term, Value, Variable, Waiting, alike, evaluate, fill, fresh, make, no_rule, rewrite,
+    App, Asked, Asking, At, Body, Cell, Closure, Context, Environment, Got, Language, Numbered, Part, Parts, Phase, Question, Reference,
+    Rules, Shaped, Step, StepRule, Stop, Table, Term, Value, Variable, Waiting, alike, evaluate, fill, fresh, make, no_rule, rewrite,
 };
 
 /// The first number of the kinds of this file.
@@ -414,9 +414,10 @@ pub struct Type {
 }
 
 impl Type {
-    /// The same question about a part, against a type expected or none.
-    pub fn of(self, of: Term, expected: Option<Value>) -> Type {
-        Type { of, expected, ..self }
+    /// The same question about a part of the piece being typed, against a
+    /// type expected or none.
+    pub fn of(self, part: Part, expected: Option<Value>) -> At<Type> {
+        part.asked(Type { of: part.term(), expected, ..self })
     }
 }
 
@@ -763,15 +764,15 @@ fn admit<L: Language>(node: Term, context: &mut Context<L>) -> Got<Option<String
     let expected = evaluate(type_, Environment::EMPTY);
     context.state::<Blocks>().add(cell, Block { type_: abstracted(type_, root).alone(), declared: body.is_none() });
     if let Some(body) = body {
-        context.ask(question.of(body, Some(expected)))?;
+        context.ask(Type { of: body, expected: Some(expected), ..question })?;
         fill(cell, make(Reading { body: abstracted(body, root).alone() }))?;
     }
     Ok(None)
 }
 
 /// The sort of a type: that what stands for a type is one.
-pub fn sort_of<L: Language>(context: &mut Context<L>, question: Type) -> Got<Value> {
-    let found = context.ask(Type { expected: None, ..question })?;
+pub fn sort_of<L: Language>(context: &mut Context<L>, question: impl Asking<L, Question = Type>) -> Got<Value> {
+    let found = context.ask(question)?;
     sort_of_value(context, found)
 }
 
@@ -792,11 +793,11 @@ fn type_of_variable<L: Language>(_: Type, variable: Variable, context: &mut Cont
 
 /// A mention of a block: of the block in work at its own reading, or of
 /// an admitted block at the reading one site longer.
-fn type_of_read<L: Language>(question: Type, read: Read<Term>, context: &mut Context<L>) -> Got<Value> {
-    let Some(reference) = read.definition.is::<Reference>() else {
+fn type_of_read<L: Language>(question: Type, read: Read<Part>, context: &mut Context<L>) -> Got<Value> {
+    let Some(reference) = read.definition.term().is::<Reference>() else {
         return Err(Stop::Wrong("what is read under an instance is no block"));
     };
-    let instance = context.value(read.instance);
+    let instance = context.value(read.instance.term());
     let (root, path) = sites(instance)?;
     let within = question.within;
     if root != within.root {
@@ -815,34 +816,32 @@ fn block_of<L: Language>(_: BlockOf, waiting: Waiting, context: &mut Context<L>)
     Ok(context.state::<Blocks>().get(&waiting.cell).copied())
 }
 
-fn type_of_function_type<L: Language>(question: Type, function_type: FunctionType<Term>, context: &mut Context<L>) -> Got<Value> {
+fn type_of_function_type<L: Language>(question: Type, function_type: FunctionType<Part>, context: &mut Context<L>) -> Got<Value> {
     let parameter = sort_of(context, question.of(function_type.parameter, None))?;
-    let parameter_value = context.value(function_type.parameter);
-    let result = context.bind(parameter_value, |context, _| sort_of(context, question.of(function_type.result.term(), None)))?;
+    let parameter_value = context.value(function_type.parameter.term());
+    let result = context.bind(parameter_value, |context, _| sort_of(context, question.of(function_type.result, None)))?;
     joined(context, parameter, result)
 }
 
 /// A function has the type expected of it.
-fn type_of_function<L: Language>(question: Type, function: Function<Term>, context: &mut Context<L>) -> Got<Value> {
+fn type_of_function<L: Language>(question: Type, function: Function<Part>, context: &mut Context<L>) -> Got<Value> {
     let Some(whole) = question.expected else {
         return Err(Stop::Wrong("a function is typed against the type expected of it"));
     };
     let Some(expected) = whole.is::<FunctionType<Value>>() else {
         return Err(Stop::Wrong("a function stands where no function is expected"));
     };
-    context.bind(expected.parameter, |context, variable| {
-        context.ask(question.of(function.body.term(), Some(expected.result.given(variable))))
-    })?;
+    context.bind(expected.parameter, |context, variable| context.ask(question.of(function.body, Some(expected.result.given(variable)))))?;
     Ok(whole)
 }
 
-fn type_of_call<L: Language>(question: Type, call: Call<Term>, context: &mut Context<L>) -> Got<Value> {
+fn type_of_call<L: Language>(question: Type, call: Call<Part>, context: &mut Context<L>) -> Got<Value> {
     let function = context.ask(question.of(call.function, None))?;
     let Some(function_type) = function.is::<FunctionType<Value>>() else {
         return Err(Stop::Wrong("what is called is not a function"));
     };
     context.ask(question.of(call.argument, Some(function_type.parameter)))?;
-    Ok(function_type.result.given(context.value(call.argument)))
+    Ok(function_type.result.given(context.value(call.argument.term())))
 }
 
 fn type_of_natural<L: Language>(_: Type, _: Natural, context: &mut Context<L>) -> Got<Value> {
@@ -853,19 +852,19 @@ fn type_of_zero<L: Language>(_: Type, _: Zero, _: &mut Context<L>) -> Got<Value>
     Ok(make(Natural))
 }
 
-fn type_of_successor<L: Language>(question: Type, successor: Successor<Term>, context: &mut Context<L>) -> Got<Value> {
+fn type_of_successor<L: Language>(question: Type, successor: Successor<Part>, context: &mut Context<L>) -> Got<Value> {
     let natural = make(Natural);
     context.ask(question.of(successor.of, Some(natural)))?;
     Ok(natural)
 }
 
-fn type_of_match<L: Language>(question: Type, matched: Match<Term>, context: &mut Context<L>) -> Got<Value> {
+fn type_of_match<L: Language>(question: Type, matched: Match<Part>, context: &mut Context<L>) -> Got<Value> {
     sort_of(context, question.of(matched.result, None))?;
-    let result = context.value(matched.result);
+    let result = context.value(matched.result.term());
     let natural = make(Natural);
     context.ask(question.of(matched.on, Some(natural)))?;
     context.ask(question.of(matched.zero, Some(result)))?;
-    context.bind(natural, |context, _| context.ask(question.of(matched.successor.term(), Some(result))))?;
+    context.bind(natural, |context, _| context.ask(question.of(matched.successor, Some(result))))?;
     Ok(result)
 }
 
@@ -881,9 +880,9 @@ fn type_of_on<L: Language>(_: Type, _: On, _: &mut Context<L>) -> Got<Value> {
     Ok(make(Flag))
 }
 
-fn type_of_choose<L: Language>(question: Type, chosen: Choose<Term>, context: &mut Context<L>) -> Got<Value> {
+fn type_of_choose<L: Language>(question: Type, chosen: Choose<Part>, context: &mut Context<L>) -> Got<Value> {
     sort_of(context, question.of(chosen.result, None))?;
-    let result = context.value(chosen.result);
+    let result = context.value(chosen.result.term());
     context.ask(question.of(chosen.flag, Some(make(Flag))))?;
     context.ask(question.of(chosen.off, Some(result)))?;
     context.ask(question.of(chosen.on, Some(result)))?;
@@ -891,8 +890,8 @@ fn type_of_choose<L: Language>(question: Type, chosen: Choose<Term>, context: &m
 }
 
 /// The sort of a sort is the sort one level above.
-fn type_of_sort<L: Language>(question: Type, sort: Sort<Term>, context: &mut Context<L>) -> Got<Value> {
-    let level = context.ask(Raised { level: context.value(sort.level), within: question.within })?;
+fn type_of_sort<L: Language>(question: Type, sort: Sort<Part>, context: &mut Context<L>) -> Got<Value> {
+    let level = context.ask(Raised { level: context.value(sort.level.term()), within: question.within })?;
     Ok(make(Sort { level }))
 }
 

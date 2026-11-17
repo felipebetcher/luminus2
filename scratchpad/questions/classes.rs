@@ -28,7 +28,7 @@
 use crate::elaborator::Elaborates;
 use crate::elaborator::{Elaborate, Elaborated};
 use crate::engine::{
-    App, Asked, Below, Context, Free, Got, Has, Kept, Language, Numbered, Parts, Phase, Question, Rules, Shaped, Stop, Term, Value,
+    App, Asked, Below, Context, Free, Got, Has, Kept, Language, Numbered, Part, Parts, Phase, Question, Rules, Shaped, Stop, Term, Value,
     Variable, Waiting, Written, Wrote, fresh, keep, make, no_rule, write,
 };
 use crate::program::{Program, apply, digits, lambda, named, sort};
@@ -627,20 +627,20 @@ fn kind_of_stated<L: Language>(_: KindOf, stated: Stated<Value>, _: &mut Context
 // ------------------------------------------------------------------ typing
 
 /// A type with a mark is a type of the sort of the type.
-fn type_of_held<L: Language>(question: Type, held: Held<Term>, context: &mut Context<L>) -> Got<Value> {
+fn type_of_held<L: Language>(question: Type, held: Held<Part>, context: &mut Context<L>) -> Got<Value> {
     sort_of(context, question.of(held.type_, None))
 }
 
-fn type_of_classed<L: Language>(question: Type, classed: Classed<Term>, context: &mut Context<L>) -> Got<Value> {
+fn type_of_classed<L: Language>(question: Type, classed: Classed<Part>, context: &mut Context<L>) -> Got<Value> {
     sort_of(context, question.of(classed.sort, None))?;
     context.ask(question.of(classed.sort, None))
 }
 
 /// A function type that states its kind states the one its binders and
 /// its result give, or `ghost`.
-fn type_of_stated<L: Language>(question: Type, stated: Stated<Term>, context: &mut Context<L>) -> Got<Value> {
+fn type_of_stated<L: Language>(question: Type, stated: Stated<Part>, context: &mut Context<L>) -> Got<Value> {
     let sort = sort_of(context, question.of(stated.function, None))?;
-    let Some(function) = context.value(stated.function).is::<FunctionType<Value>>() else {
+    let Some(function) = context.value(stated.function.term()).is::<FunctionType<Value>>() else {
         return Err(Stop::Wrong("what states a kind is no function type"));
     };
     let found = kind_of_function_type(KindOf { function: make(function) }, function, context)?;
@@ -712,17 +712,16 @@ fn equal_both_classed<L: Language>(question: Equal, pair: (Classed<Value>, Class
 
 /// A part of a piece, as the count is given it: its type and what the
 /// count found of it, where typing asked.
-type Part = Below<Value, Counted>;
+type Beneath = Below<Value, Counted>;
 
 /// A variable is the value of where it stands, held as its binder holds
 /// it; a variable held `free` counts nowhere.
-fn count_variable<L: Language<Host = Type>>(_: &Type, variable: Variable, _: &Value, context: &mut Context<L>) -> Counted {
-    let Some(type_) = context.scope().entry(variable.index) else { return Counted::default() };
-    match holding(context, type_) {
-        Ok(Holding::Free) => Counted::default(),
-        Ok(held) => Counted::Variable(variable.index, held),
-        Err(_) => Counted::default(),
-    }
+fn count_variable<L: Language<Host = Type>>(_: &Type, variable: Variable, _: &Value, context: &mut Context<L>) -> Got<Counted> {
+    let type_ = context.scope().entry(variable.index).ok_or(Stop::Wrong("a variable that nothing binds"))?;
+    Ok(match holding(context, type_)? {
+        Holding::Free => Counted::default(),
+        held => Counted::Variable(variable.index, held),
+    })
 }
 
 /// How a binder of this type holds the argument given to it: where the
@@ -741,52 +740,54 @@ fn standing<L: Language>(context: &mut Context<L>, function: Value, parameter: V
 
 /// A call: the function is looked at, and the argument stands where the
 /// binder it is given to holds it.
-fn count_call<L: Language<Host = Type>>(_: &Type, call: Call<Part>, _: &Value, context: &mut Context<L>) -> Counted {
-    let Some((function_type, callee)) = call.function.asked() else { return Counted::default() };
-    let Some(binder) = function_type.is::<FunctionType<Value>>() else { return Counted::default() };
-    let argument = call.argument.found().unwrap_or_default();
-    let mut counted = || -> Result<Counted, Fault> {
-        let at = standing(context, function_type, binder.parameter).map_err(|_| Fault::NothingToLookAt)?;
-        Ok(Counted::used(both(&callee.at(At::Callee)?, &argument.at(at)?)?))
+fn count_call<L: Language<Host = Type>>(_: &Type, call: Call<Beneath>, _: &Value, context: &mut Context<L>) -> Got<Counted> {
+    let function_type = call.function.answer()?;
+    let Some(binder) = function_type.is::<FunctionType<Value>>() else {
+        return Err(Stop::Wrong("what is called is not a function"));
     };
-    Counted::from(counted())
+    let at = standing(context, function_type, binder.parameter)?;
+    let (callee, argument) = (call.function.found()?, call.argument.found()?);
+    Ok(Counted::from(callee.at(At::Callee).and_then(|looked| both(&looked, &argument.at(at)?)).map(Counted::used)))
 }
 
 /// A function: its body is its result, and a binder held once is used.
-fn count_function<L: Language<Host = Type>>(question: &Type, function: Function<Part>, _: &Value, context: &mut Context<L>) -> Counted {
-    let Some(whole) = question.expected else { return Counted::default() };
-    let Some(expected) = whole.is::<FunctionType<Value>>() else { return Counted::default() };
-    let Some(body) = function.body.found() else { return Counted::default() };
-    let mut counted = || -> Got<Result<Counted, Fault>> {
-        if kind_of(context, whole)?.erased() {
-            return Ok(Ok(Counted::default()));
-        }
-        let held = holding(context, expected.parameter)?;
-        let class = context.bind(expected.parameter, |context, variable| class_of(context, expected.result.given(variable)))?;
-        let at = match Holding::of(None, class) {
-            Holding::Ghost => At::Unheld,
-            _ => At::Result,
-        };
-        Ok(body.at(at).and_then(|used| match used.first() == Some(&0) || !held.once() {
-            true => Ok(Counted::used(used).outside()),
-            false => Err(Fault::NeverUsed),
-        }))
+fn count_function<L: Language<Host = Type>>(
+    question: &Type,
+    function: Function<Beneath>,
+    _: &Value,
+    context: &mut Context<L>,
+) -> Got<Counted> {
+    let Some(whole) = question.expected else {
+        return Err(Stop::Wrong("a function is typed against the type expected of it"));
     };
-    match counted() {
-        Ok(counted) => Counted::from(counted),
-        Err(_) => Counted::default(),
+    let Some(expected) = whole.is::<FunctionType<Value>>() else {
+        return Err(Stop::Wrong("a function stands where no function is expected"));
+    };
+    let body = function.body.found()?;
+    if kind_of(context, whole)?.erased() {
+        return Ok(Counted::default());
     }
+    let held = holding(context, expected.parameter)?;
+    let class = context.bind(expected.parameter, |context, variable| class_of(context, expected.result.given(variable)))?;
+    let at = match Holding::of(None, class) {
+        Holding::Ghost => At::Unheld,
+        _ => At::Result,
+    };
+    Ok(Counted::from(body.at(at).and_then(|used| match used.first() == Some(&0) || !held.once() {
+        true => Ok(Counted::used(used).outside()),
+        false => Err(Fault::NeverUsed),
+    })))
 }
 
 /// A match looks at a value; where it runs, there must be one to look at
 /// where the type has several constructors. Its value is the value of a
 /// branch, and every branch must use the same.
-fn count_branches<L: Language>(on: Value, looked: Option<Counted>, branches: [Option<Counted>; 2], context: &mut Context<L>) -> Counted {
-    let looks_at_nothing = matches!(holding(context, on), Ok(Holding::Tracked | Holding::Ghost));
+fn count_branches<L: Language>(on: Value, looked: Counted, branches: [Counted; 2], context: &mut Context<L>) -> Got<Counted> {
+    let looks_at_nothing = matches!(holding(context, on)?, Holding::Tracked | Holding::Ghost);
     let counted = || -> Result<Counted, Fault> {
-        let looked = looked.map_or(Ok(Vec::new()), |looked| looked.at(At::Taken))?;
+        let looked = looked.at(At::Taken)?;
         let mut ways = Vec::new();
-        for branch in branches.iter().flatten() {
+        for branch in &branches {
             let Some(usage) = &branch.usage() else {
                 ways.push(Way { used: looked.clone(), values: Vec::new() });
                 continue;
@@ -800,21 +801,21 @@ fn count_branches<L: Language>(on: Value, looked: Option<Counted>, branches: [Op
         }
         Ok(Counted::of_ways(ways, looks_at_nothing))
     };
-    Counted::from(counted())
+    Ok(Counted::from(counted()))
 }
 
-fn count_match<L: Language<Host = Type>>(_: &Type, matched: Match<Part>, _: &Value, context: &mut Context<L>) -> Counted {
-    let successor = matched.successor.found().map(|found| found.outside());
-    count_branches(make(Natural), matched.on.found(), [matched.zero.found(), successor], context)
+fn count_match<L: Language<Host = Type>>(_: &Type, matched: Match<Beneath>, _: &Value, context: &mut Context<L>) -> Got<Counted> {
+    let branches = [matched.zero.found()?, matched.successor.found()?.outside()];
+    count_branches(make(Natural), matched.on.found()?, branches, context)
 }
 
-fn count_choose<L: Language<Host = Type>>(_: &Type, chosen: Choose<Part>, _: &Value, context: &mut Context<L>) -> Counted {
-    count_branches(make(Flag), chosen.flag.found(), [chosen.off.found(), chosen.on.found()], context)
+fn count_choose<L: Language<Host = Type>>(_: &Type, chosen: Choose<Beneath>, _: &Value, context: &mut Context<L>) -> Got<Counted> {
+    count_branches(make(Flag), chosen.flag.found()?, [chosen.off.found()?, chosen.on.found()?], context)
 }
 
 /// A successor is its number, where it stands.
-fn count_successor<L: Language<Host = Type>>(_: &Type, successor: Successor<Part>, _: &Value, _: &mut Context<L>) -> Counted {
-    successor.of.found().unwrap_or_default()
+fn count_successor<L: Language<Host = Type>>(_: &Type, successor: Successor<Beneath>, _: &Value, _: &mut Context<L>) -> Got<Counted> {
+    successor.of.found()
 }
 
 /// The count of a block typing admitted: its body is its result, and uses
@@ -827,8 +828,8 @@ where
     let within = Within { block: block.cell, root: block.root };
     let expected = crate::engine::evaluate(block.type_, crate::engine::Environment::EMPTY);
     let question = Type { of: block.body, expected: Some(expected), within };
-    context.ask(question)?;
-    let counted: Counted = context.found(&question).map(|all| <L::Found as Has<Counted, I>>::of_finds(&all).clone()).unwrap_or_default();
+    let (_, found) = context.ask_with_findings(question)?;
+    let counted: Counted = *<L::Found as Has<Counted, I>>::of_finds(&found);
     counted.at(At::Result).map_err(refused)?;
     Ok(None)
 }
