@@ -3694,6 +3694,9 @@ impl<L: Language> Cx<L> {
     /// Runs `inside`, and where it has no answer takes back all it did.
     /// What it told that still waits to be checked when it ends refuses it.
     pub fn attempt<T, E: From<Stop>>(&mut self, inside: impl FnOnce(&mut Cx<L>) -> Result<T, E>) -> Result<T, E> {
+        if stack_taken(core()) > core().tuning.get().stack {
+            return Err(E::from(Stop::Bound(Limit::Stack)));
+        }
         self.open();
         let (mark, floor) = (self.deferred.len(), self.pending.len());
         // Its own checks that the attempts inside it woke are its work.

@@ -606,6 +606,60 @@ fn the_attempts() {
     println!("a check waits for ?a to be zero; an attempt inside the one around it fills ?a with one\n      -> the attempt inside: {inner}; the one around it: {outer}");
 }
 
+/// Fills each hole from `at` on with a candidate, in order, each choice
+/// an attempt for its hole followed by the rest: a choice that leaves no
+/// candidate for a later hole is given up for the next. Where `asks`, the
+/// last hole asks that the first be zero.
+fn choose<L: Language>(cx: &mut Cx<L>, holes: &[Cell], at: usize, asks: bool, deepest: &mut usize) -> engine::Got<()> {
+    let here = 0u8;
+    *deepest = (*deepest).min(std::hint::black_box(&here) as *const u8 as usize);
+    let Some(&hole) = holes.get(at) else { return Ok(()) };
+    for candidate in [make(typing::Successor { of: make(Zero) }), make(Zero)] {
+        let chosen = cx.attempt(|cx| {
+            cx.tell(engine::Filled { cell: hole }, candidate)?;
+            if asks && at + 1 == holes.len() {
+                let first = cx.value(Term::reference(holes[0]));
+                cx.tell(IsZero { of: first }, ())?;
+            }
+            choose(cx, holes, at + 1, asks, deepest)
+        });
+        match chosen {
+            Ok(()) => return Ok(()),
+            // A bound stops the search: it is no answer of the choice.
+            Err(stop @ engine::Stop::Bound(_)) => return Err(stop),
+            Err(_) => {}
+        }
+    }
+    Err(engine::refuse("no candidate is left"))
+}
+
+/// Backtracking over holes with `attempt` as it is.
+fn the_choices() {
+    println!();
+    println!("== CHOICES: holes filled in order, a later hole giving up an earlier choice");
+    let (two, bytes) = engine().run(|| {
+        let mut cx = Cx::<Base>::new();
+        let holes = [cell(0), cell(0)];
+        let mut deepest = usize::MAX;
+        let two = choose(&mut cx, &holes, 0, true, &mut deepest).map(|()| cx.value(Term::reference(holes[0])).is::<Zero>().is_some());
+        let holes: Vec<Cell> = (0..10_000).map(|_| cell(0)).collect();
+        let here = 0u8;
+        let top = std::hint::black_box(&here) as *const u8 as usize;
+        let mut deepest = usize::MAX;
+        let _ = choose(&mut cx, &holes, 0, false, &mut deepest);
+        (two, (top - deepest) / holes.len())
+    });
+    println!("two holes, each `one` then `zero`; the second asks that the first be zero\n      -> the first is zero: {two:?}");
+    println!("10,000 holes, the first candidate of each kept\n      -> each hole nests {bytes} bytes of the thread's stack");
+    let tuning = engine::Tuning { stack: 1 << 20, ..engine::Tuning::default() };
+    let bounded = engine().tuned(tuning).run(|| {
+        let mut cx = Cx::<Base>::new();
+        let holes: Vec<Cell> = (0..10_000).map(|_| cell(0)).collect();
+        choose(&mut cx, &holes, 0, false, &mut usize::MAX.clone()).map_or_else(program::said, |()| "filled".to_string())
+    });
+    println!("the same, where the questions and attempts open may take 1 MiB of stack\n      -> {bounded}");
+}
+
 fn main() {
     RUNS.store(std::env::var_os("RUNS").is_some(), Ordering::Relaxed);
     let bench_only = std::env::args().nth(1).is_some_and(|argument| argument == "bench");
@@ -617,6 +671,7 @@ fn main() {
         the_faults();
         the_sharing();
         the_attempts();
+        the_choices();
         the_depth();
         the_speed();
     };
