@@ -19,6 +19,7 @@ mod engine;
 mod equations;
 mod levels;
 mod opacity;
+mod records;
 mod program;
 mod typing;
 
@@ -40,6 +41,7 @@ impl Language for Kernel {
             .add_plugin(typing::kernel)
             .add_plugin(levels::kernel)
             .add_plugin(classes::kernel)
+            .add_plugin(records::kernel)
             .add_plugin(opacity::rules)
             .add_plugin(equations::rules)
     }
@@ -54,6 +56,7 @@ impl Language for Elaborator {
             .add_plugin(elaborator::elaborator)
             .add_plugin(levels::elaborator)
             .add_plugin(classes::elaborator)
+            .add_plugin(records::elaborator)
             .add_plugin(opacity::rules)
             .add_plugin(equations::rules)
     }
@@ -75,6 +78,7 @@ fn cases() {
     engine().run(program::cases::<Elaborator, Kernel>);
     engine().run(opacity::cases::<Elaborator, Kernel>);
     engine().run(equations::cases::<Elaborator, Kernel>);
+    engine().run(records::cases::<Elaborator, Kernel>);
 }
 
 /// The engine, tuned as the environment says: `FORGET` gives no answer
