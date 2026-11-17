@@ -2182,6 +2182,9 @@ struct Record {
     fresh: bool,
     /// What it found empty, in the context's list.
     empties: (u32, u32),
+    /// The context that flows down it read: the type and the value, in
+    /// the context's list.
+    contexts: (u32, u32),
     /// What its rule handed back of each part of its piece, in order: the
     /// entry asked of it, or `NONE`, in the context's list.
     parts: (u32, u32),
@@ -2191,7 +2194,17 @@ struct Record {
 
 impl Record {
     fn none() -> Record {
-        Record { scope: Scope::empty(), depth: false, mask: 0, wide: false, fresh: false, empties: (0, 0), parts: (0, 0), told: None }
+        Record {
+            scope: Scope::empty(),
+            depth: false,
+            mask: 0,
+            wide: false,
+            fresh: false,
+            empties: (0, 0),
+            contexts: (0, 0),
+            parts: (0, 0),
+            told: None,
+        }
     }
 }
 
@@ -2333,12 +2346,14 @@ enum Done<L: Language> {
 struct Pending<L: Language> {
     on: On,
     scope: Scope<Value>,
+    /// The value of each context in force where it was told.
+    contexts: Rc<[u32]>,
     check: Rc<dyn Fn(&mut Cx<L>) -> Got<()>>,
 }
 
 impl<L: Language> Clone for Pending<L> {
     fn clone(&self) -> Self {
-        Pending { on: self.on, scope: self.scope, check: self.check.clone() }
+        Pending { on: self.on, scope: self.scope, contexts: self.contexts.clone(), check: self.check.clone() }
     }
 }
 
@@ -2360,7 +2375,35 @@ struct Frame {
     log: u32,
     empties: u32,
     pending: u32,
-    records: (u32, u32),
+    contexts: u32,
+    records: (u32, u32, u32),
+}
+
+/// The values of one type of context that flows down, each kept once, and
+/// the one in force.
+struct Contexts<C> {
+    values: Vec<C>,
+    numbers: Map<C, u32>,
+    current: u32,
+}
+
+/// What the engine does with a type of context, whatever it is.
+trait InForce {
+    fn current(&self) -> u32;
+    fn set(&mut self, value: u32);
+    fn any(&mut self) -> &mut dyn Any;
+}
+
+impl<C: Copy + Eq + Hash + 'static> InForce for Contexts<C> {
+    fn current(&self) -> u32 {
+        self.current
+    }
+    fn set(&mut self, value: u32) {
+        self.current = value;
+    }
+    fn any(&mut self) -> &mut dyn Any {
+        self
+    }
 }
 
 /// Where a language's questions are asked and answered: its one store.
@@ -2380,6 +2423,11 @@ pub struct Cx<L: Language> {
     pending: Vec<Option<Pending<L>>>,
     /// The open variables, each with its type.
     scope: Scope<Value>,
+    /// Each type of context that flows down.
+    contexts: Vec<(TypeId, Box<dyn InForce>)>,
+    /// The contexts the frames open read, by type and value.
+    read: Vec<(u16, u32)>,
+    record_contexts: Vec<(u16, u32)>,
 }
 
 impl<L: Language> Default for Cx<L> {
@@ -2395,6 +2443,9 @@ impl<L: Language> Default for Cx<L> {
             done: Vec::new(),
             pending: Vec::new(),
             scope: Scope::empty(),
+            contexts: Vec::new(),
+            read: Vec::new(),
+            record_contexts: Vec::new(),
         }
     }
 }
@@ -2554,6 +2605,50 @@ impl<L: Language> Cx<L> {
         answer
     }
 
+    /// Runs `inside` with a context in force, or none of its type, for every
+    /// question beneath: what it reads there is its own, and is not read
+    /// of what is around.
+    pub fn within<C: Copy + Eq + Hash + 'static, T>(&mut self, value: Option<C>, inside: impl FnOnce(&mut Cx<L>) -> Got<T>) -> Got<T> {
+        let slot = self.slot::<C>();
+        let number = match value {
+            Some(value) => {
+                let contexts = self.contexts::<C>(slot);
+                let next = contexts.values.len() as u32;
+                *contexts.numbers.entry(value).or_insert_with(|| {
+                    contexts.values.push(value);
+                    next
+                })
+            }
+            None => NONE,
+        };
+        let outer = self.contexts[slot as usize].1.current();
+        self.contexts[slot as usize].1.set(number);
+        let mark = self.read.len();
+        let answer = inside(self);
+        self.contexts[slot as usize].1.set(outer);
+        let mut at = mark;
+        while at < self.read.len() {
+            if self.read[at].0 == slot {
+                self.read.swap_remove(at);
+            } else {
+                at += 1;
+            }
+        }
+        answer
+    }
+
+    /// The context of a type in force, where one is.
+    pub fn context<C: Copy + Eq + Hash + 'static>(&mut self) -> Option<C> {
+        let slot = self.slot::<C>();
+        let contexts = self.contexts::<C>(slot);
+        let current = contexts.current;
+        let value = (current != NONE).then(|| contexts.values[current as usize]);
+        if !self.frames.is_empty() {
+            self.read.push((slot, current));
+        }
+        value
+    }
+
     /// Runs `inside`, and where it has no answer takes back all it did.
     /// What it told that still waits to be checked when it ends refuses it.
     pub fn attempt<T, E: From<Stop>>(&mut self, inside: impl FnOnce(&mut Cx<L>) -> Result<T, E>) -> Result<T, E> {
@@ -2605,6 +2700,20 @@ impl<L: Language> Cx<L> {
         if let Some(frame) = self.frames.last_mut() {
             frame.reads_depth = true;
         }
+    }
+
+    /// The number of a type of context, made the first time.
+    fn slot<C: Copy + Eq + Hash + 'static>(&mut self) -> u16 {
+        let of = TypeId::of::<C>();
+        if let Some(at) = self.contexts.iter().position(|(slot, _)| *slot == of) {
+            return at as u16;
+        }
+        self.contexts.push((of, Box::new(Contexts::<C> { values: Vec::new(), numbers: Map::default(), current: NONE })));
+        self.contexts.len() as u16 - 1
+    }
+
+    fn contexts<C: Copy + Eq + Hash + 'static>(&mut self, slot: u16) -> &mut Contexts<C> {
+        self.contexts[slot as usize].1.any().downcast_mut().expect("the contexts of the type")
     }
 
     /// The number of the table of a question, made the first time.
@@ -2679,13 +2788,17 @@ impl<L: Language> Cx<L> {
         self.record_empties[start as usize..(start + length) as usize].iter().all(|on| match *on {
             On::Cell(cell) => content(core, cell).is_none(),
             On::Fact(table, hash) => !self.tables[table as usize].1.holds(hash),
-        })
+        }) && {
+            let (start, length) = record.contexts;
+            let read = &self.record_contexts[start as usize..(start + length) as usize];
+            read.iter().all(|&(slot, value)| self.contexts[slot as usize].1.current() == value)
+        }
     }
 
     /// That the frame open used an entry: what its record read is read,
     /// and what it told is told, by the frame.
     fn used<Q: Question>(&mut self, table: u16, id: u32) {
-        let Cx { tables, frames, parts, record_empties, .. } = self;
+        let Cx { tables, frames, parts, record_empties, read, record_contexts, .. } = self;
         let Some(frame) = frames.last_mut() else { return };
         let answers: &Answers<Q> = tables[table as usize].1.seen().downcast_ref().expect("the table of the question");
         let entry = &answers.entries[id as usize];
@@ -2703,6 +2816,8 @@ impl<L: Language> Cx<L> {
         if length > 0 {
             core().empties.borrow_mut().extend_from_slice(&record_empties[start as usize..(start + length) as usize]);
         }
+        let (start, length) = record.contexts;
+        read.extend_from_slice(&record_contexts[start as usize..(start + length) as usize]);
     }
 
     /// The entry of the answer whose record is read: one that holds here,
@@ -2821,7 +2936,8 @@ impl<L: Language> Cx<L> {
             log: core.log.borrow().len() as u32,
             empties: core.empties.borrow().len() as u32,
             pending: self.pending.len() as u32,
-            records: (self.record_parts.len() as u32, self.record_empties.len() as u32),
+            contexts: self.read.len() as u32,
+            records: (self.record_parts.len() as u32, self.record_empties.len() as u32, self.record_contexts.len() as u32),
         });
     }
 
@@ -2841,6 +2957,11 @@ impl<L: Language> Cx<L> {
         found.dedup();
         let start = self.record_empties.len() as u32;
         self.record_empties.extend_from_slice(&found);
+        let mut read: Vec<(u16, u32)> = self.read.drain(frame.contexts as usize..).collect();
+        read.sort_unstable();
+        read.dedup();
+        let contexts_start = self.record_contexts.len() as u32;
+        self.record_contexts.extend_from_slice(&read);
         let parts_start = self.record_parts.len() as u32;
         self.record_parts.extend(self.handed.drain(frame.handed as usize..));
         let told = self.sealed(frame.told as usize, frame.parts as usize);
@@ -2851,6 +2972,7 @@ impl<L: Language> Cx<L> {
             wide,
             fresh: frame.woke || core.made.get() != frame.made,
             empties: (start, found.len() as u32),
+            contexts: (contexts_start, read.len() as u32),
             parts: (parts_start, self.record_parts.len() as u32 - parts_start),
             told,
         };
@@ -2891,6 +3013,7 @@ impl<L: Language> Cx<L> {
         self.handed.truncate(frame.handed as usize);
         self.record_parts.truncate(frame.records.0 as usize);
         self.record_empties.truncate(frame.records.1 as usize);
+        self.record_contexts.truncate(frame.records.2 as usize);
         self.closed(core);
     }
 
@@ -2903,6 +3026,7 @@ impl<L: Language> Cx<L> {
             self.told.clear();
             self.parts.clear();
             self.handed.clear();
+            self.read.clear();
             self.pending.retain(Option::is_some);
             if core.open.get() == 0 {
                 core.log.borrow_mut().clear();
@@ -2957,7 +3081,8 @@ impl<L: Language> Cx<L> {
     /// in.
     fn park<Q: Question>(&mut self, on: On, question: Q, answer: Q::Answer) {
         let check = Rc::new(move |cx: &mut Cx<L>| cx.tell(question.clone(), answer.clone()));
-        self.pending.push(Some(Pending { on, scope: self.scope, check }));
+        let contexts = self.contexts.iter().map(|(_, contexts)| contexts.current()).collect();
+        self.pending.push(Some(Pending { on, scope: self.scope, contexts, check }));
         if !self.frames.is_empty() {
             self.done.push(Done::Parked);
         }
@@ -2974,7 +3099,14 @@ impl<L: Language> Cx<L> {
                     self.done.push(Done::Woke(at, pending.clone()));
                 }
                 let outer = std::mem::replace(&mut self.scope, pending.scope);
+                let around: Vec<u32> = self.contexts.iter().map(|(_, contexts)| contexts.current()).collect();
+                for (slot, (_, contexts)) in self.contexts.iter_mut().enumerate() {
+                    contexts.set(pending.contexts.get(slot).copied().unwrap_or(NONE));
+                }
                 let checked = (pending.check)(self);
+                for (slot, (_, contexts)) in self.contexts.iter_mut().enumerate() {
+                    contexts.set(around.get(slot).copied().unwrap_or(NONE));
+                }
                 self.scope = outer;
                 checked?;
             }

@@ -37,7 +37,7 @@ use crate::engine::{
 use crate::program::{Program, apply, digits, lambda, named, sort};
 use crate::typing::{
     Admit, Bare, BlockOf, Call, Choose, Defined, Equal, Fits, Flag, Function, FunctionType, Instance, IsSort, Lowest, Match, Natural,
-    Read, Sort, Successor, Type, Typed, Valid, Within, bare, compare, sort_of,
+    Read, Sort, Successor, Type, Typed, Valid, bare, compare, sort_of,
 };
 
 /// A mark on a binder or on `Type`, and the class a declared type states.
@@ -847,7 +847,7 @@ fn count_successor<L: Language>(question: Count, successor: Successor<Term>, cx:
 /// each variable it binds as the binder holds it.
 fn count_block<L: Language>(_: Valid, block: Defined<Term>, cx: &mut Cx<L>) -> Got<Vec<String>> {
     let expected = cx.value(block.type_);
-    let typed = Type { of: block.body, expected: Some(expected), within: Within { block: block.cell, root: block.root } };
+    let typed = Type { of: block.body, expected: Some(expected) };
     cx.ask(Count { typed })?.at(At::Result).map_err(refuse)?;
     Ok(Vec::new())
 }

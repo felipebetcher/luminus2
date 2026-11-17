@@ -26,7 +26,7 @@ use crate::engine::{
 };
 use crate::typing::{
     Block, BlockOf, Call, Choose, Declared, Defined, Equal, Fits, Flag, Function, FunctionType, Instance, Lowest, Match, Natural, Raised,
-    Read, Sort, Successor, Within, Zero, abstracted, comparisons, joined, sort_of_value,
+    Read, Sort, Successor, Within, Zero, abstracted, comparisons, in_work, joined, sort_of_value,
 };
 
 // --------------------------------------------------------- what is written
@@ -221,7 +221,6 @@ pub struct Elaborate {
     pub of: Term,
     pub names: Scope<&'static str>,
     pub expected: Option<Value>,
-    pub within: Within,
 }
 
 impl Elaborate {
@@ -276,7 +275,6 @@ impl Question for Find {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct LevelOf {
     pub of: Term,
-    pub within: Within,
 }
 
 impl Question for LevelOf {
@@ -339,6 +337,12 @@ impl Question for Postponed {
     }
 }
 
+/// That the elaborator searches: in force beneath a search, where
+/// comparing decides no blank, so a search does not decide one by its
+/// first try. A context that flows down, not a field of each question.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Searching;
+
 /// That a cell is not known yet, and may be filled by comparing.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Unknown {
@@ -364,7 +368,12 @@ pub fn define<L: Language>(cx: &mut Cx<L>, name: &'static str, type_: Term, body
 
 fn defined<L: Language>(cx: &mut Cx<L>, name: &'static str, type_: Term, body: Option<Term>) -> Got<Term> {
     let (block, root) = (cell(0), cell(0));
-    let top = Elaborate { of: type_, names: Scope::empty(), expected: None, within: Within { block, root } };
+    cx.within(Some(Within { block, root }), |cx| elaborated(cx, name, block, root, type_, body))
+}
+
+/// The block elaborated, with the block in work in force.
+fn elaborated<L: Language>(cx: &mut Cx<L>, name: &'static str, block: Cell, root: Cell, type_: Term, body: Option<Term>) -> Got<Term> {
+    let top = Elaborate { of: type_, names: Scope::empty(), expected: None };
     let (type_, _) = type_written(cx, top)?;
     let expected = cx.value(type_);
     let declared = abstracted(type_, root).alone();
@@ -412,8 +421,8 @@ pub fn block<L: Language>(cx: &mut Cx<L>, name: &'static str) -> Option<Cell> {
 
 /// The reading of the block in work, and a new site of it: a cell nobody
 /// fills.
-pub fn site(within: Within) -> (Term, Cell) {
-    (Term::reference(within.root), cell(0))
+pub fn site<L: Language>(cx: &mut Cx<L>) -> Got<(Term, Cell)> {
+    Ok((Term::reference(in_work(cx)?.root), cell(0)))
 }
 
 /// The term of a type, and its sort.
@@ -426,9 +435,9 @@ pub fn type_written<L: Language>(cx: &mut Cx<L>, question: Elaborate) -> Got<(Te
 
 /// A `Type` is the sort of a level, which is the sort one level above.
 fn write_universe<L: Language>(question: Elaborate, _: Universe, cx: &mut Cx<L>) -> Got<Elaborated> {
-    let level = cx.ask(LevelOf { of: question.of, within: question.within })?;
+    let level = cx.ask(LevelOf { of: question.of })?;
     let level_value = cx.value(level);
-    let above = cx.ask(Raised { level: level_value, within: question.within })?;
+    let above = cx.ask(Raised { level: level_value })?;
     Ok(Elaborated { term: make(Sort { level }), type_: make(Sort { level: above }) })
 }
 
@@ -443,8 +452,8 @@ fn write_name<L: Language>(question: Elaborate, name: Name, cx: &mut Cx<L>) -> G
         Err(stop) => Err(stop),
         Ok(Global::Built(elaborated)) => Ok(elaborated),
         Ok(Global::Block { cell, type_ }) => {
-            let (root, site) = site(question.within);
-            let instance = if question.within.block == cell { root } else { make(Instance { under: root, site }) };
+            let (root, site) = site(cx)?;
+            let instance = if in_work(cx)?.block == cell { root } else { make(Instance { under: root, site }) };
             let term = make(Read { definition: Term::reference(cell), instance });
             let reading = cx.value(instance);
             Ok(Elaborated { term, type_: type_.given(reading) })
@@ -566,6 +575,9 @@ fn write_either<L: Language>(question: Elaborate, either: Either<Term>, cx: &mut
 /// Fills a cell that is not known yet with what it is compared to.
 fn solve<L: Language>(cell: Cell, value: Value, cx: &mut Cx<L>) -> Got<()> {
     cx.ask(Unknown { cell })?;
+    if cx.context::<Searching>().is_some() {
+        cx.ask(Filled { cell })?;
+    }
     if value.reach() > cell.depth() {
         return Err(refuse("what would fill a blank mentions a variable the blank cannot"));
     }
@@ -614,7 +626,7 @@ fn find_among_variables<L: Language>(_: Find, wanted: Value, cx: &mut Cx<L>) -> 
     for index in 0..depth {
         let found = cx.entry(depth - 1 - index).ok_or(refuse("a variable with no type"))?;
         let subject = cx.value(Term::variable(index));
-        if cx.ask(Fits { subject, found, expected: wanted }).is_ok() {
+        if cx.within(Some(Searching), |cx| cx.ask(Fits { subject, found, expected: wanted })).is_ok() {
             return Ok(Term::variable(index));
         }
     }

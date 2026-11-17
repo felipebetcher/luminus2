@@ -46,7 +46,7 @@ use std::rc::Rc;
 use crate::elaborator::{Elaborate, Elaborated, LevelOf, Universe, site};
 use crate::engine::{App, Cell, Cx, Got, Kind, Language, Map, Parts, Phase, Question, Rules, refuse, Stop, Term, Value, cell, make};
 use crate::program::{Program, apply, function, lambda, named as name, sort};
-use crate::typing::{AtMost, Declared, Defined, Highest, Instance, Lowest, Mentioned, Raised, Read, Sort, Type, Valid, Within, sites};
+use crate::typing::{AtMost, Declared, Defined, Highest, Instance, Lowest, Mentioned, Raised, Read, Sort, Type, Valid, in_work, sites};
 
 // ---------------------------------------------------------------- pieces
 
@@ -476,9 +476,10 @@ impl Ranks for Least {
 
 /// The level above, of a sort's sort: a sort names levels of its own
 /// block only.
-fn raise_level<L: Language>(question: Raised, level: Value, _: &mut Cx<L>) -> Got<Value> {
+fn raise_level<L: Language>(_: Raised, level: Value, cx: &mut Cx<L>) -> Got<Value> {
+    let root = in_work(cx)?.root;
     for (named, _) in parts(level)? {
-        if named.is_some_and(|named| named.root != question.within.root) {
+        if named.is_some_and(|named| named.root != root) {
             return Err(refuse("a sort names a level of another block"));
         }
     }
@@ -495,8 +496,8 @@ fn order_levels<L: Language>(_: AtMost, levels: (Value, Value), cx: &mut Cx<L>) 
 }
 
 /// A `Type` names a new site of its block: a level nobody writes.
-fn level_of_universe<L: Language>(question: LevelOf, _: Universe, _: &mut Cx<L>) -> Got<Term> {
-    let (instance, site) = site(question.within);
+fn level_of_universe<L: Language>(_: LevelOf, _: Universe, cx: &mut Cx<L>) -> Got<Term> {
+    let (instance, site) = site(cx)?;
     Ok(make(Level { instance, site }))
 }
 
@@ -530,7 +531,7 @@ fn check_levels<L: Language>(_: Valid, node: Term, cx: &mut Cx<L>) -> Got<Vec<St
         (_, Some(block)) => (block.cell, block.root, block.type_, None),
         _ => return Ok(Vec::new()),
     };
-    let question = Type { of: type_, expected: None, within: Within { block: cell, root } };
+    let question = Type { of: type_, expected: None };
     let expected = cx.value(type_);
     let typed: Vec<Type> = [Some(question), body.map(|body| question.of(body, Some(expected)))].into_iter().flatten().collect();
     let (mut facts, mut mentions) = (Vec::new(), Vec::new());

@@ -157,6 +157,10 @@ pub fn cases<E: Language, K: Language>() {
         Some(make(Found)),
     );
     program.block("pick : function (A: Type, x: A) -> A = fn A x. found", "pick", polymorphic(), Some(lambda(&["A", "x"], make(Found))));
+    println!("-- a search decides no blank: comparing is told so by context that flows down, and after it decides again");
+    let searched = || lambda(&["n"], apply(named("identity"), &[blank(), make(Found)]));
+    program.block("searched : function (n: Natural) -> Natural = fn n. identity _ found", "searched", function(&[("n", natural())], natural()), Some(searched()));
+    program.block("after : Natural = identity _ 3", "after", natural(), Some(apply(named("identity"), &[blank(), digits(3)])));
     println!("-- an elaborator that is wrong: the kernel refuses what it hands on");
     let backwards = || make(Backwards { function: apply(named("identity"), &[natural()]), argument: digits(3) });
     program.block("wrong : Natural = identity Natural 3, written with the two exchanged", "wrong", natural(), Some(backwards()));

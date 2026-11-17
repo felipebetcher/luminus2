@@ -325,11 +325,17 @@ fn choose_of_on(step: Step<Choose<Value>, On>) -> Value {
 
 // ------------------------------------------------------------ the questions
 
-/// The block in work, and its own reading.
+/// The block in work, and its own reading: a context that flows down to
+/// every question asked while the block is admitted or elaborated.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Within {
     pub block: Cell,
     pub root: Cell,
+}
+
+/// The block in work.
+pub fn in_work<L: Language>(cx: &mut Cx<L>) -> Got<Within> {
+    cx.context::<Within>().ok_or(refuse("no block is in work"))
 }
 
 /// The type of a term among the open variables, which fits the type
@@ -338,7 +344,6 @@ pub struct Within {
 pub struct Type {
     pub of: Term,
     pub expected: Option<Value>,
-    pub within: Within,
 }
 
 impl Type {
@@ -526,7 +531,6 @@ impl Question for IsSort {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Raised {
     pub level: Value,
-    pub within: Within,
 }
 
 impl Question for Raised {
@@ -714,18 +718,20 @@ fn admit<L: Language>(cx: &mut Cx<L>, node: Term, cell: Cell, root: Cell, type_:
             return Err(refuse("the cells of a block are its own"));
         }
     }
-    let question = Type { of: type_, expected: None, within: Within { block: cell, root } };
-    sort_of(cx, question)?;
-    let expected = cx.value(type_);
-    cx.tell(BlockOf { cell }, Block { type_: abstracted(type_, root).alone(), declared: body.is_none() })?;
-    if let Some(body) = body {
-        cx.ask(question.of(body, Some(expected)))?;
-    }
-    let found = cx.ask(Valid { block: node })?;
-    if let Some(body) = body {
-        cx.tell(Filled { cell }, make(Reading { body: abstracted(body, root).alone() }))?;
-    }
-    Ok(found)
+    cx.within(Some(Within { block: cell, root }), |cx| {
+        let question = Type { of: type_, expected: None };
+        sort_of(cx, question)?;
+        let expected = cx.value(type_);
+        cx.tell(BlockOf { cell }, Block { type_: abstracted(type_, root).alone(), declared: body.is_none() })?;
+        if let Some(body) = body {
+            cx.ask(question.of(body, Some(expected)))?;
+        }
+        let found = cx.ask(Valid { block: node })?;
+        if let Some(body) = body {
+            cx.tell(Filled { cell }, make(Reading { body: abstracted(body, root).alone() }))?;
+        }
+        Ok(found)
+    })
 }
 
 /// The type of a part that stands for a type: that it is one.
@@ -755,10 +761,10 @@ fn type_of_variable<L: Language>(_: Type, variable: Variable, cx: &mut Cx<L>) ->
 /// A mention of a block: of the block in work at its own reading, or of
 /// an admitted block at the reading one site longer. The reading is
 /// evaluated, not typed.
-fn type_of_read<L: Language>(question: Type, (read, reference): (Read<Term>, Reference), cx: &mut Cx<L>) -> Typed<Read<Asked<Type>>> {
+fn type_of_read<L: Language>(_: Type, (read, reference): (Read<Term>, Reference), cx: &mut Cx<L>) -> Typed<Read<Asked<Type>>> {
     let instance = cx.value(read.instance);
     let (root, path) = sites(instance)?;
-    let within = question.within;
+    let within = in_work(cx)?;
     if root != within.root {
         return Err(refuse("a block is read under a reading of another block"));
     }
@@ -854,9 +860,9 @@ fn type_of_choose<L: Language>(question: Type, chosen: Choose<Term>, cx: &mut Cx
 
 /// The sort of a sort is the sort one level above. The level is
 /// evaluated, not typed.
-fn type_of_sort<L: Language>(question: Type, sort: Sort<Term>, cx: &mut Cx<L>) -> Typed<Sort<Asked<Type>>> {
+fn type_of_sort<L: Language>(_: Type, sort: Sort<Term>, cx: &mut Cx<L>) -> Typed<Sort<Asked<Type>>> {
     let level = cx.value(sort.level);
-    let level = cx.ask(Raised { level, within: question.within })?;
+    let level = cx.ask(Raised { level })?;
     Ok((Sort { level: Asked::unasked(sort.level) }, make(Sort { level })))
 }
 
