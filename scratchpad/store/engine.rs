@@ -6,8 +6,8 @@
 //! parts, the engine evaluates a term, reads a value back, compares two
 //! values part by part and writes a term again. What is written is a term
 //! like any other. Variables and cells are the engine's own, because
-//! binding is. Computing is not a question: a `Step` says what a use comes
-//! to once what it uses was made, and is run when a value is made.
+//! binding is. Computing is a question like any other (`Unfold`): the
+//! step a value takes is what its rules answer.
 //!
 //! **One store.** Everything a language knows is the answer to a question
 //! (`Question`), kept in its context (`Cx`): one entry for each answer,
@@ -431,9 +431,6 @@ pub trait Pattern<H>: Copy + 'static {
     /// The kind it names.
     #[doc(hidden)]
     fn kind() -> Option<TypeId>;
-    /// The number of the kind it names, made the first time.
-    #[doc(hidden)]
-    fn number(core: &Core) -> Option<u16>;
     #[doc(hidden)]
     fn read(core: &Core, handle: H) -> Self;
 }
@@ -442,9 +439,6 @@ impl Pattern<Term> for Term {
     const NAME: &'static str = "anything";
     const ANY: bool = true;
     fn kind() -> Option<TypeId> {
-        None
-    }
-    fn number(_: &Core) -> Option<u16> {
         None
     }
     fn read(_: &Core, term: Term) -> Term {
@@ -458,9 +452,6 @@ impl Pattern<Value> for Value {
     fn kind() -> Option<TypeId> {
         None
     }
-    fn number(_: &Core) -> Option<u16> {
-        None
-    }
     fn read(_: &Core, value: Value) -> Value {
         value
     }
@@ -471,9 +462,6 @@ impl Pattern<Term> for Variable {
     const ANY: bool = false;
     fn kind() -> Option<TypeId> {
         Some(TypeId::of::<Variable>())
-    }
-    fn number(_: &Core) -> Option<u16> {
-        Some(VARIABLE)
     }
     fn read(_: &Core, term: Term) -> Variable {
         Variable { index: term.0.index() }
@@ -486,9 +474,6 @@ impl Pattern<Term> for Reference {
     fn kind() -> Option<TypeId> {
         Some(TypeId::of::<Reference>())
     }
-    fn number(_: &Core) -> Option<u16> {
-        Some(REFERENCE)
-    }
     fn read(_: &Core, term: Term) -> Reference {
         Reference { cell: Cell(term.0.index()) }
     }
@@ -499,9 +484,6 @@ impl Pattern<Value> for Free {
     const ANY: bool = false;
     fn kind() -> Option<TypeId> {
         Some(TypeId::of::<Free>())
-    }
-    fn number(_: &Core) -> Option<u16> {
-        Some(FREE)
     }
     fn read(_: &Core, value: Value) -> Free {
         Free { level: value.0.index() }
@@ -514,9 +496,6 @@ impl Pattern<Value> for Waiting {
     fn kind() -> Option<TypeId> {
         Some(TypeId::of::<Waiting>())
     }
-    fn number(_: &Core) -> Option<u16> {
-        Some(WAITING)
-    }
     fn read(_: &Core, value: Value) -> Waiting {
         Waiting { cell: Cell(value.0.index()) }
     }
@@ -527,9 +506,6 @@ impl<C: Kind<Term>> Pattern<Term> for C {
     const ANY: bool = false;
     fn kind() -> Option<TypeId> {
         Some(TypeId::of::<C>())
-    }
-    fn number(core: &Core) -> Option<u16> {
-        Some(core.terms.borrow_mut().number::<C>(C::NAME))
     }
     #[inline(always)]
     fn read(core: &Core, term: Term) -> C {
@@ -542,9 +518,6 @@ impl<C: Kind<Value>> Pattern<Value> for C {
     const ANY: bool = false;
     fn kind() -> Option<TypeId> {
         Some(TypeId::of::<C>())
-    }
-    fn number(core: &Core) -> Option<u16> {
-        Some(core.values.borrow_mut().number::<C>(C::NAME))
     }
     #[inline(always)]
     fn read(core: &Core, value: Value) -> C {
@@ -697,7 +670,6 @@ enum Undone {
     Kept(Term, Option<(Environment, Value)>),
 }
 
-type StepRun = Box<dyn Fn(&Core, &dyn Any, Value) -> Value>;
 
 /// A part of what a run shares, read and written by the engine's own
 /// functions on one thread. None of them holds what it read across a
@@ -737,8 +709,6 @@ pub struct Core {
     /// The cells and facts the answers being found read and found empty.
     empties: Shared<Vec<On>>,
     spare: Shared<Vec<Vec<Value>>>,
-    /// How a use of a kind steps, by the kind of what it uses.
-    steps: Vec<Vec<Option<StepRun>>>,
     scopes: Shared<Map<TypeId, Box<dyn Any>>>,
     /// The questions open, in every context.
     open: Flag<u32>,
@@ -774,7 +744,6 @@ impl Core {
             log: Shared::default(),
             empties: Shared::default(),
             spare: Shared::default(),
-            steps: Vec::new(),
             scopes: Shared::default(),
             open: Flag::new(0),
             frozen: Flag::new(false),
@@ -940,9 +909,6 @@ impl Makes for Value {
         construct.map::<Outline>(&mut measure);
         let mut waits = false;
         if let Some(used) = measure.used {
-            if let Some(step) = core.steps.get(kind as usize).and_then(|made| made.get(used.0.kind() as usize)).and_then(Option::as_ref) {
-                return step(core, &construct, used);
-            }
             waits = used.0.waits();
         }
         let kinds = core.values.borrow_mut();
@@ -1941,6 +1907,25 @@ impl<P: Pattern<Value>> Node<Value> for P {
     }
 }
 
+/// A value of a kind, and the part it uses of a kind: chosen before a
+/// rule that names the value's kind alone.
+impl<C: Kind<Value>, M: Pattern<Value>> Node<Value> for (C, M) {
+    const PRECISION: u8 = 3;
+    const NAMES: (&'static str, &'static str) = (C::NAME, M::NAME);
+    #[inline(always)]
+    fn names(core: &Core, subject: Value, kind: TypeId) -> bool {
+        kind == TypeId::of::<C>() && used_value(core, subject).is_some_and(|used| of_kind::<Value, M>(used.kind(core)))
+    }
+    fn may_name(kind: TypeId) -> bool {
+        kind == TypeId::of::<C>()
+    }
+    #[inline(always)]
+    fn read(core: &Core, subject: Value) -> (C, M) {
+        let used = used_value(core, subject).expect("the part a value uses");
+        (core.values.borrow().read(subject.0), M::read(core, used))
+    }
+}
+
 impl<A: Pattern<Value>, B: Pattern<Value>> Node<(Value, Value)> for (A, B) {
     const PRECISION: u8 = match (A::ANY, B::ANY) {
         (false, false) => 3,
@@ -1970,12 +1955,13 @@ fn used(core: &Core, term: Term) -> Option<Term> {
     }
 }
 
-/// The step a value whose used part is a weak head takes, where a rule
-/// says it takes one: a value is computed as far as its steps of
-/// construction go (`Step`), and what more it takes, such as opening a
-/// definition or a rule the program states, is this question, so it may
-/// read what it needs, be refused, wait, or decline. Every rule that
-/// answers must agree.
+/// The one step a value takes, where it takes one: calling a function,
+/// choosing a branch, opening a definition or a rule the program states.
+/// Before any rule, a variable a branch refined steps to what the branch
+/// knows of it, and a use whose used part is not a weak head steps that
+/// part; the rules see a use whose used part is a head. A rule may read
+/// what it needs, be refused, wait, or decline. Every rule that answers
+/// must agree.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Unfold {
     pub of: Value,
@@ -2332,8 +2318,6 @@ pub trait Rules<L: Language>: Copy + 'static {
         cx: &mut Cx<L>,
         joined: &mut Option<Q::Answer>,
     ) -> Got<()>;
-    #[doc(hidden)]
-    fn steps(self, steps: &mut Vec<StepRule>);
     /// Whether a rule of the question may name a subject of this kind.
     #[doc(hidden)]
     fn may_name<Q: Question>(self, kind: TypeId) -> bool;
@@ -2355,7 +2339,6 @@ impl<L: Language> Rules<L> for Nothing {
     fn every<Q: Question>(self, _: &Q, _: Q::Subject, _: TypeId, _: &mut Cx<L>, _: &mut Option<Q::Answer>) -> Got<()> {
         Ok(())
     }
-    fn steps(self, _: &mut Vec<StepRule>) {}
     fn may_name<Q: Question>(self, _: TypeId) -> bool {
         false
     }
@@ -2478,9 +2461,6 @@ impl<L: Language, Q: Question, N: Node<Q::Subject>, F: Copy + 'static, H: Hands<
         }
         Ok(())
     }
-    fn steps(self, steps: &mut Vec<StepRule>) {
-        self.rest.steps(steps)
-    }
     fn may_name<A: Question>(self, kind: TypeId) -> bool {
         (TypeId::of::<A>() == TypeId::of::<Q>() && N::may_name(kind)) || self.rest.may_name::<A>(kind)
     }
@@ -2516,53 +2496,8 @@ impl<L: Language, A: Rules<L>, B: Rules<L>> Rules<L> for Both<A, B> {
         self.0.every(question, subject, kind, cx, joined)?;
         self.1.every(question, subject, kind, cx, joined)
     }
-    fn steps(self, steps: &mut Vec<StepRule>) {
-        self.0.steps(steps);
-        self.1.steps(steps)
-    }
     fn may_name<Q: Question>(self, kind: TypeId) -> bool {
         self.0.may_name::<Q>(kind) || self.1.may_name::<Q>(kind)
-    }
-}
-
-/// How uses of a kind step, given to the engine.
-#[doc(hidden)]
-pub struct Steps<Rest> {
-    steps: fn() -> Vec<StepRule>,
-    rest: Rest,
-}
-
-impl<Rest: Copy> Clone for Steps<Rest> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-impl<Rest: Copy> Copy for Steps<Rest> {}
-
-impl<L: Language, Rest: Rules<L>> Rules<L> for Steps<Rest> {
-    const LISTED: &'static Listed = Rest::LISTED;
-    const SOUND: () = Rest::SOUND;
-    #[inline(always)]
-    fn answer<Q: Question>(self, precision: u8, question: &Q, subject: Q::Subject, kind: TypeId, cx: &mut Cx<L>) -> Option<Got<Q::Answer>> {
-        self.rest.answer(precision, question, subject, kind, cx)
-    }
-    #[inline(always)]
-    fn every<Q: Question>(
-        self,
-        question: &Q,
-        subject: Q::Subject,
-        kind: TypeId,
-        cx: &mut Cx<L>,
-        joined: &mut Option<Q::Answer>,
-    ) -> Got<()> {
-        self.rest.every(question, subject, kind, cx, joined)
-    }
-    fn steps(self, steps: &mut Vec<StepRule>) {
-        self.rest.steps(steps);
-        steps.extend((self.steps)());
-    }
-    fn may_name<Q: Question>(self, kind: TypeId) -> bool {
-        self.rest.may_name::<Q>(kind)
     }
 }
 
@@ -2622,10 +2557,6 @@ impl<L: Language, R: Rules<L>> App<L, R> {
         const { assert!(Q::BY_PARTS && matches!(Q::LAW, Law::One), "a rule hands back its piece only for a question that says so") };
         App { rules: Answer { function, rest: self.rules, of: PhantomData }, language: PhantomData }
     }
-    /// Gives the engine how uses of the language's kinds step.
-    pub fn steps(self, steps: fn() -> Vec<StepRule>) -> App<L, Steps<R>> {
-        App { rules: Steps { steps, rest: self.rules }, language: PhantomData }
-    }
 }
 
 impl<L, R: Copy> Clone for App<L, R> {
@@ -2653,19 +2584,9 @@ impl<L: Language, R: Rules<L>> Rules<L> for App<L, R> {
     ) -> Got<()> {
         self.rules.every(question, subject, kind, cx, joined)
     }
-    fn steps(self, steps: &mut Vec<StepRule>) {
-        self.rules.steps(steps)
-    }
     fn may_name<Q: Question>(self, kind: TypeId) -> bool {
         self.rules.may_name::<Q>(kind)
     }
-}
-
-/// How uses step in a language, for the engine.
-pub fn steps<L: Language>() -> Vec<StepRule> {
-    let mut steps = Vec::new();
-    rules::<L>().steps(&mut steps);
-    steps
 }
 
 // ---------------------------------------------------------------- the store
@@ -3024,6 +2945,14 @@ impl<L: Language> Cx<L> {
             let value = self.filled(filled.cell)?;
             return Ok(unsafe { std::mem::transmute_copy(&value) });
         }
+        if TypeId::of::<Q>() == TypeId::of::<Unfold>() {
+            // The engine's own part of a step comes before any rule's.
+            let unfold: Unfold = unsafe { std::mem::transmute_copy(&question) };
+            let value = force(core, unfold.of);
+            if let Some(stepped) = self.taken(value)? {
+                return Ok(unsafe { std::mem::transmute_copy(&Some(stepped)) });
+            }
+        }
         let (table, id) = self.entry_of(question)?;
         Ok(self.answers::<Q>(table).entries[id as usize].answer.clone().expect("an answer found"))
     }
@@ -3279,12 +3208,17 @@ impl<L: Language> Cx<L> {
         Ok(value)
     }
 
-    /// The one step a value takes, where it takes one: a use whose used
-    /// part is not a weak head takes the steps of that part, and one whose
-    /// part is takes what its rules say (`Unfold`).
-    pub fn step(&mut self, value: Value) -> Got<Option<Value>> {
+    /// The one step a value takes, where it takes one (`Unfold`).
+    fn step(&mut self, value: Value) -> Got<Option<Value>> {
+        let value = force(core(), value);
+        if self.unfolds(value) { self.ask(Unfold { of: value }) } else { self.taken(value) }
+    }
+
+    /// The engine's own part of a step, before any rule's: a variable a
+    /// branch refined steps to what the branch knows of it, and a use whose
+    /// used part is not a weak head takes the steps of that part.
+    fn taken(&mut self, value: Value) -> Got<Option<Value>> {
         let core = core();
-        let value = force(core, value);
         if value.0.kind() == FREE {
             let level = value.0.index();
             let known = self.scope.entries().get(level as usize).and_then(|entry| entry.known);
@@ -3299,10 +3233,7 @@ impl<L: Language> Cx<L> {
                 return Ok(Some((core.values.borrow().does(value.0.kind()).reuse)(core, value, head)));
             }
         }
-        if !self.unfolds(value) {
-            return Ok(None);
-        }
-        self.ask(Unfold { of: value })
+        Ok(None)
     }
 
     /// Whether a rule may say what a value of this kind steps to, kept for
@@ -3816,71 +3747,17 @@ impl<L: Language> Cx<L> {
     }
 }
 
-// ---------------------------------------------------------------- computing
-
-/// What a use comes to, once what it uses was made.
-#[derive(Clone, Copy)]
-pub struct Step<U, M> {
-    pub use_of: U,
-    pub made: M,
-}
-
-/// A rule of computing: it reads no state, only the pieces.
-pub struct StepRule {
-    kinds: fn(&Core) -> (u16, Option<u16>),
-    names: (&'static str, &'static str),
-    run: StepRun,
-}
-
-impl<U: Kind<Value>, M: Pattern<Value>> Step<U, M> {
-    pub fn rule(function: fn(Step<U, M>) -> Value) -> StepRule {
-        StepRule {
-            kinds: |core| (core.values.borrow_mut().number::<U>(U::NAME), M::number(core)),
-            names: (U::NAME, M::NAME),
-            run: Box::new(move |core, use_of, made| {
-                let use_of = *use_of.downcast_ref::<U>().expect("the use the rule is of");
-                function(Step { use_of, made: M::read(core, made) })
-            }),
-        }
-    }
-}
-
 // -------------------------------------------------------------- the engine
 
-/// What was wrong with the rules an engine was to be built with.
-#[derive(Debug)]
-pub struct Faults(pub Vec<String>);
-
-/// The pieces and how they compute. The languages are composed when the
-/// program is compiled; the engine is given how each use steps.
+/// The pieces, and the store a run makes of them. The languages are
+/// composed when the program is compiled.
 pub struct Engine {
     core: Box<Core>,
 }
 
 impl Engine {
-    /// An engine that computes by these rules. Two rules for one use of
-    /// one made kind are refused, and so is one that names no made kind.
-    pub fn new(steps: Vec<StepRule>) -> Result<Engine, Faults> {
-        let mut core = Box::new(Core::new());
-        let mut faults = Vec::new();
-        for step in steps {
-            match (step.kinds)(&core) {
-                (use_of, Some(made)) => {
-                    while core.steps.len() <= use_of as usize {
-                        core.steps.push(Vec::new());
-                    }
-                    let row = &mut core.steps[use_of as usize];
-                    while row.len() <= made as usize {
-                        row.push(None);
-                    }
-                    if row[made as usize].replace(step.run).is_some() {
-                        faults.push(format!("two rules step a `{}` of a `{}`", step.names.0, step.names.1));
-                    }
-                }
-                (_, None) => faults.push(format!("a rule steps a `{}` of anything: a step names what was made", step.names.0)),
-            }
-        }
-        if faults.is_empty() { Ok(Engine { core }) } else { Err(Faults(faults)) }
+    pub fn new() -> Engine {
+        Engine { core: Box::new(Core::new()) }
     }
 
     /// The engine, tuned so.

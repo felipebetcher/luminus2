@@ -27,7 +27,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use engine::{App, Body, Cell, Cx, Engine, Language, Rules, Step, Term, Value, asked, cell, make};
+use engine::{App, Body, Cell, Cx, Engine, Language, Rules, Term, asked, cell, make};
 #[cfg(twice)]
 use typing::Type;
 use typing::{Admit, Call, Defined, Flag, Function, FunctionType, Instance, Natural, Off, Read, Zero};
@@ -84,8 +84,7 @@ fn cases() {
 /// The engine, tuned as the environment says: `FORGET` gives no answer
 /// again, `LATEST` wakes the latest check first. No answer may change.
 fn engine() -> Engine {
-    let built = Engine::new(engine::steps::<Kernel>());
-    let built = built.unwrap_or_else(|faults| panic!("the rules are refused: {:?}", faults.0));
+    let built = Engine::new();
     let tuning = engine::Tuning {
         remember: std::env::var_os("FORGET").is_none(),
         latest_first: std::env::var_os("LATEST").is_some(),
@@ -123,15 +122,11 @@ impl Language for Twice {
 }
 
 fn the_faults() {
-    fn call_of_anything(step: Step<Call<Value>, Value>) -> Value {
-        step.made
-    }
     println!();
     println!("== RULES THAT CANNOT STAND are refused when the engine is built");
     #[cfg(twice)]
     engine().run(|| Cx::<Twice>::new().ask(typing::Admit { block: make(Zero) }).ok());
     println!("two rules that type a `zero` do not compile (rustc --cfg twice)");
-    println!("{}", Engine::new(vec![Step::rule(call_of_anything)]).err().map_or("built".to_string(), |faults| faults.0.join("; ")));
     engine().run(classes::shown_to_the_base::<Base>);
 }
 

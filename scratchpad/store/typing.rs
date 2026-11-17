@@ -31,7 +31,7 @@
 //! Time: a rule is O(its parts).
 
 use crate::engine::{
-    App, Asked, Asks, Body, Cell, Closure, Cx, Filled, Got, Kind, Language, Law, Parts, Phase, Question, Reference, Rules, refuse, Step, StepRule,
+    App, Asked, Asks, Body, Cell, Closure, Cx, Filled, Got, Kind, Language, Law, Parts, Phase, Question, Reference, Rules, refuse, Unfold,
     Stop, Term, Value, Variable, Waiting, alike, fresh, make, rewrite,
 };
 
@@ -316,24 +316,24 @@ impl<P: Phase> Kind<P> for Lowest {
 
 // --------------------------------------------------------------- computing
 
-fn call_of_function(step: Step<Call<Value>, Function<Value>>) -> Value {
-    step.made.body.given(step.use_of.argument)
+fn call_of_function<L: Language>(_: Unfold, (call, function): (Call<Value>, Function<Value>), _: &mut Cx<L>) -> Got<Option<Value>> {
+    Ok(Some(function.body.given(call.argument)))
 }
 
-fn match_of_zero(step: Step<Match<Value>, Zero>) -> Value {
-    step.use_of.zero
+fn match_of_zero<L: Language>(_: Unfold, (match_, _): (Match<Value>, Zero), _: &mut Cx<L>) -> Got<Option<Value>> {
+    Ok(Some(match_.zero))
 }
 
-fn match_of_successor(step: Step<Match<Value>, Successor<Value>>) -> Value {
-    step.use_of.successor.given(step.made.of)
+fn match_of_successor<L: Language>(_: Unfold, (match_, successor): (Match<Value>, Successor<Value>), _: &mut Cx<L>) -> Got<Option<Value>> {
+    Ok(Some(match_.successor.given(successor.of)))
 }
 
-fn choose_of_off(step: Step<Choose<Value>, Off>) -> Value {
-    step.use_of.off
+fn choose_of_off<L: Language>(_: Unfold, (choose, _): (Choose<Value>, Off), _: &mut Cx<L>) -> Got<Option<Value>> {
+    Ok(Some(choose.off))
 }
 
-fn choose_of_on(step: Step<Choose<Value>, On>) -> Value {
-    step.use_of.on
+fn choose_of_on<L: Language>(_: Unfold, (choose, _): (Choose<Value>, On), _: &mut Cx<L>) -> Got<Option<Value>> {
+    Ok(Some(choose.on))
 }
 
 // ------------------------------------------------------------ the questions
@@ -438,7 +438,7 @@ fn unfolded<L: Language>(cx: &mut Cx<L>, question: Equal, stop: Stop) -> Got<()>
         let mut stepped = false;
         for unfold_left in order {
             let side = if unfold_left { left } else { right };
-            if let Some(next) = cx.step(side)? {
+            if let Some(next) = cx.ask(Unfold { of: side })? {
                 if unfold_left { left = next } else { right = next }
                 stepped = true;
                 break;
@@ -1022,7 +1022,7 @@ fn type_of_statements<L: Language>(question: Type, statements: Statements<Term>,
 
 /// A sequence steps to the value of its last statement, its statements
 /// computed in a loop.
-fn unfold_statements<L: Language>(_: crate::engine::Unfold, statements: Statements<Value>, _: &mut Cx<L>) -> Got<Option<Value>> {
+fn unfold_statements<L: Language>(_: Unfold, statements: Statements<Value>, _: &mut Cx<L>) -> Got<Option<Value>> {
     Ok(statements.items.sequenced().last().copied())
 }
 
@@ -1113,7 +1113,7 @@ fn equal_reads_unfolding<L: Language>(question: Equal, reads: (Read<Value>, Read
 
 /// A mention of an admitted block steps to its body at the mention's
 /// reading, where every feature permits it to unfold.
-fn unfold_read<L: Language>(question: crate::engine::Unfold, read: Read<Value>, cx: &mut Cx<L>) -> Got<Option<Value>> {
+fn unfold_read<L: Language>(question: Unfold, read: Read<Value>, cx: &mut Cx<L>) -> Got<Option<Value>> {
     let Some(reading) = read.definition.is::<Reading<Value>>() else { return Ok(None) };
     if !cx.ask(Unfolds { read: question.of })? {
         return Ok(None);
@@ -1121,8 +1121,8 @@ fn unfold_read<L: Language>(question: crate::engine::Unfold, read: Read<Value>, 
     Ok(Some(reading.body.given(read.instance)))
 }
 
-/// How two values of the language are compared, where part by part is
-/// not the answer: the same in every language.
+/// How a value of the language computes, and how two are compared where
+/// part by part is not the answer: the same in every language.
 pub fn comparisons<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
     app.answer(equal_function_types)
         .answer(equal_functions)
@@ -1134,17 +1134,11 @@ pub fn comparisons<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules
         .answer(is_sort)
         .answer(base_sort)
         .answer(joined_sorts)
-}
-
-/// How the language computes.
-fn steps() -> Vec<StepRule> {
-    vec![
-        Step::rule(call_of_function),
-        Step::rule(match_of_zero),
-        Step::rule(match_of_successor),
-        Step::rule(choose_of_off),
-        Step::rule(choose_of_on),
-    ]
+        .answer(call_of_function)
+        .answer(match_of_zero)
+        .answer(match_of_successor)
+        .answer(choose_of_off)
+        .answer(choose_of_on)
 }
 
 /// Typing in the kernel: what is valid.
@@ -1169,5 +1163,4 @@ pub fn kernel<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> 
         .answer(unfold_statements)
         .answer(admit_defined)
         .answer(admit_declared)
-        .steps(steps)
 }
