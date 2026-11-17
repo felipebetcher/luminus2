@@ -16,8 +16,6 @@ Inductive only (allowed : step -> Prop) : prog -> Prop :=
   | only_put p b k : allowed (SPut p) -> only allowed b -> (forall r, only allowed (k r)) -> only allowed (Put p b k)
   | only_attempt b k : allowed SAttempt -> only allowed b -> (forall r, only allowed (k r)) -> only allowed (Attempt b k).
 
-Definition rescope (s : state) (c : pending) :=
-  State (facts s) (cells s) (at_scope c) (at_forces c) (open s) (remove_one c (waiting s)).
 
 Section Simulation.
 Variable improve : nat -> nat -> nat -> option nat.

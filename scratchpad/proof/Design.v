@@ -215,6 +215,10 @@ Definition rest (s : state) (f : nat) :=
   State (facts s) (cells s) (scope s) (forces s) (open s)
         (filter (fun c => negb (Nat.eqb (on c) f)) (waiting s)).
 
+(* A kept check is run again in the scope and contexts it was told in. *)
+Definition rescope (s : state) (c : pending) :=
+  State (facts s) (cells s) (at_scope c) (at_forces c) (open s) (remove_one c (waiting s)).
+
 Definition refused (r : result) := match r with Refused _ => true | Ok _ => false end.
 
 (* ------------------------------------------------------- running *)
@@ -303,13 +307,11 @@ with wake : state -> nat -> outcome -> state -> Prop :=
   | wake_none s f : woken s f = [] -> wake s f (Gives (Ok 0)) s
   | wake_some s f c s1 o s2 :
       In c (woken s f) ->
-      checked (State (facts s) (cells s) (at_scope c) (at_forces c) (open s) (remove_one c (waiting s)))
-              (of_question c) (told_answer c) (Gives (Ok 0)) s1 ->
+      checked (rescope s c) (of_question c) (told_answer c) (Gives (Ok 0)) s1 ->
       wake (restore s s1) f o s2 -> wake s f o s2
   | wake_refused s f c r s1 :
       In c (woken s f) ->
-      checked (State (facts s) (cells s) (at_scope c) (at_forces c) (open s) (remove_one c (waiting s)))
-              (of_question c) (told_answer c) (Gives r) s1 -> refused r = true -> wake s f (Gives r) (restore s s1).
+      checked (rescope s c) (of_question c) (told_answer c) (Gives r) s1 -> refused r = true -> wake s f (Gives r) (restore s s1).
 
 End Design.
 

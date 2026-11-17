@@ -1,0 +1,205 @@
+(* A limit only refuses, over the design, waking included.
+
+   The engine runs with a budget: one unit spent at each step of a
+   program, a question, a round, a check and a wake. Running out is the
+   stop `Bounded`, which no rule sees and which passes through every
+   continuation, attempt and extent.
+
+   `budget_only_refuses`: whatever the evaluator with a budget gives that
+   is not running out is what the design's run gives. So an answer given
+   within a budget is the answer of the run with none, and running out is
+   never an answer. Checks woken are run in the order they were kept: one
+   of the orders the design allows. *)
+From Stdlib Require Import List Arith Lia.
+From Proof Require Import Design.
+Import ListNotations.
+
+
+Inductive task := TRun (p : prog) | TAsk (q : question) | TRounds (q : nat) (a : option nat)
+                | TCheck (q a : nat) | TWake (f : nat).
+
+Section Budget.
+Variable improve : nat -> nat -> nat -> option nat.
+Variable final : nat -> nat -> bool.
+Variable rule : (nat -> option nat) -> nat -> prog.
+Variable declare : nat -> declared.
+
+Definition bounded (s : state) := Some (Stops Bounded, s).
+
+Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * state) :=
+  match n with
+  | 0 => bounded s
+  | S n =>
+      match t with
+      | TRun (Ret r) => Some (Gives r, s)
+      | TRun (Ask q k) =>
+          match go n (TAsk q) s with
+          | Some (Gives r, s1) => go n (TRun (k r)) s1
+          | Some (Stops x, s1) => Some (Stops x, s1)
+          | None => None
+          end
+      | TRun (Tell f v k) =>
+          match tell_fact improve s f v with
+          | None => go n (TRun (k (Refused 0))) s
+          | Some s1 =>
+              match go n (TWake f) s1 with
+              | Some (Gives (Ok 0), s2) => go n (TRun (k (Ok 0))) s2
+              | Some (Gives (Ok _), _) => None
+              | Some (Gives (Refused d), s2) => go n (TRun (k (Refused d))) s2
+              | Some (Stops _, s2) => bounded s2
+              | None => None
+              end
+          end
+      | TRun (Check q a k) =>
+          match go n (TCheck q a) s with
+          | Some (Gives (Ok 0), s1) => go n (TRun (k (Ok 0))) s1
+          | Some (Gives (Ok _), _) => None
+          | Some (Gives (Refused d), s1) => go n (TRun (k (Refused d))) s1
+          | Some (Stops x, s1) => Some (Stops x, s1)
+          | None => None
+          end
+      | TRun (Put p body k) =>
+          match enter p s with
+          | None => go n (TRun (k (Refused 0))) s
+          | Some s0 =>
+              match go n (TRun body) s0 with
+              | Some (Gives r, s1) => go n (TRun (k r)) (restore s s1)
+              | Some (Stops x, s1) => Some (Stops x, restore s s1)
+              | None => None
+              end
+          end
+      | TRun (Attempt body k) =>
+          match go n (TRun body) s with
+          | Some (Gives (Ok v), s1) => go n (TRun (k (Ok v))) s1
+          | Some (Gives (Refused d), s1) => go n (TRun (k (Refused d))) (undo s s1)
+          | Some (Stops x, s1) => Some (Stops x, undo s s1)
+          | None => None
+          end
+      | TAsk (Ruled q) =>
+          match find (open s) q with
+          | Some (Some a) => Some (Gives (Ok a), s)
+          | Some None => Some (Gives (Refused 0), s)
+          | None =>
+              match go n (TRounds q (assumed (declare q))) s with
+              | Some (Gives r, s1) =>
+                  Some (Gives (match r with Ok v => if passes (declare q) v then Ok v else Refused 0 | _ => r end),
+                        if refused r then undo s (closed s s1) else closed s s1)
+              | Some (Stops x, s1) => Some (Stops x, undo s (closed s s1))
+              | None => None
+              end
+          end
+      | TAsk q => reading improve final s q
+      | TRounds q a =>
+          match go n (TRun (rule (sealed_facts final s) q)) (opened q a s) with
+          | Some (Gives (Ok v), s1) =>
+              match a with
+              | Some x =>
+                  match join_of (declare q) x v with
+                  | Some y => if Nat.eqb y x then Some (Gives (Ok v), s1) else go n (TRounds q (Some y)) s
+                  | None => None
+                  end
+              | None => Some (Gives (Ok v), s1)
+              end
+          | Some (Gives r, s1) => Some (Gives r, s1)
+          | Some (Stops x, s1) => Some (Stops x, s1)
+          | None => None
+          end
+      | TCheck q a =>
+          match go n (TAsk (Ruled q)) s with
+          | Some (Gives (Ok b), s1) =>
+              Some (Gives (if (match join_of (declare q) b a with Some c => Nat.eqb c b | None => false end)
+                           then Ok 0 else Refused 0), s1)
+          | Some (Gives (Refused d), s1) => Some (Gives (Refused d), s1)
+          | Some (Stops (Waits f), _) => Some (Gives (Ok 0), keep s (Pending q a f (scope s) (forces s)))
+          | Some (Stops Bounded, s1) => Some (Stops Bounded, s1)
+          | None => None
+          end
+      | TWake f =>
+          match woken s f with
+          | [] => Some (Gives (Ok 0), s)
+          | c :: _ =>
+              match go n (TCheck (of_question c) (told_answer c)) (rescope s c) with
+              | Some (Gives (Ok 0), s1) => go n (TWake f) (restore s s1)
+              | Some (Gives (Ok _), _) => None
+              | Some (Gives (Refused d), s1) => Some (Gives (Refused d), restore s s1)
+              | Some (Stops _, s1) => bounded s1
+              | None => None
+              end
+          end
+      end
+  end.
+
+Definition holds (t : task) (s : state) (o : outcome) (s1 : state) : Prop :=
+  match t with
+  | TRun p => run improve final rule declare s p o s1
+  | TAsk q => asked improve final rule declare s q o s1
+  | TRounds q a => rounds improve final rule declare s q a o s1
+  | TCheck q a => checked improve final rule declare s q a o s1
+  | TWake f => wake improve final rule declare s f o s1
+  end.
+
+(* What the budget gives that is not running out is what the design gives. *)
+Ltac use IH := match goal with
+  | e : go _ _ _ = Some (?o, _) |- _ => apply (IH _ _ _ _ e); try discriminate end.
+
+Theorem budget_only_refuses :
+  forall n t s o s1, go n t s = Some (o, s1) -> o <> Stops Bounded -> holds t s o s1.
+Proof.
+  induction n as [|n IH]; intros t s o s1 E B; simpl in E.
+  - inversion E; subst. contradiction.
+  - destruct t as [p | q | q a | q a | f]; simpl.
+    + destruct p as [r | q k | f v k | q a k | p body k | body k].
+      * inversion E; subst. constructor.
+      * destruct (go n (TAsk q) s) as [[[r|x] s2]|] eqn:e; try discriminate.
+        -- eapply run_ask; [apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ E B)].
+        -- inversion E; subst. apply run_ask_stops. apply (IH _ _ _ _ e). auto.
+      * destruct (tell_fact improve s f v) as [s2|] eqn:t.
+        -- destruct (go n (TWake f) s2) as [[[[[|w]|d]|x] s3]|] eqn:e; try discriminate.
+           ++ eapply run_tell; eauto; [apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ E B)].
+           ++ eapply run_tell_wakes_refused; [eauto | apply (IH _ _ _ _ e); discriminate | reflexivity | apply (IH _ _ _ _ E B)].
+           ++ inversion E; subst. contradiction.
+        -- eapply run_tell_refused; eauto. apply (IH _ _ _ _ E B).
+      * destruct (go n (TCheck q a) s) as [[[[[|w]|d]|x] s2]|] eqn:e; try discriminate.
+        -- eapply run_check; [apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ E B)].
+        -- eapply run_check_refused; [apply (IH _ _ _ _ e); discriminate | auto | apply (IH _ _ _ _ E B)].
+        -- inversion E; subst. apply run_check_stops. apply (IH _ _ _ _ e). auto.
+      * destruct (enter p s) as [s0|] eqn:t.
+        -- destruct (go n (TRun body) s0) as [[[r|x] s2]|] eqn:e; try discriminate.
+           ++ eapply run_put; eauto; [apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ E B)].
+           ++ inversion E; subst. eapply run_put_stops; eauto. apply (IH _ _ _ _ e). auto.
+        -- eapply run_put_refused; eauto. apply (IH _ _ _ _ E B).
+      * destruct (go n (TRun body) s) as [[[[w|d]|x] s2]|] eqn:e; try discriminate.
+        -- eapply run_attempt_ok; [apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ E B)].
+        -- eapply run_attempt_refused; [apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ E B)].
+        -- inversion E; subst. apply run_attempt_stops. apply (IH _ _ _ _ e). auto.
+    + destruct q as [f v | f | q | | l | l | l | c |]; try (apply asked_here; exact E).
+      destruct (find (open s) q) as [[x|]|] eqn:o0.
+      * inversion E; subst. apply asked_cycle. auto.
+      * inversion E; subst. apply asked_cycle_refused. auto.
+      * destruct (go n (TRounds q (assumed (declare q))) s) as [[[r|x] s2]|] eqn:e; try discriminate.
+        -- inversion E; subst. apply asked_ruled; auto. apply (IH _ _ _ _ e). discriminate.
+        -- inversion E; subst. apply asked_ruled_stops; auto. apply (IH _ _ _ _ e). auto.
+    + destruct (go n (TRun (rule (sealed_facts final s) q)) (opened q a s)) as [[[[v|d]|x] s2]|] eqn:e; try discriminate.
+      * destruct a as [x|].
+        -- destruct (join_of (declare q) x v) as [y|] eqn:j; [| discriminate].
+           destruct (Nat.eqb y x) eqn:yx.
+           ++ inversion E; subst. apply Nat.eqb_eq in yx. subst. apply rounds_found; [apply (IH _ _ _ _ e); discriminate | auto].
+           ++ apply Nat.eqb_neq in yx. eapply rounds_again; [apply (IH _ _ _ _ e); discriminate | eauto | auto | apply (IH _ _ _ _ E B)].
+        -- inversion E; subst. apply rounds_found; [apply (IH _ _ _ _ e); discriminate | auto].
+      * inversion E; subst. apply rounds_found; [apply (IH _ _ _ _ e); discriminate | destruct a; auto].
+      * inversion E; subst. apply rounds_stops. apply (IH _ _ _ _ e). auto.
+    + destruct (go n (TAsk (Ruled q)) s) as [[[[b|d]|[f|]] s2]|] eqn:e; try discriminate.
+      * inversion E; subst. apply checked_now. apply (IH _ _ _ _ e). discriminate.
+      * inversion E; subst. apply checked_refused. apply (IH _ _ _ _ e). discriminate.
+      * inversion E; subst. eapply checked_kept. apply (IH _ _ _ _ e). discriminate.
+      * inversion E; subst. contradiction.
+    + destruct (woken s f) as [|c cs] eqn:w.
+      * inversion E; subst. apply wake_none. auto.
+      * assert (I : In c (woken s f)) by (rewrite w; left; auto).
+        destruct (go n (TCheck (of_question c) (told_answer c)) (rescope s c)) as [[[[[|v]|d]|x] s2]|] eqn:e; try discriminate.
+        -- eapply wake_some; [eauto | apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ E B)].
+        -- inversion E; subst. eapply wake_refused; [eauto | apply (IH _ _ _ _ e); discriminate | auto].
+        -- inversion E; subst. contradiction.
+Qed.
+
+End Budget.
