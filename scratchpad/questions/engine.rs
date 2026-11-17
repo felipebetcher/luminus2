@@ -2425,7 +2425,8 @@ impl<L: Language> Context<L> {
         let at = match self.remembered.iter().position(|(of, _)| *of == TypeId::of::<Q>()) {
             Some(at) => at,
             None => {
-                self.remembered.push((TypeId::of::<Q>(), Box::new(Remembered::<Q, L::Down, L::Found> { places: Vec::new(), filled: Vec::new() })));
+                self.remembered
+                    .push((TypeId::of::<Q>(), Box::new(Remembered::<Q, L::Down, L::Found> { places: Vec::new(), filled: Vec::new() })));
                 self.remembered.len() - 1
             }
         };

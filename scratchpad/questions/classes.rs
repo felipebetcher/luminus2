@@ -30,8 +30,8 @@ use std::rc::Rc;
 use crate::elaborator::Elaborates;
 use crate::elaborator::{Elaborate, Elaborated};
 use crate::engine::{
-    App, Asked, Beneath, Context, Free, Got, Has, Language, Numbered, Parts, Phase, Question, Rules, Scope, Shaped, Stop, Term,
-    Value, Variable, Waiting, Written, Wrote, fresh, make, no_rule, write,
+    App, Asked, Beneath, Context, Free, Got, Has, Language, Numbered, Parts, Phase, Question, Rules, Scope, Shaped, Stop, Term, Value,
+    Variable, Waiting, Written, Wrote, fresh, make, no_rule, write,
 };
 use crate::program::{Program, apply, digits, lambda, named, sort};
 
