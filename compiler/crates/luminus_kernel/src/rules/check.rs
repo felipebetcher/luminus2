@@ -56,7 +56,7 @@ pub struct Checkpoint<'s, U, P> {
     frame_taken: bool,
     frame_binder: Option<usize>,
     given_last: Vec<crate::rules::value::Local<U>>,
-    kept: crate::rules::extension::States,
+    kept: crate::rules::extension::StatesMark,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -138,7 +138,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             frame_taken: *frame_taken,
             frame_binder: *frame_binder,
             given_last: given_last.clone(),
-            kept: kept.saved(),
+            kept: kept.mark(),
         }
     }
 
@@ -174,11 +174,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.frame_taken = frame_taken;
         self.frame_binder = frame_binder;
         self.given_last = given_last;
-        self.kept = kept;
+        self.kept.back(kept);
     }
 
     /// Keeps what was done since a checkpoint.
-    pub fn commit(&mut self, _checkpoint: Checkpoint<'s, R::Unknown, R::Place>) {
+    pub fn commit(&mut self, checkpoint: Checkpoint<'s, R::Unknown, R::Place>) {
+        self.kept.keep(checkpoint.kept);
         self.state.region.commit();
     }
 

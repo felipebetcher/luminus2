@@ -562,7 +562,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A layout stopped at a value that is not known: kept for whoever
     /// asks what it waits on (`copies.rs`, `has_layout`).
     fn stuck_on(&mut self, value: Value<R::Unknown>) -> Option<Laid<R::Unknown>> {
-        if let Some(stuck) = &mut self.kept.of::<Kept<R::Unknown>>().stuck {
+        if self.asked()
+            && let Some(stuck) = &mut self.kept.of::<Kept<R::Unknown>>().stuck
+        {
             stuck.at.push(value);
         }
         None
@@ -570,7 +572,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a layout is being asked what it stops at.
     fn asked(&mut self) -> bool {
-        self.kept.of::<Kept<R::Unknown>>().stuck.is_some()
+        self.kept
+            .read::<Kept<R::Unknown>>()
+            .is_some_and(|kept| kept.stuck.is_some())
     }
 
     /// Runs `asking`, with each value a layout stops at meanwhile kept,

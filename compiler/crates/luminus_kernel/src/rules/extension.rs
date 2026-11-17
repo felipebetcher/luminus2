@@ -689,19 +689,37 @@ pub(crate) fn law<'a, 's: 'a, R: Run<'s> + 'a>() -> &'a Table<'s, R> {
 }
 
 /// What the extensions keep while a check runs: one state for each
-/// extension that asked for one, saved and restored with the check
-/// (`Check::checkpoint`). The core holds them and reads none: a state is
-/// found by its type, and an extension keeps that type to itself, so
-/// only the extension reaches what it keeps. O(the extensions that keep
-/// a state) to find one, and to save them.
+/// extension that asked for one. The core holds them and reads none: a
+/// state is found by its type, and an extension keeps that type to
+/// itself, so only the extension reaches what it keeps.
+///
+/// A checkpoint costs O(1): it copies nothing. A state is copied the
+/// first time it is reached to be written under a checkpoint, and put
+/// back where that checkpoint is rolled back, so the cost follows the
+/// states an attempt writes, never those the check holds. O(the
+/// extensions that keep a state) to find one.
 pub struct States {
     kept: Vec<Box<dyn Kept>>,
+    /// How many checkpoints are open.
+    depth: u32,
+    /// The depth each state was last copied at.
+    copied_at: Vec<u32>,
+    /// What each state written under a checkpoint held before, with the
+    /// depth of the checkpoint, the innermost last.
+    before: Vec<(u32, usize, Box<dyn Kept>)>,
+}
+
+/// Where the states stood when a checkpoint was taken.
+pub struct StatesMark {
+    depth: u32,
+    before: usize,
 }
 
 /// A state the core can copy without knowing what it is.
 trait Kept: std::any::Any {
     fn copied(&self) -> Box<dyn Kept>;
     fn opened(&mut self) -> &mut dyn std::any::Any;
+    fn read(&self) -> &dyn std::any::Any;
 }
 
 impl<S: Clone + 'static> Kept for S {
@@ -712,34 +730,95 @@ impl<S: Clone + 'static> Kept for S {
     fn opened(&mut self) -> &mut dyn std::any::Any {
         self
     }
+
+    fn read(&self) -> &dyn std::any::Any {
+        self
+    }
 }
 
 impl States {
     pub(crate) fn new() -> Self {
-        Self { kept: Vec::new() }
+        Self {
+            kept: Vec::new(),
+            depth: 0,
+            copied_at: Vec::new(),
+            before: Vec::new(),
+        }
     }
 
-    /// The state of the type asked, made empty where the check has none
-    /// yet.
+    fn found<S: 'static>(&self) -> Option<usize> {
+        self.kept.iter().position(|kept| (**kept).read().is::<S>())
+    }
+
+    /// The state of the type asked, to read: none where the check has
+    /// none yet.
+    pub(crate) fn read<S: 'static>(&self) -> Option<&S> {
+        let at = self.found::<S>()?;
+        (*self.kept[at]).read().downcast_ref()
+    }
+
+    /// The state of the type asked, to write, made empty where the
+    /// check has none yet. What it held is kept for the checkpoint in
+    /// work, the first time it is reached under it.
     pub(crate) fn of<S: Default + Clone + 'static>(&mut self) -> &mut S {
-        let found = self
-            .kept
-            .iter_mut()
-            .position(|kept| kept.opened().is::<S>());
-        let at = found.unwrap_or_else(|| {
+        let at = self.found::<S>().unwrap_or_else(|| {
             self.kept.push(Box::new(S::default()));
+            self.copied_at.push(0);
             self.kept.len() - 1
         });
+        if self.copied_at[at] < self.depth {
+            self.before
+                .push((self.depth, at, (*self.kept[at]).copied()));
+            self.copied_at[at] = self.depth;
+        }
         self.kept[at]
             .opened()
             .downcast_mut()
             .expect("the state found is of the type asked")
     }
 
-    /// The states as they stand, to come back to.
-    pub(crate) fn saved(&self) -> Self {
-        Self {
-            kept: self.kept.iter().map(|kept| (**kept).copied()).collect(),
+    /// Opens a checkpoint. O(1).
+    pub(crate) fn mark(&mut self) -> StatesMark {
+        let mark = StatesMark {
+            depth: self.depth,
+            before: self.before.len(),
+        };
+        self.depth += 1;
+        mark
+    }
+
+    /// Puts back what each state written since the mark held. O(the
+    /// states written since).
+    pub(crate) fn back(&mut self, mark: StatesMark) {
+        while self.before.len() > mark.before {
+            let (_, at, held) = self.before.pop().expect("more than the mark");
+            self.kept[at] = held;
+            self.copied_at[at] = mark.depth;
         }
+        for copied in &mut self.copied_at {
+            *copied = (*copied).min(mark.depth);
+        }
+        self.depth = mark.depth;
+    }
+
+    /// Keeps what was written since the mark: what a state held before
+    /// is that of the checkpoint around, where that one has none of its
+    /// own. O(the states written since).
+    pub(crate) fn keep(&mut self, mark: StatesMark) {
+        let written = self.before.split_off(mark.before);
+        for (_, at, held) in written {
+            let outer = mark.depth;
+            let has = self
+                .before
+                .iter()
+                .any(|(depth, other, _)| *depth == outer && *other == at);
+            if outer > 0 && !has {
+                self.before.push((outer, at, held));
+            }
+        }
+        for copied in &mut self.copied_at {
+            *copied = (*copied).min(mark.depth);
+        }
+        self.depth = mark.depth;
     }
 }
