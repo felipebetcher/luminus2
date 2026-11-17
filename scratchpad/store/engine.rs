@@ -29,8 +29,10 @@
 //!   scope and checked again when that is told. What still waits when an
 //!   `attempt` ends refuses it;
 //! - reading a record: the facts told while something was answered
-//!   (`told`), and the questions its rule asked, with their answers
-//!   (`asked`). A living record's facts are always in the store: undo
+//!   (`told`), and what a rule that answers part by part handed back of
+//!   each part (`parts`), so that an analysis that rides on typing reads,
+//!   by place, what typing asked of each part. A living record's facts
+//!   are always in the store: undo
 //!   drops facts and records together, so a record used again is only
 //!   linked to whoever asked.
 //! A cell is the engine's own told question (`Filled`), kept beside the
@@ -41,7 +43,8 @@
 //! in O(the parts read until they differ). A question is found in O(1)
 //! expected and checked in O(the variables and empty things it read); an
 //! answer found costs its rule and O(what it asked and told) to record.
-//! Space: an entry for each answer, and a word for each question it asked.
+//! Space: an entry for each answer, and a word for each part it handed
+//! back.
 
 use std::any::{Any, TypeId};
 use std::cell::{Cell as Flag, RefCell, UnsafeCell};
@@ -468,6 +471,7 @@ struct Store<C> {
 struct TermDoes {
     evaluate: fn(&Core, Piece, Environment) -> Value,
     rewrite: fn(&Rewriting, Piece, u32) -> Term,
+    used: fn(&Core, Piece) -> Option<Term>,
 }
 
 /// What the engine does with the values of a kind.
@@ -699,7 +703,7 @@ impl Makes for Term {
     fn made<C: Kind<Term>>(core: &Core, construct: C) -> Term {
         let kinds = core.terms.borrow_mut();
         let kind = kinds.number::<C>(C::NAME);
-        kinds.list[kind as usize].does.get_or_insert(TermDoes { evaluate: evaluate_kind::<C>, rewrite: rewrite_kind::<C> });
+        kinds.list[kind as usize].does.get_or_insert(TermDoes { evaluate: evaluate_kind::<C>, rewrite: rewrite_kind::<C>, used: used_term::<C> });
         if let Some(&piece) = kinds.store::<C>(kind).found.get(&construct) {
             return Term(piece);
         }
@@ -911,6 +915,29 @@ fn force_kind<C: Kind<Value>>(core: &Core, value: Value) -> Value {
     let mut forcing = Forcing { core, moved: false };
     let forced = construct.map::<Value>(&mut forcing);
     if forcing.moved { Value::made(core, forced) } else { value }
+}
+
+/// The part a term uses, where its kind names one.
+struct TermUsed(Option<Term>);
+
+impl Parts<Term, Outline> for TermUsed {
+    fn piece(&mut self, _: Term) -> Outline {
+        Outline
+    }
+    fn used(&mut self, piece: Term) -> Outline {
+        self.0 = Some(piece);
+        Outline
+    }
+    fn under(&mut self, _: Body) -> Outline {
+        Outline
+    }
+}
+
+fn used_term<C: Kind<Term>>(core: &Core, piece: Piece) -> Option<Term> {
+    let construct: C = core.terms.borrow().read(piece);
+    let mut used = TermUsed(None);
+    construct.map::<Outline>(&mut used);
+    used.0
 }
 
 fn used_kind<C: Kind<Value>>(core: &Core, piece: Piece) -> Option<Value> {
@@ -1267,14 +1294,15 @@ pub fn no_rule<Q: Question>(question: &Q) -> Stop {
 
 // ---------------------------------------------------------- the questions
 
-/// How the rules that name a subject's kinds answer a question.
+/// How the rules that name a subject's kinds answer a question. Neither
+/// depends on the order the rules were listed in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Law {
     /// The rule that names them most precisely; two that name the same
-    /// are refused when the engine is built.
+    /// do not compile.
     One,
-    /// Every rule that names them, in the order they were listed, each
-    /// answer joined to the ones before.
+    /// Every rule that names them, each answer joined to the others: the
+    /// join says the same whatever their order.
     Every,
 }
 
@@ -1285,9 +1313,15 @@ pub trait Question: Clone + Eq + Hash + 'static {
     /// What the question is about; a rule is chosen by its kind. A
     /// question about nothing (`()`) is answered only by being told.
     type Subject: Subject;
-    /// What a rule does, as a verb: `two rules type a ...`.
-    const VERB: &'static str = "answer";
+    /// Its name, one in the program: what two rules are told apart by, and
+    /// what it is known by beyond one run.
+    const NAME: &'static str;
+    /// What a rule does, as a verb, for what the engine says.
+    const VERB: &'static str = Self::NAME;
     const LAW: Law = Law::One;
+    /// Whether a rule hands back its piece with what asking about each
+    /// part gave (`App::by_parts`), so that no part goes unanswered.
+    const BY_PARTS: bool = false;
     fn subject(&self) -> Self::Subject;
     /// The answer where no rule names the subject's kind.
     fn otherwise<L: Language>(self, _: &mut Cx<L>) -> Got<Self::Answer> {
@@ -1297,10 +1331,17 @@ pub trait Question: Clone + Eq + Hash + 'static {
     fn answered<L: Language>(&self, _: &Self::Answer, _: &mut Cx<L>) -> Got<()> {
         Ok(())
     }
-    /// One answer of two given to the question: told twice, or by two
-    /// rules of the law `Every`. Two that differ are refused.
+    /// One answer of two given to the question: told twice, given by two
+    /// rules of the law `Every`, or found again around a cycle. Two that
+    /// differ are refused.
     fn join(first: Self::Answer, second: Self::Answer) -> Got<Self::Answer> {
         if first == second { Ok(first) } else { Err(Stop::Wrong("two answers given to one question differ")) }
+    }
+    /// What the question assumes of itself where answering it asks it
+    /// again: the least answer, from which the answer is found again until
+    /// joining what was found changes nothing. None refuses the cycle.
+    fn assumed(&self) -> Option<Self::Answer> {
+        None
     }
 }
 
@@ -1310,10 +1351,10 @@ pub trait Subject: Copy + 'static {
     /// Whether the question is answered only by being told.
     #[doc(hidden)]
     const TOLD: bool = false;
-    /// The kinds that choose the rule: of the piece, or of the left and
-    /// the right of two.
+    /// The kind that chooses the rule: of the piece, or of the left of
+    /// two.
     #[doc(hidden)]
-    fn kinds(self, core: &Core) -> (TypeId, TypeId);
+    fn kind(self, core: &Core) -> TypeId;
     /// The subject with every cell filled since it was made read through.
     #[doc(hidden)]
     fn forced(self, core: &Core) -> Self;
@@ -1329,8 +1370,8 @@ pub trait Subject: Copy + 'static {
 
 impl Subject for () {
     const TOLD: bool = true;
-    fn kinds(self, _: &Core) -> (TypeId, TypeId) {
-        (TypeId::of::<()>(), TypeId::of::<()>())
+    fn kind(self, _: &Core) -> TypeId {
+        TypeId::of::<()>()
     }
     fn forced(self, _: &Core) {}
     fn name(self, _: &Core) -> &'static str {
@@ -1340,8 +1381,8 @@ impl Subject for () {
 
 impl Subject for Term {
     #[inline(always)]
-    fn kinds(self, core: &Core) -> (TypeId, TypeId) {
-        (core.terms.borrow().list[self.0.kind() as usize].of, TypeId::of::<()>())
+    fn kind(self, core: &Core) -> TypeId {
+        core.terms.borrow().list[self.0.kind() as usize].of
     }
     #[inline(always)]
     fn forced(self, _: &Core) -> Term {
@@ -1358,8 +1399,8 @@ impl Subject for Term {
 
 impl Subject for Value {
     #[inline(always)]
-    fn kinds(self, core: &Core) -> (TypeId, TypeId) {
-        (core.values.borrow().list[self.0.kind() as usize].of, TypeId::of::<()>())
+    fn kind(self, core: &Core) -> TypeId {
+        core.values.borrow().list[self.0.kind() as usize].of
     }
     #[inline(always)]
     fn forced(self, core: &Core) -> Value {
@@ -1376,8 +1417,8 @@ impl Subject for Value {
 
 impl Subject for (Value, Value) {
     #[inline(always)]
-    fn kinds(self, core: &Core) -> (TypeId, TypeId) {
-        (self.0.kinds(core).0, self.1.kinds(core).0)
+    fn kind(self, core: &Core) -> TypeId {
+        self.0.kind(core)
     }
     #[inline(always)]
     fn forced(self, core: &Core) -> (Value, Value) {
@@ -1393,26 +1434,34 @@ impl Subject for (Value, Value) {
 }
 
 /// What a rule names in place of its subject: a piece of one kind, the
-/// handle for a piece of any kind, or two of these for two values.
+/// handle for a piece of any kind, a term of one kind and the kind of the
+/// part it uses, or two of these for two values. A rule that names more
+/// is asked first.
 pub trait Node<S: Subject>: Copy + 'static {
-    /// How much it names: both kinds of two, or the one kind (3), the left
-    /// only (2), the right only (1), nothing (0). A rule that names more is
-    /// asked first.
+    /// How much it names: two kinds (3), one kind, or the left of two (2),
+    /// the right of two (1), nothing (0).
     #[doc(hidden)]
     const PRECISION: u8;
     #[doc(hidden)]
     const NAMES: (&'static str, &'static str);
+    /// Whether it names the subject, whose first kind is `kind`.
     #[doc(hidden)]
-    fn kinds() -> (Option<TypeId>, Option<TypeId>);
+    fn names(core: &Core, subject: S, kind: TypeId) -> bool;
     #[doc(hidden)]
     fn read(core: &Core, subject: S) -> Self;
 }
 
+#[inline(always)]
+fn of_kind<H, P: Pattern<H>>(kind: TypeId) -> bool {
+    P::kind().is_none_or(|named| named == kind)
+}
+
 impl<P: Pattern<Term>> Node<Term> for P {
-    const PRECISION: u8 = if P::ANY { 0 } else { 3 };
+    const PRECISION: u8 = if P::ANY { 0 } else { 2 };
     const NAMES: (&'static str, &'static str) = (P::NAME, "");
-    fn kinds() -> (Option<TypeId>, Option<TypeId>) {
-        (P::kind(), None)
+    #[inline(always)]
+    fn names(_: &Core, _: Term, kind: TypeId) -> bool {
+        of_kind::<Term, P>(kind)
     }
     #[inline(always)]
     fn read(core: &Core, subject: Term) -> P {
@@ -1420,11 +1469,28 @@ impl<P: Pattern<Term>> Node<Term> for P {
     }
 }
 
+/// A term of a kind, and the part it uses of a kind: chosen before a rule
+/// that names the term's kind alone.
+impl<C: Kind<Term>, M: Pattern<Term>> Node<Term> for (C, M) {
+    const PRECISION: u8 = 3;
+    const NAMES: (&'static str, &'static str) = (C::NAME, M::NAME);
+    #[inline(always)]
+    fn names(core: &Core, subject: Term, kind: TypeId) -> bool {
+        kind == TypeId::of::<C>() && used(core, subject).is_some_and(|used| of_kind::<Term, M>(used.kind(core)))
+    }
+    #[inline(always)]
+    fn read(core: &Core, subject: Term) -> (C, M) {
+        let used = used(core, subject).expect("the part a term uses");
+        (core.terms.borrow().read(subject.0), M::read(core, used))
+    }
+}
+
 impl<P: Pattern<Value>> Node<Value> for P {
-    const PRECISION: u8 = if P::ANY { 0 } else { 3 };
+    const PRECISION: u8 = if P::ANY { 0 } else { 2 };
     const NAMES: (&'static str, &'static str) = (P::NAME, "");
-    fn kinds() -> (Option<TypeId>, Option<TypeId>) {
-        (P::kind(), None)
+    #[inline(always)]
+    fn names(_: &Core, _: Value, kind: TypeId) -> bool {
+        of_kind::<Value, P>(kind)
     }
     #[inline(always)]
     fn read(core: &Core, subject: Value) -> P {
@@ -1440,8 +1506,9 @@ impl<A: Pattern<Value>, B: Pattern<Value>> Node<(Value, Value)> for (A, B) {
         (true, true) => 0,
     };
     const NAMES: (&'static str, &'static str) = (A::NAME, B::NAME);
-    fn kinds() -> (Option<TypeId>, Option<TypeId>) {
-        (A::kind(), B::kind())
+    #[inline(always)]
+    fn names(core: &Core, subject: (Value, Value), kind: TypeId) -> bool {
+        of_kind::<Value, A>(kind) && (B::ANY || of_kind::<Value, B>(subject.1.kind(core)))
     }
     #[inline(always)]
     fn read(core: &Core, subject: (Value, Value)) -> (A, B) {
@@ -1449,10 +1516,12 @@ impl<A: Pattern<Value>, B: Pattern<Value>> Node<(Value, Value)> for (A, B) {
     }
 }
 
-/// Whether a rule that names these kinds is one for the subject's kinds.
-#[inline(always)]
-fn named((left, right): (Option<TypeId>, Option<TypeId>), (kind, other): (TypeId, TypeId)) -> bool {
-    left.is_none_or(|left| left == kind) && right.is_none_or(|right| right == other)
+/// The part a term uses, where it has one.
+fn used(core: &Core, term: Term) -> Option<Term> {
+    match term.0.kind() {
+        VARIABLE | REFERENCE => None,
+        kind => (core.terms.borrow().does(kind).used)(core, term.0),
+    }
 }
 
 /// A cell, as a question: what fills it. Told once.
@@ -1464,51 +1533,257 @@ pub struct Filled {
 impl Question for Filled {
     type Answer = Value;
     type Subject = ();
+    const NAME: &'static str = "filled";
     fn subject(&self) {}
+}
+
+// ------------------------------------------------------------ the parts
+
+/// A part of a piece, as a rule that answers part by part hands it back:
+/// the part, and what was asked of it with its answer, or nothing where
+/// the rule says it asks nothing of it. Only asking (`Cx::part`) and
+/// `unasked` make one.
+pub struct Asked<Q: Question> {
+    part: Term,
+    asked: Option<(Q, Q::Answer)>,
+    entry: u32,
+}
+
+impl<Q: Question> Asked<Q> {
+    /// A part the rule asks nothing of: one it evaluates, or a cell it
+    /// reads.
+    pub fn unasked(part: Term) -> Asked<Q> {
+        Asked { part, asked: None, entry: NONE }
+    }
+    /// What was asked of the part.
+    pub fn question(&self) -> Got<Q> {
+        self.asked.as_ref().map(|(question, _)| question.clone()).ok_or(Stop::Wrong("nothing was asked of the part"))
+    }
+    pub fn answer(&self) -> Got<Q::Answer> {
+        self.asked.as_ref().map(|(_, answer)| answer.clone()).ok_or(Stop::Wrong("nothing was asked of the part"))
+    }
+}
+
+impl<Q: Question + Copy> Clone for Asked<Q>
+where
+    Q::Answer: Copy,
+{
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<Q: Question + Copy> Copy for Asked<Q> where Q::Answer: Copy {}
+impl<Q: Question> PartialEq for Asked<Q> {
+    fn eq(&self, other: &Self) -> bool {
+        self.part == other.part && self.entry == other.entry
+    }
+}
+impl<Q: Question> Eq for Asked<Q> {}
+impl<Q: Question> Hash for Asked<Q> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        (self.part, self.entry).hash(state)
+    }
+}
+
+impl<Q: Question + Copy> Phase for Asked<Q>
+where
+    Q::Answer: Copy,
+{
+    type Under = Asked<Q>;
+}
+
+/// What a rule that answers part by part names: its piece, which it hands
+/// back with each part asked (`Handed`).
+pub trait Pieced<Q: Question>: Node<Term> {
+    type Handed: Copy;
+    /// Whether each part handed back stands where the piece has it; the
+    /// entries of what was asked of each, in order, are pushed.
+    #[doc(hidden)]
+    fn stands(self, handed: &Self::Handed, entries: &mut Vec<u32>) -> bool;
+    /// The piece with each part as the record says it was asked: none
+    /// where the record has another number of parts.
+    #[doc(hidden)]
+    fn rebuild(self, entries: &[u32], asked: &dyn Fn(u32) -> (Q, Q::Answer)) -> Option<Self::Handed>;
+}
+
+/// The terms of the parts of a piece, in the order its kind names them.
+struct PartsOf<'p>(&'p mut Vec<Term>);
+
+impl Parts<Term, Outline> for PartsOf<'_> {
+    fn piece(&mut self, piece: Term) -> Outline {
+        self.0.push(piece);
+        Outline
+    }
+    fn under(&mut self, body: Body) -> Outline {
+        self.0.push(body.0);
+        Outline
+    }
+}
+
+/// Each part handed back, against the terms of the piece.
+struct Standing<'s, Q: Question> {
+    terms: std::slice::Iter<'s, Term>,
+    entries: &'s mut Vec<u32>,
+    stands: bool,
+    of: PhantomData<Q>,
+}
+
+impl<Q: Question + Copy> Parts<Asked<Q>, Outline> for Standing<'_, Q>
+where
+    Q::Answer: Copy,
+{
+    fn piece(&mut self, asked: Asked<Q>) -> Outline {
+        self.stands &= self.terms.next() == Some(&asked.part);
+        self.entries.push(asked.entry);
+        Outline
+    }
+    fn under(&mut self, asked: Asked<Q>) -> Outline {
+        self.piece(asked)
+    }
+}
+
+/// Each part of a piece, as the record says it was asked.
+struct Rebuilding<'r, Q: Question> {
+    entries: std::slice::Iter<'r, u32>,
+    asked: &'r dyn Fn(u32) -> (Q, Q::Answer),
+    whole: bool,
+}
+
+impl<Q: Question + Copy> Parts<Term, Asked<Q>> for Rebuilding<'_, Q>
+where
+    Q::Answer: Copy,
+{
+    fn piece(&mut self, part: Term) -> Asked<Q> {
+        match self.entries.next() {
+            Some(&NONE) => Asked::unasked(part),
+            Some(&entry) => Asked { part, asked: Some((self.asked)(entry)), entry },
+            None => {
+                self.whole = false;
+                Asked::unasked(part)
+            }
+        }
+    }
+    fn under(&mut self, body: Body) -> Asked<Q> {
+        self.piece(body.0)
+    }
+}
+
+impl<Q: Question + Copy, C: Kind<Term>> Pieced<Q> for C
+where
+    Q::Answer: Copy,
+{
+    type Handed = C::In<Asked<Q>>;
+    fn stands(self, handed: &Self::Handed, entries: &mut Vec<u32>) -> bool {
+        let mut terms = Vec::new();
+        self.map::<Outline>(&mut PartsOf(&mut terms));
+        let mut standing = Standing { terms: terms.iter(), entries, stands: true, of: PhantomData };
+        handed.map::<Outline>(&mut standing);
+        standing.stands && standing.terms.next().is_none()
+    }
+    fn rebuild(self, entries: &[u32], asked: &dyn Fn(u32) -> (Q, Q::Answer)) -> Option<Self::Handed> {
+        let mut rebuilding = Rebuilding { entries: entries.iter(), asked, whole: true };
+        let handed = self.map::<Asked<Q>>(&mut rebuilding);
+        (rebuilding.whole && rebuilding.entries.next().is_none()).then_some(handed)
+    }
+}
+
+impl<Q: Question + Copy, C: Kind<Term>, M: Pattern<Term>> Pieced<Q> for (C, M)
+where
+    Q::Answer: Copy,
+{
+    type Handed = C::In<Asked<Q>>;
+    fn stands(self, handed: &Self::Handed, entries: &mut Vec<u32>) -> bool {
+        self.0.stands(handed, entries)
+    }
+    fn rebuild(self, entries: &[u32], asked: &dyn Fn(u32) -> (Q, Q::Answer)) -> Option<Self::Handed> {
+        self.0.rebuild(entries, asked)
+    }
+}
+
+impl<Q: Question> Pieced<Q> for Variable {
+    type Handed = Variable;
+    fn stands(self, _: &Variable, _: &mut Vec<u32>) -> bool {
+        true
+    }
+    fn rebuild(self, entries: &[u32], _: &dyn Fn(u32) -> (Q, Q::Answer)) -> Option<Variable> {
+        entries.is_empty().then_some(self)
+    }
 }
 
 // --------------------------------------------------------------- the rules
 
-/// A rule as the engine lists it, to refuse two that cannot stand.
+/// The rules a language lists, as a constant: what refuses two that
+/// answer one question for the same kinds when the program is compiled.
 #[doc(hidden)]
-pub struct Listed {
-    question: TypeId,
-    verb: &'static str,
-    every: bool,
-    kinds: (Option<TypeId>, Option<TypeId>),
-    names: (&'static str, &'static str),
+pub enum Listed {
+    Nothing,
+    Rule { question: &'static str, every: bool, names: (&'static str, &'static str), rest: &'static Listed },
+    Both(&'static Listed, &'static Listed),
+}
+
+const fn same(left: &str, right: &str) -> bool {
+    let (left, right) = (left.as_bytes(), right.as_bytes());
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut at = 0;
+    while at < left.len() {
+        if left[at] != right[at] {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// Whether the list holds a rule of the law `One` for this question and
+/// these kinds.
+const fn lists(list: &Listed, question: &str, names: (&str, &str)) -> bool {
+    match list {
+        Listed::Nothing => false,
+        Listed::Rule { question: other, every, names: named, rest } => {
+            (!*every && same(other, question) && same(named.0, names.0) && same(named.1, names.1)) || lists(rest, question, names)
+        }
+        Listed::Both(left, right) => lists(left, question, names) || lists(right, question, names),
+    }
+}
+
+/// Whether a rule of the right list answers what one of the left does.
+const fn overlaps(left: &Listed, right: &Listed) -> bool {
+    match right {
+        Listed::Nothing => false,
+        Listed::Rule { question, every, names, rest } => (!*every && lists(left, question, *names)) || overlaps(left, rest),
+        Listed::Both(first, second) => overlaps(left, first) || overlaps(left, second),
+    }
 }
 
 /// The functions a language was given, as a list in its type: each rule
 /// a plain function, an item of its own type that takes no room. A rule of
 /// another question is a comparison of two constants, gone when compiled.
 pub trait Rules<L: Language>: Copy + 'static {
-    /// The answer of the first rule of this precision that names the
-    /// subject's kinds, where one does.
     #[doc(hidden)]
-    fn answer<Q: Question>(
-        self,
-        precision: u8,
-        question: &Q,
-        subject: Q::Subject,
-        kinds: (TypeId, TypeId),
-        cx: &mut Cx<L>,
-    ) -> Option<Got<Q::Answer>>;
-    /// Every rule that names the subject's kinds, in the order listed,
-    /// each answer joined into `joined`.
+    const LISTED: &'static Listed;
+    /// Evaluated where the language is used: it does not compile where two
+    /// rules answer one question of the law `One` for the same kinds.
+    #[doc(hidden)]
+    const SOUND: ();
+    /// The answer of the first rule of this precision that names the
+    /// subject, where one does.
+    #[doc(hidden)]
+    fn answer<Q: Question>(self, precision: u8, question: &Q, subject: Q::Subject, kind: TypeId, cx: &mut Cx<L>) -> Option<Got<Q::Answer>>;
+    /// Every rule that names the subject, each answer joined into
+    /// `joined`.
     #[doc(hidden)]
     fn every<Q: Question>(
         self,
         question: &Q,
         subject: Q::Subject,
-        kinds: (TypeId, TypeId),
+        kind: TypeId,
         cx: &mut Cx<L>,
         joined: &mut Option<Q::Answer>,
     ) -> Got<()>;
     #[doc(hidden)]
     fn steps(self, steps: &mut Vec<StepRule>);
-    #[doc(hidden)]
-    fn listed(self, list: &mut Vec<Listed>);
 }
 
 /// No rule.
@@ -1517,93 +1792,138 @@ pub trait Rules<L: Language>: Copy + 'static {
 pub struct Nothing;
 
 impl<L: Language> Rules<L> for Nothing {
+    const LISTED: &'static Listed = &Listed::Nothing;
+    const SOUND: () = ();
     #[inline(always)]
-    fn answer<Q: Question>(self, _: u8, _: &Q, _: Q::Subject, _: (TypeId, TypeId), _: &mut Cx<L>) -> Option<Got<Q::Answer>> {
+    fn answer<Q: Question>(self, _: u8, _: &Q, _: Q::Subject, _: TypeId, _: &mut Cx<L>) -> Option<Got<Q::Answer>> {
         None
     }
     #[inline(always)]
-    fn every<Q: Question>(self, _: &Q, _: Q::Subject, _: (TypeId, TypeId), _: &mut Cx<L>, _: &mut Option<Q::Answer>) -> Got<()> {
+    fn every<Q: Question>(self, _: &Q, _: Q::Subject, _: TypeId, _: &mut Cx<L>, _: &mut Option<Q::Answer>) -> Got<()> {
         Ok(())
     }
     fn steps(self, _: &mut Vec<StepRule>) {}
-    fn listed(self, _: &mut Vec<Listed>) {}
 }
 
-/// A rule that answers a question `Q` for the pieces `N` names.
+/// How a rule hands back what it found: its answer whole, or its piece
+/// with each part asked and its answer.
 #[doc(hidden)]
-pub struct Answer<Q, N, F, Rest> {
+pub trait Hands<L: Language, Q: Question, N: Node<Q::Subject>, F>: Copy + 'static {
+    fn run(function: F, question: Q, subject: Q::Subject, cx: &mut Cx<L>) -> Got<Q::Answer>;
+}
+
+/// A rule that answers whole.
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct Whole;
+
+/// A rule that hands back its piece, each part asked.
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct ByParts;
+
+impl<L: Language, Q: Question, N: Node<Q::Subject>, F: Fn(Q, N, &mut Cx<L>) -> Got<Q::Answer>> Hands<L, Q, N, F> for Whole {
+    #[inline(always)]
+    fn run(function: F, question: Q, subject: Q::Subject, cx: &mut Cx<L>) -> Got<Q::Answer> {
+        function(question, N::read(core(), subject), cx)
+    }
+}
+
+impl<L: Language, Q: Question<Subject = Term>, N: Pieced<Q>, F: Fn(Q, N, &mut Cx<L>) -> Got<(N::Handed, Q::Answer)>> Hands<L, Q, N, F>
+    for ByParts
+{
+    #[inline(always)]
+    fn run(function: F, question: Q, subject: Term, cx: &mut Cx<L>) -> Got<Q::Answer> {
+        let piece = N::read(core(), subject);
+        let (handed, answer) = function(question, piece, cx)?;
+        if !piece.stands(&handed, &mut cx.handed) {
+            return Err(Stop::Wrong("a rule handed back a part where its piece has another"));
+        }
+        Ok(answer)
+    }
+}
+
+/// A rule that answers a question `Q` for the pieces `N` names, handing
+/// back what it found as `H` says.
+#[doc(hidden)]
+pub struct Answer<Q, N, F, H, Rest> {
     function: F,
     rest: Rest,
-    of: PhantomData<fn(Q, N)>,
+    of: PhantomData<fn(Q, N, H)>,
 }
 
-impl<Q, N, F: Copy, Rest: Copy> Clone for Answer<Q, N, F, Rest> {
+impl<Q, N, F: Copy, H, Rest: Copy> Clone for Answer<Q, N, F, H, Rest> {
     fn clone(&self) -> Self {
         *self
     }
 }
-impl<Q, N, F: Copy, Rest: Copy> Copy for Answer<Q, N, F, Rest> {}
+impl<Q, N, F: Copy, H, Rest: Copy> Copy for Answer<Q, N, F, H, Rest> {}
 
-impl<Q: Question, N: Node<Q::Subject>, F: Copy + 'static, Rest: Copy + 'static> Answer<Q, N, F, Rest> {
-    /// This rule's answer, where it is for the question asked and names
-    /// the subject's kinds.
+impl<Q: Question, N: Node<Q::Subject>, F: Copy + 'static, H, Rest: Copy + 'static> Answer<Q, N, F, H, Rest> {
+    /// This rule's answer to the question asked, which the caller found
+    /// to be `Q`.
     #[inline(always)]
     fn run<L: Language, A: Question>(self, question: &A, subject: A::Subject, cx: &mut Cx<L>) -> Got<A::Answer>
     where
-        F: Fn(Q, N, &mut Cx<L>) -> Got<Q::Answer>,
+        H: Hands<L, Q, N, F>,
     {
         // The caller found the two questions one type: their type ids are
         // equal, and so are their subjects and answers.
         let question: &Q = unsafe { &*(question as *const A as *const Q) };
         let subject: Q::Subject = unsafe { std::mem::transmute_copy(&subject) };
-        let answer = std::mem::ManuallyDrop::new((self.function)(question.clone(), N::read(core(), subject), cx));
+        let answer = std::mem::ManuallyDrop::new(H::run(self.function, question.clone(), subject, cx));
         unsafe { std::mem::transmute_copy(&*answer) }
     }
 }
 
-impl<L: Language, Q: Question, N: Node<Q::Subject>, F, Rest: Rules<L>> Rules<L> for Answer<Q, N, F, Rest>
-where
-    F: Fn(Q, N, &mut Cx<L>) -> Got<Q::Answer> + Copy + 'static,
+impl<L: Language, Q: Question, N: Node<Q::Subject>, F: Copy + 'static, H: Hands<L, Q, N, F>, Rest: Rules<L>> Rules<L>
+    for Answer<Q, N, F, H, Rest>
 {
+    const LISTED: &'static Listed =
+        &Listed::Rule { question: Q::NAME, every: matches!(Q::LAW, Law::Every), names: N::NAMES, rest: Rest::LISTED };
+    const SOUND: () = {
+        let () = Rest::SOUND;
+        assert!(
+            matches!(Q::LAW, Law::Every) || !lists(Rest::LISTED, Q::NAME, N::NAMES),
+            "two rules answer one question for the same kinds of piece"
+        );
+    };
     #[inline(always)]
-    fn answer<A: Question>(
-        self,
-        precision: u8,
-        question: &A,
-        subject: A::Subject,
-        kinds: (TypeId, TypeId),
-        cx: &mut Cx<L>,
-    ) -> Option<Got<A::Answer>> {
-        if TypeId::of::<A>() == TypeId::of::<Q>() && N::PRECISION == precision && named(N::kinds(), kinds) {
-            return Some(self.run(question, subject, cx));
+    fn answer<A: Question>(self, precision: u8, question: &A, subject: A::Subject, kind: TypeId, cx: &mut Cx<L>) -> Option<Got<A::Answer>> {
+        if TypeId::of::<A>() == TypeId::of::<Q>() && N::PRECISION == precision {
+            // One type, as above.
+            let named: Q::Subject = unsafe { std::mem::transmute_copy(&subject) };
+            if N::names(core(), named, kind) {
+                return Some(self.run(question, subject, cx));
+            }
         }
-        self.rest.answer(precision, question, subject, kinds, cx)
+        self.rest.answer(precision, question, subject, kind, cx)
     }
     #[inline(always)]
     fn every<A: Question>(
         self,
         question: &A,
         subject: A::Subject,
-        kinds: (TypeId, TypeId),
+        kind: TypeId,
         cx: &mut Cx<L>,
         joined: &mut Option<A::Answer>,
     ) -> Got<()> {
-        self.rest.every(question, subject, kinds, cx, joined)?;
-        if TypeId::of::<A>() == TypeId::of::<Q>() && named(N::kinds(), kinds) {
-            let answer = self.run(question, subject, cx)?;
-            *joined = Some(match joined.take() {
-                None => answer,
-                Some(before) => A::join(before, answer)?,
-            });
+        self.rest.every(question, subject, kind, cx, joined)?;
+        if TypeId::of::<A>() == TypeId::of::<Q>() {
+            // One type, as above.
+            let named: Q::Subject = unsafe { std::mem::transmute_copy(&subject) };
+            if N::names(core(), named, kind) {
+                let answer = self.run(question, subject, cx)?;
+                *joined = Some(match joined.take() {
+                    None => answer,
+                    Some(before) => A::join(before, answer)?,
+                });
+            }
         }
         Ok(())
     }
     fn steps(self, steps: &mut Vec<StepRule>) {
         self.rest.steps(steps)
-    }
-    fn listed(self, list: &mut Vec<Listed>) {
-        self.rest.listed(list);
-        list.push(Listed { question: TypeId::of::<Q>(), verb: Q::VERB, every: Q::LAW == Law::Every, kinds: N::kinds(), names: N::NAMES });
     }
 }
 
@@ -1613,17 +1933,15 @@ where
 pub struct Both<A, B>(A, B);
 
 impl<L: Language, A: Rules<L>, B: Rules<L>> Rules<L> for Both<A, B> {
+    const LISTED: &'static Listed = &Listed::Both(A::LISTED, B::LISTED);
+    const SOUND: () = {
+        let ((), ()) = (A::SOUND, B::SOUND);
+        assert!(!overlaps(A::LISTED, B::LISTED), "two rules answer one question for the same kinds of piece");
+    };
     #[inline(always)]
-    fn answer<Q: Question>(
-        self,
-        precision: u8,
-        question: &Q,
-        subject: Q::Subject,
-        kinds: (TypeId, TypeId),
-        cx: &mut Cx<L>,
-    ) -> Option<Got<Q::Answer>> {
-        match self.0.answer(precision, question, subject, kinds, cx) {
-            None => self.1.answer(precision, question, subject, kinds, cx),
+    fn answer<Q: Question>(self, precision: u8, question: &Q, subject: Q::Subject, kind: TypeId, cx: &mut Cx<L>) -> Option<Got<Q::Answer>> {
+        match self.0.answer(precision, question, subject, kind, cx) {
+            None => self.1.answer(precision, question, subject, kind, cx),
             answer => answer,
         }
     }
@@ -1632,20 +1950,16 @@ impl<L: Language, A: Rules<L>, B: Rules<L>> Rules<L> for Both<A, B> {
         self,
         question: &Q,
         subject: Q::Subject,
-        kinds: (TypeId, TypeId),
+        kind: TypeId,
         cx: &mut Cx<L>,
         joined: &mut Option<Q::Answer>,
     ) -> Got<()> {
-        self.0.every(question, subject, kinds, cx, joined)?;
-        self.1.every(question, subject, kinds, cx, joined)
+        self.0.every(question, subject, kind, cx, joined)?;
+        self.1.every(question, subject, kind, cx, joined)
     }
     fn steps(self, steps: &mut Vec<StepRule>) {
         self.0.steps(steps);
         self.1.steps(steps)
-    }
-    fn listed(self, list: &mut Vec<Listed>) {
-        self.0.listed(list);
-        self.1.listed(list)
     }
 }
 
@@ -1664,34 +1978,26 @@ impl<Rest: Copy> Clone for Steps<Rest> {
 impl<Rest: Copy> Copy for Steps<Rest> {}
 
 impl<L: Language, Rest: Rules<L>> Rules<L> for Steps<Rest> {
+    const LISTED: &'static Listed = Rest::LISTED;
+    const SOUND: () = Rest::SOUND;
     #[inline(always)]
-    fn answer<Q: Question>(
-        self,
-        precision: u8,
-        question: &Q,
-        subject: Q::Subject,
-        kinds: (TypeId, TypeId),
-        cx: &mut Cx<L>,
-    ) -> Option<Got<Q::Answer>> {
-        self.rest.answer(precision, question, subject, kinds, cx)
+    fn answer<Q: Question>(self, precision: u8, question: &Q, subject: Q::Subject, kind: TypeId, cx: &mut Cx<L>) -> Option<Got<Q::Answer>> {
+        self.rest.answer(precision, question, subject, kind, cx)
     }
     #[inline(always)]
     fn every<Q: Question>(
         self,
         question: &Q,
         subject: Q::Subject,
-        kinds: (TypeId, TypeId),
+        kind: TypeId,
         cx: &mut Cx<L>,
         joined: &mut Option<Q::Answer>,
     ) -> Got<()> {
-        self.rest.every(question, subject, kinds, cx, joined)
+        self.rest.every(question, subject, kind, cx, joined)
     }
     fn steps(self, steps: &mut Vec<StepRule>) {
         self.rest.steps(steps);
         steps.extend((self.steps)());
-    }
-    fn listed(self, list: &mut Vec<Listed>) {
-        self.rest.listed(list)
     }
 }
 
@@ -1701,6 +2007,17 @@ impl<L: Language, Rest: Rules<L>> Rules<L> for Steps<Rest> {
 /// features, as a Bevy app is given plugins.
 pub trait Language: Sized + 'static {
     fn build() -> impl Rules<Self>;
+}
+
+/// The rules of a language, refused when the program is compiled where
+/// two answer one question for the same kinds.
+#[inline(always)]
+fn rules<L: Language>() -> impl Rules<L> {
+    fn sound<L: Language, R: Rules<L>>(rules: R) -> R {
+        const { R::SOUND };
+        rules
+    }
+    sound(L::build())
 }
 
 /// A language being put together: what it was given so far.
@@ -1722,11 +2039,22 @@ impl<L: Language, R: Rules<L>> App<L, R> {
         App { rules: Both(self.rules, plugin(App::new()).rules), language: PhantomData }
     }
     /// Gives the language a rule: a plain function of a question and the
-    /// pieces its second parameter names.
-    pub fn answer<Q: Question, N: Node<Q::Subject>, F>(self, function: F) -> App<L, Answer<Q, N, F, R>>
+    /// pieces its second parameter names, that answers whole.
+    pub fn answer<Q: Question, N: Node<Q::Subject>, F>(self, function: F) -> App<L, Answer<Q, N, F, Whole, R>>
     where
         F: Fn(Q, N, &mut Cx<L>) -> Got<Q::Answer> + Copy + 'static,
     {
+        const { assert!(!Q::BY_PARTS, "a rule of this question hands back its piece: give it with `by_parts`") };
+        App { rules: Answer { function, rest: self.rules, of: PhantomData }, language: PhantomData }
+    }
+    /// Gives the language a rule that hands back its piece with what asking
+    /// about each part gave, and its answer: a part it forgot does not
+    /// compile.
+    pub fn by_parts<Q: Question<Subject = Term>, N: Pieced<Q>, F>(self, function: F) -> App<L, Answer<Q, N, F, ByParts, R>>
+    where
+        F: Fn(Q, N, &mut Cx<L>) -> Got<(N::Handed, Q::Answer)> + Copy + 'static,
+    {
+        const { assert!(Q::BY_PARTS && matches!(Q::LAW, Law::One), "a rule hands back its piece only for a question that says so") };
         App { rules: Answer { function, rest: self.rules, of: PhantomData }, language: PhantomData }
     }
     /// Gives the engine how uses of the language's kinds step.
@@ -1743,57 +2071,32 @@ impl<L, R: Copy> Clone for App<L, R> {
 impl<L, R: Copy> Copy for App<L, R> {}
 
 impl<L: Language, R: Rules<L>> Rules<L> for App<L, R> {
+    const LISTED: &'static Listed = R::LISTED;
+    const SOUND: () = R::SOUND;
     #[inline(always)]
-    fn answer<Q: Question>(
-        self,
-        precision: u8,
-        question: &Q,
-        subject: Q::Subject,
-        kinds: (TypeId, TypeId),
-        cx: &mut Cx<L>,
-    ) -> Option<Got<Q::Answer>> {
-        self.rules.answer(precision, question, subject, kinds, cx)
+    fn answer<Q: Question>(self, precision: u8, question: &Q, subject: Q::Subject, kind: TypeId, cx: &mut Cx<L>) -> Option<Got<Q::Answer>> {
+        self.rules.answer(precision, question, subject, kind, cx)
     }
     #[inline(always)]
     fn every<Q: Question>(
         self,
         question: &Q,
         subject: Q::Subject,
-        kinds: (TypeId, TypeId),
+        kind: TypeId,
         cx: &mut Cx<L>,
         joined: &mut Option<Q::Answer>,
     ) -> Got<()> {
-        self.rules.every(question, subject, kinds, cx, joined)
+        self.rules.every(question, subject, kind, cx, joined)
     }
     fn steps(self, steps: &mut Vec<StepRule>) {
         self.rules.steps(steps)
     }
-    fn listed(self, list: &mut Vec<Listed>) {
-        self.rules.listed(list)
-    }
-}
-
-/// Two rules of a language that answer one question of the law `One` for
-/// the same kinds.
-pub fn faults<L: Language>() -> Vec<String> {
-    let mut list = Vec::new();
-    L::build().listed(&mut list);
-    let mut faults = Vec::new();
-    for (at, rule) in list.iter().enumerate() {
-        if !rule.every && list[..at].iter().any(|other| other.question == rule.question && other.kinds == rule.kinds) {
-            faults.push(match rule.names.1 {
-                "" => format!("two rules {} a `{}`", rule.verb, rule.names.0),
-                _ => format!("two rules {} a `{}` with a `{}`", rule.verb, rule.names.0, rule.names.1),
-            });
-        }
-    }
-    faults
 }
 
 /// How uses step in a language, for the engine.
 pub fn steps<L: Language>() -> Vec<StepRule> {
     let mut steps = Vec::new();
-    L::build().steps(&mut steps);
+    rules::<L>().steps(&mut steps);
     steps
 }
 
@@ -1814,15 +2117,16 @@ struct Record {
     fresh: bool,
     /// What it found empty, in the context's list.
     empties: (u32, u32),
-    /// The questions its rule asked, in the context's list.
-    asked: (u32, u32),
+    /// What its rule handed back of each part of its piece, in order: the
+    /// entry asked of it, or `NONE`, in the context's list.
+    parts: (u32, u32),
     /// What it told, and what the answers it used told.
     told: Option<Rc<Told>>,
 }
 
 impl Record {
     fn none() -> Record {
-        Record { scope: Scope::empty(), depth: false, mask: 0, wide: false, fresh: false, empties: (0, 0), asked: (0, 0), told: None }
+        Record { scope: Scope::empty(), depth: false, mask: 0, wide: false, fresh: false, empties: (0, 0), parts: (0, 0), told: None }
     }
 }
 
@@ -1837,6 +2141,9 @@ struct Told {
 enum How {
     /// Being answered: asked again, it would ask itself.
     Answering,
+    /// Being answered, and asked again around a cycle, which was given
+    /// what it assumes of itself.
+    Leaned,
     Answered,
     Told,
 }
@@ -1983,7 +2290,7 @@ struct Frame {
     woke: bool,
     told: u32,
     parts: u32,
-    asked: u32,
+    handed: u32,
     done: u32,
     log: u32,
     empties: u32,
@@ -1999,10 +2306,10 @@ pub struct Cx<L: Language> {
     told: Vec<(u16, u32)>,
     /// What the answers used by the frames open told.
     parts: Vec<Rc<Told>>,
-    /// The questions the frames open asked, by table and entry.
-    asked: Vec<(u16, u32)>,
-    /// What the records asked and found empty.
-    record_asked: Vec<(u16, u32)>,
+    /// What the rules of the frames open handed back of each part.
+    handed: Vec<u32>,
+    /// What the records handed back of each part, and found empty.
+    record_parts: Vec<u32>,
     record_empties: Vec<On>,
     done: Vec<Done<L>>,
     pending: Vec<Option<Pending<L>>>,
@@ -2017,8 +2324,8 @@ impl<L: Language> Default for Cx<L> {
             frames: Vec::new(),
             told: Vec::new(),
             parts: Vec::new(),
-            asked: Vec::new(),
-            record_asked: Vec::new(),
+            handed: Vec::new(),
+            record_parts: Vec::new(),
             record_empties: Vec::new(),
             done: Vec::new(),
             pending: Vec::new(),
@@ -2048,16 +2355,51 @@ impl<L: Language> Cx<L> {
             let value = self.filled(filled.cell)?;
             return Ok(unsafe { std::mem::transmute_copy(&value) });
         }
+        let (table, id) = self.entry_of(question)?;
+        Ok(self.answers::<Q>(table).entries[id as usize].answer.clone().expect("an answer found"))
+    }
+
+    /// Asks a question about a part of the piece being answered, for a rule
+    /// that hands back its piece part by part.
+    pub fn part<Q: Question<Subject = Term>>(&mut self, question: Q) -> Got<Asked<Q>> {
+        let core = core();
+        core.asked.set(core.asked.get() + 1);
+        let part = question.subject();
+        let (table, id) = self.entry_of(question.clone())?;
+        let answer = self.answers::<Q>(table).entries[id as usize].answer.clone().expect("an answer found");
+        Ok(Asked { part, asked: Some((question, answer)), entry: id })
+    }
+
+    /// What the rule that answered a question asked of each part of its
+    /// piece, and the answers, read from its record by place: the piece
+    /// given is the question's subject.
+    pub fn parts<Q: Question + Copy, N: Pieced<Q>>(&mut self, question: Q, piece: N) -> Got<N::Handed>
+    where
+        Q::Answer: Copy,
+    {
+        let (table, id) = self.record_of(question)?;
+        let answers: &Answers<Q> = self.tables[table as usize].1.seen().downcast_ref().expect("the table of the question");
+        let (start, length) = answers.entries[id as usize].record.parts;
+        let entries = &self.record_parts[start as usize..(start + length) as usize];
+        let asked = |entry: u32| {
+            let entry = &answers.entries[entry as usize];
+            (entry.question, entry.answer.expect("an answer asked"))
+        };
+        piece.rebuild(entries, &asked).ok_or(Stop::Wrong("the answer to a question was not handed back part by part"))
+    }
+
+    /// The entry of the answer to a question.
+    fn entry_of<Q: Question>(&mut self, question: Q) -> Got<(u16, u32)> {
         let table = self.table::<Q>();
         if let Some(id) = self.found(table, &question)? {
-            return Ok(self.answers::<Q>(table).entries[id as usize].answer.clone().expect("an answer found"));
+            return Ok((table, id));
         }
         if <Q::Subject as Subject>::TOLD {
             let on = On::Fact(table, hashed(&question));
-            core.read_empty(on);
+            core().read_empty(on);
             return Err(Stop::Waits(Blocked(on)));
         }
-        self.answer(table, question)
+        Ok((table, self.answer(table, question)?))
     }
 
     /// Tells the answer to a question. Of a question about nothing it is a
@@ -2132,23 +2474,6 @@ impl<L: Language> Cx<L> {
                 }
             }
             work.extend(told.parts.iter().rev().cloned());
-        }
-        Ok(found)
-    }
-
-    /// The questions of a question `R` the rule of a question asked, in
-    /// the order asked, each with its answer.
-    pub fn asked<R: Question, Q: Question>(&mut self, question: Q) -> Got<Vec<(R, R::Answer)>> {
-        let (table, id) = self.record_of(question)?;
-        let wanted = self.table::<R>();
-        let (start, length) = self.answers::<Q>(table).entries[id as usize].record.asked;
-        let mut found = Vec::new();
-        for at in start..start + length {
-            let (of, asked) = self.record_asked[at as usize];
-            if of == wanted {
-                let entry = &self.answers::<R>(of).entries[asked as usize];
-                found.push((entry.question.clone(), entry.answer.clone().expect("an answer asked")));
-            }
         }
         Ok(found)
     }
@@ -2246,7 +2571,14 @@ impl<L: Language> Cx<L> {
             let entry = &answers.entries[id as usize];
             if entry.question == *question {
                 match entry.how {
-                    How::Answering => return Err(Stop::Wrong("a question asks itself")),
+                    How::Answering | How::Leaned if entry.answer.is_none() => return Err(Stop::Wrong("a question asks itself")),
+                    How::Answering | How::Leaned => {
+                        // Around a cycle: what the question assumes of
+                        // itself so far, which its answer is found again
+                        // from until it changes nothing.
+                        self.answers::<Q>(table).entries[id as usize].how = How::Leaned;
+                        return Ok(Some(id));
+                    }
                     How::Told => break Some(id),
                     How::Answered if !entry.record.fresh && self.holds(&entry.record) => break Some(id),
                     How::Answered => {}
@@ -2288,9 +2620,8 @@ impl<L: Language> Cx<L> {
     /// That the frame open used an entry: what its record read is read,
     /// and what it told is told, by the frame.
     fn used<Q: Question>(&mut self, table: u16, id: u32) {
-        let Cx { tables, frames, parts, asked, record_empties, .. } = self;
+        let Cx { tables, frames, parts, record_empties, .. } = self;
         let Some(frame) = frames.last_mut() else { return };
-        asked.push((table, id));
         let answers: &Answers<Q> = tables[table as usize].1.seen().downcast_ref().expect("the table of the question");
         let entry = &answers.entries[id as usize];
         if entry.how == How::Told {
@@ -2327,58 +2658,76 @@ impl<L: Language> Cx<L> {
         Ok((table, self.answers::<Q>(table).latest(&question).expect("the answer just found")))
     }
 
-    /// Finds the answer to a question by its rules, and records it.
-    fn answer<Q: Question>(&mut self, table: u16, question: Q) -> Got<Q::Answer> {
+    /// Finds the answer to a question by its rules, and records it. Where
+    /// it is asked again around a cycle, it is found again from what it
+    /// assumes of itself, joined with what was found, until that changes
+    /// nothing; what was found from an assumption that changed is taken
+    /// back.
+    fn answer<Q: Question>(&mut self, table: u16, question: Q) -> Got<u32> {
         let core = core();
         if core.open.get() >= LONGEST {
             return Err(Stop::TooDeep);
         }
-        self.open();
-        let answers = self.answers::<Q>(table);
-        let previous = answers.head(&question);
-        let id = answers.entries.len() as u32;
-        answers.set_head(&question, id);
-        answers.entries.push(Entry { question: question.clone(), answer: None, how: How::Answering, record: Record::none(), previous });
-        self.done.push(Done::Entry(table));
-        let subject = question.subject().forced(core);
-        let kinds = subject.kinds(core);
-        let rules = L::build();
-        let found = match Q::LAW {
-            Law::One => {
-                let mut found = None;
-                for precision in [3, 2, 1, 0] {
-                    found = rules.answer(precision, &question, subject, kinds, self);
-                    if found.is_some() {
-                        break;
+        let mut assumed = question.assumed();
+        loop {
+            self.open();
+            let answers = self.answers::<Q>(table);
+            let previous = answers.head(&question);
+            let id = answers.entries.len() as u32;
+            answers.set_head(&question, id);
+            let entry = Entry { question: question.clone(), answer: assumed.clone(), how: How::Answering, record: Record::none(), previous };
+            answers.entries.push(entry);
+            self.done.push(Done::Entry(table));
+            let subject = question.subject().forced(core);
+            let kind = subject.kind(core);
+            let rules = rules::<L>();
+            let found = match Q::LAW {
+                Law::One => {
+                    let mut found = None;
+                    for precision in [3, 2, 1, 0] {
+                        found = rules.answer(precision, &question, subject, kind, self);
+                        if found.is_some() {
+                            break;
+                        }
+                    }
+                    found
+                }
+                Law::Every => {
+                    let mut joined = None;
+                    match rules.every(&question, subject, kind, self, &mut joined) {
+                        Ok(()) => joined.map(Ok),
+                        Err(stop) => Some(Err(stop)),
                     }
                 }
-                found
-            }
-            Law::Every => {
-                let mut joined = None;
-                match rules.every(&question, subject, kinds, self, &mut joined) {
-                    Ok(()) => joined.map(Ok),
-                    Err(stop) => Some(Err(stop)),
+            };
+            let answer = match found {
+                Some(answer) => answer,
+                None => question.clone().otherwise(self),
+            };
+            let answer = answer.and_then(|answer| question.answered(&answer, self).map(|()| answer));
+            let leaned = self.answers::<Q>(table).entries[id as usize].how == How::Leaned;
+            let answer = match (answer, &assumed) {
+                (Ok(answer), Some(assumed)) if leaned => Q::join(assumed.clone(), answer),
+                (answer, _) => answer,
+            };
+            match answer {
+                Ok(answer) if leaned && Some(&answer) != assumed.as_ref() => {
+                    self.fail();
+                    assumed = Some(answer);
                 }
-            }
-        };
-        let answer = match found {
-            Some(answer) => answer,
-            None => question.clone().otherwise(self),
-        };
-        match answer.and_then(|answer| question.answered(&answer, self).map(|()| answer)) {
-            Ok(answer) => {
-                let record = self.close();
-                let entry = &mut self.answers::<Q>(table).entries[id as usize];
-                entry.answer = Some(answer.clone());
-                entry.how = How::Answered;
-                entry.record = record;
-                self.used::<Q>(table, id);
-                Ok(answer)
-            }
-            Err(stop) => {
-                self.fail();
-                Err(stop)
+                Ok(answer) => {
+                    let record = self.close();
+                    let entry = &mut self.answers::<Q>(table).entries[id as usize];
+                    entry.answer = Some(answer);
+                    entry.how = How::Answered;
+                    entry.record = record;
+                    self.used::<Q>(table, id);
+                    return Ok(id);
+                }
+                Err(stop) => {
+                    self.fail();
+                    return Err(stop);
+                }
             }
         }
     }
@@ -2397,12 +2746,12 @@ impl<L: Language> Cx<L> {
             woke: false,
             told: self.told.len() as u32,
             parts: self.parts.len() as u32,
-            asked: self.asked.len() as u32,
+            handed: self.handed.len() as u32,
             done: self.done.len() as u32,
             log: core.log.borrow().len() as u32,
             empties: core.empties.borrow().len() as u32,
             pending: self.pending.len() as u32,
-            records: (self.record_asked.len() as u32, self.record_empties.len() as u32),
+            records: (self.record_parts.len() as u32, self.record_empties.len() as u32),
         });
     }
 
@@ -2422,8 +2771,8 @@ impl<L: Language> Cx<L> {
         found.dedup();
         let start = self.record_empties.len() as u32;
         self.record_empties.extend_from_slice(&found);
-        let asked_start = self.record_asked.len() as u32;
-        self.record_asked.extend(self.asked.drain(frame.asked as usize..));
+        let parts_start = self.record_parts.len() as u32;
+        self.record_parts.extend(self.handed.drain(frame.handed as usize..));
         let told = self.sealed(frame.told as usize, frame.parts as usize);
         let record = Record {
             scope: self.scope,
@@ -2432,7 +2781,7 @@ impl<L: Language> Cx<L> {
             wide,
             fresh: frame.woke || core.made.get() != frame.made,
             empties: (start, found.len() as u32),
-            asked: (asked_start, self.record_asked.len() as u32 - asked_start),
+            parts: (parts_start, self.record_parts.len() as u32 - parts_start),
             told,
         };
         self.closed(core);
@@ -2469,8 +2818,8 @@ impl<L: Language> Cx<L> {
         core.undo(frame.log as usize);
         self.told.truncate(frame.told as usize);
         self.parts.truncate(frame.parts as usize);
-        self.asked.truncate(frame.asked as usize);
-        self.record_asked.truncate(frame.records.0 as usize);
+        self.handed.truncate(frame.handed as usize);
+        self.record_parts.truncate(frame.records.0 as usize);
         self.record_empties.truncate(frame.records.1 as usize);
         self.closed(core);
     }
@@ -2483,7 +2832,7 @@ impl<L: Language> Cx<L> {
             self.done.clear();
             self.told.clear();
             self.parts.clear();
-            self.asked.clear();
+            self.handed.clear();
             self.pending.retain(Option::is_some);
             if core.open.get() == 0 {
                 core.log.borrow_mut().clear();
@@ -2583,7 +2932,7 @@ impl<L: Language> Cx<L> {
             entries += count;
             bytes += size;
         }
-        bytes += self.record_asked.len() * std::mem::size_of::<(u16, u32)>() + self.record_empties.len() * std::mem::size_of::<On>();
+        bytes += self.record_parts.len() * std::mem::size_of::<u32>() + self.record_empties.len() * std::mem::size_of::<On>();
         (entries, bytes)
     }
 }

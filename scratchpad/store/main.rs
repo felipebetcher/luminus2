@@ -24,8 +24,10 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use engine::{App, Body, Cell, Cx, Engine, Got, Language, Rules, Step, Term, Value, asked, cell, make};
-use typing::{Admit, Call, Defined, Flag, Function, FunctionType, Instance, Natural, Off, Read, Type, Zero};
+use engine::{App, Body, Cell, Cx, Engine, Language, Rules, Step, Term, Value, asked, cell, make};
+#[cfg(twice)]
+use typing::Type;
+use typing::{Admit, Call, Defined, Flag, Function, FunctionType, Instance, Natural, Off, Read, Zero};
 
 /// What is valid: the kernel's language.
 pub struct Kernel;
@@ -64,8 +66,6 @@ fn cases() {
 fn engine() -> Engine {
     let built = Engine::new(engine::steps::<Kernel>());
     let built = built.unwrap_or_else(|faults| panic!("the rules are refused: {:?}", faults.0));
-    let faults = built.run(|| [engine::faults::<Kernel>(), engine::faults::<Elaborator>()].concat());
-    assert!(faults.is_empty(), "the rules are refused: {faults:?}");
     built
 }
 
@@ -80,16 +80,19 @@ fn runs() -> bool {
 // ------------------------------------------------- rules that are refused
 
 /// A language given the base and one rule more that answers what a rule
-/// of the base answers.
+/// of the base answers: it does not compile (`rustc --cfg twice`).
+#[cfg(twice)]
 struct Twice;
 
-fn types_zero<L: Language>(_: Type, _: Zero, _: &mut Cx<L>) -> Got<Value> {
-    Ok(make(Natural))
+#[cfg(twice)]
+fn types_zero<L: Language>(_: Type, zero: Zero, _: &mut Cx<L>) -> typing::Typed<Zero> {
+    Ok((zero, make(Natural)))
 }
 
+#[cfg(twice)]
 impl Language for Twice {
     fn build() -> impl Rules<Self> {
-        App::new().add_plugin(typing::kernel).answer(types_zero)
+        App::new().add_plugin(typing::kernel).by_parts(types_zero)
     }
 }
 
@@ -99,7 +102,9 @@ fn the_faults() {
     }
     println!();
     println!("== RULES THAT CANNOT STAND are refused when the engine is built");
-    println!("{}", engine().run(|| engine::faults::<Twice>().join("; ")));
+    #[cfg(twice)]
+    engine().run(|| Cx::<Twice>::new().ask(typing::Admit { block: make(Zero) }).ok());
+    println!("two rules that type a `zero` do not compile (rustc --cfg twice)");
     println!("{}", Engine::new(vec![Step::rule(call_of_anything)]).err().map_or("built".to_string(), |faults| faults.0.join("; ")));
     engine().run(classes::shown_to_the_base::<Base>);
 }

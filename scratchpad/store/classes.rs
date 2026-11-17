@@ -19,10 +19,10 @@
 //! the parent gives each part. A use counts nowhere where it is erased,
 //! once where it runs or is tracked, and as a copy where it flows into a
 //! binder held `free`; an erased part is not walked. A rule of the count
-//! reads what typing asked of each part of its piece, and the answer, from
-//! typing's record (`Cx::asked`), so the count never says again which
-//! part is typed against what. It is asked of each block typing admits
-//! (`Valid`).
+//! reads what typing asked of each part of its piece, and the answer, by
+//! place from typing's record (`Cx::parts`), so the count never says
+//! again which part is typed against what. It is asked of each block
+//! typing admits (`Valid`).
 //!
 //! Time: the count is O(the parts not erased), each type found by a
 //! lookup. The class of a type is O(the calls at its head), once for each
@@ -32,12 +32,12 @@ use std::rc::Rc;
 
 use crate::elaborator::{Cases, Elaborate, Elaborated, Pick, type_written};
 use crate::engine::{
-    App, Cx, Free, Got, Kind, Language, Parts, Phase, Question, Rules, Stop, Term, Value, Variable, Waiting, cell, fresh, make,
+    App, Asked, Cx, Free, Got, Kind, Language, Parts, Phase, Question, Rules, Stop, Term, Value, Variable, Waiting, cell, fresh, make,
 };
 use crate::program::{Program, apply, digits, lambda, named, sort};
 use crate::typing::{
     Admit, Bare, BlockOf, Call, Choose, Defined, Equal, Fits, Flag, Function, FunctionType, Instance, IsSort, Lowest, Match, Natural,
-    Read, Sort, Successor, Type, Valid, Within, bare, compare, sort_of,
+    Read, Sort, Successor, Type, Typed, Valid, Within, bare, compare, sort_of,
 };
 
 /// A mark on a binder or on `Type`, and the class a declared type states.
@@ -291,7 +291,7 @@ pub struct ClassOf {
 impl Question for ClassOf {
     type Answer = TypeClass;
     type Subject = Value;
-    const VERB: &'static str = "class";
+    const NAME: &'static str = "class";
     fn subject(&self) -> Value {
         self.type_
     }
@@ -337,6 +337,7 @@ pub struct RuntimeOf {
 impl Question for RuntimeOf {
     type Answer = Runtime;
     type Subject = Value;
+    const NAME: &'static str = "runtime";
     const VERB: &'static str = "tell the runtime of";
     fn subject(&self) -> Value {
         self.function
@@ -379,7 +380,7 @@ pub struct Count {
 impl Question for Count {
     type Answer = Counted;
     type Subject = Term;
-    const VERB: &'static str = "count";
+    const NAME: &'static str = "count";
     fn subject(&self) -> Term {
         self.typed.of
     }
@@ -630,27 +631,29 @@ fn runtime_of_stated<L: Language>(_: RuntimeOf, stated: Stated<Value>, _: &mut C
 // ------------------------------------------------------------------ typing
 
 /// A type with a mark is a type of the sort of the type.
-fn type_of_held<L: Language>(question: Type, held: Held<Term>, cx: &mut Cx<L>) -> Got<Value> {
-    sort_of(cx, question.of(held.type_, None))
+fn type_of_held<L: Language>(question: Type, held: Held<Term>, cx: &mut Cx<L>) -> Typed<Held<Asked<Type>>> {
+    let type_ = sort_of(cx, question.of(held.type_, None))?;
+    Ok((Held { mark: held.mark, type_ }, type_.answer()?))
 }
 
-fn type_of_classed<L: Language>(question: Type, classed: Classed<Term>, cx: &mut Cx<L>) -> Got<Value> {
-    sort_of(cx, question.of(classed.sort, None))?;
-    cx.ask(question.of(classed.sort, None))
+/// A sort marked with a class is of the type of the sort.
+fn type_of_classed<L: Language>(question: Type, classed: Classed<Term>, cx: &mut Cx<L>) -> Typed<Classed<Asked<Type>>> {
+    let sort = sort_of(cx, question.of(classed.sort, None))?;
+    Ok((Classed { class: classed.class, sort }, sort.answer()?))
 }
 
 /// A function type that states what it is at run time states what its
 /// binders and its result give, or `ghost`.
-fn type_of_stated<L: Language>(question: Type, stated: Stated<Term>, cx: &mut Cx<L>) -> Got<Value> {
-    let sort = sort_of(cx, question.of(stated.function, None))?;
-    let Some(function) = cx.value(stated.function).is::<FunctionType<Value>>() else {
+fn type_of_stated<L: Language>(question: Type, stated: Stated<Term>, cx: &mut Cx<L>) -> Typed<Stated<Asked<Type>>> {
+    let function = sort_of(cx, question.of(stated.function, None))?;
+    let Some(function_type) = cx.value(stated.function).is::<FunctionType<Value>>() else {
         return Err(Stop::Wrong("what states a runtime is no function type"));
     };
-    let found = runtime_of(cx, make(function))?;
+    let found = runtime_of(cx, make(function_type))?;
     if stated.runtime != Runtime::Ghost && stated.runtime != found {
         return Err(Stop::Wrong("a function type states a kind its binders and its result do not give"));
     }
-    Ok(sort)
+    Ok((Stated { runtime: stated.runtime, function }, function.answer()?))
 }
 
 fn write_marked<L: Language>(question: Elaborate, marked: Marked<Term>, cx: &mut Cx<L>) -> Got<Elaborated> {
@@ -714,15 +717,9 @@ fn equal_both_classed<L: Language>(question: Equal, pair: (Classed<Value>, Class
 
 // --------------------------------------------------------------- the count
 
-/// What typing asked of a part of the piece, and its answer.
-fn part(asked: &[(Type, Value)], of: Term) -> Got<(Type, Value)> {
-    asked.iter().find(|(question, _)| question.of == of).copied().ok_or(Stop::Wrong("typing asked nothing of a part the count reads"))
-}
-
 /// The count of a part, as typing asked of it.
-fn count_part<L: Language>(cx: &mut Cx<L>, asked: &[(Type, Value)], of: Term) -> Got<Counted> {
-    let (typed, _) = part(asked, of)?;
-    cx.ask(Count { typed })
+fn count_part<L: Language>(cx: &mut Cx<L>, part: Asked<Type>) -> Got<Counted> {
+    cx.ask(Count { typed: part.question()? })
 }
 
 /// A variable is the value of where it stands, held as its binder holds
@@ -754,14 +751,14 @@ fn standing<L: Language>(cx: &mut Cx<L>, function: Value, parameter: Value) -> G
 /// A call: the function is looked at, and the argument stands where the
 /// binder it is given to holds it.
 fn count_call<L: Language>(question: Count, call: Call<Term>, cx: &mut Cx<L>) -> Got<Counted> {
-    let asked = cx.asked::<Type, _>(question.typed)?;
-    let (function, function_type) = part(&asked, call.function)?;
+    let typed = cx.parts(question.typed, call)?;
+    let function_type = typed.function.answer()?;
     let Some(binder) = function_type.is::<FunctionType<Value>>() else {
         return Err(Stop::Wrong("what is called is not a function"));
     };
     let at = standing(cx, function_type, binder.parameter)?;
-    let callee = cx.ask(Count { typed: function })?;
-    let argument = if at == At::Erased { Counted::Nothing } else { count_part(cx, &asked, call.argument)? };
+    let callee = count_part(cx, typed.function)?;
+    let argument = if at == At::Erased { Counted::Nothing } else { count_part(cx, typed.argument)? };
     Ok(Counted::from(callee.at(At::Callee).and_then(|looked| both(&looked, &argument.at(at)?)).map(Counted::used)))
 }
 
@@ -776,11 +773,11 @@ fn count_function<L: Language>(question: Count, function: Function<Term>, cx: &m
     if runtime_of(cx, whole)?.erased() {
         return Ok(Counted::default());
     }
-    let asked = cx.asked::<Type, _>(question.typed)?;
+    let typed = cx.parts(question.typed, function)?;
     let held = holding(cx, expected.parameter)?;
     let (class, body) = cx.bind(expected.parameter, |cx, variable| {
         let class = class_of(cx, expected.result.given(variable))?;
-        Ok((class, count_part(cx, &asked, function.body.term())?))
+        Ok((class, count_part(cx, typed.body)?))
     })?;
     let at = match Holding::of(None, class) {
         Holding::Ghost => At::Unheld,
@@ -818,24 +815,24 @@ fn count_branches<L: Language>(on: Value, looked: Counted, branches: [Counted; 2
 }
 
 fn count_match<L: Language>(question: Count, matched: Match<Term>, cx: &mut Cx<L>) -> Got<Counted> {
-    let asked = cx.asked::<Type, _>(question.typed)?;
-    let on = count_part(cx, &asked, matched.on)?;
-    let zero = count_part(cx, &asked, matched.zero)?;
-    let successor = cx.bind(make(Natural), |cx, _| count_part(cx, &asked, matched.successor.term()))?;
+    let typed = cx.parts(question.typed, matched)?;
+    let on = count_part(cx, typed.on)?;
+    let zero = count_part(cx, typed.zero)?;
+    let successor = cx.bind(make(Natural), |cx, _| count_part(cx, typed.successor))?;
     count_branches(make(Natural), on, [zero, successor.outside()], cx)
 }
 
 fn count_choose<L: Language>(question: Count, chosen: Choose<Term>, cx: &mut Cx<L>) -> Got<Counted> {
-    let asked = cx.asked::<Type, _>(question.typed)?;
-    let flag = count_part(cx, &asked, chosen.flag)?;
-    let branches = [count_part(cx, &asked, chosen.off)?, count_part(cx, &asked, chosen.on)?];
+    let typed = cx.parts(question.typed, chosen)?;
+    let flag = count_part(cx, typed.flag)?;
+    let branches = [count_part(cx, typed.off)?, count_part(cx, typed.on)?];
     count_branches(make(Flag), flag, branches, cx)
 }
 
 /// A successor is its number, where it stands.
 fn count_successor<L: Language>(question: Count, successor: Successor<Term>, cx: &mut Cx<L>) -> Got<Counted> {
-    let asked = cx.asked::<Type, _>(question.typed)?;
-    count_part(cx, &asked, successor.of)
+    let typed = cx.parts(question.typed, successor)?;
+    count_part(cx, typed.of)
 }
 
 /// The count of a block typing admits: its body is its result, and uses
@@ -869,9 +866,9 @@ fn marks<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
 /// Classes and the count in the kernel: the count is asked of each block.
 pub fn kernel<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
     app.add_plugin(marks)
-        .answer(type_of_held)
-        .answer(type_of_classed)
-        .answer(type_of_stated)
+        .by_parts(type_of_held)
+        .by_parts(type_of_classed)
+        .by_parts(type_of_stated)
         .answer(count_variable)
         .answer(count_call)
         .answer(count_function)

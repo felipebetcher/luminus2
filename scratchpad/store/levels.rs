@@ -168,6 +168,7 @@ pub struct Fact {
 impl Question for Fact {
     type Answer = ();
     type Subject = ();
+    const NAME: &'static str = "fact of levels";
     fn subject(&self) {}
 }
 
@@ -243,6 +244,7 @@ pub struct StatementOf {
 impl Question for StatementOf {
     type Answer = Rc<Statement>;
     type Subject = ();
+    const NAME: &'static str = "statement of";
     fn subject(&self) {}
 }
 

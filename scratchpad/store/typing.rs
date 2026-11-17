@@ -4,7 +4,10 @@
 //! term and its value, with one function that says its parts. The
 //! question `Type` asks the type of a term among the open variables,
 //! against the type expected where one is; every answer of it fits what
-//! is expected (`Type::answered`), whichever rule gave it. `Equal`
+//! is expected (`Type::answered`), whichever rule gave it. A rule of
+//! typing hands back its piece with what asking about each part gave, so a
+//! part it forgot does not compile, and what rides on typing reads what it
+//! asked of each part by place (`Cx::parts`). `Equal`
 //! compares two values, `Fits` says whether a subject whose type was found
 //! fits the type expected. Typing never names a sort: it asks `BaseSort`,
 //! `Joined` and `IsSort`, and its own universe answers them.
@@ -28,8 +31,8 @@
 //! Time: a rule is O(its parts).
 
 use crate::engine::{
-    App, Body, Cell, Closure, Cx, Filled, Got, Kind, Language, Law, Parts, Phase, Question, Reference, Rules, Step, StepRule, Stop,
-    Term, Value, Variable, Waiting, alike, fresh, make, rewrite,
+    App, Asked, Body, Cell, Closure, Cx, Filled, Got, Kind, Language, Law, Parts, Phase, Question, Reference, Rules, Step, StepRule,
+    Stop, Term, Value, Variable, Waiting, alike, fresh, make, rewrite,
 };
 
 // ---------------------------------------------------------------- the kinds
@@ -346,10 +349,15 @@ impl Type {
     }
 }
 
+/// What a rule of typing hands back: its piece, each part asked, and the
+/// type.
+pub type Typed<N> = Got<(N, Value)>;
+
 impl Question for Type {
     type Answer = Value;
     type Subject = Term;
-    const VERB: &'static str = "type";
+    const NAME: &'static str = "type";
+    const BY_PARTS: bool = true;
     fn subject(&self) -> Term {
         self.of
     }
@@ -387,7 +395,7 @@ pub struct Equal {
 impl Question for Equal {
     type Answer = ();
     type Subject = (Value, Value);
-    const VERB: &'static str = "compare";
+    const NAME: &'static str = "compare";
     fn subject(&self) -> (Value, Value) {
         (self.left, self.right)
     }
@@ -420,7 +428,7 @@ pub struct Fits {
 impl Question for Fits {
     type Answer = ();
     type Subject = (Value, Value);
-    const VERB: &'static str = "fit";
+    const NAME: &'static str = "fit";
     fn subject(&self) -> (Value, Value) {
         (self.found, self.expected)
     }
@@ -441,7 +449,7 @@ pub struct Bare {
 impl Question for Bare {
     type Answer = Value;
     type Subject = Value;
-    const VERB: &'static str = "bare";
+    const NAME: &'static str = "bare";
     fn subject(&self) -> Value {
         self.of
     }
@@ -471,6 +479,7 @@ pub struct BaseSort {
 impl Question for BaseSort {
     type Answer = Value;
     type Subject = Value;
+    const NAME: &'static str = "base sort";
     const VERB: &'static str = "give the sort of";
     fn subject(&self) -> Value {
         self.of
@@ -488,7 +497,7 @@ pub struct Joined {
 impl Question for Joined {
     type Answer = Value;
     type Subject = (Value, Value);
-    const VERB: &'static str = "join";
+    const NAME: &'static str = "join";
     fn subject(&self) -> (Value, Value) {
         (self.left, self.right)
     }
@@ -503,6 +512,7 @@ pub struct IsSort {
 impl Question for IsSort {
     type Answer = bool;
     type Subject = Value;
+    const NAME: &'static str = "is sort";
     const VERB: &'static str = "tell a sort from";
     fn subject(&self) -> Value {
         self.of
@@ -522,7 +532,7 @@ pub struct Raised {
 impl Question for Raised {
     type Answer = Value;
     type Subject = Value;
-    const VERB: &'static str = "raise";
+    const NAME: &'static str = "raise";
     fn subject(&self) -> Value {
         self.level
     }
@@ -542,6 +552,7 @@ pub struct Highest {
 impl Question for Highest {
     type Answer = Value;
     type Subject = (Value, Value);
+    const NAME: &'static str = "highest";
     const VERB: &'static str = "join the levels";
     fn subject(&self) -> (Value, Value) {
         (self.left, self.right)
@@ -562,6 +573,7 @@ pub struct AtMost {
 impl Question for AtMost {
     type Answer = ();
     type Subject = (Value, Value);
+    const NAME: &'static str = "at most";
     const VERB: &'static str = "order the levels";
     fn subject(&self) -> (Value, Value) {
         (self.lower, self.upper)
@@ -592,6 +604,7 @@ pub struct BlockOf {
 impl Question for BlockOf {
     type Answer = Block;
     type Subject = ();
+    const NAME: &'static str = "block of";
     fn subject(&self) {}
 }
 
@@ -606,6 +619,7 @@ pub struct Mentioned {
 impl Question for Mentioned {
     type Answer = Cell;
     type Subject = ();
+    const NAME: &'static str = "mentioned";
     fn subject(&self) {}
     fn join(first: Cell, second: Cell) -> Got<Cell> {
         if first == second { Ok(first) } else { Err(Stop::Wrong("one site mentions two blocks")) }
@@ -621,7 +635,7 @@ pub struct Admit {
 impl Question for Admit {
     type Answer = Vec<String>;
     type Subject = Term;
-    const VERB: &'static str = "admit";
+    const NAME: &'static str = "admit";
     fn subject(&self) -> Term {
         self.block
     }
@@ -638,6 +652,7 @@ pub struct Valid {
 impl Question for Valid {
     type Answer = Vec<String>;
     type Subject = Term;
+    const NAME: &'static str = "valid";
     const VERB: &'static str = "check";
     const LAW: Law = Law::Every;
     fn subject(&self) -> Term {
@@ -646,8 +661,10 @@ impl Question for Valid {
     fn otherwise<L: Language>(self, _: &mut Cx<L>) -> Got<Vec<String>> {
         Ok(Vec::new())
     }
+    /// What every feature found, in an order of its own.
     fn join(mut first: Vec<String>, second: Vec<String>) -> Got<Vec<String>> {
         first.extend(second);
+        first.sort();
         Ok(first)
     }
 }
@@ -711,10 +728,11 @@ fn admit<L: Language>(cx: &mut Cx<L>, node: Term, cell: Cell, root: Cell, type_:
     Ok(found)
 }
 
-/// The sort of a type: that what stands for a type is one.
-pub fn sort_of<L: Language>(cx: &mut Cx<L>, question: Type) -> Got<Value> {
-    let found = cx.ask(question)?;
-    sort_of_value(cx, found)
+/// The type of a part that stands for a type: that it is one.
+pub fn sort_of<L: Language>(cx: &mut Cx<L>, question: Type) -> Got<Asked<Type>> {
+    let found = cx.part(question)?;
+    sort_of_value(cx, found.answer()?)?;
+    Ok(found)
 }
 
 /// That the type found of what stands for a type is a sort.
@@ -728,18 +746,16 @@ pub fn sort_of_value<L: Language>(cx: &mut Cx<L>, found: Value) -> Got<Value> {
 
 // ------------------------------------------------------------------ typing
 
-fn type_of_variable<L: Language>(_: Type, variable: Variable, cx: &mut Cx<L>) -> Got<Value> {
+fn type_of_variable<L: Language>(_: Type, variable: Variable, cx: &mut Cx<L>) -> Typed<Variable> {
     let depth = cx.depth();
     let level = depth.checked_sub(1 + variable.index).ok_or(Stop::Wrong("a variable that nothing binds"))?;
-    cx.entry(level).ok_or(Stop::Wrong("a variable that nothing binds"))
+    Ok((variable, cx.entry(level).ok_or(Stop::Wrong("a variable that nothing binds"))?))
 }
 
 /// A mention of a block: of the block in work at its own reading, or of
-/// an admitted block at the reading one site longer.
-fn type_of_read<L: Language>(question: Type, read: Read<Term>, cx: &mut Cx<L>) -> Got<Value> {
-    let Some(reference) = read.definition.is::<Reference>() else {
-        return Err(Stop::Wrong("what is read under an instance is no block"));
-    };
+/// an admitted block at the reading one site longer. The reading is
+/// evaluated, not typed.
+fn type_of_read<L: Language>(question: Type, (read, reference): (Read<Term>, Reference), cx: &mut Cx<L>) -> Typed<Read<Asked<Type>>> {
     let instance = cx.value(read.instance);
     let (root, path) = sites(instance)?;
     let within = question.within;
@@ -752,91 +768,99 @@ fn type_of_read<L: Language>(question: Type, read: Read<Term>, cx: &mut Cx<L>) -
         _ => return Err(Stop::Wrong("a mention reads a block one site under the block in work")),
     }
     let block = cx.ask(BlockOf { cell: reference.cell })?;
-    Ok(block.type_.given(instance))
+    let piece = Read { definition: Asked::unasked(read.definition), instance: Asked::unasked(read.instance) };
+    Ok((piece, block.type_.given(instance)))
 }
 
-fn type_of_function_type<L: Language>(question: Type, function_type: FunctionType<Term>, cx: &mut Cx<L>) -> Got<Value> {
+fn type_of_function_type<L: Language>(
+    question: Type,
+    function_type: FunctionType<Term>,
+    cx: &mut Cx<L>,
+) -> Typed<FunctionType<Asked<Type>>> {
     let parameter = sort_of(cx, question.of(function_type.parameter, None))?;
     let parameter_value = cx.value(function_type.parameter);
     let result = cx.bind(parameter_value, |cx, _| sort_of(cx, question.of(function_type.result.term(), None)))?;
-    joined(cx, parameter, result)
+    let sort = joined(cx, parameter.answer()?, result.answer()?)?;
+    Ok((FunctionType { first: function_type.first, parameter, result }, sort))
 }
 
 /// A function has the type expected of it.
-fn type_of_function<L: Language>(question: Type, function: Function<Term>, cx: &mut Cx<L>) -> Got<Value> {
+fn type_of_function<L: Language>(question: Type, function: Function<Term>, cx: &mut Cx<L>) -> Typed<Function<Asked<Type>>> {
     let Some(whole) = question.expected else {
         return Err(Stop::Wrong("a function is typed against the type expected of it"));
     };
     let Some(expected) = whole.is::<FunctionType<Value>>() else {
         return Err(Stop::Wrong("a function stands where no function is expected"));
     };
-    cx.bind(expected.parameter, |cx, variable| cx.ask(question.of(function.body.term(), Some(expected.result.given(variable)))))?;
-    Ok(whole)
+    let body =
+        cx.bind(expected.parameter, |cx, variable| cx.part(question.of(function.body.term(), Some(expected.result.given(variable)))))?;
+    Ok((Function { body }, whole))
 }
 
-fn type_of_call<L: Language>(question: Type, call: Call<Term>, cx: &mut Cx<L>) -> Got<Value> {
-    let function = cx.ask(question.of(call.function, None))?;
-    let Some(function_type) = function.is::<FunctionType<Value>>() else {
+fn type_of_call<L: Language>(question: Type, call: Call<Term>, cx: &mut Cx<L>) -> Typed<Call<Asked<Type>>> {
+    let function = cx.part(question.of(call.function, None))?;
+    let Some(function_type) = function.answer()?.is::<FunctionType<Value>>() else {
         return Err(Stop::Wrong("what is called is not a function"));
     };
-    cx.ask(question.of(call.argument, Some(function_type.parameter)))?;
-    let argument = cx.value(call.argument);
-    Ok(function_type.result.given(argument))
+    let argument = cx.part(question.of(call.argument, Some(function_type.parameter)))?;
+    let argument_value = cx.value(call.argument);
+    Ok((Call { function, argument }, function_type.result.given(argument_value)))
 }
 
-fn type_of_natural<L: Language>(_: Type, _: Natural, cx: &mut Cx<L>) -> Got<Value> {
-    cx.ask(BaseSort { of: make(Natural) })
+fn type_of_natural<L: Language>(_: Type, natural: Natural, cx: &mut Cx<L>) -> Typed<Natural> {
+    Ok((natural, cx.ask(BaseSort { of: make(Natural) })?))
 }
 
-fn type_of_zero<L: Language>(_: Type, _: Zero, _: &mut Cx<L>) -> Got<Value> {
-    Ok(make(Natural))
+fn type_of_zero<L: Language>(_: Type, zero: Zero, _: &mut Cx<L>) -> Typed<Zero> {
+    Ok((zero, make(Natural)))
 }
 
-fn type_of_successor<L: Language>(question: Type, successor: Successor<Term>, cx: &mut Cx<L>) -> Got<Value> {
+fn type_of_successor<L: Language>(question: Type, successor: Successor<Term>, cx: &mut Cx<L>) -> Typed<Successor<Asked<Type>>> {
     let natural = make(Natural);
-    cx.ask(question.of(successor.of, Some(natural)))?;
-    Ok(natural)
+    let of = cx.part(question.of(successor.of, Some(natural)))?;
+    Ok((Successor { of }, natural))
 }
 
-fn type_of_match<L: Language>(question: Type, matched: Match<Term>, cx: &mut Cx<L>) -> Got<Value> {
-    sort_of(cx, question.of(matched.result, None))?;
-    let result = cx.value(matched.result);
+fn type_of_match<L: Language>(question: Type, matched: Match<Term>, cx: &mut Cx<L>) -> Typed<Match<Asked<Type>>> {
+    let result = sort_of(cx, question.of(matched.result, None))?;
+    let result_value = cx.value(matched.result);
     let natural = make(Natural);
-    cx.ask(question.of(matched.on, Some(natural)))?;
-    cx.ask(question.of(matched.zero, Some(result)))?;
-    cx.bind(natural, |cx, _| cx.ask(question.of(matched.successor.term(), Some(result))))?;
-    Ok(result)
+    let on = cx.part(question.of(matched.on, Some(natural)))?;
+    let zero = cx.part(question.of(matched.zero, Some(result_value)))?;
+    let successor = cx.bind(natural, |cx, _| cx.part(question.of(matched.successor.term(), Some(result_value))))?;
+    Ok((Match { on, result, zero, successor }, result_value))
 }
 
-fn type_of_flag<L: Language>(_: Type, _: Flag, cx: &mut Cx<L>) -> Got<Value> {
-    cx.ask(BaseSort { of: make(Flag) })
+fn type_of_flag<L: Language>(_: Type, flag: Flag, cx: &mut Cx<L>) -> Typed<Flag> {
+    Ok((flag, cx.ask(BaseSort { of: make(Flag) })?))
 }
 
-fn type_of_off<L: Language>(_: Type, _: Off, _: &mut Cx<L>) -> Got<Value> {
-    Ok(make(Flag))
+fn type_of_off<L: Language>(_: Type, off: Off, _: &mut Cx<L>) -> Typed<Off> {
+    Ok((off, make(Flag)))
 }
 
-fn type_of_on<L: Language>(_: Type, _: On, _: &mut Cx<L>) -> Got<Value> {
-    Ok(make(Flag))
+fn type_of_on<L: Language>(_: Type, on: On, _: &mut Cx<L>) -> Typed<On> {
+    Ok((on, make(Flag)))
 }
 
-fn type_of_choose<L: Language>(question: Type, chosen: Choose<Term>, cx: &mut Cx<L>) -> Got<Value> {
-    sort_of(cx, question.of(chosen.result, None))?;
-    let result = cx.value(chosen.result);
-    cx.ask(question.of(chosen.flag, Some(make(Flag))))?;
-    cx.ask(question.of(chosen.off, Some(result)))?;
-    cx.ask(question.of(chosen.on, Some(result)))?;
-    Ok(result)
+fn type_of_choose<L: Language>(question: Type, chosen: Choose<Term>, cx: &mut Cx<L>) -> Typed<Choose<Asked<Type>>> {
+    let result = sort_of(cx, question.of(chosen.result, None))?;
+    let result_value = cx.value(chosen.result);
+    let flag = cx.part(question.of(chosen.flag, Some(make(Flag))))?;
+    let off = cx.part(question.of(chosen.off, Some(result_value)))?;
+    let on = cx.part(question.of(chosen.on, Some(result_value)))?;
+    Ok((Choose { flag, result, off, on }, result_value))
 }
 
-/// The sort of a sort is the sort one level above.
-fn type_of_sort<L: Language>(question: Type, sort: Sort<Term>, cx: &mut Cx<L>) -> Got<Value> {
+/// The sort of a sort is the sort one level above. The level is
+/// evaluated, not typed.
+fn type_of_sort<L: Language>(question: Type, sort: Sort<Term>, cx: &mut Cx<L>) -> Typed<Sort<Asked<Type>>> {
     let level = cx.value(sort.level);
     let level = cx.ask(Raised { level, within: question.within })?;
-    Ok(make(Sort { level }))
+    Ok((Sort { level: Asked::unasked(sort.level) }, make(Sort { level })))
 }
 
-fn type_of_lowest<L: Language>(_: Type, _: Lowest, _: &mut Cx<L>) -> Got<Value> {
+fn type_of_lowest<L: Language>(_: Type, _: Lowest, _: &mut Cx<L>) -> Typed<Lowest> {
     Err(Stop::Wrong("a level is no term with a type"))
 }
 
@@ -944,21 +968,21 @@ fn steps() -> Vec<StepRule> {
 /// Typing in the kernel: what is valid.
 pub fn kernel<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
     app.add_plugin(comparisons)
-        .answer(type_of_variable)
-        .answer(type_of_read)
-        .answer(type_of_function_type)
-        .answer(type_of_function)
-        .answer(type_of_call)
-        .answer(type_of_natural)
-        .answer(type_of_zero)
-        .answer(type_of_successor)
-        .answer(type_of_match)
-        .answer(type_of_flag)
-        .answer(type_of_off)
-        .answer(type_of_on)
-        .answer(type_of_choose)
-        .answer(type_of_sort)
-        .answer(type_of_lowest)
+        .by_parts(type_of_variable)
+        .by_parts(type_of_read)
+        .by_parts(type_of_function_type)
+        .by_parts(type_of_function)
+        .by_parts(type_of_call)
+        .by_parts(type_of_natural)
+        .by_parts(type_of_zero)
+        .by_parts(type_of_successor)
+        .by_parts(type_of_match)
+        .by_parts(type_of_flag)
+        .by_parts(type_of_off)
+        .by_parts(type_of_on)
+        .by_parts(type_of_choose)
+        .by_parts(type_of_sort)
+        .by_parts(type_of_lowest)
         .answer(admit_defined)
         .answer(admit_declared)
         .steps(steps)

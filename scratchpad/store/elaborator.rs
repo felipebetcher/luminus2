@@ -237,7 +237,7 @@ impl Elaborate {
 impl Question for Elaborate {
     type Answer = Elaborated;
     type Subject = Term;
-    const VERB: &'static str = "elaborate";
+    const NAME: &'static str = "elaborate";
     fn subject(&self) -> Term {
         self.of
     }
@@ -262,7 +262,7 @@ pub struct Find {
 impl Question for Find {
     type Answer = Term;
     type Subject = Value;
-    const VERB: &'static str = "find";
+    const NAME: &'static str = "find";
     fn subject(&self) -> Value {
         self.type_
     }
@@ -279,6 +279,7 @@ pub struct LevelOf {
 impl Question for LevelOf {
     type Answer = Term;
     type Subject = Term;
+    const NAME: &'static str = "level of";
     const VERB: &'static str = "give the level of";
     fn subject(&self) -> Term {
         self.of
@@ -305,6 +306,7 @@ pub struct GlobalOf {
 impl Question for GlobalOf {
     type Answer = Global;
     type Subject = ();
+    const NAME: &'static str = "global";
     fn subject(&self) {}
     fn join(_: Global, _: Global) -> Got<Global> {
         Err(Stop::Wrong("a name stands for one thing"))
@@ -320,6 +322,7 @@ pub struct Unknown {
 impl Question for Unknown {
     type Answer = ();
     type Subject = ();
+    const NAME: &'static str = "unknown";
     fn subject(&self) {}
 }
 
