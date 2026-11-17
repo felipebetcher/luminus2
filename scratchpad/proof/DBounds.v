@@ -121,7 +121,11 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
               match go n (TCheck (of_question c) (told_answer c)) (rescope s c) with
               | Some (Gives (Ok 0), s1) => go n (TWake f) (restore s s1)
               | Some (Gives (Ok _), _) => None
-              | Some (Gives (Refused d), s1) => Some (Gives (Refused d), restore s s1)
+              | Some (Gives (Refused d), s1) =>
+                  match go n (TWake f) (restore s s1) with
+                  | Some (o, s2) => Some (worse d o, s2)
+                  | None => None
+                  end
               | Some (Stops _, s1) => bounded s1
               | None => None
               end
@@ -198,7 +202,9 @@ Proof.
       * assert (I : In c (woken s f)) by (rewrite w; left; auto).
         destruct (go n (TCheck (of_question c) (told_answer c)) (rescope s c)) as [[[[[|v]|d]|x] s2]|] eqn:e; try discriminate.
         -- eapply wake_some; [eauto | apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ E B)].
-        -- inversion E; subst. eapply wake_refused; [eauto | apply (IH _ _ _ _ e); discriminate | auto].
+        -- destruct (go n (TWake f) (restore s s2)) as [[o' s3]|] eqn:e2; [| discriminate].
+           inversion E; subst. eapply wake_refused; [eauto | apply (IH _ _ _ _ e); discriminate |].
+           apply (IH _ _ _ _ e2). intros x. subst. simpl in B. contradiction.
         -- inversion E; subst. contradiction.
 Qed.
 

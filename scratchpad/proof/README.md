@@ -57,11 +57,9 @@ the same in every order:
 - the store at the end;
 - whether a tell is refused.
 
-Which refusal a refused tell reports can differ when two woken checks
-refuse with different data. To keep that the same too, the tell's refusal
-should be the join of every refusal its waking met (for instance the least
-datum), not the first. `Design.v` today reports the first. This is a
-change the engine makes once (item 11 below).
+Which refusal a refused tell reports is the same too: waking goes on past
+a refusal, and the tell is refused with the least datum of the refusals
+it met (`worse` in `Design.v`; item 11 below).
 
 ## Criteria, and what each part of the design rests on
 

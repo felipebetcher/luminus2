@@ -167,10 +167,11 @@ Proof.
     destruct (IH1 _ A') as [t1 [Run1 Rel1]].
     destruct (IH2 _ (R_restore _ _ _ _ A Rel1)) as [t2 [Run2 Rel2]].
     exists t2. split; [eapply wake_some; eauto; unfold rescope in Run1; rewrite Q, T'; eauto | auto].
-  - intros s f c r s1 I _ IH Rf t A.
+  - intros s f c d s1 o s2 I _ IH1 _ IH2 t A.
     destruct (R_wake_pick s t f c A I) as [c' [I' [Q [T' A']]]].
-    destruct (IH _ A') as [t1 [Run1 Rel1]].
-    exists (restore t t1). split; [eapply wake_refused; eauto; unfold rescope in Run1; rewrite Q, T'; eauto | apply R_restore; auto].
+    destruct (IH1 _ A') as [t1 [Run1 Rel1]].
+    destruct (IH2 _ (R_restore _ _ _ _ A Rel1)) as [t2 [Run2 Rel2]].
+    exists t2. split; [eapply wake_refused; eauto; unfold rescope in Run1; rewrite Q, T'; eauto | auto].
 Qed.
 
 End Simulation.

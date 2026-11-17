@@ -219,6 +219,16 @@ Definition rest (s : state) (f : nat) :=
 Definition rescope (s : state) (c : pending) :=
   State (facts s) (cells s) (at_scope c) (at_forces c) (open s) (remove_one c (waiting s)).
 
+(* Waking goes on past a refusal; the tell is refused with the least of
+   the data its waking met, so the refusal reported is the same in every
+   order of waking. *)
+Definition worse (d : nat) (o : outcome) : outcome :=
+  match o with
+  | Gives (Ok _) => Gives (Refused d)
+  | Gives (Refused e) => Gives (Refused (Nat.min d e))
+  | Stops x => Stops x
+  end.
+
 Definition refused (r : result) := match r with Refused _ => true | Ok _ => false end.
 
 (* ------------------------------------------------------- running *)
@@ -302,16 +312,18 @@ with checked : state -> nat -> nat -> outcome -> state -> Prop :=
   | checked_bounded s q a s1 : asked s (Ruled q) (Stops Bounded) s1 -> checked s q a (Stops Bounded) s1
 
 (* Waking: every check kept on a fact that changed is run again, in any
-   order (`every_order_ends_alike`); the first refusal is the tell's. *)
+   order (`every_order_ends_alike`); the tell is refused with the least
+   datum of the refusals met. *)
 with wake : state -> nat -> outcome -> state -> Prop :=
   | wake_none s f : woken s f = [] -> wake s f (Gives (Ok 0)) s
   | wake_some s f c s1 o s2 :
       In c (woken s f) ->
       checked (rescope s c) (of_question c) (told_answer c) (Gives (Ok 0)) s1 ->
       wake (restore s s1) f o s2 -> wake s f o s2
-  | wake_refused s f c r s1 :
+  | wake_refused s f c d s1 o s2 :
       In c (woken s f) ->
-      checked (rescope s c) (of_question c) (told_answer c) (Gives r) s1 -> refused r = true -> wake s f (Gives r) (restore s s1).
+      checked (rescope s c) (of_question c) (told_answer c) (Gives (Refused d)) s1 ->
+      wake (restore s s1) f o s2 -> wake s f (worse d o) s2.
 
 End Design.
 
