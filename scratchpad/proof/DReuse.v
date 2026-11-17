@@ -1,4 +1,4 @@
-(* Reuse with records, over the design (Reuse.v's `reuse_is_sound`).
+(* Reuse with records, over the design.
 
    A record is a set of items: facts, entries of the scope at a level,
    contexts in force, the count of cells, questions open; with the depth
@@ -172,7 +172,7 @@ Proof.
   - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' Fw']]]]]].
     unfold closed, agrees, sealed_facts in *; simpl. exact (conj Ff' (conj Fg' (conj Fc' (conj Fsc' (conj Fx' (conj Fo Fw')))))).
   - intros a b f [_ [Fg _]]. apply Fg.
-  - intros a b q a0 f [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]].
+  - intros a b q a0 f [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] _.
     unfold keep, agrees, sealed_facts in *; simpl.
     refine (conj Ff (conj Fg (conj Fc (conj Fsc (conj Fx (conj Fo _)))))).
     constructor; auto. unfold pending_agrees; simpl. destruct Fsc as [Fd [Fl Fs]]. repeat split; auto.
@@ -180,7 +180,7 @@ Proof.
     rewrite E in F. inversion F. auto.
   - intros a b f c [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] I. unfold woken in *.
     destruct (agrees_in c _ _ (agrees_filter f _ _ Fw) I) as [c' [I' P']].
-    exists c'. pose proof P' as [Q [T [On [Sc Fo']]]]. split; [auto | split; [auto | split; [auto |]]].
+    exists c'. pose proof P' as [Q [T [On [Sc Fo']]]]. split; [auto | split; [auto | split; [auto | split]]]; [| simpl; apply frame_recorded].
     unfold rescope, agrees, sealed_facts in *; simpl.
     exact (conj Ff (conj Fg (conj Fc (conj Sc (conj Fo' (conj Fo (agrees_remove _ _ _ _ P' Fw))))))).
 Qed.

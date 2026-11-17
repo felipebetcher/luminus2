@@ -1,8 +1,7 @@
 (* Coverage over the design: the readings decide. Two states with the
    same answer for every fact, and the same cells, scope, contexts in
    force, questions open and checks kept, behave alike under every
-   program, under every rule. (Model.v's `readings_decide`, over
-   Design.v.) *)
+   program, under every rule. *)
 From Stdlib Require Import List Arith Lia.
 From Proof Require Import Design DCore DSimulate.
 Import ListNotations.
@@ -47,10 +46,10 @@ Proof.
   - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]].
     unfold closed. alike_split; simpl; auto.
   - intros a b f [Ff _]. unfold sealed_facts. rewrite Ff. auto.
-  - intros a b q x f [Ff [Fc [Fs [Fx [Fo Fw]]]]]. unfold keep. rewrite Fs, Fx. alike_split; simpl; auto; congruence.
+  - intros a b q x f [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold keep. rewrite Fs, Fx. alike_split; simpl; auto; congruence.
   - intros a b f [_ [_ [_ [_ [_ Fw]]]]]. unfold woken. rewrite Fw. auto.
   - intros a b f c [Ff [Fc [Fs [Fx [Fo Fw]]]]] I. exists c.
-    split; [unfold woken in *; rewrite <- Fw; auto |]. split; [auto | split; [auto |]].
+    split; [unfold woken in *; rewrite <- Fw; auto |]. split; [auto | split; [auto | split; [| exact Logic.I]]].
     unfold rescope. rewrite Fw. alike_split; simpl; auto.
 Qed.
 

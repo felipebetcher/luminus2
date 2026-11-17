@@ -1,8 +1,6 @@
 (* The frame of a run over the design: what is put ends with its extent,
    a run only adds to the facts and the cells, and a failed body is taken
-   back exactly but for the cells it made. The same theorems as Model.v's
-   `extent`, `grows`, `undo_restores`, now over Design.v, with checks kept
-   and woken. *)
+   back exactly but for the cells it made. With checks kept and woken. *)
 From Stdlib Require Import List Arith Lia.
 From Proof Require Import Design.
 Import ListNotations.

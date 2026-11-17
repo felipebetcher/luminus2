@@ -1,5 +1,5 @@
 (* The lower bounds the criteria force on the design's costs, as
-   theorems. Each is `check_reads_every_item` (Cost.v) where the items
+   theorems. Each is `check_reads_every_item` (Lower.v) where the items
    are what the criterion names.
 
    - `key_reads_every_used_variable`: a check that decides soundly whether
@@ -14,7 +14,7 @@
      change, each inner answer is found again: what the check with
      cutoff costs. *)
 From Stdlib Require Import List Arith.
-From Proof Require Import Cost.
+From Proof Require Import Lower.
 
 Section Bounds.
 Variable value : Type.

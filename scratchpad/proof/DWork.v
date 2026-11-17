@@ -1,4 +1,4 @@
-(* The engine's work, over the design (Cost.v's `work_is_linear`): taking
+(* The engine's work, over the design: taking
    back a failed body cuts the log by exactly the entries the body added,
    and a tell adds at most one. So taking back costs at most what was
    written, and writing at most one entry a step. *)

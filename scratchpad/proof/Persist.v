@@ -30,7 +30,7 @@
    - `keeping_is_a_policy`: which records are kept changes no answer. So
      cost decides only which to keep, and forces nothing of meaning. *)
 From Stdlib Require Import List Arith Lia.
-From Proof Require Import Designs.
+From Proof Require Import Records.
 Import ListNotations.
 
 (* ------------------------------------------------------------ the key *)
@@ -125,8 +125,8 @@ Hypothesis value_eq : forall a b : value, {a = b} + {a <> b}.
 
 (* Whatever records are kept, a kept answer taken where it is reusable is
    the answer a run would give, so keeping or dropping one changes none. *)
-Theorem keeping_is_a_policy (keep : bool) (r : Designs.rule item value) s t :
-  Designs.agrees item value (looks item value r s) t ->
+Theorem keeping_is_a_policy (keep : bool) (r : Records.rule item value) s t :
+  Records.agrees item value (looks item value r s) t ->
   (if keep then answer item value r s else answer item value r t) = answer item value r t.
 Proof.
   intros A. destruct keep; auto. symmetry. apply agrees_answer. auto.

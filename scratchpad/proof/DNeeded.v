@@ -1,6 +1,6 @@
 (* Each reading is needed, over the design: a program that never makes a
    given reading cannot tell apart two stores that differ only in what
-   that reading sees (Exact.v's `needed_look`, over Design.v). A
+   that reading sees. A
    refinement reads whether a variable is known (it refuses where it is),
    so where the reading of what is known is taken away, both stores know
    something or both nothing. *)
@@ -120,15 +120,14 @@ Proof.
   - intros a b q a0 [Ef [Eo [Ec [Ex [Es Ew]]]]]. unfold opened. hs; simpl; auto. congruence.
   - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold closed. hs; simpl; auto.
   - intros a b f [Ef _]. unfold sealed_facts. rewrite Ef. auto.
-  - intros a b q a0 f [Ef [Eo [Ec [Ex [Es Ew]]]]]. unfold keep. hs; simpl; auto.
+  - intros a b q a0 f [Ef [Eo [Ec [Ex [Es Ew]]]]] _. unfold keep. hs; simpl; auto.
     constructor; auto. unfold pending_alike; simpl. repeat split; auto.
   - intros a b f [_ [_ [_ [_ [_ Ew]]]]] E. unfold woken in *. pose proof (Forall2_filter x f _ _ Ew) as F.
     rewrite E in F. inversion F. auto.
   - intros a b f c [Ef [Eo [Ec [Ex [Es Ew]]]]] I. unfold woken in *.
     destruct (Forall2_in x c _ _ (Forall2_filter x f _ _ Ew) I) as [c' [I' P']].
-    exists c'. pose proof P' as [Q [T [On [Sc Fo]]]]. split; [auto | split; [auto | split; [auto |]]].
+    exists c'. pose proof P' as [Q [T [On [Sc Fo]]]]. split; [auto | split; [auto | split; [auto | split]]]; [| destruct x; simpl; auto].
     unfold rescope. hs; simpl; auto. apply Forall2_remove; auto.
-  - intros q. destruct x; simpl; auto.
 Qed.
 
 End Needed.

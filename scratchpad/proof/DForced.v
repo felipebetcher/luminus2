@@ -1,6 +1,6 @@
 (* What every design keeps, over Design.v: the readings separate, so any
    system that behaves as the design keeps at least what the design's
-   readings see (Designs.v's `state_is_forced`).
+   readings see.
 
    - `readings_separate`: two stores that every program, under every rule
      and declaration, treats alike in both directions give every fact the

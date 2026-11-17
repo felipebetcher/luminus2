@@ -23,6 +23,9 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable rule : (nat -> option nat) -> nat -> prog.
 Variable declare : nat -> declared.
+(* Whether an attempt takes back running out as a refusal and goes on:
+   the design says no; the switch is here to show why. *)
+Variable catches : bool.
 
 Definition bounded (s : state) := Some (Stops Bounded, s).
 
@@ -72,6 +75,7 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
           match go n (TRun body) s with
           | Some (Gives (Ok v), s1) => go n (TRun (k (Ok v))) s1
           | Some (Gives (Refused d), s1) => go n (TRun (k (Refused d))) (undo s s1)
+          | Some (Stops Bounded, s1) => if catches then go n (TRun (k (Refused 0))) (undo s s1) else Some (Stops Bounded, undo s s1)
           | Some (Stops x, s1) => Some (Stops x, undo s s1)
           | None => None
           end
@@ -147,9 +151,9 @@ Ltac use IH := match goal with
   | e : go _ _ _ = Some (?o, _) |- _ => apply (IH _ _ _ _ e); try discriminate end.
 
 Theorem budget_only_refuses :
-  forall n t s o s1, go n t s = Some (o, s1) -> o <> Stops Bounded -> holds t s o s1.
+  catches = false -> forall n t s o s1, go n t s = Some (o, s1) -> o <> Stops Bounded -> holds t s o s1.
 Proof.
-  induction n as [|n IH]; intros t s o s1 E B; simpl in E.
+  intros C. induction n as [|n IH]; intros t s o s1 E B; simpl in E.
   - inversion E; subst. contradiction.
   - destruct t as [p | q | q a | q a | f]; simpl.
     + destruct p as [r | q k | f v k | q a k | p body k | body k].
@@ -175,7 +179,8 @@ Proof.
       * destruct (go n (TRun body) s) as [[[[w|d]|x] s2]|] eqn:e; try discriminate.
         -- eapply run_attempt_ok; [apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ E B)].
         -- eapply run_attempt_refused; [apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ E B)].
-        -- inversion E; subst. apply run_attempt_stops. apply (IH _ _ _ _ e). auto.
+        -- destruct x as [f|]; [inversion E; subst; apply run_attempt_stops; apply (IH _ _ _ _ e); discriminate |].
+           rewrite C in E. inversion E; subst. contradiction.
     + destruct q as [f v | f | q | | l | l | l | c |]; try (apply asked_here; exact E).
       destruct (find (open s) q) as [[x|]|] eqn:o0.
       * inversion E; subst. apply asked_cycle. auto.
@@ -209,3 +214,26 @@ Proof.
 Qed.
 
 End Budget.
+
+(* An attempt that takes back running out and goes on to a fallback: with
+   too little budget the program answers 7, where the design, with no
+   budget, answers 0. *)
+Definition tries_question : prog :=
+  Attempt (Ask (Ruled 0) Ret) (fun r => match r with Ok _ => Ret r | _ => Ret (Ok 7) end).
+
+Definition answers_zero : (nat -> option nat) -> nat -> prog := fun _ _ => Ret (Ok 0).
+Definition plain : nat -> declared := fun _ => Declared One (fun a b => if Nat.eqb a b then Some a else None) (fun _ => true) None.
+
+Theorem caught_bound_changes_an_answer :
+  go (fun _ _ _ => None) (fun _ _ => true) answers_zero plain true 3 (TRun tries_question) (State [] 0 [] [] [] [])
+    = Some (Gives (Ok 7), State [] 0 [] [] [] []) /\
+  run (fun _ _ _ => None) (fun _ _ => true) answers_zero plain (State [] 0 [] [] [] []) tries_question (Gives (Ok 0)) (State [] 0 [] [] [] []).
+Proof.
+  split; [reflexivity |].
+  eapply run_attempt_ok; [| constructor].
+  assert (Rd : rounds (fun _ _ _ => None) (fun _ _ => true) answers_zero plain (State [] 0 [] [] [] []) 0
+                  (assumed (plain 0)) (Gives (Ok 0)) (opened 0 None (State [] 0 [] [] [] [])))
+    by (apply rounds_found; [constructor | simpl; auto]).
+  pose proof (asked_ruled _ _ _ _ (State [] 0 [] [] [] []) 0 (Ok 0) _ eq_refl Rd) as Q. simpl in Q.
+  eapply run_ask; [exact Q | constructor].
+Qed.

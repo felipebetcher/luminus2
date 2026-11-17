@@ -1,73 +1,12 @@
-(* Over every design: what any system that meets the criteria must keep.
+(* What any memory must keep of an answer, over every design.
 
-   A system is any type of state, any start, and any way of running a
-   program of rules it cannot look inside. Nothing is assumed of how it
-   keeps what it keeps. It meets the criteria where every program, under
-   every rule, gives what the criteria say: the answers of `run` in
-   Model.v, whose guarantees (Guarantees.v) are the criteria's.
-
-   - `state_is_forced`: two histories that leave a system meeting the
-     criteria in one state leave the model in states alike to every
-     reading. So every such system keeps at least what the model keeps,
-     and by `readings_separate` the model keeps nothing more. This is the
-     minimal realization of a behaviour (Myhill and Nerode): the least
-     state is the behaviour's classes of histories, and the model's state,
-     up to `alike`, is those classes.
-   - `record_is_forced`: for a rule seen only through what it looks at,
-     an answer may be given again on a state exactly where the state
-     gives the same at every look the answer made. So any memory that
-     reuses soundly and every time it soundly can keeps, for each answer,
-     what it looked at and what it found, and nothing else decides.
-
-   What these do not quantify over is the set of capabilities a rule is
-   written against: a design that offers other capabilities is another
-   language for rules. Against a fixed list of what must be writable,
-   Exact.v proves each capability needed and none missing. *)
+   For a rule seen only through what it looks at, an answer may be given
+   again on a state exactly where the state gives the same at every look
+   the answer made (`record_is_forced`). So any memory that reuses soundly
+   and every time it soundly can keeps, for each answer, what it looked at
+   and what it found, and nothing else decides. *)
 From Stdlib Require Import List Arith.
-From Proof Require Import Model Coverage.
 Import ListNotations.
-
-(* ------------------------------------------------------------ the state *)
-
-Record system := System {
-  inner : Type;
-  start : inner;
-  runs : (nat -> prog) -> inner -> prog -> result -> inner -> Prop;
-}.
-
-Section State.
-Variable join : nat -> nat -> option nat.
-Variable S : system.
-
-(* A state of the system and a state of the model reached by the same
-   programs, with the same answers. *)
-Inductive reached : inner S -> state -> Prop :=
-  | reached_start : reached (start S) (State [] 0 [] [] [])
-  | reached_step rule p r a s a1 s1 :
-      reached a s -> runs S rule a p r a1 -> run join rule s p r s1 -> reached a1 s1.
-
-(* It meets the criteria: wherever it is, it gives what the model gives
-   where the model is. *)
-Definition meets : Prop :=
-  forall a s, reached a s -> forall rule p r,
-  (exists a1, runs S rule a p r a1) <-> (exists s1, run join rule s p r s1).
-
-Theorem state_is_forced :
-  meets -> forall a s1 s2, reached a s1 -> reached a s2 -> alike s1 s2.
-Proof.
-  intros M a s1 s2 R1 R2. apply (readings_separate join).
-  intros rule p r t1 H.
-  destruct (proj2 (M a s1 R1 rule p r) (ex_intro _ t1 H)) as [a1 Ha].
-  exact (proj1 (M a s2 R2 rule p r) (ex_intro _ a1 Ha)).
-Qed.
-
-End State.
-
-(* The model is such a system. *)
-Definition model (join : nat -> nat -> option nat) : system :=
-  System state (State [] 0 [] [] []) (fun rule => run join rule).
-
-(* ------------------------------------------------------------ the record *)
 
 Section Record.
 (* What a rule may look at, and what it finds. *)

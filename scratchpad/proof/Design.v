@@ -15,7 +15,7 @@ Import ListNotations.
 (* One principle holds the rest together: a rule's continuation depends
    only on what is final. A value read while it may still improve, a
    wait, a refusal that later facts could undo: none is something a rule
-   may go another way on (Monotone.v, Effects.v, rules/Trying.v). Whoever
+   may go another way on (Monotone.v, DEffects.v, rules/Trying.v). Whoever
    searches among ways leaves the way it took as the answer of the
    question it asked, so the answer is in the store; a language whose
    rules do not search (the kernel) follows that answer and checks it,
@@ -69,7 +69,7 @@ Inductive question :=
   | AtLeast (f v : nat)         (* go on once the fact says at least v; it gives nothing more *)
   | Final (f : nat)             (* the fact's final answer; wait until it has one *)
   | Ruled (q : nat)             (* a question a rule answers *)
-  | Depth                       (* how many variables are open: a search over TypeAt, kept for cost (Exact.v) *)
+  | Depth                       (* how many variables are open: a search over TypeAt, kept for cost (DDerived.v) *)
   | TypeAt (level : nat)
   | ValueAt (level : nat)
   | KnownAt (level : nat)
@@ -90,7 +90,7 @@ Inductive prog :=
                                                 to the checks kept, held by the engine in one place *)
   | Put (p : put) (body : prog) (k : result -> prog)
   | Attempt (body : prog) (k : result -> prog).  (* a question whose rule is its body, asked once:
-                                                    kept for cost (Exact.v) *)
+                                                    kept for cost (DAttempt.v) *)
 
 (* ---------------------------------------- what a question declares *)
 
@@ -120,6 +120,15 @@ Definition code (o : option nat) : nat := match o with None => 0 | Some v => S v
 Section Design.
 Variable improve : nat -> nat -> nat -> option nat.  (* each fact's own join; None refuses *)
 Variable final : nat -> nat -> bool.                (* each fact's final answers *)
+(* What a feature may name, and the four kinds of feature by the shape of
+   their rules, are in rules/: an extension (its rules name only what it
+   owns), a restriction (it only refuses), a relaxation (it answers more
+   to questions used only as checks), and alternatives (two owners of one
+   question, of which a language takes one). A feature whose rules differ
+   from the base's only where one of them refuses changes no answer, only
+   whether there is one (rules/Relaxation.v, `common_answers_agree`); the
+   boundary is a question whose "no" is an answer, and a kernel that
+   follows the way left by whoever searched does not branch on one. *)
 (* The rule for a question, chosen by its law, by the kinds of its subject
    and by facts sealed before they can be read (a guard sees only those;
    a rule whose guard is absent falls through to the next by precision). *)
@@ -357,4 +366,4 @@ Record kept := Kept {
 
 (* A bound is the budget running out: a stop, made by the engine's count
    of steps, which this relation leaves out (a run with no budget); with
-   one, every answer given is the answer without it (Bounds.v). *)
+   one, every answer given is the answer without it (DBounds.v). *)

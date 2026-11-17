@@ -6,8 +6,8 @@
    on a store with no check kept, every behaviour is a program of the
    verbs that does exactly what the behaviour does: it stops where the
    behaviour stops, and otherwise tells what it tells, makes the cells and
-   gives the answer. (Headline.v's theorem, over Design.v; with checks
-   kept, a tell also wakes them, which `Wakes.v` describes.) *)
+   gives the answer. With checks kept, a tell also wakes them, which
+   `Wakes.v` describes. *)
 From Stdlib Require Import List Arith Lia.
 From Proof Require Import Design DCore.
 Import ListNotations.

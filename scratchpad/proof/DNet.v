@@ -2,8 +2,7 @@
    improving them, cells only by making more, and leaves the scope, the
    contexts and the questions open as they were; and every such change of
    facts and cells is made by some program, on a store with no check kept.
-   (Exact.v's `net_effects_exact`, over Design.v. What the checks kept
-   become is the engine's, `Wakes.v`.) *)
+   What the checks kept become is the engine's, `Wakes.v`. *)
 From Stdlib Require Import List Arith Lia.
 From Proof Require Import Design DCore DHeadline.
 Import ListNotations.

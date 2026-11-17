@@ -54,12 +54,11 @@ Proof.
   - intros a b q x [Ff [Fc [Fs [Fx [Fo Fw]]]]]. unfold opened. us; simpl; auto; congruence.
   - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold closed. us; simpl; auto.
   - intros a b f [Ff _]. unfold sealed_facts. destruct (Ff f) as [E|[N [w [E F]]]]; rewrite ?E, ?N; auto. rewrite F. auto.
-  - intros a b q x f [Ff [Fc [Fs [Fx [Fo Fw]]]]]. unfold keep. rewrite Fs, Fx. us; simpl; auto; congruence.
+  - intros a b q x f [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold keep. rewrite Fs, Fx. us; simpl; auto; congruence.
   - intros a b f [_ [_ [_ [_ [_ Fw]]]]]. unfold woken. rewrite Fw. auto.
   - intros a b f c [Ff [Fc [Fs [Fx [Fo Fw]]]]] I. exists c.
-    split; [unfold woken in *; rewrite <- Fw; auto |]. split; [auto | split; [auto |]].
+    split; [unfold woken in *; rewrite <- Fw; auto |]. split; [auto | split; [auto | split; [| simpl; auto]]].
     unfold rescope. rewrite Fw. us; simpl; auto.
-  - intros q. simpl. auto.
 Qed.
 
 (* `AtLeast` does tell them apart: it waits where the fact is not told,

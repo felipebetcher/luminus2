@@ -30,7 +30,7 @@
    memory: the gain is in what is kept and in not running the rule's own
    computation, not in the count of looks. *)
 From Stdlib Require Import List Arith Lia.
-From Proof Require Import Designs.
+From Proof Require Import Records.
 Import ListNotations.
 
 Arguments Look {item value}.
