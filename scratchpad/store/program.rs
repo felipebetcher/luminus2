@@ -199,6 +199,8 @@ pub fn cases<E: Language, K: Language>() {
     program.block("refined : function (n: Natural) -> Natural = fn n. cases n { zero => only (kind n) 3; successor m => 0 }", "refined", counted(), Some(lambda(&["n"], cases(named("n"), only_three(), digits(0)))));
     program.block("wrong branch : function (n: Natural) -> Natural = fn n. cases n { zero => 0; successor m => only (kind n) 3 }", "wrong_branch", counted(), Some(lambda(&["n"], cases(named("n"), digits(0), only_three()))));
     program.block("outside : function (n: Natural) -> Natural = fn n. only (kind n) 3", "outside", counted(), Some(lambda(&["n"], only_three())));
+    let again = cases(named("n"), cases(named("n"), only_three(), digits(1)), digits(0));
+    program.block("refined again : function (n: Natural) -> Natural = fn n. cases n { zero => cases n { zero => only (kind n) 3; successor m => 1 }; successor m => 0 }", "refined_again", counted(), Some(lambda(&["n"], again)));
     println!("-- a blank made outside a branch is not decided by what only the branch knows");
     let is = |a: &'static str, b: &'static str| apply(named("Is"), &[named(a), named(b)]);
     let escaping = function(

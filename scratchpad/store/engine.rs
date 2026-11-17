@@ -3309,6 +3309,10 @@ impl Put for Refine {
             return Err(refuse("a variable that is not open is refined"));
         };
         cx.mark(self.level);
+        // What is known of a variable only grows: a branch learns it once.
+        if entry.known.is_some() {
+            return Err(refuse("a variable known already is refined"));
+        }
         cx.scope = cx.scope.with(self.level, Binding { known: Some(self.value), ..entry }, false);
         Ok(())
     }
@@ -3596,7 +3600,16 @@ impl<L: Language> Cx<L> {
         let joined = match latest {
             Some(id) => {
                 let before = answers.entries[id as usize].answer.clone().expect("a fact told");
-                let joined = Q::join(before.clone(), answer)?;
+                let joined = match Q::join(before.clone(), answer) {
+                    Ok(joined) => joined,
+                    Err(stop) => {
+                        // That it is refused was read of the fact as it is.
+                        if !self.frames.is_empty() {
+                            self.read.push((IMPROVING | table, id));
+                        }
+                        return Err(stop);
+                    }
+                };
                 if joined == before {
                     if !self.frames.is_empty() {
                         self.told.push((table, id));

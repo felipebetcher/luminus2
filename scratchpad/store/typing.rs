@@ -891,9 +891,14 @@ fn admit<L: Language>(cx: &mut Cx<L>, node: Term, cell: Cell, root: Cell, type_:
 
 /// The level of the variable a term is, where it is one: what a branch
 /// that takes the term apart knows the value of.
-pub fn taken<L: Language>(cx: &mut Cx<L>, term: Term) -> Option<u32> {
-    let variable = term.is::<Variable>()?;
-    Some(cx.depth() - 1 - variable.index)
+pub fn taken<L: Language>(cx: &mut Cx<L>, term: Term) -> Got<Option<u32>> {
+    let Some(variable) = term.is::<Variable>() else { return Ok(None) };
+    // A variable a branch around knows already is no variable here.
+    let value = cx.value(term);
+    if cx.head(value)? != value {
+        return Ok(None);
+    }
+    Ok(Some(cx.depth() - 1 - variable.index))
 }
 
 /// Runs `inside` in a branch: what was taken apart, where it is a
@@ -1019,7 +1024,7 @@ pub fn type_of_match<L: Language, Q: Typing>(question: Q, matched: Match<Term>, 
     let (result, result_value) = question.result(cx, matched.result)?;
     let natural = make(Natural);
     let (on, _) = question.of(matched.on, Some(natural)).part(cx)?;
-    let taken = taken(cx, Q::term(matched.on, on));
+    let taken = taken(cx, Q::term(matched.on, on))?;
     let (zero, _) = branch(cx, taken, make(Zero), |cx| question.of(matched.zero, Some(result_value)).part(cx))?;
     let (successor, _) = cx.scope(|cx| {
         let variable = cx.bind(natural)?;
@@ -1044,7 +1049,7 @@ fn type_of_on<L: Language>(_: Type, on: On, _: &mut Cx<L>) -> Typed<On> {
 pub fn type_of_choose<L: Language, Q: Typing>(question: Q, chosen: Choose<Term>, cx: &mut Cx<L>) -> Typed<Choose<Q::Part>> {
     let (result, result_value) = question.result(cx, chosen.result)?;
     let (flag, _) = question.of(chosen.flag, Some(make(Flag))).part(cx)?;
-    let taken = taken(cx, Q::term(chosen.flag, flag));
+    let taken = taken(cx, Q::term(chosen.flag, flag))?;
     let (off, _) = branch(cx, taken, make(Off), |cx| question.of(chosen.off, Some(result_value)).part(cx))?;
     let (on, _) = branch(cx, taken, make(On), |cx| question.of(chosen.on, Some(result_value)).part(cx))?;
     Ok((Choose { flag, result, off, on }, result_value))

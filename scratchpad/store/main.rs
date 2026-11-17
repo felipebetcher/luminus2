@@ -737,6 +737,43 @@ impl Language for Riding {
     }
 }
 
+/// A fact whose join refuses one where it holds two, and keeps the higher
+/// of two otherwise.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Odd;
+
+impl engine::Question for Odd {
+    type Answer = u32;
+    type Subject = ();
+    const NAME: &'static str = "odd";
+    fn subject(&self) {}
+    fn join(first: u32, second: u32) -> engine::Got<u32> {
+        if (first, second) == (2, 1) { Err(engine::refuse("one where two holds")) } else { Ok(first.max(second)) }
+    }
+}
+
+/// Whether telling `Odd` one is accepted, tried and taken back.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct AcceptsOne {
+    key: engine::Value,
+}
+
+impl engine::Question for AcceptsOne {
+    type Answer = bool;
+    type Subject = engine::Value;
+    const NAME: &'static str = "accepts one";
+    fn subject(&self) -> engine::Value {
+        self.key
+    }
+    fn otherwise<L: Language>(self, cx: &mut Cx<L>) -> engine::Got<bool> {
+        let tried: engine::Got<()> = cx.attempt(|cx| {
+            cx.tell(Odd, 1)?;
+            Err(engine::refuse("taken back"))
+        });
+        Ok(matches!(tried, Err(engine::Stop::Wrong(refusal)) if refusal.reason.to_string() == "taken back"))
+    }
+}
+
 /// An answer is given again only where what it read gives the same: each
 /// case answers the same with answers kept and with none.
 fn the_records() {
@@ -773,12 +810,18 @@ fn the_records() {
                 })
             };
             let (natural, flag) = (first(&mut rider, make(Natural)).ok(), first(&mut rider, make(Flag)).ok());
-            format!("{:?}, {:?}; {:?}; {:?}, {:?}", flag_first.ok(), natural_then.ok(), refined.ok(), natural, flag)
+            let mut facts = Cx::<Base>::new();
+            let told = facts.tell(Odd, 2).and_then(|()| {
+                let two = facts.ask(AcceptsOne { key })?;
+                facts.tell(Odd, 3)?;
+                Ok((two, facts.ask(AcceptsOne { key })?))
+            });
+            format!("{:?}, {:?}; {:?}; {:?}, {:?}; {:?}", flag_first.ok(), natural_then.ok(), refined.ok(), natural, flag, told.ok())
         })
     };
     let (kept, forgotten) = (run(true), run(false));
     let same = if kept == forgotten { "the same" } else { "NOT THE SAME" };
-    println!("a failed attempt that read a variable's type; a head found stuck, then refined; a rider on typing's parts of `fn x. x`, under `[A: Natural]` then `[A: Flag]`\n      -> kept: {kept}\n         forgotten: {forgotten}: {same}");
+    println!("a failed attempt that read a variable's type; a head found stuck, then refined; a rider on typing's parts of `fn x. x`, under `[A: Natural]` then `[A: Flag]`; telling one where two holds, then three\n      -> kept: {kept}\n         forgotten: {forgotten}: {same}");
 }
 
 fn main() {
