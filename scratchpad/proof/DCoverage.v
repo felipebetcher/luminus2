@@ -26,7 +26,7 @@ Theorem readings_decide s p o s1 t :
   run improve final rule declare s p o s1 -> alike s t ->
   exists t1, run improve final rule declare t p o t1 /\ alike s1 t1.
 Proof.
-  intros H A. eapply (simulate improve final rule declare (fun _ => True)); eauto using only_all.
+  intros H A. eapply (simulate improve final rule declare (fun _ => True) (fun g q => only_all _) rule_ext alike eq); eauto using only_all.
   - intros a b q o0 a1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] _ e.
     destruct q; simpl in e; try discriminate; inversion e; subst; clear e; simpl;
       unfold entry; rewrite ?Ff, ?Fc, ?Fs, ?Fx; eexists; (split; [reflexivity |]);
@@ -47,10 +47,13 @@ Proof.
     unfold closed. alike_split; simpl; auto.
   - intros a b f [Ff _]. unfold sealed_facts. rewrite Ff. auto.
   - intros a b q x f [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold keep. rewrite Fs, Fx. alike_split; simpl; auto; congruence.
-  - intros a b f [_ [_ [_ [_ [_ Fw]]]]]. unfold woken. rewrite Fw. auto.
-  - intros a b f c [Ff [Fc [Fs [Fx [Fo Fw]]]]] I. exists c.
-    split; [unfold woken in *; rewrite <- Fw; auto |]. split; [auto | split; [auto | split; [| exact Logic.I]]].
+  - intros a b f [_ [_ [_ [Fx [_ Fw]]]]]. unfold woken, visible, floor. rewrite Fw, Fx. apply Forall2_same.
+  - intros a b [_ [_ [_ [Fx [_ Fw]]]]]. unfold visible, floor. rewrite Fw, Fx. apply Forall2_same.
+  - intros a b c c' [Ff [Fc [Fs [Fx [Fo Fw]]]]] E. subst.
+    split; [| split; [auto | split; [auto | exact Logic.I]]].
     unfold rescope. rewrite Fw. alike_split; simpl; auto.
+  - intros a b [Ff [Fc [Fs [Fx [Fo Fw]]]]]. unfold floored. rewrite Fw, Fx. alike_split; simpl; auto.
+  - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold unfloored. alike_split; simpl; auto.
 Qed.
 
 End Coverage.

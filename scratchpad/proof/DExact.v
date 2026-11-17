@@ -37,7 +37,7 @@ Theorem at_least_is_needed s p o s1 t :
   exists t1, run improve final rule declare t p o t1.
 Proof.
   intros Ru O U H.
-  destruct (simulate improve final rule declare no_at_least_no_tell Ru rule_ext unfinished) with (s := s) (p := p) (o := o) (s1 := s1) (t := t)
+  destruct (simulate improve final rule declare no_at_least_no_tell Ru rule_ext unfinished eq) with (s := s) (p := p) (o := o) (s1 := s1) (t := t)
     as [t1 [H1 _]]; eauto.
   - intros a b q o0 a1 Un P e. pose proof Un as [Ff [Fc [Fs [Fx [Fo Fw]]]]].
     destruct q; simpl in P; try contradiction; simpl in e; try discriminate; inversion e; subst; clear e.
@@ -55,10 +55,13 @@ Proof.
   - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold closed. us; simpl; auto.
   - intros a b f [Ff _]. unfold sealed_facts. destruct (Ff f) as [E|[N [w [E F]]]]; rewrite ?E, ?N; auto. rewrite F. auto.
   - intros a b q x f [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold keep. rewrite Fs, Fx. us; simpl; auto; congruence.
-  - intros a b f [_ [_ [_ [_ [_ Fw]]]]]. unfold woken. rewrite Fw. auto.
-  - intros a b f c [Ff [Fc [Fs [Fx [Fo Fw]]]]] I. exists c.
-    split; [unfold woken in *; rewrite <- Fw; auto |]. split; [auto | split; [auto | split; [| simpl; auto]]].
+  - intros a b f [_ [_ [_ [Fx [_ Fw]]]]]. unfold woken, visible, floor. rewrite Fw, Fx. apply Forall2_same.
+  - intros a b [_ [_ [_ [Fx [_ Fw]]]]]. unfold visible, floor. rewrite Fw, Fx. apply Forall2_same.
+  - intros a b c c' [Ff [Fc [Fs [Fx [Fo Fw]]]]] E. subst.
+    split; [| split; [auto | split; [auto | simpl; auto]]].
     unfold rescope. rewrite Fw. us; simpl; auto.
+  - intros a b [Ff [Fc [Fs [Fx [Fo Fw]]]]]. unfold floored. rewrite Fw, Fx. us; simpl; auto.
+  - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold unfloored. us; simpl; auto.
 Qed.
 
 (* `AtLeast` does tell them apart: it waits where the fact is not told,

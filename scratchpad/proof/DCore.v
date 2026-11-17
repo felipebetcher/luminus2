@@ -35,7 +35,7 @@ Qed.
 Ltac frame_auto :=
   unfold frame_same in *;
   repeat match goal with H : _ /\ _ |- _ => destruct H | H : exists _, _ |- _ => destruct H end;
-  unfold frame_same, restore, undo, closed, opened, keep, with_cells in *; simpl in *;
+  unfold frame_same, restore, undo, closed, opened, keep, with_cells, floored, unfloored in *; simpl in *;
   repeat split; congruence.
 
 (* What is put ends with its extent; the questions open after are those
@@ -136,6 +136,14 @@ Lemma undo_closed_rounds s q a o s1 :
 Proof.
   intros H. destruct (grows_rounds _ _ _ _ _ H) as [[l e] _]. destruct (extent_rounds _ _ _ _ _ H) as [e1 [e2 _]].
   destruct s as [F C S X O W], s1 as [F1 C1 S1 X1 O1 W1]; unfold undo, closed, with_cells; simpl in *; subst.
+  rewrite length_app, Nat.add_sub, skip_front. reflexivity.
+Qed.
+
+Lemma undo_floored s body o s1 :
+  run (floored s) body o s1 -> undo s (unfloored s s1) = with_cells s (cells s1).
+Proof.
+  intros H. destruct (grows _ _ _ _ H) as [[l e] _]. destruct (extent _ _ _ _ H) as [e1 [e2 e3]].
+  destruct s as [F C S X O W], s1 as [F1 C1 S1 X1 O1 W1]; unfold undo, unfloored, floored, with_cells in *; simpl in *; subst.
   rewrite length_app, Nat.add_sub, skip_front. reflexivity.
 Qed.
 

@@ -233,8 +233,23 @@ Fixpoint remove_one (c : pending) (l : list pending) : list pending :=
 Definition keep (s : state) (c : pending) :=
   State (facts s) (cells s) (scope s) (forces s) (open s) (c :: waiting s).
 
+(* An attempt answers for its own work: the checks kept before it began
+   are not woken inside it; if it is kept, they are run again as it ends.
+   How many checks were kept outside the innermost attempt is put in force
+   for its body, on a slot that is the engine's. *)
+Definition floor_slot := 0.
+Definition floor (s : state) : nat :=
+  match find (forces s) floor_slot with Some (Some n) => n | _ => 0 end.
+Definition floored (s : state) :=
+  State (facts s) (cells s) (scope s) ((floor_slot, Some (length (waiting s))) :: forces s) (open s) (waiting s).
+Definition unfloored (s s1 : state) :=
+  State (facts s1) (cells s1) (scope s1) (forces s) (open s1) (waiting s1).
+(* The checks a wake may run: those kept since the innermost attempt
+   began (a check kept is put first). *)
+Definition visible (s : state) := firstn (length (waiting s) - floor s) (waiting s).
+
 (* The checks waiting on a fact, taken out to be run again. *)
-Definition woken (s : state) (f : nat) := filter (fun c => Nat.eqb (on c) f) (waiting s).
+Definition woken (s : state) (f : nat) := filter (fun c => Nat.eqb (on c) f) (visible s).
 Definition rest (s : state) (f : nat) :=
   State (facts s) (cells s) (scope s) (forces s) (open s)
         (filter (fun c => negb (Nat.eqb (on c) f)) (waiting s)).
@@ -243,13 +258,14 @@ Definition rest (s : state) (f : nat) :=
 Definition rescope (s : state) (c : pending) :=
   State (facts s) (cells s) (at_scope c) (at_forces c) (open s) (remove_one c (waiting s)).
 
-(* Waking goes on past a refusal; the tell is refused with the least of
-   the data its waking met, so the refusal reported is the same in every
-   order of waking. *)
+(* Waking goes on past a refusal; the tell is refused with the union of
+   the data its waking met (each refusal's datum is a set of bits), so no
+   refusal is lost and the one reported is the same in every order of
+   waking. *)
 Definition worse (d : nat) (o : outcome) : outcome :=
   match o with
   | Gives (Ok _) => Gives (Refused d)
-  | Gives (Refused e) => Gives (Refused (Nat.min d e))
+  | Gives (Refused e) => Gives (Refused (Nat.lor d e))
   | Stops x => Stops x
   end.
 
@@ -266,10 +282,10 @@ Inductive run : state -> prog -> outcome -> state -> Prop :=
       asked s q (Gives r) s1 -> run s1 (k r) o s2 -> run s (Ask q k) o s2
   | run_ask_stops s q k t s1 : asked s q (Stops t) s1 -> run s (Ask q k) (Stops t) s1
   | run_tell s f v k s1 s2 o s3 :
-      tell_fact s f v = Some s1 -> wake s1 f (Gives (Ok 0)) s2 -> run s2 (k (Ok 0)) o s3 ->
+      tell_fact s f v = Some s1 -> wake s1 (woken s1 f) (Gives (Ok 0)) s2 -> run s2 (k (Ok 0)) o s3 ->
       run s (Tell f v k) o s3
   | run_tell_wakes_refused s f v k s1 r s2 o s3 :
-      tell_fact s f v = Some s1 -> wake s1 f (Gives r) s2 -> refused r = true -> run s2 (k r) o s3 ->
+      tell_fact s f v = Some s1 -> wake s1 (woken s1 f) (Gives r) s2 -> refused r = true -> run s2 (k r) o s3 ->
       run s (Tell f v k) o s3
   | run_tell_refused s f v k o s2 :
       tell_fact s f v = None -> run s (k (Refused tell_refused)) o s2 -> run s (Tell f v k) o s2
@@ -285,12 +301,17 @@ Inductive run : state -> prog -> outcome -> state -> Prop :=
       enter p s = Some s0 -> run s0 body (Stops t) s1 -> run s (Put p body k) (Stops t) (restore s s1)
   | run_put_refused s p body k o s2 :
       enter p s = None -> run s (k (Refused put_refused)) o s2 -> run s (Put p body k) o s2
-  | run_attempt_ok s body k v s1 o s2 :
-      run s body (Gives (Ok v)) s1 -> run s1 (k (Ok v)) o s2 -> run s (Attempt body k) o s2
+  | run_attempt_ok s body k v s1 s2 o s3 :
+      run (floored s) body (Gives (Ok v)) s1 -> wake (unfloored s s1) (visible s) (Gives (Ok 0)) s2 ->
+      run s2 (k (Ok v)) o s3 -> run s (Attempt body k) o s3
+  | run_attempt_kept_refused s body k v s1 d s2 o s3 :
+      run (floored s) body (Gives (Ok v)) s1 -> wake (unfloored s s1) (visible s) (Gives (Refused d)) s2 ->
+      run s2 (k (Refused d)) o s3 -> run s (Attempt body k) o s3
   | run_attempt_refused s body k d s1 o s2 :
-      run s body (Gives (Refused d)) s1 -> run (undo s s1) (k (Refused d)) o s2 -> run s (Attempt body k) o s2
+      run (floored s) body (Gives (Refused d)) s1 -> run (undo s (unfloored s s1)) (k (Refused d)) o s2 ->
+      run s (Attempt body k) o s2
   | run_attempt_stops s body k t s1 :
-      run s body (Stops t) s1 -> run s (Attempt body k) (Stops t) (undo s s1)
+      run (floored s) body (Stops t) s1 -> run s (Attempt body k) (Stops t) (undo s (unfloored s s1))
 
 (* Asking: the engine's readings; a question a rule answers, found by
    its rule and passed by what every answer must pass; a question that
@@ -335,19 +356,18 @@ with checked : state -> nat -> nat -> outcome -> state -> Prop :=
       asked s (Ruled q) (Stops (Waits f)) s1 -> checked s q a (Gives (Ok 0)) (keep s (Pending q a f (scope s) (forces s)))
   | checked_bounded s q a s1 : asked s (Ruled q) (Stops Bounded) s1 -> checked s q a (Stops Bounded) s1
 
-(* Waking: every check kept on a fact that changed is run again, in any
-   order (`every_order_ends_alike`); the tell is refused with the least
-   datum of the refusals met. *)
-with wake : state -> nat -> outcome -> state -> Prop :=
-  | wake_none s f : woken s f = [] -> wake s f (Gives (Ok 0)) s
-  | wake_some s f c s1 o s2 :
-      In c (woken s f) ->
+(* Waking: each check of the list taken out is run again, in its own
+   scope and contexts; any order gives the same store
+   (`every_order_ends_alike`). The tell is refused with the least datum
+   of the refusals met. *)
+with wake : state -> list pending -> outcome -> state -> Prop :=
+  | wake_none s : wake s [] (Gives (Ok 0)) s
+  | wake_some s c cs s1 o s2 :
       checked (rescope s c) (of_question c) (told_answer c) (Gives (Ok 0)) s1 ->
-      wake (restore s s1) f o s2 -> wake s f o s2
-  | wake_refused s f c d s1 o s2 :
-      In c (woken s f) ->
+      wake (restore s s1) cs o s2 -> wake s (c :: cs) o s2
+  | wake_refused s c cs d s1 o s2 :
       checked (rescope s c) (of_question c) (told_answer c) (Gives (Refused d)) s1 ->
-      wake (restore s s1) f o s2 -> wake s f (worse d o) s2.
+      wake (restore s s1) cs o s2 -> wake s (c :: cs) (worse d o) s2.
 
 End Design.
 
