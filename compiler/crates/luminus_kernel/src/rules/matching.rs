@@ -85,19 +85,9 @@ use crate::rules::value::{
     RigidNode, Value,
 };
 
-/// Whether the constructors of each former asked meet, kept for a
-/// check (`needs_tag`). The region holds it and forgets it with the
-/// check; what is inside is this module's alone, so only `needs_tag`
-/// reads or writes an answer.
-#[derive(Default)]
-pub(crate) struct Tags(luminus_structures::Map<(u32, luminus_terms::Member), bool>);
-
-impl Tags {
-    /// Forgets every answer.
-    pub(crate) fn forget(&mut self) {
-        self.0.clear();
-    }
-}
+/// The mark of `needs_tag`, which alone reads and keeps whether the
+/// constructors of a former meet (`Region::tags`).
+pub(crate) struct NeedsTag(());
 
 /// The rules of a `match`.
 pub struct Matches;
@@ -1666,10 +1656,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         }
         let key = (former.source.0, former.member);
-        if self.state.shortcuts.kept
-            && let Some(known) = self.state.region.tags.0.get(&key)
-        {
-            return Ok(*known);
+        if let Some(known) = self.recalled(|region| &mut region.tags, &NeedsTag(()), key) {
+            return Ok(known);
         }
         let mention = self.state.by_rule(former)?;
         let parameters = self.state.parameters(&self.run, former)?;
@@ -1686,7 +1674,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => None,
         };
         let Some(arguments) = indexed else {
-            self.state.region.tags.0.insert(key, true);
+            self.remember(|region| &mut region.tags, &NeedsTag(()), key, true);
             return Ok(true);
         };
         let node = RigidNode {
@@ -1717,7 +1705,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             }
         }
-        self.state.region.tags.0.insert(key, meet);
+        self.remember(|region| &mut region.tags, &NeedsTag(()), key, meet);
         Ok(meet)
     }
 

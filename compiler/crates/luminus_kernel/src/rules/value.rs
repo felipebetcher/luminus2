@@ -577,6 +577,89 @@ pub(crate) enum LiteralNode<U> {
     },
 }
 
+/// Answers kept by key, of one owner: the answers one rule found and
+/// may read again in place of finding them. Whoever holds the region
+/// holds them, cuts them by length where what they rest on ends and
+/// forgets them with the check; an answer is read and kept through
+/// `Check::recalled`, `Check::remember` and `Check::kept_or_found` alone, which
+/// ask the mark of the owner (`O`, which only the owner's module makes)
+/// and read no answer where the shortcut of kept answers is off. So no
+/// kept answer is read by another rule, and none can change what a
+/// check says: the net of the shortcuts runs every one of them off.
+pub(crate) struct Answers<K, V, O> {
+    kept: Memo<K, V>,
+    owner: std::marker::PhantomData<fn() -> O>,
+}
+
+impl<K: Copy + Eq + std::hash::Hash, V: Copy, O> Answers<K, V, O> {
+    pub(crate) fn new() -> Self {
+        Self {
+            kept: Memo::new(),
+            owner: std::marker::PhantomData,
+        }
+    }
+
+    /// How many answers are kept.
+    pub(crate) fn len(&self) -> usize {
+        self.kept.len()
+    }
+
+    /// Forgets the answers found after the first `length`.
+    pub(crate) fn truncate(&mut self, length: usize) {
+        self.kept.truncate(length);
+    }
+
+    /// Forgets every answer.
+    pub(crate) fn forget(&mut self) {
+        self.kept.truncate(0);
+    }
+}
+
+impl<'s, R: crate::rules::run::Run<'s>> crate::rules::check::Check<'s, R> {
+    /// The answer kept for a key, where kept answers are read: none
+    /// where the shortcut is off, so that a check with it off finds
+    /// every answer again. O(1).
+    pub(crate) fn recalled<K: Copy + Eq + std::hash::Hash, V: Copy, O>(
+        &mut self,
+        of: impl for<'r> FnOnce(&'r mut Region<R::Unknown>) -> &'r mut Answers<K, V, O>,
+        _by: &O,
+        key: K,
+    ) -> Option<V> {
+        if !self.state.shortcuts.kept {
+            return None;
+        }
+        of(&mut self.state.region).kept.get(key)
+    }
+
+    /// Keeps the answer found for a key. O(1).
+    pub(crate) fn remember<K: Copy + Eq + std::hash::Hash, V: Copy, O>(
+        &mut self,
+        of: impl for<'r> FnOnce(&'r mut Region<R::Unknown>) -> &'r mut Answers<K, V, O>,
+        _by: &O,
+        key: K,
+        answer: V,
+    ) {
+        of(&mut self.state.region).kept.insert(key, answer);
+    }
+
+    /// The answer of a key: the one kept, or the one `answer` finds,
+    /// which is kept. O(1) beside `answer`.
+    pub(crate) fn kept_or_found<K: Copy + Eq + std::hash::Hash, V: Copy, O, E>(
+        &mut self,
+        of: impl for<'r> Fn(&'r mut Region<R::Unknown>) -> &'r mut Answers<K, V, O>,
+        by: &O,
+        key: K,
+        answer: impl FnOnce(&mut Self) -> Result<V, E>,
+    ) -> Result<V, E> {
+        if let Some(kept) = self.recalled(&of, by, key) {
+            return Ok(kept);
+        }
+        let found = answer(self)?;
+        self.remember(&of, by, key, found);
+        Ok(found)
+    }
+}
+
 /// A table of the region that only the region writes. Whoever holds
 /// the region reads a node of it; a node is made or changed by an
 /// operation of the region alone, since the table inside is private to
@@ -993,7 +1076,7 @@ pub struct Region<U> {
     /// The type found for a term in an environment.
     pub(crate) types: Memo<(Term, Environment), Value<U>>,
     /// The type found for a neutral (`convert`).
-    pub(crate) neutral_types: crate::rules::convert::TypesOfWaiting<U>,
+    pub(crate) neutral_types: Answers<Neutral<U>, Value<U>, crate::rules::convert::TypeOfWaiting>,
     /// For a neutral that eliminates an elimination, its elimination on
     /// the weak head of what it eliminates (`evaluate.rs`, `Weak`). It
     /// may read what a variable is defined as, so it is an answer and
@@ -1039,10 +1122,10 @@ pub struct Region<U> {
     ran_before: Vec<(Term, Option<Ran>)>,
     /// Whether a declared function is an action by its type, by its block
     /// and its member.
-    pub(crate) by_type: Map<(u32, Member), bool>,
+    pub(crate) by_type: Answers<(u32, Member), bool, crate::rules::action::ActsByType>,
     /// Whether a `type` needs a tag, by its block and its member
     /// (`matching.rs`).
-    pub(crate) tags: crate::rules::matching::Tags,
+    pub(crate) tags: Answers<(u32, Member), bool, crate::rules::matching::NeedsTag>,
     /// The binders the type of a function calls through, for each
     /// function type read: a range of `called_positions`.
     pub(crate) called: Map<(u32, Term), (u32, u32)>,
@@ -1155,7 +1238,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             values: Vec::new(),
             equal: Memo::new(),
             types: Memo::new(),
-            neutral_types: crate::rules::convert::TypesOfWaiting::new(),
+            neutral_types: Answers::new(),
             through: Memo::new(),
             stuck: Memo::new(),
             mentions: Memo::new(),
@@ -1165,8 +1248,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             walked: Memo::new(),
             ran: Map::default(),
             ran_before: Vec::new(),
-            by_type: Map::default(),
-            tags: Default::default(),
+            by_type: Answers::new(),
+            tags: Answers::new(),
             called: Map::default(),
             called_positions: Vec::new(),
             skipped: Map::default(),
@@ -1199,7 +1282,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.atoms.clear();
         self.ran.clear();
         self.ran_before.clear();
-        self.by_type.clear();
+        self.by_type.forget();
         self.tags.forget();
         self.called.clear();
         self.called_positions.clear();

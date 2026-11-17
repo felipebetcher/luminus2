@@ -321,27 +321,9 @@ impl Compared {
     ];
 }
 
-/// The type found for each neutral that waits (`type_of_waiting`), in
-/// the order found. The region holds it and cuts it by length where a
-/// refinement or an attempt ends; what is inside is this module's
-/// alone, so only `type_of_waiting` reads or writes an answer.
-pub(crate) struct TypesOfWaiting<U>(luminus_structures::Memo<Neutral<U>, Value<U>>);
-
-impl<U: Copy + Eq + std::hash::Hash> TypesOfWaiting<U> {
-    pub(crate) fn new() -> Self {
-        Self(luminus_structures::Memo::new())
-    }
-
-    /// How many answers are kept.
-    pub(crate) fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    /// Forgets the answers found after the first `length`.
-    pub(crate) fn truncate(&mut self, length: usize) {
-        self.0.truncate(length);
-    }
-}
+/// The mark of `type_of_waiting`, which alone reads and keeps the type
+/// found for a neutral that waits (`Region::neutral_types`).
+pub(crate) struct TypeOfWaiting(());
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether two values convert.
@@ -2345,9 +2327,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut at = Some(neutral);
         let mut type_ = None;
         while let Some(neutral) = at {
-            if self.state.shortcuts.kept
-                && let Some(kept) = self.state.region.neutral_types.0.get(neutral)
-            {
+            if let Some(kept) = self.recalled(
+                |region| &mut region.neutral_types,
+                &TypeOfWaiting(()),
+                neutral,
+            ) {
                 type_ = Some(kept);
                 break;
             }
@@ -2467,7 +2451,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.parameter(&telescope)?
                 }
             };
-            self.state.region.neutral_types.0.insert(neutral, after);
+            self.remember(
+                |region| &mut region.neutral_types,
+                &TypeOfWaiting(()),
+                neutral,
+                after,
+            );
             type_ = Some(after);
         }
         Ok(type_)

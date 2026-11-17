@@ -117,6 +117,10 @@ pub enum Ran {
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
+/// The mark of the rule that reads and keeps whether a declared
+/// function is an action by its type (`Region::by_type`).
+pub(crate) struct ActsByType(());
+
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a member is an action; none where it is not decided yet.
     /// A declared function is one by its type alone. O(1), and O(the
@@ -134,18 +138,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Some(Declaration::External { .. }) => {
                 let key = (global.source.0, global.member);
-                if self.state.shortcuts.kept
-                    && let Some(known) = self.state.region.by_type.get(&key)
-                {
-                    return Ok(Some(*known));
-                }
-                let type_ = self.state.type_by_rule(&self.run, global)?;
-                let acts = match self.weak_head(type_)? {
-                    Value::FunctionType(_) => self.takes_or_gives_used_once(type_)?,
-                    _ => false,
-                };
-                self.state.region.by_type.insert(key, acts);
-                Ok(Some(acts))
+                self.kept_or_found(
+                    |region| &mut region.by_type,
+                    &ActsByType(()),
+                    key,
+                    |check| {
+                        let type_ = check.state.type_by_rule(&check.run, global)?;
+                        Ok(match check.weak_head(type_)? {
+                            Value::FunctionType(_) => check.takes_or_gives_used_once(type_)?,
+                            _ => false,
+                        })
+                    },
+                )
+                .map(Some)
             }
             _ => Ok(Some(false)),
         }
