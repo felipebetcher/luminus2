@@ -190,13 +190,6 @@ pub struct Waiting {
     pub cell: Cell,
 }
 
-/// A handle of a piece.
-pub trait Handle: Copy + Eq + Hash + 'static {}
-
-impl Handle for Term {}
-
-impl Handle for Value {}
-
 impl Term {
     pub fn variable(index: u32) -> Term {
         Term(Piece::new(VARIABLE, index, index + 1, false))
@@ -209,10 +202,6 @@ impl Term {
         let core = core();
         let of = core.terms.borrow().list[self.0.kind() as usize].of;
         C::kind().is_none_or(|kind| kind == of).then(|| C::read(core, self))
-    }
-    /// How many variables around it the term mentions.
-    pub fn reach(self) -> u32 {
-        self.0.reach()
     }
 }
 
@@ -337,7 +326,7 @@ pub trait Parts<P: Phase, Q: Phase> {
 
 /// What a rule may ask to be given in place of a handle: a piece of one
 /// kind, or the handle itself for a piece of any kind.
-pub trait Pattern<H: Handle>: Copy + 'static {
+pub trait Pattern<H>: Copy + 'static {
     #[doc(hidden)]
     const NAME: &'static str;
     /// Whether it names a piece of any kind.
@@ -678,7 +667,7 @@ fn core() -> &'static Core {
 }
 
 /// What is made of a kind of piece at a phase.
-pub trait Makes: Phase + Handle {
+pub trait Makes: Phase {
     #[doc(hidden)]
     fn made<C: Kind<Self>>(core: &Core, construct: C) -> Self;
 }
