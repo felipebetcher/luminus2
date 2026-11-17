@@ -31,7 +31,7 @@
 //! Time: a rule is O(its parts).
 
 use crate::engine::{
-    App, Asked, Body, Cell, Closure, Cx, Filled, Got, Kind, Language, Law, Parts, Phase, Question, Reference, Rules, Step, StepRule,
+    App, Asked, Body, Cell, Closure, Cx, Filled, Got, Kind, Language, Law, Parts, Phase, Question, Reference, Rules, refuse, Step, StepRule,
     Stop, Term, Value, Variable, Waiting, alike, fresh, make, rewrite,
 };
 
@@ -363,7 +363,7 @@ impl Question for Type {
     }
     fn answered<L: Language>(&self, found: &Value, cx: &mut Cx<L>) -> Got<()> {
         if found.reach() > 0 && found.reach() > cx.depth() {
-            return Err(Stop::Wrong("a rule answered with a type that mentions a variable that is not open"));
+            return Err(refuse("a rule answered with a type that mentions a variable that is not open"));
         }
         match self.expected {
             Some(expected) if *found != expected => {
@@ -622,7 +622,7 @@ impl Question for Mentioned {
     const NAME: &'static str = "mentioned";
     fn subject(&self) {}
     fn join(first: Cell, second: Cell) -> Got<Cell> {
-        if first == second { Ok(first) } else { Err(Stop::Wrong("one site mentions two blocks")) }
+        if first == second { Ok(first) } else { Err(refuse("one site mentions two blocks")) }
     }
 }
 
@@ -684,7 +684,7 @@ pub fn sites(instance: Value) -> Got<(Cell, Vec<Cell>)> {
         return Ok((root.cell, Vec::new()));
     }
     let Some(reading) = instance.is::<Instance<Value>>() else {
-        return Err(Stop::Wrong("what stands for a reading of a block is not one"));
+        return Err(refuse("what stands for a reading of a block is not one"));
     };
     let (root, mut path) = sites(reading.under)?;
     path.push(reading.site);
@@ -711,7 +711,7 @@ fn admit_declared<L: Language>(question: Admit, block: Declared<Term>, cx: &mut 
 fn admit<L: Language>(cx: &mut Cx<L>, node: Term, cell: Cell, root: Cell, type_: Term, body: Option<Term>) -> Got<Vec<String>> {
     for own in [cell, root] {
         if is_told(cx, Filled { cell: own })? || is_told(cx, BlockOf { cell: own })? {
-            return Err(Stop::Wrong("the cells of a block are its own"));
+            return Err(refuse("the cells of a block are its own"));
         }
     }
     let question = Type { of: type_, expected: None, within: Within { block: cell, root } };
@@ -740,7 +740,7 @@ pub fn sort_of_value<L: Language>(cx: &mut Cx<L>, found: Value) -> Got<Value> {
     let of = bare(cx, found)?;
     match cx.ask(IsSort { of })? {
         true => Ok(found),
-        false => Err(Stop::Wrong("what stands for a type is not one")),
+        false => Err(refuse("what stands for a type is not one")),
     }
 }
 
@@ -748,8 +748,8 @@ pub fn sort_of_value<L: Language>(cx: &mut Cx<L>, found: Value) -> Got<Value> {
 
 fn type_of_variable<L: Language>(_: Type, variable: Variable, cx: &mut Cx<L>) -> Typed<Variable> {
     let depth = cx.depth();
-    let level = depth.checked_sub(1 + variable.index).ok_or(Stop::Wrong("a variable that nothing binds"))?;
-    Ok((variable, cx.entry(level).ok_or(Stop::Wrong("a variable that nothing binds"))?))
+    let level = depth.checked_sub(1 + variable.index).ok_or(refuse("a variable that nothing binds"))?;
+    Ok((variable, cx.entry(level).ok_or(refuse("a variable that nothing binds"))?))
 }
 
 /// A mention of a block: of the block in work at its own reading, or of
@@ -760,12 +760,12 @@ fn type_of_read<L: Language>(question: Type, (read, reference): (Read<Term>, Ref
     let (root, path) = sites(instance)?;
     let within = question.within;
     if root != within.root {
-        return Err(Stop::Wrong("a block is read under a reading of another block"));
+        return Err(refuse("a block is read under a reading of another block"));
     }
     match path.as_slice() {
         [] if within.block == reference.cell => {}
         [site] if within.block != reference.cell => cx.tell(Mentioned { root, site: *site }, reference.cell)?,
-        _ => return Err(Stop::Wrong("a mention reads a block one site under the block in work")),
+        _ => return Err(refuse("a mention reads a block one site under the block in work")),
     }
     let block = cx.ask(BlockOf { cell: reference.cell })?;
     let piece = Read { definition: Asked::unasked(read.definition), instance: Asked::unasked(read.instance) };
@@ -787,10 +787,10 @@ fn type_of_function_type<L: Language>(
 /// A function has the type expected of it.
 fn type_of_function<L: Language>(question: Type, function: Function<Term>, cx: &mut Cx<L>) -> Typed<Function<Asked<Type>>> {
     let Some(whole) = question.expected else {
-        return Err(Stop::Wrong("a function is typed against the type expected of it"));
+        return Err(refuse("a function is typed against the type expected of it"));
     };
     let Some(expected) = whole.is::<FunctionType<Value>>() else {
-        return Err(Stop::Wrong("a function stands where no function is expected"));
+        return Err(refuse("a function stands where no function is expected"));
     };
     let body =
         cx.bind(expected.parameter, |cx, variable| cx.part(question.of(function.body.term(), Some(expected.result.given(variable)))))?;
@@ -800,7 +800,7 @@ fn type_of_function<L: Language>(question: Type, function: Function<Term>, cx: &
 fn type_of_call<L: Language>(question: Type, call: Call<Term>, cx: &mut Cx<L>) -> Typed<Call<Asked<Type>>> {
     let function = cx.part(question.of(call.function, None))?;
     let Some(function_type) = function.answer()?.is::<FunctionType<Value>>() else {
-        return Err(Stop::Wrong("what is called is not a function"));
+        return Err(refuse("what is called is not a function"));
     };
     let argument = cx.part(question.of(call.argument, Some(function_type.parameter)))?;
     let argument_value = cx.value(call.argument);
@@ -861,7 +861,7 @@ fn type_of_sort<L: Language>(question: Type, sort: Sort<Term>, cx: &mut Cx<L>) -
 }
 
 fn type_of_lowest<L: Language>(_: Type, _: Lowest, _: &mut Cx<L>) -> Typed<Lowest> {
-    Err(Stop::Wrong("a level is no term with a type"))
+    Err(refuse("a level is no term with a type"))
 }
 
 fn is_sort<L: Language>(_: IsSort, _: Sort<Value>, _: &mut Cx<L>) -> Got<bool> {
@@ -898,7 +898,7 @@ fn equal_sorts<L: Language>(question: Equal, sorts: (Sort<Value>, Sort<Value>), 
 fn equal_function_types<L: Language>(question: Equal, types: (FunctionType<Value>, FunctionType<Value>), cx: &mut Cx<L>) -> Got<()> {
     let (left, right) = types;
     if left.first != right.first {
-        return Err(Stop::Wrong("the two function types differ in where a function begins"));
+        return Err(refuse("the two function types differ in where a function begins"));
     }
     same(cx, left.parameter, right.parameter)?;
     let variable = fresh(left.result, right.result)?;

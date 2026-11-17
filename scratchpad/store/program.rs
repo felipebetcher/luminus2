@@ -3,15 +3,15 @@
 //! admitted block is shown beside it.
 
 use crate::elaborator::{Apply, Arrow, Backwards, Blank, Found, Lambda, Name, Number, Universe, block, define, name};
-use crate::engine::{Cell, Cx, Language, Stop, Term, cell, make, quote};
+use crate::engine::{Cell, Cx, Language, Refusal, Stop, Term, cell, make, quote};
 use crate::typing::{Admit, BaseSort, Declared, Defined, Flag, Natural};
 
 pub fn said(stop: Stop) -> String {
     match stop {
-        Stop::Wrong(why) => why.to_string(),
+        Stop::Wrong(refusal) => refusal.reason.says(),
         Stop::Waits(on) => format!("it waits for {on:?}"),
         Stop::NoRule { question, about } => format!("no rule to {question} a {about}"),
-        Stop::TooDeep => "too deep".to_string(),
+        Stop::Bound(limit) => format!("stopped at a bound: {limit:?}"),
     }
 }
 
@@ -74,6 +74,17 @@ impl<E: Language, K: Language> Program<E, K> {
             Err(Refused(why)) => why,
         };
         println!("{text}\n      -> {verdict}");
+    }
+
+    /// Shows one block and gives what the kernel refused of it, where it
+    /// refused: its reason, with its data, and its place.
+    #[allow(dead_code, reason = "offered to the features' cases")]
+    pub fn refusal(&mut self, name: &'static str, type_: Term, body: Term) -> Option<Refusal> {
+        let node = define(&mut self.elaborator, name, type_, Some(body)).ok()?;
+        match self.kernel.ask(Admit { block: node }) {
+            Err(Stop::Wrong(refusal)) => Some(refusal),
+            _ => None,
+        }
     }
 
     #[allow(dead_code, reason = "offered to the features' cases")]
@@ -147,6 +158,9 @@ pub fn cases<E: Language, K: Language>() {
     );
     program.block("pick : function (A: Type, x: A) -> A = fn A x. found", "pick", polymorphic(), Some(lambda(&["A", "x"], make(Found))));
     println!("-- an elaborator that is wrong: the kernel refuses what it hands on");
-    let backwards = make(Backwards { function: apply(named("identity"), &[natural()]), argument: digits(3) });
-    program.block("wrong : Natural = identity Natural 3, written with the two exchanged", "wrong", natural(), Some(backwards));
+    let backwards = || make(Backwards { function: apply(named("identity"), &[natural()]), argument: digits(3) });
+    program.block("wrong : Natural = identity Natural 3, written with the two exchanged", "wrong", natural(), Some(backwards()));
+    println!("-- a refusal is data: the engine places it at the term whose question refused");
+    let place = program.refusal("again", natural(), backwards()).and_then(|refusal| refusal.place);
+    println!("the same, again\n      -> refused at a {}", place.map_or("place not known", Term::name));
 }

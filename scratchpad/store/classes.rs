@@ -32,7 +32,7 @@ use std::rc::Rc;
 
 use crate::elaborator::{Cases, Elaborate, Elaborated, Pick, type_written};
 use crate::engine::{
-    App, Asked, Cx, Free, Got, Kind, Language, Parts, Phase, Question, Rules, Stop, Term, Value, Variable, Waiting, cell, fresh, make,
+    App, Asked, Cx, Free, Got, Kind, Language, Parts, Phase, Question, Reason, Rules, refuse, Stop, Term, Value, Variable, Waiting, cell, fresh, make,
 };
 use crate::program::{Program, apply, digits, lambda, named, sort};
 use crate::typing::{
@@ -175,7 +175,10 @@ impl Runtime {
 /// Why the count refuses.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fault {
-    UsedTwice,
+    /// The variable, counted from the innermost where the fault was found.
+    UsedTwice {
+        variable: u32,
+    },
     NeverUsed,
     BranchesDisagree,
     /// A value used once flows into a binder held `free`.
@@ -192,7 +195,7 @@ pub enum Fault {
 impl Fault {
     pub fn says(self) -> &'static str {
         match self {
-            Fault::UsedTwice => "a value used once is used again",
+            Fault::UsedTwice { .. } => "a value used once is used again",
             Fault::NeverUsed => "a value used once is not used",
             Fault::BranchesDisagree => "a value used once is used by a branch and not by another",
             Fault::Copied => "a value used once flows into a binder held free",
@@ -515,15 +518,20 @@ fn held_at(at: At, held: Holding) -> Result<bool, Fault> {
     }
 }
 
-fn refused(fault: Fault) -> Stop {
-    Stop::Wrong(fault.says())
+impl Reason for Fault {
+    fn says(&self) -> String {
+        Fault::says(*self).to_string()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
 }
 
 /// The variables two parts of one path use once: one used by both is used
 /// twice.
 fn both(left: &[u32], right: &[u32]) -> Result<Vec<u32>, Fault> {
-    if left.iter().any(|index| right.contains(index)) {
-        return Err(Fault::UsedTwice);
+    if let Some(&variable) = left.iter().find(|index| right.contains(index)) {
+        return Err(Fault::UsedTwice { variable });
     }
     let mut all: Vec<u32> = left.iter().chain(right).copied().collect();
     all.sort_unstable();
@@ -647,11 +655,11 @@ fn type_of_classed<L: Language>(question: Type, classed: Classed<Term>, cx: &mut
 fn type_of_stated<L: Language>(question: Type, stated: Stated<Term>, cx: &mut Cx<L>) -> Typed<Stated<Asked<Type>>> {
     let function = sort_of(cx, question.of(stated.function, None))?;
     let Some(function_type) = cx.value(stated.function).is::<FunctionType<Value>>() else {
-        return Err(Stop::Wrong("what states a runtime is no function type"));
+        return Err(refuse("what states a runtime is no function type"));
     };
     let found = runtime_of(cx, make(function_type))?;
     if stated.runtime != Runtime::Ghost && stated.runtime != found {
-        return Err(Stop::Wrong("a function type states a kind its binders and its result do not give"));
+        return Err(refuse("a function type states a kind its binders and its result do not give"));
     }
     Ok((Stated { runtime: stated.runtime, function }, function.answer()?))
 }
@@ -673,7 +681,7 @@ fn write_marked_sort<L: Language>(question: Elaborate, marked: MarkedSort<Term>,
 /// refused.
 fn holds<L: Language>(cx: &mut Cx<L>, question: &Fits, class: Class) -> Got<()> {
     match class_of(cx, question.subject) {
-        Ok(found) if !found.belongs(Some(class)) => Err(Stop::Wrong("the class of a type is not one the sort holds")),
+        Ok(found) if !found.belongs(Some(class)) => Err(refuse("the class of a type is not one the sort holds")),
         Err(stop @ Stop::Wrong(_)) => Err(stop),
         _ => Ok(()),
     }
@@ -703,14 +711,14 @@ fn bare_classed<L: Language>(_: Bare, classed: Classed<Value>, cx: &mut Cx<L>) -
 /// Two marked types are one where their marks and their types are.
 fn equal_both_held<L: Language>(question: Equal, pair: (Held<Value>, Held<Value>), cx: &mut Cx<L>) -> Got<()> {
     if pair.0.mark != pair.1.mark {
-        return Err(Stop::Wrong("the two types differ in a mark"));
+        return Err(refuse("the two types differ in a mark"));
     }
     compare(cx, pair.0.type_, pair.1.type_, question.relation)
 }
 
 fn equal_both_classed<L: Language>(question: Equal, pair: (Classed<Value>, Classed<Value>), cx: &mut Cx<L>) -> Got<()> {
     if pair.0.class != pair.1.class {
-        return Err(Stop::Wrong("the two sorts select different classes"));
+        return Err(refuse("the two sorts select different classes"));
     }
     compare(cx, pair.0.sort, pair.1.sort, question.relation)
 }
@@ -726,8 +734,8 @@ fn count_part<L: Language>(cx: &mut Cx<L>, part: Asked<Type>) -> Got<Counted> {
 /// it; a variable held `free` counts nowhere.
 fn count_variable<L: Language>(_: Count, variable: Variable, cx: &mut Cx<L>) -> Got<Counted> {
     let depth = cx.depth();
-    let level = depth.checked_sub(1 + variable.index).ok_or(Stop::Wrong("a variable that nothing binds"))?;
-    let type_ = cx.entry(level).ok_or(Stop::Wrong("a variable that nothing binds"))?;
+    let level = depth.checked_sub(1 + variable.index).ok_or(refuse("a variable that nothing binds"))?;
+    let type_ = cx.entry(level).ok_or(refuse("a variable that nothing binds"))?;
     Ok(match holding(cx, type_)? {
         Holding::Free => Counted::default(),
         held => Counted::Variable(variable.index, held),
@@ -754,7 +762,7 @@ fn count_call<L: Language>(question: Count, call: Call<Term>, cx: &mut Cx<L>) ->
     let typed = cx.parts(question.typed, call)?;
     let function_type = typed.function.answer()?;
     let Some(binder) = function_type.is::<FunctionType<Value>>() else {
-        return Err(Stop::Wrong("what is called is not a function"));
+        return Err(refuse("what is called is not a function"));
     };
     let at = standing(cx, function_type, binder.parameter)?;
     let callee = count_part(cx, typed.function)?;
@@ -765,10 +773,10 @@ fn count_call<L: Language>(question: Count, call: Call<Term>, cx: &mut Cx<L>) ->
 /// A function: its body is its result, and a binder held once is used.
 fn count_function<L: Language>(question: Count, function: Function<Term>, cx: &mut Cx<L>) -> Got<Counted> {
     let Some(whole) = question.typed.expected else {
-        return Err(Stop::Wrong("a function is typed against the type expected of it"));
+        return Err(refuse("a function is typed against the type expected of it"));
     };
     let Some(expected) = whole.is::<FunctionType<Value>>() else {
-        return Err(Stop::Wrong("a function stands where no function is expected"));
+        return Err(refuse("a function stands where no function is expected"));
     };
     if runtime_of(cx, whole)?.erased() {
         return Ok(Counted::default());
@@ -840,7 +848,7 @@ fn count_successor<L: Language>(question: Count, successor: Successor<Term>, cx:
 fn count_block<L: Language>(_: Valid, block: Defined<Term>, cx: &mut Cx<L>) -> Got<Vec<String>> {
     let expected = cx.value(block.type_);
     let typed = Type { of: block.body, expected: Some(expected), within: Within { block: block.cell, root: block.root } };
-    cx.ask(Count { typed })?.at(At::Result).map_err(refused)?;
+    cx.ask(Count { typed })?.at(At::Result).map_err(refuse)?;
     Ok(Vec::new())
 }
 
@@ -945,6 +953,9 @@ pub fn cases<E: Language, K: Language>() {
         Some(lambda(&["t"], apply(named("both"), &[named("t"), named("t")]))),
     );
     program.block("lost : function (t: Token) -> Word = fn t. word", "lost", spends(), Some(lambda(&["t"], named("word"))));
+    let refusal = program.refusal("again", spends(), lambda(&["t"], apply(named("both"), &[named("t"), named("t")])));
+    let fault = refusal.as_ref().and_then(|refusal| refusal.is::<Fault>());
+    println!("double, again: what the count's refusal carries\n      -> {fault:?}");
 
     println!("-- a type sees the erased fragment: a moved token may stand in a type (tests/usage/counts.lus, `measure`)");
     let measured = function(&[("t", None, token()), ("about", None, apply(named("About"), &[named("t")]))], word());

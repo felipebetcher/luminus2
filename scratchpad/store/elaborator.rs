@@ -21,7 +21,7 @@
 //! kernel's.
 
 use crate::engine::{
-    App, Body, Cell, Closure, Cx, Filled, Got, Kind, Language, Map, Parts, Phase, Question, Rules, Scope, Stop, Term, Value, Waiting,
+    App, Body, Cell, Closure, Cx, Filled, Got, Kind, Language, Map, Parts, Phase, Question, Rules, refuse, Scope, Stop, Term, Value, Waiting,
     cell, make, mentions, quote, rewrite,
 };
 use crate::typing::{
@@ -312,7 +312,7 @@ impl Question for GlobalOf {
     const NAME: &'static str = "global";
     fn subject(&self) {}
     fn join(_: Global, _: Global) -> Got<Global> {
-        Err(Stop::Wrong("a name stands for one thing"))
+        Err(refuse("a name stands for one thing"))
     }
 }
 
@@ -384,7 +384,7 @@ fn defined<L: Language>(cx: &mut Cx<L>, name: &'static str, type_: Term, body: O
         for (unknown, ()) in cx.told::<Unknown, _>(question)? {
             match cx.ask(Filled { cell: unknown.cell }) {
                 Ok(value) => decided.insert(unknown.cell, value),
-                Err(Stop::Waits(_)) => return Err(Stop::Wrong("the program does not decide what was left blank")),
+                Err(Stop::Waits(_)) => return Err(refuse("the program does not decide what was left blank")),
                 Err(stop) => return Err(stop),
             };
         }
@@ -435,11 +435,11 @@ fn write_universe<L: Language>(question: Elaborate, _: Universe, cx: &mut Cx<L>)
 fn write_name<L: Language>(question: Elaborate, name: Name, cx: &mut Cx<L>) -> Got<Elaborated> {
     if let Some(index) = question.names.entries().iter().rev().position(|&entry| entry == name.text) {
         let depth = cx.depth();
-        let type_ = cx.entry(depth - 1 - index as u32).ok_or(Stop::Wrong("a name with no type"))?;
+        let type_ = cx.entry(depth - 1 - index as u32).ok_or(refuse("a name with no type"))?;
         return Ok(Elaborated { term: Term::variable(index as u32), type_ });
     }
     match cx.ask(GlobalOf { name: name.text }) {
-        Err(Stop::Waits(_)) => Err(Stop::Wrong("a name that nothing binds")),
+        Err(Stop::Waits(_)) => Err(refuse("a name that nothing binds")),
         Err(stop) => Err(stop),
         Ok(Global::Built(elaborated)) => Ok(elaborated),
         Ok(Global::Block { cell, type_ }) => {
@@ -463,13 +463,13 @@ fn write_arrow<L: Language>(question: Elaborate, arrow: Arrow<Term>, cx: &mut Cx
 
 fn write_lambda<L: Language>(question: Elaborate, lambda: Lambda<Term>, cx: &mut Cx<L>) -> Got<Elaborated> {
     let Some(whole) = question.expected else {
-        return Err(Stop::Wrong("a function needs the type expected of it"));
+        return Err(refuse("a function needs the type expected of it"));
     };
     if let Some(waiting) = whole.is::<Waiting>() {
         cx.ask(Filled { cell: waiting.cell })?;
     }
     let Some(expected) = whole.is::<FunctionType<Value>>() else {
-        return Err(Stop::Wrong("a function is written where no function is expected"));
+        return Err(refuse("a function is written where no function is expected"));
     };
     let inner = question.named(lambda.name)?;
     let body = cx.bind(expected.parameter, |cx, variable| cx.ask(inner.of(lambda.body, Some(expected.result.given(variable)))))?;
@@ -496,7 +496,7 @@ fn argument<L: Language>(question: Elaborate, written: Term, parameter: Value, c
 fn write_apply<L: Language>(question: Elaborate, apply: Apply<Term>, cx: &mut Cx<L>) -> Got<Elaborated> {
     let function = cx.ask(question.of(apply.function, None))?;
     let Some(function_type) = function.type_.is::<FunctionType<Value>>() else {
-        return Err(Stop::Wrong("what is called is not a function"));
+        return Err(refuse("what is called is not a function"));
     };
     let argument = argument(question, apply.argument, function_type.parameter, cx)?;
     let type_ = function_type.result.given(cx.value(argument));
@@ -512,7 +512,7 @@ fn write_backwards<L: Language>(question: Elaborate, backwards: Backwards<Term>,
 
 fn write_blank<L: Language>(question: Elaborate, _: Blank, cx: &mut Cx<L>) -> Got<Elaborated> {
     let Some(expected) = question.expected else {
-        return Err(Stop::Wrong("a blank needs the type expected of it"));
+        return Err(refuse("a blank needs the type expected of it"));
     };
     let unknown = cell(cx.depth());
     cx.tell(Unknown { cell: unknown }, ())?;
@@ -526,7 +526,7 @@ fn write_number<L: Language>(_: Elaborate, number: Number, _: &mut Cx<L>) -> Got
 
 fn write_cases<L: Language>(question: Elaborate, cases: Cases<Term>, cx: &mut Cx<L>) -> Got<Elaborated> {
     let Some(expected) = question.expected else {
-        return Err(Stop::Wrong("cases need the type expected of them"));
+        return Err(refuse("cases need the type expected of them"));
     };
     let natural = make(Natural);
     let on = cx.ask(question.of(cases.on, Some(natural)))?;
@@ -540,7 +540,7 @@ fn write_cases<L: Language>(question: Elaborate, cases: Cases<Term>, cx: &mut Cx
 
 fn write_pick<L: Language>(question: Elaborate, pick: Pick<Term>, cx: &mut Cx<L>) -> Got<Elaborated> {
     let Some(expected) = question.expected else {
-        return Err(Stop::Wrong("a pick needs the type expected of it"));
+        return Err(refuse("a pick needs the type expected of it"));
     };
     let flag = cx.ask(question.of(pick.flag, Some(make(Flag))))?;
     let off = cx.ask(question.of(pick.off, Some(expected)))?;
@@ -551,7 +551,7 @@ fn write_pick<L: Language>(question: Elaborate, pick: Pick<Term>, cx: &mut Cx<L>
 
 fn write_found<L: Language>(question: Elaborate, _: Found, cx: &mut Cx<L>) -> Got<Elaborated> {
     let Some(expected) = question.expected else {
-        return Err(Stop::Wrong("what is to be found needs the type expected of it"));
+        return Err(refuse("what is to be found needs the type expected of it"));
     };
     let term = cx.ask(Find { type_: expected, names: question.names })?;
     Ok(Elaborated { term, type_: expected })
@@ -567,10 +567,10 @@ fn write_either<L: Language>(question: Elaborate, either: Either<Term>, cx: &mut
 fn solve<L: Language>(cell: Cell, value: Value, cx: &mut Cx<L>) -> Got<()> {
     cx.ask(Unknown { cell })?;
     if value.reach() > cell.depth() {
-        return Err(Stop::Wrong("what would fill a blank mentions a variable the blank cannot"));
+        return Err(refuse("what would fill a blank mentions a variable the blank cannot"));
     }
     if mentions(value, cell) {
-        return Err(Stop::Wrong("what would fill a blank mentions the blank"));
+        return Err(refuse("what would fill a blank mentions the blank"));
     }
     cx.tell(Filled { cell }, value)
 }
@@ -612,13 +612,13 @@ fn find_function<L: Language>(question: Find, function_type: FunctionType<Value>
 fn find_among_variables<L: Language>(_: Find, wanted: Value, cx: &mut Cx<L>) -> Got<Term> {
     let depth = cx.depth();
     for index in 0..depth {
-        let found = cx.entry(depth - 1 - index).ok_or(Stop::Wrong("a variable with no type"))?;
+        let found = cx.entry(depth - 1 - index).ok_or(refuse("a variable with no type"))?;
         let subject = cx.value(Term::variable(index));
         if cx.ask(Fits { subject, found, expected: wanted }).is_ok() {
             return Ok(Term::variable(index));
         }
     }
-    Err(Stop::Wrong("nothing of the type is at hand"))
+    Err(refuse("nothing of the type is at hand"))
 }
 
 /// The elaborator: its own rules, and the kernel's comparisons.

@@ -44,7 +44,7 @@
 use std::rc::Rc;
 
 use crate::elaborator::{Elaborate, Elaborated, LevelOf, Universe, site};
-use crate::engine::{App, Cell, Cx, Got, Kind, Language, Map, Parts, Phase, Question, Rules, Stop, Term, Value, cell, make};
+use crate::engine::{App, Cell, Cx, Got, Kind, Language, Map, Parts, Phase, Question, Rules, refuse, Stop, Term, Value, cell, make};
 use crate::program::{Program, apply, function, lambda, named as name, sort};
 use crate::typing::{AtMost, Declared, Defined, Highest, Instance, Lowest, Mentioned, Raised, Read, Sort, Type, Valid, Within, sites};
 
@@ -150,7 +150,7 @@ pub fn parts(found: Value) -> Got<Vec<(Option<Named>, u32)>> {
             work.push((highest.left, steps));
             work.push((highest.right, steps));
         } else {
-            return Err(Stop::Wrong("what stands for a level is not one"));
+            return Err(refuse("what stands for a level is not one"));
         }
     }
     Ok(list)
@@ -185,7 +185,7 @@ pub fn at_most<L: Language>(cx: &mut Cx<L>, found: Value, steps: u32, expected: 
             continue;
         }
         let [(upper, high)] = expected.as_slice() else {
-            return Err(Stop::Wrong("a level is not known to be below the highest of several"));
+            return Err(refuse("a level is not known to be below the highest of several"));
         };
         cx.tell(Fact { lower, steps: up.saturating_sub(*high), upper: upper.clone() }, ())?;
     }
@@ -276,8 +276,8 @@ impl Blocks<'_> {
 
     /// The block a mention site reads.
     fn read(&self, stated: &Statement, site: Cell) -> Got<&'_ Statement> {
-        let block = stated.reads.get(&site).ok_or(Stop::Wrong("a level names a site that mentions no block"))?;
-        self.0.get(block).map(|stated| &**stated).ok_or(Stop::Wrong("a level is read under a block that states no level"))
+        let block = stated.reads.get(&site).ok_or(refuse("a level names a site that mentions no block"))?;
+        self.0.get(block).map(|stated| &**stated).ok_or(refuse("a level is read under a block that states no level"))
     }
 
     /// The edges that leave a path of a block: those the block states,
@@ -304,7 +304,7 @@ impl Blocks<'_> {
     /// the ranks, and each raised rank is at least what the block read
     /// gives and holds every edge that leaves its path there.
     fn check(&self, stated: &Statement) -> Got<()> {
-        let refused = Stop::Wrong("the levels go up around a cycle");
+        let refused = refuse("the levels go up around a cycle");
         let holds = |lower: u32, steps: u32, upper: &Option<Path>| match upper {
             Some(upper) => Ok::<bool, Stop>(lower + steps <= self.rank_at(stated, upper)?),
             None => Ok(lower + steps == 0),
@@ -380,18 +380,18 @@ fn state<'f>(
     let mut stated = Statement::default();
     for (mention, block) in mentions {
         if mention.root != root {
-            return Err(Stop::Wrong("a block is read under a reading of another block"));
+            return Err(refuse("a block is read under a reading of another block"));
         }
         stated.reads.insert(mention.site, *block);
     }
     let path = |named: &Option<Named>| match named {
-        Some(named) if named.root != root => Err(Stop::Wrong("a level of another block stands in the block in work")),
+        Some(named) if named.root != root => Err(refuse("a level of another block stands in the block in work")),
         named => Ok(named.as_ref().map(|named| named.path.clone())),
     };
     for fact in facts {
         let edge = Edge { lower: path(&fact.lower)?, steps: fact.steps, upper: path(&fact.upper)? };
         if !ranks.holds(&edge, &View { blocks: Blocks(admitted), work: &stated }) {
-            return Err(Stop::Wrong("the levels would go up around a cycle"));
+            return Err(refuse("the levels would go up around a cycle"));
         }
         stated.keep(edge);
     }
@@ -479,7 +479,7 @@ impl Ranks for Least {
 fn raise_level<L: Language>(question: Raised, level: Value, _: &mut Cx<L>) -> Got<Value> {
     for (named, _) in parts(level)? {
         if named.is_some_and(|named| named.root != question.within.root) {
-            return Err(Stop::Wrong("a sort names a level of another block"));
+            return Err(refuse("a sort names a level of another block"));
         }
     }
     Ok(make(Above { of: level }))

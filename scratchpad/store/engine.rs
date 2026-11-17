@@ -200,6 +200,10 @@ impl Term {
     pub fn reference(cell: Cell) -> Term {
         Term(Piece::new(REFERENCE, cell.0, 0, true))
     }
+    /// The name of its kind.
+    pub fn name(self) -> &'static str {
+        core().terms.borrow().list[self.0.kind() as usize].name
+    }
     /// The term as a piece of a kind, where it is one.
     pub fn is<C: Pattern<Term>>(self) -> Option<C> {
         let core = core();
@@ -1061,7 +1065,7 @@ impl Reaches for u32 {
 /// A variable that neither side mentions, to open what the two bind.
 pub fn fresh(left: impl Reaches, right: impl Reaches) -> Got<Value> {
     let level = left.reach().max(right.reach()).max(core().cells.borrow().deepest);
-    if level >= DEEPEST { Err(Stop::TooDeep) } else { Ok(Value::free(level)) }
+    if level >= DEEPEST { Err(Stop::Bound(Limit::Variables)) } else { Ok(Value::free(level)) }
 }
 
 /// Whether a value mentions a cell.
@@ -1150,7 +1154,7 @@ pub fn alike(left: Value, right: Value, mut compare: impl FnMut(Value, Value) ->
     let kind = left.0.kind();
     let differ = |core: &Core| match blocker(core, left).or_else(|| blocker(core, right)) {
         Some(cell) => Stop::Waits(Blocked(On::Cell(cell))),
-        None => Stop::Wrong("the two are different"),
+        None => refuse("the two are different"),
     };
     if kind != right.0.kind() || kind == FREE || kind == WAITING {
         return Err(differ(core));
@@ -1237,7 +1241,7 @@ impl<E: Copy + Eq + Hash + 'static> Scope<E> {
         let core = core();
         let depth = self.depth();
         if depth >= DEEPEST {
-            return Err(Stop::TooDeep);
+            return Err(Stop::Bound(Limit::Variables));
         }
         let variable = Value::free(depth);
         let all = core.scopes.borrow_mut();
@@ -1261,16 +1265,69 @@ impl<E: Copy + Eq + Hash + 'static> Scope<E> {
 // ---------------------------------------------------------------- answers
 
 /// Why a question has no answer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Debug)]
 pub enum Stop {
     /// The law refuses.
-    Wrong(&'static str),
+    Wrong(Refusal),
     /// The answer waits for something nobody told yet.
     Waits(Blocked),
     /// No rule answers the question for this kind of piece.
     NoRule { question: &'static str, about: &'static str },
-    /// A limit of the engine was reached.
-    TooDeep,
+    /// A bound of the engine was reached: a refusal, never an answer.
+    Bound(Limit),
+}
+
+/// What the law refuses: a reason of the feature's own, with its data, and
+/// the place: the term whose question refused, the innermost, which the
+/// engine sets.
+#[derive(Clone)]
+pub struct Refusal {
+    pub reason: Rc<dyn Reason>,
+    pub place: Option<Term>,
+}
+
+impl Refusal {
+    /// The reason, where it is of this type.
+    pub fn is<R: Reason>(&self) -> Option<&R> {
+        self.reason.as_any().downcast_ref()
+    }
+}
+
+impl std::fmt::Debug for Refusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str(&self.reason.says())
+    }
+}
+
+/// Why the law refuses: a type of a feature's own, which says it.
+pub trait Reason: 'static {
+    fn says(&self) -> String;
+    #[doc(hidden)]
+    fn as_any(&self) -> &dyn Any;
+}
+
+/// A reason with no data but what it says.
+impl Reason for &'static str {
+    fn says(&self) -> String {
+        self.to_string()
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// That the law refuses, for this reason.
+pub fn refuse(reason: impl Reason) -> Stop {
+    Stop::Wrong(Refusal { reason: Rc::new(reason), place: None })
+}
+
+/// A bound of the engine.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Limit {
+    /// As many questions open at once.
+    Questions,
+    /// As many variables open at once.
+    Variables,
 }
 
 pub type Got<T> = Result<T, Stop>;
@@ -1335,7 +1392,7 @@ pub trait Question: Clone + Eq + Hash + 'static {
     /// rules of the law `Every`, or found again around a cycle. Two that
     /// differ are refused.
     fn join(first: Self::Answer, second: Self::Answer) -> Got<Self::Answer> {
-        if first == second { Ok(first) } else { Err(Stop::Wrong("two answers given to one question differ")) }
+        if first == second { Ok(first) } else { Err(refuse("two answers given to one question differ")) }
     }
     /// What the question assumes of itself where answering it asks it
     /// again: the least answer, from which the answer is found again until
@@ -1360,6 +1417,11 @@ pub trait Subject: Copy + 'static {
     fn forced(self, core: &Core) -> Self;
     #[doc(hidden)]
     fn name(self, core: &Core) -> &'static str;
+    /// The subject as a term, where it is one: the place of a refusal.
+    #[doc(hidden)]
+    fn term(self) -> Option<Term> {
+        None
+    }
     /// Where the answers about the subject are found: the kind and the
     /// index of its piece.
     #[doc(hidden)]
@@ -1390,6 +1452,9 @@ impl Subject for Term {
     }
     fn name(self, core: &Core) -> &'static str {
         core.terms.borrow().list[self.0.kind() as usize].name
+    }
+    fn term(self) -> Option<Term> {
+        Some(self)
     }
     #[inline(always)]
     fn place(self) -> Option<(u16, u32)> {
@@ -1557,10 +1622,10 @@ impl<Q: Question> Asked<Q> {
     }
     /// What was asked of the part.
     pub fn question(&self) -> Got<Q> {
-        self.asked.as_ref().map(|(question, _)| question.clone()).ok_or(Stop::Wrong("nothing was asked of the part"))
+        self.asked.as_ref().map(|(question, _)| question.clone()).ok_or(refuse("nothing was asked of the part"))
     }
     pub fn answer(&self) -> Got<Q::Answer> {
-        self.asked.as_ref().map(|(_, answer)| answer.clone()).ok_or(Stop::Wrong("nothing was asked of the part"))
+        self.asked.as_ref().map(|(_, answer)| answer.clone()).ok_or(refuse("nothing was asked of the part"))
     }
 }
 
@@ -1837,7 +1902,7 @@ impl<L: Language, Q: Question<Subject = Term>, N: Pieced<Q>, F: Fn(Q, N, &mut Cx
         let piece = N::read(core(), subject);
         let (handed, answer) = function(question, piece, cx)?;
         if !piece.stands(&handed, &mut cx.handed) {
-            return Err(Stop::Wrong("a rule handed back a part where its piece has another"));
+            return Err(refuse("a rule handed back a part where its piece has another"));
         }
         Ok(answer)
     }
@@ -2385,7 +2450,7 @@ impl<L: Language> Cx<L> {
             let entry = &answers.entries[entry as usize];
             (entry.question, entry.answer.expect("an answer asked"))
         };
-        piece.rebuild(entries, &asked).ok_or(Stop::Wrong("the answer to a question was not handed back part by part"))
+        piece.rebuild(entries, &asked).ok_or(refuse("the answer to a question was not handed back part by part"))
     }
 
     /// The entry of the answer to a question.
@@ -2571,7 +2636,7 @@ impl<L: Language> Cx<L> {
             let entry = &answers.entries[id as usize];
             if entry.question == *question {
                 match entry.how {
-                    How::Answering | How::Leaned if entry.answer.is_none() => return Err(Stop::Wrong("a question asks itself")),
+                    How::Answering | How::Leaned if entry.answer.is_none() => return Err(refuse("a question asks itself")),
                     How::Answering | How::Leaned => {
                         // Around a cycle: what the question assumes of
                         // itself so far, which its answer is found again
@@ -2666,7 +2731,7 @@ impl<L: Language> Cx<L> {
     fn answer<Q: Question>(&mut self, table: u16, question: Q) -> Got<u32> {
         let core = core();
         if core.open.get() >= LONGEST {
-            return Err(Stop::TooDeep);
+            return Err(Stop::Bound(Limit::Questions));
         }
         let mut assumed = question.assumed();
         loop {
@@ -2724,8 +2789,13 @@ impl<L: Language> Cx<L> {
                     self.used::<Q>(table, id);
                     return Ok(id);
                 }
-                Err(stop) => {
+                Err(mut stop) => {
                     self.fail();
+                    if let Stop::Wrong(refusal) = &mut stop
+                        && refusal.place.is_none()
+                    {
+                        refusal.place = question.subject().term();
+                    }
                     return Err(stop);
                 }
             }
@@ -2871,7 +2941,7 @@ impl<L: Language> Cx<L> {
         let core = core();
         match content(core, cell) {
             Some(before) if before == value => return Ok(()),
-            Some(_) => return Err(Stop::Wrong("the cell is filled already")),
+            Some(_) => return Err(refuse("the cell is filled already")),
             None => {}
         }
         core.cells.borrow_mut().content[cell.0 as usize] = Some(value);
