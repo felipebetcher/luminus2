@@ -1700,6 +1700,10 @@ pub trait Question: Clone + Eq + Hash + 'static {
     /// Whether a rule hands back its piece with what asking about each
     /// part gave (`App::by_parts`), so that no part goes unanswered.
     const BY_PARTS: bool = false;
+    /// Whether a fact told of it may be improved by a later tell, which
+    /// its join makes another answer: an answer that read it is found
+    /// again once it is.
+    const IMPROVES: bool = false;
     fn subject(&self) -> Self::Subject;
     /// The answer where no rule names the subject's kind.
     fn otherwise<L: Language>(self, _: &mut Cx<L>) -> Got<Self::Answer> {
@@ -2639,8 +2643,8 @@ struct Record {
     fresh: bool,
     /// What it found empty, in the context's list.
     empties: (u32, u32),
-    /// The context that flows down it read: the type and the value, in
-    /// the context's list.
+    /// The context that flows down it read, the type and the value, and
+    /// the facts that may improve it read, in the context's list.
     contexts: (u32, u32),
     /// What its rule handed back of each part of its piece, in order: the
     /// entry asked of it, or `NONE`, in the context's list.
@@ -2684,6 +2688,10 @@ enum How {
 }
 
 const NONE: u32 = u32::MAX;
+
+/// What marks a read of a fact that may improve, among the reads of
+/// context: the table, and the entry read.
+const IMPROVING: u16 = 1 << 15;
 
 struct Entry<Q: Question> {
     question: Q,
@@ -2757,6 +2765,8 @@ trait Table {
     fn undo(&mut self);
     /// Whether a fact is told of a question of this hash.
     fn holds(&self, hash: u64) -> bool;
+    /// Whether an entry is still the latest of its question.
+    fn current(&self, id: u32) -> bool;
     fn any(&mut self) -> &mut dyn Any;
     fn seen(&self) -> &dyn Any;
     /// How many entries, and the bytes they and their index take.
@@ -2778,6 +2788,9 @@ impl<Q: Question> Table for Answers<Q> {
     }
     fn holds(&self, hash: u64) -> bool {
         self.hashes.contains_key(&hash)
+    }
+    fn current(&self, id: u32) -> bool {
+        self.latest(&self.entries[id as usize].question) == Some(id)
     }
     fn any(&mut self) -> &mut dyn Any {
         self
@@ -3379,7 +3392,10 @@ impl<L: Language> Cx<L> {
         }) && {
             let (start, length) = record.contexts;
             let read = &self.record_contexts[start as usize..(start + length) as usize];
-            read.iter().all(|&(slot, value)| self.contexts[slot as usize].1.current() == value)
+            read.iter().all(|&(slot, value)| match slot & IMPROVING {
+                0 => self.contexts[slot as usize].1.current() == value,
+                _ => self.tables[(slot & !IMPROVING) as usize].1.current(value),
+            })
         }
     }
 
@@ -3391,6 +3407,9 @@ impl<L: Language> Cx<L> {
         let answers: &Answers<Q> = tables[table as usize].1.seen().downcast_ref().expect("the table of the question");
         let entry = &answers.entries[id as usize];
         if entry.how == How::Told {
+            if Q::IMPROVES {
+                read.push((IMPROVING | table, id));
+            }
             return;
         }
         let record = &entry.record;

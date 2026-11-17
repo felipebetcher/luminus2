@@ -299,36 +299,53 @@ impl Question for ClassOf {
         self.type_
     }
     /// A sort holds no value in the program. Any other type is classed by
-    /// its head: a variable by what its sort selects, a block by the mark
-    /// of the sort its type ends in. What is not known counts as used once
-    /// and in the program.
+    /// its head (`class_by_head`).
     fn otherwise<L: Language>(self, cx: &mut Cx<L>) -> Got<TypeClass> {
-        if cx.ask(IsSort { of: self.type_ })? {
-            return Ok(TypeClass::GHOST);
-        }
-        let mut head = self.type_;
-        loop {
-            if let Some(call) = head.is::<Call<Value>>() {
-                head = call.function;
-            } else if let Some(read) = head.is::<Read<Value>>() {
-                head = read.definition;
-            } else {
-                break;
-            }
-        }
-        if let Some(variable) = head.is::<Free>() {
-            let Some(type_) = cx.entry(variable.level) else { return Ok(TypeClass::UNKNOWN) };
-            return Ok(ending(cx, type_)?.map_or(TypeClass::UNKNOWN, TypeClass::selected));
-        }
-        if let Some(waiting) = head.is::<Waiting>() {
-            let block = cx.ask(BlockOf { cell: waiting.cell })?;
-            return match ending(cx, block.type_.given(head))? {
-                Some(Some(class)) => Ok(TypeClass::stated(class)),
-                _ => Ok(TypeClass::UNKNOWN),
-            };
-        }
-        Ok(TypeClass::UNKNOWN)
+        class_by_head(cx, self.type_)
     }
+    /// The class of a type that holds itself is found from the least
+    /// class, which holds nothing, until it changes no more.
+    fn assumed(&self) -> Option<TypeClass> {
+        Some(TypeClass::GHOST)
+    }
+    /// Of two classes, the one that holds the more of each: what holds a
+    /// value in the program is in the program, and what holds a value used
+    /// once is used once.
+    fn join(first: TypeClass, second: TypeClass) -> Got<TypeClass> {
+        Ok(TypeClass { in_program: first.in_program.max(second.in_program), used_once: first.used_once.max(second.used_once) })
+    }
+}
+
+/// The class of a type no rule names: a sort holds no value in the
+/// program; any other type is classed by its head, a variable by what its
+/// sort selects, a block by the mark of the sort its type ends in. What is
+/// not known counts as used once and in the program.
+pub fn class_by_head<L: Language>(cx: &mut Cx<L>, type_: Value) -> Got<TypeClass> {
+    if cx.ask(IsSort { of: type_ })? {
+        return Ok(TypeClass::GHOST);
+    }
+    let mut head = type_;
+    loop {
+        if let Some(call) = head.is::<Call<Value>>() {
+            head = call.function;
+        } else if let Some(read) = head.is::<Read<Value>>() {
+            head = read.definition;
+        } else {
+            break;
+        }
+    }
+    if let Some(variable) = head.is::<Free>() {
+        let Some(type_) = cx.entry(variable.level) else { return Ok(TypeClass::UNKNOWN) };
+        return Ok(ending(cx, type_)?.map_or(TypeClass::UNKNOWN, TypeClass::selected));
+    }
+    if let Some(waiting) = head.is::<Waiting>() {
+        let block = cx.ask(BlockOf { cell: waiting.cell })?;
+        return match ending(cx, block.type_.given(head))? {
+            Some(Some(class)) => Ok(TypeClass::stated(class)),
+            _ => Ok(TypeClass::UNKNOWN),
+        };
+    }
+    Ok(TypeClass::UNKNOWN)
 }
 
 /// What a function type is at run time, from its binders and its result.
