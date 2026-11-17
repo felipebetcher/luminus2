@@ -10,13 +10,11 @@
 //! two languages; `direct.rs` is a checker with no rules, to measure
 //! against.
 
-#![recursion_limit = "1024"]
+#![recursion_limit = "256"]
 
-mod classes;
 mod direct;
 mod elaborator;
 mod engine;
-mod levels;
 mod program;
 mod typing;
 
@@ -32,9 +30,10 @@ pub struct Kernel;
 
 impl Language for Kernel {
     type Host = Type;
-    type Found = classes::Counted;
+    type Found = ();
+    type Down = ();
     fn build() -> impl Rules<Self> {
-        App::new().add_plugin(typing::kernel).add_plugin(levels::kernel).add_plugin(classes::kernel)
+        App::new().add_plugin(typing::kernel)
     }
 }
 
@@ -44,8 +43,9 @@ pub struct Elaborator;
 impl Language for Elaborator {
     type Host = Elaborate;
     type Found = ();
+    type Down = ();
     fn build() -> impl Rules<Self> {
-        App::new().add_plugin(elaborator::elaborator).add_plugin(levels::elaborator).add_plugin(classes::elaborator)
+        App::new().add_plugin(elaborator::elaborator)
     }
 }
 
@@ -53,8 +53,6 @@ impl Elaborates for Elaborator {}
 
 /// The cases of each feature.
 fn cases() {
-    engine().run(levels::cases::<Elaborator, Kernel>);
-    engine().run(classes::cases::<Elaborator, Kernel>);
     engine().run(program::cases::<Elaborator, Kernel>);
 }
 
@@ -83,6 +81,7 @@ fn types_zero<L: Language>(_: Type, _: Zero, _: &mut Context<L>) -> Got<Value> {
 impl Language for Twice {
     type Host = Type;
     type Found = ();
+    type Down = ();
     fn build() -> impl Rules<Self> {
         App::new().add_plugin(typing::kernel).answer(types_zero)
     }

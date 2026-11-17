@@ -1468,6 +1468,20 @@ pub trait Rules<L: Language>: Copy + 'static {
         context: &mut Context<L>,
         found: &mut L::Found,
     );
+    /// What every feature sends down to a part of a piece the host is
+    /// answering, from what it was sent and the answers of the parts
+    /// asked before. Where no rule names the piece, the part is sent what
+    /// the piece was.
+    #[doc(hidden)]
+    fn down(
+        self,
+        parent: &L::Host,
+        from: &L::Down,
+        part: <L::Host as Question>::Subject,
+        before: Answered<'_, L>,
+        context: &mut Context<L>,
+        down: &mut L::Down,
+    ) -> Got<()>;
     /// Every check of a whole node, in the order the rules were given.
     #[doc(hidden)]
     fn check(self, node: Term, context: &mut Context<L>, found: &mut Vec<String>) -> Got<()>;
@@ -1491,6 +1505,18 @@ impl<L: Language> Rules<L> for Nothing {
     }
     #[inline(always)]
     fn find(self, _: &L::Host, _: &<L::Host as Question>::Answer, _: Answered<'_, L>, _: &mut Context<L>, _: &mut L::Found) {}
+    #[inline(always)]
+    fn down(
+        self,
+        _: &L::Host,
+        _: &L::Down,
+        _: <L::Host as Question>::Subject,
+        _: Answered<'_, L>,
+        _: &mut Context<L>,
+        _: &mut L::Down,
+    ) -> Got<()> {
+        Ok(())
+    }
     #[inline(always)]
     fn check(self, _: Term, _: &mut Context<L>, _: &mut Vec<String>) -> Got<()> {
         Ok(())
@@ -1546,6 +1572,18 @@ where
         self.rest.find(question, answer, parts, context, found)
     }
     #[inline(always)]
+    fn down(
+        self,
+        parent: &L::Host,
+        from: &L::Down,
+        part: <L::Host as Question>::Subject,
+        before: Answered<'_, L>,
+        context: &mut Context<L>,
+        down: &mut L::Down,
+    ) -> Got<()> {
+        self.rest.down(parent, from, part, before, context, down)
+    }
+    #[inline(always)]
     fn check(self, node: Term, context: &mut Context<L>, found: &mut Vec<String>) -> Got<()> {
         self.rest.check(node, context, found)
     }
@@ -1563,6 +1601,16 @@ where
 #[allow(dead_code, reason = "offered to the features that find")]
 pub struct Answered<'p, L: Language> {
     entries: &'p [(L::Host, <L::Host as Question>::Answer, L::Found)],
+    /// What the piece being answered was sent.
+    down: &'p L::Down,
+}
+
+#[allow(dead_code, reason = "offered to the features that send down")]
+impl<L: Language> Answered<'_, L> {
+    /// The answer of the first part asked so.
+    pub fn of(&self, asked: impl Fn(&L::Host) -> bool) -> Option<&<L::Host as Question>::Answer> {
+        self.entries.iter().find(|(question, _, _)| asked(question)).map(|(_, answer, _)| answer)
+    }
 }
 
 impl<L: Language> Clone for Answered<'_, L> {
@@ -1591,24 +1639,26 @@ impl<L: Language, T> Beneath<'_, L, T> {
 /// the host answered and what it found of the parts. Its finds are of the
 /// type `T`, kept in the language's finds where `I` says.
 #[allow(dead_code, reason = "offered to the features that find")]
-pub struct Find<N, T, I, F, Rest> {
+pub struct Find<N, T, I, D, J, F, Rest> {
     function: F,
     rest: Rest,
-    of: PhantomData<fn(N, T, I)>,
+    of: PhantomData<fn(N, T, I, D, J)>,
 }
 
-impl<N, T, I, F: Copy, Rest: Copy> Clone for Find<N, T, I, F, Rest> {
+impl<N, T, I, D, J, F: Copy, Rest: Copy> Clone for Find<N, T, I, D, J, F, Rest> {
     fn clone(&self) -> Self {
         *self
     }
 }
-impl<N, T, I, F: Copy, Rest: Copy> Copy for Find<N, T, I, F, Rest> {}
+impl<N, T, I, D, J, F: Copy, Rest: Copy> Copy for Find<N, T, I, D, J, F, Rest> {}
 
-impl<L: Language, N: Node<Term>, T: Clone + 'static, I: 'static, F, Rest: Rules<L>> Rules<L> for Find<N, T, I, F, Rest>
+impl<L: Language, N: Node<Term>, T: Clone + 'static, I: 'static, D: 'static, J: 'static, F, Rest: Rules<L>> Rules<L>
+    for Find<N, T, I, D, J, F, Rest>
 where
     L::Host: Question<Subject = Term>,
     L::Found: Has<T, I>,
-    F: Fn(&L::Host, N, &<L::Host as Question>::Answer, &Beneath<L, T>, &mut Context<L>) -> T + Copy + 'static,
+    L::Down: Has<D, J>,
+    F: Fn(&L::Host, &D, N, &<L::Host as Question>::Answer, &Beneath<L, T>, &mut Context<L>) -> T + Copy + 'static,
 {
     #[inline(always)]
     fn answer<Q: Asked<L>>(self, precision: u8, question: &Q, subject: Q::Subject, context: &mut Context<L>) -> Option<Got<Q::Answer>> {
@@ -1627,8 +1677,21 @@ where
         let subject = question.subject();
         if named(N::KINDS, subject.kinds()) {
             let beneath = Beneath { entries: parts.entries, get: |all: &L::Found| all.of_finds().clone() };
-            *found.of_finds_mut() = (self.function)(question, N::read(core(), subject), answer, &beneath, context);
+            let down = parts.down.of_finds();
+            *found.of_finds_mut() = (self.function)(question, down, N::read(core(), subject), answer, &beneath, context);
         }
+    }
+    #[inline(always)]
+    fn down(
+        self,
+        parent: &L::Host,
+        from: &L::Down,
+        part: <L::Host as Question>::Subject,
+        before: Answered<'_, L>,
+        context: &mut Context<L>,
+        down: &mut L::Down,
+    ) -> Got<()> {
+        self.rest.down(parent, from, part, before, context, down)
     }
     #[inline(always)]
     fn check(self, node: Term, context: &mut Context<L>, found: &mut Vec<String>) -> Got<()> {
@@ -1639,6 +1702,125 @@ where
     }
     fn listed(self, list: &mut Vec<(TypeId, &'static str, (Option<u16>, Option<u16>), (&'static str, &'static str))>) {
         self.rest.listed(list)
+    }
+}
+
+/// A rule that sends down: what a feature sends to a part of the pieces
+/// `N` names, of the type `T`, kept in the language's downs where `I`
+/// says.
+pub struct Sends<N, T, I, F, Rest> {
+    function: F,
+    rest: Rest,
+    of: PhantomData<fn(N, T, I)>,
+}
+
+impl<N, T, I, F: Copy, Rest: Copy> Clone for Sends<N, T, I, F, Rest> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<N, T, I, F: Copy, Rest: Copy> Copy for Sends<N, T, I, F, Rest> {}
+
+impl<L: Language, N: Node<Term>, T: 'static, I: 'static, F, Rest: Rules<L>> Rules<L> for Sends<N, T, I, F, Rest>
+where
+    L::Host: Question<Subject = Term>,
+    L::Down: Has<T, I>,
+    F: Fn(&L::Host, &T, N, Term, Answered<'_, L>, &mut Context<L>) -> Got<T> + Copy + 'static,
+{
+    #[inline(always)]
+    fn answer<Q: Asked<L>>(self, precision: u8, question: &Q, subject: Q::Subject, context: &mut Context<L>) -> Option<Got<Q::Answer>> {
+        self.rest.answer(precision, question, subject, context)
+    }
+    #[inline(always)]
+    fn find(
+        self,
+        question: &L::Host,
+        answer: &<L::Host as Question>::Answer,
+        parts: Answered<'_, L>,
+        context: &mut Context<L>,
+        found: &mut L::Found,
+    ) {
+        self.rest.find(question, answer, parts, context, found)
+    }
+    #[inline(always)]
+    fn down(
+        self,
+        parent: &L::Host,
+        from: &L::Down,
+        part: <L::Host as Question>::Subject,
+        before: Answered<'_, L>,
+        context: &mut Context<L>,
+        down: &mut L::Down,
+    ) -> Got<()> {
+        self.rest.down(parent, from, part, before, context, down)?;
+        let subject = parent.subject();
+        if named(N::KINDS, subject.kinds()) {
+            *down.of_finds_mut() = (self.function)(parent, from.of_finds(), N::read(core(), subject), part, before, context)?;
+        }
+        Ok(())
+    }
+    #[inline(always)]
+    fn check(self, node: Term, context: &mut Context<L>, found: &mut Vec<String>) -> Got<()> {
+        self.rest.check(node, context, found)
+    }
+    fn steps(self, steps: &mut Vec<StepRule>) {
+        self.rest.steps(steps)
+    }
+    fn listed(self, list: &mut Vec<(TypeId, &'static str, (Option<u16>, Option<u16>), (&'static str, &'static str))>) {
+        self.rest.listed(list)
+    }
+}
+
+/// Two lists side by side: what a language had, and what a plugin gave
+/// it. Each plugin's rules are a list of their own, so no list is deeper
+/// than one plugin's.
+#[derive(Clone, Copy)]
+pub struct Both<A, B>(A, B);
+
+impl<L: Language, A: Rules<L>, B: Rules<L>> Rules<L> for Both<A, B> {
+    #[inline(always)]
+    fn answer<Q: Asked<L>>(self, precision: u8, question: &Q, subject: Q::Subject, context: &mut Context<L>) -> Option<Got<Q::Answer>> {
+        match self.0.answer(precision, question, subject, context) {
+            None => self.1.answer(precision, question, subject, context),
+            answer => answer,
+        }
+    }
+    #[inline(always)]
+    fn find(
+        self,
+        question: &L::Host,
+        answer: &<L::Host as Question>::Answer,
+        parts: Answered<'_, L>,
+        context: &mut Context<L>,
+        found: &mut L::Found,
+    ) {
+        self.0.find(question, answer, parts, context, found);
+        self.1.find(question, answer, parts, context, found)
+    }
+    #[inline(always)]
+    fn down(
+        self,
+        parent: &L::Host,
+        from: &L::Down,
+        part: <L::Host as Question>::Subject,
+        before: Answered<'_, L>,
+        context: &mut Context<L>,
+        down: &mut L::Down,
+    ) -> Got<()> {
+        self.0.down(parent, from, part, before, context, down)?;
+        self.1.down(parent, from, part, before, context, down)
+    }
+    fn check(self, node: Term, context: &mut Context<L>, found: &mut Vec<String>) -> Got<()> {
+        self.0.check(node, context, found)?;
+        self.1.check(node, context, found)
+    }
+    fn steps(self, steps: &mut Vec<StepRule>) {
+        self.0.steps(steps);
+        self.1.steps(steps)
+    }
+    fn listed(self, list: &mut Vec<(TypeId, &'static str, (Option<u16>, Option<u16>), (&'static str, &'static str))>) {
+        self.0.listed(list);
+        self.1.listed(list)
     }
 }
 
@@ -1674,6 +1856,18 @@ where
         found: &mut L::Found,
     ) {
         self.rest.find(question, answer, parts, context, found)
+    }
+    #[inline(always)]
+    fn down(
+        self,
+        parent: &L::Host,
+        from: &L::Down,
+        part: <L::Host as Question>::Subject,
+        before: Answered<'_, L>,
+        context: &mut Context<L>,
+        down: &mut L::Down,
+    ) -> Got<()> {
+        self.rest.down(parent, from, part, before, context, down)
     }
     fn check(self, node: Term, context: &mut Context<L>, found: &mut Vec<String>) -> Got<()> {
         self.rest.check(node, context, found)?;
@@ -1718,6 +1912,18 @@ impl<L: Language, Rest: Rules<L>> Rules<L> for Steps<Rest> {
         self.rest.find(question, answer, parts, context, found)
     }
     #[inline(always)]
+    fn down(
+        self,
+        parent: &L::Host,
+        from: &L::Down,
+        part: <L::Host as Question>::Subject,
+        before: Answered<'_, L>,
+        context: &mut Context<L>,
+        down: &mut L::Down,
+    ) -> Got<()> {
+        self.rest.down(parent, from, part, before, context, down)
+    }
+    #[inline(always)]
     fn check(self, node: Term, context: &mut Context<L>, found: &mut Vec<String>) -> Got<()> {
         self.rest.check(node, context, found)
     }
@@ -1741,6 +1947,10 @@ pub trait Language: Sized + 'static {
     type Host: Question;
     /// What every finding finds of a piece, side by side.
     type Found: Clone + Default + PartialEq + 'static;
+    /// What every feature sends down to the parts of a piece, side by
+    /// side. The root of a question nobody asked inside a piece is sent
+    /// the default.
+    type Down: Clone + Default + Eq + Hash + 'static;
     fn build() -> impl Rules<Self>;
 }
 
@@ -1757,9 +1967,10 @@ impl<L: Language> App<L, Nothing> {
 }
 
 impl<L: Language, R: Rules<L>> App<L, R> {
-    /// Gives the language a feature: a plain function that gives it rules.
-    pub fn add_plugin<S: Rules<L>>(self, plugin: impl FnOnce(Self) -> App<L, S>) -> App<L, S> {
-        plugin(self)
+    /// Gives the language a feature: a plain function that gives rules to
+    /// a list of its own, kept beside what the language had.
+    pub fn add_plugin<S: Rules<L>>(self, plugin: impl FnOnce(App<L, Nothing>) -> App<L, S>) -> App<L, Both<R, S>> {
+        App { rules: Both(self.rules, plugin(App::new()).rules), language: PhantomData }
     }
     /// Gives the language a rule: a plain function of a question and the
     /// pieces its second parameter names.
@@ -1771,12 +1982,26 @@ impl<L: Language, R: Rules<L>> App<L, R> {
     }
     /// Gives the language what a finding finds of the pieces `N` names.
     #[allow(dead_code, reason = "offered to the features that find")]
-    pub fn find<N: Node<Term>, T: Clone + 'static, I: 'static, F>(self, function: F) -> App<L, Find<N, T, I, F, R>>
+    pub fn find<N: Node<Term>, T: Clone + 'static, I: 'static, D: 'static, J: 'static, F>(
+        self,
+        function: F,
+    ) -> App<L, Find<N, T, I, D, J, F, R>>
     where
         L::Found: Has<T, I>,
-        F: Fn(&L::Host, N, &<L::Host as Question>::Answer, &Beneath<L, T>, &mut Context<L>) -> T + Copy + 'static,
+        L::Down: Has<D, J>,
+        F: Fn(&L::Host, &D, N, &<L::Host as Question>::Answer, &Beneath<L, T>, &mut Context<L>) -> T + Copy + 'static,
     {
         App { rules: Find { function, rest: self.rules, of: PhantomData }, language: PhantomData }
+    }
+    /// Gives the language what a feature sends down to a part of the
+    /// pieces `N` names.
+    #[allow(dead_code, reason = "offered to the features that send down")]
+    pub fn down<N: Node<Term>, T: 'static, I: 'static, F>(self, function: F) -> App<L, Sends<N, T, I, F, R>>
+    where
+        L::Down: Has<T, I>,
+        F: Fn(&L::Host, &T, N, Term, Answered<'_, L>, &mut Context<L>) -> Got<T> + Copy + 'static,
+    {
+        App { rules: Sends { function, rest: self.rules, of: PhantomData }, language: PhantomData }
     }
     /// Gives the language a check of a whole node.
     pub fn check<F>(self, function: F) -> App<L, Check<F, R>>
@@ -1813,6 +2038,18 @@ impl<L: Language, R: Rules<L>> Rules<L> for App<L, R> {
         found: &mut L::Found,
     ) {
         self.rules.find(question, answer, parts, context, found)
+    }
+    #[inline(always)]
+    fn down(
+        self,
+        parent: &L::Host,
+        from: &L::Down,
+        part: <L::Host as Question>::Subject,
+        before: Answered<'_, L>,
+        context: &mut Context<L>,
+        down: &mut L::Down,
+    ) -> Got<()> {
+        self.rules.down(parent, from, part, before, context, down)
     }
     #[inline(always)]
     fn check(self, node: Term, context: &mut Context<L>, found: &mut Vec<String>) -> Got<()> {
@@ -1889,12 +2126,13 @@ struct Conditions {
 
 // ------------------------------------------------------------- the context
 
-/// The answers of one question remembered in a context.
-struct Remembered<Q: Question, F> {
-    answers: Table<Q, (Q::Answer, Option<Rc<Conditions>>, F)>,
+/// The answers of one question remembered in a context, by the question
+/// and what it was sent.
+struct Remembered<Q: Question, D, F> {
+    answers: Table<(Q, D), (Q::Answer, Option<Rc<Conditions>>, F)>,
 }
 
-impl<Q: Question, F: 'static> Container for Remembered<Q, F> {
+impl<Q: Question, D: Clone + Eq + Hash + 'static, F: 'static> Container for Remembered<Q, D, F> {
     fn mark(&self) -> usize {
         self.answers.mark()
     }
@@ -1916,11 +2154,14 @@ pub struct Context<L: Language> {
     items: Vec<Rc<dyn Any>>,
     parts: Vec<Rc<Conditions>>,
     found: Vec<(L::Host, <L::Host as Question>::Answer, L::Found)>,
+    /// The host questions being answered, the innermost last: each with
+    /// what it was sent and where the finds of its parts begin.
+    hosts: Vec<(L::Host, L::Down, usize)>,
 }
 
 impl<L: Language> Default for Context<L> {
     fn default() -> Self {
-        Context { remembered: Vec::new(), states: Vec::new(), items: Vec::new(), parts: Vec::new(), found: Vec::new() }
+        Context { remembered: Vec::new(), states: Vec::new(), items: Vec::new(), parts: Vec::new(), found: Vec::new(), hosts: Vec::new() }
     }
 }
 
@@ -1942,7 +2183,13 @@ impl<L: Language> Context<L> {
         let question = question.alone();
         let _open = core.deeper()?;
         let kept = question.kept();
-        if kept && let Some((answer, conditions, found)) = self.remembered::<Q>().answers.get(&question) {
+        let host = as_host::<L, Q>(&question).cloned();
+        let down = match &host {
+            Some(host) => self.sent(host)?,
+            None => L::Down::default(),
+        };
+        let key = (question.clone(), down);
+        if kept && let Some((answer, conditions, found)) = self.remembered::<Q>().answers.get(&key) {
             let (answer, conditions, found) = (answer.clone(), conditions.clone(), found.clone());
             if let Some(conditions) = conditions {
                 self.parts.push(conditions);
@@ -1955,12 +2202,18 @@ impl<L: Language> Context<L> {
         let marks = (self.items.len(), self.parts.len(), self.found.len());
         let subject = question.subject().forced(core);
         let rules = L::build();
+        if let Some(host) = &host {
+            self.hosts.push((host.clone(), key.1.clone(), marks.2));
+        }
         let mut answer = None;
         for precision in [3, 2, 1, 0] {
             answer = rules.answer(precision, &question, subject, self);
             if answer.is_some() {
                 break;
             }
+        }
+        if host.is_some() {
+            self.hosts.pop();
         }
         let answer = match answer {
             Some(answer) => answer,
@@ -1982,15 +2235,27 @@ impl<L: Language> Context<L> {
         if let Some(host) = as_host::<L, Q>(&question) {
             let entries = std::mem::take(&mut self.found);
             let host_answer = host_answer::<L, Q>(&answer);
-            rules.find(host, host_answer, Answered { entries: &entries[marks.2..] }, self, &mut found);
+            rules.find(host, host_answer, Answered { entries: &entries[marks.2..], down: &key.1 }, self, &mut found);
             self.found = entries;
             self.found.truncate(marks.2);
             self.found.push((host.clone(), host_answer.clone(), found.clone()));
         }
         if kept {
-            self.remembered::<Q>().answers.add(question, (answer.clone(), conditions, found));
+            self.remembered::<Q>().answers.add(key, (answer.clone(), conditions, found));
         }
         Ok(answer)
+    }
+
+    /// What a host question is sent: by the features, from the piece being
+    /// answered around it; the default where none is.
+    fn sent(&mut self, part: &L::Host) -> Got<L::Down> {
+        let Some((parent, from, start)) = self.hosts.last().cloned() else { return Ok(L::Down::default()) };
+        let mut down = from.clone();
+        let entries = std::mem::take(&mut self.found);
+        let sent = L::build().down(&parent, &from, part.subject(), Answered { entries: &entries[start..], down: &from }, self, &mut down);
+        let added = std::mem::replace(&mut self.found, entries);
+        self.found.extend(added);
+        sent.map(|()| down)
     }
 
     /// What was required since the marks, as one part.
@@ -2006,11 +2271,11 @@ impl<L: Language> Context<L> {
         }
     }
 
-    fn remembered<Q: Question>(&mut self) -> &mut Remembered<Q, L::Found> {
+    fn remembered<Q: Question>(&mut self) -> &mut Remembered<Q, L::Down, L::Found> {
         let at = match self.remembered.iter().position(|(of, _)| *of == TypeId::of::<Q>()) {
             Some(at) => at,
             None => {
-                self.remembered.push((TypeId::of::<Q>(), Box::new(Remembered::<Q, L::Found> { answers: Table::default() })));
+                self.remembered.push((TypeId::of::<Q>(), Box::new(Remembered::<Q, L::Down, L::Found> { answers: Table::default() })));
                 self.remembered.len() - 1
             }
         };
