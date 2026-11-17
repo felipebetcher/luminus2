@@ -12,6 +12,18 @@
 From Stdlib Require Import List Arith.
 Import ListNotations.
 
+(* One principle holds the rest together: a rule's continuation depends
+   only on what is final. A value read while it may still improve, a
+   wait, a refusal that later facts could undo: none is something a rule
+   may go another way on (Monotone.v, Effects.v, rules/Trying.v). Whoever
+   searches among ways leaves the way it took as the answer of the
+   question it asked, so the answer is in the store; a language whose
+   rules do not search (the kernel) follows that answer and checks it,
+   and there a restriction only refuses (rules/Trying.v,
+   `followed_order_free`). The narrowest trying a rule that does not
+   search may still do is a yes or no question whose tells stand only
+   with yes and tell no more than its no would. *)
+
 (* ------------------------------------------------------------ results *)
 
 (* A refusal carries data: the question's own (a summary, a diagnostic,
