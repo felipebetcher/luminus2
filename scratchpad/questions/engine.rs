@@ -34,6 +34,7 @@
 
 use std::any::{Any, TypeId};
 use std::cell::{Cell as Flag, RefCell};
+use std::marker::PhantomData;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::rc::Rc;
@@ -311,7 +312,7 @@ impl Phase for Outline {
 pub trait Shaped<P: Phase>: Copy + Eq + Hash + 'static {
     const NAME: &'static str;
     /// The same struct at another phase.
-    type In<Q: Phase>: Shaped<Q>;
+    type In<Q: Phase>: Shaped<Q> + Numbered;
     /// The struct with each part taken to another phase. `used` is the
     /// part a use is of: a use whose used part was made is computed.
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Self::In<Q>;
@@ -330,6 +331,16 @@ pub trait Parts<P: Phase, Q: Phase> {
 pub trait Wrote: Copy + Eq + Hash + 'static {
     const NAME: &'static str;
 }
+
+/// The number of a kind of piece, which the listing gives: the engine's
+/// own kinds come first (`FIRST_KIND`), then each listed kind once for
+/// each type of it.
+pub trait Numbered {
+    const KIND: u16;
+}
+
+/// The first number the listing gives.
+pub const FIRST_KIND: u16 = 4;
 
 /// What a rule may ask to be given in place of a handle: a piece of one
 /// kind, or the handle itself for a piece of any kind.
@@ -403,27 +414,27 @@ impl Pattern<Value> for Waiting {
     }
 }
 
-impl<C: Shaped<Term>> Pattern<Term> for C {
-    fn kind(core: &Core) -> Option<u16> {
-        Some(core.kinds.borrow_mut().kind::<C>(C::NAME))
+impl<C: Shaped<Term> + Numbered> Pattern<Term> for C {
+    fn kind(_: &Core) -> Option<u16> {
+        Some(C::KIND)
     }
     fn read(core: &Core, piece: Term) -> C {
         core.read(piece.0)
     }
 }
 
-impl<C: Shaped<Value>> Pattern<Value> for C {
-    fn kind(core: &Core) -> Option<u16> {
-        Some(core.kinds.borrow_mut().kind::<C>(C::NAME))
+impl<C: Shaped<Value> + Numbered> Pattern<Value> for C {
+    fn kind(_: &Core) -> Option<u16> {
+        Some(C::KIND)
     }
     fn read(core: &Core, piece: Value) -> C {
         core.read(piece.0)
     }
 }
 
-impl<C: Wrote> Pattern<Written> for C {
-    fn kind(core: &Core) -> Option<u16> {
-        Some(core.kinds.borrow_mut().kind::<C>(C::NAME))
+impl<C: Wrote + Numbered> Pattern<Written> for C {
+    fn kind(_: &Core) -> Option<u16> {
+        Some(C::KIND)
     }
     fn read(core: &Core, piece: Written) -> C {
         core.read(piece.0)
@@ -465,20 +476,20 @@ struct Kind {
 
 #[derive(Default)]
 struct Kinds {
-    of: Map<TypeId, u16>,
     list: Vec<Kind>,
 }
 
 impl Kinds {
-    /// The kind of a type of piece, which is given one the first time.
-    fn kind<C: 'static>(&mut self, name: &'static str) -> u16 {
-        if let Some(&kind) = self.of.get(&TypeId::of::<C>()) {
-            return kind;
+    /// The kind of a type of piece, by its number: its store is made the
+    /// first time.
+    fn kind<C: 'static>(&mut self, kind: u16, name: &'static str) -> u16 {
+        while self.list.len() <= kind as usize {
+            self.list.push(Kind { name: "", store: Box::new(()), term: None, value: None });
         }
-        let kind = self.list.len() as u16;
-        let store: Store<C> = Store { items: Vec::new(), found: Map::default() };
-        self.list.push(Kind { name, store: Box::new(store), term: None, value: None });
-        self.of.insert(TypeId::of::<C>(), kind);
+        let slot = &mut self.list[kind as usize];
+        if slot.store.downcast_ref::<Store<C>>().is_none() {
+            *slot = Kind { name, store: Box::new(Store::<C> { items: Vec::new(), found: Map::default() }), term: None, value: None };
+        }
         kind
     }
     fn store<C: 'static>(&mut self, kind: u16) -> &mut Store<C> {
@@ -512,8 +523,8 @@ pub struct Core {
     values: RefCell<Map<(Term, Environment), Value>>,
     values_since: RefCell<Vec<(Term, Environment)>>,
     spare: RefCell<Vec<Vec<Value>>>,
-    steps: Map<(u16, u16), StepRun>,
-    sets: Vec<RuleSet>,
+    /// How a use of a kind steps, by the kind of what it uses.
+    steps: Vec<Vec<Option<StepRun>>>,
     scopes: RefCell<Map<TypeId, Box<dyn Any>>>,
     attempts: Flag<u32>,
     open: Flag<u32>,
@@ -523,10 +534,10 @@ pub struct Core {
 impl Core {
     fn new() -> Core {
         let mut kinds = Kinds::default();
-        kinds.kind::<Variable>("variable");
-        kinds.kind::<Free>("free variable");
-        kinds.kind::<Reference>("reference");
-        kinds.kind::<Waiting>("empty cell");
+        kinds.kind::<Variable>(VARIABLE, "variable");
+        kinds.kind::<Free>(FREE, "free variable");
+        kinds.kind::<Reference>(REFERENCE, "reference");
+        kinds.kind::<Waiting>(WAITING, "empty cell");
         let nothing = Value(Piece::new(FREE, 0, 0, false));
         Core {
             kinds: RefCell::new(kinds),
@@ -535,8 +546,7 @@ impl Core {
             values: RefCell::default(),
             values_since: RefCell::default(),
             spare: RefCell::default(),
-            steps: Map::default(),
-            sets: Vec::new(),
+            steps: Vec::new(),
             scopes: RefCell::default(),
             attempts: Flag::new(0),
             open: Flag::new(0),
@@ -606,19 +616,19 @@ fn core() -> &'static Core {
 /// What is made of a kind of piece at a phase.
 pub trait Makes: Phase + Handle {
     #[doc(hidden)]
-    fn made<C: Shaped<Self>>(core: &Core, construct: C) -> Self;
+    fn made<C: Shaped<Self> + Numbered>(core: &Core, construct: C) -> Self;
 }
 
 /// The piece of this shape. A value that is a use of what was made is
 /// computed: no value is left with a step to take.
-pub fn make<P: Makes, C: Shaped<P>>(construct: C) -> P {
+pub fn make<P: Makes, C: Shaped<P> + Numbered>(construct: C) -> P {
     P::made(core(), construct)
 }
 
 /// The piece that was written so.
-pub fn write<W: Wrote>(construct: W) -> Written {
+pub fn write<W: Wrote + Numbered>(construct: W) -> Written {
     let mut kinds = core().kinds.borrow_mut();
-    let kind = kinds.kind::<W>(W::NAME);
+    let kind = kinds.kind::<W>(W::KIND, W::NAME);
     let store = kinds.store::<W>(kind);
     if let Some(&piece) = store.found.get(&construct) {
         return Written(piece);
@@ -644,9 +654,9 @@ impl Parts<Term, Outline> for TermReach {
 }
 
 impl Makes for Term {
-    fn made<C: Shaped<Term>>(core: &Core, construct: C) -> Term {
+    fn made<C: Shaped<Term> + Numbered>(core: &Core, construct: C) -> Term {
         let mut kinds = core.kinds.borrow_mut();
-        let kind = kinds.kind::<C>(C::NAME);
+        let kind = kinds.kind::<C>(C::KIND, C::NAME);
         kinds.list[kind as usize].term.get_or_insert(TermKind {
             evaluate: evaluate_shaped::<C>,
             rewrite: rewrite_shaped::<C>,
@@ -686,10 +696,10 @@ impl Parts<Value, Outline> for ValueReach {
 }
 
 impl Makes for Value {
-    fn made<C: Shaped<Value>>(core: &Core, construct: C) -> Value {
+    fn made<C: Shaped<Value> + Numbered>(core: &Core, construct: C) -> Value {
         let kind = {
             let mut kinds = core.kinds.borrow_mut();
-            let kind = kinds.kind::<C>(C::NAME);
+            let kind = kinds.kind::<C>(C::KIND, C::NAME);
             kinds.list[kind as usize].value.get_or_insert(ValueKind {
                 force: force_shaped::<C>,
                 quote: quote_shaped::<C>,
@@ -706,7 +716,7 @@ impl Makes for Value {
         construct.map::<Outline>(&mut measure);
         let mut waits = false;
         if let Some(used) = measure.used {
-            if let Some(step) = core.steps.get(&(kind, used.0.kind())) {
+            if let Some(step) = core.steps.get(kind as usize).and_then(|made| made.get(used.0.kind() as usize)).and_then(Option::as_ref) {
                 return step(core, &construct, used);
             }
             waits = used.0.waits();
@@ -1299,22 +1309,19 @@ impl<K: Clone + Eq + Hash + 'static, V: 'static> State for Table<K, V> {}
 
 // ---------------------------------------------------------- the questions
 
-/// What a question is asked about: one piece, or two that are compared.
+/// What a question is asked about: one piece, or two values compared.
 pub trait Subject: Copy + Eq + Hash + 'static {
-    /// The kinds that choose the rule: a second kind for two pieces, and
-    /// `ONE` for one.
+    /// The kind of the piece, or of the left of two.
     #[doc(hidden)]
-    fn kinds(self, core: &Core) -> (u16, u16);
+    fn kind(self) -> u16;
     /// The subject with every cell filled since it was made read through.
     #[doc(hidden)]
     fn forced(self, core: &Core) -> Self;
 }
 
-const ONE: u16 = u16::MAX - 1;
-
 impl Subject for Term {
-    fn kinds(self, _: &Core) -> (u16, u16) {
-        (self.0.kind(), ONE)
+    fn kind(self) -> u16 {
+        self.0.kind()
     }
     fn forced(self, _: &Core) -> Term {
         self
@@ -1322,8 +1329,8 @@ impl Subject for Term {
 }
 
 impl Subject for Written {
-    fn kinds(self, _: &Core) -> (u16, u16) {
-        (self.0.kind(), ONE)
+    fn kind(self) -> u16 {
+        self.0.kind()
     }
     fn forced(self, _: &Core) -> Written {
         self
@@ -1331,8 +1338,8 @@ impl Subject for Written {
 }
 
 impl Subject for Value {
-    fn kinds(self, _: &Core) -> (u16, u16) {
-        (self.0.kind(), ONE)
+    fn kind(self) -> u16 {
+        self.0.kind()
     }
     fn forced(self, core: &Core) -> Value {
         force(core, self)
@@ -1340,148 +1347,256 @@ impl Subject for Value {
 }
 
 impl Subject for (Value, Value) {
-    fn kinds(self, _: &Core) -> (u16, u16) {
-        (self.0.0.kind(), self.1.0.kind())
+    fn kind(self) -> u16 {
+        self.0.0.kind()
     }
     fn forced(self, core: &Core) -> (Value, Value) {
         (force(core, self.0), force(core, self.1))
     }
 }
 
-/// What a rule names in place of its subject: a piece of one kind, the
-/// handle for any kind, or two of these for two pieces.
-pub trait Node<S: Subject>: Copy + 'static {
-    #[doc(hidden)]
-    fn kinds(core: &Core) -> (Option<u16>, Option<u16>);
-    #[doc(hidden)]
-    fn read(core: &Core, subject: S) -> Self;
+/// The kind of the right of two values.
+pub fn right_kind(subject: (Value, Value)) -> u16 {
+    subject.1.0.kind()
 }
 
-impl<H: Handle + Subject, P: Pattern<H>> Node<H> for P {
-    fn kinds(core: &Core) -> (Option<u16>, Option<u16>) {
-        (P::kind(core), Some(ONE))
-    }
-    fn read(core: &Core, subject: H) -> P {
-        P::read(core, subject)
-    }
-}
-
-impl<A: Pattern<Value>, B: Pattern<Value>> Node<(Value, Value)> for (A, B) {
-    fn kinds(core: &Core) -> (Option<u16>, Option<u16>) {
-        (A::kind(core), B::kind(core))
-    }
-    fn read(core: &Core, subject: (Value, Value)) -> (A, B) {
-        (A::read(core, subject.0), B::read(core, subject.1))
-    }
-}
-
-/// A question a feature asks: a plain struct, its answer, and what it
-/// comes to where no rule names the kind of its subject.
+/// A question a feature asks: a plain struct and its answer.
 pub trait Question: Clone + Eq + Hash + 'static {
     /// What the question is about; a rule is chosen by its kind.
     type Subject: Subject;
     type Answer: Clone + 'static;
     /// What a rule does, as a verb: `two rules type a ...`.
     const VERB: &'static str;
-    /// Whether an answer is remembered and given again. A question whose
-    /// rules make what was not there, as a new cell, is not.
-    const REMEMBERED: bool = true;
     fn subject(&self) -> Self::Subject;
     /// The same question with nothing around it that does not decide the
     /// answer: what it is remembered by.
     fn alone(self) -> Self {
         self
     }
-    /// What every answer of a rule must pass, whichever rule gave it: the
-    /// question says it once, and no rule can leave it out.
-    fn answered(&self, answer: &Self::Answer, context: &mut Context) -> Got<()> {
+    /// Whether its answer is remembered: where nothing but the question
+    /// decides it, and remembering pays.
+    fn kept(&self) -> bool {
+        true
+    }
+}
+
+/// What a question does in a language beyond its rules: what every answer
+/// passes, whichever rule gave it, and the answer where no rule names the
+/// kind. The question's file says it once.
+pub trait Asked<L: Language>: Question {
+    fn answered(&self, answer: &Self::Answer, context: &mut Context<L>) -> Got<()> {
         let _ = (answer, context);
         Ok(())
     }
-    /// The answer where no rule names the kind of the subject.
-    fn otherwise(self, _: &mut Context) -> Got<Self::Answer> {
-        let core = core();
-        let (kind, _) = self.subject().forced(core).kinds(core);
-        Err(Stop::NoRule { question: Self::VERB, about: core.name(kind) })
+    fn otherwise(self, context: &mut Context<L>) -> Got<Self::Answer>;
+}
+
+/// A language that can answer a question: the listing writes it.
+pub trait Asks<Q: Question>: Language {
+    fn ask(context: &mut Context<Self>, question: Q) -> Got<Q::Answer>;
+}
+
+/// A rule: what a feature answers to a question for a piece of the kind
+/// `N` names, or for any piece where `N` is the handle itself.
+pub trait Answers<Q: Question, N, L: Language> {
+    fn answer(question: Q, node: N, context: &mut Context<L>) -> Got<Q::Answer>;
+}
+
+/// A rule about two values chosen by the kind of the left one: it looks
+/// at the right one itself, and leaves the pair to another rule where it
+/// has nothing to say of it.
+pub trait AnswersLeft<Q: Question, N, L: Language> {
+    fn answer_left(question: Q, left: N, right: Value, context: &mut Context<L>) -> Option<Got<Q::Answer>>;
+}
+
+/// The same, chosen by the kind of the right one, asked where no rule of
+/// the left one answered.
+pub trait AnswersRight<Q: Question, N, L: Language> {
+    fn answer_right(question: Q, left: Value, right: N, context: &mut Context<L>) -> Option<Got<Q::Answer>>;
+}
+
+/// What a feature finds of a piece of kind `N` beside the answer of the
+/// language's host question about it, from what it found of the parts.
+pub trait Finds<N, L: Language>: Finding {
+    fn find(question: &L::Host, node: N, answer: &<L::Host as Question>::Answer, parts: &Beneath<L, Self::Found>, context: &mut Context<L>)
+    -> Self::Found;
+}
+
+/// A feature that finds something of every piece beside the host's answers.
+pub trait Finding {
+    type Found: Copy + Default + PartialEq + 'static;
+}
+
+/// A feature's check of a whole node: it may ask anything, and says what
+/// it found, or refuses.
+pub trait Checks<L: Language> {
+    fn check(node: Term, context: &mut Context<L>) -> Got<Option<String>>;
+}
+
+// ------------------------------------------------------------- the probes
+
+/// A probe that calls a feature's function where the feature has one for
+/// the kind, and gives nothing where it has none. Only what the listing
+/// expands to uses it, with every type concrete.
+///
+/// Method resolution looks first at `&Probe` and only then at `Probe`.
+/// The traits named `Speaks…` are for `&Probe` and hold only where the
+/// feature has the function; those named `Silent…` are for `Probe` and
+/// hold always, giving nothing. So a call on `&&Probe` reaches the
+/// feature's function where it exists and nothing where it does not,
+/// decided when the program is compiled. The two give the same types, so
+/// no wrong choice compiles; and it spares the worse failure, a function
+/// written and never run because someone forgot to list it.
+pub struct Probe<F, Q, N, L>(PhantomData<(F, Q, N, L)>);
+
+impl<F, Q, N, L> Probe<F, Q, N, L> {
+    #[inline(always)]
+    pub fn new() -> Self {
+        Probe(PhantomData)
     }
 }
 
-type Run<Q> = Box<dyn Fn(&Core, Q, <Q as Question>::Subject, &mut Context) -> Got<<Q as Question>::Answer>>;
-
-/// The rules of one question in one set.
-struct Asking<Q: Question> {
-    rules: Map<(u16, u16), Run<Q>>,
-    /// Where the context remembers the answers.
-    slot: usize,
+pub trait SpeaksAnswer<Q: Question, N, L: Language> {
+    fn answer(&self, question: Q, node: N, context: &mut Context<L>) -> Option<Got<Q::Answer>>;
+    fn speaks(&self) -> bool;
 }
-
-impl<Q: Question> Asking<Q> {
-    fn rule(&self, kinds: (u16, u16)) -> Option<&Run<Q>> {
-        let (left, right) = kinds;
-        self.rules.get(&(left, right)).or_else(|| self.rules.get(&(left, ANY))).or_else(|| self.rules.get(&(ANY, right)))
+impl<F: Answers<Q, N, L>, Q: Question, N, L: Language> SpeaksAnswer<Q, N, L> for &Probe<F, Q, N, L> {
+    #[inline(always)]
+    fn answer(&self, question: Q, node: N, context: &mut Context<L>) -> Option<Got<Q::Answer>> {
+        Some(F::answer(question, node, context))
+    }
+    fn speaks(&self) -> bool {
+        true
+    }
+}
+pub trait SilentAnswer<Q: Question, N, L: Language> {
+    fn answer(&self, question: Q, node: N, context: &mut Context<L>) -> Option<Got<Q::Answer>>;
+    fn speaks(&self) -> bool;
+}
+impl<F, Q: Question, N, L: Language> SilentAnswer<Q, N, L> for Probe<F, Q, N, L> {
+    #[inline(always)]
+    fn answer(&self, _: Q, _: N, _: &mut Context<L>) -> Option<Got<Q::Answer>> {
+        None
+    }
+    fn speaks(&self) -> bool {
+        false
     }
 }
 
-/// A rule: a plain function of a question and of the piece it is about,
-/// read as the kind the function names. It may ask again in the context.
-pub struct Rule {
-    place: Box<dyn FnOnce(&Core, &mut RuleSet, &mut Vec<String>)>,
+pub trait SpeaksLeft<Q: Question, N, L: Language> {
+    fn answer_left(&self, question: Q, left: N, right: Value, context: &mut Context<L>) -> Option<Got<Q::Answer>>;
 }
-
-/// A rule from a plain function: `fn(question, node, context) -> answer`.
-pub fn rule<Q: Question, N: Node<Q::Subject>>(function: fn(Q, N, &mut Context) -> Got<Q::Answer>) -> Rule {
-    let place = move |core: &Core, set: &mut RuleSet, faults: &mut Vec<String>| {
-        let (left, right) = N::kinds(core);
-        let key = (left.unwrap_or(ANY), right.unwrap_or(ANY));
-        let run: Run<Q> = Box::new(move |core, question, subject, context| function(question, N::read(core, subject), context));
-        set.kinds.entry(TypeId::of::<Q>()).or_insert_with(|| (Q::VERB, Vec::new())).1.push(key);
-        let asking = set.asking_mut::<Q>();
-        if key == (ANY, ANY) {
-            faults.push(format!("a rule would {} anything with anything: a rule names a kind", Q::VERB));
-        } else if asking.rules.insert(key, run).is_some() {
-            faults.push(match key.1 {
-                ONE => format!("two rules {} a `{}`", Q::VERB, core.name(key.0)),
-                _ => format!("two rules {} a `{}` with a `{}`", Q::VERB, core.name(key.0), core.name(key.1)),
-            });
-        }
-    };
-    Rule { place: Box::new(place) }
-}
-
-/// A check of a whole node, as a feature makes it: it may ask anything,
-/// and says what it found, or refuses.
-pub type Check = fn(Term, &mut Context) -> Got<Option<String>>;
-
-/// A feature: its rules, how the pieces it brings compute, and what it
-/// checks of a whole node.
-#[derive(Default)]
-pub struct Feature {
-    pub rules: Vec<Rule>,
-    pub steps: Vec<StepRule>,
-    pub checks: Vec<Check>,
-}
-
-/// The rules a set of features gives one context.
-struct RuleSet {
-    name: &'static str,
-    questions: Map<TypeId, (usize, Box<dyn Any>)>,
-    /// The kinds each question's rules name, with its verb.
-    kinds: Map<TypeId, (&'static str, Vec<(u16, u16)>)>,
-    checks: Vec<Check>,
-    slots: usize,
-}
-
-impl RuleSet {
-    fn asking_mut<Q: Question>(&mut self) -> &mut Asking<Q> {
-        let slots = &mut self.slots;
-        let (_, asking) = self.questions.entry(TypeId::of::<Q>()).or_insert_with(|| {
-            *slots += 1;
-            (*slots - 1, Box::new(Asking::<Q> { rules: Map::default(), slot: *slots - 1 }))
-        });
-        asking.downcast_mut().expect("the rules of one question")
+impl<F: AnswersLeft<Q, N, L>, Q: Question, N, L: Language> SpeaksLeft<Q, N, L> for &Probe<F, Q, N, L> {
+    #[inline(always)]
+    fn answer_left(&self, question: Q, left: N, right: Value, context: &mut Context<L>) -> Option<Got<Q::Answer>> {
+        F::answer_left(question, left, right, context)
     }
-    fn asking<Q: Question>(&self) -> Option<&Asking<Q>> {
-        self.questions.get(&TypeId::of::<Q>()).and_then(|(_, asking)| asking.downcast_ref())
+}
+pub trait SilentLeft<Q: Question, N, L: Language> {
+    fn answer_left(&self, question: Q, left: N, right: Value, context: &mut Context<L>) -> Option<Got<Q::Answer>>;
+}
+impl<F, Q: Question, N, L: Language> SilentLeft<Q, N, L> for Probe<F, Q, N, L> {
+    #[inline(always)]
+    fn answer_left(&self, _: Q, _: N, _: Value, _: &mut Context<L>) -> Option<Got<Q::Answer>> {
+        None
+    }
+}
+
+pub trait SpeaksRight<Q: Question, N, L: Language> {
+    fn answer_right(&self, question: Q, left: Value, right: N, context: &mut Context<L>) -> Option<Got<Q::Answer>>;
+}
+impl<F: AnswersRight<Q, N, L>, Q: Question, N, L: Language> SpeaksRight<Q, N, L> for &Probe<F, Q, N, L> {
+    #[inline(always)]
+    fn answer_right(&self, question: Q, left: Value, right: N, context: &mut Context<L>) -> Option<Got<Q::Answer>> {
+        F::answer_right(question, left, right, context)
+    }
+}
+pub trait SilentRight<Q: Question, N, L: Language> {
+    fn answer_right(&self, question: Q, left: Value, right: N, context: &mut Context<L>) -> Option<Got<Q::Answer>>;
+}
+impl<F, Q: Question, N, L: Language> SilentRight<Q, N, L> for Probe<F, Q, N, L> {
+    #[inline(always)]
+    fn answer_right(&self, _: Q, _: Value, _: N, _: &mut Context<L>) -> Option<Got<Q::Answer>> {
+        None
+    }
+}
+
+pub trait SpeaksFind<N, L: Language, Found> {
+    fn find(&self, question: &L::Host, node: N, answer: &<L::Host as Question>::Answer, parts: &Beneath<L, Found>, context: &mut Context<L>)
+    -> Found;
+}
+impl<F: Finds<N, L>, N, L: Language> SpeaksFind<N, L, F::Found> for &Probe<F, (), N, L> {
+    #[inline(always)]
+    fn find(&self, question: &L::Host, node: N, answer: &<L::Host as Question>::Answer, parts: &Beneath<L, F::Found>, context: &mut Context<L>)
+    -> F::Found {
+        F::find(question, node, answer, parts, context)
+    }
+}
+pub trait SilentFind<N, L: Language, Found> {
+    fn find(&self, question: &L::Host, node: N, answer: &<L::Host as Question>::Answer, parts: &Beneath<L, Found>, context: &mut Context<L>)
+    -> Found;
+}
+impl<F: Finding, N, L: Language> SilentFind<N, L, F::Found> for Probe<F, (), N, L> {
+    #[inline(always)]
+    fn find(&self, _: &L::Host, _: N, _: &<L::Host as Question>::Answer, _: &Beneath<L, F::Found>, _: &mut Context<L>) -> F::Found {
+        F::Found::default()
+    }
+}
+
+pub trait SpeaksCheck<L: Language> {
+    fn check(&self, node: Term, context: &mut Context<L>) -> Got<Option<String>>;
+}
+impl<F: Checks<L>, L: Language> SpeaksCheck<L> for &Probe<F, (), (), L> {
+    #[inline(always)]
+    fn check(&self, node: Term, context: &mut Context<L>) -> Got<Option<String>> {
+        F::check(node, context)
+    }
+}
+pub trait SilentCheck<L: Language> {
+    fn check(&self, node: Term, context: &mut Context<L>) -> Got<Option<String>>;
+}
+impl<F, L: Language> SilentCheck<L> for Probe<F, (), (), L> {
+    #[inline(always)]
+    fn check(&self, _: Term, _: &mut Context<L>) -> Got<Option<String>> {
+        Ok(None)
+    }
+}
+
+// ------------------------------------------------------------ the language
+
+/// A language, as the listing composes it from its features: the question
+/// whose answers carry what the features find, what they find, and how
+/// many questions it remembers answers of.
+pub trait Language: Sized + 'static {
+    /// The question that walks the pieces: typing.
+    type Host: Question;
+    /// What every finding finds of a piece, side by side.
+    type Found: Copy + Default + PartialEq + 'static;
+    const QUESTIONS: usize;
+    /// What the features find of a piece the host answered, from what they
+    /// found of its parts.
+    fn find(question: &Self::Host, answer: &<Self::Host as Question>::Answer, begun: usize, context: &mut Context<Self>) -> Self::Found;
+    /// Every check of every feature, of a whole node, in the order listed.
+    fn checks(node: Term, context: &mut Context<Self>) -> Got<Vec<String>>;
+    /// Two features that answer one question for one kind.
+    fn faults() -> Vec<String>;
+}
+
+/// What the parts of a piece were found while the host answered it: the
+/// question asked of each, its answer, and what one feature found.
+pub struct Beneath<'b, L: Language, F> {
+    entries: &'b [(L::Host, <L::Host as Question>::Answer, L::Found)],
+    get: fn(&L::Found) -> F,
+}
+
+impl<'b, L: Language, F> Beneath<'b, L, F> {
+    /// The parts held apart from the context, as one feature sees them.
+    pub fn new(entries: &'b [(L::Host, <L::Host as Question>::Answer, L::Found)], get: fn(&L::Found) -> F) -> Self {
+        Beneath { entries, get }
+    }
+    /// The first part asked so, its answer and what was found of it.
+    pub fn of(&self, asked: impl Fn(&L::Host) -> bool) -> Option<(&<L::Host as Question>::Answer, F)> {
+        self.entries.iter().find(|(question, _, _)| asked(question)).map(|(_, answer, found)| (answer, (self.get)(found)))
     }
 }
 
@@ -1494,40 +1609,14 @@ struct Conditions {
     parts: Vec<Rc<Conditions>>,
 }
 
-/// What the answer being found required so far.
-#[derive(Default)]
-struct Frame {
-    items: Vec<Rc<dyn Any>>,
-    parts: Vec<Rc<Conditions>>,
-}
-
-impl Frame {
-    fn sealed(self) -> Option<Rc<Conditions>> {
-        match (self.items.is_empty(), self.parts.len()) {
-            (true, 0) => None,
-            (true, 1) => self.parts.into_iter().next(),
-            _ => Some(Rc::new(Conditions { items: self.items, parts: self.parts })),
-        }
-    }
-}
-
 // ------------------------------------------------------------- the context
 
 /// The answers of one question remembered in a context.
-struct Remembered<Q: Question> {
-    answers: Table<Q, (Q::Answer, Option<Rc<Conditions>>)>,
+struct Remembered<Q: Question, F> {
+    answers: Table<Q, (Q::Answer, Option<Rc<Conditions>>, F)>,
 }
 
-/// Where questions are asked: one set of rules, the answers it remembers,
-/// the states its features keep, and what the answer being found required.
-pub struct Context {
-    set: usize,
-    remembered: Vec<Option<Box<dyn Container>>>,
-    states: Vec<(TypeId, Box<dyn Container>)>,
-    frames: Vec<Frame>,
-}
-
-impl<Q: Question> Container for Remembered<Q> {
+impl<Q: Question, F: 'static> Container for Remembered<Q, F> {
     fn mark(&self) -> usize {
         self.answers.mark()
     }
@@ -1539,82 +1628,64 @@ impl<Q: Question> Container for Remembered<Q> {
     }
 }
 
-impl Context {
-    /// A context for the set of rules of this name.
-    pub fn new(name: &str) -> Context {
-        let core = core();
-        let set = core.sets.iter().position(|set| set.name == name).expect("a set of rules of this name");
-        Context { set, remembered: (0..core.sets[set].slots).map(|_| None).collect(), states: Vec::new(), frames: vec![Frame::default()] }
+/// Where a language's questions are asked: the answers it remembers, the
+/// states its features keep, what the answer being found required, and
+/// what was found of the parts of the pieces being answered.
+pub struct Context<L: Language> {
+    remembered: Vec<Option<Box<dyn Container>>>,
+    states: Vec<(TypeId, Box<dyn Container>)>,
+    items: Vec<Rc<dyn Any>>,
+    parts: Vec<Rc<Conditions>>,
+    found: Vec<(L::Host, <L::Host as Question>::Answer, L::Found)>,
+}
+
+impl<L: Language> Default for Context<L> {
+    fn default() -> Self {
+        Context {
+            remembered: (0..L::QUESTIONS).map(|_| None).collect(),
+            states: Vec::new(),
+            items: Vec::new(),
+            parts: Vec::new(),
+            found: Vec::new(),
+        }
+    }
+}
+
+impl<L: Language> Context<L> {
+    pub fn new() -> Context<L> {
+        Context::default()
     }
 
-    /// Asks a question. The engine finds the rule by the kinds of what it
-    /// is about, the most precise first, or does what the question says
-    /// where none names them. An answer is remembered with what it
-    /// required, and given again with it.
-    pub fn ask<Q: Question>(&mut self, question: Q) -> Got<Q::Answer> {
-        let core = core();
-        let question = question.alone();
-        let asking = core.sets[self.set].asking::<Q>();
-        let _open = core.deeper()?;
-        let kept = Q::REMEMBERED;
-        if kept
-            && let Some(asking) = asking
-            && let Some((answer, conditions)) = self.remembered::<Q>(asking.slot).answers.get(&question)
-        {
-            let answer = answer.clone();
-            if let Some(conditions) = conditions.clone() {
-                self.frame().parts.push(conditions);
-            }
-            return Ok(answer);
-        }
-        self.frames.push(Frame::default());
-        let subject = question.subject().forced(core);
-        let answer = match asking.and_then(|asking| asking.rule(subject.kinds(core))) {
-            Some(rule) => rule(core, question.clone(), subject, self),
-            None => question.clone().otherwise(self),
-        };
-        let answer = answer.and_then(|answer| question.answered(&answer, self).map(|()| answer));
-        let conditions = self.frames.pop().expect("the frame of the answer").sealed();
-        let answer = answer?;
-        if let Some(conditions) = &conditions {
-            self.frame().parts.push(conditions.clone());
-        }
-        if kept && let Some(asking) = asking {
-            self.remembered::<Q>(asking.slot).answers.add(question, (answer.clone(), conditions));
-        }
-        Ok(answer)
-    }
-
-    fn frame(&mut self) -> &mut Frame {
-        self.frames.last_mut().expect("a frame")
-    }
-
-    fn remembered<Q: Question>(&mut self, slot: usize) -> &mut Remembered<Q> {
-        let held = self.remembered[slot].get_or_insert_with(|| Box::new(Remembered::<Q> { answers: Table::default() }));
-        held.as_any().downcast_mut().expect("the answers of one question")
+    /// Asks a question in this language.
+    #[inline(always)]
+    pub fn ask<Q: Question>(&mut self, question: Q) -> Got<Q::Answer>
+    where
+        L: Asks<Q>,
+    {
+        L::ask(self, question)
     }
 
     /// Requires a condition of the answer being found: it goes with the
     /// answer to whoever asked, and to whoever is given the answer again.
     pub fn require<C: 'static>(&mut self, condition: C) {
-        self.frame().items.push(Rc::new(condition));
+        self.items.push(Rc::new(condition));
     }
 
     /// What the answers found inside `gather` required, of one type, in
     /// the order required, each kept part once.
-    pub fn gather<T, C: Clone + 'static>(&mut self, inside: impl FnOnce(&mut Context) -> Got<T>) -> Got<(T, Vec<C>)> {
-        self.frames.push(Frame::default());
+    pub fn gather<T, C: Clone + 'static>(&mut self, inside: impl FnOnce(&mut Context<L>) -> Got<T>) -> Got<(T, Vec<C>)> {
+        let marks = (self.items.len(), self.parts.len());
         let answer = inside(self);
-        let frame = self.frames.pop().expect("the frame of the gathering");
+        let items: Vec<Rc<dyn Any>> = self.items.drain(marks.0..).collect();
+        let parts: Vec<Rc<Conditions>> = self.parts.drain(marks.1..).collect();
         let answer = answer?;
         let mut found = Vec::new();
         let mut seen: Map<*const Conditions, ()> = Map::default();
-        let take =
-            |items: &[Rc<dyn Any>], found: &mut Vec<C>| found.extend(items.iter().filter_map(|item| item.downcast_ref::<C>()).cloned());
-        take(&frame.items, &mut found);
-        let mut work: Vec<std::slice::Iter<Rc<Conditions>>> = vec![frame.parts.iter()];
-        while let Some(parts) = work.last_mut() {
-            match parts.next() {
+        let take = |items: &[Rc<dyn Any>], found: &mut Vec<C>| found.extend(items.iter().filter_map(|item| item.downcast_ref::<C>()).cloned());
+        take(&items, &mut found);
+        let mut work: Vec<std::slice::Iter<Rc<Conditions>>> = vec![parts.iter()];
+        while let Some(next) = work.last_mut() {
+            match next.next() {
                 None => {
                     work.pop();
                 }
@@ -1627,6 +1698,13 @@ impl Context {
             }
         }
         Ok((answer, found))
+    }
+
+    /// What the features found beside the host's answer to a question asked
+    /// last.
+    pub fn found(&self, question: &L::Host) -> Option<L::Found> {
+        let question = question.clone().alone();
+        self.found.iter().rev().find(|(asked, _, _)| *asked == question).map(|(_, _, found)| *found)
     }
 
     /// The state of this type the features keep in this context.
@@ -1643,13 +1721,13 @@ impl Context {
 
     /// Runs `inside`, and where it has no answer takes back all it did:
     /// the cells it filled, the answers remembered since, every state, and
-    /// what it required.
-    pub fn attempt<T, E>(&mut self, inside: impl FnOnce(&mut Context) -> Result<T, E>) -> Result<T, E> {
+    /// what it required and found.
+    pub fn attempt<T, E>(&mut self, inside: impl FnOnce(&mut Context<L>) -> Result<T, E>) -> Result<T, E> {
         let core = core();
         let tried = core.begin();
         let remembered: Vec<usize> = self.remembered.iter().map(|held| held.as_ref().map_or(0, |held| held.mark())).collect();
         let states: Vec<usize> = self.states.iter().map(|(_, state)| state.mark()).collect();
-        let frame = (self.frame().items.len(), self.frame().parts.len());
+        let marks = (self.items.len(), self.parts.len(), self.found.len());
         let answer = inside(self);
         if answer.is_err() {
             for (held, mark) in self.remembered.iter_mut().zip(remembered) {
@@ -1661,29 +1739,129 @@ impl Context {
             for ((_, state), mark) in self.states.iter_mut().zip(states) {
                 state.back(mark);
             }
-            let current = self.frame();
-            current.items.truncate(frame.0);
-            current.parts.truncate(frame.1);
+            self.items.truncate(marks.0);
+            self.parts.truncate(marks.1);
+            self.found.truncate(marks.2);
         }
         core.end(tried, answer.is_err());
         answer
     }
 
-    /// Checks a whole node with every check of the set, in the order the
-    /// features are listed. Where one refuses, nothing of the node is left.
+    /// Checks a whole node with every check of the language, in the order
+    /// the features are listed. Where one refuses, nothing of the node is
+    /// left.
     pub fn check(&mut self, node: Term) -> Got<Vec<String>> {
-        let checks = core().sets[self.set].checks.clone();
-        self.attempt(|context| {
-            let mut found = Vec::new();
-            for check in checks {
-                context.frames.push(Frame::default());
-                let said = check(node, context);
-                context.frames.pop();
-                found.extend(said?);
-            }
-            Ok(found)
-        })
+        let marks = (self.items.len(), self.parts.len(), self.found.len());
+        let checked = self.attempt(|context| L::checks(node, context));
+        self.items.truncate(marks.0);
+        self.parts.truncate(marks.1);
+        self.found.truncate(marks.2);
+        checked
     }
+}
+
+/// What the listing calls for each question: an answer remembered is given
+/// again with what it required and found; otherwise `rule` answers, every
+/// answer passes what the question says of all answers, what it required
+/// goes up, what the features found is found, and the answer is
+/// remembered where the question says so.
+#[inline(always)]
+pub fn answering<L: Language, Q: Asked<L>, C: Carries<L, Q>>(
+    context: &mut Context<L>,
+    question: Q,
+    slot: usize,
+    rule: impl FnOnce(&mut Context<L>, Q, Q::Subject) -> Got<Q::Answer>,
+) -> Got<Q::Answer> {
+    let core = core();
+    let question = question.alone();
+    let _open = core.deeper()?;
+    let kept = question.kept();
+    if kept {
+        let held = context.remembered[slot].get_or_insert_with(|| Box::new(Remembered::<Q, L::Found> { answers: Table::default() }));
+        let table: &mut Remembered<Q, L::Found> = held.as_any().downcast_mut().expect("the answers of one question");
+        if let Some((answer, conditions, found)) = table.answers.get(&question) {
+            let (answer, conditions, found) = (answer.clone(), conditions.clone(), *found);
+            if let Some(conditions) = conditions {
+                context.parts.push(conditions);
+            }
+            C::again(context, &question, &answer, found);
+            return Ok(answer);
+        }
+    }
+    let marks = (context.items.len(), context.parts.len(), context.found.len());
+    let subject = question.subject().forced(core);
+    let answer = rule(context, question.clone(), subject).and_then(|answer| question.answered(&answer, context).map(|()| answer));
+    let items: Vec<Rc<dyn Any>> = if context.items.len() > marks.0 { context.items.drain(marks.0..).collect() } else { Vec::new() };
+    let parts: Vec<Rc<Conditions>> = if context.parts.len() > marks.1 { context.parts.drain(marks.1..).collect() } else { Vec::new() };
+    let answer = match answer {
+        Ok(answer) => answer,
+        Err(stop) => {
+            context.found.truncate(marks.2);
+            return Err(stop);
+        }
+    };
+    let conditions = match (items.is_empty(), parts.len()) {
+        (true, 0) => None,
+        (true, 1) => parts.into_iter().next(),
+        _ => Some(Rc::new(Conditions { items, parts })),
+    };
+    if let Some(conditions) = &conditions {
+        context.parts.push(conditions.clone());
+    }
+    let found = C::found(context, &question, &answer, marks.2);
+    if kept {
+        let held = context.remembered[slot].as_mut().expect("the answers of the question");
+        let table: &mut Remembered<Q, L::Found> = held.as_any().downcast_mut().expect("the answers of one question");
+        table.answers.add(question, (answer.clone(), conditions, found));
+    }
+    Ok(answer)
+}
+
+/// How a question's answers carry what the features find: the host's do,
+/// any other's do not. The listing names which.
+pub trait Carries<L: Language, Q: Question> {
+    fn again(context: &mut Context<L>, question: &Q, answer: &Q::Answer, found: L::Found);
+    fn found(context: &mut Context<L>, question: &Q, answer: &Q::Answer, begun: usize) -> L::Found;
+}
+
+/// A question whose answers carry nothing.
+pub struct Plain;
+
+impl<L: Language, Q: Question> Carries<L, Q> for Plain {
+    #[inline(always)]
+    fn again(_: &mut Context<L>, _: &Q, _: &Q::Answer, _: L::Found) {}
+    #[inline(always)]
+    fn found(_: &mut Context<L>, _: &Q, _: &Q::Answer, _: usize) -> L::Found {
+        L::Found::default()
+    }
+}
+
+/// The host: what the features found of the parts is read, and what they
+/// find of the piece is put where its own asker reads it.
+pub struct Hosting;
+
+impl<L: Language> Carries<L, L::Host> for Hosting {
+    #[inline(always)]
+    fn again(context: &mut Context<L>, question: &L::Host, answer: &<L::Host as Question>::Answer, found: L::Found) {
+        context.found.push((question.clone(), answer.clone(), found));
+    }
+    #[inline(always)]
+    fn found(context: &mut Context<L>, question: &L::Host, answer: &<L::Host as Question>::Answer, begun: usize) -> L::Found {
+        let found = L::find(question, answer, begun, context);
+        context.found.truncate(begun);
+        context.found.push((question.clone(), answer.clone(), found));
+        found
+    }
+}
+
+/// The parts found, taken out of the context while a finding runs, and put
+/// back after.
+pub fn found_since<L: Language>(context: &mut Context<L>) -> Vec<(L::Host, <L::Host as Question>::Answer, L::Found)> {
+    std::mem::take(&mut context.found)
+}
+
+pub fn found_back<L: Language>(context: &mut Context<L>, found: Vec<(L::Host, <L::Host as Question>::Answer, L::Found)>) {
+    context.found = found;
 }
 
 /// Where the engine is when a try begins.
@@ -1719,6 +1897,12 @@ impl Core {
         }
     }
 }
+
+/// The name of a kind, for what the engine says.
+pub fn kind_name(kind: u16) -> &'static str {
+    core().name(kind)
+}
+
 
 // --------------------------------------------------------------- the parts
 
@@ -1785,11 +1969,11 @@ pub struct StepRule {
     run: StepRun,
 }
 
-impl<U: Shaped<Value>, M: Pattern<Value>> Step<U, M> {
+impl<U: Shaped<Value> + Numbered, M: Pattern<Value>> Step<U, M> {
     pub fn rule(function: fn(Step<U, M>) -> Value) -> StepRule {
         StepRule {
             kinds: |core| {
-                let use_of = core.kinds.borrow_mut().kind::<U>(U::NAME);
+                let use_of = core.kinds.borrow_mut().kind::<U>(U::KIND, U::NAME);
                 (use_of, M::kind(core))
             },
             run: Box::new(move |core, use_of, made| {
@@ -1806,61 +1990,35 @@ impl<U: Shaped<Value>, M: Pattern<Value>> Step<U, M> {
 #[derive(Debug)]
 pub struct Faults(pub Vec<String>);
 
-/// The pieces and the rules of a run. Every set of rules is given when it
-/// is built, and none is added after.
+/// The pieces and how they compute. The languages are composed when the
+/// program is compiled; the engine is given how each use steps.
 pub struct Engine {
     core: Box<Core>,
 }
 
 impl Engine {
-    /// An engine with these sets of features, each by its name.
-    pub fn new(sets: Vec<(&'static str, Vec<Feature>)>) -> Result<Engine, Faults> {
+    /// An engine that computes by these rules. Two rules for one use of
+    /// one made kind are refused, and so is one that names no made kind.
+    pub fn new(steps: Vec<StepRule>) -> Result<Engine, Faults> {
         let mut core = Box::new(Core::new());
         let mut faults = Vec::new();
-        let mut steps: Map<(u16, u16), StepRun> = Map::default();
-        let mut built = Vec::new();
-        for (name, features) in sets {
-            let mut set = RuleSet { name, questions: Map::default(), kinds: Map::default(), checks: Vec::new(), slots: 0 };
-            for feature in features {
-                for step in feature.steps {
-                    match (step.kinds)(&core) {
-                        (use_of, Some(made)) => {
-                            if steps.insert((use_of, made), step.run).is_some() {
-                                faults.push(format!("two rules step a `{}` of a `{}`", core.name(use_of), core.name(made)));
-                            }
-                        }
-                        (use_of, None) => {
-                            faults.push(format!("a rule steps a `{}` of anything: a step names what was made", core.name(use_of)))
-                        }
+        for step in steps {
+            match (step.kinds)(&core) {
+                (use_of, Some(made)) => {
+                    while core.steps.len() <= use_of as usize {
+                        core.steps.push(Vec::new());
+                    }
+                    let row = &mut core.steps[use_of as usize];
+                    while row.len() <= made as usize {
+                        row.push(None);
+                    }
+                    if row[made as usize].replace(step.run).is_some() {
+                        faults.push(format!("two rules step a `{}` of a `{}`", core.name(use_of), core.name(made)));
                     }
                 }
-                for rule in feature.rules {
-                    (rule.place)(&core, &mut set, &mut faults);
-                }
-                set.checks.extend(feature.checks);
-            }
-            built.push(set);
-        }
-        for set in &built {
-            for (verb, keys) in set.kinds.values() {
-                for &(left, any) in keys {
-                    if any != ANY {
-                        continue;
-                    }
-                    for &(other, right) in keys {
-                        if other == ANY && right != ONE && !keys.contains(&(left, right)) {
-                            faults.push(format!(
-                                "two rules could {verb} a `{}` with a `{}`, and none names both",
-                                core.name(left),
-                                core.name(right)
-                            ));
-                        }
-                    }
-                }
+                (use_of, None) => faults.push(format!("a rule steps a `{}` of anything: a step names what was made", core.name(use_of))),
             }
         }
-        core.steps = steps;
-        core.sets = built;
         if faults.is_empty() { Ok(Engine { core }) } else { Err(Faults(faults)) }
     }
 
