@@ -43,7 +43,7 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
           end
       | TRun (Tell f v k) =>
           match tell_fact improve s f v with
-          | None => go n (TRun (k (Refused 0))) s
+          | None => go n (TRun (k (Refused tell_refused))) s
           | Some s1 =>
               match go n (TWake f) s1 with
               | Some (Gives (Ok 0), s2) => go n (TRun (k (Ok 0))) s2
@@ -63,7 +63,7 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
           end
       | TRun (Put p body k) =>
           match enter p s with
-          | None => go n (TRun (k (Refused 0))) s
+          | None => go n (TRun (k (Refused put_refused))) s
           | Some s0 =>
               match go n (TRun body) s0 with
               | Some (Gives r, s1) => go n (TRun (k r)) (restore s s1)
@@ -82,11 +82,11 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
       | TAsk (Ruled q) =>
           match find (open s) q with
           | Some (Some a) => Some (Gives (Ok a), s)
-          | Some None => Some (Gives (Refused 0), s)
+          | Some None => Some (Gives (Refused asks_itself), s)
           | None =>
               match go n (TRounds q (assumed (declare q))) s with
               | Some (Gives r, s1) =>
-                  Some (Gives (match r with Ok v => if passes (declare q) v then Ok v else Refused 0 | _ => r end),
+                  Some (Gives (match r with Ok v => if passes (declare q) v then Ok v else Refused not_passed | _ => r end),
                         if refused r then undo s (closed s s1) else closed s s1)
               | Some (Stops x, s1) => Some (Stops x, undo s (closed s s1))
               | None => None
@@ -112,7 +112,7 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
           match go n (TAsk (Ruled q)) s with
           | Some (Gives (Ok b), s1) =>
               Some (Gives (if (match join_of (declare q) b a with Some c => Nat.eqb c b | None => false end)
-                           then Ok 0 else Refused 0), s1)
+                           then Ok 0 else Refused check_failed), s1)
           | Some (Gives (Refused d), s1) => Some (Gives (Refused d), s1)
           | Some (Stops (Waits f), _) => Some (Gives (Ok 0), keep s (Pending q a f (scope s) (forces s)))
           | Some (Stops Bounded, s1) => Some (Stops Bounded, s1)

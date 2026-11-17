@@ -69,7 +69,7 @@ Proof.
         (if refused (Ok 0) then undo (State [] 0 [Binding 1 None None] [] [] [])
                                   (closed (State [] 0 [Binding 1 None None] [] [] []) (State [(0, 1)] 0 [Binding 1 None None] [] [(0, None)] []))
          else closed (State [] 0 [Binding 1 None None] [] [] []) (State [(0, 1)] 0 [Binding 1 None None] [] [(0, None)] [])) by reflexivity.
-      change (Gives (Ok 0)) with (Gives (match Ok 0 with Ok v => if passes (plain_question 0) v then Ok v else Refused 0 | r => r end)).
+      change (Gives (Ok 0)) with (Gives (match Ok 0 with Ok v => if passes (plain_question 0) v then Ok v else Refused not_passed | r => r end)).
       apply asked_ruled; [reflexivity |].
       apply rounds_found; [| simpl; auto].
       eapply run_ask; [apply asked_here; reflexivity |]. simpl.
@@ -78,7 +78,7 @@ Proof.
   - eapply run_ask.
     + replace (State [] 0 [Binding 2 None None] [] [] []) with
         (if refused (Ok 0) then undo (State [] 0 [Binding 2 None None] [] [] []) (closed (State [] 0 [Binding 2 None None] [] [] []) (opened 0 None (State [] 0 [Binding 2 None None] [] [] []))) else closed (State [] 0 [Binding 2 None None] [] [] []) (opened 0 None (State [] 0 [Binding 2 None None] [] [] []))) at 2 by reflexivity.
-      change (Gives (Ok 0)) with (Gives (match Ok 0 with Ok v => if passes (plain_question 0) v then Ok v else Refused 0 | r => r end)).
+      change (Gives (Ok 0)) with (Gives (match Ok 0 with Ok v => if passes (plain_question 0) v then Ok v else Refused not_passed | r => r end)).
       apply asked_ruled; [reflexivity |].
       apply rounds_found; [| simpl; auto].
       eapply run_ask; [apply asked_here; reflexivity | constructor].

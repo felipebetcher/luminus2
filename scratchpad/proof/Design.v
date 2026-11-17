@@ -34,13 +34,24 @@ Inductive stop := Waits (f : nat) | Bounded.
 
 Inductive outcome := Gives (r : result) | Stops (s : stop).
 
+(* The engine's own reasons for refusing, each its own datum. *)
+Definition no_entry := 1.       (* no variable open at that level *)
+Definition tell_refused := 2.   (* the fact's join refuses what is told *)
+Definition put_refused := 3.    (* a refinement of what is already known *)
+Definition asks_itself := 4.    (* a question that asks itself and assumes nothing *)
+Definition check_failed := 5.   (* a check whose answer is not the one told *)
+Definition not_passed := 6.     (* an answer that does not pass what its question asks of every answer *)
+
 (* ------------------------------------------------------------- facts *)
 
 (* A fact improves by its own join. Some of its answers are final: the
    join takes nothing above them. Sealing a fact is telling it a final
    answer, so it is a tell, not a verb, and the refusal of what comes
    after is a law of the join, not a part of the state. A fact told once
-   (a cell) is one whose every answer is final. *)
+   (a cell) is one whose every answer is final. A set that many
+   rules add to is not sealed at its boundary, since whoever seals cannot
+   read it before it is final; it travels up in answers, and the rule at
+   the boundary joins what its parts gave (Parts.v, `told_is_forced`). *)
 
 (* --------------------------------------------------------- the state *)
 
@@ -94,13 +105,17 @@ Inductive prog :=
 
 (* ---------------------------------------- what a question declares *)
 
-(* `One`: the most precise rule that names the subject (Laws.v). `Every`:
-   every rule that names it runs as a check, none stopping the others;
-   each outcome is read at the store where no check changes anything, and
-   they combine with a refusal over a wait over the joined answers, the
-   same in any order of the listing (rules/Listing.v,
-   `outcomes_order_free`). Run in sequence, the answer would depend on the
-   order (`every_depends_on_order`). *)
+(* `One`: the most precise rule that names the subject (Laws.v). `Every`,
+   in two forms, each the same in any order of the listing:
+   - a veto (its answer is the join's unit or a refusal, as `Valid`) runs
+     as a check of a question its own feature owns, kept where it waits and
+     woken with the rest (`every_order_ends_alike`);
+   - a contribution is asked, and the answers are joined, a refusal over a
+     wait over the joined answers (rules/Listing.v, `outcomes_order_free`);
+     a wait stops the whole question, which the check around it takes up.
+   Run in sequence, the answer would depend on the order
+   (`every_depends_on_order`). The dispatch from a listing is
+   rules/DRules.v, `rule_of`. *)
 Inductive law := One | Every.
 
 Record declared := Declared {
@@ -142,7 +157,7 @@ Definition sealed_facts (s : state) (f : nat) : option nat :=
 Definition at_least (f v w : nat) := match improve f v w with Some u => Nat.eqb u w | None => false end.
 
 Definition entry (s : state) (level : nat) (see : binding -> nat) : result :=
-  match nth_error (scope s) level with Some b => Ok (see b) | None => Refused 0 end.
+  match nth_error (scope s) level with Some b => Ok (see b) | None => Refused no_entry end.
 
 Definition with_cells s n := State (facts s) n (scope s) (forces s) (open s) (waiting s).
 
@@ -257,7 +272,7 @@ Inductive run : state -> prog -> outcome -> state -> Prop :=
       tell_fact s f v = Some s1 -> wake s1 f (Gives r) s2 -> refused r = true -> run s2 (k r) o s3 ->
       run s (Tell f v k) o s3
   | run_tell_refused s f v k o s2 :
-      tell_fact s f v = None -> run s (k (Refused 0)) o s2 -> run s (Tell f v k) o s2
+      tell_fact s f v = None -> run s (k (Refused tell_refused)) o s2 -> run s (Tell f v k) o s2
   | run_check s q a k s1 o s2 :
       checked s q a (Gives (Ok 0)) s1 -> run s1 (k (Ok 0)) o s2 -> run s (Check q a k) o s2
   | run_check_refused s q a k r s1 o s2 :
@@ -269,7 +284,7 @@ Inductive run : state -> prog -> outcome -> state -> Prop :=
   | run_put_stops s p body k s0 t s1 :
       enter p s = Some s0 -> run s0 body (Stops t) s1 -> run s (Put p body k) (Stops t) (restore s s1)
   | run_put_refused s p body k o s2 :
-      enter p s = None -> run s (k (Refused 0)) o s2 -> run s (Put p body k) o s2
+      enter p s = None -> run s (k (Refused put_refused)) o s2 -> run s (Put p body k) o s2
   | run_attempt_ok s body k v s1 o s2 :
       run s body (Gives (Ok v)) s1 -> run s1 (k (Ok v)) o s2 -> run s (Attempt body k) o s2
   | run_attempt_refused s body k d s1 o s2 :
@@ -286,12 +301,12 @@ with asked : state -> question -> outcome -> state -> Prop :=
   | asked_ruled s q r s1 :
       find (open s) q = None ->
       rounds s q (assumed (declare q)) (Gives r) s1 ->
-      asked s (Ruled q) (Gives (match r with Ok v => if passes (declare q) v then Ok v else Refused 0 | _ => r end))
+      asked s (Ruled q) (Gives (match r with Ok v => if passes (declare q) v then Ok v else Refused not_passed | _ => r end))
         (if refused r then undo s (closed s s1) else closed s s1)
   | asked_ruled_stops s q t s1 :
       find (open s) q = None -> rounds s q (assumed (declare q)) (Stops t) s1 -> asked s (Ruled q) (Stops t) (undo s (closed s s1))
   | asked_cycle s q a : find (open s) q = Some (Some a) -> asked s (Ruled q) (Gives (Ok a)) s
-  | asked_cycle_refused s q : find (open s) q = Some None -> asked s (Ruled q) (Gives (Refused 0)) s
+  | asked_cycle_refused s q : find (open s) q = Some None -> asked s (Ruled q) (Gives (Refused asks_itself)) s
 
 (* Rounds of a question that may ask itself: run its rule assuming `a`;
    where the answer, joined with `a`, is `a`, it is found; otherwise the
@@ -314,7 +329,7 @@ with checked : state -> nat -> nat -> outcome -> state -> Prop :=
   | checked_now s q a b s1 :
       asked s (Ruled q) (Gives (Ok b)) s1 ->
       checked s q a (Gives (if (match join_of (declare q) b a with Some c => Nat.eqb c b | None => false end)
-                            then Ok 0 else Refused 0)) s1
+                            then Ok 0 else Refused check_failed)) s1
   | checked_refused s q a d s1 : asked s (Ruled q) (Gives (Refused d)) s1 -> checked s q a (Gives (Refused d)) s1
   | checked_kept s q a f s1 :
       asked s (Ruled q) (Stops (Waits f)) s1 -> checked s q a (Gives (Ok 0)) (keep s (Pending q a f (scope s) (forces s)))

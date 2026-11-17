@@ -95,7 +95,7 @@ Proof.
   intros e1 e2 I P. destruct (same_reading s t q (Gives v) s1 I P e1) as [t2 E]. congruence.
 Qed.
 
-Lemma entry_of s l see : entry s l see = match option_map see (nth_error (scope s) l) with Some x => Ok x | None => Refused 0 end.
+Lemma entry_of s l see : entry s l see = match option_map see (nth_error (scope s) l) with Some x => Ok x | None => Refused no_entry end.
 Proof. unfold entry. destruct (nth_error (scope s) l); auto. Qed.
 
 Lemma bindings_equal (l m : list binding) :
@@ -113,7 +113,7 @@ Proof.
 Qed.
 
 Lemma result_of_option (a b : option nat) :
-  match a with Some x => Ok x | None => Refused 0 end = match b with Some x => Ok x | None => Refused 0 end -> a = b.
+  match a with Some x => Ok x | None => Refused no_entry end = match b with Some x => Ok x | None => Refused no_entry end -> a = b.
 Proof. destruct a, b; simpl; congruence. Qed.
 
 Theorem readings_separate_store s t :

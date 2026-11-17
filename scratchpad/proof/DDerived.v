@@ -19,7 +19,7 @@ Variable final : nat -> nat -> bool.
 Lemma asked_ruled_at s q r s1 out :
   find (open s) q = None -> rounds improve final depth_rule plain s q (assumed (plain q)) (Gives r) s1 ->
   out = (if refused r then undo s (closed s s1) else closed s s1) ->
-  asked improve final depth_rule plain s (Ruled q) (Gives (match r with Ok v => if passes (plain q) v then Ok v else Refused 0 | _ => r end)) out.
+  asked improve final depth_rule plain s (Ruled q) (Gives (match r with Ok v => if passes (plain q) v then Ok v else Refused not_passed | _ => r end)) out.
 Proof. intros N R E. subst. apply asked_ruled; auto. Qed.
 
 Lemma depth_search m : forall n s,
@@ -28,14 +28,14 @@ Lemma depth_search m : forall n s,
 Proof.
   induction m as [|m IH]; intros n s L O.
   - assert (N : find (open s) n = None) by (destruct (find (open s) n) eqn:e; auto; exfalso; specialize (O n); rewrite e in O; specialize (O ltac:(discriminate)); lia).
-    change (Gives (Ok (n + 0))) with (Gives (match Ok (n + 0) with Ok v => if passes (plain n) v then Ok v else Refused 0 | r => r end)).
+    change (Gives (Ok (n + 0))) with (Gives (match Ok (n + 0) with Ok v => if passes (plain n) v then Ok v else Refused not_passed | r => r end)).
     apply (asked_ruled_at s n (Ok (n + 0)) (opened n None s)); auto; [| destruct s; reflexivity].
     apply rounds_found; [| simpl; auto].
     eapply run_ask; [apply asked_here; simpl; unfold entry; simpl |].
     + rewrite (proj2 (nth_error_None (scope s) n)) by lia. reflexivity.
     + rewrite Nat.add_0_r. constructor.
   - assert (N : find (open s) n = None) by (destruct (find (open s) n) eqn:e; auto; exfalso; specialize (O n); rewrite e in O; specialize (O ltac:(discriminate)); lia).
-    change (Gives (Ok (n + S m))) with (Gives (match Ok (n + S m) with Ok v => if passes (plain n) v then Ok v else Refused 0 | r => r end)).
+    change (Gives (Ok (n + S m))) with (Gives (match Ok (n + S m) with Ok v => if passes (plain n) v then Ok v else Refused not_passed | r => r end)).
     apply (asked_ruled_at s n (Ok (n + S m)) (opened n None s)); auto; [| destruct s; reflexivity].
     apply rounds_found; [| simpl; auto].
     destruct (nth_error (scope s) n) as [b|] eqn:e; [| apply nth_error_None in e; lia].
