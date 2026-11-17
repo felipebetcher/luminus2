@@ -64,6 +64,7 @@
 //! runs. Instances, levels and the rows of an `Equal` are not collected:
 //! the first two are interned paths, and no run makes the third.
 
+use super::Undo;
 use luminus_structures::{Id, Marks};
 
 use crate::rules::value::{
@@ -484,22 +485,22 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
                 Work::Closure(closure) => {
                     let mut node = self.region.closures[closure.0];
                     node.each(self);
-                    self.region.closures[closure.0] = node;
+                    self.region.closures.undone(&Undo(()))[closure.0] = node;
                 }
                 Work::Rigid(rigid) => {
                     let mut node = self.region.rigids[rigid.0];
                     node.each(self);
-                    self.region.rigids[rigid.0] = node;
+                    self.region.rigids.undone(&Undo(()))[rigid.0] = node;
                 }
                 Work::Tuple(tuple) => {
                     let mut node = self.region.tuples[tuple.0];
                     node.each(self);
-                    self.region.tuples[tuple.0] = node;
+                    self.region.tuples.undone(&Undo(()))[tuple.0] = node;
                 }
                 Work::Literal(literal) => {
                     let mut node = self.region.literals[literal.0];
                     node.each(self);
-                    self.region.literals[literal.0] = node;
+                    self.region.literals.undone(&Undo(()))[literal.0] = node;
                 }
                 Work::Local(local) => {
                     let mut node = self.region.locals[local.0];
@@ -510,22 +511,22 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
                 Work::Suspended(suspended) => {
                     let mut node = self.region.suspensions[suspended.0];
                     node.each(self);
-                    self.region.suspensions[suspended.0] = node;
+                    self.region.suspensions.undone(&Undo(()))[suspended.0] = node;
                 }
                 Work::Flexible(flexible) => {
                     let mut node = self.region.flexibles[flexible.0];
                     node.each(self);
-                    self.region.flexibles[flexible.0] = node;
+                    self.region.flexibles.undone(&Undo(()))[flexible.0] = node;
                 }
                 Work::Cast(cast) => {
                     let mut node = self.region.casts[cast.0];
                     node.each(self);
-                    self.region.casts[cast.0] = node;
+                    self.region.casts.undone(&Undo(()))[cast.0] = node;
                 }
                 Work::Ap(ap) => {
                     let mut node = self.region.aps[ap.0];
                     node.each(self);
-                    self.region.aps[ap.0] = node;
+                    self.region.aps.undone(&Undo(()))[ap.0] = node;
                 }
                 Work::Frame(frame) => {
                     let mut parent = self.region.frames[frame.0].parent;
@@ -546,7 +547,7 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
         self.follow(neutral);
         let mut node = self.region.neutrals[neutral.0];
         node.each(self);
-        self.region.neutrals[neutral.0] = node;
+        self.region.neutrals.undone(&Undo(()))[neutral.0] = node;
         if self.through
             && let Some(mut answer) = self.region.through.get(neutral)
         {
@@ -561,12 +562,12 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
             Written::Cell(Cell::Forced(suspended)) => {
                 let mut forced = self.region.suspensions[suspended.0].forced;
                 optional(&mut forced, self);
-                self.region.suspensions[suspended.0].forced = forced;
+                self.region.suspensions.undone(&Undo(()))[suspended.0].forced = forced;
             }
             Written::Cell(Cell::Solved(flexible)) => {
                 let mut solved = self.region.flexibles[flexible.0].solved;
                 optional(&mut solved, self);
-                self.region.flexibles[flexible.0].solved = solved;
+                self.region.flexibles.undone(&Undo(()))[flexible.0].solved = solved;
             }
             Written::Slot(slot) => {
                 let mut value = self.region.values[slot as usize];
@@ -802,7 +803,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
     /// Says that the outermost run of the machine begins: what is made
     /// from here on is young.
     pub(crate) fn run_begins(&mut self) {
-        self.written.clear();
+        self.written.undone(&Undo(())).clear();
         self.young = Some(Young {
             closures: self.closures.len(),
             rigids: self.rigids.len(),
@@ -829,7 +830,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
     /// Says that the run ended: what it left is as old as the rest.
     pub(crate) fn run_ends(&mut self) {
         self.young = None;
-        self.written.clear();
+        self.written.undone(&Undo(())).clear();
     }
 
     /// How many nodes and slots the run in work made and still holds.
@@ -879,13 +880,22 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
         for at in 0..self.written.len() {
             match self.written[at] {
                 Written::Cell(Cell::Unfolded(neutral)) => {
-                    optional(&mut self.neutrals[neutral.0].unfolded, kept);
+                    optional(
+                        &mut self.neutrals.undone(&Undo(()))[neutral.0].unfolded,
+                        kept,
+                    );
                 }
                 Written::Cell(Cell::Forced(suspended)) => {
-                    optional(&mut self.suspensions[suspended.0].forced, kept);
+                    optional(
+                        &mut self.suspensions.undone(&Undo(()))[suspended.0].forced,
+                        kept,
+                    );
                 }
                 Written::Cell(Cell::Solved(flexible)) => {
-                    optional(&mut self.flexibles[flexible.0].solved, kept);
+                    optional(
+                        &mut self.flexibles.undone(&Undo(()))[flexible.0].solved,
+                        kept,
+                    );
                 }
                 Written::Slot(slot) => optional(&mut self.values[slot as usize], kept),
             }
@@ -1033,8 +1043,8 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
         } = marker;
         way.clear();
         // A cell written twice is renamed once.
-        self.written.sort_unstable();
-        self.written.dedup();
+        self.written.undone(&Undo(())).sort_unstable();
+        self.written.undone(&Undo(())).dedup();
         if cfg!(debug_assertions) {
             self.check_kept(&marked, roots);
         }
@@ -1045,6 +1055,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
         // kept.
         let suspensions = &self.suspensions;
         self.through
+            .undone(&Undo(()))
             .keep_since(young.through, |mut neutral, mut answer| {
                 if !marked.neutrals.is_marked(neutral.0.index()) {
                     return None;
@@ -1058,17 +1069,20 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
                 mover.value(&mut answer);
                 Some((neutral, answer))
             });
-        self.stuck.keep_since(young.stuck, |mut neutral, found| {
-            if !marked.neutrals.is_marked(neutral.0.index()) {
-                return None;
-            }
-            Visitor::<U>::neutral(mover, &mut neutral);
-            Some((neutral, found))
-        });
+        self.stuck
+            .undone(&Undo(()))
+            .keep_since(young.stuck, |mut neutral, found| {
+                if !marked.neutrals.is_marked(neutral.0.index()) {
+                    return None;
+                }
+                Visitor::<U>::neutral(mover, &mut neutral);
+                Some((neutral, found))
+            });
         // A suspension the run made moves or goes: it is made again where
         // its term is read again.
-        self.suspended.truncate(young.suspended);
+        self.suspended.undone(&Undo(())).truncate(young.suspended);
         self.mentions
+            .undone(&Undo(()))
             .keep_since(young.mentions, |key, mut neutral| {
                 Visitor::<U>::neutral(mover, &mut neutral);
                 Some((key, neutral))
@@ -1093,22 +1107,31 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
                 }
                 _ => continue,
             };
-            self.trail[kept] = cell;
+            self.trail.undone(&Undo(()))[kept] = cell;
             kept += 1;
         }
-        self.trail.truncate(kept);
+        self.trail.undone(&Undo(())).truncate(kept);
 
         // The cells of older values, which stay where they are.
         for at in 0..self.written.len() {
             match self.written[at] {
                 Written::Cell(Cell::Unfolded(neutral)) => {
-                    optional(&mut self.neutrals[neutral.0].unfolded, mover);
+                    optional(
+                        &mut self.neutrals.undone(&Undo(()))[neutral.0].unfolded,
+                        mover,
+                    );
                 }
                 Written::Cell(Cell::Forced(suspended)) => {
-                    optional(&mut self.suspensions[suspended.0].forced, mover);
+                    optional(
+                        &mut self.suspensions.undone(&Undo(()))[suspended.0].forced,
+                        mover,
+                    );
                 }
                 Written::Cell(Cell::Solved(flexible)) => {
-                    optional(&mut self.flexibles[flexible.0].solved, mover);
+                    optional(
+                        &mut self.flexibles.undone(&Undo(()))[flexible.0].solved,
+                        mover,
+                    );
                 }
                 Written::Slot(slot) => optional(&mut self.values[slot as usize], mover),
             }
@@ -1116,37 +1139,51 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
         roots(mover);
 
         self.closures
+            .undone(&Undo(()))
             .keep(&marked.closures, |node| node.each::<U, _>(mover));
         self.rigids
+            .undone(&Undo(()))
             .keep(&marked.rigids, |node| node.each::<U, _>(mover));
         self.tuples
+            .undone(&Undo(()))
             .keep(&marked.tuples, |node| node.each::<U, _>(mover));
         // The words of a young number follow its node: no two nodes
         // share words and each wrote its own after those before it, so
         // the kept ones slide down in the order of their nodes.
         let (words, mut to) = (&mut self.words, young.words);
-        self.literals.keep(&marked.literals, |node| {
-            node.each(mover);
-            if let Some(Magnitude::Large { start, length }) = node.magnitude() {
-                let from = *start as usize;
-                if from >= young.words {
-                    words.copy_within(from..from + *length as usize, to);
-                    *start = to as u32;
-                    to += *length as usize;
+        self.literals
+            .undone(&Undo(()))
+            .keep(&marked.literals, |node| {
+                node.each(mover);
+                if let Some(Magnitude::Large { start, length }) = node.magnitude() {
+                    let from = *start as usize;
+                    if from >= young.words {
+                        words
+                            .undone(&Undo(()))
+                            .copy_within(from..from + *length as usize, to);
+                        *start = to as u32;
+                        to += *length as usize;
+                    }
                 }
-            }
-        });
-        words.truncate(to);
+            });
+        words.undone(&Undo(())).truncate(to);
         self.locals.0.keep(&marked.locals, |node| node.each(mover));
         self.neutrals
+            .undone(&Undo(()))
             .keep(&marked.neutrals, |node| node.each(mover));
         self.suspensions
+            .undone(&Undo(()))
             .keep(&marked.suspensions, |node| node.each(mover));
         self.flexibles
+            .undone(&Undo(()))
             .keep(&marked.flexibles, |node| node.each(mover));
-        self.casts.keep(&marked.casts, |node| node.each(mover));
-        self.aps.keep(&marked.aps, |node| node.each(mover));
-        self.frames.keep(&marked.frames, |node| {
+        self.casts
+            .undone(&Undo(()))
+            .keep(&marked.casts, |node| node.each(mover));
+        self.aps
+            .undone(&Undo(()))
+            .keep(&marked.aps, |node| node.each(mover));
+        self.frames.undone(&Undo(())).keep(&marked.frames, |node| {
             Visitor::<U>::environment(mover, &mut node.parent);
             node.start = marked.values.moved(node.start as usize) as u32;
         });

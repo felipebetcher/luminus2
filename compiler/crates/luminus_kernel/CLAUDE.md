@@ -100,6 +100,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   it and which files write a function on the engine. A file in neither
   list, as those of the tuple and of the function, cannot reach the
   engine: it does not compile.
+- What the region keeps is of a few kinds, and the type of a field is
+  its kind (`store.rs`): a table and a list grow, a cell is filled, an
+  answer is kept. Whoever holds the region adds, and nothing else
+  compiles; filling a cell is the region's, which notes it on the
+  trail, and taking back is the attempt's and the collection's
+  (`value.rs`, `Fills` and `Undo`, which only they make).
 - The rule of a call names no analysis (`told.rs`): it tells the
   engine of each moment of the call, and what the analysis of actions,
   the count of uses, the copies and termination do at a moment is a

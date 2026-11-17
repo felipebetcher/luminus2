@@ -96,6 +96,7 @@
 //! since its mark and forgets every answer kept since, which both name
 //! values past the mark.
 
+use crate::rules::store::{Cells, Grows, Kept, Listed};
 use luminus_structures::{Id, Memo, Table};
 use luminus_terms::{Class, Member, Read as _, Site, Term};
 
@@ -668,6 +669,15 @@ impl<'s, R: crate::rules::run::Run<'s>> crate::rules::check::Check<'s, R> {
     }
 }
 
+/// Who takes back what was added, filled or kept (`store.rs`): the
+/// attempt of the region, and the collection that frees what nothing
+/// reaches. Only this module and the collection make one.
+pub(crate) struct Undo(());
+
+/// Who fills a cell (`store.rs`): the region, which notes the filling
+/// on the trail. Only this module makes one.
+pub(crate) struct Fills(());
+
 /// A table of the region that only the region writes. Whoever holds
 /// the region reads a node of it; a node is made or changed by an
 /// operation of the region alone, since the table inside is private to
@@ -1047,62 +1057,62 @@ pub enum ReadUnder<U> {
 /// The storage of the values of one check. It is handed from one check to
 /// the next, cleared, so that its memory is asked for once.
 pub struct Region<U> {
-    pub(crate) closures: Table<ClosureNode>,
-    pub(crate) rigids: Table<RigidNode>,
-    pub(crate) tuples: Table<TupleNode>,
-    pub(crate) literals: Table<LiteralNode<U>>,
+    pub(crate) closures: Grows<ClosureNode>,
+    pub(crate) rigids: Grows<RigidNode>,
+    pub(crate) tuples: Grows<TupleNode>,
+    pub(crate) literals: Grows<LiteralNode<U>>,
     /// The words of the magnitudes too long for their node.
-    pub(crate) words: Vec<u32>,
+    pub(crate) words: Listed<u32>,
     pub(crate) locals: Sealed<LocalNode<U>>,
     /// What the values of bindings hold that may not end, by
     /// `LocalNode::holding`.
-    pub(crate) holdings: Vec<crate::rules::holds::Holding>,
-    pub(crate) neutrals: Table<NeutralNode<U>>,
-    pub(crate) suspensions: Table<SuspensionNode<U>>,
-    pub(crate) flexibles: Table<FlexibleNode<U>>,
-    pub(crate) casts: Table<CastNode<U>>,
-    pub(crate) aps: Table<ApNode<U>>,
-    pub(crate) rows: Table<RowNode<U>>,
-    pub(crate) frames: Table<FrameNode>,
-    pub(crate) instances: Table<InstanceNode>,
+    pub(crate) holdings: Listed<crate::rules::holds::Holding>,
+    pub(crate) neutrals: Cells<NeutralNode<U>>,
+    pub(crate) suspensions: Cells<SuspensionNode<U>>,
+    pub(crate) flexibles: Cells<FlexibleNode<U>>,
+    pub(crate) casts: Grows<CastNode<U>>,
+    pub(crate) aps: Grows<ApNode<U>>,
+    pub(crate) rows: Grows<RowNode<U>>,
+    pub(crate) frames: Grows<FrameNode>,
+    pub(crate) instances: Grows<InstanceNode>,
     /// The instance of each path: the instance it stands under, the word
     /// of the site of the mention, and, for a mention with no site, one
     /// more than its block.
-    pub(crate) instance_keys: Memo<(Instance, u32, u32), Instance>,
-    pub(crate) levels: Table<LevelNode>,
-    pub(crate) level_keys: Memo<(Instance, Site), Level>,
+    pub(crate) instance_keys: Kept<(Instance, u32, u32), Instance>,
+    pub(crate) levels: Grows<LevelNode>,
+    pub(crate) level_keys: Kept<(Instance, Site), Level>,
     /// The levels that are a `max`: a range of `atoms` each.
-    pub(crate) maxes: Vec<(u32, u32)>,
+    pub(crate) maxes: Listed<(u32, u32)>,
     /// The parts of the levels that are a `max`: a level, or the lowest
     /// one, and how far above it.
-    pub(crate) atoms: Vec<(Option<Level>, u32)>,
+    pub(crate) atoms: Listed<(Option<Level>, u32)>,
     /// The arguments of calls and the values of frames; none where a
     /// telescope has not given the value yet.
     pub(crate) values: Vec<Option<Value<U>>>,
     /// The pairs of values a comparison found equal.
-    pub(crate) equal: Memo<(Value<U>, Value<U>), ()>,
+    pub(crate) equal: Kept<(Value<U>, Value<U>), ()>,
     /// The type found for a term in an environment.
-    pub(crate) types: Memo<(Term, Environment), Value<U>>,
+    pub(crate) types: Kept<(Term, Environment), Value<U>>,
     /// The type found for a neutral (`convert`).
     pub(crate) neutral_types: Answers<Neutral<U>, Value<U>, crate::rules::convert::TypeOfWaiting>,
     /// For a neutral that eliminates an elimination, its elimination on
     /// the weak head of what it eliminates (`evaluate.rs`, `Weak`). It
     /// may read what a variable is defined as, so it is an answer and
     /// no cell: it is forgotten as the pairs found equal are.
-    pub(crate) through: Memo<Neutral<U>, Value<U>>,
+    pub(crate) through: Kept<Neutral<U>, Value<U>>,
     /// The neutral of each definition mentioned, by the instance and
     /// the site of the mention, the block and the member: a definition
     /// mentioned twice under one reading is one neutral, so its body is
     /// opened once and the value is held once (`evaluate.rs`,
     /// `mention`). No answer: a cell is taken back by the trail.
-    pub(crate) mentions: Memo<(Instance, u32, u32, Member), Neutral<U>>,
+    pub(crate) mentions: Kept<(Instance, u32, u32, Member), Neutral<U>>,
     /// The suspension of each term read as an argument, by the instance,
     /// the term and its environment: a term written twice in one
     /// environment, as `self(w1) + self(w1)`, is one suspension, forced
     /// once (`evaluate.rs`, `argument`). What a run made is forgotten at
     /// each collection, which moves it; no answer, so forgetting changes
     /// nothing but the work.
-    pub(crate) suspended: Memo<(Instance, Term, Environment), Suspended<U>>,
+    pub(crate) suspended: Kept<(Instance, Term, Environment), Suspended<U>>,
     /// The neutrals found to open no further, each with the count of
     /// `settled` it was found at, doubled: a spine that waits is told to
     /// wait in O(1) while nothing it could wait on changed. The low bit
@@ -1110,7 +1120,7 @@ pub struct Region<U> {
     /// `match` on a proof or a rule of computation (`convert.rs`,
     /// `opened`); without it only evaluation was asked (`evaluate.rs`,
     /// `towards_weak_head`).
-    pub(crate) stuck: Memo<Neutral<U>, u64>,
+    pub(crate) stuck: Kept<Neutral<U>, u64>,
     /// How many times what a value may wait on changed: a variable was
     /// defined by a refinement, or whoever runs the rules solved an
     /// unknown.
@@ -1121,13 +1131,13 @@ pub struct Region<U> {
     pub(crate) dropped: u64,
     /// What the walk of a type found of a property, where the property
     /// is kept (`walk.rs`).
-    pub(crate) walked: Memo<(crate::rules::walk::Asked, Value<U>), crate::rules::walk::Kept>,
+    pub(crate) walked: Kept<(crate::rules::walk::Asked, Value<U>), crate::rules::walk::Kept>,
     /// What the body of each function of the block in work ran, where it
     /// ran an action or leans on a member not decided yet (`action.rs`).
     pub(crate) ran: Map<Term, Ran>,
     /// What `ran` held for each key kept while a checkpoint is open,
     /// for its rollback.
-    ran_before: Vec<(Term, Option<Ran>)>,
+    ran_before: Listed<(Term, Option<Ran>)>,
     /// Whether a declared function is an action by its type, by its block
     /// and its member.
     pub(crate) by_type: Answers<(u32, Member), bool, crate::rules::action::ActsByType>,
@@ -1137,24 +1147,24 @@ pub struct Region<U> {
     /// The binders the type of a function calls through, for each
     /// function type read: a range of `called_positions`.
     pub(crate) called: Map<(u32, Term), (u32, u32)>,
-    pub(crate) called_positions: Vec<u32>,
+    pub(crate) called_positions: Listed<u32>,
     /// For each member read, where its skipped positions start among
     /// `skipped_positions`, how many binders it has, and whether one is
     /// skipped (`convert.rs`).
     pub(crate) skipped: Map<(u32, Member), (u32, u32, bool)>,
     /// Whether each binder of those members is declared of a proposition
     /// or of a token type.
-    pub(crate) skipped_positions: Vec<bool>,
+    pub(crate) skipped_positions: Listed<bool>,
     /// What each term asked reads of its environment: a range of
     /// `read_entries`, or none where it may read all it sees
     /// (`reads.rs`). By the block of the term, the term, and whether the
     /// scrutinee of a `match` is passed over.
     pub(crate) reads: Map<ReadsOf, Option<(u32, u32)>>,
     /// The variables those terms read, each with a field or `WHOLE`.
-    pub(crate) read_entries: Vec<(u32, u32)>,
+    pub(crate) read_entries: Listed<(u32, u32)>,
     /// The members the provisional bindings lean on.
-    pub(crate) provisional: Vec<crate::rules::action::Leaned<U>>,
-    pub(crate) trail: Vec<Cell<U>>,
+    pub(crate) provisional: Listed<crate::rules::action::Leaned<U>>,
+    pub(crate) trail: Listed<Cell<U>>,
     checkpoints: u32,
     /// Where the region stood when the run of the machine in work
     /// began; none between two runs (`collect.rs`).
@@ -1162,7 +1172,7 @@ pub struct Region<U> {
     /// The cells and the slots of values older than the run in work
     /// that the run wrote: what is older reaches what the run made only
     /// through these.
-    pub(crate) written: Vec<Written<U>>,
+    pub(crate) written: Listed<Written<U>>,
     /// The memory of the last collection, for the next; none while one
     /// is in work, or before the first.
     pub(crate) collecting: Option<Collecting<U>>,
@@ -1182,12 +1192,12 @@ pub struct Region<U> {
     /// the rules drops the unknowns the attempt made (`keep_met`), and
     /// empties it where no reading is open (`forget_met`). The kernel's
     /// own run has no unknown and never writes it.
-    met: Vec<U>,
+    met: Listed<U>,
     /// The refinement each read that rests on one read, in the order
     /// read; none for one made in an attempt given up. A reading reads
     /// it from where it began (`read_under`), and it is emptied where
     /// `met` is.
-    refined_reads: Vec<Option<Refinement<U>>>,
+    refined_reads: Listed<Option<Refinement<U>>>,
     /// Where the latest reading began in `refined_reads`. A read of the
     /// refinement noted last is noted again where that note stands
     /// before it: every reading open began there or before, so none
@@ -1195,13 +1205,13 @@ pub struct Region<U> {
     /// noted once.
     latest_reading: u32,
     /// Every refinement made, each under the one it was made under.
-    refinements: Table<RefinementNode<U>>,
+    refinements: Grows<RefinementNode<U>>,
     /// Those in force, outermost first.
-    in_force: Vec<InForce<U>>,
+    in_force: Listed<InForce<U>>,
     /// How many locals there were where each checkpoint that is open
     /// was taken, the outermost first: a local older than the last has
     /// no cell written (`cell`).
-    attempts: Vec<u32>,
+    attempts: Listed<u32>,
 }
 
 /// The state of a region to come back to (`Check::checkpoint`).
@@ -1223,92 +1233,92 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            closures: Table::new(),
-            rigids: Table::new(),
-            tuples: Table::new(),
-            literals: Table::new(),
-            words: Vec::new(),
+            closures: Default::default(),
+            rigids: Default::default(),
+            tuples: Default::default(),
+            literals: Default::default(),
+            words: Default::default(),
             locals: Sealed(Table::new()),
-            holdings: Vec::new(),
-            neutrals: Table::new(),
-            suspensions: Table::new(),
-            flexibles: Table::new(),
-            casts: Table::new(),
-            aps: Table::new(),
-            rows: Table::new(),
-            frames: Table::new(),
-            instances: Table::new(),
-            instance_keys: Memo::new(),
-            levels: Table::new(),
-            level_keys: Memo::new(),
-            maxes: Vec::new(),
-            atoms: Vec::new(),
+            holdings: Default::default(),
+            neutrals: Default::default(),
+            suspensions: Default::default(),
+            flexibles: Default::default(),
+            casts: Default::default(),
+            aps: Default::default(),
+            rows: Default::default(),
+            frames: Default::default(),
+            instances: Default::default(),
+            instance_keys: Default::default(),
+            levels: Default::default(),
+            level_keys: Default::default(),
+            maxes: Default::default(),
+            atoms: Default::default(),
             values: Vec::new(),
-            equal: Memo::new(),
-            types: Memo::new(),
+            equal: Default::default(),
+            types: Default::default(),
             neutral_types: Answers::new(),
-            through: Memo::new(),
-            stuck: Memo::new(),
-            mentions: Memo::new(),
-            suspended: Memo::new(),
+            through: Default::default(),
+            stuck: Default::default(),
+            mentions: Default::default(),
+            suspended: Default::default(),
             settled: 0,
             dropped: 0,
-            walked: Memo::new(),
+            walked: Default::default(),
             ran: Map::default(),
-            ran_before: Vec::new(),
+            ran_before: Default::default(),
             by_type: Answers::new(),
             tags: Answers::new(),
             called: Map::default(),
-            called_positions: Vec::new(),
+            called_positions: Default::default(),
             skipped: Map::default(),
-            skipped_positions: Vec::new(),
+            skipped_positions: Default::default(),
             reads: Map::default(),
-            read_entries: Vec::new(),
-            provisional: Vec::new(),
-            trail: Vec::new(),
+            read_entries: Default::default(),
+            provisional: Default::default(),
+            trail: Default::default(),
             checkpoints: 0,
             young: None,
-            written: Vec::new(),
+            written: Default::default(),
             collecting: None,
             dependent: 0,
-            met: Vec::new(),
-            refined_reads: Vec::new(),
+            met: Default::default(),
+            refined_reads: Default::default(),
             latest_reading: 0,
-            refinements: Table::new(),
-            in_force: Vec::new(),
-            attempts: Vec::new(),
+            refinements: Default::default(),
+            in_force: Default::default(),
+            attempts: Default::default(),
         }
     }
 
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
         self.dropped += 1;
-        self.holdings.clear();
+        self.holdings.undone(&Undo(())).clear();
         self.release(&[0; 26]);
         self.settled = 0;
-        self.maxes.clear();
-        self.atoms.clear();
+        self.maxes.undone(&Undo(())).clear();
+        self.atoms.undone(&Undo(())).clear();
         self.ran.clear();
-        self.ran_before.clear();
+        self.ran_before.undone(&Undo(())).clear();
         self.by_type.forget();
         self.tags.forget();
         self.called.clear();
-        self.called_positions.clear();
+        self.called_positions.undone(&Undo(())).clear();
         self.skipped.clear();
-        self.skipped_positions.clear();
+        self.skipped_positions.undone(&Undo(())).clear();
         self.reads.clear();
-        self.read_entries.clear();
-        self.provisional.clear();
-        self.trail.clear();
+        self.read_entries.undone(&Undo(())).clear();
+        self.provisional.undone(&Undo(())).clear();
+        self.trail.undone(&Undo(())).clear();
         self.checkpoints = 0;
         self.young = None;
-        self.written.clear();
+        self.written.undone(&Undo(())).clear();
         self.dependent = 0;
-        self.met.clear();
-        self.refined_reads.clear();
+        self.met.undone(&Undo(())).clear();
+        self.refined_reads.undone(&Undo(())).clear();
         self.latest_reading = 0;
-        self.refinements.truncate(0);
-        self.in_force.clear();
+        self.refinements.undone(&Undo(())).truncate(0);
+        self.in_force.undone(&Undo(())).clear();
     }
 
     fn lengths(&self) -> [usize; 26] {
@@ -1343,32 +1353,32 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     }
 
     fn release(&mut self, lengths: &[usize; 26]) {
-        self.closures.truncate(lengths[0]);
-        self.rigids.truncate(lengths[1]);
+        self.closures.undone(&Undo(())).truncate(lengths[0]);
+        self.rigids.undone(&Undo(())).truncate(lengths[1]);
         self.locals.0.truncate(lengths[2]);
-        self.neutrals.truncate(lengths[3]);
-        self.suspensions.truncate(lengths[4]);
-        self.frames.truncate(lengths[5]);
-        self.instances.truncate(lengths[6]);
+        self.neutrals.undone(&Undo(())).truncate(lengths[3]);
+        self.suspensions.undone(&Undo(())).truncate(lengths[4]);
+        self.frames.undone(&Undo(())).truncate(lengths[5]);
+        self.instances.undone(&Undo(())).truncate(lengths[6]);
         self.values.truncate(lengths[7]);
-        self.equal.truncate(lengths[8]);
-        self.types.truncate(lengths[9]);
-        self.flexibles.truncate(lengths[10]);
-        self.tuples.truncate(lengths[11]);
+        self.equal.undone(&Undo(())).truncate(lengths[8]);
+        self.types.undone(&Undo(())).truncate(lengths[9]);
+        self.flexibles.undone(&Undo(())).truncate(lengths[10]);
+        self.tuples.undone(&Undo(())).truncate(lengths[11]);
         self.neutral_types.truncate(lengths[12]);
-        self.walked.truncate(lengths[13]);
-        self.instance_keys.truncate(lengths[14]);
-        self.levels.truncate(lengths[15]);
-        self.level_keys.truncate(lengths[16]);
-        self.casts.truncate(lengths[17]);
-        self.aps.truncate(lengths[18]);
-        self.rows.truncate(lengths[19]);
-        self.through.truncate(lengths[20]);
-        self.stuck.truncate(lengths[21]);
-        self.mentions.truncate(lengths[22]);
-        self.literals.truncate(lengths[23]);
-        self.words.truncate(lengths[24]);
-        self.suspended.truncate(lengths[25]);
+        self.walked.undone(&Undo(())).truncate(lengths[13]);
+        self.instance_keys.undone(&Undo(())).truncate(lengths[14]);
+        self.levels.undone(&Undo(())).truncate(lengths[15]);
+        self.level_keys.undone(&Undo(())).truncate(lengths[16]);
+        self.casts.undone(&Undo(())).truncate(lengths[17]);
+        self.aps.undone(&Undo(())).truncate(lengths[18]);
+        self.rows.undone(&Undo(())).truncate(lengths[19]);
+        self.through.undone(&Undo(())).truncate(lengths[20]);
+        self.stuck.undone(&Undo(())).truncate(lengths[21]);
+        self.mentions.undone(&Undo(())).truncate(lengths[22]);
+        self.literals.undone(&Undo(())).truncate(lengths[23]);
+        self.words.undone(&Undo(())).truncate(lengths[24]);
+        self.suspended.undone(&Undo(())).truncate(lengths[25]);
     }
 
     /// From here to the matching `rollback` or `commit`, each cell
@@ -1447,7 +1457,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             dependent: *dependent,
             refined: self.in_force.last().map(|in_force| in_force.refinement),
             refinements: refinements.len(),
-            provisional: provisional.clone(),
+            provisional: provisional.to_vec(),
             written: written.len(),
             young: *young,
         }
@@ -1468,27 +1478,27 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     pub(crate) fn rollback(&mut self, mark: RegionMark<U>) {
         self.dropped += 1;
         self.restore(mark.refined);
-        for cell in self.trail.drain(mark.trail..) {
+        for cell in self.trail.undone(&Undo(())).drain(mark.trail..) {
             match cell {
                 Cell::Unfolded(neutral) => {
-                    if let Some(node) = self.neutrals.get_mut(neutral.0) {
+                    if let Some(node) = self.neutrals.undone(&Undo(())).get_mut(neutral.0) {
                         node.unfolded = None;
                         node.whole = false;
                     }
                 }
                 Cell::Forced(suspended) => {
-                    if let Some(node) = self.suspensions.get_mut(suspended.0) {
+                    if let Some(node) = self.suspensions.undone(&Undo(())).get_mut(suspended.0) {
                         node.forced = None;
                     }
                 }
                 Cell::Solved(flexible) => {
-                    if let Some(node) = self.flexibles.get_mut(flexible.0) {
+                    if let Some(node) = self.flexibles.undone(&Undo(())).get_mut(flexible.0) {
                         node.solved = None;
                     }
                 }
             }
         }
-        for (function, before) in self.ran_before.drain(mark.ran..).rev() {
+        for (function, before) in self.ran_before.undone(&Undo(())).drain(mark.ran..).rev() {
             match before {
                 Some(ran) => self.ran.insert(function, ran),
                 None => self.ran.remove(&function),
@@ -1500,14 +1510,16 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         // What was read stays read, as `met` does; a refinement the
         // attempt made is gone, and its number is made again.
         let from = mark.refined_reads.min(self.refined_reads.len());
-        for read in &mut self.refined_reads[from..] {
+        for read in &mut self.refined_reads.undone(&Undo(()))[from..] {
             if read.is_some_and(|refinement| refinement.0.index() >= mark.refinements) {
                 *read = None;
             }
         }
-        self.refinements.truncate(mark.refinements);
-        self.provisional = mark.provisional;
-        self.written.truncate(mark.written);
+        self.refinements
+            .undone(&Undo(()))
+            .truncate(mark.refinements);
+        *self.provisional.undone(&Undo(())) = mark.provisional;
+        self.written.undone(&Undo(())).truncate(mark.written);
         self.young = mark.young;
         self.close();
     }
@@ -1519,12 +1531,12 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     fn close(&mut self) {
         self.checkpoints -= 1;
-        self.attempts.pop();
+        self.attempts.undone(&Undo(())).pop();
         if !self.noting() {
-            self.trail.clear();
+            self.trail.undone(&Undo(())).clear();
         }
         if self.checkpoints == 0 {
-            self.ran_before.clear();
+            self.ran_before.undone(&Undo(())).clear();
         }
     }
 
@@ -1596,7 +1608,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// Takes back the unknowns noted since `length`: a trial of
     /// conversion given up, whose reads no answer rests on.
     pub(crate) fn unmet(&mut self, length: usize) {
-        self.met.truncate(length);
+        self.met.undone(&Undo(())).truncate(length);
     }
 
     /// Notes an unknown a read found unsolved where a rule needed its
@@ -1608,15 +1620,15 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// Forgets what was met: no reading is open, as at the head of a
     /// statement of whoever drives the rules.
     pub(crate) fn forget_met(&mut self) {
-        self.met.clear();
-        self.refined_reads.clear();
+        self.met.undone(&Undo(())).clear();
+        self.refined_reads.undone(&Undo(())).clear();
         self.latest_reading = 0;
     }
 
     /// Keeps of what was met the unknowns `keep` answers for: those that
     /// outlive an attempt given up. O(what was met).
     pub(crate) fn keep_met(&mut self, keep: impl Fn(U) -> bool) {
-        self.met.retain(|&unknown| keep(unknown));
+        self.met.undone(&Undo(())).retain(|&unknown| keep(unknown));
     }
 
     /// Notes that an opening read what may rest on a refinement: a
@@ -1683,7 +1695,20 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// rests on the refinements in force wherever it is read.
     pub(crate) fn unfold_compared(&mut self, neutral: Neutral<U>, value: Value<U>) {
         self.write_cell(neutral, value, false);
-        self.neutrals[neutral.0].compared = true;
+        self.neutrals.filled(&Fills(()))[neutral.0].compared = true;
+    }
+
+    /// Takes back the pairs found equal since a place of them: what a
+    /// comparison that was tried kept.
+    pub(crate) fn forget_equal_since(&mut self, pairs: usize) {
+        self.equal.undone(&Undo(())).truncate(pairs);
+    }
+
+    /// Empties the cell of a neutral of the weak head it holds, for
+    /// one step made again from its head; `give_weak_head` gives it
+    /// back.
+    pub(crate) fn take_weak_head(&mut self, neutral: Neutral<U>) -> Option<Value<U>> {
+        self.neutrals.filled(&Fills(()))[neutral.0].unfolded.take()
     }
 
     /// Gives a cell the weak head another cell on its way already holds,
@@ -1694,18 +1719,18 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     }
 
     fn write_cell(&mut self, neutral: Neutral<U>, value: Value<U>, whole: bool) {
-        self.neutrals[neutral.0].unfolded = Some(value);
-        self.neutrals[neutral.0].whole = whole;
+        self.neutrals.filled(&Fills(()))[neutral.0].unfolded = Some(value);
+        self.neutrals.filled(&Fills(()))[neutral.0].whole = whole;
         self.wrote(Cell::Unfolded(neutral), neutral.0.index());
     }
 
     pub(crate) fn force(&mut self, suspended: Suspended<U>, value: Value<U>) {
-        self.suspensions[suspended.0].forced = Some(value);
+        self.suspensions.filled(&Fills(()))[suspended.0].forced = Some(value);
         self.wrote(Cell::Forced(suspended), suspended.0.index());
     }
 
     pub(crate) fn solve(&mut self, flexible: Flexible<U>, value: Value<U>) {
-        self.flexibles[flexible.0].solved = Some(value);
+        self.flexibles.filled(&Fills(()))[flexible.0].solved = Some(value);
         self.wrote(Cell::Solved(flexible), flexible.0.index());
     }
 
@@ -1859,7 +1884,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// Ends the innermost refinement in force: its variable has no value,
     /// and what was found under it is forgotten.
     fn lift(&mut self) {
-        let Some(in_force) = self.in_force.pop() else {
+        let Some(in_force) = self.in_force.undone(&Undo(())).pop() else {
             return;
         };
         let node = self.refinements[in_force.refinement.0];
@@ -1869,7 +1894,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             // Only an unfolding through a variable reads what a variable
             // is defined as: evaluation opens no binding.
             if let Cell::Unfolded(neutral) = cell
-                && let Some(node) = self.neutrals.get_mut(neutral.0)
+                && let Some(node) = self.neutrals.undone(&Undo(())).get_mut(neutral.0)
                 && matches!(node.head, Head::Local(_))
             {
                 node.unfolded = None;
@@ -1877,14 +1902,14 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             }
         }
         if self.checkpoints == 0 {
-            self.trail.truncate(in_force.trail);
+            self.trail.undone(&Undo(())).truncate(in_force.trail);
         }
-        self.equal.truncate(in_force.equal);
-        self.types.truncate(in_force.types);
+        self.equal.undone(&Undo(())).truncate(in_force.equal);
+        self.types.undone(&Undo(())).truncate(in_force.types);
         self.neutral_types.truncate(in_force.neutral_types);
-        self.through.truncate(in_force.through);
-        self.stuck.truncate(in_force.stuck);
-        self.walked.truncate(in_force.walked);
+        self.through.undone(&Undo(())).truncate(in_force.through);
+        self.stuck.undone(&Undo(())).truncate(in_force.stuck);
+        self.walked.undone(&Undo(())).truncate(in_force.walked);
     }
 
     /// Makes the refinements in force those on the way to `to`: the ones
@@ -1925,14 +1950,14 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// definition which unfolds since would let compute further
     /// (`termination.rs`). No refinement is in force. O(the answers).
     pub(crate) fn forget_answers(&mut self) {
-        self.equal.truncate(0);
-        self.types.truncate(0);
+        self.equal.undone(&Undo(())).truncate(0);
+        self.types.undone(&Undo(())).truncate(0);
         self.neutral_types.truncate(0);
-        self.through.truncate(0);
-        self.stuck.truncate(0);
-        self.walked.truncate(0);
+        self.through.undone(&Undo(())).truncate(0);
+        self.stuck.undone(&Undo(())).truncate(0);
+        self.walked.undone(&Undo(())).truncate(0);
         self.skipped.clear();
-        self.skipped_positions.clear();
+        self.skipped_positions.undone(&Undo(())).clear();
     }
 
     /// A run of `count` values, each to be given once.

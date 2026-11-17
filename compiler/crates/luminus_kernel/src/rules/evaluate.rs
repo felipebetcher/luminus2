@@ -2674,7 +2674,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         };
         // The cell is emptied for the step and given back: the weak
         // head is older than the run, so no collection moves it.
-        self.region.neutrals[neutral.0].unfolded = None;
+        self.region.take_weak_head(neutral);
         let step = self.machine(run, None, Control::Unfold(neutral));
         self.region.give_weak_head(neutral, weak);
         let step = step?;

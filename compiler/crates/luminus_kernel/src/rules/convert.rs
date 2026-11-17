@@ -607,7 +607,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Gives up what a comparison kept since a mark.
     fn give_up(&mut self, trial: Trial) {
         self.run.facts_undo(trial.facts);
-        self.state.region.equal.truncate(trial.pairs);
+        self.state.region.forget_equal_since(trial.pairs);
     }
 
     /// Gives up a comparison tried first, whose answer is not the one

@@ -134,7 +134,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             [(Some(level), 0)] => Found::one(*level),
             _ => {
                 let start = self.atoms.len() as u32;
-                self.atoms.extend(&parts);
+                self.atoms.extend_from_slice(&parts);
                 self.maxes.push((start, parts.len() as u32));
                 Found::max(self.maxes.len() - 1)
             }
